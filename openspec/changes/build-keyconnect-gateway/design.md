@@ -91,8 +91,8 @@ Subscription accounts share a **percentage** of each window (or of the monthly r
 Metered, prepaid and unlimited accounts share a **USD cap or token cap** per period; the owner can
 switch. Conversion via the price map: USD caps are exact per request; token caps count raw
 tokens; displayed conversions are estimates from the account's recent mix. Grants go to the
-public, groups or users; the most specific grant wins. Admins set per-user and global limits in
-the same units.
+public, groups or users; the most specific grant wins. Groups are Keycloak groups (D11), not a
+table of ours. Admins set per-user and global limits in the same units.
 
 ### D9. Model insight (Artificial Analysis)
 `keyconnect-api` fetches `GET /api/v2/language/models` once a day with one shared free key
@@ -101,9 +101,17 @@ model ids (unmatched flagged, never guessed). The client shows it beside the use
 remaining quota for the models they can use, with the required attribution. Display only.
 
 ### D10. Usage KPIs and Grafana
-Per-user KPI API with server-enforced visibility. Real Grafana per user via the same OIDC login,
-with our KPI API as its only data source (forwarded identity); Prometheus/Postgres only in admin
-dashboards.
+Per-user KPI API with server-enforced visibility (D11). Real Grafana per user via the same
+Keycloak login, with our KPI API as its only data source (forwarded identity);
+Prometheus/Postgres only in admin dashboards.
+
+### D11. Identity and visibility from Keycloak
+Keycloak is the default identity provider and ships in the compose stack; it can federate
+GitHub/Google or a company directory. Users, groups and the admin role come from the Keycloak
+token (`groups` claim); KeyConnect stores no group membership of its own. Default visibility is
+open: everyone sees all accounts, sharing and usage. An admin can scope visibility per Keycloak
+group, and the KPI API, the client app and Grafana enforce that scope on the server. Grafana uses
+the same Keycloak realm (Generic OAuth) with roles mapped from groups.
 
 ## Risks / Trade-offs
 
@@ -117,7 +125,7 @@ dashboards.
 
 ## Open Questions
 
-- Guest visibility on shared accounts (#3), sticky routing via LiteLLM `session_affinity` (#4),
+- Exact semantics of a scoped group (see D11), sticky routing via LiteLLM `session_affinity` (#4),
   empty-200 check (#6), outbound proxy per account (#8), SSRF guard / trusted client IP (#9),
   desktop technology (#11), deployment shape and who operates the server (#13), provider
   order after Claude (#14).

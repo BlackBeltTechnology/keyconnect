@@ -42,7 +42,7 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
 - **Quota.** Read real window usage (5h / weekly / monthly) from response headers and provider
   usage endpoints. Owners share a percentage of an account publicly or with named users; admins
   set per-user and global limits. Enforced in one LiteLLM pre-call hook.
-- **Identity.** OIDC login for humans mapped to LiteLLM users and keys.
+- **Identity.** Keycloak (default, bundled) for human login; users, groups and admin role come from Keycloak. Everyone sees everything by default; visibility can be scoped per Keycloak group.
 - **Usage KPIs.** Per-user KPI API and per-user Grafana (each user sees only their own data and
   the accounts they own or can use).
 - **Desktop client.** Sign-in, provider login + push, accounts and sharing, keys, one-click tool
