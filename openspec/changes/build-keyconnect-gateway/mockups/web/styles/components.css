@@ -244,3 +244,42 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .u-tooltip { position: absolute; pointer-events: none; z-index: var(--z-dropdown); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md);
   padding: var(--space-2) var(--space-3); font-size: var(--text-xs); box-shadow: var(--shadow); white-space: nowrap; }
 
+
+/* ---------- landing (public) ---------- */
+.lp { min-height: 100vh; }
+.lp-wrap { width: min(1120px, 100%); margin: 0 auto; padding-left: var(--space-6); padding-right: var(--space-6); }
+.lp-nav { position: sticky; top: 0; z-index: var(--z-sticky); background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.lp-nav-in { display: flex; align-items: center; gap: var(--space-6); height: 60px; }
+.lp-links { display: flex; gap: var(--space-5); margin-left: auto; font-size: var(--text-sm); }
+.lp-linkbtn { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; color: var(--text-muted); }
+.lp-linkbtn:hover { color: var(--text); }
+.lp-hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: var(--space-12); align-items: center; padding-top: 96px; padding-bottom: 96px; }
+.lp-hero h1 { font-size: clamp(2.25rem, 5vw, 3.5rem); line-height: 1.05; letter-spacing: -0.03em; font-weight: var(--weight-semibold); max-width: 14ch; }
+.lp-lead { margin-top: var(--space-5); font-size: 1.125rem; line-height: 1.6; color: var(--text-muted); max-width: 52ch; }
+.lp-cta { display: flex; align-items: center; gap: var(--space-5); margin-top: var(--space-8); }
+.lp-cta .btn { height: 42px; padding: 0 var(--space-5); }
+.lp-more { color: var(--text); font-size: var(--text-sm); text-decoration: underline; text-underline-offset: 4px; }
+.lp-note { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-5); font-size: var(--text-sm); color: var(--text-faint); }
+.lp-shot { margin: 0; justify-self: center; }
+.lp-shot img { display: block; width: min(360px, 80vw); height: auto; border-radius: 12px; box-shadow: var(--shadow); }
+.only-light { display: none !important; }
+[data-theme="light"] .only-light { display: block !important; } [data-theme="light"] .only-dark { display: none !important; }
+.lp-section { padding-top: 72px; padding-bottom: 72px; border-top: 1px solid var(--border); }
+.lp-section h2, .lp-final h2 { font-size: var(--text-2xl); letter-spacing: -0.02em; }
+.lp-steps { list-style: none; margin: var(--space-8) 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-8); }
+.lp-step { display: flex; gap: var(--space-4); }
+.lp-num { flex: none; width: 28px; height: 28px; border-radius: var(--radius-full); border: 1px solid var(--border-strong); display: grid; place-items: center; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); }
+.lp-step h3, .lp-feat h3 { font-size: var(--text-lg); }
+.lp-step p, .lp-feat p { margin-top: var(--space-2); color: var(--text-muted); font-size: var(--text-md); line-height: 1.6; }
+.lp-feats { margin-top: var(--space-8); display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-8); }
+.lp-feat > .icon { width: 20px; height: 20px; color: var(--accent); margin-bottom: var(--space-3); }
+.lp-final { padding-top: 72px; padding-bottom: 96px; border-top: 1px solid var(--border); display: grid; gap: var(--space-4); justify-items: start; }
+.lp-final p { color: var(--text-muted); }
+.lp-final .btn { height: 42px; padding: 0 var(--space-5); }
+.lp-foot { display: flex; justify-content: space-between; gap: var(--space-4); padding-top: var(--space-6); padding-bottom: var(--space-8); border-top: 1px solid var(--border); font-size: var(--text-xs); color: var(--text-faint); }
+@media (max-width: 860px) {
+  .lp-hero { grid-template-columns: 1fr; padding-top: 56px; padding-bottom: 56px; gap: var(--space-8); }
+  .lp-steps, .lp-feats { grid-template-columns: 1fr; }
+  .lp-links { display: none; } .lp-nav-in > .btn { margin-left: auto; }
+  .lp-foot { flex-direction: column; }
+}

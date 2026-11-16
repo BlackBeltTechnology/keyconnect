@@ -129,8 +129,11 @@ the group as the tenant boundary.
   for a share of a specific account (percentage, duration, note); owners grant an adjustable
   amount (capped by the admin's minimum reserve), decline or revoke. Settings shows the base URL
   and the user's API key for tools (D4). Mockup: `mockups/app/`.
-- **Web frontend: sign-in, Home, metrics, admin.** The only public page is Sign in (one
-  button, Keycloak). After sign-in the dashboard opens on Home: the desktop app download for the
+- **Web frontend: landing page, Home, metrics, admin.** The only public page is a minimal
+  landing page on the open internet: headline, one-paragraph description, a real screenshot of
+  the desktop app, How it works (Connect, Share, Use), three reasons (quota aware, isolated
+  groups, self-hosted) and Sign in (Keycloak). It contains no data, no downloads and no group or
+  server details. After sign-in the dashboard opens on Home: the desktop app download for the
   visitor's OS (macOS .dmg, Windows .msi x64/ARM64, Linux AppImage/.deb/.rpm) and "Open in app".
   Below Home, the Metrics tabs: Overview, Cost and tokens, Performance, Reliability, Accounts,
   People, each with the shared header (scope Me / My group, time range, "Open full metrics";
@@ -150,7 +153,7 @@ clients copy their screens, copy, components and tokens 1:1. The UI never names 
 tooling: the metrics view is "metrics", not the vendor name.
 
 ### D14. Web and API security
-- **Nothing public but Sign in.** Every other page, every API route, the metrics tool and the
+- **Nothing public but the landing page.** It is static, holds no data and calls no API. Every other page, every API route, the metrics tool and the
   installer downloads require a valid session; unauthenticated requests get 401 or a redirect to
   Sign in. Installers are served through short-lived signed URLs.
 - **Keycloak OIDC, Authorization Code + PKCE.** The web frontend uses a backend-for-frontend:

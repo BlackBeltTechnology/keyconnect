@@ -17,13 +17,54 @@ export const detectOS = () => {
   return ua.includes("win") ? "windows" : ua.includes("linux") || ua.includes("x11") ? "linux" : "mac";
 };
 
-/* ---------------- sign in: the only page reachable without a session ---------------- */
-export const signin = () => html`<main id="main" class="login-wrap"><div class="login-card stack-lg" style="text-align:center">
-  <span class="brand-mark" style="width:44px;height:44px;margin:0 auto">${icon("key")}</span>
-  <div class="stack" style="gap:var(--space-2)"><h1 style="font-size:var(--text-xl)">KeyConnect</h1><p class="muted">Sign in with your company account to continue.</p></div>
-  ${button({ label: "Sign in", icon: "login", variant: "primary", action: "sign-in", attrs: 'style="height:40px;width:100%"' })}
-  <p class="faint" style="font-size:var(--text-xs)">${icon("lock", "icon-sm")} Secured by Keycloak. Your organisation may ask for a second factor.</p>
-</div></main>`;
+/* ---------------- landing: the public page ---------------- */
+const step = (n, title, body) => html`<li class="lp-step"><span class="lp-num" aria-hidden="true">${n}</span><div><h3>${title}</h3><p>${body}</p></div></li>`;
+const feat = (ic, title, body) => html`<div class="lp-feat">${icon(ic)}<h3>${title}</h3><p>${body}</p></div>`;
+
+export const landing = () => {
+  const inn = state.signedIn;
+  const cta = inn ? button({ label: "Open dashboard", icon: "arrow-right", variant: "primary", href: "#/home" }) : button({ label: "Sign in", icon: "login", variant: "primary", action: "sign-in" });
+  return html`<div class="lp">
+  <header class="lp-nav"><div class="lp-wrap lp-nav-in">
+    <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
+    <nav aria-label="Page" class="lp-links"><button type="button" class="lp-linkbtn" data-action="lp-jump" data-target="how">How it works</button><button type="button" class="lp-linkbtn" data-action="lp-jump" data-target="why">Why KeyConnect</button></nav>
+    ${inn ? button({ label: "Dashboard", size: "sm", href: "#/home" }) : button({ label: "Sign in", size: "sm", action: "sign-in" })}
+  </div></header>
+  <main id="main">
+    <section class="lp-wrap lp-hero">
+      <div class="lp-hero-copy">
+        <h1>One team. Every AI subscription.</h1>
+        <p class="lp-lead">KeyConnect pools the Claude, ChatGPT and Copilot plans your team already pays for. Owners decide how much to share, everyone else asks, and every tool connects through one endpoint.</p>
+        <div class="lp-cta">${cta}<button type="button" class="lp-linkbtn lp-more" data-action="lp-jump" data-target="how">How it works</button></div>
+        <p class="lp-note">${icon("lock", "icon-sm")}Self-hosted. Company sign-in with Keycloak.</p>
+      </div>
+      <figure class="lp-shot"><img class="only-dark" src="assets/app-dark.png" width="400" height="680" alt="The KeyConnect desktop app listing your accounts, how much of each is free, and who it is shared with"><img class="only-light" src="assets/app-light.png" width="400" height="680" alt="The KeyConnect desktop app listing your accounts, how much of each is free, and who it is shared with"></figure>
+    </section>
+    <section class="lp-wrap lp-section" id="how" aria-labelledby="how-h">
+      <h2 id="how-h">How it works</h2>
+      <ol class="lp-steps">
+        ${step(1, "Connect", "Sign in to a subscription or paste an API key in the desktop app. The login stays on your server.")}
+        ${step(2, "Share", "Give your group a percentage of each window, or grant one person more when they ask.")}
+        ${step(3, "Use", "Point pi, Claude Code, Codex or any SDK at one address. Requests go to whichever account has room.")}
+      </ol>
+    </section>
+    <section class="lp-wrap lp-section" id="why" aria-labelledby="why-h">
+      <h2 id="why-h">Why KeyConnect</h2>
+      <div class="lp-feats">
+        ${feat("gauge", "Quota aware", "Live window usage from each provider. Requests move to another account before one runs dry.")}
+        ${feat("users-group", "Isolated groups", "Each group sees only its own people and accounts. Admins see everything.")}
+        ${feat("shield-lock", "Yours to run", "Runs on your infrastructure behind your company sign-in. Credentials are encrypted and never leave it.")}
+      </div>
+    </section>
+    <section class="lp-wrap lp-final">
+      <h2>Already on a team that uses KeyConnect?</h2>
+      <p>Sign in to get the desktop app and see your group's usage.</p>
+      ${cta}
+    </section>
+  </main>
+  <footer class="lp-wrap lp-foot"><span>KeyConnect 0.9.0</span><span>Self-hosted gateway for shared AI subscriptions</span></footer>
+</div>`;
+};
 
 /* ---------------- home: app download ---------------- */
 export function home() {
@@ -41,6 +82,7 @@ export function home() {
 }
 
 export const actions = {
+  "lp-jump": (el) => { document.getElementById(el.dataset.target)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); },
   "sign-in": () => { state.signedIn = true; localStorage.setItem("kc-signed-in", "1"); location.hash = "#/home"; render(); },
   "dl-os": (el) => { state.ui.os = el.dataset.value; render(); },
   download: (el) => toast("Download started", el.dataset.file, "download"),
