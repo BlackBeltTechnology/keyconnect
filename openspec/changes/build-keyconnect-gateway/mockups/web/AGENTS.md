@@ -9,7 +9,7 @@ Web frontend mockup. `/` is the front page (public): Sign in when signed out, th
 | `styles/base.css` | Reset, typography, layout utilities (`row`, `stack`, `grid-*`). |
 | `assets/` | `app-dark.png`, `app-light.png`: real screenshots of the desktop app mock for the login page (swapped by theme via `.only-dark`/`.only-light`). |
 | `styles/components.css` | Login (`.lg-*`), shell, buttons, forms, tabs, badges, panels, quota bars, tables, overlays, mockup panel. |
-| `js/app.js` | Auth gate in `render` (`meta.public` only for Sign in; `state.signedIn`, `sign-out`); `ROUTES` (login, 6 metrics tabs, admin), `NAV_USER` (Metrics section) + `NAV_ADMIN`; `renderBody` gates `meta.admin` routes; shell, event delegation (`data-action`), overlays, toasts, mockup controls (state/role). |
+| `js/app.js` | `submit` listener routes `form[data-form]` to `welcome.submitLogin`; auth gate in `render` (`meta.public` only for Sign in; `state.signedIn`, `sign-out`); `ROUTES` (login, 6 metrics tabs, admin), `NAV_USER` (Metrics section) + `NAV_ADMIN`; `renderBody` gates `meta.admin` routes; shell, event delegation (`data-action`), overlays, toasts, mockup controls (state/role). |
 | `js/lib/html.js` | `html` tagged template with escaping, `raw`, `cls`. JSX-like semantics for 1:1 React port. |
 | `js/lib/format.js` | Number/currency/token/duration formatters. |
 | `js/lib/charts.js` | `chart` (uPlot, token-themed), `gauge`, `scatter`, `barList`; `mountCharts` after render. |
@@ -17,7 +17,7 @@ Web frontend mockup. `/` is the front page (public): Sign in when signed out, th
 | `js/data/mock.js` | Fixtures: users (one `group` each), `groups` (tenants), `groupOf`, `groupUsers`, `groupAccounts`, accounts per plan type, events, catalog, updates, audit, routing, policy. |
 | `js/data/models-snapshot.js` | Real models.dev snapshot (trimmed) used for model metadata. |
 | `js/views/user.js` | `myCapacity`, `reserveOf` capacity helpers. |
-| `js/views/welcome.js` | Front page `login`: brand panel (headline, description, app screenshot) + `signInCard` or, when signed in, `downloadCard` (`PLATFORMS`, `detectOS`, `dl-os`, `download`, `open-app` one-time code, metrics link, sign out). |
+| `js/views/welcome.js` | Front page `login`: brand panel (headline, description, app screenshot fitted to viewport) + `signInCard` (email/password form, show password, forgot, remember, GitHub/SSO, then OTP step; `submitLogin` mock validation; production = Keycloak themed login, D14) or, when signed in, `downloadCard` (`PLATFORMS`, `detectOS`, `dl-os`, `download`, `open-app`, metrics link, sign out). |
 | `js/views/metrics.js` | Metrics tabs `overview`, `cost`, `performance`, `reliability`, `accountsView`, `people`; shared `head` (scope, range, full-metrics link); `scopeOf` clamps members to their group, `all` admin-only. |
 | `js/views/accounts.js` | Account detail for admins (overview, sharing editor, guests, usage, settings tabs); `splitBar`. |
 | `js/views/admin.js` | Admin console: overview, groups and users, all accounts, sharing and limits, model catalog, routing, gateway updates, audit log, system settings. |

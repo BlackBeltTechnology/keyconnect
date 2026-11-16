@@ -2,7 +2,7 @@
 // Installers are identical for every server: no domain or group is baked in; the app gets both from the API
 // through a one-time "Open in app" code.
 import { html } from "../lib/html.js";
-import { icon, button, segmented } from "../components/ui.js";
+import { icon, button, segmented, field, input } from "../components/ui.js";
 import { me } from "../data/mock.js";
 import { state, render, toast } from "../app.js";
 
@@ -33,18 +33,41 @@ export const login = () => html`<div class="lg">
   </main>
 </div>`;
 
-const signInCard = () => html`<div class="lg-card stack-lg">
-  <div class="stack" style="gap:var(--space-2)"><h2>Sign in</h2><p class="muted">Use your company account. You'll come back here once you're signed in.</p></div>
-  ${button({ label: "Continue with company sign-in", icon: "login", variant: "primary", action: "sign-in", attrs: 'style="height:44px;width:100%"' })}
-  <p class="lg-note">${icon("lock", "icon-sm")}<span>Secured by Keycloak. Your organisation may ask for a second factor.</span></p>
-  <p class="faint" style="font-size:var(--text-xs)">No account? Ask your KeyConnect admin to add you to a group.</p>
-</div>`;
+/** Sign-in form. In production this card is Keycloak's own login page with a KeyConnect theme
+ *  (same tokens and layout, served under /auth on the same domain), so passwords only reach Keycloak. */
+function signInCard() {
+  const f = state.ui.login || (state.ui.login = { step: "password", email: "", err: null, show: false });
+  if (f.step === "otp") return html`<form class="lg-card stack-lg" data-form="otp" novalidate>
+    <div class="stack" style="gap:var(--space-2)"><h2>Two-step verification</h2><p class="muted">Enter the 6-digit code from your authenticator app for ${f.email}.</p></div>
+    ${field({ id: "otp", label: "Verification code", error: f.err, control: input({ id: "otp", placeholder: "123 456", mono: true, invalid: !!f.err, attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="7" autofocus' }) })}
+    <button type="submit" class="btn btn-primary" style="height:44px;width:100%">Verify and sign in</button>
+    <div class="row-between" style="font-size:var(--text-sm)"><button type="button" class="lp-linkbtn lg-a" data-action="login-back">Use a different account</button><button type="button" class="lp-linkbtn lg-a" data-action="login-key">Use a security key</button></div>
+  </form>`;
+  return html`<form class="lg-card stack-lg" data-form="password" novalidate>
+    <div class="stack" style="gap:var(--space-2)"><h2>Sign in</h2><p class="muted">Use your company account.</p></div>
+    ${f.err ? html`<div class="alert alert-danger" role="alert">${icon("alert-circle")}<div>${f.err}</div></div>` : ""}
+    <div class="stack">
+      ${field({ id: "email", label: "Email", control: input({ id: "email", type: "email", value: f.email, placeholder: "you@company.com", attrs: 'autocomplete="username" required autofocus' }) })}
+      <div class="field"><div class="row-between"><label for="password">Password</label><button type="button" class="lp-linkbtn lg-a" style="font-size:var(--text-xs)" data-action="login-forgot">Forgot password?</button></div>
+        <div class="input-affix-end"><input class="input" id="password" name="password" type="${f.show ? "text" : "password"}" autocomplete="current-password" required>
+          <button type="button" class="btn btn-ghost btn-sm btn-icon" data-action="login-show" aria-label="${f.show ? "Hide password" : "Show password"}" aria-pressed="${f.show}">${icon(f.show ? "eye-off" : "eye")}</button></div></div>
+      <label class="row" style="gap:var(--space-2);font-size:var(--text-sm)"><input type="checkbox" id="remember"> Keep me signed in on this device</label>
+    </div>
+    <button type="submit" class="btn btn-primary" style="height:44px;width:100%">${icon("login")}<span>Sign in</span></button>
+    <div class="lg-or" role="separator"><span>or</span></div>
+    <div class="stack" style="gap:var(--space-2)">
+      ${button({ label: "Continue with GitHub", icon: "brand-github", action: "sign-in", attrs: 'style="width:100%"' })}
+      ${button({ label: "Continue with single sign-on", icon: "shield-lock", action: "sign-in", attrs: 'style="width:100%"' })}
+    </div>
+    <p class="lg-note">${icon("lock", "icon-sm")}<span>Secured by Keycloak. No account? Ask your KeyConnect admin to add you to a group.</span></p>
+  </form>`;
+}
 
 /** Same page once signed in: the sign-in card becomes the desktop app download. */
 function downloadCard() {
   const os = state.ui.os || detectOS(); const p = PLATFORMS[os];
   return html`<div class="lg-card stack-lg">
-    <div class="row-between" style="gap:var(--space-3)"><span class="muted" style="font-size:var(--text-sm)">${icon("circle-check", "icon-sm")} ${me.name} · ${me.group}</span>${button({ icon: "logout", size: "sm", variant: "ghost", title: "Sign out", action: "sign-out" })}</div>
+    <div class="row-between" style="gap:var(--space-3)"><span class="lg-user">${icon("circle-check", "icon-sm")}<span>${me.name} · ${me.group}</span></span>${button({ icon: "logout", size: "sm", variant: "ghost", title: "Sign out", action: "sign-out" })}</div>
     <div class="stack" style="gap:var(--space-2)"><h2>Get the desktop app</h2><p class="muted">Connect your accounts, ask for a share and answer requests.</p></div>
     ${segmented(Object.entries(PLATFORMS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system")}
     ${button({ label: `Download for ${p.name}`, icon: "download", variant: "primary", action: "download", attrs: `data-file="${p.files[0][1]}" style="height:44px;width:100%"` })}
@@ -55,8 +78,27 @@ function downloadCard() {
   </div>`;
 }
 
+/** Mock form flow: password step, then a TOTP step. Real validation happens in Keycloak. */
+export function submitLogin(form) {
+  const f = state.ui.login;
+  if (form.dataset.form === "password") {
+    const email = form.email.value.trim(), pw = form.password.value;
+    f.email = email;
+    if (!email || !pw) { f.err = "Enter your email and password."; render(); document.getElementById(email ? "password" : "email")?.focus(); return; }
+    if (pw.length < 4) { f.err = "That email and password don't match. Check them and try again."; render(); document.getElementById("password")?.focus(); return; }
+    f.err = null; f.step = "otp"; render(); document.getElementById("otp")?.focus(); return;
+  }
+  const code = form.otp.value.replace(/\s/g, "");
+  if (!/^\d{6}$/.test(code)) { f.err = "Enter the 6-digit code."; render(); document.getElementById("otp")?.focus(); return; }
+  state.ui.login = null; actions["sign-in"]();
+}
+
 export const actions = {
-  "sign-in": () => { state.signedIn = true; localStorage.setItem("kc-signed-in", "1"); render(); },
+  "login-show": () => { const pw = document.getElementById("password")?.value || ""; state.ui.login.email = document.getElementById("email")?.value || ""; state.ui.login.show = !state.ui.login.show; render(); const el = document.getElementById("password"); el.value = pw; el.focus(); },
+  "login-back": () => { state.ui.login = { step: "password", email: "", err: null, show: false }; render(); },
+  "login-key": () => toast("Touch your security key", "Your browser will ask for it.", "shield-lock"),
+  "login-forgot": () => toast("Reset link sent", "If the address is registered, an email is on its way.", "circle-check"),
+  "sign-in": () => { state.signedIn = true; state.ui.login = null; localStorage.setItem("kc-signed-in", "1"); render(); },
   "dl-os": (el) => { state.ui.os = el.dataset.value; render(); },
   download: (el) => toast("Download started", el.dataset.file, "download"),
   "open-app": () => toast("Opening KeyConnect", "One-time code sent to the app. It expires in 60 seconds.", "external-link"),

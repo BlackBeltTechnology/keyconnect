@@ -131,7 +131,9 @@ the group as the tenant boundary.
   and the user's API key for tools (D4). Mockup: `mockups/app/`.
 - **Web frontend: one front page, then metrics and admin.** The front page is a split screen:
   headline, a one-paragraph description and a real screenshot of the desktop app on the left. On
-  the right, signed-out visitors see "Sign in" (Keycloak); after sign-in the same page shows the
+  the right, signed-out visitors see the sign-in form (email, password, show password, forgot
+  password, keep me signed in, then a two-step code or security key; optional GitHub and company
+  SSO buttons); after sign-in the same page shows the
   desktop app download instead (OS switch; macOS .dmg, Windows .msi x64/ARM64, Linux
   AppImage/.deb/.rpm), "Open in app", the signed-in user and group, sign out, and a link to the
   usage metrics. There is no separate download page. Signed out, the page holds no data and calls
@@ -156,6 +158,11 @@ tooling: the metrics view is "metrics", not the vendor name.
 - **Nothing public but the signed-out front page.** It is static, holds no data and calls no API; the download appears only with a session. Every other page, every API route, the metrics tool and the
   installer downloads require a valid session; unauthenticated requests get 401 or a redirect to
   Sign in. Installers are served through short-lived signed URLs.
+- **Sign-in form on the site, credentials only to Keycloak.** The form on the front page is
+  Keycloak's own login page rendered with a KeyConnect theme (same tokens and split layout,
+  Keycloakify or a FreeMarker theme) and served under `/auth` on the same domain, so it reads as
+  part of the site. KeyConnect code never receives passwords or OTP codes; no password grant.
+  Brute-force detection, lockout and password policy are Keycloak's.
 - **Keycloak OIDC, Authorization Code + PKCE.** The web frontend uses a backend-for-frontend:
   tokens stay on the server; the browser holds only a `__Host-` session cookie (HttpOnly, Secure,
   SameSite=Strict). No tokens in localStorage or URLs. Short access tokens, rotating refresh

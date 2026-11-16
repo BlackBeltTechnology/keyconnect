@@ -159,6 +159,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && state.overlay) closeOverlay();
   if (e.key === "Enter" && e.target.matches("tr[data-href]")) location.hash = e.target.dataset.href;
 });
+document.addEventListener("submit", (e) => {
+  const form = e.target.closest("form[data-form]"); if (!form) return;
+  e.preventDefault(); welcome.submitLogin(form);
+});
 document.addEventListener("change", (e) => {
   const el = e.target;
   if (el.dataset.change === "demo") { state.demo = el.value; render(); return; }
