@@ -275,8 +275,9 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .lg-shot img { display: block; max-height: 100%; max-width: 340px; width: auto; height: auto; object-fit: contain; border-radius: 12px; box-shadow: var(--shadow); }
 .only-light { display: none !important; }
 [data-theme="light"] .only-light { display: block !important; } [data-theme="light"] .only-dark { display: none !important; }
-.lg-form { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-8) var(--space-6); }
+.lg-form { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-8) var(--space-6); }
 .lg-card { width: min(380px, 100%); }
+.lg-tools { position: absolute; top: var(--space-5); right: var(--space-6); }
 .lg-card h2 { font-size: var(--text-2xl); letter-spacing: -0.02em; }
 .lg-note { display: flex; gap: var(--space-2); align-items: flex-start; font-size: var(--text-sm); color: var(--text-muted); }
 .lg-note .icon { margin-top: 2px; }

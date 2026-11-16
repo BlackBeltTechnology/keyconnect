@@ -69,6 +69,7 @@ export const login = () => html`<div class="lg">
     <figure class="lg-shot" aria-hidden="true"><img class="only-dark" src="assets/app-dark.png" width="400" height="680" alt=""><img class="only-light" src="assets/app-light.png" width="400" height="680" alt=""></figure>
   </section>
   <main id="main" class="lg-form">
+    <div class="lg-tools">${button({ icon: state.theme === "light" ? "moon" : "sun", variant: "ghost", title: { dark: "Switch to light theme", light: "Switch to high contrast theme", contrast: "Switch to dark theme" }[state.theme] || "Switch theme", action: "cycle-theme" })}</div>
     ${state.signedIn ? downloadCard() : signInCard()}
     <p class="lg-foot faint">KeyConnect 0.9.0 · Self-hosted</p>
     <div class="mock-panel" aria-label="Mockup controls (not part of the product)"><strong class="faint">Mockup</strong>
