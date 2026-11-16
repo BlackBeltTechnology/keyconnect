@@ -163,6 +163,13 @@ tooling: the metrics view is "metrics", not the vendor name.
   Keycloakify or a FreeMarker theme) and served under `/auth` on the same domain, so it reads as
   part of the site. KeyConnect code never receives passwords or OTP codes; no password grant.
   Brute-force detection, lockout and password policy are Keycloak's.
+- **The mockup's sign-in screens are the Keycloak theme spec.** The signed-out front page, error
+  states, two-step code, "Forgot password?", GitHub / single sign-on buttons and security key are
+  Keycloak login pages (`login`, `login-otp`, `login-reset-password`, identity-provider links,
+  `webauthn-authenticate`) built as one KeyConnect theme. Keycloak renders the whole split page
+  (brand panel included), not an iframe, so its frame-ancestors / X-Frame-Options defaults stay
+  on. Visiting `/` without a session redirects to that page; after sign-in Keycloak redirects back
+  to `/` with the download card. Sign-out ends the Keycloak session (RP-initiated logout).
 - **Keycloak OIDC, Authorization Code + PKCE.** The web frontend uses a backend-for-frontend:
   tokens stay on the server; the browser holds only a `__Host-` session cookie (HttpOnly, Secure,
   SameSite=Strict). No tokens in localStorage or URLs. Short access tokens, rotating refresh
