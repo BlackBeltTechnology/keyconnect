@@ -35,24 +35,6 @@ const shareSummary = (a) => {
   return html`<div class="cell-main"><span>${s.mode === "usd" ? f.usd(s.public) : `${f.tokens(s.public)} tokens`} to group / ${s.period}</span><small>${s.grants.length ? `${s.grants.length} named grant${s.grants.length > 1 ? "s" : ""}` : "no named grants"}</small></div>`;
 };
 
-/* ---------------- list ---------------- */
-export function list({ empty }) {
-  const tab = state.ui.acctTab || "mine";
-  const rows = empty ? [] : accounts.filter((a) => (tab === "mine" ? a.owner === me.id : tab === "shared" ? a.owner !== me.id && myCapacity(a).pct > 0 : true));
-  return html`${pageHead({ title: "Accounts", desc: "Subscription and API accounts. Owners decide how much of each account others may use. Quota is read live from the providers.",
-    actions: button({ label: "Connect account", icon: "plus", variant: "primary", href: "#/accounts/new" }) })}
-  ${tabs([{ id: "mine", label: "My accounts", count: accounts.filter((a) => a.owner === me.id).length }, { id: "shared", label: "Shared with me", count: accounts.filter((a) => a.owner !== me.id && myCapacity(a).pct > 0).length }, { id: "all", label: `All in ${me.group}`, count: accounts.length }], tab, "acct-tab")}
-  ${panel({ flush: true, body: table({ caption: "Accounts", columns: [
-    { label: "Account", render: (a) => html`<div class="row">${providerLogo(providers[a.provider])}<div class="cell-main"><a href="#/accounts/${a.id}" style="color:var(--text)">${a.label}</a><small>${providers[a.provider].name} · ${a.identity}</small></div></div>` },
-    { label: "Owner", render: ownerName }, { label: "Plan", render: (a) => planBadge(a.plan) },
-    { label: "Usage", render: capacityCell }, { label: "Sharing", render: shareSummary },
-    { label: "Status", render: (a) => status(a.status) },
-    { label: "", align: "right", render: (a) => a.status === "needs_reauth" && a.owner === me.id ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "reauth" }) : button({ icon: "chevron-right", size: "sm", variant: "ghost", title: `Open ${a.label}`, href: `#/accounts/${a.id}` }) }],
-    rows: rows.map((a) => ({ ...a, _href: `#/accounts/${a.id}` })),
-    empty: tab === "mine" ? emptyState({ icon: "plug", title: "You have not connected an account", body: "Connect a Claude, ChatGPT, Copilot or API key account. You decide later whether to share any of it.", action: button({ label: "Connect account", icon: "plus", variant: "primary", href: "#/accounts/new" }) })
-      : emptyState({ icon: "share", title: "Nothing is shared with you yet", body: "When someone in your group shares part of an account with the group or with you, it shows up here." }) }) })}`;
-}
-
 /* ---------------- detail ---------------- */
 export function detail({ id }) {
   const a = accountById(id);
@@ -162,42 +144,7 @@ function settingsTab(a) {
   </div>`;
 }
 
-/* ---------------- connect wizard ---------------- */
-const SUBS = ["anthropic", "openai-codex", "github-copilot", "gemini-cli", "antigravity", "kiro", "qwen", "kimi"];
-const KEYED = ["openai", "deepseek", "openrouter", "zai"];
-export function connect() {
-  const step = +(state.ui.wizStep || 0);
-  const prov = state.ui.wizProvider ? providers[state.ui.wizProvider] : null;
-  const names = ["Provider", "Sign in", "Sharing", "Done"];
-  const card = (id) => { const p = providers[id]; return html`<button class="radio-card" style="text-align:left;width:100%" data-action="wiz-provider" data-value="${id}" aria-pressed="${state.ui.wizProvider === id}">
-    ${providerLogo(p)}<div><strong>${p.name}</strong><div class="muted" style="font-size:var(--text-sm)">${p.oauth ? "Sign in with your subscription" : "Paste an API key"}</div></div></button>`; };
-  let body;
-  if (step === 0) body = html`<div class="stack-lg"><div class="stack"><h3>Subscriptions</h3><div class="grid grid-4">${SUBS.map(card)}</div></div>
-    <div class="stack"><h3>API keys</h3><div class="grid grid-4">${KEYED.map(card)}</div></div></div>`;
-  else if (step === 1 && prov?.oauth) body = html`<div class="grid grid-2"><div class="stack">
-      ${alert({ tone: "info", title: "Sign-in happens on this computer", body: `Your browser opens ${prov.name}'s own sign-in page. Your password never reaches KeyConnect; only the resulting token is sent to the server, encrypted.` })}
-      <div class="stack" style="padding:var(--space-4);border:1px solid var(--border);border-radius:var(--radius-lg)">
-        <div class="row">${icon("hourglass", "warn")}<strong>Waiting for you to finish in the browser</strong></div>
-        <p class="muted" style="font-size:var(--text-sm)">If the browser did not open, use this code at the provider's device page:</p>
-        ${copyable("QHX4-27PL")}<a href="#" class="row" style="display:inline-flex;font-size:var(--text-sm)">${icon("external-link", "icon-sm")} Open sign-in page again</a></div></div>
-    ${panel({ title: "What KeyConnect stores", body: html`<ul class="stack" style="padding-left:var(--space-4);margin:0;font-size:var(--text-sm)"><li>Access and refresh token, encrypted at rest.</li><li>Your account email, to label usage.</li><li>Nothing from your conversations beyond token counts.</li></ul>` })}</div>`;
-  else if (step === 1) body = html`<div class="stack" style="max-width:520px">${field({ id: "w-key", label: `${prov.name} API key`, hint: "Stored encrypted. Only its last 4 characters are ever shown.", control: input({ id: "w-key", type: "password", mono: true, placeholder: "sk-..." }) })}
-    ${field({ id: "w-plan", label: "Billing", control: select({ id: "w-plan", options: [["metered", "Pay per token"], ["prepaid", "Prepaid balance"], ["unlimited", "Unlimited / flat rate"]] }) })}</div>`;
-  else if (step === 2) body = html`<div class="stack" style="max-width:620px">
-    ${alert({ tone: "ok", title: `Connected as ${prov?.oauth ? "ben.miller@northwind-labs.dev" : "key ending 9f2c"}`, body: "6 models are available on this account. Quota is read from the provider." })}
-    <fieldset class="stack"><legend class="label">Who may use it</legend>
-      <label class="radio-card"><input type="radio" name="w-share" checked><div><strong>Only me</strong><div class="muted" style="font-size:var(--text-sm)">You can share later from the account page.</div></div></label>
-      <label class="radio-card"><input type="radio" name="w-share"><div><strong>Share ${prov?.oauth ? "20% of each window" : "$50 per week"} with your group</strong><div class="muted" style="font-size:var(--text-sm)">Team default set by your admin. You keep the rest.</div></div></label></fieldset>
-    <p class="faint" style="font-size:var(--text-xs)">Sharing a personal subscription may break the provider's terms. KeyConnect keeps accounts private unless you choose otherwise.</p></div>`;
-  else body = emptyState({ icon: "circle-check", title: "Account connected", body: "It is ready for requests now. The server refreshes the token automatically and tells you if it ever needs you to sign in again.", action: html`<div class="row">${button({ label: "Open account", variant: "primary", href: "#/accounts/a1" })}${button({ label: "Connect another", action: "wiz-restart" })}</div>` });
-  return html`${pageHead({ title: "Connect account", desc: "Add a subscription or API key. Sign-in runs on this computer; the server only receives the resulting credential." })}
-    ${steps(names, step)}${panel({ body: html`<div style="padding-top:var(--space-4)">${body}</div>`,
-      foot: step < 3 ? html`<div class="row-between">${step > 0 ? button({ label: "Back", icon: "chevron-left", action: "wiz-back" }) : button({ label: "Cancel", href: "#/accounts" })}
-        ${button({ label: step === 1 && prov?.oauth ? "I finished signing in" : step === 2 ? "Finish" : "Continue", variant: "primary", action: "wiz-next", disabled: step === 0 && !prov })}</div>` : "" })}`;
-}
-
 export const actions = {
-  "acct-tab": (el) => { state.ui.acctTab = el.dataset.value; render(); },
   "acct-detail-tab": (el) => { const id = location.hash.split("/").pop(); state.ui[`acct-${id}`] = el.dataset.value; render(); },
   reauth: () => toast("Browser opened for sign-in", "Finish signing in there. This page updates by itself.", "external-link"),
   "share-public": (el) => { state.ui.shareDraft.public = +el.value; render(); document.getElementById("s-public")?.focus(); },
@@ -213,8 +160,4 @@ export const actions = {
   disconnect: () => openOverlay(() => modal({ title: "Disconnect this account?", body: html`<p>The stored credential is deleted and guests lose access immediately. Usage history is kept for reports.</p>`,
     foot: html`${button({ label: "Keep account", action: "close-overlay" })}${button({ label: "Disconnect", variant: "danger", action: "close-overlay" })}` })),
   saved: () => toast("Saved"),
-  "wiz-provider": (el) => { state.ui.wizProvider = el.dataset.value; render(); },
-  "wiz-next": () => { state.ui.wizStep = Math.min(3, (+state.ui.wizStep || 0) + 1); render(); },
-  "wiz-back": () => { state.ui.wizStep = Math.max(0, (+state.ui.wizStep || 0) - 1); render(); },
-  "wiz-restart": () => { state.ui.wizStep = 0; state.ui.wizProvider = null; render(); },
 };

@@ -122,22 +122,23 @@ admin role) see all groups in the web console and set rules that apply to every 
 no visibility settings and no group-to-group grants. Metrics use the same Keycloak realm with
 the group as the tenant boundary.
 
-### D12. Two clients: small desktop app for everyone, full web console for admins
-- **Desktop app (every member).** One small window (Tauri) with tray and system notifications.
-  Screens: Sign in (Keycloak in the browser), Accounts, Requests, Settings, and a small Admin
-  screen for admins. Core loop: owners connect a subscription and set a public percentage;
-  teammates ask for a share of a specific account (percentage, duration, note); owners grant an
-  adjustable amount (capped by the admin's minimum reserve), decline or revoke. Settings shows the
-  base URL and the user's API key for tools (D4); the app does not edit tool configs. Mockup: `mockups/app/`.
-- **Web console (Keycloak admin role only).** The full LiteLLM-style console. Admins get all
-  user views (overview, usage metrics, models with benchmarks, accounts with the plan-dependent
-  sharing editor, keys, tools, notifications) plus the admin console: users and groups with
-  visibility scopes, all accounts and their health, sharing policies and limits, model catalog
-  status, routing and cooldowns, gateway updates, audit log and system settings. Members who
-  open it see a pointer to the desktop app. Mockup: `mockups/web/`.
-- Both use the same tokens, three themes and quota colours (`ui-contract.md`). The desktop
-  app's Admin screen is the quick subset (sharing rules, visibility, gateway update); the web
-  console is the complete one. People, groups and roles stay in Keycloak.
+### D12. Two clients with separate jobs
+- **Desktop app (everyone): the work.** One small window (Tauri) with tray and system
+  notifications. Sign in (Keycloak in the browser), Accounts, Requests, Settings, and a quick
+  Admin screen for admins. Owners connect a subscription and set a group share; members ask
+  for a share of a specific account (percentage, duration, note); owners grant an adjustable
+  amount (capped by the admin's minimum reserve), decline or revoke. Settings shows the base URL
+  and the user's API key for tools (D4). Mockup: `mockups/app/`.
+- **Web frontend (everyone): metrics, plus admin for admins.** Every user signs in and sees
+  Metrics: requests, tokens, cost, latency, time to first token, errors, sticky routing and a
+  per-model breakdown, scoped to "Me" or "My group"; admins also get "All groups" with a group
+  filter. "Open full metrics" opens the embedded metrics tool (never named in the UI) for custom
+  queries. Admins additionally get the admin console: overview, groups and users, all accounts
+  (with account detail), sharing and limits, model catalog, routing, gateway updates, audit log
+  and system settings. Account management, requests, keys and tool setup are not in the web
+  frontend; they live in the desktop app. Mockup: `mockups/web/`.
+- Both use the same tokens, three themes and quota colours (`ui-contract.md`). People, groups
+  and roles stay in Keycloak.
 
 ### D13. Mockup first, copied 1:1
 Both mockups are approved before implementation. The specs follow them exactly and the live

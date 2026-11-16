@@ -1,6 +1,6 @@
 # mockups
 
-Two approved UIs, same tokens and themes. `app/` is the small native desktop app (Tauri) for every member. `web/` is the full web console for users with the Keycloak admin role (all user views plus the admin console); members who open it get a pointer to the desktop app. Plain ES modules, no build; serve either folder statically. The live apps copy screens, copy and components 1:1 (see `ui-contract.md`, design D12/D13).
+Two approved UIs, same tokens and themes (design D12). `app/` is the small desktop app (Tauri) where everyone does the work: accounts, share requests, grants, endpoint + key. `web/` is the web frontend for everyone: Metrics (me / my group; admins all groups) plus the admin console for admins. Plain ES modules, no build; serve either folder statically. Live clients copy them 1:1 (see `ui-contract.md`).
 
 | File | Purpose |
 |---|---|
@@ -12,4 +12,4 @@ Two approved UIs, same tokens and themes. `app/` is the small native desktop app
 | `app/js/data.js` | Fixtures: `me`, `users`, `providers`, `policy`, `accounts` (windows, split, share, myShare), `incoming`/`outgoing` requests, `tools`, `keycloakGroups`, `server`. |
 | `app/js/html.js` | Escaping `html` tagged template (copied from `web/js/lib/html.js`). |
 | `app/vendor/` | Geist fonts (OFL), Tabler icon sprite (MIT). |
-| `web/` | Full admin web console: user views + admin console, admin-only (`renderBody` gates non-admins). Files listed in `web/AGENTS.md`. |
+| `web/` | Web frontend: Metrics for everyone, admin console for admins (`renderBody` gates admin routes). Files listed in `web/AGENTS.md`. |

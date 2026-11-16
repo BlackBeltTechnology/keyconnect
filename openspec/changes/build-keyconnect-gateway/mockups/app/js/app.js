@@ -173,7 +173,7 @@ function settingsScreen() {
       <div class="row"><span class="grow" id="theme-l">Theme</span><div class="seg" role="group" aria-labelledby="theme-l" style="width:210px">${theme("dark", "Dark")}${theme("light", "Light")}${theme("contrast", "High contrast")}</div></div>
     </div></div>
     <div class="section"><div class="card">
-      <div class="row"><span class="grow"><span class="title" style="display:block">Usage metrics</span><span class="sub">Your requests, tokens and costs</span></span>${btn({ label: "Open", ic: "external-link", kind: "sm", action: "toast", arg: "Opens metrics in the browser (mockup)" })}</div>
+      <div class="row"><span class="grow"><span class="title" style="display:block">Usage metrics</span><span class="sub">Your and your group's requests, tokens and costs, in the browser</span></span><a class="btn sm" href="../web/#/" target="_blank" rel="noopener">${icon("external-link")}Open</a></div>
       ${state.role === "admin" ? html`<button class="row row-btn" data-action="go" data-arg="admin"><span class="grow"><span class="title" style="display:block">Admin</span><span class="sub">Sharing rules, groups, gateway updates</span></span>${icon("chevron-right")}</button>` : ""}
     </div></div>
     <div class="section actions" style="justify-content:space-between"><span class="hint">${D.server.url}</span>${btn({ label: "Sign out", ic: "logout", kind: "sm", action: "signout" })}</div>`;

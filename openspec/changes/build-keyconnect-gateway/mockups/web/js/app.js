@@ -15,16 +15,8 @@ export const state = {
 
 const ROUTES = [
   ["/login", user.login, { bare: true, title: "Sign in" }],
-  ["/", user.overview, { title: "Overview" }],
-  ["/usage", user.usage, { title: "Usage" }],
-  ["/models", user.models, { title: "Models" }],
-  ["/accounts", acct.list, { title: "Accounts" }],
-  ["/accounts/new", acct.connect, { title: "Connect account", parent: ["Accounts", "#/accounts"] }],
-  ["/accounts/:id", acct.detail, { title: "Account", parent: ["Accounts", "#/accounts"] }],
-  ["/keys", user.keys, { title: "API keys" }],
-  ["/tools", user.tools, { title: "Connect tools" }],
-  ["/notifications", user.notifications, { title: "Notifications" }],
-  ["/settings", user.settings, { title: "Settings" }],
+  ["/", user.usage, { title: "Metrics" }],
+  ["/accounts/:id", acct.detail, { title: "Account", admin: true, parent: ["All accounts", "#/admin/accounts"] }],
   ["/admin", admin.overview, { title: "Admin overview", admin: true }],
   ["/admin/users", admin.users, { title: "Groups and users", admin: true }],
   ["/admin/accounts", admin.accountsView, { title: "All accounts", admin: true }],
@@ -36,11 +28,7 @@ const ROUTES = [
   ["/admin/settings", admin.settingsView, { title: "System settings", admin: true }],
 ];
 
-const NAV_USER = [
-  ["/", "Overview", "layout-dashboard"], ["/usage", "Usage", "chart-line"], ["/models", "Models", "cpu"],
-  ["/accounts", "Accounts", "users-group"], ["/keys", "API keys", "key"], ["/tools", "Connect tools", "plug"],
-  ["/notifications", "Notifications", "bell"],
-];
+const NAV_USER = [["/", "Metrics", "chart-line"]];
 const NAV_ADMIN = [
   ["/admin", "Overview", "gauge"], ["/admin/users", "Groups and users", "users"], ["/admin/accounts", "All accounts", "database"],
   ["/admin/policies", "Sharing and limits", "scale"], ["/admin/catalog", "Model catalog", "layers-intersect"], ["/admin/routing", "Routing", "route"],
@@ -63,7 +51,7 @@ function shell(meta, body) {
   const current = path();
   const navLink = ([href, label, ic]) => {
     const active = href === current || (href !== "/" && href !== "/admin" && current.startsWith(href + "/"));
-    const count = href === "/notifications" ? events.filter((e) => e.min < 120).length : href === "/accounts" ? accounts.filter((a) => a.status === "needs_reauth" && a.owner === me.id).length || null : null;
+    const count = null;
     return html`<a class="nav-link" href="#${href}" ${active ? html`aria-current="page"` : ""}>${icon(ic)}<span>${label}</span>${count ? html`<span class="count badge badge-accent">${count}</span>` : ""}</a>`;
   };
   const crumbs = meta.parent ? html`<a href="${meta.parent[1]}" class="muted">${meta.parent[0]}</a>${icon("chevron-right", "icon-sm")}<strong>${meta.title}</strong>`
@@ -71,11 +59,10 @@ function shell(meta, body) {
   return html`<a class="skip-link" href="#main">Skip to content</a>
   <div class="shell" data-nav="${state.nav}">
     <nav class="sidebar" aria-label="Main">
-      <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect <span class="faint" style="font-weight:var(--weight-regular)">Admin</span></a>
+      <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
       ${NAV_USER.map(navLink)}
       ${state.role === "admin" ? html`<div class="nav-section">Admin</div>${NAV_ADMIN.map(navLink)}` : ""}
       <div class="sidebar-foot stack" style="gap:var(--space-2)">
-        <a class="nav-link" href="#/settings" ${current === "/settings" ? html`aria-current="page"` : ""}>${icon("settings")}<span>Settings</span></a>
         <div class="row" style="padding:var(--space-2)">${avatar(me.name)}<div class="grow" style="font-size:var(--text-sm)"><div>${me.name}</div>
           <div class="faint" style="font-size:var(--text-xs)">${state.role === "admin" ? "Administrator" : "Member"} · Keycloak</div></div>
           ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", href: "#/login" })}</div>
@@ -87,7 +74,6 @@ function shell(meta, body) {
         <div class="crumbs">${crumbs}</div>
         <div class="demo-bar">
           ${button({ icon: state.theme === "light" ? "moon" : "sun", variant: "ghost", title: "Switch theme", action: "cycle-theme" })}
-          ${button({ icon: "bell", variant: "ghost", title: "Notifications", href: "#/notifications" })}
         </div>
       </header>
       <main id="main" class="content" tabindex="-1">${body}</main>
@@ -106,7 +92,7 @@ function demoPanel() {
 }
 
 function renderBody(m) {
-  if (!m.meta.bare && state.role !== "admin") return html`<div class="empty">${icon("shield-lock")}<h3>This console is for admins</h3><p>Members use the KeyConnect desktop app to see their accounts, ask for a share and grant requests. The web console needs the admin role in Keycloak.</p><a class="btn" href="#/login">Back to sign in</a></div>`;
+  if (m.meta.admin && state.role !== "admin") return html`<div class="empty">${icon("shield-lock")}<h3>Admins only</h3><p>This page needs the admin role in Keycloak. Your accounts, share requests and grants are in the KeyConnect desktop app.</p><a class="btn" href="#/">Back to metrics</a></div>`;
   if (!m.meta.bare && state.demo === "loading") return skeletonPanels();
   if (!m.meta.bare && state.demo === "error") return errorState({});
   return m.view({ ...m.params, state, empty: state.demo === "empty" });
@@ -119,8 +105,7 @@ export function render() {
   document.title = `${m.meta.title} · KeyConnect`;
   const body = renderBody(m);
   const root = document.getElementById("app");
-  const gated = !m.meta.bare && state.role !== "admin";
-  root.innerHTML = toString(m.meta.bare ? body : gated ? html`<main style="min-height:100vh;display:grid;place-items:center">${body}</main>${demoPanel()}` : shell(m.meta, body));
+  root.innerHTML = toString(m.meta.bare ? body : shell(m.meta, body));
   document.getElementById("overlay-root").innerHTML = state.overlay ? toString(state.overlay()) : "";
   document.getElementById("toast-root").innerHTML = toString(html`${state.toasts.map((t) => html`<div class="toast" role="status">${icon(t.icon || "circle-check")}<div class="grow"><strong>${t.title}</strong>${t.body ? html`<div class="muted">${t.body}</div>` : ""}</div></div>`)}`);
   requestAnimationFrame(mountCharts);

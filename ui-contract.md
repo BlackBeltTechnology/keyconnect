@@ -7,8 +7,8 @@ theme layer on promote). No raw colour or size literals outside the token file.
 Design Read: `native utility app · developers and team admins · calm, small, glanceable · VARIANCE 2 / MOTION 2 / DENSITY 5`
 
 Two surfaces, one token set:
-- **Desktop app** (`mockups/app/`, every member): one 400 px window (Tauri) plus tray and system notifications. Screens: Sign in, Accounts, Requests, Settings, Admin (role-gated). Secondary detail opens as a bottom sheet inside the window. Density 5.
-- **Admin web console** (`mockups/web/`, Keycloak admin role only): sidebar shell with all user views and the admin console. Density 7, metrics-dense. Non-admins see a pointer to the desktop app.
+- **Desktop app** (`mockups/app/`, everyone, where the work happens): one 400 px window (Tauri) plus tray and system notifications. Screens: Sign in, Accounts, Requests, Settings, Admin (role-gated). Secondary detail opens as a bottom sheet inside the window. Density 5.
+- **Web frontend** (`mockups/web/`, everyone): sidebar shell with Metrics (scope Me / My group; admins All groups) and, for the admin role, the admin console. No account management, requests, keys or tool setup here. Density 7, metrics-dense.
 
 ## Themes
 `dark` (default), `light`, `contrast` (high-contrast dark). Each theme defines the same token set.
@@ -33,7 +33,7 @@ Source: `mockups/app/js/app.js` + `styles/app.css`.
 `Segmented` · `Switch` · `Input` / `Textarea` / `Select` (label above) · `Sheet` (bottom sheet dialog, Esc closes) · `Toast` · `Empty` (one CTA) · `Footer status` (connection + tools set up) ·
 `OsNotification` (system notification content: who, what, Review / Later).
 
-### Admin web console
+### Web frontend
 Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBar` + `quotaKey` (owner/grant/public, reserve marker), `Table`, `Tabs`, `Segmented`, `Field`/`Input`/`Select`/`Toggle`, `Alert`, `EmptyState`/`ErrorState`/`SkeletonPanels`, `KV`, `Copyable`, `PageHead`, `Modal`, `Drawer`, `Steps`, `TimeRange`, `Status`, `PlanBadge`, `Avatar`, `ProviderLogo`; charts `Chart` (uPlot), `Gauge`, `Scatter`, `BarList`.
 
 ## Invariants

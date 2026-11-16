@@ -47,9 +47,9 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
   their own group; admins see all groups.
 - **Usage KPIs.** Per-user KPI API and per-user Grafana (each user sees only their own data and
   the accounts they own or can use).
-- **Admin web console.** Full LiteLLM-style web console for the Keycloak admin role: all user
-  views plus groups and users, accounts, policies, catalog, routing, updates, audit, settings
-  (`mockups/web`). Members are pointed to the desktop app.
+- **Web frontend.** For everyone: Metrics scoped to me or my group (admins: all groups) and a
+  link to the full metrics view. Admins also get the admin console: groups and users, accounts,
+  policies, catalog, routing, updates, audit, settings (`mockups/web`).
 - **Small native desktop app.** One small window (Tauri) with tray and notifications: sign in,
   accounts, ask for a share, grant/decline requests, settings, admin. Mockup in `mockups/app`;
   specs follow it exactly. Admins also get a quick Admin screen here.
@@ -75,7 +75,7 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
 - `usage-kpis`: per-user KPI API scoped to the caller's group, per-user metrics, admin dashboards across groups.
 - `desktop-client`: the small native app (sign in, accounts, share requests and grants, endpoint and key, quick admin screen).
-- `admin-console`: the admin-only web console (user views + full admin console).
+- `web-frontend`: metrics for every user (me / my group, admins all groups) and the admin console for admins.
 
 ### Modified Capabilities
 - (none: greenfield project)
