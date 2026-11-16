@@ -9,7 +9,7 @@ const state = {
   theme: localStorage.getItem("kc-app-theme") || "dark",
   open: {}, sheet: null, toast: null, draft: {},
   accounts: structuredClone(D.accounts), incoming: structuredClone(D.incoming), outgoing: structuredClone(D.outgoing),
-  policy: { ...D.policy },
+  policy: { ...D.policy }, chain: [...D.chain],
   prefs: { launchAtLogin: true, notify: true, nRequests: true, nAnswers: true, nLogin: true, nQuota: false },
 };
 
@@ -21,26 +21,30 @@ const acc = (id) => state.accounts.find((a) => a.id === id);
 const mine = (a) => a.owner === D.me.id;
 const binding = (a) => a.windows.reduce((m, w) => (w.used > m.used ? w : m), a.windows[0]);
 const free = (a) => 100 - binding(a).used;
-const shared = (a) => a.share.public + a.share.grants.reduce((s, g) => s + g.pct, 0);
-const room = (a) => Math.max(0, 100 - state.policy.minReserve - shared(a));
+const given = (a) => a.share.gives.reduce((s, g) => s + g.pct, 0);
+const room = (a) => Math.max(0, Math.min(state.policy.maxGift, a.share.limit - given(a)));
 const grantee = (to) => D.users[to].name;
 const myLeft = (a) => Math.max(0, Math.min(a.myShare.pct - a.myShare.used, free(a)));
+const EVERY = { "5-hour": "every 5 hours", Weekly: "every week", Month: "every month", Daily: "every day" };
+const every = (a) => EVERY[binding(a).label] || "every reset";
 const sharingLine = (a) => {
-  const parts = [a.share.public ? `${a.share.public}% group` : "", ...a.share.grants.map((g) => `${g.pct}% ${D.first(g.to)}`)].filter(Boolean);
-  return parts.length ? `Shared: ${parts.join(", ")}` : "Not shared";
+  if (!a.share.open && !a.share.gives.length) return "Only you use it";
+  const parts = [a.share.open ? `Group can use it up to ${a.share.limit}%` : "", ...a.share.gives.map((g) => `${D.first(g.to)} gets ${g.pct}%`)].filter(Boolean);
+  return parts.join(" · ");
 };
 
-/** Split bar with its own key (approved colours: owner amber, grants teal, public stone). */
+/** Who used this window (you amber, people you give to teal, rest of group stone) + where others stop. */
 const split = (a, w) => {
-  const s = w.split; const who = D.first(a.owner);
-  const items = [["owner", who, s.owner], ["grant", "Grants", s.grant], ["public", "Group", s.public]].filter((i) => i[2] > 0);
-  return html`<div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${w.used}" aria-label="${a.name} ${w.label} window, ${w.used}% used">
-      ${items.map(([k, , p]) => html`<i class="${k}" style="width:${p}%"></i>`)}</div>
-    ${items.length ? html`<div class="key">${items.map(([k, l, p]) => html`<span><i class="${k}"></i>${l} <b>${p}%</b></span>`)}</div>` : ""}`;
+  const s = w.split; const who = mine(a) ? "You" : D.first(a.owner);
+  const items = [["owner", who, s.owner], ["grant", mine(a) ? "Your gifts" : "Gifts", s.grant], ["public", "Group", s.public]].filter((i) => i[2] > 0);
+  const stop = a.share.open || a.share.gives.length ? a.share.limit : null;
+  return html`<div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${w.used}" aria-label="${a.name}: ${w.used}% of this ${w.label.toLowerCase()} window used${stop ? `, others stop at ${stop}%` : ""}">
+      ${items.map(([k, , p]) => html`<i class="${k}" style="width:${p}%"></i>`)}${stop ? html`<span class="stop" style="left:${stop}%" title="Others stop here"></span>` : ""}</div>
+    ${items.length ? html`<div class="key">${items.map(([k, l, p]) => html`<span><i class="${k}"></i>${l} <b>${p}%</b></span>`)}${stop ? html`<span><i class="stop-key"></i>Others stop at <b>${stop}%</b></span>` : ""}</div>` : ""}`;
 };
 const myBar = (a) => {
   const used = (a.myShare.used / a.myShare.pct) * 100;
-  return html`<div class="bar" role="meter" aria-valuemin="0" aria-valuemax="${a.myShare.pct}" aria-valuenow="${a.myShare.used}" aria-label="Your use of ${a.name}">
+  return html`<div class="bar" role="meter" aria-valuemin="0" aria-valuemax="${a.myShare.pct}" aria-valuenow="${a.myShare.used}" aria-label="Your tokens from ${a.name}">
     <i class="${used >= 90 ? "danger" : used >= 75 ? "warn" : "mine"}" style="width:${used}%"></i></div>`;
 };
 
@@ -54,7 +58,7 @@ function setup() {
       <label class="field"><span class="label">Or enter the server address</span><input class="input" placeholder="https://keyconnect.example.com" aria-label="Server address" autocomplete="url"></label>`,
     () => waiting ? html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Your company sign-in (Keycloak) opened in the browser.</p>`
       : html`<h1>Sign in</h1><p class="muted">Opens your company sign-in (Keycloak) in the browser. The app never sees your password.</p>`,
-    () => html`<h1>What should notify you?</h1><div class="card" style="padding:0 var(--space-3)">${sw("nRequests", "Someone asks for a share", "Grant or decline from the notification")}${sw("nAnswers", "Your request is answered")}${sw("nLogin", "A login is about to expire", "One click to sign in again")}${sw("nQuota", "Your share is almost used up")}</div>`,
+    () => html`<h1>What should notify you?</h1><div class="card" style="padding:0 var(--space-3)">${sw("nRequests", "Someone asks you for tokens", "Say yes or no right in the notification")}${sw("nAnswers", "Someone answers your ask")}${sw("nLogin", "A login is about to expire", "One click to sign in again")}${sw("nQuota", "Tokens someone gives you are almost gone")}</div>`,
     () => html`<h1>Runs in the background</h1><p class="muted">KeyConnect lives in the menu bar (system tray on Windows and Linux). Click the icon for quick actions. Tools connect through <b>API access</b> on the website, not through this app.</p>
       <div class="card" style="padding:0 var(--space-3)">${sw("launchAtLogin", "Open at login")}</div>`,
   ][st]();
@@ -78,31 +82,30 @@ function tabs() {
   const n = state.incoming.length;
   return html`<div class="tabs" role="tablist" aria-label="Sections">
     <button class="tab" role="tab" aria-selected="${state.screen === "accounts"}" data-action="go" data-arg="accounts">Accounts</button>
-    <button class="tab" role="tab" aria-selected="${state.screen === "requests"}" data-action="go" data-arg="requests">Requests${n ? html`<span class="count" aria-label="${n} waiting">${n}</span>` : ""}</button>
+    <button class="tab" role="tab" aria-selected="${state.screen === "requests"}" data-action="go" data-arg="requests">Asks${n ? html`<span class="count" aria-label="${n} waiting">${n}</span>` : ""}</button>
   </div>`;
 }
 
 function ownRow(a) {
   const open = state.open[a.id]; const w = binding(a);
-  const d = state.draft[a.id] || (state.draft[a.id] = { public: a.share.public });
-  const keeps = 100 - d.public - a.share.grants.reduce((s, g) => s + g.pct, 0);
+  const d = state.draft[a.id] || (state.draft[a.id] = { open: a.share.open, limit: a.share.limit, spare: a.share.spare });
   return html`<div class="card">
     <button class="row row-btn" data-action="toggle" data-arg="${a.id}" aria-expanded="${!!open}">
       <span class="logo" aria-hidden="true">${a.short}</span>
       <span class="grow"><span class="title" style="display:block">${a.name}</span>
         ${a.status === "needs_login" ? html`<span class="badge danger">${icon("alert-triangle")}Sign in again</span>` : html`<span class="sub">${sharingLine(a)}</span>`}</span>
-      <span class="free"><b>${free(a)}%</b><span class="sub">free</span></span>
+      <span class="free"><b>${free(a)}%</b><span class="sub">left</span></span>
     </button>
-    <div style="padding:0 var(--space-3) var(--space-3)">${split(a, w)}<p class="hint" style="margin-top:2px">${w.label} window resets in ${w.resetIn}</p></div>
+    <div style="padding:0 var(--space-3) var(--space-3)">${split(a, w)}<p class="hint" style="margin-top:2px">New tokens in ${w.resetIn}</p></div>
     ${open ? html`<div class="expand">
-      ${a.windows.length > 1 ? a.windows.filter((x) => x !== w).map((x) => html`<div><div class="kv"><span>${x.label} window</span><span class="num">${x.used}% used · resets in ${x.resetIn}</span></div>${split(a, x)}</div>`) : ""}
-      <div class="field">
-        <div class="kv"><label for="pub-${a.id}">Everyone in ${D.me.group} may use</label><span class="num" data-out="pub-${a.id}">${d.public}%</span></div>
-        <input type="range" id="pub-${a.id}" min="0" max="${100 - state.policy.minReserve - a.share.grants.reduce((s, g) => s + g.pct, 0)}" step="5" value="${d.public}" data-bind="public" data-arg="${a.id}">
-      </div>
-      ${a.share.grants.length ? html`<div class="field"><span class="label">Granted on request</span>
-        ${a.share.grants.map((g, i) => html`<div class="kv" style="align-items:center"><span style="color:var(--text)">${grantee(g.to)}</span><span class="row" style="padding:0;gap:var(--space-2)"><span class="num">${g.pct}%</span>${btn({ ic: "x", kind: "ghost sm", action: "revoke", arg: `${a.id}:${i}`, title: `Revoke ${grantee(g.to)}` })}</span></div>`)}</div>` : ""}
-      <p class="hint" data-out="keeps-${a.id}">You keep at least ${keeps}% for yourself (admin minimum ${state.policy.minReserve}%).</p>
+      <label class="kv" style="align-items:center"><span style="color:var(--text)">Let my group use it</span><input type="checkbox" class="switch" ${d.open ? "checked" : ""} data-bind="open" data-arg="${a.id}"></label>
+      ${d.open || a.share.gives.length ? html`<div class="field">
+        <div class="kv"><label for="lim-${a.id}">Don't let others go over</label><span class="mid-pct" data-out="lim-${a.id}">${d.limit}%</span></div>
+        <input type="range" id="lim-${a.id}" min="10" max="${state.policy.maxLimit}" step="5" value="${d.limit}" data-bind="limit" data-arg="${a.id}">
+        <p class="say" data-out="say-${a.id}">Others can use your tokens until ${d.limit}% are used. The other ${100 - d.limit}% are always yours.</p></div>
+      <label class="kv" style="align-items:flex-start;gap:var(--space-3)"><span><span style="color:var(--text);display:block">Give away what I won't use</span><span class="hint">Just before new tokens arrive, others can use what's left over. You couldn't use it anyway.</span></span><input type="checkbox" class="switch" ${d.spare ? "checked" : ""} data-bind="spare" data-arg="${a.id}"></label>` : html`<p class="hint">Only you can use it. Turn this on to let people in ${D.me.group} use some of your tokens.</p>`}
+      ${a.share.gives.length ? html`<div class="field"><span class="label">You give</span>
+        ${a.share.gives.map((g, i) => html`<div class="kv" style="align-items:center"><span style="color:var(--text)">${grantee(g.to)} · ${g.pct}% ${every(a)}</span>${btn({ label: "Stop", kind: "ghost sm", action: "revoke", arg: `${a.id}:${i}` })}</div>`)}</div>` : ""}
       <div class="actions">${btn({ label: "Disconnect", kind: "ghost sm danger-text", action: "toast", arg: `${a.name} disconnected (mockup)` })}${btn({ label: "Save", kind: "primary sm", action: "save-share", arg: a.id })}</div>
     </div>` : ""}
   </div>`;
@@ -112,59 +115,71 @@ function sharedRow(a) {
   const left = myLeft(a); const w = binding(a);
   return html`<div class="card"><div class="row" style="padding-bottom:0">
       <span class="logo" aria-hidden="true">${a.short}</span>
-      <span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">${D.users[a.owner].name} · ${a.myShare.pct}% for you</span></span>
-      <span class="free"><b>${left}%</b><span class="sub">left</span></span></div>
+      <span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">${D.first(a.owner)} gives you ${a.myShare.pct}% ${every(a)}</span></span>
+      <span class="free"><b>${left}%</b><span class="sub">left for you</span></span></div>
     <div style="padding:0 var(--space-3) var(--space-3)">${myBar(a)}
-      <div class="kv" style="font-size:var(--text-xs);align-items:center"><span>You used ${a.myShare.used}% · resets in ${w.resetIn}</span>${btn({ label: "Ask for more", kind: "ghost sm", action: "request", arg: a.id })}</div></div>
+      <div class="kv" style="font-size:var(--text-xs);align-items:center"><span>You used ${a.myShare.used}% · new tokens in ${w.resetIn}</span>${btn({ label: "Ask for more", kind: "ghost sm", action: "request", arg: a.id })}</div></div>
   </div>`;
 }
 
 function otherRow(a) {
   const pend = state.outgoing.find((o) => o.account === a.id && o.status === "pending");
-  const scope = a.status === "needs_login" ? "Owner needs to sign in again" : a.share.grants.length ? `Shared with ${a.share.grants.map((g) => D.first(g.to)).join(", ")}` : "Not shared";
+  const who = D.first(a.owner);
+  const scope = a.status === "needs_login" ? `${who} needs to sign in again` : a.share.open ? `Group can use it up to ${a.share.limit}%` : `Only ${who} uses it`;
   return html`<div class="card"><div class="row">
     <span class="logo" aria-hidden="true">${a.short}</span>
     <span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">${D.users[a.owner].name} · ${scope}</span></span>
-    ${pend ? html`<span class="badge accent">${icon("hourglass")}Asked ${pend.pct}%</span>`
-      : btn({ label: "Request", kind: "sm", action: "request", arg: a.id, disabled: a.status === "needs_login" })}
+    ${pend ? html`<span class="badge accent">${icon("hourglass")}Asked for ${pend.pct}%</span>`
+      : btn({ label: `Ask ${who}`, kind: "sm", action: "request", arg: a.id, disabled: a.status === "needs_login" })}
   </div></div>`;
 }
 
+function chainCard() {
+  const label = (id) => { if (id === "pool") return ["Group's spare tokens", "Shared accounts in " + D.me.group]; const a = acc(id);
+    return mine(a) ? [a.name, "Your account"] : [a.name, `${D.first(a.owner)} gives you ${a.myShare.pct}%`]; };
+  return html`<div class="section"><div class="section-head"><h2>Where your tokens come from</h2></div>
+    <div class="card chain"><p class="hint" style="padding:var(--space-3) var(--space-3) 0">When one runs out, KeyConnect uses the next one. Your tools don't notice.</p>
+      <ol>${state.chain.map((id, i) => { const [t, sub] = label(id); return html`<li><span class="n">${i + 1}</span><span class="grow"><span class="title" style="display:block">${t}</span><span class="sub">${sub}</span></span>
+        ${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${t} down`, disabled: i === state.chain.length - 1 })}${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${t} up`, disabled: i === 0 })}</li>`; })}</ol></div></div>`;
+}
+
 function accountsScreen() {
-  if (state.empty) return html`<div class="empty">${icon("plug")}<p>No accounts yet. Connect a subscription you own, or ask someone in ${D.me.group} for a share of theirs.</p>${btn({ label: "Connect account", ic: "plus", kind: "primary", action: "connect" })}</div>`;
+  if (state.empty) return html`<div class="empty">${icon("plug")}<p>No accounts yet. Connect a subscription you pay for, or ask someone in ${D.me.group} for some of their tokens.</p>${btn({ label: "Connect account", ic: "plus", kind: "primary", action: "connect" })}</div>`;
   const own = state.accounts.filter(mine), sh = state.accounts.filter((a) => !mine(a) && a.myShare), rest = state.accounts.filter((a) => !mine(a) && !a.myShare);
   return html`
     <div class="section"><div class="section-head"><h2>Your accounts</h2>${btn({ label: "Connect", ic: "plus", kind: "ghost sm", action: "connect" })}</div>${own.map(ownRow)}</div>
-    <div class="section"><div class="section-head"><h2>Shared with you</h2></div>${sh.map(sharedRow)}</div>
-    <div class="section"><div class="section-head"><h2>Other accounts in ${D.me.group}</h2></div>${rest.map(otherRow)}</div>`;
+    <div class="section"><div class="section-head"><h2>People give you</h2></div>${sh.map(sharedRow)}</div>
+    ${chainCard()}
+    <div class="section"><div class="section-head"><h2>Ask someone in ${D.me.group}</h2></div>${rest.map(otherRow)}</div>`;
 }
 
 function incomingCard(r) {
-  const a = acc(r.account); const max = Math.min(room(a), state.policy.maxGrant);
+  const a = acc(r.account); const max = room(a);
   const d = state.draft[r.id] || (state.draft[r.id] = { pct: Math.min(r.pct, max) });
+  const ev = every(a);
   return html`<div class="card" style="padding:var(--space-3);display:grid;gap:var(--space-3)">
     <div class="row" style="padding:0;align-items:flex-start"><span class="avatar" aria-hidden="true">${D.initials(r.from)}</span>
-      <span class="grow"><span class="title" style="display:block;white-space:normal">${D.users[r.from].name} asks for ${r.pct}%</span><span class="sub">${a.name} · ${r.duration} · ${r.ago}</span></span></div>
-    ${r.note ? html`<p class="note">${r.note}</p>` : ""}
-    <div class="field"><div class="kv"><label for="g-${r.id}">Grant</label><span class="num" data-out="g-${r.id}">${d.pct}%</span></div>
+      <span class="grow"><span class="title" style="display:block;white-space:normal">${D.first(r.from)} asks: can I get ${r.pct}% of your ${a.name} ${ev}?</span><span class="sub">${r.duration === "Until stopped" ? "Until you stop it" : `For ${r.duration}`} · ${r.ago}</span></span></div>
+    ${r.note ? html`<p class="note">"${r.note}"</p>` : ""}
+    <div class="field"><div class="kv"><label for="g-${r.id}">Give ${D.first(r.from)}</label><span class="mid-pct" data-out="g-${r.id}">${d.pct}%</span></div>
       <input type="range" id="g-${r.id}" min="5" max="${max}" step="5" value="${d.pct}" data-bind="grant" data-arg="${r.id}">
-      <p class="hint">You can grant up to ${max}% and still keep your ${state.policy.minReserve}% minimum.</p></div>
-    <div class="actions">${btn({ label: "Decline", kind: "sm", action: "decline", arg: r.id })}<button type="button" class="btn primary sm" data-action="grant" data-arg="${r.id}" data-out="gb-${r.id}">Grant ${d.pct}%</button></div>
+      <p class="hint">Fresh ${ev}. It comes out of the ${a.share.limit}% others may use, so your ${100 - a.share.limit}% stay yours.</p></div>
+    <div class="actions">${btn({ label: "No thanks", kind: "sm", action: "decline", arg: r.id })}<button type="button" class="btn primary sm" data-action="grant" data-arg="${r.id}" data-out="gb-${r.id}">Yes, give ${d.pct}%</button></div>
   </div>`;
 }
 
 function requestsScreen() {
-  const st = { pending: ["accent", "hourglass", "Waiting"], granted: ["ok", "circle-check", "Granted"], declined: ["", "circle-x", "Declined"] };
+  const st = { pending: ["accent", "hourglass", "Waiting"], granted: ["ok", "circle-check", "Said yes"], declined: ["", "circle-x", "Said no"] };
   return html`
-    <div class="section"><div class="section-head"><h2>Waiting for you</h2></div>
-      ${state.incoming.length ? state.incoming.map(incomingCard) : html`<div class="card empty" style="padding:var(--space-4)">${icon("circle-check")}<p>No requests waiting.</p></div>`}</div>
-    <div class="section"><div class="section-head"><h2>Your requests</h2></div>
+    <div class="section"><div class="section-head"><h2>People asking you</h2></div>
+      ${state.incoming.length ? state.incoming.map(incomingCard) : html`<div class="card empty" style="padding:var(--space-4)">${icon("circle-check")}<p>Nobody is asking right now.</p></div>`}</div>
+    <div class="section"><div class="section-head"><h2>You asked</h2></div>
       ${state.outgoing.length ? state.outgoing.map((o) => { const a = acc(o.account); const [tone, ic, label] = st[o.status];
         return html`<div class="card"><div class="row" style="align-items:flex-start"><span class="logo" aria-hidden="true">${a.short}</span>
-          <span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">Asked ${D.users[o.to].name} for ${o.pct}% · ${o.ago}</span>
+          <span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">${o.status === "granted" ? `${D.first(o.to)} gives you ${o.granted}% ${every(a)}` : `You asked ${D.first(o.to)} for ${o.pct}% ${every(a)}`} · ${o.ago}</span>
             ${o.reason ? html`<p class="sub" style="margin-top:var(--space-1)">"${o.reason}"</p>` : ""}</span>
-          <span class="badge ${tone}">${icon(ic)}${label}${o.granted ? ` ${o.granted}%` : ""}</span></div></div>`; })
-        : html`<p class="hint">You haven't asked for anything yet.</p>`}</div>`;
+          <span class="badge ${tone}">${icon(ic)}${label}</span></div></div>`; })
+        : html`<p class="hint">You haven't asked anyone yet.</p>`}</div>`;
 }
 
 function settingsScreen() {
@@ -192,11 +207,11 @@ function adminScreen() {
   return html`
     <div class="card" style="margin-bottom:var(--space-4)"><div class="row"><span class="grow"><span class="title" style="display:block">Full admin console</span><span class="sub">Users, all accounts, catalog, routing, audit log</span></span><a class="btn sm" href="../web/#/admin" target="_blank" rel="noopener">${icon("external-link")}Open</a></div></div>
     <div class="section" style="margin-top:0"><div class="section-head"><h2>Sharing rules</h2></div><div class="card" style="padding:var(--space-3);display:grid;gap:var(--space-4)">
-      <div class="field"><div class="kv"><label for="min-res">Owners always keep at least</label><span class="num" data-out="min-res">${p.minReserve}%</span></div>
-        <input type="range" id="min-res" min="10" max="90" step="5" value="${p.minReserve}" data-bind="policy" data-arg="minReserve"></div>
-      <div class="field"><div class="kv"><label for="max-g">Largest single grant</label><span class="num" data-out="max-g">${p.maxGrant}%</span></div>
-        <input type="range" id="max-g" min="5" max="60" step="5" value="${p.maxGrant}" data-bind="policy" data-arg="maxGrant"></div>
-      <label class="kv" style="align-items:center"><span>Unanswered requests expire after</span><select class="input" style="width:110px;height:var(--control-h-sm)"><option>3 days</option><option selected>7 days</option><option>14 days</option></select></label>
+      <div class="field"><div class="kv"><label for="max-lim">Owners can let others use up to</label><span class="num" data-out="max-lim">${p.maxLimit}%</span></div>
+        <input type="range" id="max-lim" min="20" max="100" step="5" value="${p.maxLimit}" data-bind="policy" data-arg="maxLimit"><p class="hint">Every owner keeps at least ${100 - p.maxLimit}% for themselves.</p></div>
+      <div class="field"><div class="kv"><label for="max-g">Biggest gift to one person</label><span class="num" data-out="max-g">${p.maxGift}%</span></div>
+        <input type="range" id="max-g" min="5" max="60" step="5" value="${p.maxGift}" data-bind="policy" data-arg="maxGift"></div>
+      <label class="kv" style="align-items:center"><span>Unanswered asks expire after</span><select class="input" style="width:110px;height:var(--control-h-sm)"><option>3 days</option><option selected>7 days</option><option>14 days</option></select></label>
     </div></div>
     <div class="section"><div class="section-head"><h2>Groups</h2></div><div class="card"><div class="row"><span class="grow"><span class="title" style="display:block">${D.groupCount} groups, ${Object.keys(D.users).length} people in ${D.me.group}</span><span class="sub">Each group is separate: people see and share only inside their own group. Groups and people are managed in Keycloak.</span></span>${btn({ label: "Keycloak", ic: "external-link", kind: "sm", action: "toast", arg: "Opens Keycloak admin (mockup)" })}</div></div></div>
     <div class="section"><div class="section-head"><h2>Gateway</h2></div><div class="card" style="padding:var(--space-3);display:grid;gap:var(--space-2)">
@@ -213,13 +228,14 @@ function sheet() {
   let body;
   if (s.type === "request") {
     const a = acc(s.account); const d = s;
-    body = html`<div class="sheet-head"><h2 id="sheet-t">Ask for a share</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
-      <div class="row card"><span class="logo" aria-hidden="true">${a.short}</span><span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">Owned by ${D.users[a.owner].name} · ${free(a)}% free right now</span></span></div>
-      <div class="field"><div class="kv" style="align-items:baseline"><label for="rq-pct">How much of each window</label><span class="big-pct" data-out="rq-pct">${d.pct}%</span></div>
-        <input type="range" id="rq-pct" min="5" max="${state.policy.maxGrant}" step="5" value="${d.pct}" data-bind="req"></div>
-      <div class="field"><span class="label" id="dur-l">For how long</span><div class="seg" role="group" aria-labelledby="dur-l">${["1 day", "1 week", "Until revoked"].map((x) => html`<button type="button" aria-pressed="${d.duration === x}" data-action="duration" data-arg="${x}">${x}</button>`)}</div></div>
-      <label class="field"><span class="label">Note for ${D.first(a.owner)} (optional)</span><textarea class="input" placeholder="What do you need it for?" data-bind="note"></textarea></label>
-      <div class="actions">${btn({ label: "Cancel", kind: "ghost", action: "close" })}${btn({ label: "Send request", kind: "primary", action: "send-request" })}</div>`;
+    body = html`<div class="sheet-head"><h2 id="sheet-t">Ask ${D.first(a.owner)} for tokens</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
+      <div class="row card"><span class="logo" aria-hidden="true">${a.short}</span><span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">${D.users[a.owner].name} · ${free(a)}% left right now</span></span></div>
+      <div class="field"><div class="kv" style="align-items:baseline"><label for="rq-pct">How much ${every(a)}?</label><span class="big-pct" data-out="rq-pct">${d.pct}%</span></div>
+        <input type="range" id="rq-pct" min="5" max="${state.policy.maxGift}" step="5" value="${d.pct}" data-bind="req"></div>
+      <div class="field"><span class="label" id="dur-l">For how long?</span><div class="seg" role="group" aria-labelledby="dur-l">${["1 day", "1 week", "Until stopped"].map((x) => html`<button type="button" aria-pressed="${d.duration === x}" data-action="duration" data-arg="${x}">${x}</button>`)}</div></div>
+      <label class="field"><span class="label">Message for ${D.first(a.owner)} (optional)</span><textarea class="input" placeholder="What do you need it for?" data-bind="note"></textarea></label>
+      <p class="hint">If ${D.first(a.owner)} says yes, you get this much fresh ${every(a)}. When it runs out, KeyConnect uses your next source.</p>
+      <div class="actions">${btn({ label: "Cancel", kind: "ghost", action: "close" })}${btn({ label: "Send", kind: "primary", action: "send-request" })}</div>`;
   } else if (s.type === "connect") {
     const p = D.providers.find((x) => x.id === s.provider);
     body = html`<div class="sheet-head"><h2 id="sheet-t">${p ? `Connect ${p.name}` : "Connect an account"}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
@@ -256,8 +272,8 @@ function osNote() {
   const r = state.incoming[0];
   if (!state.osNote || !r || state.screen === "setup" || !state.prefs.notify || !state.prefs.nRequests) return "";
   return html`<div class="os-note" role="status"><span class="mark">K</span><div class="grow"><strong style="display:block">KeyConnect</strong>
-    <span class="muted">${D.users[r.from].name} asks for ${r.pct}% of ${acc(r.account).name}</span>
-    <div class="actions" style="justify-content:flex-start;margin-top:var(--space-2)">${btn({ label: `Grant ${r.pct}%`, kind: "primary sm", action: "grant", arg: r.id })}${btn({ label: "Review", kind: "sm", action: "review" })}${btn({ label: "Later", kind: "ghost sm", action: "note-off" })}</div></div></div>`;
+    <span class="muted">${D.first(r.from)} wants tokens: can ${D.first(r.from) === "Kenji" || D.first(r.from) === "Tomás" ? "he" : "she"} get ${r.pct}% of your ${acc(r.account).name} ${every(acc(r.account))}?</span>
+    <div class="actions" style="justify-content:flex-start;margin-top:var(--space-2)">${btn({ label: `Yes, give ${Math.min(r.pct, room(acc(r.account)))}%`, kind: "primary sm", action: "grant", arg: r.id })}${btn({ label: "Open", kind: "sm", action: "review" })}${btn({ label: "Later", kind: "ghost sm", action: "note-off" })}</div></div></div>`;
 }
 
 function trayMenu() {
@@ -265,8 +281,8 @@ function trayMenu() {
   const n = state.incoming.length;
   const item = (label, action, arg = "", extra = "") => html`<button type="button" role="menuitem" data-action="${action}" data-arg="${arg}">${label}${extra}</button>`;
   return html`<div class="tray-menu" role="menu" aria-label="Tray menu">
-    ${item(`Requests waiting`, "go", "requests", n ? html`<span class="count">${n}</span>` : "")}
-    ${item("Ask for a share…", "go", "accounts")}${item("Connect an account…", "connect")}<hr>
+    ${item(`People asking you`, "go", "requests", n ? html`<span class="count">${n}</span>` : "")}
+    ${item("Ask for tokens…", "go", "accounts")}${item("Connect an account…", "connect")}<hr>
     ${item("Open metrics", "toast", "Opens the website metrics (mockup)")}${item("API access", "toast", "Opens API access on the website (mockup)")}<hr>
     ${item("Settings…", "go", "settings")}${item("Quit KeyConnect", "toast", "Quit (mockup)")}</div>`;
 }
@@ -274,7 +290,7 @@ function trayMenu() {
 function mockBar() {
   const sel = (id, label, opts, val) => html`<label><span class="sr-only">${label}</span><select data-mock="${id}" aria-label="${label}">${opts.map(([v, l]) => html`<option value="${v}" ${v === val ? "selected" : ""}>${l}</option>`)}</select></label>`;
   return html`<div class="mock-bar"><b>Mockup</b>
-    ${sel("screen", "Screen", [["setup", "Setup wizard"], ["accounts", "Accounts"], ["requests", "Requests"], ["settings", "Settings"], ["admin", "Admin"]], state.screen)}
+    ${sel("screen", "Screen", [["setup", "Setup wizard"], ["accounts", "Accounts"], ["requests", "Asks"], ["settings", "Settings"], ["admin", "Admin"]], state.screen)}
     ${sel("role", "Role", [["user", "Member"], ["admin", "Admin"]], state.role)}
     ${sel("empty", "Data", [["0", "With data"], ["1", "New user"]], state.empty ? "1" : "0")}
     ${sel("theme", "Theme", [["dark", "Dark"], ["light", "Light"], ["contrast", "High contrast"]], state.theme)}
@@ -288,7 +304,7 @@ function render() {
   document.documentElement.dataset.theme = state.theme;
   const tray = state.screen !== "setup";
   document.getElementById("root").innerHTML = toString(html`<div class="menubar" aria-hidden="true"><span class="grow"></span><span class="tray-icon ${tray ? "on" : ""}">K${state.incoming.length ? html`<i></i>` : ""}</span><span>Wed 14:32</span></div>
-  <div class="stage ${tray ? "tray" : ""}">${windowView()}<div class="stage-side">${osNote()}${osNote() ? html`<p class="hint">System notification with quick actions, shown when someone asks for a share.</p>` : ""}${trayMenu()}${trayMenu() ? html`<p class="hint">Right-click on the tray icon: quick actions without opening the popover.</p>` : ""}</div></div>${mockBar()}`);
+  <div class="stage ${tray ? "tray" : ""}">${windowView()}<div class="stage-side">${osNote()}${osNote() ? html`<p class="hint">System notification when someone asks you for tokens. Answer right there.</p>` : ""}${trayMenu()}${trayMenu() ? html`<p class="hint">Right-click on the tray icon: quick actions without opening the popover.</p>` : ""}</div></div>${mockBar()}`);
   const b = document.getElementById("body"); if (b) b.scrollTop = scroll;
 }
 const toast = (msg) => { state.toast = msg; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { state.toast = null; render(); }, 2600); };
@@ -306,16 +322,19 @@ const actions = {
   duration: (x) => { state.sheet.duration = x; },
   "send-request": () => { const s = state.sheet; const a = acc(s.account);
     state.outgoing.unshift({ id: `o${Date.now()}`, to: a.owner, account: a.id, pct: s.pct, status: "pending", ago: "Just now" });
-    state.sheet = null; return `Request sent to ${D.users[a.owner].name}`; },
+    state.sheet = null; return `Sent. ${D.first(a.owner)} gets a notification.`; },
   connect: () => { state.sheet = { type: "connect", provider: "" }; },
   pick: (id) => { state.sheet.provider = id; },
   connected: () => { const p = D.providers.find((x) => x.id === state.sheet.provider); state.sheet = null; state.empty = false; return `${p.name} connected. Not shared until you choose.`; },
   close: () => { state.sheet = null; },
-  "save-share": (id) => { const a = acc(id); a.share.public = state.draft[id].public; state.open[id] = false; return `${a.name}: ${a.share.public}% public saved`; },
-  revoke: (arg) => { const [id, i] = arg.split(":"); const a = acc(id); const g = a.share.grants.splice(+i, 1)[0]; return `Revoked ${grantee(g.to)}`; },
-  grant: (id) => { const r = state.incoming.find((x) => x.id === id); const a = acc(r.account); const pct = state.draft[id]?.pct ?? Math.min(r.pct, room(a), state.policy.maxGrant); if (state.osNote && r === state.incoming[0]) state.osNote = false;
-    a.share.grants.push({ to: r.from, pct }); state.incoming = state.incoming.filter((x) => x !== r); return `Granted ${D.first(r.from)} ${pct}% of ${a.name}`; },
-  decline: (id) => { const r = state.incoming.find((x) => x.id === id); state.incoming = state.incoming.filter((x) => x !== r); return `Declined ${D.first(r.from)}'s request`; },
+  "save-share": (id) => { const a = acc(id); const d = state.draft[id]; Object.assign(a.share, { open: d.open, limit: d.limit, spare: d.spare }); state.open[id] = false;
+    return a.share.open ? `Saved. Others stop at ${a.share.limit}% of ${a.name}.` : `Saved. Only you use ${a.name}.`; },
+  revoke: (arg) => { const [id, i] = arg.split(":"); const a = acc(id); const g = a.share.gives.splice(+i, 1)[0]; return `${D.first(g.to)} no longer gets tokens from ${a.name}`; },
+  "chain-up": (i) => { i = +i; const c = state.chain; [c[i - 1], c[i]] = [c[i], c[i - 1]]; },
+  "chain-down": (i) => { i = +i; const c = state.chain; [c[i + 1], c[i]] = [c[i], c[i + 1]]; },
+  grant: (id) => { const r = state.incoming.find((x) => x.id === id); const a = acc(r.account); const pct = state.draft[id]?.pct ?? Math.min(r.pct, room(a)); if (state.osNote && r === state.incoming[0]) state.osNote = false;
+    a.share.gives.push({ to: r.from, pct }); state.incoming = state.incoming.filter((x) => x !== r); return `${D.first(r.from)} now gets ${pct}% of ${a.name} ${every(a)}`; },
+  decline: (id) => { const r = state.incoming.find((x) => x.id === id); state.incoming = state.incoming.filter((x) => x !== r); return `Told ${D.first(r.from)} no, nicely`; },
   theme: (t) => { state.theme = t; localStorage.setItem("kc-app-theme", t); },
   pref: (k) => { state.prefs[k] = !state.prefs[k]; },
   review: () => { state.screen = "requests"; state.osNote = false; },
@@ -332,9 +351,9 @@ document.addEventListener("input", (e) => {
   const el = e.target; const b = el.dataset.bind; if (!b) return;
   const v = el.type === "range" ? +el.value : el.value;
   const out = (k, t) => document.querySelectorAll(`[data-out="${k}"]`).forEach((n) => { n.textContent = t; });
-  if (b === "public") { const a = acc(el.dataset.arg); state.draft[a.id].public = v; out(`pub-${a.id}`, `${v}%`);
-    out(`keeps-${a.id}`, `You keep at least ${100 - v - a.share.grants.reduce((s, g) => s + g.pct, 0)}% for yourself (admin minimum ${state.policy.minReserve}%).`); }
-  if (b === "grant") { state.draft[el.dataset.arg].pct = v; out(`g-${el.dataset.arg}`, `${v}%`); out(`gb-${el.dataset.arg}`, `Grant ${v}%`); }
+  if (b === "limit") { state.draft[el.dataset.arg].limit = v; out(`lim-${el.dataset.arg}`, `${v}%`); out(`say-${el.dataset.arg}`, `Others can use your tokens until ${v}% are used. The other ${100 - v}% are always yours.`); }
+  if (b === "open" || b === "spare") { state.draft[el.dataset.arg][b] = el.checked; if (b === "open") render(); }
+  if (b === "grant") { state.draft[el.dataset.arg].pct = v; out(`g-${el.dataset.arg}`, `${v}%`); out(`gb-${el.dataset.arg}`, `Yes, give ${v}%`); }
   if (b === "req") { state.sheet.pct = v; out("rq-pct", `${v}%`); }
   if (b === "note") state.sheet.note = v;
   if (b === "policy") { state.policy[el.dataset.arg] = v; out(el.id, `${v}%`); }

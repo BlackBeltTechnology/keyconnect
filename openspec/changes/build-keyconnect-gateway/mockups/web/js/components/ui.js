@@ -57,7 +57,7 @@ export const quotaBar = ({ label, right, segments, marker, meta, aria }) => html
   <div class="quota">${label || right ? html`<div class="quota-top"><span>${label}</span><span class="num muted">${right || ""}</span></div>` : ""}
     <div class="quota-track" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(segments.reduce((a, s) => a + s.pct, 0))}" aria-label="${aria || label || (right ? `Usage ${right}` : "Usage")}">
       ${segments.map((s) => html`<div class="quota-seg ${s.kind}" style="width:${Math.max(0, s.pct)}%" title="${s.label || ""}"></div>`)}
-      ${marker != null ? html`<div class="quota-marker" style="left:${marker}%" title="Owner reserve starts here"></div>` : ""}
+      ${marker != null ? html`<div class="quota-marker" style="left:${marker}%" title="Others stop here"></div>` : ""}
     </div>${meta ? html`<div class="quota-meta">${meta}</div>` : ""}</div>`;
 
 /** Direct-labelled key under a split bar: items [{kind,label,pct}] (zero items dropped) + free remainder. */

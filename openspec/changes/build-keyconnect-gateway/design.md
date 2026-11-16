@@ -89,14 +89,31 @@ Plan types: `metered`, `prepaid`, `subscription_window`, `subscription_requests`
 provider usage endpoints ported from 9router's fetchers (active). Provider-reported reset times
 are honoured without a cap.
 
-### D8. Sharing unit follows the plan type
-Subscription accounts share a **percentage** of each window (or of the monthly request allowance).
-Metered, prepaid and unlimited accounts share a **USD cap or token cap** per period; the owner can
-switch. Conversion via the price map: USD caps are exact per request; token caps count raw
-tokens; displayed conversions are estimates from the account's recent mix. An owner shares
-with their whole group (the "group share") and can grant extra to individual people in the same
-group, usually in answer to a share request; a personal grant is used before the group share.
-There are no cross-group shares (D11). Admins set per-user and global limits in the same units.
+### D8. Sharing in plain words: a limit, gifts, leftovers, a fallback order
+Explainer with simulations: `mockups/sharing/`. The UI says "tokens"; underneath, subscription
+accounts count percent of each provider window, pay-per-token accounts count dollars or tokens per
+period.
+- **"Don't let others go over 60%."** Per account the owner sets one limit (the ceiling). Others may
+  use the account while the window's total usage is below it (with an optional taper that slows
+  them from e.g. 40%). The owner is never gated and always keeps 100 − limit. The gate reads total
+  usage, the one number providers always report.
+- **"Give away what I won't use."** Optional per account: near the reset, whatever the owner can't
+  use even at their maximum pace (× time left × safety margin) opens to the group, so paid tokens
+  aren't lost. Others may use `max(limit headroom, leftovers)`.
+- **"Can I get some tokens?" "Yes, 10% every week."** Asks stay. A gift is a rolling percentage of
+  every window (renews at each reset), for a day, a week or until stopped. It lives inside the
+  owner's limit, is reserved against the group pool, still yields to the owner, and whatever the
+  person can't use before the reset is released to everyone.
+- **"When mine run out, use the next one."** Each person has a fallback order: own accounts, then
+  gifts (most left first), then the group's spare tokens. Built automatically, reorderable in the
+  desktop app. Usage on an account counts against the gift first, then the group pool.
+- **Fair use of the pool:** each active person gets at most an equal split of the live headroom.
+- **Routing:** sticky per conversation (prompt cache); a new conversation goes to the source with
+  the most room after the conversations already pinned there; it moves only when that source's
+  gate closes, it returns 429 or fails, and that source cools down until its reset.
+- **Admin bounds, not slices:** highest limit owners may set (default 80%), default limit for new
+  accounts (60%, sharing off until the owner turns it on), biggest gift (50%), safety margin, ask
+  expiry, lower limits per provider. No cross-group sharing (D11).
 
 ### D9. Model insight (Artificial Analysis)
 `keyconnect-api` fetches `GET /api/v2/language/models` once a day with one shared free key
@@ -126,9 +143,11 @@ the group as the tenant boundary.
 ### D12. Two clients with separate jobs
 - **Desktop app (everyone): background notifier with quick actions.** Lives in the menu bar / system
   tray (no dock window), opens at login. Clicking the tray icon opens a small popover: Accounts
-  (quota at a glance, group share, connect a subscription, sign in again) and Requests (grant,
-  decline, revoke, ask for a share). Right-clicking gives a tray menu with the same quick actions.
-  System notifications for share requests (with Grant / Review), answers, expiring logins and a
+  (tokens left, "Don't let others go over" slider, "Give away what I won't use", gifts you
+  give, your fallback order, connect a subscription, sign in again) and Asks ("Yes, give 10%",
+  "No thanks", stop a gift, ask someone for tokens). All copy in plain words (D8).
+  Right-clicking gives a tray menu with the same quick actions.
+  System notifications for asks (with "Yes, give 10%" / Open), answers, expiring logins and a
   nearly used share. A setup wizard on first run (server, Keycloak sign-in in the browser,
   notifications, open at login) can be run again from Settings. The app has no API keys and no
   tool setup: tools talk to the server API directly (D4). Admins get a short Admin screen.
@@ -247,12 +266,6 @@ tooling: the metrics view is "metrics", not the vendor name.
 
 ## Open Questions
 
-- **Sharing model (proposed, pending approval):** per-account ceiling with taper plus "share what I
-  can't use before the reset" (owner max-pace forecast) replaces fixed slices. Requests stay as
-  rolling grants (percentage of every window): a lane inside the ceiling reserved against the pool,
-  owner first, unusable remainder released before the reset. Each person has a fallback chain (own
-  accounts → grants → group pool), usage counts against the grant first. Equal split of live
-  headroom; sticky routing with pinned-load-aware headroom. Explainer: `mockups/sharing/`.
 - Exact semantics of a scoped group (see D11), sticky routing via LiteLLM `session_affinity` (#4),
   empty-200 check (#6), outbound proxy per account (#8), SSRF guard / trusted client IP (#9),
   who operates the server and which host and domain to use (#13), provider order after Claude (#14).

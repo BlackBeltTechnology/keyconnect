@@ -52,7 +52,7 @@ export function users({ empty }) {
       { label: "Spend (7d)", align: "right", render: (u) => html`<span class="num">${f.usd(u.spend7d)}</span>` },
       { label: "Limit", render: (u) => u.limit === "Default" ? html`<span class="faint">Default (${policy.defaultUserCap})</span>` : u.limit },
       { label: "", align: "right", render: (u) => button({ label: "Edit limits", size: "sm", action: "adm-user-limit", attrs: `data-id="${u.id}"` }) }], rows: empty ? [] : USERS })}` })
-  : html`<div class="stack">${alert({ tone: "info", title: "Each group is a separate tenant", body: "Members see only the people and accounts in their own group, and can ask for or grant shares only inside it. Create groups and move people in Keycloak." })}
+  : html`<div class="stack">${alert({ tone: "info", title: "Each group is a separate tenant", body: "Members see only the people and accounts in their own group, and can ask for or give tokens only inside it. Create groups and move people in Keycloak." })}
     ${panel({ flush: true, body: table({ caption: "Groups", columns: [
       { label: "Group (Keycloak)", render: (g) => html`<div class="row">${icon("users-group")}<span class="mono">${g.name}</span></div>` },
       { label: "Spend (7d)", align: "right", render: (g) => html`<span class="num">${f.usd(g.spend7d)}</span>` },
@@ -89,24 +89,28 @@ export function accountsView({ empty }) {
 
 /* ---------------- sharing & limits ---------------- */
 export function policies() {
-  return html`${pageHead({ title: "Sharing and limits", desc: "Rules for every group. Owners choose their own shares within these bounds; per-user limits are set on Groups and users." })}
+  const pct = (id, v) => html`<div class="input-group">${input({ id, value: v, type: "number" })}<span class="muted">%</span></div>`;
+  return html`${pageHead({ title: "Sharing and limits", desc: "Bounds for every group. Owners pick how much others may use of their own accounts, within these rules." })}
   <div class="grid grid-2">
-    ${panel({ title: "Subscription accounts", sub: "Percent of each provider window", body: html`<div class="stack">
-      ${field({ id: "p-def", label: "Default group share for new accounts", control: html`<div class="input-group">${input({ id: "p-def", value: policy.defaultPublic, type: "number" })}<span class="muted">%</span></div>` })}
-      ${field({ id: "p-res", label: "Minimum owner reserve", hint: "Owners can never share more than 100 minus this.", control: html`<div class="input-group">${input({ id: "p-res", value: policy.minReserve, type: "number" })}<span class="muted">%</span></div>` })}
-      ${field({ id: "p-conc", label: "Default parallel requests per guest", control: input({ id: "p-conc", value: policy.guestConcurrency, type: "number" }) })}</div>`,
+    ${panel({ title: "Subscription accounts", sub: "Percent of the tokens in each window (5-hour, weekly…)", body: html`<div class="stack">
+      ${field({ id: "p-max", label: "Owners can let others use up to", hint: "Every owner always keeps at least 20% for themselves.", control: pct("p-max", 80) })}
+      ${field({ id: "p-def", label: "New accounts: others stop at", hint: "Owners can change it. A new account is only shared once the owner turns sharing on.", control: pct("p-def", 60) })}
+      ${toggle({ id: "p-spare", label: "Owners may give away tokens they won't use before the reset", checked: true })}
+      ${field({ id: "p-margin", label: "Safety margin for that", hint: "How much extra we keep for the owner when guessing what they still need.", control: pct("p-margin", 25) })}</div>`,
       foot: html`<div class="row" style="justify-content:flex-end">${button({ label: "Save", variant: "primary", action: "adm-saved" })}</div>` })}
-    ${panel({ title: "Pay-per-token and prepaid accounts", sub: "Dollar or token caps", body: html`<div class="stack">
-      ${field({ id: "p-unit", label: "Default unit", control: segmented([{ id: "usd", label: "Dollars" }, { id: "tokens", label: "Tokens" }], "usd", "noop", "Default unit") })}
-      ${field({ id: "p-cap", label: "Default group cap for new accounts", control: html`<div class="input-group">${input({ id: "p-cap", value: "50", mono: true })}${select({ id: "p-per", label: "Cap period", options: ["per day", "per week", "per month"], value: "per week" })}</div>` })}
-      ${field({ id: "p-user", label: "Default per-user cap", hint: "Across all shared accounts, at list price.", control: input({ id: "p-user", value: policy.defaultUserCap, mono: true }) })}</div>`,
+    ${panel({ title: "Asking for tokens", body: html`<div class="stack">
+      ${field({ id: "p-maxg", label: "Biggest gift to one person", hint: "Gifts renew with every window and come out of the part others may use.", control: pct("p-maxg", 50) })}
+      ${field({ id: "p-exp", label: "Unanswered asks expire after", control: select({ id: "p-exp", options: ["3 days", "7 days", "14 days"], value: "7 days" }) })}
+      ${toggle({ id: "p-names", label: "Show the group who used a shared account", checked: true })}</div>`,
       foot: html`<div class="row" style="justify-content:flex-end">${button({ label: "Save", variant: "primary", action: "adm-saved" })}</div>` })}
-    ${panel({ title: "Provider ceilings", sub: "The most any owner may share of one provider", flush: true, body: table({ caption: "Provider ceilings", columns: [
-      { label: "Provider", render: (r) => providers[r[0]].name }, { label: "Max group share", align: "right", render: (r) => html`<span class="num">${r[1]}%</span>` },
-      { label: "", align: "right", render: () => button({ label: "Edit", size: "sm", variant: "ghost" }) }], rows: policy.providerCeilings }), foot: button({ label: "Add ceiling", icon: "plus", size: "sm" }) })}
-    ${panel({ title: "Share requests", body: html`<div class="stack">${field({ id: "p-exp", label: "Unanswered requests expire after", control: select({ id: "p-exp", options: ["3 days", "7 days", "14 days"], value: "7 days" }) })}
-      ${field({ id: "p-maxg", label: "Largest single grant", control: html`<div class="input-group">${input({ id: "p-maxg", value: "50", type: "number" })}<span class="muted">%</span></div>` })}
-      ${toggle({ id: "p-names", label: "Show who used a shared account to the rest of the group", checked: true })}</div>` })}
+    ${panel({ title: "Pay-per-token and prepaid accounts", sub: "Money or tokens instead of percent", body: html`<div class="stack">
+      ${field({ id: "p-unit", label: "Count in", control: segmented([{ id: "usd", label: "Dollars" }, { id: "tokens", label: "Tokens" }], "usd", "noop", "Count in") })}
+      ${field({ id: "p-cap", label: "New accounts: others can spend up to", control: html`<div class="input-group">${input({ id: "p-cap", value: "50", mono: true })}${select({ id: "p-per", label: "Period", options: ["per day", "per week", "per month"], value: "per week" })}</div>` })}
+      ${field({ id: "p-user", label: "One person can spend at most", hint: "Across all shared accounts, at list price.", control: input({ id: "p-user", value: policy.defaultUserCap, mono: true }) })}</div>`,
+      foot: html`<div class="row" style="justify-content:flex-end">${button({ label: "Save", variant: "primary", action: "adm-saved" })}</div>` })}
+    ${panel({ title: "Per provider", sub: "Lower the limit for a provider whose terms are stricter", flush: true, body: table({ caption: "Limits per provider", columns: [
+      { label: "Provider", render: (r) => providers[r[0]].name }, { label: "Others can use up to", align: "right", render: (r) => html`<span class="num">${r[1]}%</span>` },
+      { label: "", align: "right", render: () => button({ label: "Edit", size: "sm", variant: "ghost" }) }], rows: policy.providerCeilings }), foot: button({ label: "Add provider limit", icon: "plus", size: "sm" }) })}
   </div>`;
 }
 

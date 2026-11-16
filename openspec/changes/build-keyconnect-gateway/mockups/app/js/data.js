@@ -18,39 +18,44 @@ export const providers = [
   { id: "apikey", name: "API key", short: "{}", how: "key" },
 ];
 
-// Policy set by the admin.
-export const policy = { minReserve: 40, maxGrant: 50, requestExpiryDays: 7 };
+// Rules set by the admin: the highest "stop others at" an owner may pick, the biggest gift, ask expiry.
+export const policy = { maxLimit: 80, maxGift: 50, askExpiryDays: 7 };
 
-// window: { label, used (% of window), resetIn }; split = who used that `used` (sums to used).
-// share: public %, grants [{ to: user id in the same group, pct }]. myShare = what the viewer may use.
+// window: { label, used (% of window), resetIn }; split = who used that `used` (sums to used):
+// owner, grant (people the owner gives tokens to), public (the rest of the group).
+// share: { open: group may use it, limit: others stop at this % used, spare: give away what the owner
+// can't use before the reset, gives: [{ to, pct }] rolling gifts per window }. myShare = gift to the viewer.
 export const accounts = [
   { id: "a1", name: "Claude Max 20x", short: "An", owner: "u-ben", status: "active",
     windows: [{ label: "5-hour", used: 46, resetIn: "2 h 10 min", split: { owner: 30, grant: 9, public: 7 } },
               { label: "Weekly", used: 62, resetIn: "3 days", split: { owner: 41, grant: 12, public: 9 } }],
-    share: { public: 20, grants: [{ to: "u-tomas", pct: 15 }] } },
+    share: { open: true, limit: 60, spare: true, gives: [{ to: "u-tomas", pct: 15 }] } },
   { id: "a2", name: "GLM Coding Plan", short: "Z", owner: "u-ben", status: "active",
     windows: [{ label: "5-hour", used: 12, resetIn: "4 h 05 min", split: { owner: 12, grant: 0, public: 0 } }],
-    share: { public: 0, grants: [] } },
+    share: { open: false, limit: 60, spare: false, gives: [] } },
   { id: "a3", name: "ChatGPT Pro", short: "Cx", owner: "u-priya", status: "active",
     windows: [{ label: "5-hour", used: 18, resetIn: "1 h 40 min", split: { owner: 12, grant: 0, public: 6 } }],
-    share: { public: 25, grants: [] }, myShare: { pct: 25, used: 6 } },
+    share: { open: true, limit: 60, spare: true, gives: [{ to: "u-ben", pct: 25 }] }, myShare: { pct: 25, used: 6 } },
   { id: "a4", name: "Copilot Business", short: "GH", owner: "u-tomas", status: "active",
     windows: [{ label: "Month", used: 71, resetIn: "9 days", split: { owner: 51, grant: 8, public: 12 } }],
-    share: { public: 20, grants: [{ to: "u-ben", pct: 10 }] }, myShare: { pct: 30, used: 22 } },
+    share: { open: true, limit: 60, spare: true, gives: [{ to: "u-ben", pct: 10 }] }, myShare: { pct: 10, used: 7 } },
   { id: "a5", name: "Gemini Pro", short: "Gm", owner: "u-kenji", status: "active",
     windows: [{ label: "Daily", used: 33, resetIn: "11 h", split: { owner: 33, grant: 0, public: 0 } }],
-    share: { public: 0, grants: [] } },
+    share: { open: false, limit: 60, spare: false, gives: [] } },
   { id: "a6", name: "Claude Pro", short: "An", owner: "u-kenji", status: "needs_login",
     windows: [{ label: "5-hour", used: 0, resetIn: "", split: { owner: 0, grant: 0, public: 0 } }],
-    share: { public: 15, grants: [] } },
+    share: { open: true, limit: 60, spare: true, gives: [] } },
   { id: "a8", name: "Claude Max 5x", short: "An", owner: "u-priya", status: "active",
     windows: [{ label: "5-hour", used: 70, resetIn: "50 min", split: { owner: 70, grant: 0, public: 0 } }],
-    share: { public: 0, grants: [] } },
+    share: { open: false, limit: 60, spare: false, gives: [] } },
 ];
+
+// Where the viewer's tokens come from, in order: own accounts, gifts, then the group's spare tokens.
+export const chain = ["a2", "a1", "a4", "a3", "pool"];
 
 export const incoming = [
   { id: "r1", from: "u-priya", account: "a1", pct: 20, duration: "1 week", note: "Migrating the billing service this week, my Max 5x keeps running out.", ago: "12 min ago" },
-  { id: "r2", from: "u-kenji", account: "a2", pct: 10, duration: "Until revoked", note: "", ago: "1 h ago" },
+  { id: "r2", from: "u-kenji", account: "a2", pct: 10, duration: "Until stopped", note: "", ago: "1 h ago" },
 ];
 
 export const outgoing = [

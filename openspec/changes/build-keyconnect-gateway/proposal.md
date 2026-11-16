@@ -52,12 +52,12 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
   my group; admins also see all groups and get the admin console (`mockups/web`). One generic
   installer; the app gets its server and group from the API.
 - **Small background desktop app.** Rust (Tauri 2) tray app with system notifications and a popover
-  of quick actions: accounts at a glance, ask for a share, grant/decline requests, connect a
-  subscription; rerunnable setup wizard. No API keys or tool setup in the app. Mockup in `mockups/app`;
+  of quick actions in plain words: tokens left, "don't let others go over 60%", ask for tokens,
+  "yes, give 10%" / "no thanks", fallback order, connect a subscription; rerunnable setup wizard. No API keys or tool setup in the app. Mockup in `mockups/app`;
   specs follow it exactly. Admins also get a quick Admin screen here.
-- **Share requests.** Teammates ask an owner for a percentage of a specific account (duration,
-  optional note); the owner grants an adjustable amount within the admin's minimum reserve,
-  declines or revokes. Requests notify the owner through a system notification.
+- **Sharing in plain words.** Per account a limit ("don't let others go over 60%"), optional
+  "give away what I won't use" before the reset, rolling gifts on request ("yes, 10% every week"),
+  and a per-person fallback order (own → gifts → group's spare tokens). Design D8.
 - **Tool integration through the server API.** Tools add KeyConnect as a custom provider (base URL
   + API key from the web client's API access page). KeyConnect never writes tool config files.
 
@@ -72,8 +72,8 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `gateway-runtime`: unmodified LiteLLM + thin plugin + `keyconnect-api`, the extension-point boundary, and the auto-update pipeline.
 - `protocol-conformance`: pass-through rules, native dialect per model family, no silent drops, signature preservation, and the conformance suite.
 - `subscription-accounts`: provider OAuth login, credential push and storage, refresh and keep-alive, re-auth notification.
-- `quota`: plan types, window usage from headers and usage endpoints, owner sharing percentage, per-user and global limits, enforcement.
-- `share-requests`: ask for a share of a specific account, grant/decline/revoke, minimum owner reserve, request expiry, notifications.
+- `quota`: plan types, window usage from headers and usage endpoints, per-account limit (ceiling) and leftover rule, fair split, admin bounds, enforcement.
+- `share-requests`: ask someone for tokens, rolling gifts (yes / no thanks / stop), limit per account, leftovers before reset, fallback order, ask expiry, notifications.
 - `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
 - `usage-kpis`: per-user KPI API scoped to the caller's group, per-user metrics, admin dashboards across groups.
 - `desktop-client`: the small native app (sign in, accounts, share requests and grants, endpoint and key, quick admin screen).

@@ -47,3 +47,7 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - The Admin entry renders only for the Keycloak admin role. People, groups and roles are managed in Keycloak, not rebuilt in the app.
 - Groups are isolated tenants. Member-facing screens show only the viewer's group and name it ("Everyone in platform may use", "Other accounts in platform"). The quota segment `public` is labelled "Group". No visibility controls and no group grants anywhere; only the admin console lists groups.
 - Grants can never push an owner below the admin's minimum reserve; the grant slider's max enforces it and the hint states it.
+
+## Plain-language sharing copy
+- Say "tokens", never quota, ceiling, grant, reserve or pool. Fixed phrases: "Don't let others go over N%", "The other M% are always yours", "Give away what I won't use", "Ask {name}", "{name} asks: can I get N% of your {account} every week?", "Yes, give N%" / "No thanks", "{name} gives you N% every week", "Where your tokens come from", "New tokens in {time}".
+- Every slider has a live sentence under it saying what it means for the user.

@@ -16,7 +16,7 @@ h2 { font-size: var(--text-xl); } h3 { font-size: var(--text-lg); display: flex;
 .brand { display: flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; font-weight: var(--weight-semibold); }
 .mark { width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--accent); color: var(--accent-fg); font-size: var(--text-sm); }
 main { max-width: 1180px; margin: 0 auto; padding: var(--space-8) var(--space-6) var(--space-12); display: grid; gap: var(--space-6); }
-.intro { display: grid; gap: var(--space-3); max-width: 760px; } .lead { color: var(--text-muted); font-size: var(--text-lg); }
+.intro { display: grid; gap: var(--space-3); max-width: 960px; } .lead { color: var(--text-muted); font-size: var(--text-lg); }
 
 .panel { display: grid; gap: var(--space-5); padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .panel-head { display: flex; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; align-items: flex-start; }
@@ -105,3 +105,7 @@ legend { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0
 .s-own { --src: var(--viz-3); background: var(--viz-3); } .s-ben { --src: var(--viz-1); background: var(--viz-1); } .s-priya { --src: var(--viz-2); background: var(--viz-2); }
 .s-pool { --src: var(--quota-public); background: var(--quota-public); } .s-none { background: var(--danger); }
 .acct .bar .owner, .sw.g-owner { background: var(--text-faint); } .acct .bar .others, .sw.g-others { background: repeating-linear-gradient(45deg, var(--quota-public) 0 3px, var(--surface-3) 3px 6px); }
+.plain { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.plain li { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text-muted); }
+.plain b { color: var(--text); }
+@media (max-width: 760px) { .plain { grid-template-columns: 1fr; } }
