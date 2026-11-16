@@ -1,6 +1,6 @@
 # web
 
-Web frontend mockup. Signed-in users only (`state.signedIn`, else redirect to `/login`). Metrics tabs `/`, `/metrics/{cost,performance,reliability,accounts,people}`, scope Me / My group; admins also All groups + group filter. Admin role: admin console (`/admin/*`, `/accounts/:id`). Account management, requests, keys and tool setup live in the desktop app (`../app/`). Serve this folder statically.
+Web frontend mockup. Signed-in users only (`state.signedIn`, else redirect to `/login`). Metrics tabs `/`, `/metrics/{cost,performance,reliability,accounts,people}` (Overview shows a dismissible app nudge), `/download`, scope Me / My group; admins also All groups + group filter. Admin role: admin console (`/admin/*`, `/accounts/:id`). Account management, requests, keys and tool setup live in the desktop app (`../app/`). Serve this folder statically.
 
 | File | Purpose |
 |---|---|
@@ -16,7 +16,8 @@ Web frontend mockup. Signed-in users only (`state.signedIn`, else redirect to `/
 | `js/data/mock.js` | Fixtures: users (one `group` each), `groups` (tenants), `groupOf`, `groupUsers`, `groupAccounts`, accounts per plan type, events, catalog, updates, audit, routing, policy. |
 | `js/data/models-snapshot.js` | Real models.dev snapshot (trimmed) used for model metadata. |
 | `js/views/user.js` | Sign-in (sets `kc-signed-in`); `myCapacity`, `reserveOf`. |
+| `js/views/download.js` | Download page `/download`: `PLATFORMS` (mac dmg, windows msi x64/arm64, linux AppImage/deb/rpm), `detectOS`, OS switch `dl-os`, `open-app` (`keyconnect://` session hand-off), release + checksums. |
 | `js/views/metrics.js` | Metrics tabs `overview`, `cost`, `performance`, `reliability`, `accountsView`, `people`; shared `head` (scope, range, full-metrics link); `scopeOf` clamps members to their group, `all` admin-only. |
 | `js/views/accounts.js` | Account detail for admins (overview, sharing editor, guests, usage, settings tabs); `splitBar`. |
 | `js/views/admin.js` | Admin console: overview, groups and users, all accounts, sharing and limits, model catalog, routing, gateway updates, audit log, system settings. |
-| `vendor/` | Geist fonts (OFL), Tabler icon sprite (MIT), uPlot (MIT). |
+| `vendor/` | Geist fonts (OFL), Tabler icon sprite (MIT, incl. `brand-apple`, `brand-windows`, `terminal-2`), uPlot (MIT). |

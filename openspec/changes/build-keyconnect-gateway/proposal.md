@@ -49,7 +49,8 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
   the accounts they own or can use).
 - **Web frontend.** Signed-in users only. Metrics in six tabs (overview, cost and tokens,
   performance, reliability, accounts, people), scoped to me or my group; admins also see all
-  groups and get the admin console (`mockups/web`).
+  groups and get the admin console (`mockups/web`). A download page serves the desktop app for
+  macOS, Windows and Linux and hands the session to the app.
 - **Small native desktop app.** One small window (Tauri) with tray and notifications: sign in,
   accounts, ask for a share, grant/decline requests, settings, admin. Mockup in `mockups/app`;
   specs follow it exactly. Admins also get a quick Admin screen here.

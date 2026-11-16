@@ -138,6 +138,11 @@ the group as the tenant boundary.
   with a group filter, plus the admin console: overview, groups and users, all accounts (with
   account detail), sharing and limits, model catalog, routing, gateway updates, audit log and
   system settings. Account management, requests, keys and tool setup live in the desktop app.
+  A Download app page (sidebar, plus a dismissible nudge on Overview) offers the signed installers
+  for macOS (universal .dmg, notarized), Windows (.msi x64/ARM64, Authenticode) and Linux
+  (AppImage, .deb, .rpm), preselects the visitor's OS, lists checksums and release notes, and has
+  "Open in app": a `keyconnect://` link that hands the signed-in session and server address to
+  the app so it signs in without a password. The app updates itself afterwards.
   Mockup: `mockups/web/`.
 - Both use the same tokens, three themes and quota colours (`ui-contract.md`). People, groups
   and roles stay in Keycloak.

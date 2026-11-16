@@ -6,6 +6,7 @@ import { me, events, accounts } from "./data/mock.js";
 import * as user from "./views/user.js";
 import * as acct from "./views/accounts.js";
 import * as metrics from "./views/metrics.js";
+import * as dl from "./views/download.js";
 import * as admin from "./views/admin.js";
 
 export const state = {
@@ -23,6 +24,7 @@ const ROUTES = [
   ["/metrics/reliability", metrics.reliability, { title: "Reliability", section: "Metrics" }],
   ["/metrics/accounts", metrics.accountsView, { title: "Accounts", section: "Metrics" }],
   ["/metrics/people", metrics.people, { title: "People", section: "Metrics" }],
+  ["/download", dl.download, { title: "Desktop app" }],
   ["/accounts/:id", acct.detail, { title: "Account", admin: true, parent: ["All accounts", "#/admin/accounts"] }],
   ["/admin", admin.overview, { title: "Admin overview", admin: true }],
   ["/admin/users", admin.users, { title: "Groups and users", admin: true }],
@@ -73,6 +75,7 @@ function shell(meta, body) {
       <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
       ${state.role === "admin" ? html`<div class="nav-section">Admin</div>${NAV_ADMIN.map(navLink)}` : ""}
       <div class="sidebar-foot stack" style="gap:var(--space-2)">
+        ${navLink(["/download", "Download app", "download"])}
         <div class="row" style="padding:var(--space-2)">${avatar(me.name)}<div class="grow" style="font-size:var(--text-sm)"><div>${me.name}</div>
           <div class="faint" style="font-size:var(--text-xs)">${state.role === "admin" ? "Administrator" : "Member"} · Keycloak</div></div>
           ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", action: "sign-out" })}</div>
@@ -138,7 +141,7 @@ const ACTIONS = {
   copy: (el) => { navigator.clipboard?.writeText(el.dataset.copy); toast("Copied to clipboard"); },
   retry: () => { state.demo = "normal"; render(); },
   ui: (el) => { state.ui[el.dataset.key] = el.dataset.value; render(); },
-  ...user.actions, ...acct.actions, ...admin.actions, ...metrics.actions,
+  ...user.actions, ...acct.actions, ...admin.actions, ...metrics.actions, ...dl.actions,
   "sign-out": () => { state.signedIn = false; localStorage.setItem("kc-signed-in", "0"); location.hash = "#/login"; },
 };
 

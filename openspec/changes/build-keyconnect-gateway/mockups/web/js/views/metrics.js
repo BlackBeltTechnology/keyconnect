@@ -3,7 +3,7 @@
 import { html } from "../lib/html.js";
 import { chart, barList } from "../lib/charts.js";
 import * as f from "../lib/format.js";
-import { button, panel, statPanel, table, segmented, select, pageHead, timeRange, emptyState, providerLogo, avatar, status } from "../components/ui.js";
+import { alert, button, panel, statPanel, table, segmented, select, pageHead, timeRange, emptyState, providerLogo, avatar, status } from "../components/ui.js";
 import { me, users, accounts, groups, groupOf, providers, series, timeAxis } from "../data/mock.js";
 import { state, render } from "../app.js";
 import { splitBar } from "./accounts.js";
@@ -45,8 +45,10 @@ const empty = () => panel({ body: emptyState({ icon: "chart-line", title: "No re
 export function overview({ empty: isEmpty }) {
   const { x, n } = axis(); const k = factor();
   const h = head("Overview", `A summary of ${who()} AI usage.`);
-  if (isEmpty) return html`${h}${empty()}`;
-  return html`${h}<div class="stack">
+  const nudge = state.ui.appNudge === "off" ? "" : alert({ tone: "info", title: "Get the desktop app", body: "Connect your accounts, ask for a share and answer requests from the KeyConnect app for macOS, Windows or Linux.",
+    actions: html`${button({ label: "Download", icon: "download", size: "sm", variant: "primary", href: "#/download" })}${button({ label: "Not now", size: "sm", variant: "ghost", action: "app-nudge-off" })}` });
+  if (isEmpty) return html`${h}${nudge}${empty()}`;
+  return html`${h}<div class="stack">${nudge}
     <div class="grid grid-4">
       ${statPanel({ label: "Requests", value: f.int(1906 * k), delta: "98.7% succeeded", deltaTone: "ok" })}
       ${statPanel({ label: "Tokens", value: (41.8 * k).toFixed(1), unit: "M", sub: "62% from prompt cache" })}
@@ -160,4 +162,5 @@ export function people({ empty: isEmpty }) {
 
 export const actions = {
   "metrics-scope": (el) => { state.ui.metricsScope = el.dataset.value; render(); },
+  "app-nudge-off": () => { state.ui.appNudge = "off"; render(); },
 };
