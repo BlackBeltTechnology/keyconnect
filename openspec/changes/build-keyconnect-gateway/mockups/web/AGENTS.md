@@ -17,9 +17,9 @@ Web frontend mockup. `/` is the front page (public): Sign in when signed out, th
 | `js/data/mock.js` | Fixtures: users (one `group` each), `groups` (tenants), `groupOf`, `groupUsers`, `groupAccounts`, accounts per plan type, events, catalog, updates, audit, routing, policy. |
 | `js/data/models-snapshot.js` | Real models.dev snapshot (trimmed) used for model metadata. |
 | `js/views/user.js` | `myCapacity`, `reserveOf` capacity helpers. |
-| `js/views/api.js` | API access page `apiAccess`: base URL, personal keys table (`keys`), copy-only snippets per tool (`TOOLS` pi, Claude Code, Codex, SDK); never writes tool configs (design D4). |
 | `js/views/welcome.js` | `login`: Keycloak login theme preview (brand panel with `quotaBars` animated background, app screenshot, theme toggle; sign-in form, errors, OTP step; success goes to `#/metrics`). `download`: web client Desktop app page (`PLATFORMS`, OS switch, Open in app, server address, all-installers table). See design D12, D14. |
 | `js/views/metrics.js` | Metrics tabs `overview`, `cost`, `performance`, `reliability`, `accountsView`, `people`; shared `head` (scope, range, full-metrics link); `scopeOf` clamps members to their group, `all` admin-only. |
 | `js/views/accounts.js` | Account detail for admins (overview, sharing editor, guests, usage, settings tabs); `splitBar`. |
 | `js/views/admin.js` | Admin console: overview, groups and users, all accounts, sharing and limits, model catalog, routing, gateway updates, audit log, system settings. |
+| `js/views/api.js` | API access page `apiAccess`: base URL, personal keys table (`keys`), copy-only snippets per tool (`TOOLS` pi, Claude Code, Codex, SDK); never writes tool configs (design D4). |
 | `vendor/` | Geist fonts (OFL), Tabler icon sprite (MIT, incl. `brand-apple`, `brand-windows`, `terminal-2`), uPlot (MIT). |
