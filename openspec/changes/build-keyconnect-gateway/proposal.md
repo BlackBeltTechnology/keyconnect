@@ -51,7 +51,7 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
   once signed in the same page offers the desktop app download and Open in app. Behind it, six
   metrics tabs scoped to me or my group; admins also see all groups and get the admin console
   (`mockups/web`). One generic installer; the app gets its server and group from the API.
-- **Small native desktop app.** One small window (Tauri) with tray and notifications: sign in,
+- **Small native desktop app.** One small window (Rust, Tauri 2) with tray and notifications: sign in,
   accounts, ask for a share, grant/decline requests, settings, admin. Mockup in `mockups/app`;
   specs follow it exactly. Admins also get a quick Admin screen here.
 - **Share requests.** Teammates ask an owner for a percentage of a specific account (duration,
@@ -90,9 +90,12 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 
 ## Impact
 
-- Repository: `server/plugin`, `server/api` (Python, uv), `client` (TypeScript, npm), `ops/`
-  (compose, Grafana, Renovate), `tests/conformance`.
-- Runtime: LiteLLM official image, Postgres (LiteLLM requires it), Prometheus, Grafana OSS.
-- Desktop: `@earendil-works/pi-ai` for OAuth flows.
+- Repository: `server/plugin`, `server/api` (Python, uv), `server/web` (web frontend), `client`
+  (Rust, Tauri 2), `ops/` (compose, Caddy, Keycloak theme, Grafana, Renovate), `tests/conformance`.
+- Runtime: one Docker Compose stack: Caddy, LiteLLM (official image + plugin), keyconnect-api,
+  Keycloak (+ theme), Postgres, Redis, Prometheus, Grafana OSS.
+- Release: CI builds signed multi-arch images and signed installers per version; the installers ship
+  as a `keyconnect-installers` image served by the server (design D16).
+- Desktop: Rust thin client; provider OAuth and token handling run in `keyconnect-api` (design D15).
 - Sharing consumer subscriptions may violate provider ToS; sharing is opt-in, private by default.
 - `PROJECT.md` (old pi-ai engine plan) gets replaced to match this change.

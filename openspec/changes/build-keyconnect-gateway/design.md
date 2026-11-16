@@ -189,6 +189,56 @@ tooling: the metrics view is "metrics", not the vendor name.
   API keys encrypted at rest and never returned after creation; every admin change, grant and
   key action goes to the audit log.
 
+### D15. Desktop app: Rust (Tauri 2), thin client, provider logic on the server
+- **Rust core, not a wrapped website.** Tray, notifications, OS keychain, loopback OAuth
+  listener, `keyconnect://` deep link, auto-update and all networking are Rust (`client/src-tauri`).
+  The window renders the approved mockup (`mockups/app/`) in the OS webview as a local,
+  bundled view (no remote pages, no Node runtime, strict CSP). This keeps D13 (copied 1:1) and the
+  three themes and accessibility of the mockup, at ~10 MB per installer.
+- **Why not Python:** PySide/PyInstaller bundles are 60-120 MB, start slowly, often trip Windows
+  antivirus, need per-OS signing work and have weak Windows ARM64 support. Python stays where it
+  must be: the LiteLLM plugin and `keyconnect-api`.
+- **Why not fully native Rust UI (Slint/egui/iced):** the mockup would be redrawn in a second UI
+  language, accessibility and high contrast are weaker, and tray/updater/bundling are separate
+  crates. Revisit only if the webview is rejected.
+- **Provider OAuth runs on the server, not in the app.** The app asks `keyconnect-api` to start a
+  login, opens the returned authorize URL in the system browser, catches the redirect on the
+  loopback port the provider expects (or shows the device code), and posts the code back. Token
+  exchange, refresh, provider definitions (D6) and quota fetchers live once, in Python. A new or
+  changed provider ships with a server update, not an app release. Replaces the earlier
+  `@earendil-works/pi-ai` desktop dependency.
+- **Server API contract:** OpenAPI from `keyconnect-api`; the Rust client is generated from it and
+  checked in CI, so a server change that breaks the app fails the build.
+
+### D16. Deployment: one Docker Compose stack, installers shipped with each release
+- **Stack on the remote server (Docker Compose, one `.env`, pinned `KEYCONNECT_VERSION`):**
+  - `proxy`: Caddy with automatic TLS. Routes `/v1` to LiteLLM; `/api`, `/` and the web frontend to
+    `keyconnect-api`; `/auth` to Keycloak; `/metrics` to Grafana behind the auth proxy.
+  - `litellm`: `FROM` the official LiteLLM image by digest plus only the `keyconnect-plugin`
+    package and config (no source changes, D1).
+  - `keyconnect-api`: Python (uv, FastAPI). KPI and admin API, BFF sessions, catalog job, provider
+    OAuth (D15), and serves the built web frontend and the installers.
+  - `keycloak`: `FROM` the official image plus the KeyConnect login theme, pre-built (`kc.sh build`).
+  - `postgres` (separate databases for LiteLLM, KeyConnect, Keycloak), `redis` (LiteLLM routing
+    state across workers, rate limits), `prometheus`, `grafana`.
+  - `migrate`: one-shot job that runs schema migrations before the services start.
+- **Installers are built in CI, never on the server.** macOS (.dmg, signed and notarized) needs a
+  macOS runner and Windows (.msi x64/ARM64, signed) a Windows runner; Linux (AppImage/.deb/.rpm)
+  builds on Linux. Docker can't build or sign the macOS and Windows installers.
+- **One release = images + installers with the same version.** On a version tag CI builds
+  multi-arch images (amd64/arm64), the installers, `SHA256SUMS` and the signed Tauri update
+  manifest, then publishes them to the registry. The installers go into a `keyconnect-installers`
+  image, a scratch image holding only the files. The installers are generic (D12), so the same
+  files serve every deployment.
+- **Deploy and update:** `docker compose pull && docker compose up -d`. An init step copies the
+  installers into the `downloads` volume. `keyconnect-api` serves them through short-lived signed
+  URLs (D14) and serves the app's update manifest, so installed apps update from their own server.
+  The app and server versions match, and the server returns the minimum app version it accepts.
+  Images and installers are signed (cosign / OS code signing). The admin "Gateway updates" page
+  shows the running version and the latest release, and gives the commands for updating.
+- **Operations:** health checks on every service, nightly Postgres dumps to a mounted backup
+  path, secrets from `.env` or Docker secrets (never in images), logs to stdout.
+
 ## Risks / Trade-offs
 
 - Sharing consumer subscriptions may violate provider ToS → opt-in, private by default.
@@ -203,8 +253,9 @@ tooling: the metrics view is "metrics", not the vendor name.
 
 - Exact semantics of a scoped group (see D11), sticky routing via LiteLLM `session_affinity` (#4),
   empty-200 check (#6), outbound proxy per account (#8), SSRF guard / trusted client IP (#9),
-  desktop technology (#11), deployment shape and who operates the server (#13), provider
-  order after Claude (#14).
+  who operates the server and which host and domain to use (#13), provider order after Claude (#14).
+- Code-signing identities: Apple Developer ID (notarization) and a Windows signing certificate or
+  Azure Trusted Signing.
 - Does LiteLLM keep critical state in its own database, or do keys/usage live only in ours?
 - Artificial Analysis terms for caching and showing data to many users.
 - Verify: wildcard deployments + runtime `register_model`; `custom_auth` and callbacks without
