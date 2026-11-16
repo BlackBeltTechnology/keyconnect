@@ -129,17 +129,18 @@ the group as the tenant boundary.
   for a share of a specific account (percentage, duration, note); owners grant an adjustable
   amount (capped by the admin's minimum reserve), decline or revoke. Settings shows the base URL
   and the user's API key for tools (D4). Mockup: `mockups/app/`.
-- **Web frontend: login page, Home, metrics, admin.** The only public page is the login page:
-  a split screen with the headline, a one-paragraph description and a real screenshot of the
-  desktop app on one side, and "Sign in" (Keycloak) on the other. It contains no data, no
-  downloads and no group or server details. After sign-in the dashboard opens on Home: the desktop app download for the
-  visitor's OS (macOS .dmg, Windows .msi x64/ARM64, Linux AppImage/.deb/.rpm) and "Open in app".
-  Below Home, the Metrics tabs: Overview, Cost and tokens, Performance, Reliability, Accounts,
-  People, each with the shared header (scope Me / My group, time range, "Open full metrics";
-  the metrics tool is never named). Members only ever see their own group; admins also get
-  "All groups" and the admin console (overview, groups and users, all accounts with detail,
-  sharing and limits, model catalog, routing, gateway updates, audit log, system settings).
-  Account management, requests, keys and tool setup live in the desktop app. Mockup: `mockups/web/`.
+- **Web frontend: one front page, then metrics and admin.** The front page is a split screen:
+  headline, a one-paragraph description and a real screenshot of the desktop app on the left. On
+  the right, signed-out visitors see "Sign in" (Keycloak); after sign-in the same page shows the
+  desktop app download instead (OS switch; macOS .dmg, Windows .msi x64/ARM64, Linux
+  AppImage/.deb/.rpm), "Open in app", the signed-in user and group, sign out, and a link to the
+  usage metrics. There is no separate download page. Signed out, the page holds no data and calls
+  no API. Metrics tabs: Overview, Cost and tokens, Performance, Reliability, Accounts, People,
+  each with the shared header (scope Me / My group, time range, "Open full metrics"; the metrics
+  tool is never named). Members only ever see their own group; admins also get "All groups" and
+  the admin console (overview, groups and users, all accounts with detail, sharing and limits,
+  model catalog, routing, gateway updates, audit log, system settings). Account management,
+  requests, keys and tool setup live in the desktop app. Mockup: `mockups/web/`.
 - **One installer for every team.** No server address, domain or group is compiled into the app.
   "Open in app" hands it a one-time code (D14); otherwise the user types the server address once.
   Everything else (group, accounts, models, policies) comes from the API.
@@ -152,7 +153,7 @@ clients copy their screens, copy, components and tokens 1:1. The UI never names 
 tooling: the metrics view is "metrics", not the vendor name.
 
 ### D14. Web and API security
-- **Nothing public but the login page.** It is static, holds no data and calls no API. Every other page, every API route, the metrics tool and the
+- **Nothing public but the signed-out front page.** It is static, holds no data and calls no API; the download appears only with a session. Every other page, every API route, the metrics tool and the
   installer downloads require a valid session; unauthenticated requests get 401 or a redirect to
   Sign in. Installers are served through short-lived signed URLs.
 - **Keycloak OIDC, Authorization Code + PKCE.** The web frontend uses a backend-for-frontend:

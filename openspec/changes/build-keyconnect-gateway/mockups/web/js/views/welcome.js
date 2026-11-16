@@ -1,8 +1,8 @@
-// Sign-in (the only public page) and Home (first dashboard tab: the desktop app download).
+// The front page: sign-in when signed out; the same page offers the desktop app download when signed in.
 // Installers are identical for every server: no domain or group is baked in; the app gets both from the API
 // through a one-time "Open in app" code.
 import { html } from "../lib/html.js";
-import { icon, button, panel, segmented, pageHead } from "../components/ui.js";
+import { icon, button, segmented } from "../components/ui.js";
 import { me } from "../data/mock.js";
 import { state, render, toast } from "../app.js";
 
@@ -28,33 +28,35 @@ export const login = () => html`<div class="lg">
     <figure class="lg-shot" aria-hidden="true"><img class="only-dark" src="assets/app-dark.png" width="400" height="680" alt=""><img class="only-light" src="assets/app-light.png" width="400" height="680" alt=""></figure>
   </section>
   <main id="main" class="lg-form">
-    <div class="lg-card stack-lg">
-      <div class="stack" style="gap:var(--space-2)"><h2>Sign in</h2><p class="muted">Use your company account. You'll come back here once you're signed in.</p></div>
-      ${button({ label: "Continue with company sign-in", icon: "login", variant: "primary", action: "sign-in", attrs: 'style="height:44px;width:100%"' })}
-      <p class="lg-note">${icon("lock", "icon-sm")}<span>Secured by Keycloak. Your organisation may ask for a second factor.</span></p>
-      <p class="faint" style="font-size:var(--text-xs)">No account? Ask your KeyConnect admin to add you to a group.</p>
-    </div>
+    ${state.signedIn ? downloadCard() : signInCard()}
     <p class="lg-foot faint">KeyConnect 0.9.0 · Self-hosted</p>
   </main>
 </div>`;
 
-/* ---------------- home: app download ---------------- */
-export function home() {
+const signInCard = () => html`<div class="lg-card stack-lg">
+  <div class="stack" style="gap:var(--space-2)"><h2>Sign in</h2><p class="muted">Use your company account. You'll come back here once you're signed in.</p></div>
+  ${button({ label: "Continue with company sign-in", icon: "login", variant: "primary", action: "sign-in", attrs: 'style="height:44px;width:100%"' })}
+  <p class="lg-note">${icon("lock", "icon-sm")}<span>Secured by Keycloak. Your organisation may ask for a second factor.</span></p>
+  <p class="faint" style="font-size:var(--text-xs)">No account? Ask your KeyConnect admin to add you to a group.</p>
+</div>`;
+
+/** Same page once signed in: the sign-in card becomes the desktop app download. */
+function downloadCard() {
   const os = state.ui.os || detectOS(); const p = PLATFORMS[os];
-  return html`${pageHead({ title: `Hi ${me.name.split(" ")[0]}`, desc: "Get the KeyConnect app to connect your accounts, ask for a share and answer requests. Metrics are in the tabs on the left." })}
-  ${panel({ title: "Desktop app", sub: `Version ${VERSION} · ${p.req}`, actions: segmented(Object.entries(PLATFORMS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system"),
-    body: html`<div class="stack">
-      <div class="row wrap" style="gap:var(--space-3)">
-        ${button({ label: `Download for ${p.name}`, icon: "download", variant: "primary", action: "download", attrs: `data-file="${p.files[0][1]}"` })}
-        ${button({ label: "Open in app", icon: "external-link", action: "open-app" })}
-        ${p.files.slice(1).map(([label, file, size]) => button({ label: `${label} (${size})`, size: "sm", variant: "ghost", action: "download", attrs: `data-file="${file}"` }))}
-      </div>
-      <p class="muted" style="font-size:var(--text-sm)">After installing, click Open in app. It signs the app in as you with a one-time code; no password or server address to type.</p>
-    </div>` })}`;
+  return html`<div class="lg-card stack-lg">
+    <div class="row-between" style="gap:var(--space-3)"><span class="muted" style="font-size:var(--text-sm)">${icon("circle-check", "icon-sm")} ${me.name} · ${me.group}</span>${button({ icon: "logout", size: "sm", variant: "ghost", title: "Sign out", action: "sign-out" })}</div>
+    <div class="stack" style="gap:var(--space-2)"><h2>Get the desktop app</h2><p class="muted">Connect your accounts, ask for a share and answer requests.</p></div>
+    ${segmented(Object.entries(PLATFORMS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system")}
+    ${button({ label: `Download for ${p.name}`, icon: "download", variant: "primary", action: "download", attrs: `data-file="${p.files[0][1]}" style="height:44px;width:100%"` })}
+    <p class="faint" style="font-size:var(--text-xs);margin-top:calc(-1 * var(--space-3))">Version ${VERSION} · ${p.req}${p.files.length > 1 ? html` · also ${p.files.slice(1).map(([label, file], i) => html`${i ? ", " : ""}<button type="button" class="lp-linkbtn" style="font-size:inherit;text-decoration:underline" data-action="download" data-file="${file}">${label}</button>`)}` : ""}</p>
+    <div class="stack" style="gap:var(--space-2)">${button({ label: "Open in app", icon: "external-link", action: "open-app", attrs: 'style="width:100%"' })}
+      <p class="faint" style="font-size:var(--text-xs)">Already installed? This signs the app in as you with a one-time code.</p></div>
+    <a class="lg-link" href="#/metrics">${icon("chart-line", "icon-sm")}Usage metrics for you and ${me.group}${icon("arrow-right", "icon-sm")}</a>
+  </div>`;
 }
 
 export const actions = {
-  "sign-in": () => { state.signedIn = true; localStorage.setItem("kc-signed-in", "1"); location.hash = "#/home"; render(); },
+  "sign-in": () => { state.signedIn = true; localStorage.setItem("kc-signed-in", "1"); render(); },
   "dl-os": (el) => { state.ui.os = el.dataset.value; render(); },
   download: (el) => toast("Download started", el.dataset.file, "download"),
   "open-app": () => toast("Opening KeyConnect", "One-time code sent to the app. It expires in 60 seconds.", "external-link"),

@@ -1,6 +1,6 @@
 # web
 
-Web frontend mockup. Only `/` (login page) is public; signed-out visitors are redirected there, signed-in visitors to `/home`. Dashboard: Home (app download, Open in app), Metrics tabs `/metrics`, `/metrics/{cost,performance,reliability,accounts,people}` (scope Me / My group; admins All groups + group filter), admin console `/admin/*`, `/accounts/:id`. Security model: design D14.
+Web frontend mockup. `/` is the front page (public): Sign in when signed out, the same page shows the desktop app download when signed in. Everything else needs a session (redirect to `/`): Metrics tabs `/metrics`, `/metrics/{cost,performance,reliability,accounts,people}` (scope Me / My group; admins All groups + group filter), admin console `/admin/*`, `/accounts/:id`. Security model: design D14.
 
 | File | Purpose |
 |---|---|
@@ -17,7 +17,7 @@ Web frontend mockup. Only `/` (login page) is public; signed-out visitors are re
 | `js/data/mock.js` | Fixtures: users (one `group` each), `groups` (tenants), `groupOf`, `groupUsers`, `groupAccounts`, accounts per plan type, events, catalog, updates, audit, routing, policy. |
 | `js/data/models-snapshot.js` | Real models.dev snapshot (trimmed) used for model metadata. |
 | `js/views/user.js` | `myCapacity`, `reserveOf` capacity helpers. |
-| `js/views/welcome.js` | `login` (public split screen: headline, description, app screenshot | Sign in card) and `home` (desktop app download per OS via `PLATFORMS` + `detectOS`, `dl-os`, `open-app` one-time code hand-off). |
+| `js/views/welcome.js` | Front page `login`: brand panel (headline, description, app screenshot) + `signInCard` or, when signed in, `downloadCard` (`PLATFORMS`, `detectOS`, `dl-os`, `download`, `open-app` one-time code, metrics link, sign out). |
 | `js/views/metrics.js` | Metrics tabs `overview`, `cost`, `performance`, `reliability`, `accountsView`, `people`; shared `head` (scope, range, full-metrics link); `scopeOf` clamps members to their group, `all` admin-only. |
 | `js/views/accounts.js` | Account detail for admins (overview, sharing editor, guests, usage, settings tabs); `splitBar`. |
 | `js/views/admin.js` | Admin console: overview, groups and users, all accounts, sharing and limits, model catalog, routing, gateway updates, audit log, system settings. |

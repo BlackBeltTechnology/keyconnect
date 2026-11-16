@@ -261,6 +261,9 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .lg-note { display: flex; gap: var(--space-2); align-items: flex-start; font-size: var(--text-sm); color: var(--text-muted); }
 .lg-note .icon { margin-top: 2px; }
 .lg-foot { margin-top: var(--space-12); font-size: var(--text-xs); }
+.lg-link { display: flex; align-items: center; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--border); color: var(--text); text-decoration: none; font-size: var(--text-sm); }
+.lg-link:hover { color: var(--accent); } .lg-link .icon:last-child { margin-left: auto; }
+.lp-linkbtn { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; color: inherit; }
 @media (max-width: 900px) {
   .lg { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .lg-brand { padding: var(--space-6); border-right: 0; border-bottom: 1px solid var(--border); gap: var(--space-4); }

@@ -18,7 +18,6 @@ export const state = {
 
 const ROUTES = [
   ["/", welcome.login, { bare: true, public: true, title: "Sign in" }],
-  ["/home", welcome.home, { title: "Home" }],
   ["/metrics", metrics.overview, { title: "Overview", section: "Metrics" }],
   ["/metrics/cost", metrics.cost, { title: "Cost and tokens", section: "Metrics" }],
   ["/metrics/performance", metrics.performance, { title: "Performance", section: "Metrics" }],
@@ -38,7 +37,6 @@ const ROUTES = [
 ];
 
 const NAV_USER = [
-  ["/home", "Home", "download"],
   ["/metrics", "Overview", "layout-dashboard"], ["/metrics/cost", "Cost and tokens", "coins"], ["/metrics/performance", "Performance", "bolt"],
   ["/metrics/reliability", "Reliability", "shield-check"], ["/metrics/accounts", "Accounts", "gauge"], ["/metrics/people", "People", "users"],
 ];
@@ -72,10 +70,11 @@ function shell(meta, body) {
   return html`<a class="skip-link" href="#main">Skip to content</a>
   <div class="shell" data-nav="${state.nav}">
     <nav class="sidebar" aria-label="Main">
-      <a class="brand" href="#/home"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
-      ${navLink(NAV_USER[0])}<div class="nav-section">Metrics</div>${NAV_USER.slice(1).map(navLink)}
+      <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
+      <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
       ${state.role === "admin" ? html`<div class="nav-section">Admin</div>${NAV_ADMIN.map(navLink)}` : ""}
       <div class="sidebar-foot stack" style="gap:var(--space-2)">
+        ${navLink(["/", "Get the desktop app", "download"])}
         <div class="row" style="padding:var(--space-2)">${avatar(me.name)}<div class="grow" style="font-size:var(--text-sm)"><div>${me.name}</div>
           <div class="faint" style="font-size:var(--text-xs)">${state.role === "admin" ? "Administrator" : "Member"} · Keycloak</div></div>
           ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", action: "sign-out" })}</div>
@@ -116,7 +115,6 @@ export function render() {
   document.documentElement.dataset.theme = state.theme;
   const m = match(path());
   if (!state.signedIn && !m.meta.public) { location.replace("#/"); return; }
-  if (state.signedIn && m.meta.public) { location.replace("#/home"); return; }
   document.title = `${m.meta.title} · KeyConnect`;
   const body = renderBody(m);
   const root = document.getElementById("app");
