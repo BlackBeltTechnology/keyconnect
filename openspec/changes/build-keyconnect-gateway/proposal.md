@@ -42,11 +42,13 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
 - **Quota.** Read real window usage (5h / weekly / monthly) from response headers and provider
   usage endpoints. Owners share a percentage of an account publicly or with named users; admins
   set per-user and global limits. Enforced in one LiteLLM pre-call hook.
-- **Identity.** Keycloak (default, bundled) for human login; users, groups and admin role come from Keycloak. Everyone sees everything by default; visibility can be scoped per Keycloak group.
+- **Identity and groups.** Keycloak (default, bundled) for human login; each user's group and the
+  admin role come from Keycloak. Groups are isolated tenants: members see and share only inside
+  their own group; admins see all groups.
 - **Usage KPIs.** Per-user KPI API and per-user Grafana (each user sees only their own data and
   the accounts they own or can use).
 - **Admin web console.** Full LiteLLM-style web console for the Keycloak admin role: all user
-  views plus users and groups, accounts, policies, catalog, routing, updates, audit, settings
+  views plus groups and users, accounts, policies, catalog, routing, updates, audit, settings
   (`mockups/web`). Members are pointed to the desktop app.
 - **Small native desktop app.** One small window (Tauri) with tray and notifications: sign in,
   accounts, ask for a share, grant/decline requests, settings, admin. Mockup in `mockups/app`;
@@ -71,7 +73,7 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `quota`: plan types, window usage from headers and usage endpoints, owner sharing percentage, per-user and global limits, enforcement.
 - `share-requests`: ask for a share of a specific account, grant/decline/revoke, minimum owner reserve, request expiry, notifications.
 - `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
-- `usage-kpis`: per-user KPI API, visibility rules, per-user Grafana, admin dashboards.
+- `usage-kpis`: per-user KPI API scoped to the caller's group, per-user metrics, admin dashboards across groups.
 - `desktop-client`: the small native app (sign in, accounts, share requests and grants, tool setup, quick admin screen).
 - `admin-console`: the admin-only web console (user views + full admin console).
 

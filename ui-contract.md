@@ -44,4 +44,5 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - Quota split from the theme palette: owner `--quota-owner` = `--viz-1` (brand amber), named grants `--quota-grant` = `--viz-2` (teal), public `--quota-public` (warm stone neutral). No green beside blue, no off-theme hues. Every split bar carries its own direct-labelled key (`quotaKey`); no detached legends. 2px `--surface` gap between segments. Plan badges are neutral.
 - No em dashes in visible text; no product names of internal tooling in the UI (metrics view is "metrics", not the vendor name).
 - The Admin entry renders only for the Keycloak admin role. People, groups and roles are managed in Keycloak, not rebuilt in the app.
+- Groups are isolated tenants. Member-facing screens show only the viewer's group and name it ("Everyone in platform may use", "Other accounts in platform"). The quota segment `public` is labelled "Group". No visibility controls and no group grants anywhere; only the admin console lists groups.
 - Grants can never push an owner below the admin's minimum reserve; the grant slider's max enforces it and the hint states it.

@@ -90,9 +90,10 @@ are honoured without a cap.
 Subscription accounts share a **percentage** of each window (or of the monthly request allowance).
 Metered, prepaid and unlimited accounts share a **USD cap or token cap** per period; the owner can
 switch. Conversion via the price map: USD caps are exact per request; token caps count raw
-tokens; displayed conversions are estimates from the account's recent mix. Grants go to the
-public, groups or users; the most specific grant wins. Groups are Keycloak groups (D11), not a
-table of ours. Admins set per-user and global limits in the same units.
+tokens; displayed conversions are estimates from the account's recent mix. An owner shares
+with their whole group (the "group share") and can grant extra to individual people in the same
+group, usually in answer to a share request; a personal grant is used before the group share.
+There are no cross-group shares (D11). Admins set per-user and global limits in the same units.
 
 ### D9. Model insight (Artificial Analysis)
 `keyconnect-api` fetches `GET /api/v2/language/models` once a day with one shared free key
@@ -105,15 +106,19 @@ Per-user KPI API with server-enforced visibility (D11). Real Grafana per user vi
 Keycloak login, with our KPI API as its only data source (forwarded identity);
 Prometheus/Postgres only in admin dashboards.
 
-### D11. Identity and visibility from Keycloak
+### D11. Identity and groups as isolated tenants (Keycloak)
 Keycloak is the default identity provider and ships in the compose stack; it can federate
-GitHub/Google or a company directory. Users, groups and the admin role come from the Keycloak
-token (`groups` claim); KeyConnect stores no group membership of its own. Default visibility is
-open: everyone sees all accounts, sharing and usage. An admin can scope visibility per Keycloak
-group, and the KPI API, the client app and Grafana enforce that scope on the server. Grafana uses
-the same Keycloak realm (Generic OAuth) with roles mapped from groups. A scoped member sees
-accounts and usage of their own groups plus their own, and only the remaining share and reset
-time of capacity other groups share publicly (assumed; confirm).
+GitHub/Google or a company directory. Users, their group and the admin role come from the
+Keycloak token; KeyConnect stores no membership of its own.
+
+A group is a tenant. Each user belongs to exactly one group (assumed; confirm). Inside a group
+everyone sees everyone: members, accounts, sharing and usage. Members can ask anyone in their
+group for a share and grant shares only to people in their group. Nothing crosses groups: users
+never see other groups' people, accounts or usage, and routing only uses accounts of the
+caller's group. The server enforces this on every API, the KPI API and metrics. Admins (Keycloak
+admin role) see all groups in the web console and set rules that apply to every group. There are
+no visibility settings and no group-to-group grants. Metrics use the same Keycloak realm with
+the group as the tenant boundary.
 
 ### D12. Two clients: small desktop app for everyone, full web console for admins
 - **Desktop app (every member).** One small window (Tauri) with tray and system notifications.

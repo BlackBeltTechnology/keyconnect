@@ -38,26 +38,26 @@ export function overview() {
 
 /* ---------------- users & groups ---------------- */
 export function users({ empty }) {
-  const tab = state.ui.admUsersTab || "users";
-  return html`${pageHead({ title: "Users and groups", desc: "People and groups come from Keycloak. Here you set limits and decide which groups see only their own data.",
+  const tab = state.ui.admUsersTab || "groups";
+  return html`${pageHead({ title: "Groups and users", desc: "Groups are isolated tenants from Keycloak. Members see and share only inside their own group. Admins see every group.",
     actions: html`${button({ label: "Manage in Keycloak", icon: "external-link" })}${button({ label: "Sync now", icon: "refresh" })}` })}
-  ${tabs([{ id: "users", label: "Users", count: USERS.length }, { id: "groups", label: "Groups", count: groups.length }], tab, "adm-users-tab")}
+  ${tabs([{ id: "groups", label: "Groups", count: groups.length }, { id: "users", label: "Users", count: USERS.length }], tab, "adm-users-tab")}
   ${tab === "users" ? panel({ flush: true, body: html`<div class="toolbar"><div class="input-affix" style="width:260px">${icon("search")}<label class="sr-only" for="u-q">Search users</label><input class="input" id="u-q" placeholder="Search by name or email"></div>
       ${select({ id: "u-g", label: "Filter by group", options: ["All groups", ...groups.map((g) => g.name)] })}<span class="grow"></span><span class="faint" style="font-size:var(--text-sm)">Synced from Keycloak 3 minutes ago</span></div>
     ${table({ caption: "Users", columns: [
       { label: "Name", render: (u) => html`<div class="row">${avatar(u.name, true)}<div class="cell-main"><span>${u.name}</span><small>${u.email}</small></div></div>` },
-      { label: "Groups", render: (u) => html`<span class="row wrap">${u.groups.map((g) => badge(g, "outline"))}</span>` },
+      { label: "Group", render: (u) => badge(u.group, "outline") },
       { label: "Role", render: (u) => (u.role === "admin" ? badge("Admin", "accent", "shield-lock") : html`<span class="muted">Member</span>`) },
       { label: "Accounts owned", align: "right", render: (u) => html`<span class="num">${accounts.filter((a) => a.owner === u.id).length}</span>` },
       { label: "Spend (7d)", align: "right", render: (u) => html`<span class="num">${f.usd(u.spend7d)}</span>` },
       { label: "Limit", render: (u) => u.limit === "Default" ? html`<span class="faint">Default (${policy.defaultUserCap})</span>` : u.limit },
       { label: "", align: "right", render: (u) => button({ label: "Edit limits", size: "sm", action: "adm-user-limit", attrs: `data-id="${u.id}"` }) }], rows: empty ? [] : USERS })}` })
-  : html`<div class="stack">${alert({ tone: "info", title: "Visibility is open by default", body: "Everyone sees all accounts, sharing and usage. Scope a group to limit its members to their own groups' data plus the remaining share of publicly shared accounts." })}
+  : html`<div class="stack">${alert({ tone: "info", title: "Each group is a separate tenant", body: "Members see only the people and accounts in their own group, and can ask for or grant shares only inside it. Create groups and move people in Keycloak." })}
     ${panel({ flush: true, body: table({ caption: "Groups", columns: [
       { label: "Group (Keycloak)", render: (g) => html`<div class="row">${icon("users-group")}<span class="mono">${g.name}</span></div>` },
+      { label: "Spend (7d)", align: "right", render: (g) => html`<span class="num">${f.usd(g.spend7d)}</span>` },
       { label: "Members", align: "right", render: (g) => html`<span class="num">${g.members}</span>` },
       { label: "Accounts in group", align: "right", render: (g) => html`<span class="num">${g.accounts}</span>` },
-      { label: "Visibility", render: (g) => raw(segmented([{ id: "open", label: "Sees everything" }, { id: "scoped", label: "Own groups only" }], g.scope, "adm-scope", `Visibility for ${g.name}`).value.replace(/data-value=/g, `data-group="${g.id}" data-value=`)) },
       { label: "Group limit", render: (g) => g.id === "data-science" ? "$800 / week" : html`<span class="faint">none</span>` }], rows: groups }) })}</div>`}`;
 }
 
@@ -74,10 +74,10 @@ const userLimit = (id) => { const u = userById(id); return drawer({ title: `Limi
 export function accountsView({ empty }) {
   return html`${pageHead({ title: "All accounts", desc: "Every connected account, its owner, plan, quota and token health. Admins can pause sharing or ask an owner to sign in again." })}
   ${panel({ flush: true, body: html`<div class="toolbar"><div class="input-affix" style="width:240px">${icon("search")}<label class="sr-only" for="aa-q">Search accounts</label><input class="input" id="aa-q" placeholder="Search accounts"></div>
-    ${select({ id: "aa-p", label: "Filter by provider", options: ["All providers", ...Object.values(providers).map((p) => p.name)] })}${select({ id: "aa-s", label: "Filter by status", options: ["Any status", "Active", "Needs re-login", "Expiring soon", "Cooldown"] })}${select({ id: "aa-plan", label: "Filter by plan", options: ["Any plan", "Subscription windows", "Monthly requests", "Pay per token", "Prepaid"] })}</div>
+    ${select({ id: "aa-g", label: "Filter by group", options: ["All groups", ...groups.map((g) => g.name)] })}${select({ id: "aa-p", label: "Filter by provider", options: ["All providers", ...Object.values(providers).map((p) => p.name)] })}${select({ id: "aa-s", label: "Filter by status", options: ["Any status", "Active", "Needs re-login", "Expiring soon", "Cooldown"] })}${select({ id: "aa-plan", label: "Filter by plan", options: ["Any plan", "Subscription windows", "Monthly requests", "Pay per token", "Prepaid"] })}</div>
   ${table({ caption: "All accounts", columns: [
     { label: "Account", render: (a) => html`<div class="row">${providerLogo(providers[a.provider])}<div class="cell-main"><a href="#/accounts/${a.id}" style="color:var(--text)">${a.label}</a><small>${a.identity}</small></div></div>` },
-    { label: "Owner", render: (a) => userById(a.owner).name }, { label: "Plan", render: (a) => planBadge(a.plan) },
+    { label: "Owner", render: (a) => userById(a.owner).name }, { label: "Group", render: (a) => badge(userById(a.owner).group, "outline") }, { label: "Plan", render: (a) => planBadge(a.plan) },
     { label: "Main window", render: (a) => html`<div style="min-width:160px">${a.windows ? quotaBar({ right: `${f.pct(a.windows[0].used)}`, segments: [{ pct: a.windows[0].used, kind: usageTone(a.windows[0].used) }] }) : quotaBar({ right: f.pct((a.budget.used / a.budget.cap) * 100), segments: [{ pct: (a.budget.used / a.budget.cap) * 100, kind: usageTone((a.budget.used / a.budget.cap) * 100) }] })}</div>` },
     { label: "Token", render: (a) => a.tokenExpiresMin == null ? html`<span class="faint">API key</span>` : a.tokenExpiresMin < 0 ? html`<span class="danger">expired</span>` : html`<span class="num">${f.duration(a.tokenExpiresMin)}</span>` },
     { label: "Status", render: (a) => status(a.status) },
@@ -89,24 +89,24 @@ export function accountsView({ empty }) {
 
 /* ---------------- sharing & limits ---------------- */
 export function policies() {
-  return html`${pageHead({ title: "Sharing and limits", desc: "Team-wide rules. Owners choose their own shares within these bounds; per-user limits are set on Users and groups." })}
+  return html`${pageHead({ title: "Sharing and limits", desc: "Rules for every group. Owners choose their own shares within these bounds; per-user limits are set on Groups and users." })}
   <div class="grid grid-2">
     ${panel({ title: "Subscription accounts", sub: "Percent of each provider window", body: html`<div class="stack">
-      ${field({ id: "p-def", label: "Default public share for new accounts", control: html`<div class="input-group">${input({ id: "p-def", value: policy.defaultPublic, type: "number" })}<span class="muted">%</span></div>` })}
+      ${field({ id: "p-def", label: "Default group share for new accounts", control: html`<div class="input-group">${input({ id: "p-def", value: policy.defaultPublic, type: "number" })}<span class="muted">%</span></div>` })}
       ${field({ id: "p-res", label: "Minimum owner reserve", hint: "Owners can never share more than 100 minus this.", control: html`<div class="input-group">${input({ id: "p-res", value: policy.minReserve, type: "number" })}<span class="muted">%</span></div>` })}
       ${field({ id: "p-conc", label: "Default parallel requests per guest", control: input({ id: "p-conc", value: policy.guestConcurrency, type: "number" }) })}</div>`,
       foot: html`<div class="row" style="justify-content:flex-end">${button({ label: "Save", variant: "primary", action: "adm-saved" })}</div>` })}
     ${panel({ title: "Pay-per-token and prepaid accounts", sub: "Dollar or token caps", body: html`<div class="stack">
       ${field({ id: "p-unit", label: "Default unit", control: segmented([{ id: "usd", label: "Dollars" }, { id: "tokens", label: "Tokens" }], "usd", "noop", "Default unit") })}
-      ${field({ id: "p-cap", label: "Default public cap for new accounts", control: html`<div class="input-group">${input({ id: "p-cap", value: "50", mono: true })}${select({ id: "p-per", label: "Cap period", options: ["per day", "per week", "per month"], value: "per week" })}</div>` })}
+      ${field({ id: "p-cap", label: "Default group cap for new accounts", control: html`<div class="input-group">${input({ id: "p-cap", value: "50", mono: true })}${select({ id: "p-per", label: "Cap period", options: ["per day", "per week", "per month"], value: "per week" })}</div>` })}
       ${field({ id: "p-user", label: "Default per-user cap", hint: "Across all shared accounts, at list price.", control: input({ id: "p-user", value: policy.defaultUserCap, mono: true }) })}</div>`,
       foot: html`<div class="row" style="justify-content:flex-end">${button({ label: "Save", variant: "primary", action: "adm-saved" })}</div>` })}
     ${panel({ title: "Provider ceilings", sub: "The most any owner may share of one provider", flush: true, body: table({ caption: "Provider ceilings", columns: [
-      { label: "Provider", render: (r) => providers[r[0]].name }, { label: "Max public share", align: "right", render: (r) => html`<span class="num">${r[1]}%</span>` },
+      { label: "Provider", render: (r) => providers[r[0]].name }, { label: "Max group share", align: "right", render: (r) => html`<span class="num">${r[1]}%</span>` },
       { label: "", align: "right", render: () => button({ label: "Edit", size: "sm", variant: "ghost" }) }], rows: policy.providerCeilings }), foot: button({ label: "Add ceiling", icon: "plus", size: "sm" }) })}
-    ${panel({ title: "Visibility", body: html`<div class="stack">${toggle({ id: "p-vis", label: "Everyone sees all accounts and usage (default)", checked: true })}
-      <p class="muted" style="font-size:var(--text-sm)">Turn individual groups to "own groups only" on Users and groups. Admins always see everything.</p>
-      ${toggle({ id: "p-names", label: "Show guest names on shared accounts", checked: true })}</div>` })}
+    ${panel({ title: "Share requests", body: html`<div class="stack">${field({ id: "p-exp", label: "Unanswered requests expire after", control: select({ id: "p-exp", options: ["3 days", "7 days", "14 days"], value: "7 days" }) })}
+      ${field({ id: "p-maxg", label: "Largest single grant", control: html`<div class="input-group">${input({ id: "p-maxg", value: "50", type: "number" })}<span class="muted">%</span></div>` })}
+      ${toggle({ id: "p-names", label: "Show who used a shared account to the rest of the group", checked: true })}</div>` })}
   </div>`;
 }
 
@@ -182,7 +182,7 @@ export function updatesView() {
 
 /* ---------------- audit ---------------- */
 export function auditView({ empty }) {
-  return html`${pageHead({ title: "Audit log", desc: "Every change to sharing, limits, visibility, accounts and the gateway, with who made it.", actions: button({ label: "Export CSV", icon: "download" }) })}
+  return html`${pageHead({ title: "Audit log", desc: "Every change to sharing, limits, groups, accounts and the gateway, with who made it.", actions: button({ label: "Export CSV", icon: "download" }) })}
   ${panel({ flush: true, body: html`<div class="toolbar">${select({ id: "au-a", label: "Filter by person", options: ["Anyone", ...USERS.map((u) => u.name), "system"] })}${select({ id: "au-t", label: "Filter by change type", options: ["All changes", "Sharing", "Limits", "Visibility", "Accounts", "Gateway"] })}</div>
   ${table({ caption: "Audit log", columns: [{ label: "When", render: (r) => f.ago(r.min) }, { label: "Who", render: (r) => r.actor === "system" ? badge("system", "outline") : html`<div class="row">${avatar(r.actor, true)}${r.actor}</div>` },
     { label: "Change", key: "action" }, { label: "Detail", render: (r) => html`<span class="mono" style="font-size:var(--text-xs)">${r.target}</span>` }], rows: empty ? [] : audit,
@@ -206,7 +206,6 @@ export function settingsView() {
 
 export const actions = {
   "adm-users-tab": (el) => { state.ui.admUsersTab = el.dataset.value; render(); },
-  "adm-scope": (el) => { const g = groups.find((x) => x.id === el.dataset.group); g.scope = el.dataset.value; render(); toast(`Visibility for ${g.name} updated`, g.scope === "scoped" ? "Members now see only their own groups' data." : "Members see everything again.", "eye"); },
   "adm-user-limit": (el) => openOverlay(() => userLimit(el.dataset.id)),
   "adm-saved": () => { closeOverlay(); toast("Saved", "Recorded in the audit log.", "circle-check"); },
   "adm-acct-menu": (el) => { state.ui.admMenu = state.ui.admMenu === el.dataset.id ? null : el.dataset.id; render(); },

@@ -4,7 +4,7 @@ import { chart, gauge, scatter, barList } from "../lib/charts.js";
 import * as f from "../lib/format.js";
 import { icon, button, badge, panel, stat, statPanel, quotaBar, usageTone, table, tabs, segmented, field, input, select, toggle, alert, emptyState,
   kv, copyable, pageHead, modal, drawer, timeRange, status, providerLogo } from "../components/ui.js";
-import { me, accounts, models as MODELS, keys as KEYS, events, providers, series, timeAxis, userById } from "../data/mock.js";
+import { me, groupAccounts as accounts, models as MODELS, keys as KEYS, events, providers, series, timeAxis, userById } from "../data/mock.js";
 import { state, render, openOverlay, closeOverlay, toast } from "../app.js";
 
 const RANGES = { "1h": [60, 60], "24h": [96, 900], "7d": [168, 3600], "30d": [120, 21600] };
@@ -18,7 +18,7 @@ export function myCapacity(a) {
     if (a.windows) { const w = a.windows[0]; return { pct: 100 - w.used, label: `${f.pct(100 - w.used)} of window left`, reset: w.resetMin }; }
     return { pct: (1 - a.budget.used / a.budget.cap) * 100, label: a.budget.unit === "usd" ? `${f.usd(a.budget.cap - a.budget.used)} left this ${a.budget.period}` : `${f.tokens(a.budget.cap - a.budget.used)} tokens left` };
   }
-  const grant = a.share.grants.find((g) => (g.type === "user" && g.subject === me.id) || (g.type === "group" && me.groups.includes(g.subject)));
+  const grant = a.share.grants.find((g) => g.subject === me.id);
   if (a.windows) {
     const w = a.windows[0];
     const share = (grant?.pct || 0) + a.share.public;
@@ -254,7 +254,7 @@ export function notifications({ empty }) {
 export function settings() {
   return html`${pageHead({ title: "Settings", desc: "Your profile comes from Keycloak. Appearance and desktop app settings are stored on this computer." })}
   <div class="grid grid-2">
-    ${panel({ title: "Profile", sub: "Managed in Keycloak", body: kv([["Name", me.name], ["Email", me.email], ["Groups", me.groups.join(", ")], ["Role", state.role === "admin" ? "Administrator" : "Member"]]),
+    ${panel({ title: "Profile", sub: "Managed in Keycloak", body: kv([["Name", me.name], ["Email", me.email], ["Group", me.group], ["Role", state.role === "admin" ? "Administrator" : "Member"]]),
       foot: html`<a href="#" class="row" style="display:inline-flex">${icon("external-link", "icon-sm")} Manage account in Keycloak</a>` })}
     ${panel({ title: "Appearance", body: html`<fieldset class="stack"><legend class="sr-only">Theme</legend>
       ${[["dark", "Dark", "Default"], ["light", "Light", ""], ["contrast", "High contrast", "Stronger borders and text"]].map(([id, label, hint]) => html`<label class="radio-card"><input type="radio" name="theme" value="${id}" data-action="set-theme" ${state.theme === id ? "checked" : ""}><div><strong>${label}</strong>${hint ? html`<div class="muted" style="font-size:var(--text-sm)">${hint}</div>` : ""}</div></label>`)}</fieldset>` })}

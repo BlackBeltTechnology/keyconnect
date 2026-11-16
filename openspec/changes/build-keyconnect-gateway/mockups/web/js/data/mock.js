@@ -14,26 +14,28 @@ export const series = (points, stepSec, base, noise, trend = 0, daily = 0) =>
   });
 export const timeAxis = (points, stepSec) => Array.from({ length: points }, (_, i) => now - (points - i) * stepSec);
 
-export const me = { id: "u1", name: "Ben Miller", email: "ben.miller@northwind-labs.dev", groups: ["platform", "backend"], role: "admin" };
+export const me = { id: "u1", name: "Ben Miller", email: "ben.miller@northwind-labs.dev", group: "platform", role: "admin" };
 
 export const users = [
   me,
-  { id: "u2", name: "Priya Raman", email: "priya.raman@northwind-labs.dev", groups: ["backend"], role: "member", spend7d: 182.4, limit: "$300 / week" },
-  { id: "u3", name: "Tomás Herrera", email: "tomas.herrera@northwind-labs.dev", groups: ["platform"], role: "member", spend7d: 96.1, limit: "Default" },
-  { id: "u4", name: "Lena Vogt", email: "lena.vogt@northwind-labs.dev", groups: ["data-science"], role: "member", spend7d: 241.7, limit: "$400 / week" },
-  { id: "u5", name: "Kenji Watanabe", email: "kenji.watanabe@northwind-labs.dev", groups: ["backend"], role: "member", spend7d: 12.3, limit: "Default" },
-  { id: "u6", name: "Marta Kowalska", email: "marta.kowalska@northwind-labs.dev", groups: ["design"], role: "member", spend7d: 33.8, limit: "Default" },
-  { id: "u7", name: "Daniel Okafor", email: "daniel.okafor@northwind-labs.dev", groups: ["data-science", "platform"], role: "member", spend7d: 140.2, limit: "Default" },
-  { id: "u8", name: "Sofia Lindqvist", email: "sofia.lindqvist@northwind-labs.dev", groups: ["design"], role: "member", spend7d: 8.9, limit: "Default" },
+  { id: "u2", name: "Priya Raman", email: "priya.raman@northwind-labs.dev", group: "platform", role: "member", spend7d: 182.4, limit: "$300 / week" },
+  { id: "u3", name: "Tomás Herrera", email: "tomas.herrera@northwind-labs.dev", group: "platform", role: "member", spend7d: 96.1, limit: "Default" },
+  { id: "u4", name: "Lena Vogt", email: "lena.vogt@northwind-labs.dev", group: "data-science", role: "member", spend7d: 241.7, limit: "$400 / week" },
+  { id: "u5", name: "Kenji Watanabe", email: "kenji.watanabe@northwind-labs.dev", group: "platform", role: "member", spend7d: 12.3, limit: "Default" },
+  { id: "u6", name: "Marta Kowalska", email: "marta.kowalska@northwind-labs.dev", group: "design", role: "member", spend7d: 33.8, limit: "Default" },
+  { id: "u7", name: "Daniel Okafor", email: "daniel.okafor@northwind-labs.dev", group: "data-science", role: "member", spend7d: 140.2, limit: "Default" },
+  { id: "u8", name: "Sofia Lindqvist", email: "sofia.lindqvist@northwind-labs.dev", group: "design", role: "member", spend7d: 8.9, limit: "Default" },
 ];
 users[0].spend7d = 214.6; users[0].limit = "Admin";
 
+// Groups are isolated tenants (from Keycloak): members see only their own group's people and accounts.
 export const groups = [
-  { id: "platform", name: "platform", members: 3, scope: "open", accounts: 3 },
-  { id: "backend", name: "backend", members: 3, scope: "open", accounts: 2 },
-  { id: "data-science", name: "data-science", members: 2, scope: "scoped", accounts: 2 },
-  { id: "design", name: "design", members: 2, scope: "open", accounts: 2 },
+  { id: "platform", name: "platform", members: 4, accounts: 6, spend7d: 505.4 },
+  { id: "data-science", name: "data-science", members: 2, accounts: 2, spend7d: 381.9 },
+  { id: "design", name: "design", members: 2, accounts: 2, spend7d: 42.7 },
 ];
+export const groupOf = (userId) => users.find((u) => u.id === userId)?.group;
+
 
 export const providers = {
   anthropic: { id: "anthropic", name: "Anthropic", short: "An", oauth: true },
@@ -54,23 +56,23 @@ const W = (label, used, resetMin, split) => ({ label, used, resetMin, split });
 export const accounts = [
   { id: "a1", provider: "anthropic", label: "Claude Max 20x", identity: "ben.miller@northwind-labs.dev", owner: "u1", plan: "subscription_window", status: "active",
     windows: [W("5-hour window", 46, 132, { owner: 30, grant: 9, public: 7 }), W("Weekly", 62, 3 * 1440 + 310, { owner: 41, grant: 12, public: 9 })],
-    share: { mode: "percent", public: 30, reserve: 40, guestConcurrency: 2, grants: [{ type: "group", subject: "platform", pct: 15 }, { type: "user", subject: "u4", pct: 10 }] },
+    share: { mode: "percent", public: 30, reserve: 40, guestConcurrency: 2, grants: [{ type: "user", subject: "u3", pct: 15 }, { type: "user", subject: "u2", pct: 10 }] },
     tokenExpiresMin: 312, lastRefreshMin: 38, monthlyFee: 200, valueMonth: 1412.6, models: 6 },
   { id: "a2", provider: "openai-codex", label: "ChatGPT Pro", identity: "priya.raman@northwind-labs.dev", owner: "u2", plan: "subscription_window", status: "active",
     windows: [W("5-hour window", 18, 41, { owner: 12, grant: 0, public: 6 }), W("Weekly", 71, 1440 + 95, { owner: 52, grant: 0, public: 19 })],
     share: { mode: "percent", public: 25, reserve: 50, guestConcurrency: 2, grants: [] }, tokenExpiresMin: 6120, lastRefreshMin: 220, monthlyFee: 200, valueMonth: 968.2, models: 5 },
   { id: "a3", provider: "github-copilot", label: "Copilot Business", identity: "therrera (GitHub)", owner: "u3", plan: "subscription_requests", status: "active",
     windows: [W("Premium requests (month)", 70.7, 14 * 1440 + 600, { owner: 51, grant: 8, public: 11.7 })], requests: { used: 212, total: 300 },
-    share: { mode: "percent", public: 20, reserve: 60, guestConcurrency: 1, grants: [{ type: "group", subject: "platform", pct: 10 }] }, tokenExpiresMin: 22, lastRefreshMin: 3, monthlyFee: 19, valueMonth: 288.4, models: 6 },
+    share: { mode: "percent", public: 20, reserve: 60, guestConcurrency: 1, grants: [{ type: "user", subject: "u1", pct: 10 }] }, tokenExpiresMin: 22, lastRefreshMin: 3, monthlyFee: 19, valueMonth: 288.4, models: 6 },
   { id: "a4", provider: "gemini-cli", label: "Google AI Pro", identity: "lena.vogt@gmail.com", owner: "u4", plan: "subscription_window", status: "expiring",
-    windows: [W("Daily requests", 33, 620, { owner: 33, grant: 0, public: 0 })], share: { mode: "percent", public: 0, reserve: 100, guestConcurrency: 0, grants: [{ type: "group", subject: "data-science", pct: 40 }] },
+    windows: [W("Daily requests", 33, 620, { owner: 33, grant: 0, public: 0 })], share: { mode: "percent", public: 0, reserve: 100, guestConcurrency: 0, grants: [{ type: "user", subject: "u7", pct: 40 }] },
     tokenExpiresMin: 47, lastRefreshMin: 1440 * 5, monthlyFee: 20, valueMonth: 121.0, models: 4, warning: "Refresh token unused for 5 days. Keep-alive refresh scheduled in 12 minutes." },
   { id: "a5", provider: "anthropic", label: "Claude Pro", identity: "kenji.watanabe@northwind-labs.dev", owner: "u5", plan: "subscription_window", status: "needs_reauth",
     windows: [W("5-hour window", 0, 0, { owner: 0, grant: 0, public: 0 }), W("Weekly", 23, 4 * 1440, { owner: 23, grant: 0, public: 0 })],
     share: { mode: "percent", public: 15, reserve: 70, guestConcurrency: 1, grants: [] }, tokenExpiresMin: -95, lastRefreshMin: 1440 * 2, monthlyFee: 20, valueMonth: 64.3, models: 5,
     warning: "Refresh rejected by Anthropic (invalid_grant). Kenji was notified 1h 35m ago." },
   { id: "a6", provider: "openai", label: "OpenAI API (platform)", identity: "org-northwind / proj platform", owner: "u1", plan: "metered", status: "active",
-    budget: { unit: "usd", period: "month", cap: 600, used: 287.3 }, share: { mode: "usd", public: 150, period: "week", reserve: 0, guestConcurrency: 4, grants: [{ type: "group", subject: "backend", usd: 100 }] },
+    budget: { unit: "usd", period: "month", cap: 600, used: 287.3 }, share: { mode: "usd", public: 150, period: "week", reserve: 0, guestConcurrency: 4, grants: [{ type: "user", subject: "u5", usd: 100 }] },
     tokenExpiresMin: null, models: 6 },
   { id: "a7", provider: "kimi", label: "Kimi Coding Plan", identity: "marta.k (Moonshot)", owner: "u6", plan: "subscription_window", status: "active",
     windows: [W("5-hour window", 9, 220, { owner: 4, grant: 0, public: 5 }), W("Weekly", 27, 5 * 1440, { owner: 15, grant: 0, public: 12 })],
@@ -164,7 +166,7 @@ export const updates = {
 
 export const audit = [
   { min: 8, actor: "Ben Miller", action: "Changed global minimum owner reserve", target: "20% to 25%" },
-  { min: 64, actor: "Ben Miller", action: "Scoped group visibility", target: "data-science: scoped" },
+  { min: 64, actor: "Ben Miller", action: "Moved user to group", target: "Daniel Okafor: data-science" },
   { min: 300, actor: "Priya Raman", action: "Updated share", target: "ChatGPT Pro: public 20% to 25%" },
   { min: 1440, actor: "Ben Miller", action: "Set per-user limit", target: "Lena Vogt: $400 / week" },
   { min: 1440 * 2, actor: "system", action: "Applied gateway image", target: "LiteLLM 1.111.0" },
@@ -184,6 +186,10 @@ export const routing = {
 };
 
 export const policy = { defaultPublic: 20, minReserve: 25, providerCeilings: [["anthropic", 50], ["openai-codex", 50], ["github-copilot", 40]], defaultUserCap: "$150 / week",
-  guestConcurrency: 2, visibilityDefault: "open" };
+  guestConcurrency: 2 };
 
 export const NOW = now;
+
+// What a member sees: only their own group (tenant).
+export const groupUsers = users.filter((u) => u.group === me.group);
+export const groupAccounts = accounts.filter((a) => groupOf(a.owner) === me.group);

@@ -4,7 +4,7 @@ import { chart, gauge } from "../lib/charts.js";
 import * as f from "../lib/format.js";
 import { icon, button, badge, panel, statPanel, quotaBar, quotaKey, usageTone, table, tabs, segmented, field, input, select, toggle, alert, emptyState,
   kv, pageHead, modal, status, planBadge, providerLogo, avatar, steps, copyable } from "../components/ui.js";
-import { me, accounts, providers, users, groups, userById, accountById, series, timeAxis, policy } from "../data/mock.js";
+import { me, groupAccounts as accounts, providers, groupUsers as users, groups, userById, accountById, series, timeAxis, policy } from "../data/mock.js";
 import { state, render, openOverlay, closeOverlay, toast } from "../app.js";
 import { myCapacity, reserveOf } from "./user.js";
 
@@ -12,13 +12,13 @@ const ownerName = (a) => (a.owner === me.id ? "You" : userById(a.owner).name);
 /** One split bar, labelled in place: owner (named), named grants, public, free. Used by list + detail. */
 export function splitBar(a, w, { marker, right, compact } = {}) {
   const who = a.owner === me.id ? "You" : userById(a.owner).name.split(" ")[0];
-  const items = [{ kind: "owner", label: compact ? who : `${who} (owner)`, pct: w.split.owner }, { kind: "grant", label: compact ? "Grants" : "Named grants", pct: w.split.grant }, { kind: "public", label: "Public", pct: w.split.public }];
+  const items = [{ kind: "owner", label: compact ? who : `${who} (owner)`, pct: w.split.owner }, { kind: "grant", label: compact ? "Grants" : "Named grants", pct: w.split.grant }, { kind: "public", label: "Group", pct: w.split.public }];
   return quotaBar({ label: w.label, right: `${f.pct(w.used)} used`, marker, aria: `${a.label} ${w.label}`,
     segments: items.map((i) => ({ pct: i.pct, kind: i.kind, label: `${i.label}: ${Math.round(i.pct)}%` })),
     meta: html`${quotaKey(items, compact ? null : 100 - w.used)}${right || ""}` });
 }
 
-const subjectName = (g) => (g.type === "group" ? `Group: ${g.subject}` : userById(g.subject).name);
+const subjectName = (g) => userById(g.subject).name;
 
 function capacityCell(a) {
   if (a.windows) {
@@ -31,8 +31,8 @@ function capacityCell(a) {
 
 const shareSummary = (a) => {
   const s = a.share;
-  if (s.mode === "percent") return s.public || s.grants.length ? html`<div class="cell-main"><span>${s.public}% public</span><small>${s.grants.length ? s.grants.map((g) => `${g.pct}% ${g.type === "group" ? g.subject : userById(g.subject).name.split(" ")[0]}`).join(", ") : "no named grants"}</small></div>` : badge("Private", "outline", "lock");
-  return html`<div class="cell-main"><span>${s.mode === "usd" ? f.usd(s.public) : `${f.tokens(s.public)} tokens`} public / ${s.period}</span><small>${s.grants.length ? `${s.grants.length} group grant` : "no named grants"}</small></div>`;
+  if (s.mode === "percent") return s.public || s.grants.length ? html`<div class="cell-main"><span>${s.public}% to group</span><small>${s.grants.length ? s.grants.map((g) => `${g.pct}% ${userById(g.subject).name.split(" ")[0]}`).join(", ") : "no named grants"}</small></div>` : badge("Private", "outline", "lock");
+  return html`<div class="cell-main"><span>${s.mode === "usd" ? f.usd(s.public) : `${f.tokens(s.public)} tokens`} to group / ${s.period}</span><small>${s.grants.length ? `${s.grants.length} named grant${s.grants.length > 1 ? "s" : ""}` : "no named grants"}</small></div>`;
 };
 
 /* ---------------- list ---------------- */
@@ -41,7 +41,7 @@ export function list({ empty }) {
   const rows = empty ? [] : accounts.filter((a) => (tab === "mine" ? a.owner === me.id : tab === "shared" ? a.owner !== me.id && myCapacity(a).pct > 0 : true));
   return html`${pageHead({ title: "Accounts", desc: "Subscription and API accounts. Owners decide how much of each account others may use. Quota is read live from the providers.",
     actions: button({ label: "Connect account", icon: "plus", variant: "primary", href: "#/accounts/new" }) })}
-  ${tabs([{ id: "mine", label: "My accounts", count: accounts.filter((a) => a.owner === me.id).length }, { id: "shared", label: "Shared with me", count: accounts.filter((a) => a.owner !== me.id && myCapacity(a).pct > 0).length }, { id: "all", label: "All accounts", count: accounts.length }], tab, "acct-tab")}
+  ${tabs([{ id: "mine", label: "My accounts", count: accounts.filter((a) => a.owner === me.id).length }, { id: "shared", label: "Shared with me", count: accounts.filter((a) => a.owner !== me.id && myCapacity(a).pct > 0).length }, { id: "all", label: `All in ${me.group}`, count: accounts.length }], tab, "acct-tab")}
   ${panel({ flush: true, body: table({ caption: "Accounts", columns: [
     { label: "Account", render: (a) => html`<div class="row">${providerLogo(providers[a.provider])}<div class="cell-main"><a href="#/accounts/${a.id}" style="color:var(--text)">${a.label}</a><small>${providers[a.provider].name} · ${a.identity}</small></div></div>` },
     { label: "Owner", render: ownerName }, { label: "Plan", render: (a) => planBadge(a.plan) },
@@ -50,7 +50,7 @@ export function list({ empty }) {
     { label: "", align: "right", render: (a) => a.status === "needs_reauth" && a.owner === me.id ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "reauth" }) : button({ icon: "chevron-right", size: "sm", variant: "ghost", title: `Open ${a.label}`, href: `#/accounts/${a.id}` }) }],
     rows: rows.map((a) => ({ ...a, _href: `#/accounts/${a.id}` })),
     empty: tab === "mine" ? emptyState({ icon: "plug", title: "You have not connected an account", body: "Connect a Claude, ChatGPT, Copilot or API key account. You decide later whether to share any of it.", action: button({ label: "Connect account", icon: "plus", variant: "primary", href: "#/accounts/new" }) })
-      : emptyState({ icon: "share", title: "Nothing is shared with you yet", body: "When a teammate shares part of an account publicly or with one of your groups, it shows up here." }) }) })}`;
+      : emptyState({ icon: "share", title: "Nothing is shared with you yet", body: "When someone in your group shares part of an account with the group or with you, it shows up here." }) }) })}`;
 }
 
 /* ---------------- detail ---------------- */
@@ -101,24 +101,24 @@ function sharingTab(a, mine) {
     const invalid = reserve < policy.minReserve;
     return html`<div class="grid grid-3"><div class="span-2 stack">
       ${panel({ title: "Share of each window", sub: a.plan === "subscription_requests" ? "Percent of the monthly premium request allowance" : "Percent of every provider window (5-hour and weekly)", body: html`<div class="stack-lg">
-        ${field({ id: "s-public", label: "Public share", hint: "Anyone in KeyConnect may use up to this much of each window.", control: html`<div class="row" style="gap:var(--space-4)">
+        ${field({ id: "s-public", label: "Group share", hint: "Everyone in your group may use up to this much of each window.", control: html`<div class="row" style="gap:var(--space-4)">
           <input type="range" class="range" id="s-public" min="0" max="75" step="5" value="${editing.public}" data-action="share-public" ${ro ? "disabled" : ""} aria-describedby="s-public-hint">
           <output class="num" for="s-public" style="min-width:48px;text-align:right;font-size:var(--text-lg)">${editing.public}%</output></div>` })}
         <div class="stack"><div class="row-between"><span class="label">Named grants</span>${ro ? "" : button({ label: "Add grant", icon: "plus", size: "sm", action: "grant-add" })}</div>
           ${editing.grants.length ? html`<div class="stack" style="gap:var(--space-2)">${editing.grants.map((g, i) => html`<div class="row" style="padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius-md)">
-            ${g.type === "group" ? icon("users-group") : avatar(userById(g.subject).name, true)}<span class="grow">${subjectName(g)}</span>
+            ${avatar(userById(g.subject).name, true)}<span class="grow">${subjectName(g)}</span>
             <label class="sr-only" for="g-${i}">Share for ${subjectName(g)}</label><input class="input num" id="g-${i}" style="width:84px;text-align:right" value="${g.pct}" ${ro ? "disabled" : ""}><span class="muted">%</span>
             ${ro ? "" : button({ icon: "x", size: "sm", variant: "ghost", title: `Remove grant for ${subjectName(g)}`, action: "grant-remove", attrs: `data-i="${i}"` })}</div>`)}</div>`
-            : html`<p class="muted" style="font-size:var(--text-sm)">No named grants. Grants go to a Keycloak group or a person and are used before the public share.</p>`}</div>
-        ${quotaBar({ label: "Resulting split of each window", right: `owner keeps ${reserve}%`, segments: [{ pct: grantsPct, kind: "grant", label: "Grants" }, { pct: editing.public, kind: "public", label: "Public" }, { pct: reserve, kind: "owner", label: "Owner reserve" }],
-          meta: html`${quotaKey([{ kind: "grant", label: "Named grants", pct: grantsPct }, { kind: "public", label: "Public", pct: editing.public }, { kind: "owner", label: "Owner only", pct: reserve }])}<span>Admin minimum reserve ${policy.minReserve}%</span>` })}
-        ${invalid ? alert({ tone: "danger", title: "Owner reserve too small", body: `Your admin requires at least ${policy.minReserve}% to stay with the owner. Lower the public share or the grants.` }) : ""}
+            : html`<p class="muted" style="font-size:var(--text-sm)">No named grants. Grant a person in your group a share; it is used before the group share.</p>`}</div>
+        ${quotaBar({ label: "Resulting split of each window", right: `owner keeps ${reserve}%`, segments: [{ pct: grantsPct, kind: "grant", label: "Grants" }, { pct: editing.public, kind: "public", label: "Group" }, { pct: reserve, kind: "owner", label: "Owner reserve" }],
+          meta: html`${quotaKey([{ kind: "grant", label: "Named grants", pct: grantsPct }, { kind: "public", label: "Group", pct: editing.public }, { kind: "owner", label: "Owner only", pct: reserve }])}<span>Admin minimum reserve ${policy.minReserve}%</span>` })}
+        ${invalid ? alert({ tone: "danger", title: "Owner reserve too small", body: `Your admin requires at least ${policy.minReserve}% to stay with the owner. Lower the group share or the grants.` }) : ""}
         <div class="grid grid-2">${field({ id: "s-conc", label: "Parallel requests per guest", hint: "Keeps one guest from starving your own session.", control: input({ id: "s-conc", value: editing.guestConcurrency, type: "number", attrs: ro ? "disabled" : "" }) })}
           ${field({ id: "s-models", label: "Models guests may use", control: select({ id: "s-models", options: ["All models on this account", "Exclude the most expensive tier", "Only fast models"] }) })}</div>`,
         foot: ro ? html`<span class="muted">Only the owner and admins can change sharing.</span>` : html`<div class="row-between"><span class="muted">Changes apply to the next request.</span><div class="row">${button({ label: "Reset", action: "share-reset" })}${button({ label: "Save sharing", variant: "primary", action: "share-save", disabled: invalid })}</div></div>` })}
       </div>
       ${panel({ title: "How it works", body: html`<ul class="stack" style="padding-left:var(--space-4);margin:0;font-size:var(--text-sm)">
-        <li>Your own requests may use the whole window.</li><li>Named grants are used first, then the public share.</li>
+        <li>Your own requests may use the whole window.</li><li>Named grants are used first, then the group share. Only people in your group can use this account.</li>
         <li>When the window reaches ${100 - reserve}%, guests are routed to other accounts. A running answer is never cut off.</li>
         <li>Shares are percentages because subscriptions have no per-token price. Usage is read from the provider every few minutes.</li></ul>` })}</div>`;
   }
@@ -126,20 +126,19 @@ function sharingTab(a, mine) {
   const est = unitUsd ? `about ${f.tokens(editing.public / 2.1 * 1e6)} tokens` : `about ${f.usd((editing.public / 1e6) * 2.1)}`;
   return html`<div class="grid grid-3"><div class="span-2">${panel({ title: "Share of this account", sub: "Pay-per-token accounts share a cap per period", body: html`<div class="stack-lg">
     <div class="field"><span class="label" id="unit-l">Limit by</span>${segmented([{ id: "usd", label: "Dollars" }, { id: "tokens", label: "Tokens" }], editing.mode, "share-unit", "Limit by")}</div>
-    <div class="grid grid-2">${field({ id: "s-amount", label: unitUsd ? "Public cap (USD)" : "Public cap (tokens)", hint: html`Same as ${est} at this account's recent model mix (estimate).`,
+    <div class="grid grid-2">${field({ id: "s-amount", label: unitUsd ? "Group cap (USD)" : "Group cap (tokens)", hint: html`Same as ${est} at this account's recent model mix (estimate).`,
         control: input({ id: "s-amount", value: unitUsd ? editing.public : editing.public, mono: true, attrs: ro ? "disabled" : "" }) })}
       ${field({ id: "s-period", label: "Per", control: select({ id: "s-period", options: ["day", "week", "month"], value: editing.period }) })}</div>
     ${alert({ tone: "info", body: unitUsd ? "Dollar caps are exact: each request is priced from its real input, output and cache tokens." : "Token caps count raw tokens (input + output + cache). Expensive and cheap models count the same." })}
-    <div class="stack"><span class="label">Named grants</span>${editing.grants.length ? editing.grants.map((g) => html`<div class="row" style="padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius-md)">${icon("users-group")}<span class="grow">${subjectName(g)}</span><span class="num">${f.usd(g.usd)} / ${editing.period}</span></div>`) : html`<p class="muted">No named grants.</p>`}</div>`,
+    <div class="stack"><span class="label">Named grants</span>${editing.grants.length ? editing.grants.map((g) => html`<div class="row" style="padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius-md)">${avatar(userById(g.subject).name, true)}<span class="grow">${subjectName(g)}</span><span class="num">${f.usd(g.usd)} / ${editing.period}</span></div>`) : html`<p class="muted">No named grants.</p>`}</div>`,
     foot: ro ? "" : html`<div class="row" style="justify-content:flex-end">${button({ label: "Save sharing", variant: "primary", action: "share-save" })}</div>` })}</div>
     ${panel({ title: "Conversion", body: html`<p class="muted" style="font-size:var(--text-sm)">Prices come from the live model catalog. Over the last 7 days this account averaged $2.10 per 1M tokens across ${a.models} models.</p>` })}</div>`;
 }
 
 function guestsTab(a) {
-  const rows = users.filter((u) => u.id !== a.owner).slice(0, 5).map((u, i) => ({ u, req: [312, 188, 97, 40, 6][i], share: [7.2, 4.1, 2.0, 0.9, 0.1][i], via: i === 0 && a.share.grants[1] ? "Named grant" : i === 1 && a.share.grants[0] ? "Group grant" : "Public share", last: [3, 41, 180, 700, 2900][i] }));
-  return panel({ title: "Who used this account", sub: "Current window. Visible to everyone unless an admin scopes your groups.", flush: true, body: table({ caption: "Guest usage", columns: [
-    { label: "Person", render: (r) => html`<div class="row">${avatar(r.u.name, true)}<span>${r.u.name}</span></div>` }, { label: "Groups", render: (r) => html`<span class="muted">${r.u.groups.join(", ")}</span>` },
-    { label: "Through", render: (r) => badge(r.via, r.via === "Public share" ? "outline" : "info") },
+  const rows = users.filter((u) => u.id !== a.owner).slice(0, 5).map((u, i) => ({ u, req: [312, 188, 97, 40, 6][i], share: [7.2, 4.1, 2.0, 0.9, 0.1][i], via: i === 0 && a.share.grants.length ? "Named grant" : "Group share", last: [3, 41, 180, 700, 2900][i] }));
+  return panel({ title: "Who used this account", sub: "Current window. Visible to everyone in your group.", flush: true, body: table({ caption: "Guest usage", columns: [
+    { label: "Person", render: (r) => html`<div class="row">${avatar(r.u.name, true)}<span>${r.u.name}</span></div>` },     { label: "Through", render: (r) => badge(r.via, r.via === "Group share" ? "outline" : "info") },
     { label: "Requests", align: "right", render: (r) => html`<span class="num">${r.req}</span>` }, { label: "Share of window", align: "right", render: (r) => html`<span class="num">${f.pct(r.share, 1)}</span>` },
     { label: "Last request", render: (r) => f.ago(r.last) }], rows }) });
 }
@@ -147,7 +146,7 @@ function guestsTab(a) {
 function usageTab(a) {
   const x = timeAxis(96, 900);
   return html`<div class="grid grid-2">
-    ${panel({ title: "Window usage", sub: "Percent used, by who", body: chart({ kind: "stacked", x, fmt: (v) => `${v.toFixed(0)}%`, series: [{ label: "Owner", color: "var(--quota-owner)", data: series(96, 0, 0.35, 0.4, 0, 0.6) }, { label: "Grants", color: "var(--quota-grant)", data: series(96, 0, 0.1, 0.15) }, { label: "Public", color: "var(--quota-public)", data: series(96, 0, 0.08, 0.12) }].map((s) => ({ ...s, data: s.data.map((v, i) => +(v * (i / 4)).toFixed(2)) })) }) })}
+    ${panel({ title: "Window usage", sub: "Percent used, by who", body: chart({ kind: "stacked", x, fmt: (v) => `${v.toFixed(0)}%`, series: [{ label: "Owner", color: "var(--quota-owner)", data: series(96, 0, 0.35, 0.4, 0, 0.6) }, { label: "Grants", color: "var(--quota-grant)", data: series(96, 0, 0.1, 0.15) }, { label: "Group", color: "var(--quota-public)", data: series(96, 0, 0.08, 0.12) }].map((s) => ({ ...s, data: s.data.map((v, i) => +(v * (i / 4)).toFixed(2)) })) }) })}
     ${panel({ title: "Requests by model", body: chart({ kind: "bars", x: x.filter((_, i) => i % 4 === 0), fmt: (v) => v.toFixed(0), series: [{ label: a.provider === "anthropic" ? "claude-sonnet-5-5" : "main model", data: series(24, 0, 20, 14, 0, 30) }, { label: "other", data: series(24, 0, 6, 6) }] }) })}
   </div>`;
 }
@@ -188,7 +187,7 @@ export function connect() {
     ${alert({ tone: "ok", title: `Connected as ${prov?.oauth ? "ben.miller@northwind-labs.dev" : "key ending 9f2c"}`, body: "6 models are available on this account. Quota is read from the provider." })}
     <fieldset class="stack"><legend class="label">Who may use it</legend>
       <label class="radio-card"><input type="radio" name="w-share" checked><div><strong>Only me</strong><div class="muted" style="font-size:var(--text-sm)">You can share later from the account page.</div></div></label>
-      <label class="radio-card"><input type="radio" name="w-share"><div><strong>Share ${prov?.oauth ? "20% of each window" : "$50 per week"} publicly</strong><div class="muted" style="font-size:var(--text-sm)">Team default set by your admin. You keep the rest.</div></div></label></fieldset>
+      <label class="radio-card"><input type="radio" name="w-share"><div><strong>Share ${prov?.oauth ? "20% of each window" : "$50 per week"} with your group</strong><div class="muted" style="font-size:var(--text-sm)">Team default set by your admin. You keep the rest.</div></div></label></fieldset>
     <p class="faint" style="font-size:var(--text-xs)">Sharing a personal subscription may break the provider's terms. KeyConnect keeps accounts private unless you choose otherwise.</p></div>`;
   else body = emptyState({ icon: "circle-check", title: "Account connected", body: "It is ready for requests now. The server refreshes the token automatically and tells you if it ever needs you to sign in again.", action: html`<div class="row">${button({ label: "Open account", variant: "primary", href: "#/accounts/a1" })}${button({ label: "Connect another", action: "wiz-restart" })}</div>` });
   return html`${pageHead({ title: "Connect account", desc: "Add a subscription or API key. Sign-in runs on this computer; the server only receives the resulting credential." })}
@@ -207,7 +206,7 @@ export const actions = {
   "share-save": () => { const d = state.ui.shareDraft; const a = accountById(d.id); a.share = { ...a.share, public: d.public, grants: d.grants, mode: d.mode }; toast("Sharing saved", "Applies to the next request.", "circle-check"); },
   "grant-remove": (el) => { state.ui.shareDraft.grants.splice(+el.dataset.i, 1); render(); },
   "grant-add": () => openOverlay(() => modal({ title: "Add grant", body: html`
-    ${field({ id: "gr-who", label: "Group or person", hint: "Groups come from Keycloak.", control: select({ id: "gr-who", options: [...groups.map((g) => [`group:${g.id}`, `Group: ${g.name}`]), ...users.filter((u) => u.id !== me.id).map((u) => [`user:${u.id}`, u.name])] }) })}
+    ${field({ id: "gr-who", label: "Person", hint: `Only people in your group (${me.group}) can get a share.`, control: select({ id: "gr-who", options: users.filter((u) => u.id !== me.id).map((u) => [`user:${u.id}`, u.name]) }) })}
     ${field({ id: "gr-pct", label: "Share of each window", control: html`<div class="input-group">${input({ id: "gr-pct", value: "10", type: "number" })}<span class="muted">%</span></div>` })}`,
     foot: html`${button({ label: "Cancel", action: "close-overlay" })}${button({ label: "Add grant", variant: "primary", action: "grant-added" })}` })),
   "grant-added": () => { const [type, subject] = document.getElementById("gr-who").value.split(":"); state.ui.shareDraft.grants.push({ type, subject, pct: +document.getElementById("gr-pct").value || 10 }); closeOverlay(); },

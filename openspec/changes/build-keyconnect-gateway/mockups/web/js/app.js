@@ -26,7 +26,7 @@ const ROUTES = [
   ["/notifications", user.notifications, { title: "Notifications" }],
   ["/settings", user.settings, { title: "Settings" }],
   ["/admin", admin.overview, { title: "Admin overview", admin: true }],
-  ["/admin/users", admin.users, { title: "Users and groups", admin: true }],
+  ["/admin/users", admin.users, { title: "Groups and users", admin: true }],
   ["/admin/accounts", admin.accountsView, { title: "All accounts", admin: true }],
   ["/admin/policies", admin.policies, { title: "Sharing and limits", admin: true }],
   ["/admin/catalog", admin.catalogView, { title: "Model catalog", admin: true }],
@@ -42,7 +42,7 @@ const NAV_USER = [
   ["/notifications", "Notifications", "bell"],
 ];
 const NAV_ADMIN = [
-  ["/admin", "Overview", "gauge"], ["/admin/users", "Users and groups", "users"], ["/admin/accounts", "All accounts", "database"],
+  ["/admin", "Overview", "gauge"], ["/admin/users", "Groups and users", "users"], ["/admin/accounts", "All accounts", "database"],
   ["/admin/policies", "Sharing and limits", "scale"], ["/admin/catalog", "Model catalog", "layers-intersect"], ["/admin/routing", "Routing", "route"],
   ["/admin/updates", "Gateway updates", "arrow-up-circle"], ["/admin/audit", "Audit log", "history"], ["/admin/settings", "System settings", "settings"],
 ];

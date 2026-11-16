@@ -7,7 +7,7 @@ const state = {
   theme: localStorage.getItem("kc-app-theme") || "dark",
   open: {}, sheet: null, toast: null, draft: {},
   accounts: structuredClone(D.accounts), incoming: structuredClone(D.incoming), outgoing: structuredClone(D.outgoing),
-  tools: structuredClone(D.tools), policy: { ...D.policy }, groups: structuredClone(D.keycloakGroups),
+  tools: structuredClone(D.tools), policy: { ...D.policy },
   prefs: { launchAtLogin: true, notify: true },
 };
 
@@ -21,17 +21,17 @@ const binding = (a) => a.windows.reduce((m, w) => (w.used > m.used ? w : m), a.w
 const free = (a) => 100 - binding(a).used;
 const shared = (a) => a.share.public + a.share.grants.reduce((s, g) => s + g.pct, 0);
 const room = (a) => Math.max(0, 100 - state.policy.minReserve - shared(a));
-const grantee = (to) => (to.startsWith("group:") ? `Group ${to.slice(6)}` : D.users[to].name);
+const grantee = (to) => D.users[to].name;
 const myLeft = (a) => Math.max(0, Math.min(a.myShare.pct - a.myShare.used, free(a)));
 const sharingLine = (a) => {
-  const parts = [a.share.public ? `${a.share.public}% public` : "", ...a.share.grants.map((g) => `${g.pct}% ${g.to.startsWith("group:") ? g.to.slice(6) : D.first(g.to)}`)].filter(Boolean);
+  const parts = [a.share.public ? `${a.share.public}% group` : "", ...a.share.grants.map((g) => `${g.pct}% ${D.first(g.to)}`)].filter(Boolean);
   return parts.length ? `Shared: ${parts.join(", ")}` : "Not shared";
 };
 
 /** Split bar with its own key (approved colours: owner amber, grants teal, public stone). */
 const split = (a, w) => {
   const s = w.split; const who = D.first(a.owner);
-  const items = [["owner", who, s.owner], ["grant", "Grants", s.grant], ["public", "Public", s.public]].filter((i) => i[2] > 0);
+  const items = [["owner", who, s.owner], ["grant", "Grants", s.grant], ["public", "Group", s.public]].filter((i) => i[2] > 0);
   return html`<div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${w.used}" aria-label="${a.name} ${w.label} window, ${w.used}% used">
       ${items.map(([k, , p]) => html`<i class="${k}" style="width:${p}%"></i>`)}</div>
     ${items.length ? html`<div class="key">${items.map(([k, l, p]) => html`<span><i class="${k}"></i>${l} <b>${p}%</b></span>`)}</div>` : ""}`;
@@ -86,12 +86,12 @@ function ownRow(a) {
     ${open ? html`<div class="expand">
       ${a.windows.length > 1 ? a.windows.filter((x) => x !== w).map((x) => html`<div><div class="kv"><span>${x.label} window</span><span class="num">${x.used}% used · resets in ${x.resetIn}</span></div>${split(a, x)}</div>`) : ""}
       <div class="field">
-        <div class="kv"><label for="pub-${a.id}">Anyone in the team may use</label><span class="num" data-out="pub-${a.id}">${d.public}%</span></div>
+        <div class="kv"><label for="pub-${a.id}">Everyone in ${D.me.group} may use</label><span class="num" data-out="pub-${a.id}">${d.public}%</span></div>
         <input type="range" id="pub-${a.id}" min="0" max="${100 - state.policy.minReserve - a.share.grants.reduce((s, g) => s + g.pct, 0)}" step="5" value="${d.public}" data-bind="public" data-arg="${a.id}">
       </div>
       ${a.share.grants.length ? html`<div class="field"><span class="label">Granted on request</span>
         ${a.share.grants.map((g, i) => html`<div class="kv" style="align-items:center"><span style="color:var(--text)">${grantee(g.to)}</span><span class="row" style="padding:0;gap:var(--space-2)"><span class="num">${g.pct}%</span>${btn({ ic: "x", kind: "ghost sm", action: "revoke", arg: `${a.id}:${i}`, title: `Revoke ${grantee(g.to)}` })}</span></div>`)}</div>` : ""}
-      <p class="hint" data-out="keeps-${a.id}">You keep at least ${keeps}% for yourself (team minimum ${state.policy.minReserve}%).</p>
+      <p class="hint" data-out="keeps-${a.id}">You keep at least ${keeps}% for yourself (admin minimum ${state.policy.minReserve}%).</p>
       <div class="actions">${btn({ label: "Disconnect", kind: "ghost sm danger-text", action: "toast", arg: `${a.name} disconnected (mockup)` })}${btn({ label: "Save", kind: "primary sm", action: "save-share", arg: a.id })}</div>
     </div>` : ""}
   </div>`;
@@ -110,7 +110,7 @@ function sharedRow(a) {
 
 function otherRow(a) {
   const pend = state.outgoing.find((o) => o.account === a.id && o.status === "pending");
-  const scope = a.status === "needs_login" ? "Owner needs to sign in again" : a.share.grants.length ? `Shared with ${a.share.grants.map((g) => grantee(g.to)).join(", ")}` : "Not shared";
+  const scope = a.status === "needs_login" ? "Owner needs to sign in again" : a.share.grants.length ? `Shared with ${a.share.grants.map((g) => D.first(g.to)).join(", ")}` : "Not shared";
   return html`<div class="card"><div class="row">
     <span class="logo" aria-hidden="true">${a.short}</span>
     <span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">${D.users[a.owner].name} · ${scope}</span></span>
@@ -120,12 +120,12 @@ function otherRow(a) {
 }
 
 function accountsScreen() {
-  if (state.empty) return html`<div class="empty">${icon("plug")}<p>No accounts yet. Connect a subscription you own, or ask a teammate for a share of theirs.</p>${btn({ label: "Connect account", ic: "plus", kind: "primary", action: "connect" })}</div>`;
+  if (state.empty) return html`<div class="empty">${icon("plug")}<p>No accounts yet. Connect a subscription you own, or ask someone in ${D.me.group} for a share of theirs.</p>${btn({ label: "Connect account", ic: "plus", kind: "primary", action: "connect" })}</div>`;
   const own = state.accounts.filter(mine), sh = state.accounts.filter((a) => !mine(a) && a.myShare), rest = state.accounts.filter((a) => !mine(a) && !a.myShare);
   return html`
     <div class="section"><div class="section-head"><h2>Your accounts</h2>${btn({ label: "Connect", ic: "plus", kind: "ghost sm", action: "connect" })}</div>${own.map(ownRow)}</div>
     <div class="section"><div class="section-head"><h2>Shared with you</h2></div>${sh.map(sharedRow)}</div>
-    <div class="section"><div class="section-head"><h2>Other accounts in your team</h2></div>${rest.map(otherRow)}</div>`;
+    <div class="section"><div class="section-head"><h2>Other accounts in ${D.me.group}</h2></div>${rest.map(otherRow)}</div>`;
 }
 
 function incomingCard(r) {
@@ -160,7 +160,7 @@ function settingsScreen() {
   const theme = (t, l) => html`<button type="button" aria-pressed="${state.theme === t}" data-action="theme" data-arg="${t}">${l}</button>`;
   return html`
     <div class="card"><div class="row"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title" style="display:block">${D.me.name}</span><span class="sub">${D.me.email}</span></span></div>
-      <div style="padding:0 var(--space-3) var(--space-3)" class="chips">${D.me.groups.filter((g) => state.role === "admin" || g !== "admins").map((g) => html`<span class="badge">${g}</span>`)}<span class="hint" style="margin-left:var(--space-1)">Groups from Keycloak</span></div></div>
+      <div style="padding:0 var(--space-3) var(--space-3)" class="chips"><span class="badge">${D.me.group}</span>${state.role === "admin" ? html`<span class="badge accent">admin</span>` : ""}<span class="hint" style="margin-left:var(--space-1)">You see and share only inside your group</span></div></div>
     <div class="section"><div class="section-head"><h2>Tools set up automatically</h2></div><div class="card">
       ${state.tools.map((t) => html`<div class="row"><span class="grow"><span class="title" style="display:block">${t.name}</span><span class="sub">${t.detail}</span></span>
         <input type="checkbox" class="switch" aria-label="Set up ${t.name}" ${t.on ? "checked" : ""} ${t.state === "missing" ? "disabled" : ""} data-action="tool" data-arg="${t.id}"></div>`)}</div></div>
@@ -171,7 +171,7 @@ function settingsScreen() {
     </div></div>
     <div class="section"><div class="card">
       <div class="row"><span class="grow"><span class="title" style="display:block">Usage metrics</span><span class="sub">Your requests, tokens and costs</span></span>${btn({ label: "Open", ic: "external-link", kind: "sm", action: "toast", arg: "Opens metrics in the browser (mockup)" })}</div>
-      ${state.role === "admin" ? html`<button class="row row-btn" data-action="go" data-arg="admin"><span class="grow"><span class="title" style="display:block">Admin</span><span class="sub">Sharing rules, visibility, gateway updates</span></span>${icon("chevron-right")}</button>` : ""}
+      ${state.role === "admin" ? html`<button class="row row-btn" data-action="go" data-arg="admin"><span class="grow"><span class="title" style="display:block">Admin</span><span class="sub">Sharing rules, groups, gateway updates</span></span>${icon("chevron-right")}</button>` : ""}
     </div></div>
     <div class="section actions" style="justify-content:space-between"><span class="hint">${D.server.url}</span>${btn({ label: "Sign out", ic: "logout", kind: "sm", action: "signout" })}</div>`;
 }
@@ -187,13 +187,7 @@ function adminScreen() {
         <input type="range" id="max-g" min="5" max="60" step="5" value="${p.maxGrant}" data-bind="policy" data-arg="maxGrant"></div>
       <label class="kv" style="align-items:center"><span>Unanswered requests expire after</span><select class="input" style="width:110px;height:var(--control-h-sm)"><option>3 days</option><option selected>7 days</option><option>14 days</option></select></label>
     </div></div>
-    <div class="section"><div class="section-head"><h2>Visibility</h2></div><div class="card">
-      <label class="row"><span class="grow"><span class="title" style="display:block">Everyone sees all accounts</span><span class="sub">Turn off to limit Keycloak groups to their own accounts</span></span>
-        <input type="checkbox" class="switch" ${p.everyoneSeesEverything ? "checked" : ""} data-action="visibility"></label>
-      ${p.everyoneSeesEverything ? "" : state.groups.map((g) => html`<div class="row" style="border-top:1px solid var(--border)"><span class="grow"><span class="title" style="display:block">${g.name}</span><span class="sub">${g.members} members</span></span>
-        <div class="seg" role="group" aria-label="${g.name} can see" style="width:150px"><button type="button" aria-pressed="${g.scope === "all"}" data-action="scope" data-arg="${g.name}:all">Everything</button><button type="button" aria-pressed="${g.scope === "own"}" data-action="scope" data-arg="${g.name}:own">Own group</button></div></div>`)}
-    </div></div>
-    <div class="section"><div class="section-head"><h2>People</h2></div><div class="card"><div class="row"><span class="grow"><span class="title" style="display:block">${Object.keys(D.users).length} people, ${state.groups.length} groups</span><span class="sub">Accounts, groups and the admin role live in Keycloak</span></span>${btn({ label: "Keycloak", ic: "external-link", kind: "sm", action: "toast", arg: "Opens Keycloak admin (mockup)" })}</div></div></div>
+    <div class="section"><div class="section-head"><h2>Groups</h2></div><div class="card"><div class="row"><span class="grow"><span class="title" style="display:block">${D.groupCount} groups, ${Object.keys(D.users).length} people in ${D.me.group}</span><span class="sub">Each group is separate: people see and share only inside their own group. Groups and people are managed in Keycloak.</span></span>${btn({ label: "Keycloak", ic: "external-link", kind: "sm", action: "toast", arg: "Opens Keycloak admin (mockup)" })}</div></div></div>
     <div class="section"><div class="section-head"><h2>Gateway</h2></div><div class="card" style="padding:var(--space-3);display:grid;gap:var(--space-2)">
       <div class="kv"><span>Version</span><span class="num">${D.server.gateway}</span></div>
       <div class="kv"><span>Model list</span><span>${D.server.models} models · ${D.server.catalog.replace("Updated ", "")}</span></div>
@@ -300,8 +294,6 @@ const actions = {
   theme: (t) => { state.theme = t; localStorage.setItem("kc-app-theme", t); },
   tool: (id) => { const t = state.tools.find((x) => x.id === id); t.on = !t.on; return `${t.name} ${t.on ? "set up" : "no longer managed"}`; },
   pref: (k) => { state.prefs[k] = !state.prefs[k]; },
-  visibility: () => { state.policy.everyoneSeesEverything = !state.policy.everyoneSeesEverything; },
-  scope: (arg) => { const [n, s] = arg.split(":"); state.groups.find((g) => g.name === n).scope = s; },
   review: () => { state.screen = "requests"; state.osNote = false; },
   "note-off": () => { state.osNote = false; },
   toast: (m) => m,
@@ -317,7 +309,7 @@ document.addEventListener("input", (e) => {
   const v = el.type === "range" ? +el.value : el.value;
   const out = (k, t) => document.querySelectorAll(`[data-out="${k}"]`).forEach((n) => { n.textContent = t; });
   if (b === "public") { const a = acc(el.dataset.arg); state.draft[a.id].public = v; out(`pub-${a.id}`, `${v}%`);
-    out(`keeps-${a.id}`, `You keep at least ${100 - v - a.share.grants.reduce((s, g) => s + g.pct, 0)}% for yourself (team minimum ${state.policy.minReserve}%).`); }
+    out(`keeps-${a.id}`, `You keep at least ${100 - v - a.share.grants.reduce((s, g) => s + g.pct, 0)}% for yourself (admin minimum ${state.policy.minReserve}%).`); }
   if (b === "grant") { state.draft[el.dataset.arg].pct = v; out(`g-${el.dataset.arg}`, `${v}%`); out(`gb-${el.dataset.arg}`, `Grant ${v}%`); }
   if (b === "req") { state.sheet.pct = v; out("rq-pct", `${v}%`); }
   if (b === "note") state.sheet.note = v;
