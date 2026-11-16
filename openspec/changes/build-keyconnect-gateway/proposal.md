@@ -51,14 +51,15 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
   theme: the desktop app download (every installer, Open in app), six metrics tabs scoped to me or
   my group; admins also see all groups and get the admin console (`mockups/web`). One generic
   installer; the app gets its server and group from the API.
-- **Small native desktop app.** One small window (Rust, Tauri 2) with tray and notifications: sign in,
-  accounts, ask for a share, grant/decline requests, settings, admin. Mockup in `mockups/app`;
+- **Small background desktop app.** Rust (Tauri 2) tray app with system notifications and a popover
+  of quick actions: accounts at a glance, ask for a share, grant/decline requests, connect a
+  subscription; rerunnable setup wizard. No API keys or tool setup in the app. Mockup in `mockups/app`;
   specs follow it exactly. Admins also get a quick Admin screen here.
 - **Share requests.** Teammates ask an owner for a percentage of a specific account (duration,
   optional note); the owner grants an adjustable amount within the admin's minimum reserve,
   declines or revokes. Requests notify the owner through a system notification.
-- **Desktop client.** Provider login done on the desktop and pushed to the server; shows the
-  base URL and API key so any tool adds KeyConnect as a custom provider; usage metrics open in the browser.
+- **Tool integration through the server API.** Tools add KeyConnect as a custom provider (base URL
+  + API key from the web client's API access page). KeyConnect never writes tool config files.
 
 ### Not included
 Client cloaking, Claude Code bypass, prompt rewriting, web scrapers, MITM, tunnels, MCP bridge,

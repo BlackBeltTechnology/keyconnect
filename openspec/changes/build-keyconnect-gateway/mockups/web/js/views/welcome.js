@@ -83,7 +83,7 @@ function signInCard() {
 export const download = () => {
   const os = state.ui.os || detectOS(); const p = PLATFORMS[os];
   const all = Object.values(PLATFORMS).flatMap((x) => x.files.map(([label, file, size]) => ({ os: x.name, label, file, size })));
-  return html`${pageHead({ title: "Desktop app", desc: "Connect your accounts, ask for a share and answer requests. Every tool then uses one endpoint." })}
+  return html`${pageHead({ title: "Desktop app", desc: "Runs quietly in the background: notifies you about share requests and expiring logins, with quick actions for your accounts and requests. Tools connect through API access, not the app." })}
   <div class="stack-lg"><div class="grid grid-2">
     ${panel({ title: "Get the desktop app", sub: `Version ${VERSION}`, icon: "download", body: html`<div class="stack-lg">
       ${segmented(Object.entries(PLATFORMS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system")}

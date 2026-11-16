@@ -9,7 +9,7 @@ Web frontend mockup. `/` is the front page (public): Sign in when signed out, th
 | `styles/base.css` | Reset, typography, layout utilities (`row`, `stack`, `grid-*`). |
 | `assets/` | `app-dark.png`, `app-light.png`: real screenshots of the desktop app mock for the login page (swapped by theme via `.only-dark`/`.only-light`). |
 | `styles/components.css` | Login (`.lg-*`), shell, buttons, forms, tabs, badges, panels, quota bars, tables, overlays, mockup panel. |
-| `js/app.js` | Hash router, `state`, shell, event delegation. Routes: `/` redirects to `/metrics`; `/keycloak` (bare, `meta.public`) = Keycloak login theme preview; `/download` Desktop app; metrics and admin. No auth gate in the mockup; `sign-out` goes to `/keycloak`. `submit` routes `form[data-form]` to `welcome.submitLogin`. `demoPanel` (state, role; front-page note on `/keycloak`). |
+| `js/app.js` | Hash router, `state`, shell, event delegation. Routes: `/` redirects to `/metrics`; `/keycloak` (bare, `meta.public`) = Keycloak login theme preview; `/api` API access; `/download` Desktop app; metrics and admin. No auth gate in the mockup; `sign-out` goes to `/keycloak`. `submit` routes `form[data-form]` to `welcome.submitLogin`. `demoPanel` (state, role; front-page note on `/keycloak`). |
 | `js/lib/html.js` | `html` tagged template with escaping, `raw`, `cls`. JSX-like semantics for 1:1 React port. |
 | `js/lib/format.js` | Number/currency/token/duration formatters. |
 | `js/lib/charts.js` | `chart` (uPlot, token-themed), `gauge`, `scatter`, `barList`; `mountCharts` after render. |
@@ -17,6 +17,7 @@ Web frontend mockup. `/` is the front page (public): Sign in when signed out, th
 | `js/data/mock.js` | Fixtures: users (one `group` each), `groups` (tenants), `groupOf`, `groupUsers`, `groupAccounts`, accounts per plan type, events, catalog, updates, audit, routing, policy. |
 | `js/data/models-snapshot.js` | Real models.dev snapshot (trimmed) used for model metadata. |
 | `js/views/user.js` | `myCapacity`, `reserveOf` capacity helpers. |
+| `js/views/api.js` | API access page `apiAccess`: base URL, personal keys table (`keys`), copy-only snippets per tool (`TOOLS` pi, Claude Code, Codex, SDK); never writes tool configs (design D4). |
 | `js/views/welcome.js` | `login`: Keycloak login theme preview (brand panel with `quotaBars` animated background, app screenshot, theme toggle; sign-in form, errors, OTP step; success goes to `#/metrics`). `download`: web client Desktop app page (`PLATFORMS`, OS switch, Open in app, server address, all-installers table). See design D12, D14. |
 | `js/views/metrics.js` | Metrics tabs `overview`, `cost`, `performance`, `reliability`, `accountsView`, `people`; shared `head` (scope, range, full-metrics link); `scopeOf` clamps members to their group, `all` admin-only. |
 | `js/views/accounts.js` | Account detail for admins (overview, sharing editor, guests, usage, settings tabs); `splitBar`. |

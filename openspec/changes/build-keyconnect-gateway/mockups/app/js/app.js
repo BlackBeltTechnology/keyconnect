@@ -1,14 +1,16 @@
-// KeyConnect desktop app mockup: one small window. Sign in, see accounts, request a share, grant a share.
+// KeyConnect desktop app mockup: background tray app. Popover from the tray icon with quick actions (accounts,
+// share requests, grants), system notifications, a rerunnable setup wizard. No tool configuration: tools use
+// the server API (web client "API access").
 import { html, toString, cls } from "./html.js";
 import * as D from "./data.js";
 
 const state = {
-  screen: "accounts", signin: "idle", role: "admin", empty: false, osNote: true,
+  screen: "accounts", signin: "idle", step: 0, trayMenu: true, role: "admin", empty: false, osNote: true,
   theme: localStorage.getItem("kc-app-theme") || "dark",
   open: {}, sheet: null, toast: null, draft: {},
   accounts: structuredClone(D.accounts), incoming: structuredClone(D.incoming), outgoing: structuredClone(D.outgoing),
-  policy: { ...D.policy }, showKey: false,
-  prefs: { launchAtLogin: true, notify: true },
+  policy: { ...D.policy },
+  prefs: { launchAtLogin: true, notify: true, nRequests: true, nAnswers: true, nLogin: true, nQuota: false },
 };
 
 /* ---------- helpers ---------- */
@@ -43,16 +45,24 @@ const myBar = (a) => {
 };
 
 /* ---------- screens ---------- */
-function signin() {
-  const waiting = state.signin === "waiting";
-  return html`<div class="signin">
-    <div class="mark">K</div>
-    <div style="display:grid;gap:var(--space-2)"><h1>KeyConnect</h1><p class="muted">Share AI subscriptions with your group.</p></div>
-    ${waiting ? html`<div style="display:grid;gap:var(--space-3)"><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Finish signing in in your browser.</p>${btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" })}</div>`
-      : html`<p class="hint">Easiest: sign in on your team's KeyConnect website and click <b>Open in app</b>.</p>
-        <label class="field"><span class="label">Or enter your server address</span><input class="input" placeholder="https://keys.example.com" aria-label="Server address" autocomplete="url"></label>
-        ${btn({ label: "Sign in", ic: "login", kind: "primary block", action: "signin" })}
-        <p class="hint">Opens your company sign-in (Keycloak) in the browser.</p>`}
+const STEPS = ["Server", "Sign in", "Notifications", "Background"];
+function setup() {
+  const st = state.step; const waiting = state.signin === "waiting";
+  const sw = (k, label, sub) => html`<label class="row" style="padding:var(--space-2) 0"><span class="grow"><span style="display:block">${label}</span>${sub ? html`<span class="sub">${sub}</span>` : ""}</span><input type="checkbox" class="switch" ${state.prefs[k] ? "checked" : ""} data-action="pref" data-arg="${k}"></label>`;
+  const body = [
+    () => html`<h1>Connect to your server</h1><p class="muted">Easiest: on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>
+      <label class="field"><span class="label">Or enter the server address</span><input class="input" placeholder="https://keyconnect.example.com" aria-label="Server address" autocomplete="url"></label>`,
+    () => waiting ? html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Your company sign-in (Keycloak) opened in the browser.</p>`
+      : html`<h1>Sign in</h1><p class="muted">Opens your company sign-in (Keycloak) in the browser. The app never sees your password.</p>`,
+    () => html`<h1>What should notify you?</h1><div class="card" style="padding:0 var(--space-3)">${sw("nRequests", "Someone asks for a share", "Grant or decline from the notification")}${sw("nAnswers", "Your request is answered")}${sw("nLogin", "A login is about to expire", "One click to sign in again")}${sw("nQuota", "Your share is almost used up")}</div>`,
+    () => html`<h1>Runs in the background</h1><p class="muted">KeyConnect lives in the menu bar (system tray on Windows and Linux). Click the icon for quick actions. Tools connect through <b>API access</b> on the website, not through this app.</p>
+      <div class="card" style="padding:0 var(--space-3)">${sw("launchAtLogin", "Open at login")}</div>`,
+  ][st]();
+  const next = st === 1 ? (waiting ? null : btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin" })) : btn({ label: st === 3 ? "Done" : "Continue", kind: "primary", action: "step", arg: st + 1 });
+  return html`<div class="setup">
+    <ol class="steps" aria-label="Setup steps">${STEPS.map((x, i) => html`<li class="${i < st ? "done" : i === st ? "now" : ""}" ${i === st ? html`aria-current="step"` : ""}><span>${i < st ? icon("check") : i + 1}</span>${x}</li>`)}</ol>
+    <div class="setup-body">${body}</div>
+    <div class="actions">${st > 0 && !waiting ? btn({ label: "Back", kind: "ghost", action: "step", arg: st - 1 }) : waiting ? btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" }) : html`<span></span>`}${next || ""}</div>
   </div>`;
 }
 
@@ -162,19 +172,16 @@ function settingsScreen() {
   return html`
     <div class="card"><div class="row"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title" style="display:block">${D.me.name}</span><span class="sub">${D.me.email}</span></span></div>
       <div style="padding:0 var(--space-3) var(--space-3)" class="chips"><span class="badge">${D.me.group}</span>${state.role === "admin" ? html`<span class="badge accent">admin</span>` : ""}<span class="hint" style="margin-left:var(--space-1)">You see and share only inside your group</span></div></div>
-    <div class="section"><div class="section-head"><h2>Use it in your tools</h2></div><div class="card" style="padding:var(--space-3);display:grid;gap:var(--space-3)">
-      <p class="hint">KeyConnect works like any other provider. Add it as a custom provider with this address and key. OpenAI and Anthropic formats both work.</p>
-      <div class="field"><span class="label">Base URL</span><div class="copy-row"><code class="mono-box">${D.server.endpoint}</code>${btn({ ic: "copy", kind: "ghost sm", action: "toast", arg: "Base URL copied", title: "Copy base URL" })}</div></div>
-      <div class="field"><span class="label">Your API key</span><div class="copy-row"><code class="mono-box">${state.showKey ? D.server.key : D.server.key.slice(0, 12) + "••••••••••••"}</code>${btn({ ic: state.showKey ? "eye-off" : "eye", kind: "ghost sm", action: "reveal", title: state.showKey ? "Hide key" : "Show key" })}${btn({ ic: "copy", kind: "ghost sm", action: "toast", arg: "API key copied", title: "Copy API key" })}</div></div>
-      <div class="actions" style="justify-content:space-between">${btn({ label: "Setup guides", ic: "external-link", kind: "ghost sm", action: "toast", arg: "Opens setup guides for pi, Claude Code, Codex, OpenCode (mockup)" })}${btn({ label: "New key", ic: "rotate", kind: "sm", action: "toast", arg: "New key created. The old one stops working in 24 hours." })}</div>
-    </div></div>
+    <div class="section"><div class="card">
+      <div class="row"><span class="grow"><span class="title" style="display:block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><a class="btn sm" href="../web/#/api" target="_blank" rel="noopener">${icon("external-link")}Open</a></div></div></div>
     <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
       <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" ${state.prefs.launchAtLogin ? "checked" : ""} data-action="pref" data-arg="launchAtLogin"></label>
-      <label class="row"><span class="grow">Notify me about requests</span><input type="checkbox" class="switch" ${state.prefs.notify ? "checked" : ""} data-action="pref" data-arg="notify"></label>
+      <label class="row"><span class="grow">Notifications</span><input type="checkbox" class="switch" ${state.prefs.notify ? "checked" : ""} data-action="pref" data-arg="notify"></label>
+      <button class="row row-btn" data-action="rerun"><span class="grow"><span class="title" style="display:block">Run setup again</span><span class="sub">Server, sign-in, notifications, open at login</span></span>${icon("chevron-right")}</button>
       <div class="row"><span class="grow" id="theme-l">Theme</span><div class="seg" role="group" aria-labelledby="theme-l" style="width:210px">${theme("dark", "Dark")}${theme("light", "Light")}${theme("contrast", "High contrast")}</div></div>
     </div></div>
     <div class="section"><div class="card">
-      <div class="row"><span class="grow"><span class="title" style="display:block">Usage metrics</span><span class="sub">Your and your group's requests, tokens and costs, in the browser</span></span><a class="btn sm" href="../web/#/" target="_blank" rel="noopener">${icon("external-link")}Open</a></div>
+      <div class="row"><span class="grow"><span class="title" style="display:block">Usage metrics</span><span class="sub">Your and your group's requests, tokens and costs, in the browser</span></span><a class="btn sm" href="../web/#/metrics" target="_blank" rel="noopener">${icon("external-link")}Open</a></div>
       ${state.role === "admin" ? html`<button class="row row-btn" data-action="go" data-arg="admin"><span class="grow"><span class="title" style="display:block">Admin</span><span class="sub">Sharing rules, groups, gateway updates</span></span>${icon("chevron-right")}</button>` : ""}
     </div></div>
     <div class="section actions" style="justify-content:space-between"><span class="hint">${D.server.url}</span>${btn({ label: "Sign out", ic: "logout", kind: "sm", action: "signout" })}</div>`;
@@ -232,12 +239,11 @@ function sheet() {
 
 /* ---------- shell ---------- */
 function windowView() {
-  if (state.screen === "signin") return html`<div class="window" role="application" aria-label="KeyConnect"><div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>KeyConnect</div>${signin()}</div>`;
+  if (state.screen === "setup") return html`<div class="window" role="application" aria-label="KeyConnect setup"><div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>KeyConnect setup</div>${setup()}</div>`;
   const main = { accounts: accountsScreen, requests: requestsScreen, settings: settingsScreen, admin: adminScreen }[state.screen]();
   const title = { settings: "Settings", admin: "Admin" }[state.screen];
   const back = { settings: "accounts", admin: "settings" }[state.screen];
-  return html`<div class="window" role="application" aria-label="KeyConnect">
-    <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>KeyConnect</div>
+  return html`<div class="window popover" role="application" aria-label="KeyConnect">
     ${head(title || "KeyConnect", back)}${title ? "" : tabs()}
     <main class="body" id="body">${main}</main>
     <div class="foot"><span class="dot" aria-hidden="true"></span><span>Connected</span><span class="faint">·</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${D.server.url}</span></div>
@@ -248,19 +254,31 @@ function windowView() {
 
 function osNote() {
   const r = state.incoming[0];
-  if (!state.osNote || !r || state.screen === "signin" || !state.prefs.notify) return "";
+  if (!state.osNote || !r || state.screen === "setup" || !state.prefs.notify || !state.prefs.nRequests) return "";
   return html`<div class="os-note" role="status"><span class="mark">K</span><div class="grow"><strong style="display:block">KeyConnect</strong>
     <span class="muted">${D.users[r.from].name} asks for ${r.pct}% of ${acc(r.account).name}</span>
-    <div class="actions" style="justify-content:flex-start;margin-top:var(--space-2)">${btn({ label: "Review", kind: "sm", action: "review" })}${btn({ label: "Later", kind: "ghost sm", action: "note-off" })}</div></div></div>`;
+    <div class="actions" style="justify-content:flex-start;margin-top:var(--space-2)">${btn({ label: `Grant ${r.pct}%`, kind: "primary sm", action: "grant", arg: r.id })}${btn({ label: "Review", kind: "sm", action: "review" })}${btn({ label: "Later", kind: "ghost sm", action: "note-off" })}</div></div></div>`;
+}
+
+function trayMenu() {
+  if (!state.trayMenu || state.screen === "setup") return "";
+  const n = state.incoming.length;
+  const item = (label, action, arg = "", extra = "") => html`<button type="button" role="menuitem" data-action="${action}" data-arg="${arg}">${label}${extra}</button>`;
+  return html`<div class="tray-menu" role="menu" aria-label="Tray menu">
+    ${item(`Requests waiting`, "go", "requests", n ? html`<span class="count">${n}</span>` : "")}
+    ${item("Ask for a share…", "go", "accounts")}${item("Connect an account…", "connect")}<hr>
+    ${item("Open metrics", "toast", "Opens the website metrics (mockup)")}${item("API access", "toast", "Opens API access on the website (mockup)")}<hr>
+    ${item("Settings…", "go", "settings")}${item("Quit KeyConnect", "toast", "Quit (mockup)")}</div>`;
 }
 
 function mockBar() {
   const sel = (id, label, opts, val) => html`<label><span class="sr-only">${label}</span><select data-mock="${id}" aria-label="${label}">${opts.map(([v, l]) => html`<option value="${v}" ${v === val ? "selected" : ""}>${l}</option>`)}</select></label>`;
   return html`<div class="mock-bar"><b>Mockup</b>
-    ${sel("screen", "Screen", [["signin", "Sign in"], ["accounts", "Accounts"], ["requests", "Requests"], ["settings", "Settings"], ["admin", "Admin"]], state.screen)}
+    ${sel("screen", "Screen", [["setup", "Setup wizard"], ["accounts", "Accounts"], ["requests", "Requests"], ["settings", "Settings"], ["admin", "Admin"]], state.screen)}
     ${sel("role", "Role", [["user", "Member"], ["admin", "Admin"]], state.role)}
     ${sel("empty", "Data", [["0", "With data"], ["1", "New user"]], state.empty ? "1" : "0")}
     ${sel("theme", "Theme", [["dark", "Dark"], ["light", "Light"], ["contrast", "High contrast"]], state.theme)}
+    ${sel("trayMenu", "Tray menu", [["1", "Tray menu on"], ["0", "Tray menu off"]], state.trayMenu ? "1" : "0")}
     ${sel("osNote", "Notification", [["1", "Notification on"], ["0", "Notification off"]], state.osNote ? "1" : "0")}</div>`;
 }
 
@@ -268,7 +286,9 @@ let toastTimer;
 function render() {
   const scroll = document.getElementById("body")?.scrollTop || 0;
   document.documentElement.dataset.theme = state.theme;
-  document.getElementById("root").innerHTML = toString(html`<div class="stage">${windowView()}<div class="stage-side">${osNote()}${osNote() ? html`<p class="hint">System notification, shown when someone asks for a share.</p>` : ""}</div></div>${mockBar()}`);
+  const tray = state.screen !== "setup";
+  document.getElementById("root").innerHTML = toString(html`<div class="menubar" aria-hidden="true"><span class="grow"></span><span class="tray-icon ${tray ? "on" : ""}">K${state.incoming.length ? html`<i></i>` : ""}</span><span>Wed 14:32</span></div>
+  <div class="stage ${tray ? "tray" : ""}">${windowView()}<div class="stage-side">${osNote()}${osNote() ? html`<p class="hint">System notification with quick actions, shown when someone asks for a share.</p>` : ""}${trayMenu()}${trayMenu() ? html`<p class="hint">Right-click on the tray icon: quick actions without opening the popover.</p>` : ""}</div></div>${mockBar()}`);
   const b = document.getElementById("body"); if (b) b.scrollTop = scroll;
 }
 const toast = (msg) => { state.toast = msg; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { state.toast = null; render(); }, 2600); };
@@ -277,9 +297,11 @@ const toast = (msg) => { state.toast = msg; render(); clearTimeout(toastTimer); 
 const actions = {
   go: (s) => { state.screen = s; state.sheet = null; },
   toggle: (id) => { state.open[id] = !state.open[id]; },
-  signin: () => { state.signin = "waiting"; setTimeout(() => { if (state.signin === "waiting") { state.signin = "idle"; state.screen = "accounts"; render(); } }, 1600); },
+  signin: () => { state.signin = "waiting"; setTimeout(() => { if (state.signin === "waiting") { state.signin = "idle"; state.step = 2; render(); } }, 1600); },
+  step: (n) => { n = +n; if (n > 3) { state.screen = "accounts"; state.step = 0; return "Setup done. KeyConnect is in the menu bar."; } state.step = n; },
+  rerun: () => { state.screen = "setup"; state.step = 0; },
   "signin-cancel": () => { state.signin = "idle"; },
-  signout: () => { state.screen = "signin"; },
+  signout: () => { state.screen = "setup"; state.step = 0; },
   request: (id) => { state.sheet = { type: "request", account: id, pct: 20, duration: "1 week", note: "" }; },
   duration: (x) => { state.sheet.duration = x; },
   "send-request": () => { const s = state.sheet; const a = acc(s.account);
@@ -291,11 +313,10 @@ const actions = {
   close: () => { state.sheet = null; },
   "save-share": (id) => { const a = acc(id); a.share.public = state.draft[id].public; state.open[id] = false; return `${a.name}: ${a.share.public}% public saved`; },
   revoke: (arg) => { const [id, i] = arg.split(":"); const a = acc(id); const g = a.share.grants.splice(+i, 1)[0]; return `Revoked ${grantee(g.to)}`; },
-  grant: (id) => { const r = state.incoming.find((x) => x.id === id); const a = acc(r.account); const pct = state.draft[id].pct;
+  grant: (id) => { const r = state.incoming.find((x) => x.id === id); const a = acc(r.account); const pct = state.draft[id]?.pct ?? Math.min(r.pct, room(a), state.policy.maxGrant); if (state.osNote && r === state.incoming[0]) state.osNote = false;
     a.share.grants.push({ to: r.from, pct }); state.incoming = state.incoming.filter((x) => x !== r); return `Granted ${D.first(r.from)} ${pct}% of ${a.name}`; },
   decline: (id) => { const r = state.incoming.find((x) => x.id === id); state.incoming = state.incoming.filter((x) => x !== r); return `Declined ${D.first(r.from)}'s request`; },
   theme: (t) => { state.theme = t; localStorage.setItem("kc-app-theme", t); },
-  reveal: () => { state.showKey = !state.showKey; },
   pref: (k) => { state.prefs[k] = !state.prefs[k]; },
   review: () => { state.screen = "requests"; state.osNote = false; },
   "note-off": () => { state.osNote = false; },
@@ -321,8 +342,8 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const m = e.target.dataset.mock; if (!m) return;
   const v = e.target.value;
-  if (m === "screen") { state.screen = v; state.sheet = null; } else if (m === "role") { state.role = v; if (v === "user" && state.screen === "admin") state.screen = "settings"; }
-  else if (m === "empty") state.empty = v === "1"; else if (m === "theme") actions.theme(v); else if (m === "osNote") state.osNote = v === "1";
+  if (m === "screen") { state.screen = v; state.sheet = null; state.step = 0; state.signin = "idle"; } else if (m === "role") { state.role = v; if (v === "user" && state.screen === "admin") state.screen = "settings"; }
+  else if (m === "empty") state.empty = v === "1"; else if (m === "theme") actions.theme(v); else if (m === "osNote") state.osNote = v === "1"; else if (m === "trayMenu") state.trayMenu = v === "1";
   render();
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.sheet) { state.sheet = null; render(); } });

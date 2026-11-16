@@ -8,6 +8,7 @@ import * as acct from "./views/accounts.js";
 import * as metrics from "./views/metrics.js";
 import * as welcome from "./views/welcome.js";
 import * as admin from "./views/admin.js";
+import * as api from "./views/api.js";
 
 export const state = {
   theme: localStorage.getItem("kc-theme") || "dark",
@@ -19,6 +20,7 @@ const ROUTES = [
   ["/", null, { redirect: "/metrics" }],
   ["/keycloak", welcome.login, { bare: true, public: true, title: "Sign in" }],
   ["/download", welcome.download, { title: "Desktop app" }],
+  ["/api", api.apiAccess, { title: "API access" }],
   ["/metrics", metrics.overview, { title: "Overview", section: "Metrics" }],
   ["/metrics/cost", metrics.cost, { title: "Cost and tokens", section: "Metrics" }],
   ["/metrics/performance", metrics.performance, { title: "Performance", section: "Metrics" }],
@@ -72,7 +74,7 @@ function shell(meta, body) {
   <div class="shell" data-nav="${state.nav}">
     <nav class="sidebar" aria-label="Main">
       <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
-      ${navLink(["/download", "Desktop app", "device-desktop"])}
+      ${navLink(["/api", "API access", "key"])}${navLink(["/download", "Desktop app", "device-desktop"])}
       <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
       ${state.role === "admin" ? html`<div class="nav-section">Admin</div>${NAV_ADMIN.map(navLink)}` : ""}
       <div class="sidebar-foot stack" style="gap:var(--space-2)">
@@ -142,7 +144,7 @@ const ACTIONS = {
   copy: (el) => { navigator.clipboard?.writeText(el.dataset.copy); toast("Copied to clipboard"); },
   retry: () => { state.demo = "normal"; render(); },
   ui: (el) => { state.ui[el.dataset.key] = el.dataset.value; render(); },
-  ...user.actions, ...acct.actions, ...admin.actions, ...metrics.actions, ...welcome.actions,
+  ...user.actions, ...acct.actions, ...admin.actions, ...metrics.actions, ...welcome.actions, ...api.actions,
   "sign-out": () => { location.hash = "#/keycloak"; }, // production: RP-initiated logout, then Keycloak's login page
 };
 

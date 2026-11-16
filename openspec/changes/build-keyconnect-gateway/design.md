@@ -60,8 +60,9 @@ format themselves; that is the harness's job.
 KeyConnect is one endpoint (`https://<server>/v1`) that speaks the OpenAI and Anthropic formats,
 used with the user's own API key. Every tool adds it the normal way as a custom provider or
 base-URL override: pi `models.json`, Claude Code `ANTHROPIC_BASE_URL`, Codex `config.toml`,
-OpenCode, SDKs. KeyConnect does not touch tool configs; it shows the base URL and key and links
-to setup guides. The server exposes the per-user model list (`/v1/models`, with context window,
+OpenCode, SDKs. KeyConnect never finds, writes or updates tool config files (where each tool keeps
+its config changes between versions, and silent edits are risky). The web client's **API access** page
+shows the base URL, the user's API keys and copy-only snippets per tool.
 max output, prices, reasoning, input types and native `api` per model) so tools that read it
 stay current. Optional later: a small pi extension that refreshes pi's model list live from that
 endpoint; not required.
@@ -123,22 +124,24 @@ no visibility settings and no group-to-group grants. Metrics use the same Keyclo
 the group as the tenant boundary.
 
 ### D12. Two clients with separate jobs
-- **Desktop app (everyone): the work.** One small window (Tauri) with tray and system
-  notifications. Sign in (Keycloak in the browser), Accounts, Requests, Settings, and a quick
-  Admin screen for admins. Owners connect a subscription and set a group share; members ask
-  for a share of a specific account (percentage, duration, note); owners grant an adjustable
-  amount (capped by the admin's minimum reserve), decline or revoke. Settings shows the base URL
-  and the user's API key for tools (D4). Mockup: `mockups/app/`.
+- **Desktop app (everyone): background notifier with quick actions.** Lives in the menu bar / system
+  tray (no dock window), opens at login. Clicking the tray icon opens a small popover: Accounts
+  (quota at a glance, group share, connect a subscription, sign in again) and Requests (grant,
+  decline, revoke, ask for a share). Right-clicking gives a tray menu with the same quick actions.
+  System notifications for share requests (with Grant / Review), answers, expiring logins and a
+  nearly used share. A setup wizard on first run (server, Keycloak sign-in in the browser,
+  notifications, open at login) can be run again from Settings. The app has no API keys and no
+  tool setup: tools talk to the server API directly (D4). Admins get a short Admin screen.
+  Mockup: `mockups/app/`.
 - **Web client: everything after sign-in.** Sign-in is Keycloak's (D14); the web client itself has
   no sign-in form and no public page. After Keycloak login, `/` opens the metrics overview. The
-  sidebar has **Desktop app** (OS switch, download, "Open in app", server address, every
+  sidebar has **API access** (base URL, API keys, copy-only tool snippets; D4), **Desktop app** (OS switch, download, "Open in app", server address, every
   installer: macOS .dmg, Windows .msi x64/ARM64, Linux AppImage/.deb/.rpm), the metrics tabs
   (Overview, Cost and tokens, Performance, Reliability, Accounts, People; shared header with scope
   Me / My group, time range, "Open full metrics"; the metrics tool is never named) and, for
   admins, the admin console (overview, groups and users, all accounts with detail, sharing and
   limits, model catalog, routing, gateway updates, audit log, system settings). Members only see
-  their own group; admins also get "All groups". Account management, requests, keys and tool
-  setup live in the desktop app. Mockup: `mockups/web/` (web client) and `mockups/web/#/keycloak`
+  their own group; admins also get "All groups". Sharing quick actions and notifications live in the desktop app. Mockup: `mockups/web/` (web client) and `mockups/web/#/keycloak`
   (Keycloak login theme).
 - **One installer for every team.** No server address, domain or group is compiled into the app.
   "Open in app" hands it a one-time code (D14); otherwise the user types the server address once.
