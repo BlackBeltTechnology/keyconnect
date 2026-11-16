@@ -12,4 +12,7 @@ Two approved UIs, same tokens and themes (design D12). `app/` is the background 
 | `app/js/data.js` | Fixtures: `me`, `users`, `providers`, `policy`, `accounts` (windows, split, share, myShare), `incoming`/`outgoing` requests, `tools`, `keycloakGroups`, `server`. |
 | `app/js/html.js` | Escaping `html` tagged template (copied from `web/js/lib/html.js`). |
 | `app/vendor/` | Geist fonts (OFL), Tabler icon sprite (MIT). |
+| `sharing/index.html` | Interactive explainer (not a product screen): one-window simulator, policy cards, routing comparison, recommendation. Loads `../app/styles/tokens.css`. |
+| `sharing/sharing.css` | Explainer layout, chart, gate strip, routing grid. Tokens only. |
+| `sharing/sharing.js` | `simulate()` one window (`N` steps): policies `static`, `ceiling` (taper), `surplus` (forecast usual/busy/max pace × time left × margin), `both` = max; `PRESETS`; `route()` round robin vs sticky (pinned-load-aware headroom), cache cost model. |
 | `web/` | Web frontend: Metrics for everyone, admin console for admins (`renderBody` gates admin routes). Files listed in `web/AGENTS.md`. |

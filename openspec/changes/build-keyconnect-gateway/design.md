@@ -247,6 +247,10 @@ tooling: the metrics view is "metrics", not the vendor name.
 
 ## Open Questions
 
+- **Sharing model (proposed, pending approval):** replace percentage slices, requests and grants (D8)
+  with a per-account ceiling with taper plus "share what I can't use before the reset" (owner
+  max-pace forecast), equal split of live headroom, and sticky routing with pinned-load-aware
+  headroom. Explainer: `mockups/sharing/`.
 - Exact semantics of a scoped group (see D11), sticky routing via LiteLLM `session_affinity` (#4),
   empty-200 check (#6), outbound proxy per account (#8), SSRF guard / trusted client IP (#9),
   who operates the server and which host and domain to use (#13), provider order after Claude (#14).

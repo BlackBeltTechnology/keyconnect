@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How sharing works · KeyConnect</title>
+  <link rel="stylesheet" href="../app/styles/tokens.css">
+  <link rel="stylesheet" href="sharing.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <a class="brand" href="../"><span class="mark" aria-hidden="true">K</span>KeyConnect</a>
+    <span class="faint">How sharing works: interactive explainer</span>
+    <button type="button" class="btn ghost" id="theme" aria-label="Switch theme">Theme: dark</button>
+  </header>
+  <main id="main">
+    <section class="intro">
+      <h1>How much of an account can others use?</h1>
+      <p class="lead">Every subscription has quota windows (5-hour, weekly) that reset. Whatever is left at the reset is lost. KeyConnect has to share that leftover with the group without ever leaving the owner short. Try the policies below on one window and compare.</p>
+    </section>
+
+    <section aria-labelledby="sim-h" class="panel">
+      <div class="panel-head"><div><h2 id="sim-h">1. One quota window, simulated</h2><p class="muted">Owner and group use the same account. Drag the time slider or press play.</p></div>
+        <div class="presets" role="group" aria-label="Scenarios" id="presets"></div></div>
+      <div class="sim">
+        <form class="controls" id="controls" aria-label="Simulation settings"></form>
+        <div class="viz">
+          <div class="chart-wrap"><svg id="chart" role="img" aria-labelledby="chart-desc" viewBox="0 0 720 320" preserveAspectRatio="none"></svg><p id="chart-desc" class="sr-only"></p></div>
+          <div class="strip-wrap"><span class="faint strip-label">Gate for others</span><svg id="strip" aria-hidden="true" viewBox="0 0 720 18" preserveAspectRatio="none"></svg></div>
+          <div class="axis" id="axis" aria-hidden="true"></div>
+          <div class="time row">
+            <button type="button" class="btn" id="play" aria-label="Play">Play</button>
+            <label class="grow"><span class="sr-only">Time in window</span><input type="range" id="t" min="0" max="119" value="119"></label>
+            <span class="num" id="t-label"></span>
+          </div>
+          <div class="legend" aria-hidden="true">
+            <span><i class="sw owner"></i>Owner used</span><span><i class="sw others"></i>Group used</span>
+            <span><i class="ln ceiling"></i>Ceiling</span><span><i class="ln taper"></i>Taper starts</span><span><i class="ln forecast"></i>Owner forecast at reset</span>
+            <span><i class="sw g-open"></i>Open</span><span><i class="sw g-taper"></i>Taper</span><span><i class="sw g-surplus"></i>Surplus only</span><span><i class="sw g-closed"></i>Closed</span>
+          </div>
+          <div class="now" id="now" aria-live="polite"></div>
+          <div class="results" id="results" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="pol-h" class="panel">
+      <h2 id="pol-h">2. The policies</h2>
+      <div class="cards">
+        <article class="card"><h3>Static slices <span class="badge danger">drop</span></h3><p>Others get a fixed slice (for example 20%), handed out by request. Unused slices are locked away and lost at the reset, and every change needs someone to ask and someone to answer.</p></article>
+        <article class="card"><h3>Ceiling with taper</h3><p>Others may use the account while the window is below the ceiling (60%). From the taper point (40%) each person's pace shrinks step by step to zero at the ceiling. The owner is never gated and always keeps 100 − ceiling.</p><p class="formula">others may use = ceiling − used, slowed in the taper zone</p></article>
+        <article class="card"><h3>Surplus before reset</h3><p>Share only when the account has much more left than the owner could use before the reset. The safe forecast is the owner's <b>maximum pace</b> × time left, plus a margin. Early in the window that covers everything, so nothing is shared. Close to the reset it can't, and the rest would be lost, so others may use it. Forecasting from the usual week shares earlier but can leave the owner short (try "Owner busier than usual").</p><p class="formula">surplus = left − owner max pace × time left × (1 + margin)</p></article>
+        <article class="card best"><h3>Ceiling + surplus <span class="badge ok">recommended</span></h3><p>Others always get the ceiling headroom. When the reset is near and the owner clearly won't use the rest, the surplus opens too. This keeps the owner safe early in the window and loses nothing at the end.</p><p class="formula">others may use = max(ceiling headroom, surplus)</p></article>
+      </div>
+      <p class="muted note">Each person's share of that headroom is capped by an equal split among active people, so one script can't drain an account. Accounts with several windows open only if every window allows it. Paid-per-token API keys use the same rules with dollars per period.</p>
+    </section>
+
+    <section aria-labelledby="route-h" class="panel">
+      <div class="panel-head"><div><h2 id="route-h">3. Which account answers? Round robin vs sticky</h2><p class="muted">Conversations reuse a prompt cache, but only on the account that wrote it. Cached input costs about a tenth of fresh input.</p></div>
+        <div class="seg" role="group" aria-label="Routing strategy" id="strategy"></div></div>
+      <div class="route">
+        <form class="controls" id="rcontrols" aria-label="Routing settings"></form>
+        <div>
+          <div class="grid-wrap" id="rgrid" role="img"></div>
+          <div class="legend" aria-hidden="true" id="rlegend"></div>
+          <div class="results" id="rresults" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="rec-h" class="panel">
+      <h2 id="rec-h">4. Recommendation</h2>
+      <ol class="rec">
+        <li><b>No requests or grants.</b> The owner sets a ceiling per account (default 60%, optional taper from 40%) and can turn on <b>share what I can't use before the reset</b>, forecast from their maximum pace, so it only opens when the quota is certain to be lost otherwise.</li>
+        <li><b>Owner first.</b> The owner is never gated. The ceiling guarantees them 100 − ceiling; an owner who often needs more sets a lower ceiling.</li>
+        <li><b>Fair inside the group.</b> Each active person gets at most an equal split of the live headroom, optionally a per-person maximum set by the owner.</li>
+        <li><b>Sticky routing.</b> A new conversation goes to your own account first, then to the group account with the most headroom left after the conversations already pinned to it, and stays there. It moves only when that account's gate closes, it returns 429, or it fails, and that account cools down until its reset.</li>
+        <li><b>Admins set bounds, not slices:</b> a highest allowed ceiling and the smallest safety margin for surplus sharing.</li>
+      </ol>
+    </section>
+  </main>
+  <script type="module" src="sharing.js"></script>
+</body>
+</html>
