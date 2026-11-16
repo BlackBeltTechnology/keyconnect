@@ -47,9 +47,10 @@ function signin() {
   const waiting = state.signin === "waiting";
   return html`<div class="signin">
     <div class="mark">K</div>
-    <div style="display:grid;gap:var(--space-2)"><h1>KeyConnect</h1><p class="muted">Share AI subscriptions with your group. Use them from any tool through one endpoint.</p></div>
+    <div style="display:grid;gap:var(--space-2)"><h1>KeyConnect</h1><p class="muted">Share AI subscriptions with your group.</p></div>
     ${waiting ? html`<div style="display:grid;gap:var(--space-3)"><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Finish signing in in your browser.</p>${btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" })}</div>`
-      : html`<label class="field"><span class="label">Server</span><input class="input" value="${D.server.url}" aria-label="Server address"></label>
+      : html`<p class="hint">Easiest: sign in on your team's KeyConnect website and click <b>Open in app</b>.</p>
+        <label class="field"><span class="label">Or enter your server address</span><input class="input" placeholder="https://keys.example.com" aria-label="Server address" autocomplete="url"></label>
         ${btn({ label: "Sign in", ic: "login", kind: "primary block", action: "signin" })}
         <p class="hint">Opens your company sign-in (Keycloak) in the browser.</p>`}
   </div>`;

@@ -129,21 +129,18 @@ the group as the tenant boundary.
   for a share of a specific account (percentage, duration, note); owners grant an adjustable
   amount (capped by the admin's minimum reserve), decline or revoke. Settings shows the base URL
   and the user's API key for tools (D4). Mockup: `mockups/app/`.
-- **Web frontend (signed-in users): metrics, plus admin for admins.** Every page needs a
-  Keycloak sign-in; signed-out visitors land on Sign in. Metrics has six tabs: Overview, Cost and
-  tokens, Performance, Reliability, Accounts (quota use per account with the split bar) and
-  People (usage per person). Every tab shares one header: scope "Me" or "My group", time range,
-  and "Open full metrics" (the embedded metrics tool, never named in the UI). Members only ever
-  see their own group; the server enforces this on every query. Admins also get "All groups"
-  with a group filter, plus the admin console: overview, groups and users, all accounts (with
-  account detail), sharing and limits, model catalog, routing, gateway updates, audit log and
-  system settings. Account management, requests, keys and tool setup live in the desktop app.
-  A Download app page (sidebar, plus a dismissible nudge on Overview) offers the signed installers
-  for macOS (universal .dmg, notarized), Windows (.msi x64/ARM64, Authenticode) and Linux
-  (AppImage, .deb, .rpm), preselects the visitor's OS, lists checksums and release notes, and has
-  "Open in app": a `keyconnect://` link that hands the signed-in session and server address to
-  the app so it signs in without a password. The app updates itself afterwards.
-  Mockup: `mockups/web/`.
+- **Web frontend: sign-in, Home, metrics, admin.** The only public page is Sign in (one
+  button, Keycloak). After sign-in the dashboard opens on Home: the desktop app download for the
+  visitor's OS (macOS .dmg, Windows .msi x64/ARM64, Linux AppImage/.deb/.rpm) and "Open in app".
+  Below Home, the Metrics tabs: Overview, Cost and tokens, Performance, Reliability, Accounts,
+  People, each with the shared header (scope Me / My group, time range, "Open full metrics";
+  the metrics tool is never named). Members only ever see their own group; admins also get
+  "All groups" and the admin console (overview, groups and users, all accounts with detail,
+  sharing and limits, model catalog, routing, gateway updates, audit log, system settings).
+  Account management, requests, keys and tool setup live in the desktop app. Mockup: `mockups/web/`.
+- **One installer for every team.** No server address, domain or group is compiled into the app.
+  "Open in app" hands it a one-time code (D14); otherwise the user types the server address once.
+  Everything else (group, accounts, models, policies) comes from the API.
 - Both use the same tokens, three themes and quota colours (`ui-contract.md`). People, groups
   and roles stay in Keycloak.
 
@@ -151,6 +148,29 @@ the group as the tenant boundary.
 Both mockups are approved before implementation. The specs follow them exactly and the live
 clients copy their screens, copy, components and tokens 1:1. The UI never names internal
 tooling: the metrics view is "metrics", not the vendor name.
+
+### D14. Web and API security
+- **Nothing public but Sign in.** Every other page, every API route, the metrics tool and the
+  installer downloads require a valid session; unauthenticated requests get 401 or a redirect to
+  Sign in. Installers are served through short-lived signed URLs.
+- **Keycloak OIDC, Authorization Code + PKCE.** The web frontend uses a backend-for-frontend:
+  tokens stay on the server; the browser holds only a `__Host-` session cookie (HttpOnly, Secure,
+  SameSite=Strict). No tokens in localStorage or URLs. Short access tokens, rotating refresh
+  tokens, idle and absolute session timeouts, back-channel logout from Keycloak.
+- **Second factor and step-up.** MFA is configurable in Keycloak (WebAuthn/TOTP); admin actions
+  require a recent authentication (`max_age`/`acr` step-up).
+- **Desktop app.** Signs in as a public OIDC client with PKCE via the system browser and a
+  loopback redirect. "Open in app" uses a single-use, 60-second code bound to the user and
+  exchanged over TLS; no tokens in the `keyconnect://` link. Refresh tokens live in the OS keychain.
+- **Authorization on the server, per request.** Group isolation (D11) and the admin role are
+  checked on every API call and metrics query from the token, never from client input. The
+  metrics tool sits behind the same auth proxy with the group as tenant filter.
+- **Browser hardening.** Strict CSP (no inline script, `frame-ancestors 'none'`), HSTS with
+  preload, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, CSRF token on
+  state-changing requests, CORS locked to the site origin.
+- **Abuse and audit.** Rate limits on sign-in, API and key endpoints; provider credentials and
+  API keys encrypted at rest and never returned after creation; every admin change, grant and
+  key action goes to the audit log.
 
 ## Risks / Trade-offs
 

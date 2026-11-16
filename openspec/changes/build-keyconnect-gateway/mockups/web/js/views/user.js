@@ -1,4 +1,4 @@
-// Sign-in plus capacity helpers shared by metrics and account detail.
+// Capacity helpers shared by metrics and account detail.
 import { html } from "../lib/html.js";
 import { chart, gauge, scatter, barList } from "../lib/charts.js";
 import * as f from "../lib/format.js";
@@ -30,16 +30,5 @@ export function myCapacity(a) {
   if (a.share.mode === "tokens") return { pct: 58, label: `${f.tokens(a.share.public * 0.58)} tokens left this week`, share: a.share.public };
   return { pct: cap ? 64 : 0, label: cap ? `${f.usd(cap * 0.64)} of ${f.usd(cap)} left this ${a.share.period}` : "Not shared with you" };
 }
-
-/* ---------------- sign in ---------------- */
-export const login = () => html`<div class="login-wrap"><div class="login-card stack-lg">
-  <div class="row" style="gap:var(--space-3)"><span class="brand-mark" style="width:36px;height:36px">${icon("key")}</span>
-    <div><h1 style="font-size:var(--text-xl)">KeyConnect</h1><p class="muted" style="font-size:var(--text-sm)">Shared AI accounts for Northwind Labs</p></div></div>
-  ${panel({ body: html`<form class="stack" style="padding-top:var(--space-4)" onsubmit="localStorage.setItem('kc-signed-in','1');location.hash='#/';location.reload();return false">
-    ${field({ id: "server", label: "Server address", hint: "The KeyConnect server your team runs.", control: input({ id: "server", value: "https://keys.northwind-labs.dev", type: "url" }) })}
-    <button class="btn btn-primary" type="submit" style="height:40px">${icon("login")}<span>Sign in with Keycloak</span></button>
-    <p class="muted" style="font-size:var(--text-sm)">Your browser opens the Northwind Labs sign-in page. You come back here automatically once you are signed in.</p>
-  </form>` })}
-  <p class="faint" style="font-size:var(--text-xs)">Desktop app 0.9.0 · server 0.9.0 (LiteLLM 1.111.0)</p></div></div>`;
 
 export const actions = {};

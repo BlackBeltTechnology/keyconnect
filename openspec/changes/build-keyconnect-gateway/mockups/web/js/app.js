@@ -6,7 +6,7 @@ import { me, events, accounts } from "./data/mock.js";
 import * as user from "./views/user.js";
 import * as acct from "./views/accounts.js";
 import * as metrics from "./views/metrics.js";
-import * as dl from "./views/download.js";
+import * as welcome from "./views/welcome.js";
 import * as admin from "./views/admin.js";
 
 export const state = {
@@ -17,14 +17,14 @@ export const state = {
 };
 
 const ROUTES = [
-  ["/login", user.login, { bare: true, title: "Sign in" }],
-  ["/", metrics.overview, { title: "Overview", section: "Metrics" }],
+  ["/", welcome.signin, { bare: true, public: true, title: "Sign in" }],
+  ["/home", welcome.home, { title: "Home" }],
+  ["/metrics", metrics.overview, { title: "Overview", section: "Metrics" }],
   ["/metrics/cost", metrics.cost, { title: "Cost and tokens", section: "Metrics" }],
   ["/metrics/performance", metrics.performance, { title: "Performance", section: "Metrics" }],
   ["/metrics/reliability", metrics.reliability, { title: "Reliability", section: "Metrics" }],
   ["/metrics/accounts", metrics.accountsView, { title: "Accounts", section: "Metrics" }],
   ["/metrics/people", metrics.people, { title: "People", section: "Metrics" }],
-  ["/download", dl.download, { title: "Desktop app" }],
   ["/accounts/:id", acct.detail, { title: "Account", admin: true, parent: ["All accounts", "#/admin/accounts"] }],
   ["/admin", admin.overview, { title: "Admin overview", admin: true }],
   ["/admin/users", admin.users, { title: "Groups and users", admin: true }],
@@ -38,7 +38,8 @@ const ROUTES = [
 ];
 
 const NAV_USER = [
-  ["/", "Overview", "layout-dashboard"], ["/metrics/cost", "Cost and tokens", "coins"], ["/metrics/performance", "Performance", "bolt"],
+  ["/home", "Home", "download"],
+  ["/metrics", "Overview", "layout-dashboard"], ["/metrics/cost", "Cost and tokens", "coins"], ["/metrics/performance", "Performance", "bolt"],
   ["/metrics/reliability", "Reliability", "shield-check"], ["/metrics/accounts", "Accounts", "gauge"], ["/metrics/people", "People", "users"],
 ];
 const NAV_ADMIN = [
@@ -62,7 +63,7 @@ const path = () => (location.hash.replace(/^#/, "") || "/").split("?")[0];
 function shell(meta, body) {
   const current = path();
   const navLink = ([href, label, ic]) => {
-    const active = href === current || (href !== "/" && href !== "/admin" && current.startsWith(href + "/"));
+    const active = href === current || (href !== "/metrics" && href !== "/admin" && current.startsWith(href + "/"));
     const count = null;
     return html`<a class="nav-link" href="#${href}" ${active ? html`aria-current="page"` : ""}>${icon(ic)}<span>${label}</span>${count ? html`<span class="count badge badge-accent">${count}</span>` : ""}</a>`;
   };
@@ -71,11 +72,10 @@ function shell(meta, body) {
   return html`<a class="skip-link" href="#main">Skip to content</a>
   <div class="shell" data-nav="${state.nav}">
     <nav class="sidebar" aria-label="Main">
-      <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
-      <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
+      <a class="brand" href="#/home"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
+      ${navLink(NAV_USER[0])}<div class="nav-section">Metrics</div>${NAV_USER.slice(1).map(navLink)}
       ${state.role === "admin" ? html`<div class="nav-section">Admin</div>${NAV_ADMIN.map(navLink)}` : ""}
       <div class="sidebar-foot stack" style="gap:var(--space-2)">
-        ${navLink(["/download", "Download app", "download"])}
         <div class="row" style="padding:var(--space-2)">${avatar(me.name)}<div class="grow" style="font-size:var(--text-sm)"><div>${me.name}</div>
           <div class="faint" style="font-size:var(--text-xs)">${state.role === "admin" ? "Administrator" : "Member"} · Keycloak</div></div>
           ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", action: "sign-out" })}</div>
@@ -105,7 +105,7 @@ function demoPanel() {
 }
 
 function renderBody(m) {
-  if (m.meta.admin && state.role !== "admin") return html`<div class="empty">${icon("shield-lock")}<h3>Admins only</h3><p>This page needs the admin role in Keycloak. Your accounts, share requests and grants are in the KeyConnect desktop app.</p><a class="btn" href="#/">Back to metrics</a></div>`;
+  if (m.meta.admin && state.role !== "admin") return html`<div class="empty">${icon("shield-lock")}<h3>Admins only</h3><p>This page needs the admin role in Keycloak. Your accounts, share requests and grants are in the KeyConnect desktop app.</p><a class="btn" href="#/metrics">Back to metrics</a></div>`;
   if (!m.meta.bare && state.demo === "loading") return skeletonPanels();
   if (!m.meta.bare && state.demo === "error") return errorState({});
   return m.view({ ...m.params, state, empty: state.demo === "empty" });
@@ -114,8 +114,9 @@ function renderBody(m) {
 export function render() {
   destroyCharts();
   document.documentElement.dataset.theme = state.theme;
-  if (!state.signedIn && path() !== "/login") { location.replace("#/login"); return; }
   const m = match(path());
+  if (!state.signedIn && !m.meta.public) { location.replace("#/"); return; }
+  if (state.signedIn && m.meta.public) { location.replace("#/home"); return; }
   document.title = `${m.meta.title} · KeyConnect`;
   const body = renderBody(m);
   const root = document.getElementById("app");
@@ -141,8 +142,8 @@ const ACTIONS = {
   copy: (el) => { navigator.clipboard?.writeText(el.dataset.copy); toast("Copied to clipboard"); },
   retry: () => { state.demo = "normal"; render(); },
   ui: (el) => { state.ui[el.dataset.key] = el.dataset.value; render(); },
-  ...user.actions, ...acct.actions, ...admin.actions, ...metrics.actions, ...dl.actions,
-  "sign-out": () => { state.signedIn = false; localStorage.setItem("kc-signed-in", "0"); location.hash = "#/login"; },
+  ...user.actions, ...acct.actions, ...admin.actions, ...metrics.actions, ...welcome.actions,
+  "sign-out": () => { state.signedIn = false; localStorage.setItem("kc-signed-in", "0"); location.hash = "#/"; render(); },
 };
 
 document.addEventListener("click", (e) => {

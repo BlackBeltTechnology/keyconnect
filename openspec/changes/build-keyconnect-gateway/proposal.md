@@ -47,10 +47,10 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
   their own group; admins see all groups.
 - **Usage KPIs.** Per-user KPI API and per-user Grafana (each user sees only their own data and
   the accounts they own or can use).
-- **Web frontend.** Signed-in users only. Metrics in six tabs (overview, cost and tokens,
-  performance, reliability, accounts, people), scoped to me or my group; admins also see all
-  groups and get the admin console (`mockups/web`). A download page serves the desktop app for
-  macOS, Windows and Linux and hands the session to the app.
+- **Web frontend.** Only Sign in is public (Keycloak, PKCE, server-side session). Signed in: Home
+  with the desktop app download and "Open in app", then six metrics tabs scoped to me or my group;
+  admins also see all groups and the admin console (`mockups/web`). One generic installer; the app
+  gets its server and group from the API.
 - **Small native desktop app.** One small window (Tauri) with tray and notifications: sign in,
   accounts, ask for a share, grant/decline requests, settings, admin. Mockup in `mockups/app`;
   specs follow it exactly. Admins also get a quick Admin screen here.
@@ -76,7 +76,8 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
 - `usage-kpis`: per-user KPI API scoped to the caller's group, per-user metrics, admin dashboards across groups.
 - `desktop-client`: the small native app (sign in, accounts, share requests and grants, endpoint and key, quick admin screen).
-- `web-frontend`: sign-in required; six metrics tabs scoped to me / my group (admins: all groups) and the admin console for admins.
+- `web-frontend`: public Sign in only; Home (app download), six metrics tabs scoped to me / my group (admins: all groups), admin console.
+- `web-security`: Keycloak OIDC + PKCE, BFF session cookies, MFA/step-up, one-time app hand-off, per-request authorization, browser hardening, rate limits, audit.
 
 ### Modified Capabilities
 - (none: greenfield project)
