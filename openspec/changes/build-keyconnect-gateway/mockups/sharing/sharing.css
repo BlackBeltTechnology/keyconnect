@@ -89,3 +89,19 @@ legend { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0
 }
 @media (max-width: 560px) { .cards { grid-template-columns: 1fr; } h1 { font-size: var(--text-2xl); } .panel { padding: var(--space-4); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* grants + fallback chain */
+.chain { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: 0; counter-reset: c; }
+.chain li { counter-increment: c; display: grid; gap: 2px; min-width: 150px; flex: 1; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-left: 4px solid var(--src); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--text-sm); }
+.chain li::before { content: counter(c) ". " attr(data-kind); font-size: var(--text-xs); color: var(--text-faint); }
+.chain li b { font-family: var(--font-mono); font-weight: var(--weight-medium); }
+.chain li small { color: var(--text-muted); font-size: var(--text-xs); }
+.acct-bars { display: grid; gap: var(--space-3); }
+.acct { display: grid; gap: var(--space-1); font-size: var(--text-sm); }
+.acct .top-line { display: flex; justify-content: space-between; gap: var(--space-2); color: var(--text-muted); }
+.acct .bar { position: relative; display: flex; height: 14px; border-radius: var(--radius-sm); background: var(--surface-3); overflow: hidden; }
+.acct .bar i { display: block; height: 100%; }
+.acct .bar .mark { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--danger); }
+.s-own { --src: var(--viz-3); background: var(--viz-3); } .s-ben { --src: var(--viz-1); background: var(--viz-1); } .s-priya { --src: var(--viz-2); background: var(--viz-2); }
+.s-pool { --src: var(--quota-public); background: var(--quota-public); } .s-none { background: var(--danger); }
+.acct .bar .owner, .sw.g-owner { background: var(--text-faint); } .acct .bar .others, .sw.g-others { background: repeating-linear-gradient(45deg, var(--quota-public) 0 3px, var(--surface-3) 3px 6px); }

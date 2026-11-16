@@ -247,10 +247,12 @@ tooling: the metrics view is "metrics", not the vendor name.
 
 ## Open Questions
 
-- **Sharing model (proposed, pending approval):** replace percentage slices, requests and grants (D8)
-  with a per-account ceiling with taper plus "share what I can't use before the reset" (owner
-  max-pace forecast), equal split of live headroom, and sticky routing with pinned-load-aware
-  headroom. Explainer: `mockups/sharing/`.
+- **Sharing model (proposed, pending approval):** per-account ceiling with taper plus "share what I
+  can't use before the reset" (owner max-pace forecast) replaces fixed slices. Requests stay as
+  rolling grants (percentage of every window): a lane inside the ceiling reserved against the pool,
+  owner first, unusable remainder released before the reset. Each person has a fallback chain (own
+  accounts → grants → group pool), usage counts against the grant first. Equal split of live
+  headroom; sticky routing with pinned-load-aware headroom. Explainer: `mockups/sharing/`.
 - Exact semantics of a scoped group (see D11), sticky routing via LiteLLM `session_affinity` (#4),
   empty-200 check (#6), outbound proxy per account (#8), SSRF guard / trusted client IP (#9),
   who operates the server and which host and domain to use (#13), provider order after Claude (#14).

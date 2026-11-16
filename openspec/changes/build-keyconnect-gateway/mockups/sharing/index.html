@@ -55,8 +55,24 @@
       <p class="muted note">Each person's share of that headroom is capped by an equal split among active people, so one script can't drain an account. Accounts with several windows open only if every window allows it. Paid-per-token API keys use the same rules with dollars per period.</p>
     </section>
 
+    <section aria-labelledby="grant-h" class="panel">
+      <div class="panel-head"><div><h2 id="grant-h">3. Rolling grants and your fallback chain</h2><p class="muted">Tomás asked Ben and Priya for a share. Each granted 10% of every window (rolling: it renews at each reset). His requests try each source in order, like a 9router combo. Both accounts use the recommended ceiling + surplus policy.</p></div>
+        <div class="seg" role="group" aria-label="Grant mode" id="gmode"></div></div>
+      <div class="route">
+        <form class="controls" id="gcontrols" aria-label="Grant settings"></form>
+        <div class="viz">
+          <ol class="chain" id="chain" aria-label="Tomás's fallback chain"></ol>
+          <div class="strip-wrap"><span class="faint strip-label">Tomás served from</span><svg id="gstrip" aria-hidden="true" viewBox="0 0 720 18" preserveAspectRatio="none"></svg></div>
+          <div class="axis" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span><span>reset</span></div>
+          <div class="acct-bars" id="gbars"></div>
+          <div class="legend" aria-hidden="true"><span><i class="sw s-own"></i>Own account</span><span><i class="sw s-ben"></i>Ben's grant</span><span><i class="sw s-priya"></i>Priya's grant</span><span><i class="sw s-pool"></i>Group pool</span><span><i class="sw s-none"></i>Nothing left</span><span><i class="sw g-owner"></i>Owner</span><span><i class="sw g-others"></i>Everyone else (pool)</span></div>
+          <div class="results" id="gresults" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
     <section aria-labelledby="route-h" class="panel">
-      <div class="panel-head"><div><h2 id="route-h">3. Which account answers? Round robin vs sticky</h2><p class="muted">Conversations reuse a prompt cache, but only on the account that wrote it. Cached input costs about a tenth of fresh input.</p></div>
+      <div class="panel-head"><div><h2 id="route-h">4. Which account answers? Round robin vs sticky</h2><p class="muted">Conversations reuse a prompt cache, but only on the account that wrote it. Cached input costs about a tenth of fresh input.</p></div>
         <div class="seg" role="group" aria-label="Routing strategy" id="strategy"></div></div>
       <div class="route">
         <form class="controls" id="rcontrols" aria-label="Routing settings"></form>
@@ -69,10 +85,12 @@
     </section>
 
     <section aria-labelledby="rec-h" class="panel">
-      <h2 id="rec-h">4. Recommendation</h2>
+      <h2 id="rec-h">5. Recommendation</h2>
       <ol class="rec">
         <li><b>No requests or grants.</b> The owner sets a ceiling per account (default 60%, optional taper from 40%) and can turn on <b>share what I can't use before the reset</b>, forecast from their maximum pace, so it only opens when the quota is certain to be lost otherwise.</li>
         <li><b>Owner first.</b> The owner is never gated. The ceiling guarantees them 100 − ceiling; an owner who often needs more sets a lower ceiling.</li>
+        <li><b>Requests stay, as rolling grants.</b> Someone who needs more asks; the owner grants a percentage of every window (10% renews at each reset), for a week or until revoked. A grant is a reserved lane inside the owner's ceiling: the pool can't take it, the owner still comes first, and whatever the grantee can't use before the reset is released to everyone, so nothing is wasted. "Best effort" grants skip the reservation and shrink as the account fills up.</li>
+        <li><b>Fallback chain per person.</b> Own accounts, then grants (most left first), then the group pool by headroom. Built automatically; the person can reorder it. Usage on an account counts against the grant first, then the pool.</li>
         <li><b>Fair inside the group.</b> Each active person gets at most an equal split of the live headroom, optionally a per-person maximum set by the owner.</li>
         <li><b>Sticky routing.</b> A new conversation goes to your own account first, then to the group account with the most headroom left after the conversations already pinned to it, and stays there. It moves only when that account's gate closes, it returns 429, or it fails, and that account cools down until its reset.</li>
         <li><b>Admins set bounds, not slices:</b> a highest allowed ceiling and the smallest safety margin for surplus sharing.</li>

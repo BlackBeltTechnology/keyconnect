@@ -217,4 +217,76 @@ function drawRouting() {
     <div class="stat ${r.refused ? "bad" : "good"}"><span>Turns with no room</span><b>${r.refused}</b><small>${r.refused ? "Group capacity ran out" : "Everything was served"}</small></div>`;
 }
 
-buildControls(); sync(); buildRouting(); drawRouting();
+
+/* ---------------- rolling grants + fallback chain ---------------- */
+const gp = { mode: "reserved", grantBen: 10, grantPriya: 10, own: 8, need: 40, ceiling: 60, ownerBen: 35, ownerPriya: 20, pool: 90 };
+const GMODES = [["reserved", "Reserved grant"], ["inside", "Best effort (inside ceiling)"]];
+const GFIELDS = [
+  { id: "need", label: "Tomás needs this week", unit: "%", min: 0, max: 100, step: 5 },
+  { id: "own", label: "His own account covers", unit: "%", min: 0, max: 40, step: 2 },
+  { id: "grantBen", label: "Ben grants him (rolling)", unit: "%", min: 0, max: 40, step: 5 },
+  { id: "grantPriya", label: "Priya grants him (rolling)", unit: "%", min: 0, max: 40, step: 5 },
+  { id: "ceiling", label: "Ben's and Priya's ceiling", unit: "%", min: 20, max: 100, step: 5 },
+  { id: "ownerBen", label: "Ben's own use", unit: "%", min: 0, max: 100, step: 5 },
+  { id: "ownerPriya", label: "Priya's own use", unit: "%", min: 0, max: 100, step: 5 },
+  { id: "pool", label: "Everyone else's demand per account", unit: "%", min: 0, max: 200, step: 10 },
+];
+const SRC = ["own", "ben", "priya", "pool", "none"];
+function grants() {
+  const wT = weights("steady", 7, 5), wo = [weights("late", 7, 13), weights("steady", 7, 17)], wp = [weights("steady", 7, 23), weights("early", 7, 31)];
+  const A = [{ name: "Ben's Claude Max", owner: gp.ownerBen, grant: gp.grantBen }, { name: "Priya's ChatGPT Pro", owner: gp.ownerPriya, grant: gp.grantPriya }]
+    .map((a) => ({ ...a, used: 0, own: 0, viaGrant: 0, viaPool: 0, others: 0, ownerShort: 0, released: 0 }));
+  const C = gp.ceiling; let ownLeft = gp.own; const got = { own: 0, ben: 0, priya: 0, pool: 0, none: 0 }; const strip = [];
+  const maxPace = Math.min(100, gp.need * 3) / 100; // Tomás's fastest plausible pace, for releasing unusable reservations
+  for (let t = 0; t < N; t++) {
+    const rem = (N - t) / N;
+    A.forEach((a, k) => { const o = a.owner * wo[k][t]; const so = Math.min(o, 100 - a.used); a.ownerShort += o - so; a.used += so; a.own += so; });
+    const surplus = (a) => Math.max(0, 100 - a.used - Math.min(100, a.owner * 3) * rem * 1.25); // recommended policy: ceiling + surplus
+    const room = (a) => Math.max(C - a.used - hold(a), surplus(a) - hold(a), 0);
+    const hold = (a) => { const left = Math.max(0, a.grant - a.viaGrant); return gp.mode === "reserved" ? Math.min(left, maxPace * rem * 100) : 0; };
+    let d = gp.need * wT[t]; const step = { own: 0, ben: 0, priya: 0, pool: 0, none: 0 };
+    const take = (src, amt) => { const v = Math.max(0, Math.min(d, amt)); d -= v; step[src] += v; got[src] += v; return v; };
+    ownLeft -= take("own", ownLeft);
+    A.forEach((a, k) => { const left = Math.max(0, a.grant - a.viaGrant);
+      const avail = Math.min(left, Math.max(0, C - a.used, surplus(a))); // inside the ceiling (owner first), or surplus near the reset
+      const v = take(k ? "priya" : "ben", avail); a.used += v; a.viaGrant += v; });
+    A.forEach((a) => { const poolAvail = room(a) / 4; const v = take("pool", poolAvail); a.used += v; a.viaPool += v; });
+    if (d > 0.0001) { step.none += d; got.none += d; }
+    A.forEach((a, k) => { const pd = gp.pool * wp[k][t]; const v = Math.max(0, Math.min(pd, room(a), 100 - a.used)); a.used += v; a.others += v; });
+    strip.push(SRC.reduce((m, s2) => (step[s2] > step[m] ? s2 : m), "none"));
+    if (gp.need * wT[t] < 0.0001) strip[t] = strip[t - 1] || "none";
+  }
+  A.forEach((a) => { a.unusedGrant = Math.max(0, a.grant - a.viaGrant); a.lost = 100 - a.used; });
+  return { A, got, strip };
+}
+function buildGrants() {
+  $("#gmode").innerHTML = GMODES.map(([v, l]) => `<button type="button" data-gmode="${v}">${l}</button>`).join("");
+  $("#gmode").addEventListener("click", (e) => { const b = e.target.closest("[data-gmode]"); if (!b) return; gp.mode = b.dataset.gmode; drawGrants(); });
+  $("#gcontrols").innerHTML = `<fieldset><legend>Tomás and his sources</legend>${GFIELDS.map((f) => `<div class="field"><div class="top-line"><label for="g-${f.id}">${f.label}</label><span class="num" id="go-${f.id}"></span></div><input type="range" id="g-${f.id}" min="${f.min}" max="${f.max}" step="${f.step}" value="${gp[f.id]}"></div>`).join("")}</fieldset>`;
+  $("#gcontrols").addEventListener("input", (e) => { gp[e.target.id.replace("g-", "")] = +e.target.value; drawGrants(); });
+}
+function drawGrants() {
+  document.querySelectorAll("[data-gmode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.gmode === gp.mode)));
+  GFIELDS.forEach((f) => { $(`#go-${f.id}`).textContent = `${gp[f.id]}${f.unit}`; });
+  const r = grants(); const f0 = (v) => v.toFixed(1).replace(/\.0$/, "");
+  $("#chain").innerHTML = [
+    ["own", "Own account", `GLM Coding Plan`, `${f0(r.got.own)}% of ${gp.own}%`],
+    ["ben", "Grant", `Ben's Claude Max, ${gp.grantBen}%`, `${f0(r.got.ben)}% used`],
+    ["priya", "Grant", `Priya's ChatGPT Pro, ${gp.grantPriya}%`, `${f0(r.got.priya)}% used`],
+    ["pool", "Group pool", "Best headroom, equal split", `${f0(r.got.pool)}% used`],
+  ].map(([k, kind, name, v]) => `<li class="s-${k}" style="background:var(--surface-2)" data-kind="${kind}"><span>${name}</span><b>${v}</b></li>`).join("");
+  $("#gstrip").innerHTML = r.strip.map((s2, i) => `<rect x="${x(i) - W / N / 2}" width="${W / N + 0.5}" y="0" height="18" fill="var(${{ own: "--viz-3", ben: "--viz-1", priya: "--viz-2", pool: "--quota-public", none: "--danger" }[s2]})"/>`).join("");
+  $("#gbars").innerHTML = r.A.map((a) => {
+    return `<div class="acct"><div class="top-line"><span>${a.name}</span><span class="num">owner ${f0(a.own)}% · Tomás ${f0(a.viaGrant + a.viaPool)}% · others ${f0(a.others)}% · lost ${f0(a.lost)}%</span></div>
+      <div class="bar" role="img" aria-label="${a.name}: owner ${f0(a.own)}%, Tomás through grant ${f0(a.viaGrant)}%, Tomás through pool ${f0(a.viaPool)}%, others ${f0(a.others)}%, unused ${f0(a.lost)}%"><i class="owner" style="width:${a.own}%"></i><i class="${a === r.A[0] ? "s-ben" : "s-priya"}" style="width:${a.viaGrant}%"></i><i class="s-pool" style="width:${a.viaPool}%"></i><i class="others" style="width:${a.others}%"></i><span class="mark" style="left:${gp.ceiling}%" title="Ceiling"></span></div>
+      ${a.unusedGrant > 0.5 ? `<span class="hint faint" style="font-size:var(--text-xs)">${f0(a.unusedGrant)}% of the grant went unused: ${r.got.none > 0.5 ? "the owner and the pool filled the account up to its ceiling first" : "Tomás didn't need it"}${gp.mode === "reserved" && r.got.none <= 0.5 ? ", so it was released to everyone before the reset" : ""}.</span>` : ""}</div>`; }).join("");
+  const served = gp.need ? ((gp.need - r.got.none) / gp.need) * 100 : 100;
+  const short = r.A.reduce((s2, a) => s2 + a.ownerShort, 0); const lost = r.A.reduce((s2, a) => s2 + a.lost, 0) / 2;
+  $("#gresults").innerHTML = `
+    <div class="stat ${served >= 99 ? "good" : "bad"}"><span>Tomás got</span><b>${served.toFixed(0)}%</b><small>of what he needed</small></div>
+    <div class="stat"><span>From his grants</span><b>${f0(r.got.ben + r.got.priya)}%</b><small>pool ${f0(r.got.pool)}%, own ${f0(r.got.own)}%</small></div>
+    <div class="stat ${short > 0.5 ? "bad" : "good"}"><span>Owners left short</span><b>${f0(short)}%</b><small>${short > 0.5 ? "An owner used more than 100 − ceiling" : "Owners always had quota"}</small></div>
+    <div class="stat ${lost > 25 ? "bad" : ""}"><span>Lost at reset</span><b>${f0(lost)}%</b><small>average per account</small></div>`;
+}
+
+buildControls(); sync(); buildGrants(); drawGrants(); buildRouting(); drawRouting();
