@@ -47,10 +47,10 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
   their own group; admins see all groups.
 - **Usage KPIs.** Per-user KPI API and per-user Grafana (each user sees only their own data and
   the accounts they own or can use).
-- **Web frontend.** One front page: short description and app screenshot with Sign in (Keycloak);
-  once signed in the same page offers the desktop app download and Open in app. Behind it, six
-  metrics tabs scoped to me or my group; admins also see all groups and get the admin console
-  (`mockups/web`). One generic installer; the app gets its server and group from the API.
+- **Web client.** Everything after sign-in, which is Keycloak's own login page with a KeyConnect
+  theme: the desktop app download (every installer, Open in app), six metrics tabs scoped to me or
+  my group; admins also see all groups and get the admin console (`mockups/web`). One generic
+  installer; the app gets its server and group from the API.
 - **Small native desktop app.** One small window (Rust, Tauri 2) with tray and notifications: sign in,
   accounts, ask for a share, grant/decline requests, settings, admin. Mockup in `mockups/app`;
   specs follow it exactly. Admins also get a quick Admin screen here.
@@ -76,7 +76,7 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
 - `usage-kpis`: per-user KPI API scoped to the caller's group, per-user metrics, admin dashboards across groups.
 - `desktop-client`: the small native app (sign in, accounts, share requests and grants, endpoint and key, quick admin screen).
-- `web-frontend`: front page (Sign in, then app download on the same page), six metrics tabs scoped to me / my group (admins: all groups), admin console.
+- `web-frontend`: web client after Keycloak sign-in: desktop app download page, six metrics tabs scoped to me / my group (admins: all groups), admin console; plus the Keycloak login theme.
 - `web-security`: Keycloak OIDC + PKCE, BFF session cookies, MFA/step-up, one-time app hand-off, per-request authorization, browser hardening, rate limits, audit.
 
 ### Modified Capabilities

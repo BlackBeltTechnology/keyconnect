@@ -129,20 +129,17 @@ the group as the tenant boundary.
   for a share of a specific account (percentage, duration, note); owners grant an adjustable
   amount (capped by the admin's minimum reserve), decline or revoke. Settings shows the base URL
   and the user's API key for tools (D4). Mockup: `mockups/app/`.
-- **Web frontend: one front page, then metrics and admin.** The front page is a split screen:
-  headline, a one-paragraph description and a real screenshot of the desktop app on the left, over a slowly animated background of quota split bars (off for reduced motion). On
-  the right, signed-out visitors see the sign-in form (email, password, show password, forgot
-  password, keep me signed in, then a two-step code or security key; optional GitHub and company
-  SSO buttons); after sign-in the same page shows the
-  desktop app download instead (OS switch; macOS .dmg, Windows .msi x64/ARM64, Linux
-  AppImage/.deb/.rpm), "Open in app", the signed-in user and group, sign out, and a link to the
-  usage metrics. There is no separate download page. Signed out, the page holds no data and calls
-  no API. Metrics tabs: Overview, Cost and tokens, Performance, Reliability, Accounts, People,
-  each with the shared header (scope Me / My group, time range, "Open full metrics"; the metrics
-  tool is never named). Members only ever see their own group; admins also get "All groups" and
-  the admin console (overview, groups and users, all accounts with detail, sharing and limits,
-  model catalog, routing, gateway updates, audit log, system settings). Account management,
-  requests, keys and tool setup live in the desktop app. Mockup: `mockups/web/`.
+- **Web client: everything after sign-in.** Sign-in is Keycloak's (D14); the web client itself has
+  no sign-in form and no public page. After Keycloak login, `/` opens the metrics overview. The
+  sidebar has **Desktop app** (OS switch, download, "Open in app", server address, every
+  installer: macOS .dmg, Windows .msi x64/ARM64, Linux AppImage/.deb/.rpm), the metrics tabs
+  (Overview, Cost and tokens, Performance, Reliability, Accounts, People; shared header with scope
+  Me / My group, time range, "Open full metrics"; the metrics tool is never named) and, for
+  admins, the admin console (overview, groups and users, all accounts with detail, sharing and
+  limits, model catalog, routing, gateway updates, audit log, system settings). Members only see
+  their own group; admins also get "All groups". Account management, requests, keys and tool
+  setup live in the desktop app. Mockup: `mockups/web/` (web client) and `mockups/web/#/keycloak`
+  (Keycloak login theme).
 - **One installer for every team.** No server address, domain or group is compiled into the app.
   "Open in app" hands it a one-time code (D14); otherwise the user types the server address once.
   Everything else (group, accounts, models, policies) comes from the API.
@@ -155,21 +152,17 @@ clients copy their screens, copy, components and tokens 1:1. The UI never names 
 tooling: the metrics view is "metrics", not the vendor name.
 
 ### D14. Web and API security
-- **Nothing public but the signed-out front page.** It is static, holds no data and calls no API; the download appears only with a session. Every other page, every API route, the metrics tool and the
+- **Nothing public in the web client.** Every page, every API route, the metrics tool and the
   installer downloads require a valid session; unauthenticated requests get 401 or a redirect to
-  Sign in. Installers are served through short-lived signed URLs.
-- **Sign-in form on the site, credentials only to Keycloak.** The form on the front page is
-  Keycloak's own login page rendered with a KeyConnect theme (same tokens and split layout,
-  Keycloakify or a FreeMarker theme) and served under `/auth` on the same domain, so it reads as
-  part of the site. KeyConnect code never receives passwords or OTP codes; no password grant.
-  Brute-force detection, lockout and password policy are Keycloak's.
-- **The mockup's sign-in screens are the Keycloak theme spec.** The signed-out front page, error
-  states, two-step code, "Forgot password?", GitHub / single sign-on buttons and security key are
-  Keycloak login pages (`login`, `login-otp`, `login-reset-password`, identity-provider links,
-  `webauthn-authenticate`) built as one KeyConnect theme. Keycloak renders the whole split page
-  (brand panel included), not an iframe, so its frame-ancestors / X-Frame-Options defaults stay
-  on. Visiting `/` without a session redirects to that page; after sign-in Keycloak redirects back
-  to `/` with the download card. Sign-out ends the Keycloak session (RP-initiated logout).
+  Keycloak's login. Installers are served through short-lived signed URLs.
+- **Sign-in is Keycloak's login page with a KeyConnect theme.** Served under `/auth` on the same
+  domain (Keycloakify or a FreeMarker theme, same tokens), so it reads as part of the site. It
+  renders the split page (headline, description, app screenshot, animated quota bars, then the
+  form): `login`, error states, `login-otp`, `login-reset-password`, GitHub / SSO identity-provider
+  links, `webauthn-authenticate`. Mockup: `mockups/web/#/keycloak`. Keycloak's frame protection
+  stays on (no iframe). KeyConnect code never receives passwords or OTP codes; no password grant.
+  Brute-force detection, lockout and password policy are Keycloak's. After login Keycloak
+  redirects to the web client; sign-out ends the Keycloak session (RP-initiated logout).
 - **Keycloak OIDC, Authorization Code + PKCE.** The web frontend uses a backend-for-frontend:
   tokens stay on the server; the browser holds only a `__Host-` session cookie (HttpOnly, Secure,
   SameSite=Strict). No tokens in localStorage or URLs. Short access tokens, rotating refresh

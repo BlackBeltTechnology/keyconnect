@@ -1,8 +1,9 @@
-// The front page: sign-in when signed out; the same page offers the desktop app download when signed in.
+// Keycloak login theme preview (`login`, not part of the web client: production serves it from Keycloak
+// under /auth, design D14) and the web client's Desktop app download page (`download`).
 // Installers are identical for every server: no domain or group is baked in; the app gets both from the API
 // through a one-time "Open in app" code.
 import { html } from "../lib/html.js";
-import { icon, button, segmented, field, input } from "../components/ui.js";
+import { icon, button, segmented, field, input, panel, pageHead, table, copyable, kv } from "../components/ui.js";
 import { me } from "../data/mock.js";
 import { state, render, toast } from "../app.js";
 
@@ -34,7 +35,7 @@ function quotaBars() {
 export const login = () => html`<div class="lg">
   <section class="lg-brand" aria-labelledby="lg-h">
     ${quotaBars()}
-    <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
+    <span class="brand"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</span>
     <div class="lg-copy">
       <h1 id="lg-h">One team. Every AI subscription.</h1>
       <p>Pool the Claude, ChatGPT and Copilot plans your team already pays for. Owners decide how much to share, everyone else asks, and every tool connects through one endpoint.</p>
@@ -43,7 +44,7 @@ export const login = () => html`<div class="lg">
   </section>
   <main id="main" class="lg-form">
     <div class="lg-tools">${button({ icon: state.theme === "light" ? "moon" : "sun", variant: "ghost", title: { dark: "Switch to light theme", light: "Switch to high contrast theme", contrast: "Switch to dark theme" }[state.theme] || "Switch theme", action: "cycle-theme" })}</div>
-    ${state.signedIn ? downloadCard() : signInCard()}
+    ${signInCard()}
     <p class="lg-foot faint">KeyConnect 0.9.0 · Self-hosted</p>
   </main>
 </div>`;
@@ -78,20 +79,28 @@ function signInCard() {
   </form>`;
 }
 
-/** Same page once signed in: the sign-in card becomes the desktop app download. */
-function downloadCard() {
+/** Web client page: download the desktop app (generic installers, served by this server via signed URLs). */
+export const download = () => {
   const os = state.ui.os || detectOS(); const p = PLATFORMS[os];
-  return html`<div class="lg-card stack-lg">
-    <div class="row-between" style="gap:var(--space-3)"><span class="lg-user">${icon("circle-check", "icon-sm")}<span>${me.name} · ${me.group}</span></span>${button({ icon: "logout", size: "sm", variant: "ghost", title: "Sign out", action: "sign-out" })}</div>
-    <div class="stack" style="gap:var(--space-2)"><h2>Get the desktop app</h2><p class="muted">Connect your accounts, ask for a share and answer requests.</p></div>
-    ${segmented(Object.entries(PLATFORMS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system")}
-    ${button({ label: `Download for ${p.name}`, icon: "download", variant: "primary", action: "download", attrs: `data-file="${p.files[0][1]}" style="height:44px;width:100%"` })}
-    <p class="faint" style="font-size:var(--text-xs);margin-top:calc(-1 * var(--space-3))">Version ${VERSION} · ${p.req}${p.files.length > 1 ? html` · also ${p.files.slice(1).map(([label, file], i) => html`${i ? ", " : ""}<button type="button" class="lp-linkbtn" style="font-size:inherit;text-decoration:underline" data-action="download" data-file="${file}">${label}</button>`)}` : ""}</p>
-    <div class="stack" style="gap:var(--space-2)">${button({ label: "Open in app", icon: "external-link", action: "open-app", attrs: 'style="width:100%"' })}
-      <p class="faint" style="font-size:var(--text-xs)">Already installed? This signs the app in as you with a one-time code.</p></div>
-    <a class="lg-link" href="#/metrics">${icon("chart-line", "icon-sm")}Usage metrics for you and ${me.group}${icon("arrow-right", "icon-sm")}</a>
-  </div>`;
-}
+  const all = Object.values(PLATFORMS).flatMap((x) => x.files.map(([label, file, size]) => ({ os: x.name, label, file, size })));
+  return html`${pageHead({ title: "Desktop app", desc: "Connect your accounts, ask for a share and answer requests. Every tool then uses one endpoint." })}
+  <div class="stack-lg"><div class="grid grid-2">
+    ${panel({ title: "Get the desktop app", sub: `Version ${VERSION}`, icon: "download", body: html`<div class="stack-lg">
+      ${segmented(Object.entries(PLATFORMS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system")}
+      ${button({ label: `Download for ${p.name}`, icon: "download", variant: "primary", action: "download", attrs: `data-file="${p.files[0][1]}" style="height:44px;width:100%"` })}
+      <p class="faint" style="font-size:var(--text-xs);margin-top:calc(-1 * var(--space-3))">${p.req}</p>
+      <div class="stack" style="gap:var(--space-2)">${button({ label: "Open in app", icon: "external-link", action: "open-app", attrs: 'style="width:100%"' })}
+        <p class="faint" style="font-size:var(--text-xs)">Already installed? This signs the app in as you with a one-time code.</p></div></div>` })}
+    ${panel({ title: "Connect to this server", sub: "Only needed if you don't use Open in app", icon: "plug", body: html`<div class="stack-lg">
+      ${kv([["Server", "keyconnect.northwind-labs.dev"], ["Signed in as", `${me.name} · ${me.group}`], ["Updates", "Automatic, from this server"]])}
+      ${copyable("https://keyconnect.northwind-labs.dev")}</div>` })}
+  </div>
+  ${panel({ title: "All downloads", sub: "The same installers work for every team.", flush: true, body: table({ caption: "All installers", columns: [
+    { label: "System", key: "os" }, { label: "Package", key: "label" }, { label: "File", render: (r) => html`<code>${r.file}</code>` },
+    { label: "Size", key: "size", align: "right" },
+    { label: "", align: "right", render: (r) => button({ label: "Download", icon: "download", size: "sm", action: "download", attrs: `data-file="${r.file}"` }) },
+  ], rows: all }) })}</div>`;
+};
 
 /** Mock form flow: password step, then a TOTP step. Real validation happens in Keycloak. */
 export function submitLogin(form) {
@@ -113,7 +122,7 @@ export const actions = {
   "login-back": () => { state.ui.login = { step: "password", email: "", err: null, show: false }; render(); },
   "login-key": () => toast("Touch your security key", "Your browser will ask for it.", "shield-lock"),
   "login-forgot": () => toast("Reset link sent", "If the address is registered, an email is on its way.", "circle-check"),
-  "sign-in": () => { state.signedIn = true; state.ui.login = null; localStorage.setItem("kc-signed-in", "1"); render(); },
+  "sign-in": () => { state.ui.login = null; location.hash = "#/metrics"; },
   "dl-os": (el) => { state.ui.os = el.dataset.value; render(); },
   download: (el) => toast("Download started", el.dataset.file, "download"),
   "open-app": () => toast("Opening KeyConnect", "One-time code sent to the app. It expires in 60 seconds.", "external-link"),

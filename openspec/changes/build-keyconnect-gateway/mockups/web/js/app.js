@@ -12,12 +12,13 @@ import * as admin from "./views/admin.js";
 export const state = {
   theme: localStorage.getItem("kc-theme") || "dark",
   role: localStorage.getItem("kc-role") || "admin",
-  signedIn: localStorage.getItem("kc-signed-in") !== "0",
   demo: "normal", range: "24h", nav: "closed", overlay: null, toasts: [], ui: {},
 };
 
 const ROUTES = [
-  ["/", welcome.login, { bare: true, public: true, title: "Sign in" }],
+  ["/", null, { redirect: "/metrics" }],
+  ["/keycloak", welcome.login, { bare: true, public: true, title: "Sign in" }],
+  ["/download", welcome.download, { title: "Desktop app" }],
   ["/metrics", metrics.overview, { title: "Overview", section: "Metrics" }],
   ["/metrics/cost", metrics.cost, { title: "Cost and tokens", section: "Metrics" }],
   ["/metrics/performance", metrics.performance, { title: "Performance", section: "Metrics" }],
@@ -71,10 +72,10 @@ function shell(meta, body) {
   <div class="shell" data-nav="${state.nav}">
     <nav class="sidebar" aria-label="Main">
       <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
+      ${navLink(["/download", "Desktop app", "device-desktop"])}
       <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
       ${state.role === "admin" ? html`<div class="nav-section">Admin</div>${NAV_ADMIN.map(navLink)}` : ""}
       <div class="sidebar-foot stack" style="gap:var(--space-2)">
-        ${navLink(["/", "Get the desktop app", "download"])}
         <div class="row" style="padding:var(--space-2)">${avatar(me.name)}<div class="grow" style="font-size:var(--text-sm)"><div>${me.name}</div>
           <div class="faint" style="font-size:var(--text-xs)">${state.role === "admin" ? "Administrator" : "Member"} · Keycloak</div></div>
           ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", action: "sign-out" })}</div>
@@ -96,9 +97,7 @@ function shell(meta, body) {
 
 function demoPanel(front) {
   return html`<div class="mock-panel" aria-label="Mockup controls (not part of the product)"><strong class="faint">Mockup</strong>
-    <label class="sr-only" for="demo-auth">Front page state</label>
-    <select id="demo-auth" class="select" data-change="auth"><option value="1" ${state.signedIn ? "selected" : ""}>signed in</option><option value="0" ${state.signedIn ? "" : "selected"}>signed out</option></select>
-    ${front ? "" : html`
+    ${front ? html`<span class="faint">Keycloak login theme, not part of the web client</span>` : html`
     <label class="sr-only" for="demo-state">Preview state</label>
     <select id="demo-state" class="select" data-change="demo">${["normal", "loading", "empty", "error"].map((d) => html`<option value="${d}" ${state.demo === d ? "selected" : ""}>${d}</option>`)}</select>
     <label class="sr-only" for="demo-role">Role</label>
@@ -117,7 +116,7 @@ export function render() {
   destroyCharts();
   document.documentElement.dataset.theme = state.theme;
   const m = match(path());
-  if (!state.signedIn && !m.meta.public) { state.signedIn = true; localStorage.setItem("kc-signed-in", "1"); } // mockup: preview any page directly (production redirects to Keycloak, design D14)
+  if (m.meta.redirect) { location.replace("#" + m.meta.redirect); return; }
   document.title = `${m.meta.title} · KeyConnect`;
   const body = renderBody(m);
   const root = document.getElementById("app");
@@ -144,7 +143,7 @@ const ACTIONS = {
   retry: () => { state.demo = "normal"; render(); },
   ui: (el) => { state.ui[el.dataset.key] = el.dataset.value; render(); },
   ...user.actions, ...acct.actions, ...admin.actions, ...metrics.actions, ...welcome.actions,
-  "sign-out": () => { state.signedIn = false; localStorage.setItem("kc-signed-in", "0"); location.hash = "#/"; render(); },
+  "sign-out": () => { location.hash = "#/keycloak"; }, // production: RP-initiated logout, then Keycloak's login page
 };
 
 document.addEventListener("click", (e) => {
@@ -170,7 +169,6 @@ document.addEventListener("change", (e) => {
   const el = e.target;
   if (el.dataset.change === "demo") { state.demo = el.value; render(); return; }
   if (el.id === "m-group") { state.ui.metricsGroup = el.value; render(); return; }
-  if (el.dataset.change === "auth") { state.signedIn = el.value === "1"; localStorage.setItem("kc-signed-in", el.value); render(); return; }
   if (el.dataset.change === "role") { state.role = el.value; localStorage.setItem("kc-role", el.value); render(); return; }
   const fn = el.dataset.action && ACTIONS[el.dataset.action];
   if (fn) fn(el, e);
