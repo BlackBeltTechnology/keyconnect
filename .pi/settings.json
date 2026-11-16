@@ -1,0 +1,9 @@
+{
+  "worktreeInit": {
+    "gate": "test ! -d .venv || test ! -d node_modules",
+    "run": {
+      "type": "script",
+      "command": "sh -c 'set -e; [ ! -f pyproject.toml ] || uv sync; [ ! -f package-lock.json ] || npm ci'"
+    }
+  }
+}
