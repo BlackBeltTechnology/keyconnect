@@ -1,0 +1,218 @@
+// Admin console (Keycloak admin role): sees everything, configures everything.
+import { html, raw } from "../lib/html.js";
+import { chart, gauge, barList } from "../lib/charts.js";
+import * as f from "../lib/format.js";
+import { icon, button, badge, panel, statPanel, quotaBar, usageTone, table, tabs, segmented, field, input, select, toggle, alert, emptyState,
+  kv, pageHead, modal, drawer, status, planBadge, providerLogo, avatar } from "../components/ui.js";
+import { users as USERS, groups, accounts, providers, userById, catalog, updates, audit, routing, policy, series, timeAxis } from "../data/mock.js";
+import { state, render, openOverlay, closeOverlay, toast } from "../app.js";
+
+/* ---------------- overview ---------------- */
+export function overview() {
+  const x = timeAxis(96, 900);
+  const attention = accounts.filter((a) => ["needs_reauth", "expiring", "cooldown"].includes(a.status));
+  return html`${pageHead({ title: "Admin overview", desc: "Health of the gateway, the shared account pool and the data sources behind it.", actions: html`${button({ label: "Open admin metrics", icon: "external-link" })}` })}
+  <div class="stack">
+    ${alert({ tone: "warn", title: "Gateway update 1.112.2 is blocked", body: "1 of 1,284 checks failed (quota sharing scenario). The running version 1.111.0 is unaffected.", actions: button({ label: "Review", size: "sm", href: "#/admin/updates" }) })}
+    <div class="grid grid-6">
+      ${statPanel({ label: "Requests (24h)", value: "14.2", unit: "k", delta: "99.1% success", deltaTone: "ok" })}
+      ${statPanel({ label: "Spend at list price (24h)", value: "$1,284" })}
+      ${statPanel({ label: "Active users (24h)", value: "7", sub: "of 8 in Keycloak" })}
+      ${statPanel({ label: "Accounts healthy", value: "7", unit: "/ 10", sub: "1 needs re-login" })}
+      ${statPanel({ label: "Sticky hit rate", value: "93.4", unit: "%" })}
+      ${statPanel({ label: "Failovers (24h)", value: "41", sub: "37 invisible to users" })}
+    </div>
+    <div class="grid grid-3">
+      ${panel({ title: "Requests by outcome", span: "span-2", body: chart({ kind: "stacked", x, fmt: (v) => v.toFixed(0), series: [{ label: "success", color: "var(--ok)", data: series(96, 0, 120, 60, 0, 260) }, { label: "failed over", color: "var(--warn)", data: series(96, 0, 6, 6) }, { label: "error to client", color: "var(--danger)", data: series(96, 0, 1.5, 2) }] }) })}
+      ${panel({ title: "Needs attention", flush: true, body: attention.length ? html`<ul class="list">${attention.map((a) => html`<li>${providerLogo(providers[a.provider])}<div class="grow"><a href="#/accounts/${a.id}" style="color:var(--text)">${a.label}</a>
+        <div class="muted" style="font-size:var(--text-xs)">${userById(a.owner).name}</div></div>${status(a.status)}</li>`)}</ul>` : emptyState({ icon: "circle-check", title: "All accounts healthy" }) })}
+    </div>
+    <div class="grid grid-3">
+      ${panel({ title: "Pool utilisation by provider", sub: "Current 5-hour windows", body: html`<div class="stack">${[["Anthropic", 46], ["ChatGPT (Codex)", 18], ["GitHub Copilot", 71], ["Gemini CLI", 33], ["Kimi Coding", 9]].map(([n, v]) => quotaBar({ label: n, right: `${v}%`, segments: [{ pct: v, kind: usageTone(v) }] }))}</div>` })}
+      ${panel({ title: "Data sources", flush: true, actions: button({ label: "Catalog", size: "sm", variant: "ghost", href: "#/admin/catalog" }), body: html`<ul class="list">${catalog.sources.map((s) => html`<li><div class="grow"><div style="font-size:var(--text-sm)">${s.name}</div><div class="faint" style="font-size:var(--text-xs)">${s.role} · ${f.ago(s.lastMin)}</div></div>${status(s.status)}</li>`)}</ul>` })}
+      ${panel({ title: "Gateway", body: kv([["LiteLLM", `${updates.running.version} (unmodified image)`], ["Image digest", html`<span class="mono">${updates.running.digest}</span>`], ["Running since", updates.running.since], ["Plugin hooks", html`${badge("4 of 4 loaded", "ok")}`],
+        ["Catalog in LiteLLM", "1,873 models, registered 12m ago"], ["Keycloak", html`${badge("connected", "ok")}`]]) })}
+    </div>
+  </div>`;
+}
+
+/* ---------------- users & groups ---------------- */
+export function users({ empty }) {
+  const tab = state.ui.admUsersTab || "users";
+  return html`${pageHead({ title: "Users and groups", desc: "People and groups come from Keycloak. Here you set limits and decide which groups see only their own data.",
+    actions: html`${button({ label: "Manage in Keycloak", icon: "external-link" })}${button({ label: "Sync now", icon: "refresh" })}` })}
+  ${tabs([{ id: "users", label: "Users", count: USERS.length }, { id: "groups", label: "Groups", count: groups.length }], tab, "adm-users-tab")}
+  ${tab === "users" ? panel({ flush: true, body: html`<div class="toolbar"><div class="input-affix" style="width:260px">${icon("search")}<label class="sr-only" for="u-q">Search users</label><input class="input" id="u-q" placeholder="Search by name or email"></div>
+      ${select({ id: "u-g", label: "Filter by group", options: ["All groups", ...groups.map((g) => g.name)] })}<span class="grow"></span><span class="faint" style="font-size:var(--text-sm)">Synced from Keycloak 3 minutes ago</span></div>
+    ${table({ caption: "Users", columns: [
+      { label: "Name", render: (u) => html`<div class="row">${avatar(u.name, true)}<div class="cell-main"><span>${u.name}</span><small>${u.email}</small></div></div>` },
+      { label: "Groups", render: (u) => html`<span class="row wrap">${u.groups.map((g) => badge(g, "outline"))}</span>` },
+      { label: "Role", render: (u) => (u.role === "admin" ? badge("Admin", "accent", "shield-lock") : html`<span class="muted">Member</span>`) },
+      { label: "Accounts owned", align: "right", render: (u) => html`<span class="num">${accounts.filter((a) => a.owner === u.id).length}</span>` },
+      { label: "Spend (7d)", align: "right", render: (u) => html`<span class="num">${f.usd(u.spend7d)}</span>` },
+      { label: "Limit", render: (u) => u.limit === "Default" ? html`<span class="faint">Default (${policy.defaultUserCap})</span>` : u.limit },
+      { label: "", align: "right", render: (u) => button({ label: "Edit limits", size: "sm", action: "adm-user-limit", attrs: `data-id="${u.id}"` }) }], rows: empty ? [] : USERS })}` })
+  : html`<div class="stack">${alert({ tone: "info", title: "Visibility is open by default", body: "Everyone sees all accounts, sharing and usage. Scope a group to limit its members to their own groups' data plus the remaining share of publicly shared accounts." })}
+    ${panel({ flush: true, body: table({ caption: "Groups", columns: [
+      { label: "Group (Keycloak)", render: (g) => html`<div class="row">${icon("users-group")}<span class="mono">${g.name}</span></div>` },
+      { label: "Members", align: "right", render: (g) => html`<span class="num">${g.members}</span>` },
+      { label: "Accounts in group", align: "right", render: (g) => html`<span class="num">${g.accounts}</span>` },
+      { label: "Visibility", render: (g) => raw(segmented([{ id: "open", label: "Sees everything" }, { id: "scoped", label: "Own groups only" }], g.scope, "adm-scope", `Visibility for ${g.name}`).value.replace(/data-value=/g, `data-group="${g.id}" data-value=`)) },
+      { label: "Group limit", render: (g) => g.id === "data-science" ? "$800 / week" : html`<span class="faint">none</span>` }], rows: groups }) })}</div>`}`;
+}
+
+const userLimit = (id) => { const u = userById(id); return drawer({ title: `Limits for ${u.name}`, sub: u.email, body: html`
+  ${alert({ tone: "info", body: "Limits use the same units as sharing: a percent of each window on subscription accounts, and dollars or tokens on pay-per-token accounts." })}
+  ${field({ id: "l-usd", label: "Spend cap across all shared accounts", hint: "At list price. Leave empty for the default.", control: html`<div class="input-group">${input({ id: "l-usd", value: u.limit.startsWith("$") ? u.limit.split(" ")[0].slice(1) : "", placeholder: policy.defaultUserCap, mono: true })}${select({ id: "l-per", label: "Cap period", options: ["per day", "per week", "per month"], value: "per week" })}</div>` })}
+  ${field({ id: "l-pct", label: "Max share of any one subscription window", control: html`<div class="input-group">${input({ id: "l-pct", value: "20", type: "number" })}<span class="muted">%</span></div>` })}
+  ${field({ id: "l-conc", label: "Parallel requests", control: input({ id: "l-conc", value: "6", type: "number" }) })}
+  ${field({ id: "l-models", label: "Allowed models", hint: "Patterns allowed, for example anthropic/*", optional: true, control: input({ id: "l-models", placeholder: "All models", mono: true }) })}
+  <h3>Current usage</h3>${quotaBar({ label: "This week", right: `${f.usd(u.spend7d)} of ${u.limit.startsWith("$") ? u.limit : policy.defaultUserCap}`, segments: [{ pct: Math.min(100, u.spend7d / 4), kind: usageTone(u.spend7d / 4) }] })}`,
+  foot: html`${button({ label: "Cancel", action: "close-overlay" })}${button({ label: "Save limits", variant: "primary", action: "adm-saved" })}` }); };
+
+/* ---------------- all accounts ---------------- */
+export function accountsView({ empty }) {
+  return html`${pageHead({ title: "All accounts", desc: "Every connected account, its owner, plan, quota and token health. Admins can pause sharing or ask an owner to sign in again." })}
+  ${panel({ flush: true, body: html`<div class="toolbar"><div class="input-affix" style="width:240px">${icon("search")}<label class="sr-only" for="aa-q">Search accounts</label><input class="input" id="aa-q" placeholder="Search accounts"></div>
+    ${select({ id: "aa-p", label: "Filter by provider", options: ["All providers", ...Object.values(providers).map((p) => p.name)] })}${select({ id: "aa-s", label: "Filter by status", options: ["Any status", "Active", "Needs re-login", "Expiring soon", "Cooldown"] })}${select({ id: "aa-plan", label: "Filter by plan", options: ["Any plan", "Subscription windows", "Monthly requests", "Pay per token", "Prepaid"] })}</div>
+  ${table({ caption: "All accounts", columns: [
+    { label: "Account", render: (a) => html`<div class="row">${providerLogo(providers[a.provider])}<div class="cell-main"><a href="#/accounts/${a.id}" style="color:var(--text)">${a.label}</a><small>${a.identity}</small></div></div>` },
+    { label: "Owner", render: (a) => userById(a.owner).name }, { label: "Plan", render: (a) => planBadge(a.plan) },
+    { label: "Main window", render: (a) => html`<div style="min-width:160px">${a.windows ? quotaBar({ right: `${f.pct(a.windows[0].used)}`, segments: [{ pct: a.windows[0].used, kind: usageTone(a.windows[0].used) }] }) : quotaBar({ right: f.pct((a.budget.used / a.budget.cap) * 100), segments: [{ pct: (a.budget.used / a.budget.cap) * 100, kind: usageTone((a.budget.used / a.budget.cap) * 100) }] })}</div>` },
+    { label: "Token", render: (a) => a.tokenExpiresMin == null ? html`<span class="faint">API key</span>` : a.tokenExpiresMin < 0 ? html`<span class="danger">expired</span>` : html`<span class="num">${f.duration(a.tokenExpiresMin)}</span>` },
+    { label: "Status", render: (a) => status(a.status) },
+    { label: "", align: "right", render: (a) => html`<div class="pop">${button({ icon: "dots-vertical", size: "sm", variant: "ghost", title: `Actions for ${a.label}`, action: "adm-acct-menu", attrs: `data-id="${a.id}"` })}
+      ${state.ui.admMenu === a.id ? html`<div class="menu" style="right:0;top:32px" role="menu"><a href="#/accounts/${a.id}" role="menuitem">${icon("eye", "icon-sm")}Open</a><button role="menuitem" data-action="adm-notify">${icon("bell", "icon-sm")}Ask owner to sign in</button>
+        <button role="menuitem" data-action="adm-notify">${icon("player-pause", "icon-sm")}Pause sharing</button><button role="menuitem" data-action="adm-notify">${icon("refresh", "icon-sm")}Refresh token now</button><hr><button role="menuitem" data-action="adm-notify" class="danger">${icon("unlink", "icon-sm")}Disconnect</button></div>` : ""}</div>` }],
+    rows: empty ? [] : accounts, empty: emptyState({ icon: "database", title: "No accounts connected", body: "Members connect accounts from the desktop app." }) })}` })}`;
+}
+
+/* ---------------- sharing & limits ---------------- */
+export function policies() {
+  return html`${pageHead({ title: "Sharing and limits", desc: "Team-wide rules. Owners choose their own shares within these bounds; per-user limits are set on Users and groups." })}
+  <div class="grid grid-2">
+    ${panel({ title: "Subscription accounts", sub: "Percent of each provider window", body: html`<div class="stack">
+      ${field({ id: "p-def", label: "Default public share for new accounts", control: html`<div class="input-group">${input({ id: "p-def", value: policy.defaultPublic, type: "number" })}<span class="muted">%</span></div>` })}
+      ${field({ id: "p-res", label: "Minimum owner reserve", hint: "Owners can never share more than 100 minus this.", control: html`<div class="input-group">${input({ id: "p-res", value: policy.minReserve, type: "number" })}<span class="muted">%</span></div>` })}
+      ${field({ id: "p-conc", label: "Default parallel requests per guest", control: input({ id: "p-conc", value: policy.guestConcurrency, type: "number" }) })}</div>`,
+      foot: html`<div class="row" style="justify-content:flex-end">${button({ label: "Save", variant: "primary", action: "adm-saved" })}</div>` })}
+    ${panel({ title: "Pay-per-token and prepaid accounts", sub: "Dollar or token caps", body: html`<div class="stack">
+      ${field({ id: "p-unit", label: "Default unit", control: segmented([{ id: "usd", label: "Dollars" }, { id: "tokens", label: "Tokens" }], "usd", "noop", "Default unit") })}
+      ${field({ id: "p-cap", label: "Default public cap for new accounts", control: html`<div class="input-group">${input({ id: "p-cap", value: "50", mono: true })}${select({ id: "p-per", label: "Cap period", options: ["per day", "per week", "per month"], value: "per week" })}</div>` })}
+      ${field({ id: "p-user", label: "Default per-user cap", hint: "Across all shared accounts, at list price.", control: input({ id: "p-user", value: policy.defaultUserCap, mono: true }) })}</div>`,
+      foot: html`<div class="row" style="justify-content:flex-end">${button({ label: "Save", variant: "primary", action: "adm-saved" })}</div>` })}
+    ${panel({ title: "Provider ceilings", sub: "The most any owner may share of one provider", flush: true, body: table({ caption: "Provider ceilings", columns: [
+      { label: "Provider", render: (r) => providers[r[0]].name }, { label: "Max public share", align: "right", render: (r) => html`<span class="num">${r[1]}%</span>` },
+      { label: "", align: "right", render: () => button({ label: "Edit", size: "sm", variant: "ghost" }) }], rows: policy.providerCeilings }), foot: button({ label: "Add ceiling", icon: "plus", size: "sm" }) })}
+    ${panel({ title: "Visibility", body: html`<div class="stack">${toggle({ id: "p-vis", label: "Everyone sees all accounts and usage (default)", checked: true })}
+      <p class="muted" style="font-size:var(--text-sm)">Turn individual groups to "own groups only" on Users and groups. Admins always see everything.</p>
+      ${toggle({ id: "p-names", label: "Show guest names on shared accounts", checked: true })}</div>` })}
+  </div>`;
+}
+
+/* ---------------- model catalog ---------------- */
+export function catalogView() {
+  return html`${pageHead({ title: "Model catalog", desc: "Model metadata is fetched hourly, checked, and registered into LiteLLM while it runs. New models route right away; no gateway update is needed.",
+    actions: button({ label: "Scan now", icon: "refresh", variant: "primary", action: "adm-scan" }) })}
+  <div class="stack">
+    ${panel({ title: "Sources", flush: true, body: table({ caption: "Catalog sources", columns: [
+      { label: "Source", render: (s) => html`<div class="cell-main"><span>${s.name}</span><small>${s.role}</small></div>` }, { label: "Status", render: (s) => status(s.status) },
+      { label: "Models", align: "right", render: (s) => html`<span class="num">${f.int(s.models)}</span>` }, { label: "Last fetch", render: (s) => f.ago(s.lastMin) }, { label: "Next", key: "next" },
+      { label: "Last result", render: (s) => html`<span class="${s.status === "degraded" ? "warn" : "muted"}">${s.changes}</span>` }], rows: catalog.sources }) })}
+    <div class="grid grid-2">
+      ${panel({ title: "Recent changes", flush: true, body: html`<ul class="list">${catalog.changes.map((c) => html`<li>${badge(c.type, c.type === "added" ? "ok" : c.type === "removed" ? "danger" : "info")}
+        <div class="grow"><div class="mono" style="font-size:var(--text-sm)">${c.model}</div><div class="muted" style="font-size:var(--text-xs)">${c.detail}</div></div><span class="faint" style="font-size:var(--text-xs)">${f.ago(c.min)}</span></li>`)}</ul>` })}
+      <div class="stack">
+        ${panel({ title: "Models without metadata", sub: "Routable through the wildcard, waiting for a source", flush: true, body: table({ caption: "Unknown models", columns: [
+          { label: "Model", render: (u) => html`<span class="mono" style="font-size:var(--text-xs)">${u.model}</span>` }, { label: "First seen", render: (u) => f.ago(u.firstSeenMin) },
+          { label: "Requests", align: "right", render: (u) => html`<span class="num">${u.requests}</span>` }, { label: "", align: "right", render: () => button({ label: "Add manually", size: "sm" }) }], rows: catalog.unknown }) })}
+        ${panel({ title: "Fetch rules", body: kv([["Interval", "hourly, with jitter; Artificial Analysis daily"], ["Validation", "valid JSON, expected schema, no mass removal (> 5%)"], ["On failure", "keep last good copy, notify admins"],
+          ["Merge", "add and update fields; never delete LiteLLM-only details"], ["Price used for billing", "the registered value, same as displayed"]]) })}
+      </div>
+    </div>
+    ${panel({ title: "Artificial Analysis mapping", sub: "Benchmark ids matched to catalog models. Unmatched ones are flagged, never guessed.", flush: true, body: table({ caption: "AA mapping", columns: [
+      { label: "Artificial Analysis model", key: "aa" }, { label: "Catalog model", render: (r) => r.model ? html`<span class="mono">${r.model}</span>` : html`<span class="warn">unmatched</span>` }, { label: "Match", render: (r) => badge(r.how, r.how === "manual" ? "info" : r.how === "none" ? "warn" : "ok") },
+      { label: "", align: "right", render: (r) => button({ label: r.model ? "Change" : "Map", size: "sm", variant: "ghost" }) }],
+      rows: [{ aa: "Claude Sonnet 5.5", model: "anthropic/claude-sonnet-5-5", how: "automatic" }, { aa: "GPT-6.1 Sol (high)", model: "openai/gpt-6.1-sol", how: "manual" }, { aa: "Gemini 4 Hydrogen", model: "google/gemini-4-hydrogen", how: "automatic" }, { aa: "Kimi K3.1 Pro (thinking)", model: null, how: "none" }] }),
+      foot: html`<span class="attribution">Benchmark data by <a href="https://artificialanalysis.ai/" target="_blank" rel="noopener">Artificial Analysis</a>, free API, attribution required.</span>` })}
+  </div>`;
+}
+
+/* ---------------- routing ---------------- */
+export function routingView() {
+  return html`${pageHead({ title: "Routing", desc: "How requests pick an account: conversation pins first, then the account with the most room. Failover only happens before the first token reaches the client." })}
+  <div class="stack">
+    <div class="grid grid-4">${statPanel({ label: "Sticky hit rate (24h)", value: routing.sticky.hitRate, unit: "%" })}${statPanel({ label: "Active pins", value: routing.sticky.pins, sub: "1 h sliding lifetime" })}
+      ${statPanel({ label: "Accounts cooling down", value: routing.cooldowns.length })}${statPanel({ label: "Retries per request", value: "max 3", sub: "then next fallback model" })}</div>
+    <div class="grid grid-2">
+      ${panel({ title: "Why pins broke (24h)", sub: "Every break loses the prompt cache", body: barList(routing.sticky.breaks.map(([label, value]) => ({ label, value }))) })}
+      ${panel({ title: "Cooldowns now", flush: true, body: table({ caption: "Cooldowns", columns: [
+        { label: "Account", render: (c) => html`<a href="#/accounts/${c.account}">${accounts.find((a) => a.id === c.account).label}</a>` }, { label: "Model", render: (c) => html`<span class="mono">${c.model === "*" ? "all models" : c.model}</span>` },
+        { label: "Ends in", render: (c) => (c.untilMin < 1 ? "under a minute" : f.duration(c.untilMin)) }, { label: "Reason", render: (c) => html`<span class="muted">${c.reason}</span>` },
+        { label: "", align: "right", render: () => button({ label: "Clear", size: "sm", variant: "ghost" }) }], rows: routing.cooldowns }) })}
+    </div>
+    ${panel({ title: "Model aliases and fallbacks", sub: "Stored in LiteLLM's router config", flush: true, actions: button({ label: "Add alias", icon: "plus", size: "sm" }), body: table({ caption: "Aliases", columns: [
+      { label: "Alias", render: (r) => html`<span class="mono">${r.alias}</span>` }, { label: "Tried in order", render: (r) => html`<span class="row wrap">${r.targets.map((t, i) => html`${i ? icon("chevron-right", "icon-sm faint") : ""}<span class="mono" style="font-size:var(--text-xs)">${t}</span>`)}</span>` },
+      { label: "", align: "right", render: () => button({ label: "Edit", size: "sm", variant: "ghost" }) }], rows: routing.aliases }) })}
+    ${panel({ title: "Error handling", body: kv([["auth (401, 403)", "refresh once, then mark needs re-login and notify the owner"], ["quota (429, 402)", "cool down this account and model until the provider's reset time"], ["overloaded (529, 503)", "15 s cooldown, fail over"], ["other 5xx, network", "10 s cooldown, fail over"], ["request (400, 404, 413, 422)", "no cooldown, no failover; returned to the client as is"]]) })}
+  </div>`;
+}
+
+/* ---------------- updates ---------------- */
+export function updatesView() {
+  const a = updates.available;
+  const passed = a.checks.reduce((t, c) => t + c[2], 0), total = a.checks.reduce((t, c) => t + c[1], 0);
+  return html`${pageHead({ title: "Gateway updates", desc: "LiteLLM runs as the official image, never modified. New releases are tested in CI; you apply them here. Model data does not need an update." })}
+  <div class="stack">
+    <div class="grid grid-2">
+      ${panel({ title: "Running", body: kv([["LiteLLM", updates.running.version], ["Image", html`<span class="mono">${updates.running.digest}</span>`], ["Since", updates.running.since], ["Previous image", "1.110.4, kept for rollback"]]),
+        foot: button({ label: "Roll back to 1.110.4", icon: "arrow-back-up", size: "sm", action: "adm-rollback" }) })}
+      ${panel({ title: `Available: ${a.version}`, sub: `Published ${a.published} · no database migration`, body: html`<div class="stack">
+        ${quotaBar({ label: "CI checks", right: `${f.int(passed)} of ${f.int(total)} passed`, segments: [{ pct: (passed / total) * 100, kind: passed === total ? "public" : "warn" }] })}
+        <ul class="list" style="margin:0 calc(-1 * var(--space-4))">${a.checks.map(([n, t, p]) => html`<li>${p === t ? icon("circle-check", "ok") : icon("circle-x", "danger")}<span class="grow" style="font-size:var(--text-sm)">${n}</span><span class="num muted">${p}/${t}</span></li>`)}</ul>
+        ${alert({ tone: "danger", title: "Blocked by a failing check", body: html`<span class="mono" style="font-size:var(--text-xs)">${a.failing}</span>` })}</div>`,
+        foot: html`<div class="row-between"><a href="#">View CI run</a>${button({ label: "Apply update", variant: "primary", disabled: true, title: "Blocked until all checks pass" })}</div>` })}
+    </div>
+    ${panel({ title: "How an update is applied", body: html`<ol class="stack" style="padding-left:var(--space-5);margin:0;font-size:var(--text-sm)"><li>The new image starts next to the running one.</li><li>Health and smoke checks run against it (auth, a streamed request, plugin hooks).</li>
+      <li>Traffic switches; the old container finishes its running answers, then stops.</li><li>If a check fails, traffic stays on the current version. Nothing to do.</li></ol>` })}
+    ${panel({ title: "History", flush: true, body: table({ caption: "Update history", columns: [{ label: "Version", render: (h) => html`<span class="mono">${h.version}</span>` }, { label: "Date", key: "date" },
+      { label: "Result", render: (h) => (h.result === "applied" ? badge("Applied", "ok") : badge("Rolled back", "warn")) }, { label: "By", key: "by" }, { label: "Note", render: (h) => html`<span class="muted">${h.note || ""}</span>` }], rows: updates.history }) })}
+  </div>`;
+}
+
+/* ---------------- audit ---------------- */
+export function auditView({ empty }) {
+  return html`${pageHead({ title: "Audit log", desc: "Every change to sharing, limits, visibility, accounts and the gateway, with who made it.", actions: button({ label: "Export CSV", icon: "download" }) })}
+  ${panel({ flush: true, body: html`<div class="toolbar">${select({ id: "au-a", label: "Filter by person", options: ["Anyone", ...USERS.map((u) => u.name), "system"] })}${select({ id: "au-t", label: "Filter by change type", options: ["All changes", "Sharing", "Limits", "Visibility", "Accounts", "Gateway"] })}</div>
+  ${table({ caption: "Audit log", columns: [{ label: "When", render: (r) => f.ago(r.min) }, { label: "Who", render: (r) => r.actor === "system" ? badge("system", "outline") : html`<div class="row">${avatar(r.actor, true)}${r.actor}</div>` },
+    { label: "Change", key: "action" }, { label: "Detail", render: (r) => html`<span class="mono" style="font-size:var(--text-xs)">${r.target}</span>` }], rows: empty ? [] : audit,
+    empty: emptyState({ icon: "history", title: "No changes recorded yet" }) })}` })}`;
+}
+
+/* ---------------- system settings ---------------- */
+export function settingsView() {
+  return html`${pageHead({ title: "System settings", desc: "Connections to Keycloak, the metrics service and the data sources. Secrets are stored encrypted and never shown again." })}
+  <div class="grid grid-2">
+    ${panel({ title: "Keycloak", body: html`<div class="stack">${field({ id: "kc-url", label: "Issuer URL", control: input({ id: "kc-url", value: "https://auth.northwind-labs.dev/realms/northwind", mono: true }) })}
+      ${field({ id: "kc-client", label: "Client id", control: input({ id: "kc-client", value: "keyconnect", mono: true }) })}${field({ id: "kc-admin", label: "Admin role", hint: "Members with this realm role get the admin console.", control: input({ id: "kc-admin", value: "keyconnect-admin", mono: true }) })}</div>`,
+      foot: html`<div class="row-between">${badge("Connected", "ok", "circle-check")}${button({ label: "Test connection", size: "sm" })}</div>` })}
+    ${panel({ title: "Metrics", body: html`<div class="stack">${field({ id: "gf-url", label: "Metrics URL", control: input({ id: "gf-url", value: "https://metrics.northwind-labs.dev", mono: true }) })}
+      ${kv([["Login", "Keycloak (same realm)"], ["User dashboards", "KeyConnect KPI API only, scoped per user"], ["Admin dashboards", "Prometheus + KPI API"]])}</div>`, foot: html`<div class="row-between">${badge("Provisioned", "ok", "circle-check")}${button({ label: "Re-provision dashboards", size: "sm" })}</div>` })}
+    ${panel({ title: "Artificial Analysis", body: html`<div class="stack">${field({ id: "aa-key", label: "API key", hint: "Free tier, 100 requests a day. KeyConnect uses one per day.", control: input({ id: "aa-key", value: "aa_••••••••••3f1c", mono: true }) })}${toggle({ id: "aa-on", label: "Show benchmarks to users", checked: true })}</div>` })}
+    ${panel({ title: "Notifications", body: html`<div class="stack">${toggle({ id: "nt-admin", label: "Notify admins when a gateway update is blocked", checked: true })}${toggle({ id: "nt-src", label: "Notify admins when a data source fails twice", checked: true })}
+      ${toggle({ id: "nt-reauth", label: "Copy re-login alerts to admins after 24 h", checked: true })}</div>` })}
+  </div>`;
+}
+
+export const actions = {
+  "adm-users-tab": (el) => { state.ui.admUsersTab = el.dataset.value; render(); },
+  "adm-scope": (el) => { const g = groups.find((x) => x.id === el.dataset.group); g.scope = el.dataset.value; render(); toast(`Visibility for ${g.name} updated`, g.scope === "scoped" ? "Members now see only their own groups' data." : "Members see everything again.", "eye"); },
+  "adm-user-limit": (el) => openOverlay(() => userLimit(el.dataset.id)),
+  "adm-saved": () => { closeOverlay(); toast("Saved", "Recorded in the audit log.", "circle-check"); },
+  "adm-acct-menu": (el) => { state.ui.admMenu = state.ui.admMenu === el.dataset.id ? null : el.dataset.id; render(); },
+  "adm-notify": () => { state.ui.admMenu = null; toast("Done", "The owner was notified.", "bell"); },
+  "adm-scan": () => toast("Catalog scan started", "Results appear here in about 20 seconds.", "refresh"),
+  "adm-rollback": () => openOverlay(() => modal({ title: "Roll back to LiteLLM 1.110.4?", body: html`<p>The previous image starts next to the current one; traffic switches once it is healthy. Running answers finish first. No data is lost because the gateway keeps no state of its own.</p>`,
+    foot: html`${button({ label: "Cancel", action: "close-overlay" })}${button({ label: "Roll back", variant: "danger", action: "adm-saved" })}` })),
+  noop: () => {},
+};

@@ -45,6 +45,11 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
 - **Identity.** Keycloak (default, bundled) for human login; users, groups and admin role come from Keycloak. Everyone sees everything by default; visibility can be scoped per Keycloak group.
 - **Usage KPIs.** Per-user KPI API and per-user Grafana (each user sees only their own data and
   the accounts they own or can use).
+- **Admin console.** LiteLLM-style admin views for the Keycloak admin role: users and groups,
+  visibility scopes, all accounts, sharing and limit policies, model catalog, routing, gateway
+  updates, audit log.
+- **Web frontend mockup.** Every user and admin view as a clickable mockup with reusable
+  components and themes (`mockups/web`, `ui-contract.md`); specs follow the approved mockup.
 - **Desktop client.** Sign-in, provider login + push, accounts and sharing, keys, one-click tool
   setup (pi `models.json`, Claude Code, Codex), notifications, embedded dashboards.
 

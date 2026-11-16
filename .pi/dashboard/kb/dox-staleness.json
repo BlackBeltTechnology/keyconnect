@@ -1,0 +1,80 @@
+{
+  "version": 2,
+  "files": {
+    "openspec/changes/build-keyconnect-gateway/mockups/web/index.html": {
+      "sha256": "3bc70990ed205c9c8b25194ff0eb43c40a3828a09cc5ae8376cbfe23e8faf6b3",
+      "size": 746,
+      "mtimeMs": 1794833299312.964
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/styles/tokens.css": {
+      "sha256": "71d7613ae21578b3a7c51abe85495bf430364b6967eb88d9e3682e06b8dbe113",
+      "size": 5021,
+      "mtimeMs": 1794833970041.4934
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/styles/base.css": {
+      "sha256": "f8f6f24c5b308dd77a2c992b62be7c150ab2832b1b2ab9a5a5fd0045096919db",
+      "size": 2951,
+      "mtimeMs": 1794832997557.2698
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/styles/components.css": {
+      "sha256": "cd6008b8c657033da118ffd97a32d5b9bed1f6323e0a4f0537d20a1618ae3736",
+      "size": 22532,
+      "mtimeMs": 1794833818775.6084
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/js/app.js": {
+      "sha256": "70910aa78c94d29224da42ee6b8d11924a8778b228976062a6909c162ee93cd2",
+      "size": 10656,
+      "mtimeMs": 1794833777226.9102
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/js/lib/html.js": {
+      "sha256": "bc5294a76c5ecfb7eaffe3c7a984d5c8ec51fec134a2af4c7fd34100dfeb144d",
+      "size": 888,
+      "mtimeMs": 1794833077784.0928
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/js/lib/format.js": {
+      "sha256": "d9f2783b6701f30424f95ebb3171ab36070e251a4447190ea75d0f7a250a852b",
+      "size": 1172,
+      "mtimeMs": 1794833077788.7861
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/js/lib/charts.js": {
+      "sha256": "9790b392c8f37d00ee126fb1bb98d846e60861084f62775374aba641d6d500d9",
+      "size": 7964,
+      "mtimeMs": 1794833818775.8171
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/js/components/ui.js": {
+      "sha256": "b34eec0f524fa29558983c2d2c1b7667a73d5129998fc104ae10d888bab57205",
+      "size": 11260,
+      "mtimeMs": 1794833913870.7683
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/js/data/mock.js": {
+      "sha256": "99f3f461f888fcaa668cefc2ff2108e14b8fd3238468d00208f7049b1c26115b",
+      "size": 16889,
+      "mtimeMs": 1794833777227.1257
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/js/data/models-snapshot.js": {
+      "sha256": "73d5e0306ce2941de6c3307ba31d3d2d320249f4635d7b698811b01464f68db4",
+      "size": 16958,
+      "mtimeMs": 1794832951399.341
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/js/views/user.js": {
+      "sha256": "48000827e5d236bd81b04c7f0ba50326b981b35b777a6d3632e727bbf0885524",
+      "size": 33776,
+      "mtimeMs": 1794833777227.3362
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/js/views/accounts.js": {
+      "sha256": "1b68fc7b522731ed7e0acad049b2fd0beb5fa139f66928b613cb5516518c5ccb",
+      "size": 27709,
+      "mtimeMs": 1794833777227.516
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/js/views/admin.js": {
+      "sha256": "9e7e086ccd712705042511b07d6d73ab2e4763784701a5713156f89bb8e1609b",
+      "size": 29310,
+      "mtimeMs": 1794833913871.6504
+    },
+    "openspec/changes/build-keyconnect-gateway/mockups/web/vendor": {
+      "sha256": "",
+      "size": 160,
+      "mtimeMs": 1794832950785.2412
+    }
+  }
+}

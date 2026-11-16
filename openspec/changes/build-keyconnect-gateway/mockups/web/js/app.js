@@ -1,0 +1,172 @@
+// KeyConnect web mockup: hash router, app state, shell, event delegation.
+import { html, toString } from "./lib/html.js";
+import { mountCharts, destroyCharts } from "./lib/charts.js";
+import { icon, button, avatar, skeletonPanels, errorState } from "./components/ui.js";
+import { me, events, accounts } from "./data/mock.js";
+import * as user from "./views/user.js";
+import * as acct from "./views/accounts.js";
+import * as admin from "./views/admin.js";
+
+export const state = {
+  theme: localStorage.getItem("kc-theme") || "dark",
+  role: localStorage.getItem("kc-role") || "admin",
+  demo: "normal", range: "24h", nav: "closed", overlay: null, toasts: [], ui: {},
+};
+
+const ROUTES = [
+  ["/login", user.login, { bare: true, title: "Sign in" }],
+  ["/", user.overview, { title: "Overview" }],
+  ["/usage", user.usage, { title: "Usage" }],
+  ["/models", user.models, { title: "Models" }],
+  ["/accounts", acct.list, { title: "Accounts" }],
+  ["/accounts/new", acct.connect, { title: "Connect account", parent: ["Accounts", "#/accounts"] }],
+  ["/accounts/:id", acct.detail, { title: "Account", parent: ["Accounts", "#/accounts"] }],
+  ["/keys", user.keys, { title: "API keys" }],
+  ["/tools", user.tools, { title: "Connect tools" }],
+  ["/notifications", user.notifications, { title: "Notifications" }],
+  ["/settings", user.settings, { title: "Settings" }],
+  ["/admin", admin.overview, { title: "Admin overview", admin: true }],
+  ["/admin/users", admin.users, { title: "Users and groups", admin: true }],
+  ["/admin/accounts", admin.accountsView, { title: "All accounts", admin: true }],
+  ["/admin/policies", admin.policies, { title: "Sharing and limits", admin: true }],
+  ["/admin/catalog", admin.catalogView, { title: "Model catalog", admin: true }],
+  ["/admin/routing", admin.routingView, { title: "Routing", admin: true }],
+  ["/admin/updates", admin.updatesView, { title: "Gateway updates", admin: true }],
+  ["/admin/audit", admin.auditView, { title: "Audit log", admin: true }],
+  ["/admin/settings", admin.settingsView, { title: "System settings", admin: true }],
+];
+
+const NAV_USER = [
+  ["/", "Overview", "layout-dashboard"], ["/usage", "Usage", "chart-line"], ["/models", "Models", "cpu"],
+  ["/accounts", "Accounts", "users-group"], ["/keys", "API keys", "key"], ["/tools", "Connect tools", "plug"],
+  ["/notifications", "Notifications", "bell"],
+];
+const NAV_ADMIN = [
+  ["/admin", "Overview", "gauge"], ["/admin/users", "Users and groups", "users"], ["/admin/accounts", "All accounts", "database"],
+  ["/admin/policies", "Sharing and limits", "scale"], ["/admin/catalog", "Model catalog", "layers-intersect"], ["/admin/routing", "Routing", "route"],
+  ["/admin/updates", "Gateway updates", "arrow-up-circle"], ["/admin/audit", "Audit log", "history"], ["/admin/settings", "System settings", "settings"],
+];
+
+function match(path) {
+  for (const [pattern, view, meta] of ROUTES) {
+    const keys = [];
+    const re = new RegExp("^" + pattern.replace(/:(\w+)/g, (_, k) => (keys.push(k), "([^/]+)")) + "$");
+    const m = path.match(re);
+    if (m) return { view, meta, params: Object.fromEntries(keys.map((k, i) => [k, m[i + 1]])) };
+  }
+  return { view: () => html`<div class="empty"><h3>Page not found</h3><p>This address does not exist.</p><a class="btn" href="#/">Go to overview</a></div>`, meta: { title: "Not found" }, params: {} };
+}
+
+const path = () => (location.hash.replace(/^#/, "") || "/").split("?")[0];
+
+function shell(meta, body) {
+  const current = path();
+  const navLink = ([href, label, ic]) => {
+    const active = href === current || (href !== "/" && href !== "/admin" && current.startsWith(href + "/"));
+    const count = href === "/notifications" ? events.filter((e) => e.min < 120).length : href === "/accounts" ? accounts.filter((a) => a.status === "needs_reauth" && a.owner === me.id).length || null : null;
+    return html`<a class="nav-link" href="#${href}" ${active ? html`aria-current="page"` : ""}>${icon(ic)}<span>${label}</span>${count ? html`<span class="count badge badge-accent">${count}</span>` : ""}</a>`;
+  };
+  const crumbs = meta.parent ? html`<a href="${meta.parent[1]}" class="muted">${meta.parent[0]}</a>${icon("chevron-right", "icon-sm")}<strong>${meta.title}</strong>`
+    : html`${meta.admin ? html`<span>Admin</span>${icon("chevron-right", "icon-sm")}` : ""}<strong>${meta.title}</strong>`;
+  return html`<a class="skip-link" href="#main">Skip to content</a>
+  <div class="shell" data-nav="${state.nav}">
+    <nav class="sidebar" aria-label="Main">
+      <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
+      ${NAV_USER.map(navLink)}
+      ${state.role === "admin" ? html`<div class="nav-section">Admin</div>${NAV_ADMIN.map(navLink)}` : ""}
+      <div class="sidebar-foot stack" style="gap:var(--space-2)">
+        <a class="nav-link" href="#/settings" ${current === "/settings" ? html`aria-current="page"` : ""}>${icon("settings")}<span>Settings</span></a>
+        <div class="row" style="padding:var(--space-2)">${avatar(me.name)}<div class="grow" style="font-size:var(--text-sm)"><div>${me.name}</div>
+          <div class="faint" style="font-size:var(--text-xs)">${state.role === "admin" ? "Administrator" : "Member"} · Keycloak</div></div>
+          ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", href: "#/login" })}</div>
+      </div>
+    </nav>
+    <div class="main">
+      <header class="topbar">
+        <button type="button" class="btn btn-ghost btn-icon menu-btn" data-action="toggle-nav" aria-label="Open navigation">${icon("menu-2")}</button>
+        <div class="crumbs">${crumbs}</div>
+        <div class="demo-bar">
+          ${button({ icon: state.theme === "light" ? "moon" : "sun", variant: "ghost", title: "Switch theme", action: "cycle-theme" })}
+          ${button({ icon: "bell", variant: "ghost", title: "Notifications", href: "#/notifications" })}
+        </div>
+      </header>
+      <main id="main" class="content" tabindex="-1">${body}</main>
+    </div>
+  </div>
+  <div class="mock-panel" aria-label="Mockup controls (not part of the product)"><strong class="faint">Mockup</strong>
+    <label class="sr-only" for="demo-state">Preview state</label>
+    <select id="demo-state" class="select" data-change="demo">${["normal", "loading", "empty", "error"].map((d) => html`<option value="${d}" ${state.demo === d ? "selected" : ""}>${d}</option>`)}</select>
+    <label class="sr-only" for="demo-role">Role</label>
+    <select id="demo-role" class="select" data-change="role"><option value="admin" ${state.role === "admin" ? "selected" : ""}>admin</option><option value="member" ${state.role === "member" ? "selected" : ""}>member</option></select>
+  </div>`;
+}
+
+function renderBody(m) {
+  if (m.meta.admin && state.role !== "admin") return html`<div class="empty">${icon("shield-lock")}<h3>Admins only</h3><p>This page needs the KeyConnect admin role in Keycloak. Ask an administrator if you need access.</p><a class="btn" href="#/">Back to overview</a></div>`;
+  if (!m.meta.bare && state.demo === "loading") return skeletonPanels();
+  if (!m.meta.bare && state.demo === "error") return errorState({});
+  return m.view({ ...m.params, state, empty: state.demo === "empty" });
+}
+
+export function render() {
+  destroyCharts();
+  document.documentElement.dataset.theme = state.theme;
+  const m = match(path());
+  document.title = `${m.meta.title} · KeyConnect`;
+  const body = renderBody(m);
+  const root = document.getElementById("app");
+  root.innerHTML = toString(m.meta.bare ? body : shell(m.meta, body));
+  document.getElementById("overlay-root").innerHTML = state.overlay ? toString(state.overlay()) : "";
+  document.getElementById("toast-root").innerHTML = toString(html`${state.toasts.map((t) => html`<div class="toast" role="status">${icon(t.icon || "circle-check")}<div class="grow"><strong>${t.title}</strong>${t.body ? html`<div class="muted">${t.body}</div>` : ""}</div></div>`)}`);
+  requestAnimationFrame(mountCharts);
+  if (state.overlay) document.querySelector(".modal, .drawer")?.querySelector("input, select, button:not([data-action='close-overlay'])")?.focus();
+}
+
+export const openOverlay = (fn) => { state.overlay = fn; render(); };
+export const closeOverlay = () => { state.overlay = null; render(); };
+export const toast = (title, body, ic) => {
+  const t = { title, body, icon: ic }; state.toasts.push(t); render();
+  setTimeout(() => { state.toasts = state.toasts.filter((x) => x !== t); render(); }, 5000);
+};
+
+const ACTIONS = {
+  "toggle-nav": () => { state.nav = state.nav === "open" ? "closed" : "open"; render(); },
+  "cycle-theme": () => { const order = ["dark", "light", "contrast"]; state.theme = order[(order.indexOf(state.theme) + 1) % 3]; localStorage.setItem("kc-theme", state.theme); render(); },
+  "close-overlay": closeOverlay,
+  range: (el) => { state.range = el.dataset.value; render(); },
+  copy: (el) => { navigator.clipboard?.writeText(el.dataset.copy); toast("Copied to clipboard"); },
+  retry: () => { state.demo = "normal"; render(); },
+  ui: (el) => { state.ui[el.dataset.key] = el.dataset.value; render(); },
+  ...user.actions, ...acct.actions, ...admin.actions,
+};
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-action]");
+  if (el) {
+    if (el.tagName === "INPUT" && el.type === "checkbox") return; // handled on change
+    const fn = ACTIONS[el.dataset.action];
+    if (fn) { e.preventDefault(); fn(el, e); }
+    return;
+  }
+  const row = e.target.closest("tr[data-href]");
+  if (row) location.hash = row.dataset.href;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.overlay) closeOverlay();
+  if (e.key === "Enter" && e.target.matches("tr[data-href]")) location.hash = e.target.dataset.href;
+});
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.dataset.change === "demo") { state.demo = el.value; render(); return; }
+  if (el.dataset.change === "role") { state.role = el.value; localStorage.setItem("kc-role", el.value); render(); return; }
+  const fn = el.dataset.action && ACTIONS[el.dataset.action];
+  if (fn) fn(el, e);
+});
+document.addEventListener("input", (e) => { const fn = e.target.dataset.input && ACTIONS[e.target.dataset.input]; if (fn) fn(e.target, e); });
+window.addEventListener("hashchange", () => { state.nav = "closed"; state.overlay = null; render(); window.scrollTo(0, 0); });
+let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(render, 200); });
+
+fetch("vendor/icons.svg").then((r) => r.text()).then((svg) => {
+  document.getElementById("sprite").innerHTML = svg;
+  render();
+});

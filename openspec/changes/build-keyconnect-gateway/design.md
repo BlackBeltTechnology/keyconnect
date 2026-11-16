@@ -111,7 +111,26 @@ GitHub/Google or a company directory. Users, groups and the admin role come from
 token (`groups` claim); KeyConnect stores no group membership of its own. Default visibility is
 open: everyone sees all accounts, sharing and usage. An admin can scope visibility per Keycloak
 group, and the KPI API, the client app and Grafana enforce that scope on the server. Grafana uses
-the same Keycloak realm (Generic OAuth) with roles mapped from groups.
+the same Keycloak realm (Generic OAuth) with roles mapped from groups. A scoped member sees
+accounts and usage of their own groups plus their own, and only the remaining share and reset
+time of capacity other groups share publicly (assumed; confirm).
+
+### D12. Admin console (LiteLLM-style)
+A web admin console for users with the Keycloak admin role. It sees everything and configures
+everything: users and groups (read from Keycloak, with visibility scopes), all accounts and their
+health/quota/re-auth state, sharing policies and grants, per-user and global limits, client keys,
+model catalog status (sources, last sync, unknown models, "scan now"), routing and cooldowns,
+LiteLLM version and pending image updates, Artificial Analysis sync, notifications and an audit
+log of admin changes. It is part of the same web frontend as the user views (role-gated), so
+users and admins share components and themes.
+
+### D13. One web frontend, mockup first
+A single web frontend serves both the desktop app's local UI and the server's web console
+(user views + role-gated admin console). It is designed as a clickable mockup in
+`mockups/web/` with reusable components and three themes (`ui-contract.md`). After approval
+the specs are updated to match the mockup exactly and the live app copies its components,
+tokens and views 1:1. The UI never names internal tooling: the per-user metrics view is called
+"metrics", not by vendor name.
 
 ## Risks / Trade-offs
 
