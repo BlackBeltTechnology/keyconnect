@@ -168,7 +168,7 @@ export function updatesView() {
       ${panel({ title: "Running", body: kv([["LiteLLM", updates.running.version], ["Image", html`<span class="mono">${updates.running.digest}</span>`], ["Since", updates.running.since], ["Previous image", "1.110.4, kept for rollback"]]),
         foot: button({ label: "Roll back to 1.110.4", icon: "arrow-back-up", size: "sm", action: "adm-rollback" }) })}
       ${panel({ title: `Available: ${a.version}`, sub: `Published ${a.published} · no database migration`, body: html`<div class="stack">
-        ${quotaBar({ label: "CI checks", right: `${f.int(passed)} of ${f.int(total)} passed`, segments: [{ pct: (passed / total) * 100, kind: passed === total ? "public" : "warn" }] })}
+        ${quotaBar({ label: "CI checks", right: `${f.int(passed)} of ${f.int(total)} passed`, segments: [{ pct: (passed / total) * 100, kind: passed === total ? "me" : "warn" }] })}
         <ul class="list" style="margin:0 calc(-1 * var(--space-4))">${a.checks.map(([n, t, p]) => html`<li>${p === t ? icon("circle-check", "ok") : icon("circle-x", "danger")}<span class="grow" style="font-size:var(--text-sm)">${n}</span><span class="num muted">${p}/${t}</span></li>`)}</ul>
         ${alert({ tone: "danger", title: "Blocked by a failing check", body: html`<span class="mono" style="font-size:var(--text-xs)">${a.failing}</span>` })}</div>`,
         foot: html`<div class="row-between"><a href="#">View CI run</a>${button({ label: "Apply update", variant: "primary", disabled: true, title: "Blocked until all checks pass" })}</div>` })}

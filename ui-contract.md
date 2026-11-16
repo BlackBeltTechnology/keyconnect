@@ -33,6 +33,6 @@ charts: `Chart` (uPlot line/area/stacked/bars), `Gauge`, `Scatter`, `BarList`.
 - One primary action per view or dialog (Von Restorff); destructive actions use `danger` and a confirm dialog that names the outcome.
 - Every data view has loading (skeleton), empty (one CTA) and error (retry) states.
 - Numbers right-aligned, monospace, `nowrap` in tables (NN/g data tables).
-- Quota colours: owner `--viz-1`, named grants `--viz-2`, public `--viz-3`, the viewer's own share `--accent`; ≥75% warn, ≥90% danger.
+- Quota split: owner `--quota-owner` (amber, solid), named grants `--quota-grant` (blue, solid), public use `--quota-public` as a neutral diagonal hatch (pattern, so it reads without colour), the viewer's own share `--accent`; ≥75% warn, ≥90% danger. Segments are separated by a 1px `--surface` gap.
 - No em dashes in visible text; no product names of internal tooling in the UI (metrics view is "metrics", not the vendor name).
 - Admin pages render only for the Keycloak admin role; members see an "Admins only" state.
