@@ -121,10 +121,14 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .quota-track { position: relative; height: 8px; border-radius: var(--radius-full); background: var(--surface-3); overflow: hidden; display: flex; }
 .quota-seg { height: 100%; }
 .quota-seg.owner { background: var(--quota-owner); } .quota-seg.grant { background: var(--quota-grant); }
-.quota-seg.public { background: repeating-linear-gradient(-45deg, var(--quota-public) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--quota-public); }
-.quota-seg + .quota-seg { border-left: 1px solid var(--surface); }
+.quota-seg.public { background: var(--quota-public); }
+.quota-seg + .quota-seg { border-left: 2px solid var(--surface); }
 .quota-seg.me { background: var(--accent); } .quota-seg.used { background: var(--text-muted); }
 .quota-seg.warn { background: var(--warn); } .quota-seg.danger { background: var(--danger); }
+.quota-key { display: inline-flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.quota-key .sw { width: 8px; height: 8px; border-radius: 2px; margin-left: var(--space-2); }
+.quota-key .sw:first-child { margin-left: 0; }
+.sw.owner { background: var(--quota-owner); } .sw.grant { background: var(--quota-grant); } .sw.public { background: var(--quota-public); }
 .quota-marker { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); }
 .quota-meta { font-size: var(--text-xs); color: var(--text-muted); display: flex; justify-content: space-between; gap: var(--space-2); }
 

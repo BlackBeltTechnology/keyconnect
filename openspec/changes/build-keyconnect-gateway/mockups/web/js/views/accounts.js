@@ -75,7 +75,7 @@ function overviewTab(a) {
     <div class="grid grid-2">
       ${panel({ title: "Quota split", sub: "How the current window is used", body: a.windows ? html`<div class="stack">${a.windows.map((w) => quotaBar({ label: w.label, right: `${f.pct(w.used)} used`,
           segments: [{ pct: w.split.owner, kind: "owner", label: "Owner" }, { pct: w.split.grant, kind: "grant", label: "Grants" }, { pct: w.split.public, kind: "public", label: "Public" }],
-          marker: 100 - reserveOf(a), meta: html`<span>Owner ${f.pct(w.split.owner)} · grants ${f.pct(w.split.grant)} · public ${f.pct(w.split.public)}</span><span>Owner reserve from ${100 - reserveOf(a)}%</span>` }))}</div>`
+          marker: 100 - reserveOf(a), meta: html`<span class="quota-key"><i class="sw owner"></i>Owner ${f.pct(w.split.owner)}<i class="sw grant"></i>Grants ${f.pct(w.split.grant)}<i class="sw public"></i>Public ${f.pct(w.split.public)}</span><span>Owner reserve from ${100 - reserveOf(a)}%</span>` }))}</div>`
         : html`<p class="muted">Pay-per-token accounts are limited by the caps on the Sharing tab, not by provider windows.</p>` })}
       ${panel({ title: "Token health", sub: "Refreshed by the server, never by your laptop", body: a.tokenExpiresMin == null ? html`<p class="muted">This account uses an API key. Nothing to refresh.</p>` : kv([
         ["Access token", a.tokenExpiresMin < 0 ? html`<span class="danger">expired ${f.duration(-a.tokenExpiresMin)} ago</span>` : `valid for ${f.duration(a.tokenExpiresMin)}`],
@@ -108,7 +108,7 @@ function sharingTab(a, mine) {
             ${ro ? "" : button({ icon: "x", size: "sm", variant: "ghost", title: `Remove grant for ${subjectName(g)}`, action: "grant-remove", attrs: `data-i="${i}"` })}</div>`)}</div>`
             : html`<p class="muted" style="font-size:var(--text-sm)">No named grants. Grants go to a Keycloak group or a person and are used before the public share.</p>`}</div>
         ${quotaBar({ label: "Resulting split of each window", right: `owner keeps ${reserve}%`, segments: [{ pct: grantsPct, kind: "grant", label: "Grants" }, { pct: editing.public, kind: "public", label: "Public" }, { pct: reserve, kind: "owner", label: "Owner reserve" }],
-          meta: html`<span>Grants ${grantsPct}% · public ${editing.public}% · owner only ${reserve}%</span><span>Admin minimum reserve ${policy.minReserve}%</span>` })}
+          meta: html`<span class="quota-key"><i class="sw grant"></i>Grants ${grantsPct}%<i class="sw public"></i>Public ${editing.public}%<i class="sw owner"></i>Owner only ${reserve}%</span><span>Admin minimum reserve ${policy.minReserve}%</span>` })}
         ${invalid ? alert({ tone: "danger", title: "Owner reserve too small", body: `Your admin requires at least ${policy.minReserve}% to stay with the owner. Lower the public share or the grants.` }) : ""}
         <div class="grid grid-2">${field({ id: "s-conc", label: "Parallel requests per guest", hint: "Keeps one guest from starving your own session.", control: input({ id: "s-conc", value: editing.guestConcurrency, type: "number", attrs: ro ? "disabled" : "" }) })}
           ${field({ id: "s-models", label: "Models guests may use", control: select({ id: "s-models", options: ["All models on this account", "Exclude the most expensive tier", "Only fast models"] }) })}</div>`,

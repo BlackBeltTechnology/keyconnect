@@ -58,8 +58,8 @@
   --viz-1: hsl(32 78% 56%); --viz-2: hsl(190 55% 52%); --viz-3: hsl(145 45% 52%);
   --viz-4: hsl(340 55% 62%); --viz-5: hsl(262 35% 66%); --viz-6: hsl(55 65% 55%);
   --viz-grid: hsl(240 4% 18%);
-  /* quota split: owner amber, named grants blue, public use = neutral hatch (pattern, not hue) */
-  --quota-owner: hsl(32 78% 56%); --quota-grant: hsl(214 58% 62%); --quota-public: hsl(240 5% 72%);
+  /* quota split: one hue, lightness ramp (owner strongest -> public faintest); kept off amber so it never reads as warn */
+  --quota-owner: hsl(212 75% 66%); --quota-grant: hsl(212 50% 47%); --quota-public: hsl(212 38% 33%);
   color-scheme: dark;
 }
 
@@ -87,7 +87,7 @@
   --viz-1: hsl(30 80% 44%); --viz-2: hsl(195 60% 38%); --viz-3: hsl(145 50% 34%);
   --viz-4: hsl(340 55% 46%); --viz-5: hsl(262 32% 50%); --viz-6: hsl(50 70% 38%);
   --viz-grid: hsl(240 6% 90%);
-  --quota-owner: hsl(30 80% 44%); --quota-grant: hsl(214 62% 42%); --quota-public: hsl(240 5% 42%);
+  --quota-owner: hsl(214 72% 36%); --quota-grant: hsl(214 62% 56%); --quota-public: hsl(214 70% 79%);
   color-scheme: light;
 }
 
@@ -116,6 +116,6 @@
   --viz-1: hsl(40 95% 62%); --viz-2: hsl(190 85% 62%); --viz-3: hsl(140 70% 62%);
   --viz-4: hsl(340 85% 72%); --viz-5: hsl(262 70% 78%); --viz-6: hsl(60 90% 62%);
   --viz-grid: hsl(240 4% 24%);
-  --quota-owner: hsl(40 95% 62%); --quota-grant: hsl(210 95% 74%); --quota-public: hsl(0 0% 92%);
+  --quota-owner: hsl(205 100% 80%); --quota-grant: hsl(208 80% 58%); --quota-public: hsl(212 60% 38%);
   color-scheme: dark;
 }

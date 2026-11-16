@@ -26,10 +26,10 @@ const STATUS = {
 export const status = (key) => { const [t, tone, ic] = STATUS[key] || [key, "", "info-circle"]; return badge(t, tone, ic); };
 
 export const planBadge = (plan) => ({
-  subscription_window: badge("Subscription windows", "accent", "clock"),
-  subscription_requests: badge("Monthly requests", "accent", "calendar"),
-  metered: badge("Pay per token", "info", "coins"),
-  prepaid: badge("Prepaid balance", "info", "wallet"),
+  subscription_window: badge("Subscription windows", "", "clock"),
+  subscription_requests: badge("Monthly requests", "", "calendar"),
+  metered: badge("Pay per token", "", "coins"),
+  prepaid: badge("Prepaid balance", "", "wallet"),
   rate_limited: badge("Rate limited", "", "gauge"),
   unlimited: badge("Unlimited", "", "bolt"),
 }[plan]);
