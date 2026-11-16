@@ -179,6 +179,7 @@ function settingsScreen() {
 function adminScreen() {
   const p = state.policy;
   return html`
+    <div class="card" style="margin-bottom:var(--space-4)"><div class="row"><span class="grow"><span class="title" style="display:block">Full admin console</span><span class="sub">Users, all accounts, catalog, routing, audit log</span></span><a class="btn sm" href="../web/#/admin" target="_blank" rel="noopener">${icon("external-link")}Open</a></div></div>
     <div class="section" style="margin-top:0"><div class="section-head"><h2>Sharing rules</h2></div><div class="card" style="padding:var(--space-3);display:grid;gap:var(--space-4)">
       <div class="field"><div class="kv"><label for="min-res">Owners always keep at least</label><span class="num" data-out="min-res">${p.minReserve}%</span></div>
         <input type="range" id="min-res" min="10" max="90" step="5" value="${p.minReserve}" data-bind="policy" data-arg="minReserve"></div>

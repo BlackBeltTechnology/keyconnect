@@ -115,27 +115,27 @@ the same Keycloak realm (Generic OAuth) with roles mapped from groups. A scoped 
 accounts and usage of their own groups plus their own, and only the remaining share and reset
 time of capacity other groups share publicly (assumed; confirm).
 
-### D12. Admin inside the app, role-gated and small
-Admins use the same desktop app. Users with the Keycloak admin role get one extra Admin screen:
-sharing rules (minimum owner reserve, largest single grant, request expiry), visibility (everyone
-sees everything, or per Keycloak group "everything" / "own group"), a link to Keycloak for people,
-groups and roles, and the gateway (version, model-list freshness, conformance result, apply
-update). Deep operations (routing, keys, raw logs) stay in LiteLLM's own admin UI and Keycloak;
-we do not rebuild them.
+### D12. Two clients: small desktop app for everyone, full web console for admins
+- **Desktop app (every member).** One small window (Tauri) with tray and system notifications.
+  Screens: Sign in (Keycloak in the browser), Accounts, Requests, Settings, and a small Admin
+  screen for admins. Core loop: owners connect a subscription and set a public percentage;
+  teammates ask for a share of a specific account (percentage, duration, note); owners grant an
+  adjustable amount (capped by the admin's minimum reserve), decline or revoke. It sets up pi,
+  Claude Code, Codex and OpenCode in the background. Mockup: `mockups/app/`.
+- **Web console (Keycloak admin role only).** The full LiteLLM-style console. Admins get all
+  user views (overview, usage metrics, models with benchmarks, accounts with the plan-dependent
+  sharing editor, keys, tools, notifications) plus the admin console: users and groups with
+  visibility scopes, all accounts and their health, sharing policies and limits, model catalog
+  status, routing and cooldowns, gateway updates, audit log and system settings. Members who
+  open it see a pointer to the desktop app. Mockup: `mockups/web/`.
+- Both use the same tokens, three themes and quota colours (`ui-contract.md`). The desktop
+  app's Admin screen is the quick subset (sharing rules, visibility, gateway update); the web
+  console is the complete one. People, groups and roles stay in Keycloak.
 
-### D13. Small native desktop app, mockup first
-The only KeyConnect UI is a small cross-platform desktop app (Tauri: one 400 px window plus a
-tray icon and system notifications). It has five screens: Sign in (Keycloak in the browser),
-Accounts, Requests, Settings, Admin (role-gated). Core loop: owners connect a subscription and
-set a public percentage; teammates ask for a share of a specific account (percentage, duration,
-note); owners grant (adjustable percentage, capped by the admin's minimum reserve), decline or
-revoke. The app also sets up pi, Claude Code, Codex and OpenCode in the background. Usage
-charts, model browsing and key management are not in the app; "Usage metrics" opens the metrics
-view in the browser. The UI never names internal tooling.
-
-The approved mockup lives in `mockups/app/` and uses the tokens and three themes in
-`ui-contract.md`. The live app copies its screens, copy and components 1:1. The earlier full web
-mockup (`mockups/web/`) is superseded and kept only as reference.
+### D13. Mockup first, copied 1:1
+Both mockups are approved before implementation. The specs follow them exactly and the live
+clients copy their screens, copy, components and tokens 1:1. The UI never names internal
+tooling: the metrics view is "metrics", not the vendor name.
 
 ## Risks / Trade-offs
 

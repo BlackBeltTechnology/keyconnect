@@ -45,11 +45,12 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
 - **Identity.** Keycloak (default, bundled) for human login; users, groups and admin role come from Keycloak. Everyone sees everything by default; visibility can be scoped per Keycloak group.
 - **Usage KPIs.** Per-user KPI API and per-user Grafana (each user sees only their own data and
   the accounts they own or can use).
-- **Admin in the app.** Keycloak admins get one role-gated Admin screen in the desktop app:
-  sharing rules, group visibility, link to Keycloak, gateway version and updates.
+- **Admin web console.** Full LiteLLM-style web console for the Keycloak admin role: all user
+  views plus users and groups, accounts, policies, catalog, routing, updates, audit, settings
+  (`mockups/web`). Members are pointed to the desktop app.
 - **Small native desktop app.** One small window (Tauri) with tray and notifications: sign in,
   accounts, ask for a share, grant/decline requests, settings, admin. Mockup in `mockups/app`;
-  specs follow it exactly. The earlier web mockup (`mockups/web`) is superseded.
+  specs follow it exactly. Admins also get a quick Admin screen here.
 - **Share requests.** Teammates ask an owner for a percentage of a specific account (duration,
   optional note); the owner grants an adjustable amount within the admin's minimum reserve,
   declines or revokes. Requests notify the owner through a system notification.
@@ -71,7 +72,8 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `share-requests`: ask for a share of a specific account, grant/decline/revoke, minimum owner reserve, request expiry, notifications.
 - `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
 - `usage-kpis`: per-user KPI API, visibility rules, per-user Grafana, admin dashboards.
-- `desktop-client`: the small native app (sign in, accounts, share requests and grants, tool setup, admin screen).
+- `desktop-client`: the small native app (sign in, accounts, share requests and grants, tool setup, quick admin screen).
+- `admin-console`: the admin-only web console (user views + full admin console).
 
 ### Modified Capabilities
 - (none: greenfield project)

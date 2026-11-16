@@ -71,7 +71,7 @@ function shell(meta, body) {
   return html`<a class="skip-link" href="#main">Skip to content</a>
   <div class="shell" data-nav="${state.nav}">
     <nav class="sidebar" aria-label="Main">
-      <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
+      <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect <span class="faint" style="font-weight:var(--weight-regular)">Admin</span></a>
       ${NAV_USER.map(navLink)}
       ${state.role === "admin" ? html`<div class="nav-section">Admin</div>${NAV_ADMIN.map(navLink)}` : ""}
       <div class="sidebar-foot stack" style="gap:var(--space-2)">
@@ -93,7 +93,11 @@ function shell(meta, body) {
       <main id="main" class="content" tabindex="-1">${body}</main>
     </div>
   </div>
-  <div class="mock-panel" aria-label="Mockup controls (not part of the product)"><strong class="faint">Mockup</strong>
+  ${demoPanel()}`;
+}
+
+function demoPanel() {
+  return html`<div class="mock-panel" aria-label="Mockup controls (not part of the product)"><strong class="faint">Mockup</strong>
     <label class="sr-only" for="demo-state">Preview state</label>
     <select id="demo-state" class="select" data-change="demo">${["normal", "loading", "empty", "error"].map((d) => html`<option value="${d}" ${state.demo === d ? "selected" : ""}>${d}</option>`)}</select>
     <label class="sr-only" for="demo-role">Role</label>
@@ -102,7 +106,7 @@ function shell(meta, body) {
 }
 
 function renderBody(m) {
-  if (m.meta.admin && state.role !== "admin") return html`<div class="empty">${icon("shield-lock")}<h3>Admins only</h3><p>This page needs the KeyConnect admin role in Keycloak. Ask an administrator if you need access.</p><a class="btn" href="#/">Back to overview</a></div>`;
+  if (!m.meta.bare && state.role !== "admin") return html`<div class="empty">${icon("shield-lock")}<h3>This console is for admins</h3><p>Members use the KeyConnect desktop app to see their accounts, ask for a share and grant requests. The web console needs the admin role in Keycloak.</p><a class="btn" href="#/login">Back to sign in</a></div>`;
   if (!m.meta.bare && state.demo === "loading") return skeletonPanels();
   if (!m.meta.bare && state.demo === "error") return errorState({});
   return m.view({ ...m.params, state, empty: state.demo === "empty" });
@@ -115,7 +119,8 @@ export function render() {
   document.title = `${m.meta.title} · KeyConnect`;
   const body = renderBody(m);
   const root = document.getElementById("app");
-  root.innerHTML = toString(m.meta.bare ? body : shell(m.meta, body));
+  const gated = !m.meta.bare && state.role !== "admin";
+  root.innerHTML = toString(m.meta.bare ? body : gated ? html`<main style="min-height:100vh;display:grid;place-items:center">${body}</main>${demoPanel()}` : shell(m.meta, body));
   document.getElementById("overlay-root").innerHTML = state.overlay ? toString(state.overlay()) : "";
   document.getElementById("toast-root").innerHTML = toString(html`${state.toasts.map((t) => html`<div class="toast" role="status">${icon(t.icon || "circle-check")}<div class="grow"><strong>${t.title}</strong>${t.body ? html`<div class="muted">${t.body}</div>` : ""}</div></div>`)}`);
   requestAnimationFrame(mountCharts);

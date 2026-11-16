@@ -6,7 +6,9 @@ theme layer on promote). No raw colour or size literals outside the token file.
 
 Design Read: `native utility app · developers and team admins · calm, small, glanceable · VARIANCE 2 / MOTION 2 / DENSITY 5`
 
-Surface: one 400 px desktop window (Tauri) plus tray and system notifications. Screens: Sign in, Accounts, Requests, Settings, Admin (role-gated). Secondary detail opens as a bottom sheet inside the window, never a new window.
+Two surfaces, one token set:
+- **Desktop app** (`mockups/app/`, every member): one 400 px window (Tauri) plus tray and system notifications. Screens: Sign in, Accounts, Requests, Settings, Admin (role-gated). Secondary detail opens as a bottom sheet inside the window. Density 5.
+- **Admin web console** (`mockups/web/`, Keycloak admin role only): sidebar shell with all user views and the admin console. Density 7, metrics-dense. Non-admins see a pointer to the desktop app.
 
 ## Themes
 `dark` (default), `light`, `contrast` (high-contrast dark). Each theme defines the same token set.
@@ -23,12 +25,16 @@ Every screen must pass WCAG 2.2 AA (axe) in all three.
 - **Motion**: `--dur-fast`, `--dur-normal`, `--ease`; only `transform`/`opacity` animate; reduced motion honoured.
 
 ## Component inventory (one component each on promote)
+### Desktop app
 Source: `mockups/app/js/app.js` + `styles/app.css`.
 `Icon` (Tabler sprite) · `Button` (default, primary, ghost; sm; icon-only needs title) · `Badge` (neutral, ok, warn, danger, accent; icon + text) ·
 `AppHead` (mark or back, title, settings) · `Tabs` (Accounts / Requests with count) · `Section` (small muted heading + action) · `Card` / `Row` (logo, title, sub, trailing value or action) ·
 `SplitBar` (owner/grant/public segments + its own key) · `MyShareBar` (your use of your share; warn ≥75%, danger ≥90%) · `RangeField` (label, live value, hint) ·
 `Segmented` · `Switch` · `Input` / `Textarea` / `Select` (label above) · `Sheet` (bottom sheet dialog, Esc closes) · `Toast` · `Empty` (one CTA) · `Footer status` (connection + tools set up) ·
 `OsNotification` (system notification content: who, what, Review / Later).
+
+### Admin web console
+Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBar` + `quotaKey` (owner/grant/public, reserve marker), `Table`, `Tabs`, `Segmented`, `Field`/`Input`/`Select`/`Toggle`, `Alert`, `EmptyState`/`ErrorState`/`SkeletonPanels`, `KV`, `Copyable`, `PageHead`, `Modal`, `Drawer`, `Steps`, `TimeRange`, `Status`, `PlanBadge`, `Avatar`, `ProviderLogo`; charts `Chart` (uPlot), `Gauge`, `Scatter`, `BarList`.
 
 ## Invariants
 - Label above every field; never placeholder-as-label (NN/g forms).

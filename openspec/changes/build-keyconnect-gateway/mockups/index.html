@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KeyConnect mockups</title>
+  <link rel="stylesheet" href="app/styles/tokens.css">
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: var(--font-sans); background: var(--bg); color: var(--text); }
+    main { width: min(640px, 92vw); display: grid; gap: var(--space-4); }
+    h1 { font-size: var(--text-2xl); margin: 0; } p { margin: 0; color: var(--text-muted); }
+    a.card { display: grid; gap: var(--space-1); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); text-decoration: none; }
+    a.card:hover { border-color: var(--accent); } a.card strong { font-size: var(--text-lg); }
+    a.card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  </style>
+</head>
+<body><main>
+  <h1>KeyConnect mockups</h1>
+  <p>Two clients, one design system.</p>
+  <a class="card" href="app/"><strong>Desktop app</strong><p>For every member. Small window: accounts, ask for a share, grant requests, settings, quick admin.</p></a>
+  <a class="card" href="web/#/"><strong>Admin web console</strong><p>For the Keycloak admin role. All user views plus the full admin console.</p></a>
+</main></body>
+</html>
