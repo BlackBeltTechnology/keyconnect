@@ -28,8 +28,8 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
   Renovate → test gate → deploy/rollback pipeline keeps LiteLLM current.
 - **Live model catalog.** models.dev is fetched hourly, validated and registered into LiteLLM at
   runtime; accounts are wildcard deployments, so a new model routes and is costed within the hour
-  without a LiteLLM release. pi gets one `keyconnect` provider (small pi extension with dynamic
-  refresh) listing every model the user can use, always current.
+  without a LiteLLM release. Tools add KeyConnect as a normal custom provider (base URL +
+  key); `/v1/models` lists every model the user can use, always current.
 - **Protocol conformance.** Pass-through only: no prompt rewriting, no client impersonation
   (Claude Code quirks belong in the harness). Each model family is reached in its native dialect
   (Claude → `anthropic-messages`, OpenAI/Codex → `openai-responses`, others →
@@ -56,8 +56,8 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
 - **Share requests.** Teammates ask an owner for a percentage of a specific account (duration,
   optional note); the owner grants an adjustable amount within the admin's minimum reserve,
   declines or revokes. Requests notify the owner through a system notification.
-- **Desktop client.** Provider login done on the desktop and pushed to the server, background
-  tool setup (pi extension, Claude Code, Codex, OpenCode); usage metrics open in the browser.
+- **Desktop client.** Provider login done on the desktop and pushed to the server; shows the
+  base URL and API key so any tool adds KeyConnect as a custom provider; usage metrics open in the browser.
 
 ### Not included
 Client cloaking, Claude Code bypass, prompt rewriting, web scrapers, MITM, tunnels, MCP bridge,
@@ -74,7 +74,7 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `share-requests`: ask for a share of a specific account, grant/decline/revoke, minimum owner reserve, request expiry, notifications.
 - `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
 - `usage-kpis`: per-user KPI API scoped to the caller's group, per-user metrics, admin dashboards across groups.
-- `desktop-client`: the small native app (sign in, accounts, share requests and grants, tool setup, quick admin screen).
+- `desktop-client`: the small native app (sign in, accounts, share requests and grants, endpoint and key, quick admin screen).
 - `admin-console`: the admin-only web console (user views + full admin console).
 
 ### Modified Capabilities

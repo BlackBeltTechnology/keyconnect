@@ -8,7 +8,7 @@ Two approved UIs, same tokens and themes. `app/` is the small native desktop app
 | `app/index.html` | Entry; loads `styles/tokens.css`, `styles/app.css`, `js/app.js`. |
 | `app/styles/tokens.css` | Copy of approved tokens (themes `dark`, `light`, `contrast`; `--quota-owner/grant/public`). Only raw literals. |
 | `app/styles/app.css` | Window shell, tabs, cards, controls, switch, quota bar + key, sheets, sign-in, mockup stage. Tokens only. |
-| `app/js/app.js` | Single-window app: screens `signin`, `accounts`, `requests`, `settings`, `admin`; sheets `request`, `connect`; `split` bar with per-bar key; actions via `data-action`, sliders via `data-bind`; mockup bar (screen, role, data, theme, notification). |
+| `app/js/app.js` | Single-window app (Settings shows base URL + API key, no tool setup): screens `signin`, `accounts`, `requests`, `settings`, `admin`; sheets `request`, `connect`; `split` bar with per-bar key; actions via `data-action`, sliders via `data-bind`; mockup bar (screen, role, data, theme, notification). |
 | `app/js/data.js` | Fixtures: `me`, `users`, `providers`, `policy`, `accounts` (windows, split, share, myShare), `incoming`/`outgoing` requests, `tools`, `keycloakGroups`, `server`. |
 | `app/js/html.js` | Escaping `html` tagged template (copied from `web/js/lib/html.js`). |
 | `app/vendor/` | Geist fonts (OFL), Tabler icon sprite (MIT). |

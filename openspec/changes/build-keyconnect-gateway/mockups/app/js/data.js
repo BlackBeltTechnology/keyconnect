@@ -59,13 +59,6 @@ export const outgoing = [
   { id: "o3", to: "u-priya", account: "a8", pct: 10, status: "declined", ago: "2 days ago", reason: "Need all of it for a launch this week." },
 ];
 
-export const tools = [
-  { id: "pi", name: "pi", detail: "KeyConnect extension, models refresh live", on: true, state: "ok" },
-  { id: "claude", name: "Claude Code", detail: "Configured, uses your key", on: true, state: "ok" },
-  { id: "codex", name: "Codex CLI", detail: "Configured, uses your key", on: true, state: "ok" },
-  { id: "opencode", name: "OpenCode", detail: "Not installed", on: false, state: "missing" },
-];
-
 export const groupCount = 3; // tenants on this server (admin view)
 
-export const server = { url: "keyconnect.northwind-labs.dev", gateway: "1.74.3", update: "1.75.0", conformance: "48 of 48 passed", catalog: "Updated 12 min ago from models.dev", models: 412 };
+export const server = { url: "keyconnect.northwind-labs.dev", endpoint: "https://keyconnect.northwind-labs.dev/v1", key: "kc_live_7Hq2mV9xR4tLwP0e", gateway: "1.74.3", update: "1.75.0", conformance: "48 of 48 passed", catalog: "Updated 12 min ago from models.dev", models: 412 };

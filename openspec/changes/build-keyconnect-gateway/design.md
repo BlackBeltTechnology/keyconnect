@@ -56,13 +56,15 @@ format themselves; that is the harness's job.
   USD caps use the provider sibling price, marked as estimate.
 - No GitHub downloads, no LiteLLM setup at runtime.
 
-### D4. pi gets one live "keyconnect" provider
-A tiny pi extension registers a `keyconnect` provider with pi's dynamic model refresh, fetching
-our per-user catalog. Each model carries context window, max output, prices, reasoning and
-thinking levels (from models.dev effort levels), input types, and its native `api` (D2).
-Signatures survive because pi tags replies with the same provider/model it calls next.
-Fallback for setups without the extension: the desktop app rewrites the provider in
-`models.json` on `catalog.updated`. Claude Code and Codex keep their native base-URL override.
+### D4. Tools connect like any other provider
+KeyConnect is one endpoint (`https://<server>/v1`) that speaks the OpenAI and Anthropic formats,
+used with the user's own API key. Every tool adds it the normal way as a custom provider or
+base-URL override: pi `models.json`, Claude Code `ANTHROPIC_BASE_URL`, Codex `config.toml`,
+OpenCode, SDKs. KeyConnect does not touch tool configs; it shows the base URL and key and links
+to setup guides. The server exposes the per-user model list (`/v1/models`, with context window,
+max output, prices, reasoning, input types and native `api` per model) so tools that read it
+stay current. Optional later: a small pi extension that refreshes pi's model list live from that
+endpoint; not required.
 
 ### D5. Conformance suite gates every release
 Exhaustive dialect types (nothing dropped silently: convert, passthrough, documented downgrade
@@ -125,8 +127,8 @@ the group as the tenant boundary.
   Screens: Sign in (Keycloak in the browser), Accounts, Requests, Settings, and a small Admin
   screen for admins. Core loop: owners connect a subscription and set a public percentage;
   teammates ask for a share of a specific account (percentage, duration, note); owners grant an
-  adjustable amount (capped by the admin's minimum reserve), decline or revoke. It sets up pi,
-  Claude Code, Codex and OpenCode in the background. Mockup: `mockups/app/`.
+  adjustable amount (capped by the admin's minimum reserve), decline or revoke. Settings shows the
+  base URL and the user's API key for tools (D4); the app does not edit tool configs. Mockup: `mockups/app/`.
 - **Web console (Keycloak admin role only).** The full LiteLLM-style console. Admins get all
   user views (overview, usage metrics, models with benchmarks, accounts with the plan-dependent
   sharing editor, keys, tools, notifications) plus the admin console: users and groups with

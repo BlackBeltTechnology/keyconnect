@@ -7,7 +7,7 @@ const state = {
   theme: localStorage.getItem("kc-app-theme") || "dark",
   open: {}, sheet: null, toast: null, draft: {},
   accounts: structuredClone(D.accounts), incoming: structuredClone(D.incoming), outgoing: structuredClone(D.outgoing),
-  tools: structuredClone(D.tools), policy: { ...D.policy },
+  policy: { ...D.policy }, showKey: false,
   prefs: { launchAtLogin: true, notify: true },
 };
 
@@ -47,7 +47,7 @@ function signin() {
   const waiting = state.signin === "waiting";
   return html`<div class="signin">
     <div class="mark">K</div>
-    <div style="display:grid;gap:var(--space-2)"><h1>KeyConnect</h1><p class="muted">Share AI subscriptions with your team. Your tools use them automatically.</p></div>
+    <div style="display:grid;gap:var(--space-2)"><h1>KeyConnect</h1><p class="muted">Share AI subscriptions with your group. Use them from any tool through one endpoint.</p></div>
     ${waiting ? html`<div style="display:grid;gap:var(--space-3)"><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Finish signing in in your browser.</p>${btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" })}</div>`
       : html`<label class="field"><span class="label">Server</span><input class="input" value="${D.server.url}" aria-label="Server address"></label>
         ${btn({ label: "Sign in", ic: "login", kind: "primary block", action: "signin" })}
@@ -161,9 +161,12 @@ function settingsScreen() {
   return html`
     <div class="card"><div class="row"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title" style="display:block">${D.me.name}</span><span class="sub">${D.me.email}</span></span></div>
       <div style="padding:0 var(--space-3) var(--space-3)" class="chips"><span class="badge">${D.me.group}</span>${state.role === "admin" ? html`<span class="badge accent">admin</span>` : ""}<span class="hint" style="margin-left:var(--space-1)">You see and share only inside your group</span></div></div>
-    <div class="section"><div class="section-head"><h2>Tools set up automatically</h2></div><div class="card">
-      ${state.tools.map((t) => html`<div class="row"><span class="grow"><span class="title" style="display:block">${t.name}</span><span class="sub">${t.detail}</span></span>
-        <input type="checkbox" class="switch" aria-label="Set up ${t.name}" ${t.on ? "checked" : ""} ${t.state === "missing" ? "disabled" : ""} data-action="tool" data-arg="${t.id}"></div>`)}</div></div>
+    <div class="section"><div class="section-head"><h2>Use it in your tools</h2></div><div class="card" style="padding:var(--space-3);display:grid;gap:var(--space-3)">
+      <p class="hint">KeyConnect works like any other provider. Add it as a custom provider with this address and key. OpenAI and Anthropic formats both work.</p>
+      <div class="field"><span class="label">Base URL</span><div class="copy-row"><code class="mono-box">${D.server.endpoint}</code>${btn({ ic: "copy", kind: "ghost sm", action: "toast", arg: "Base URL copied", title: "Copy base URL" })}</div></div>
+      <div class="field"><span class="label">Your API key</span><div class="copy-row"><code class="mono-box">${state.showKey ? D.server.key : D.server.key.slice(0, 12) + "••••••••••••"}</code>${btn({ ic: state.showKey ? "eye-off" : "eye", kind: "ghost sm", action: "reveal", title: state.showKey ? "Hide key" : "Show key" })}${btn({ ic: "copy", kind: "ghost sm", action: "toast", arg: "API key copied", title: "Copy API key" })}</div></div>
+      <div class="actions" style="justify-content:space-between">${btn({ label: "Setup guides", ic: "external-link", kind: "ghost sm", action: "toast", arg: "Opens setup guides for pi, Claude Code, Codex, OpenCode (mockup)" })}${btn({ label: "New key", ic: "rotate", kind: "sm", action: "toast", arg: "New key created. The old one stops working in 24 hours." })}</div>
+    </div></div>
     <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
       <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" ${state.prefs.launchAtLogin ? "checked" : ""} data-action="pref" data-arg="launchAtLogin"></label>
       <label class="row"><span class="grow">Notify me about requests</span><input type="checkbox" class="switch" ${state.prefs.notify ? "checked" : ""} data-action="pref" data-arg="notify"></label>
@@ -232,12 +235,11 @@ function windowView() {
   const main = { accounts: accountsScreen, requests: requestsScreen, settings: settingsScreen, admin: adminScreen }[state.screen]();
   const title = { settings: "Settings", admin: "Admin" }[state.screen];
   const back = { settings: "accounts", admin: "settings" }[state.screen];
-  const on = state.tools.filter((t) => t.on).map((t) => t.name);
   return html`<div class="window" role="application" aria-label="KeyConnect">
     <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>KeyConnect</div>
     ${head(title || "KeyConnect", back)}${title ? "" : tabs()}
     <main class="body" id="body">${main}</main>
-    <div class="foot"><span class="dot" aria-hidden="true"></span><span>Connected</span><span class="faint">·</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${on.join(", ")} set up</span></div>
+    <div class="foot"><span class="dot" aria-hidden="true"></span><span>Connected</span><span class="faint">·</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${D.server.url}</span></div>
     ${sheet()}
     ${state.toast ? html`<div class="toast" role="status">${icon("circle-check")}${state.toast}</div>` : ""}
   </div>`;
@@ -292,7 +294,7 @@ const actions = {
     a.share.grants.push({ to: r.from, pct }); state.incoming = state.incoming.filter((x) => x !== r); return `Granted ${D.first(r.from)} ${pct}% of ${a.name}`; },
   decline: (id) => { const r = state.incoming.find((x) => x.id === id); state.incoming = state.incoming.filter((x) => x !== r); return `Declined ${D.first(r.from)}'s request`; },
   theme: (t) => { state.theme = t; localStorage.setItem("kc-app-theme", t); },
-  tool: (id) => { const t = state.tools.find((x) => x.id === id); t.on = !t.on; return `${t.name} ${t.on ? "set up" : "no longer managed"}`; },
+  reveal: () => { state.showKey = !state.showKey; },
   pref: (k) => { state.prefs[k] = !state.prefs[k]; },
   review: () => { state.screen = "requests"; state.osNote = false; },
   "note-off": () => { state.osNote = false; },
