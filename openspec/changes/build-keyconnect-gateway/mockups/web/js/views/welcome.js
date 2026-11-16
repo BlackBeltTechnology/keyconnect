@@ -92,8 +92,8 @@ export const download = () => {
       <div class="stack" style="gap:var(--space-2)">${button({ label: "Open in app", icon: "external-link", action: "open-app", attrs: 'style="width:100%"' })}
         <p class="faint" style="font-size:var(--text-xs)">Already installed? This signs the app in as you with a one-time code.</p></div></div>` })}
     ${panel({ title: "Connect to this server", sub: "Only needed if you don't use Open in app", icon: "plug", body: html`<div class="stack-lg">
-      ${kv([["Server", "keyconnect.northwind-labs.dev"], ["Signed in as", `${me.name} · ${me.group}`], ["Updates", "Automatic, from this server"]])}
-      ${copyable("https://keyconnect.northwind-labs.dev")}</div>` })}
+      ${kv([["Server", "keyconnect.example.com"], ["Signed in as", `${me.name} · ${me.group}`], ["Updates", "Automatic, from this server"]])}
+      ${copyable("https://keyconnect.example.com")}</div>` })}
   </div>
   ${panel({ title: "All downloads", sub: "The same installers work for every team.", flush: true, body: table({ caption: "All installers", columns: [
     { label: "System", key: "os" }, { label: "Package", key: "label" }, { label: "File", render: (r) => html`<code>${r.file}</code>` },

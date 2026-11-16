@@ -14,17 +14,17 @@ export const series = (points, stepSec, base, noise, trend = 0, daily = 0) =>
   });
 export const timeAxis = (points, stepSec) => Array.from({ length: points }, (_, i) => now - (points - i) * stepSec);
 
-export const me = { id: "u1", name: "Ben Miller", email: "ben.miller@northwind-labs.dev", group: "platform", role: "admin" };
+export const me = { id: "u1", name: "Ben Miller", email: "ben.miller@example.com", group: "platform", role: "admin" };
 
 export const users = [
   me,
-  { id: "u2", name: "Priya Raman", email: "priya.raman@northwind-labs.dev", group: "platform", role: "member", spend7d: 182.4, limit: "$300 / week" },
-  { id: "u3", name: "Tomás Herrera", email: "tomas.herrera@northwind-labs.dev", group: "platform", role: "member", spend7d: 96.1, limit: "Default" },
-  { id: "u4", name: "Lena Vogt", email: "lena.vogt@northwind-labs.dev", group: "data-science", role: "member", spend7d: 241.7, limit: "$400 / week" },
-  { id: "u5", name: "Kenji Watanabe", email: "kenji.watanabe@northwind-labs.dev", group: "platform", role: "member", spend7d: 12.3, limit: "Default" },
-  { id: "u6", name: "Marta Kowalska", email: "marta.kowalska@northwind-labs.dev", group: "design", role: "member", spend7d: 33.8, limit: "Default" },
-  { id: "u7", name: "Daniel Okafor", email: "daniel.okafor@northwind-labs.dev", group: "data-science", role: "member", spend7d: 140.2, limit: "Default" },
-  { id: "u8", name: "Sofia Lindqvist", email: "sofia.lindqvist@northwind-labs.dev", group: "design", role: "member", spend7d: 8.9, limit: "Default" },
+  { id: "u2", name: "Priya Raman", email: "priya.raman@example.com", group: "platform", role: "member", spend7d: 182.4, limit: "$300 / week" },
+  { id: "u3", name: "Tomás Herrera", email: "tomas.herrera@example.com", group: "platform", role: "member", spend7d: 96.1, limit: "Default" },
+  { id: "u4", name: "Lena Vogt", email: "lena.vogt@example.com", group: "data-science", role: "member", spend7d: 241.7, limit: "$400 / week" },
+  { id: "u5", name: "Kenji Watanabe", email: "kenji.watanabe@example.com", group: "platform", role: "member", spend7d: 12.3, limit: "Default" },
+  { id: "u6", name: "Marta Kowalska", email: "marta.kowalska@example.com", group: "design", role: "member", spend7d: 33.8, limit: "Default" },
+  { id: "u7", name: "Daniel Okafor", email: "daniel.okafor@example.com", group: "data-science", role: "member", spend7d: 140.2, limit: "Default" },
+  { id: "u8", name: "Sofia Lindqvist", email: "sofia.lindqvist@example.com", group: "design", role: "member", spend7d: 8.9, limit: "Default" },
 ];
 users[0].spend7d = 214.6; users[0].limit = "Admin";
 
@@ -54,11 +54,11 @@ export const providers = {
 
 const W = (label, used, resetMin, split) => ({ label, used, resetMin, split });
 export const accounts = [
-  { id: "a1", provider: "anthropic", label: "Claude Max 20x", identity: "ben.miller@northwind-labs.dev", owner: "u1", plan: "subscription_window", status: "active",
+  { id: "a1", provider: "anthropic", label: "Claude Max 20x", identity: "ben.miller@example.com", owner: "u1", plan: "subscription_window", status: "active",
     windows: [W("5-hour window", 46, 132, { owner: 30, grant: 9, public: 7 }), W("Weekly", 62, 3 * 1440 + 310, { owner: 41, grant: 12, public: 9 })],
     share: { mode: "percent", public: 30, reserve: 40, guestConcurrency: 2, grants: [{ type: "user", subject: "u3", pct: 15 }, { type: "user", subject: "u2", pct: 10 }] },
     tokenExpiresMin: 312, lastRefreshMin: 38, monthlyFee: 200, valueMonth: 1412.6, models: 6 },
-  { id: "a2", provider: "openai-codex", label: "ChatGPT Pro", identity: "priya.raman@northwind-labs.dev", owner: "u2", plan: "subscription_window", status: "active",
+  { id: "a2", provider: "openai-codex", label: "ChatGPT Pro", identity: "priya.raman@example.com", owner: "u2", plan: "subscription_window", status: "active",
     windows: [W("5-hour window", 18, 41, { owner: 12, grant: 0, public: 6 }), W("Weekly", 71, 1440 + 95, { owner: 52, grant: 0, public: 19 })],
     share: { mode: "percent", public: 25, reserve: 50, guestConcurrency: 2, grants: [] }, tokenExpiresMin: 6120, lastRefreshMin: 220, monthlyFee: 200, valueMonth: 968.2, models: 5 },
   { id: "a3", provider: "github-copilot", label: "Copilot Business", identity: "therrera (GitHub)", owner: "u3", plan: "subscription_requests", status: "active",
@@ -67,11 +67,11 @@ export const accounts = [
   { id: "a4", provider: "gemini-cli", label: "Google AI Pro", identity: "lena.vogt@gmail.com", owner: "u4", plan: "subscription_window", status: "expiring",
     windows: [W("Daily requests", 33, 620, { owner: 33, grant: 0, public: 0 })], share: { mode: "percent", public: 0, reserve: 100, guestConcurrency: 0, grants: [{ type: "user", subject: "u7", pct: 40 }] },
     tokenExpiresMin: 47, lastRefreshMin: 1440 * 5, monthlyFee: 20, valueMonth: 121.0, models: 4, warning: "Refresh token unused for 5 days. Keep-alive refresh scheduled in 12 minutes." },
-  { id: "a5", provider: "anthropic", label: "Claude Pro", identity: "kenji.watanabe@northwind-labs.dev", owner: "u5", plan: "subscription_window", status: "needs_reauth",
+  { id: "a5", provider: "anthropic", label: "Claude Pro", identity: "kenji.watanabe@example.com", owner: "u5", plan: "subscription_window", status: "needs_reauth",
     windows: [W("5-hour window", 0, 0, { owner: 0, grant: 0, public: 0 }), W("Weekly", 23, 4 * 1440, { owner: 23, grant: 0, public: 0 })],
     share: { mode: "percent", public: 15, reserve: 70, guestConcurrency: 1, grants: [] }, tokenExpiresMin: -95, lastRefreshMin: 1440 * 2, monthlyFee: 20, valueMonth: 64.3, models: 5,
     warning: "Refresh rejected by Anthropic (invalid_grant). Kenji was notified 1h 35m ago." },
-  { id: "a6", provider: "openai", label: "OpenAI API (platform)", identity: "org-northwind / proj platform", owner: "u1", plan: "metered", status: "active",
+  { id: "a6", provider: "openai", label: "OpenAI API (platform)", identity: "org-platform / proj platform", owner: "u1", plan: "metered", status: "active",
     budget: { unit: "usd", period: "month", cap: 600, used: 287.3 }, share: { mode: "usd", public: 150, period: "week", reserve: 0, guestConcurrency: 4, grants: [{ type: "user", subject: "u5", usd: 100 }] },
     tokenExpiresMin: null, models: 6 },
   { id: "a7", provider: "kimi", label: "Kimi Coding Plan", identity: "marta.k (Moonshot)", owner: "u6", plan: "subscription_window", status: "active",

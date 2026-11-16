@@ -1,6 +1,6 @@
 // Mock data for the KeyConnect desktop app. Shapes mirror the server API the app will call.
 // Groups are isolated tenants: everything below is the viewer's own group.
-export const me = { id: "u-ben", name: "Ben Miller", email: "ben.miller@northwind-labs.dev", group: "platform" };
+export const me = { id: "u-ben", name: "Ben Miller", email: "ben.miller@example.com", group: "platform" };
 
 export const users = {
   "u-ben": { name: "Ben Miller" }, "u-priya": { name: "Priya Raman" }, "u-tomas": { name: "Tomás Herrera" }, "u-kenji": { name: "Kenji Watanabe" },
@@ -61,4 +61,4 @@ export const outgoing = [
 
 export const groupCount = 3; // tenants on this server (admin view)
 
-export const server = { url: "keyconnect.northwind-labs.dev", endpoint: "https://keyconnect.northwind-labs.dev/v1", key: "kc_live_7Hq2mV9xR4tLwP0e", gateway: "1.74.3", update: "1.75.0", conformance: "48 of 48 passed", catalog: "Updated 12 min ago from models.dev", models: 412 };
+export const server = { url: "keyconnect.example.com", endpoint: "https://keyconnect.example.com/v1", key: "kc_live_7Hq2mV9xR4tLwP0e", gateway: "1.74.3", update: "1.75.0", conformance: "48 of 48 passed", catalog: "Updated 12 min ago from models.dev", models: 412 };

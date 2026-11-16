@@ -193,10 +193,10 @@ export function auditView({ empty }) {
 export function settingsView() {
   return html`${pageHead({ title: "System settings", desc: "Connections to Keycloak, the metrics service and the data sources. Secrets are stored encrypted and never shown again." })}
   <div class="grid grid-2">
-    ${panel({ title: "Keycloak", body: html`<div class="stack">${field({ id: "kc-url", label: "Issuer URL", control: input({ id: "kc-url", value: "https://auth.northwind-labs.dev/realms/northwind", mono: true }) })}
+    ${panel({ title: "Keycloak", body: html`<div class="stack">${field({ id: "kc-url", label: "Issuer URL", control: input({ id: "kc-url", value: "https://keyconnect.example.com/auth/realms/keyconnect", mono: true }) })}
       ${field({ id: "kc-client", label: "Client id", control: input({ id: "kc-client", value: "keyconnect", mono: true }) })}${field({ id: "kc-admin", label: "Admin role", hint: "Members with this realm role get the admin console.", control: input({ id: "kc-admin", value: "keyconnect-admin", mono: true }) })}</div>`,
       foot: html`<div class="row-between">${badge("Connected", "ok", "circle-check")}${button({ label: "Test connection", size: "sm" })}</div>` })}
-    ${panel({ title: "Metrics", body: html`<div class="stack">${field({ id: "gf-url", label: "Metrics URL", control: input({ id: "gf-url", value: "https://metrics.northwind-labs.dev", mono: true }) })}
+    ${panel({ title: "Metrics", body: html`<div class="stack">${field({ id: "gf-url", label: "Metrics URL", control: input({ id: "gf-url", value: "https://keyconnect.example.com/metrics", mono: true }) })}
       ${kv([["Login", "Keycloak (same realm)"], ["User dashboards", "KeyConnect KPI API only, scoped per user"], ["Admin dashboards", "Prometheus + KPI API"]])}</div>`, foot: html`<div class="row-between">${badge("Provisioned", "ok", "circle-check")}${button({ label: "Re-provision dashboards", size: "sm" })}</div>` })}
     ${panel({ title: "Artificial Analysis", body: html`<div class="stack">${field({ id: "aa-key", label: "API key", hint: "Free tier, 100 requests a day. KeyConnect uses one per day.", control: input({ id: "aa-key", value: "aa_••••••••••3f1c", mono: true }) })}${toggle({ id: "aa-on", label: "Show benchmarks to users", checked: true })}</div>` })}
     ${panel({ title: "Notifications", body: html`<div class="stack">${toggle({ id: "nt-admin", label: "Notify admins when a gateway update is blocked", checked: true })}${toggle({ id: "nt-src", label: "Notify admins when a data source fails twice", checked: true })}
