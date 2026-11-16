@@ -17,7 +17,7 @@ export const state = {
 };
 
 const ROUTES = [
-  ["/", welcome.landing, { bare: true, public: true, title: "Shared AI subscriptions for teams" }],
+  ["/", welcome.login, { bare: true, public: true, title: "Sign in" }],
   ["/home", welcome.home, { title: "Home" }],
   ["/metrics", metrics.overview, { title: "Overview", section: "Metrics" }],
   ["/metrics/cost", metrics.cost, { title: "Cost and tokens", section: "Metrics" }],
@@ -116,6 +116,7 @@ export function render() {
   document.documentElement.dataset.theme = state.theme;
   const m = match(path());
   if (!state.signedIn && !m.meta.public) { location.replace("#/"); return; }
+  if (state.signedIn && m.meta.public) { location.replace("#/home"); return; }
   document.title = `${m.meta.title} · KeyConnect`;
   const body = renderBody(m);
   const root = document.getElementById("app");
