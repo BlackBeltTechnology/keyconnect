@@ -18,49 +18,22 @@ export const detectOS = () => {
 };
 
 
-/* ---------------- brand panel backgrounds (mockup offers several; pick one) ---------------- */
-export const BACKGROUNDS = [["none", "Plain"], ["dots", "Dot grid"], ["bars", "Quota bars"], ["network", "Accounts to one endpoint"], ["gauges", "Window gauges"], ["contours", "Contour lines"]];
+/* ---------------- brand panel background: animated quota bars (approved) ---------------- */
 const rnd = (seed) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-
-function bgArt(kind) {
-  if (kind === "none") return "";
-  if (kind === "dots") return html`<div class="lg-bg lg-bg-dots" aria-hidden="true"></div>`;
-  if (kind === "bars") {
-    const r = rnd(7); const rows = Array.from({ length: 14 }, (_, i) => {
-      const y = 40 + i * 44; const o = 20 + r() * 260, g = 30 + r() * 120, p = 20 + r() * 90; const x = 760 - (o + g + p) - r() * 140;
-      const d = (r() * -9).toFixed(2), t = (7 + r() * 5).toFixed(1);
-      return html`<g transform="translate(${x.toFixed(0)} ${y})"><g class="kc-bar" style="animation-duration:${t}s;animation-delay:${d}s"><rect width="${o.toFixed(0)}" height="10" rx="5" style="fill:var(--quota-owner)"/><rect x="${(o + 4).toFixed(0)}" width="${g.toFixed(0)}" height="10" rx="5" style="fill:var(--quota-grant)"/><rect x="${(o + g + 8).toFixed(0)}" width="${p.toFixed(0)}" height="10" rx="5" style="fill:var(--quota-public)"/></g></g>`;
-    });
-    return html`<svg class="lg-bg lg-bg-fade-left" viewBox="0 0 800 680" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${rows}</svg>`;
-  }
-  if (kind === "network") {
-    const cx = 600, cy = 340; const r = rnd(3);
-    const nodes = Array.from({ length: 18 }, (_, i) => { const a = (i / 18) * Math.PI * 2 + r() * 0.3; const d = 170 + r() * 190; return [cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.85, i % 3]; });
-    const col = ["var(--quota-owner)", "var(--quota-grant)", "var(--quota-public)"];
-    return html`<svg class="lg-bg lg-bg-fade-left" viewBox="0 0 800 680" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
-      ${nodes.map(([x, y]) => { const d = `M${x.toFixed(0)} ${y.toFixed(0)} Q ${((x + cx) / 2 + 30).toFixed(0)} ${((y + cy) / 2 - 30).toFixed(0)} ${cx} ${cy}`;
-        return html`<path d="${d}" style="stroke:var(--border-strong);fill:none" stroke-width="1"/><path class="kc-flow" d="${d}" pathLength="100" style="stroke:var(--accent);fill:none;animation-delay:${(r() * -4).toFixed(2)}s" stroke-width="1.5"/>`; })}
-      ${nodes.map(([x, y, k]) => html`<circle class="kc-node" cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${k === 0 ? 7 : 5}" style="fill:${col[k]};animation-delay:${(r() * -3).toFixed(2)}s"/>`)}
-      <circle class="kc-pulse" cx="${cx}" cy="${cy}" r="34" style="fill:none;stroke:var(--accent)" stroke-width="2"/>
-      <circle cx="${cx}" cy="${cy}" r="34" style="fill:var(--surface);stroke:var(--accent)" stroke-width="2"/><circle cx="${cx}" cy="${cy}" r="10" style="fill:var(--accent)"/></svg>`;
-  }
-  if (kind === "gauges") {
-    const arc = (r, pct, color, w) => { const c = 2 * Math.PI * r; return html`<g class="kc-spin" style="animation-duration:${(40 + r / 4).toFixed(0)}s;animation-direction:${r % 100 ? "reverse" : "normal"}"><circle cx="620" cy="340" r="${r}" fill="none" stroke-width="${w}" stroke-linecap="round" style="stroke:${color}" stroke-dasharray="${(c * pct).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 620 340)"/></g>`; };
-    return html`<svg class="lg-bg lg-bg-fade-left" viewBox="0 0 800 680" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
-      ${[90, 140, 190, 240, 290].map((r) => html`<circle cx="620" cy="340" r="${r}" fill="none" stroke-width="10" style="stroke:var(--surface-3)"/>`)}
-      ${arc(90, 0.46, "var(--quota-owner)", 10)}${arc(140, 0.62, "var(--quota-grant)", 10)}${arc(190, 0.33, "var(--quota-public)", 10)}${arc(240, 0.71, "var(--quota-owner)", 10)}${arc(290, 0.18, "var(--quota-grant)", 10)}</svg>`;
-  }
-  if (kind === "contours") {
-    const lines = Array.from({ length: 16 }, (_, i) => { const k = i * 26; return html`<path class="kc-wave" d="M ${-250} ${120 + k} C 0 ${40 + k * 1.1}, 220 ${260 + k * 0.8}, 420 ${150 + k} S 700 ${90 + k * 1.2}, 900 ${180 + k} S 1100 ${120 + k}, 1250 ${160 + k}" fill="none" stroke-width="1" style="stroke:${i % 5 === 0 ? "var(--accent)" : "var(--border-strong)"};animation-delay:${(i * -0.7).toFixed(1)}s"/>`; });
-    return html`<svg class="lg-bg lg-bg-fade-left" viewBox="0 0 800 680" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${lines}</svg>`;
-  }
-  return "";
+function quotaBars() {
+  const r = rnd(7);
+  const rows = Array.from({ length: 14 }, (_, i) => {
+    const y = 40 + i * 44; const o = 20 + r() * 260, g = 30 + r() * 120, p = 20 + r() * 90; const x = 760 - (o + g + p) - r() * 140;
+    const d = (r() * -9).toFixed(2), t = (7 + r() * 5).toFixed(1);
+    return html`<g transform="translate(${x.toFixed(0)} ${y})"><g class="kc-bar" style="animation-duration:${t}s;animation-delay:${d}s"><rect width="${o.toFixed(0)}" height="10" rx="5" style="fill:var(--quota-owner)"/><rect x="${(o + 4).toFixed(0)}" width="${g.toFixed(0)}" height="10" rx="5" style="fill:var(--quota-grant)"/><rect x="${(o + g + 8).toFixed(0)}" width="${p.toFixed(0)}" height="10" rx="5" style="fill:var(--quota-public)"/></g></g>`;
+  });
+  return html`<svg class="lg-bg lg-bg-fade-left" viewBox="0 0 800 680" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${rows}</svg>`;
 }
 
 /* ---------------- login: the only public page ---------------- */
 export const login = () => html`<div class="lg">
-  <section class="lg-brand" aria-labelledby="lg-h" data-bg="${state.bg}">
-    ${bgArt(state.bg)}
+  <section class="lg-brand" aria-labelledby="lg-h">
+    ${quotaBars()}
     <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
     <div class="lg-copy">
       <h1 id="lg-h">One team. Every AI subscription.</h1>
@@ -72,8 +45,6 @@ export const login = () => html`<div class="lg">
     <div class="lg-tools">${button({ icon: state.theme === "light" ? "moon" : "sun", variant: "ghost", title: { dark: "Switch to light theme", light: "Switch to high contrast theme", contrast: "Switch to dark theme" }[state.theme] || "Switch theme", action: "cycle-theme" })}</div>
     ${state.signedIn ? downloadCard() : signInCard()}
     <p class="lg-foot faint">KeyConnect 0.9.0 · Self-hosted</p>
-    <div class="mock-panel" aria-label="Mockup controls (not part of the product)"><strong class="faint">Mockup</strong>
-      <label class="sr-only" for="demo-bg">Background</label><select id="demo-bg" class="select" data-change="bg">${BACKGROUNDS.map(([id, label]) => html`<option value="${id}" ${state.bg === id ? "selected" : ""}>${label}</option>`)}</select></div>
   </main>
 </div>`;
 

@@ -251,23 +251,11 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .lg-brand > :not(.lg-bg) { position: relative; z-index: 1; }
 .lg-bg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 .lg-bg-fade-left { opacity: 0.55; -webkit-mask-image: linear-gradient(to right, transparent 42%, #000 80%); mask-image: linear-gradient(to right, transparent 42%, #000 80%); }
-.lg-bg-dots { inset: -22px; width: calc(100% + 44px); height: calc(100% + 44px); animation: kc-drift 6s linear infinite; background-image: radial-gradient(var(--border-strong) 1px, transparent 1.5px); background-size: 22px 22px; -webkit-mask-image: radial-gradient(ellipse at 80% 40%, #000 10%, transparent 70%); mask-image: radial-gradient(ellipse at 80% 40%, #000 10%, transparent 70%); }
 [data-theme="light"] .lg-bg-fade-left { opacity: 0.7; }
 .lg-copy { max-width: 46ch; margin-top: auto; flex: none; }
-/* background motion: transform/opacity only (stroke-dashoffset for the network flow), off for reduced motion */
-@keyframes kc-drift { to { transform: translate(-22px, -22px); } }
+/* background motion: quota bars breathe (transform only), off for reduced motion */
 .kc-bar { transform-box: fill-box; transform-origin: left center; animation: kc-bar 9s ease-in-out infinite alternate; }
 @keyframes kc-bar { 0% { transform: scaleX(0.55); } 50% { transform: scaleX(1); } 100% { transform: scaleX(0.75); } }
-.kc-flow { stroke-dasharray: 6 94; animation: kc-flow 4s linear infinite; }
-@keyframes kc-flow { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
-.kc-node { transform-box: fill-box; transform-origin: center; animation: kc-node 3s ease-in-out infinite; }
-@keyframes kc-node { 50% { transform: scale(1.35); opacity: 0.7; } }
-.kc-pulse { transform-box: fill-box; transform-origin: center; animation: kc-pulse 2.8s ease-out infinite; }
-@keyframes kc-pulse { from { transform: scale(1); opacity: 0.8; } to { transform: scale(2.6); opacity: 0; } }
-.kc-spin { transform-box: view-box; transform-origin: 620px 340px; animation: kc-spin 60s linear infinite; }
-@keyframes kc-spin { to { transform: rotate(360deg); } }
-.kc-wave { animation: kc-wave 14s ease-in-out infinite alternate; }
-@keyframes kc-wave { from { transform: translate(0, -6px); } to { transform: translate(-200px, 6px); } }
 @media (prefers-reduced-motion: reduce) { .lg-bg, .lg-bg * { animation: none !important; } }
 .lg-copy h1 { font-size: clamp(2rem, 3.6vw, 2.75rem); line-height: 1.08; letter-spacing: -0.03em; max-width: 14ch; }
 .lg-copy p { margin-top: var(--space-4); color: var(--text-muted); font-size: var(--text-lg); line-height: 1.6; }

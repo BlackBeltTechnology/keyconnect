@@ -130,7 +130,7 @@ the group as the tenant boundary.
   amount (capped by the admin's minimum reserve), decline or revoke. Settings shows the base URL
   and the user's API key for tools (D4). Mockup: `mockups/app/`.
 - **Web frontend: one front page, then metrics and admin.** The front page is a split screen:
-  headline, a one-paragraph description and a real screenshot of the desktop app on the left. On
+  headline, a one-paragraph description and a real screenshot of the desktop app on the left, over a slowly animated background of quota split bars (off for reduced motion). On
   the right, signed-out visitors see the sign-in form (email, password, show password, forgot
   password, keep me signed in, then a two-step code or security key; optional GitHub and company
   SSO buttons); after sign-in the same page shows the

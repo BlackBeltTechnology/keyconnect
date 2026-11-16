@@ -13,7 +13,6 @@ export const state = {
   theme: localStorage.getItem("kc-theme") || "dark",
   role: localStorage.getItem("kc-role") || "admin",
   signedIn: localStorage.getItem("kc-signed-in") !== "0",
-  bg: localStorage.getItem("kc-bg") || "bars",
   demo: "normal", range: "24h", nav: "closed", overlay: null, toasts: [], ui: {},
 };
 
@@ -167,7 +166,6 @@ document.addEventListener("submit", (e) => {
 document.addEventListener("change", (e) => {
   const el = e.target;
   if (el.dataset.change === "demo") { state.demo = el.value; render(); return; }
-  if (el.dataset.change === "bg") { state.bg = el.value; localStorage.setItem("kc-bg", el.value); render(); return; }
   if (el.id === "m-group") { state.ui.metricsGroup = el.value; render(); return; }
   if (el.dataset.change === "role") { state.role = el.value; localStorage.setItem("kc-role", el.value); render(); return; }
   const fn = el.dataset.action && ACTIONS[el.dataset.action];
