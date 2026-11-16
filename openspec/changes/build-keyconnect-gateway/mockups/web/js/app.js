@@ -94,12 +94,15 @@ function shell(meta, body) {
   ${demoPanel()}`;
 }
 
-function demoPanel() {
+function demoPanel(front) {
   return html`<div class="mock-panel" aria-label="Mockup controls (not part of the product)"><strong class="faint">Mockup</strong>
+    <label class="sr-only" for="demo-auth">Front page state</label>
+    <select id="demo-auth" class="select" data-change="auth"><option value="1" ${state.signedIn ? "selected" : ""}>signed in</option><option value="0" ${state.signedIn ? "" : "selected"}>signed out</option></select>
+    ${front ? "" : html`
     <label class="sr-only" for="demo-state">Preview state</label>
     <select id="demo-state" class="select" data-change="demo">${["normal", "loading", "empty", "error"].map((d) => html`<option value="${d}" ${state.demo === d ? "selected" : ""}>${d}</option>`)}</select>
     <label class="sr-only" for="demo-role">Role</label>
-    <select id="demo-role" class="select" data-change="role"><option value="admin" ${state.role === "admin" ? "selected" : ""}>admin</option><option value="member" ${state.role === "member" ? "selected" : ""}>member</option></select>
+    <select id="demo-role" class="select" data-change="role"><option value="admin" ${state.role === "admin" ? "selected" : ""}>admin</option><option value="member" ${state.role === "member" ? "selected" : ""}>member</option></select>`}
   </div>`;
 }
 
@@ -114,11 +117,11 @@ export function render() {
   destroyCharts();
   document.documentElement.dataset.theme = state.theme;
   const m = match(path());
-  if (!state.signedIn && !m.meta.public) { location.replace("#/"); return; }
+  if (!state.signedIn && !m.meta.public) { state.signedIn = true; localStorage.setItem("kc-signed-in", "1"); } // mockup: preview any page directly (production redirects to Keycloak, design D14)
   document.title = `${m.meta.title} · KeyConnect`;
   const body = renderBody(m);
   const root = document.getElementById("app");
-  root.innerHTML = toString(m.meta.bare ? body : shell(m.meta, body));
+  root.innerHTML = toString(m.meta.bare ? html`${body}${demoPanel(true)}` : shell(m.meta, body));
   document.getElementById("overlay-root").innerHTML = state.overlay ? toString(state.overlay()) : "";
   document.getElementById("toast-root").innerHTML = toString(html`${state.toasts.map((t) => html`<div class="toast" role="status">${icon(t.icon || "circle-check")}<div class="grow"><strong>${t.title}</strong>${t.body ? html`<div class="muted">${t.body}</div>` : ""}</div></div>`)}`);
   requestAnimationFrame(mountCharts);
@@ -167,6 +170,7 @@ document.addEventListener("change", (e) => {
   const el = e.target;
   if (el.dataset.change === "demo") { state.demo = el.value; render(); return; }
   if (el.id === "m-group") { state.ui.metricsGroup = el.value; render(); return; }
+  if (el.dataset.change === "auth") { state.signedIn = el.value === "1"; localStorage.setItem("kc-signed-in", el.value); render(); return; }
   if (el.dataset.change === "role") { state.role = el.value; localStorage.setItem("kc-role", el.value); render(); return; }
   const fn = el.dataset.action && ACTIONS[el.dataset.action];
   if (fn) fn(el, e);

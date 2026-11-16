@@ -9,7 +9,7 @@ Web frontend mockup. `/` is the front page (public): Sign in when signed out, th
 | `styles/base.css` | Reset, typography, layout utilities (`row`, `stack`, `grid-*`). |
 | `assets/` | `app-dark.png`, `app-light.png`: real screenshots of the desktop app mock for the login page (swapped by theme via `.only-dark`/`.only-light`). |
 | `styles/components.css` | Login (`.lg-*`), shell, buttons, forms, tabs, badges, panels, quota bars, tables, overlays, mockup panel. |
-| `js/app.js` | `submit` listener routes `form[data-form]` to `welcome.submitLogin`; auth gate in `render` (`meta.public` only for Sign in; `state.signedIn`, `sign-out`); `ROUTES` (login, 6 metrics tabs, admin), `NAV_USER` (Metrics section) + `NAV_ADMIN`; `renderBody` gates `meta.admin` routes; shell, event delegation (`data-action`), overlays, toasts, mockup controls (state/role). |
+| `js/app.js` | `submit` listener routes `form[data-form]` to `welcome.submitLogin`; auth gate in `render` (`meta.public` only for Sign in; `state.signedIn`, `sign-out`); `ROUTES` (login, 6 metrics tabs, admin), `NAV_USER` (Metrics section) + `NAV_ADMIN`; `renderBody` gates `meta.admin` routes; shell, event delegation (`data-action`), overlays, toasts, mockup controls (state/role).. Mockup never gates pages: deep links open signed in; `demoPanel` has signed in / signed out (also on front page), plus state and role on inner pages |
 | `js/lib/html.js` | `html` tagged template with escaping, `raw`, `cls`. JSX-like semantics for 1:1 React port. |
 | `js/lib/format.js` | Number/currency/token/duration formatters. |
 | `js/lib/charts.js` | `chart` (uPlot, token-themed), `gauge`, `scatter`, `barList`; `mountCharts` after render. |
