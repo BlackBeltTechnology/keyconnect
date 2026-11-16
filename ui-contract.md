@@ -22,7 +22,7 @@ Every screen must pass WCAG 2.2 AA (axe) in all three.
 - **Type**: `--font-sans` Geist, `--font-mono` Geist Mono (all numbers, ids, code). Scale `--text-xs` … `--text-3xl`.
 - **Space**: 4px grid `--space-1` … `--space-12`. **Radius**: one soft scale `--radius-sm|md|lg|full`.
 - **Layers** (only allowed z-index values): `--z-base`, `--z-sticky`, `--z-dropdown`, `--z-overlay`, `--z-modal`, `--z-toast`.
-- **Motion**: `--dur-fast`, `--dur-normal`, `--ease`; only `transform`/`opacity` animate; reduced motion honoured.
+- **Motion**: `--dur-fast`, `--dur-normal`, `--ease`; only `transform`/`opacity` animate (exception: `stroke-dashoffset` for the front-page flow lines); ambient background motion is slow (4 to 60 s loops), decorative, `aria-hidden`, and fully off under `prefers-reduced-motion`.
 
 ## Component inventory (one component each on promote)
 ### Desktop app
