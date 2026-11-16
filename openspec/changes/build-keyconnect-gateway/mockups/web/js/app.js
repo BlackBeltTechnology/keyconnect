@@ -5,17 +5,24 @@ import { icon, button, avatar, skeletonPanels, errorState } from "./components/u
 import { me, events, accounts } from "./data/mock.js";
 import * as user from "./views/user.js";
 import * as acct from "./views/accounts.js";
+import * as metrics from "./views/metrics.js";
 import * as admin from "./views/admin.js";
 
 export const state = {
   theme: localStorage.getItem("kc-theme") || "dark",
   role: localStorage.getItem("kc-role") || "admin",
+  signedIn: localStorage.getItem("kc-signed-in") !== "0",
   demo: "normal", range: "24h", nav: "closed", overlay: null, toasts: [], ui: {},
 };
 
 const ROUTES = [
   ["/login", user.login, { bare: true, title: "Sign in" }],
-  ["/", user.usage, { title: "Metrics" }],
+  ["/", metrics.overview, { title: "Overview", section: "Metrics" }],
+  ["/metrics/cost", metrics.cost, { title: "Cost and tokens", section: "Metrics" }],
+  ["/metrics/performance", metrics.performance, { title: "Performance", section: "Metrics" }],
+  ["/metrics/reliability", metrics.reliability, { title: "Reliability", section: "Metrics" }],
+  ["/metrics/accounts", metrics.accountsView, { title: "Accounts", section: "Metrics" }],
+  ["/metrics/people", metrics.people, { title: "People", section: "Metrics" }],
   ["/accounts/:id", acct.detail, { title: "Account", admin: true, parent: ["All accounts", "#/admin/accounts"] }],
   ["/admin", admin.overview, { title: "Admin overview", admin: true }],
   ["/admin/users", admin.users, { title: "Groups and users", admin: true }],
@@ -28,7 +35,10 @@ const ROUTES = [
   ["/admin/settings", admin.settingsView, { title: "System settings", admin: true }],
 ];
 
-const NAV_USER = [["/", "Metrics", "chart-line"]];
+const NAV_USER = [
+  ["/", "Overview", "layout-dashboard"], ["/metrics/cost", "Cost and tokens", "coins"], ["/metrics/performance", "Performance", "bolt"],
+  ["/metrics/reliability", "Reliability", "shield-check"], ["/metrics/accounts", "Accounts", "gauge"], ["/metrics/people", "People", "users"],
+];
 const NAV_ADMIN = [
   ["/admin", "Overview", "gauge"], ["/admin/users", "Groups and users", "users"], ["/admin/accounts", "All accounts", "database"],
   ["/admin/policies", "Sharing and limits", "scale"], ["/admin/catalog", "Model catalog", "layers-intersect"], ["/admin/routing", "Routing", "route"],
@@ -55,17 +65,17 @@ function shell(meta, body) {
     return html`<a class="nav-link" href="#${href}" ${active ? html`aria-current="page"` : ""}>${icon(ic)}<span>${label}</span>${count ? html`<span class="count badge badge-accent">${count}</span>` : ""}</a>`;
   };
   const crumbs = meta.parent ? html`<a href="${meta.parent[1]}" class="muted">${meta.parent[0]}</a>${icon("chevron-right", "icon-sm")}<strong>${meta.title}</strong>`
-    : html`${meta.admin ? html`<span>Admin</span>${icon("chevron-right", "icon-sm")}` : ""}<strong>${meta.title}</strong>`;
+    : html`${meta.admin ? html`<span>Admin</span>${icon("chevron-right", "icon-sm")}` : meta.section ? html`<span>${meta.section}</span>${icon("chevron-right", "icon-sm")}` : ""}<strong>${meta.title}</strong>`;
   return html`<a class="skip-link" href="#main">Skip to content</a>
   <div class="shell" data-nav="${state.nav}">
     <nav class="sidebar" aria-label="Main">
       <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
-      ${NAV_USER.map(navLink)}
+      <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
       ${state.role === "admin" ? html`<div class="nav-section">Admin</div>${NAV_ADMIN.map(navLink)}` : ""}
       <div class="sidebar-foot stack" style="gap:var(--space-2)">
         <div class="row" style="padding:var(--space-2)">${avatar(me.name)}<div class="grow" style="font-size:var(--text-sm)"><div>${me.name}</div>
           <div class="faint" style="font-size:var(--text-xs)">${state.role === "admin" ? "Administrator" : "Member"} · Keycloak</div></div>
-          ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", href: "#/login" })}</div>
+          ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", action: "sign-out" })}</div>
       </div>
     </nav>
     <div class="main">
@@ -101,6 +111,7 @@ function renderBody(m) {
 export function render() {
   destroyCharts();
   document.documentElement.dataset.theme = state.theme;
+  if (!state.signedIn && path() !== "/login") { location.replace("#/login"); return; }
   const m = match(path());
   document.title = `${m.meta.title} · KeyConnect`;
   const body = renderBody(m);
@@ -127,7 +138,8 @@ const ACTIONS = {
   copy: (el) => { navigator.clipboard?.writeText(el.dataset.copy); toast("Copied to clipboard"); },
   retry: () => { state.demo = "normal"; render(); },
   ui: (el) => { state.ui[el.dataset.key] = el.dataset.value; render(); },
-  ...user.actions, ...acct.actions, ...admin.actions,
+  ...user.actions, ...acct.actions, ...admin.actions, ...metrics.actions,
+  "sign-out": () => { state.signedIn = false; localStorage.setItem("kc-signed-in", "0"); location.hash = "#/login"; },
 };
 
 document.addEventListener("click", (e) => {
@@ -148,6 +160,7 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("change", (e) => {
   const el = e.target;
   if (el.dataset.change === "demo") { state.demo = el.value; render(); return; }
+  if (el.id === "m-group") { state.ui.metricsGroup = el.value; render(); return; }
   if (el.dataset.change === "role") { state.role = el.value; localStorage.setItem("kc-role", el.value); render(); return; }
   const fn = el.dataset.action && ACTIONS[el.dataset.action];
   if (fn) fn(el, e);

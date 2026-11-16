@@ -129,14 +129,16 @@ the group as the tenant boundary.
   for a share of a specific account (percentage, duration, note); owners grant an adjustable
   amount (capped by the admin's minimum reserve), decline or revoke. Settings shows the base URL
   and the user's API key for tools (D4). Mockup: `mockups/app/`.
-- **Web frontend (everyone): metrics, plus admin for admins.** Every user signs in and sees
-  Metrics: requests, tokens, cost, latency, time to first token, errors, sticky routing and a
-  per-model breakdown, scoped to "Me" or "My group"; admins also get "All groups" with a group
-  filter. "Open full metrics" opens the embedded metrics tool (never named in the UI) for custom
-  queries. Admins additionally get the admin console: overview, groups and users, all accounts
-  (with account detail), sharing and limits, model catalog, routing, gateway updates, audit log
-  and system settings. Account management, requests, keys and tool setup are not in the web
-  frontend; they live in the desktop app. Mockup: `mockups/web/`.
+- **Web frontend (signed-in users): metrics, plus admin for admins.** Every page needs a
+  Keycloak sign-in; signed-out visitors land on Sign in. Metrics has six tabs: Overview, Cost and
+  tokens, Performance, Reliability, Accounts (quota use per account with the split bar) and
+  People (usage per person). Every tab shares one header: scope "Me" or "My group", time range,
+  and "Open full metrics" (the embedded metrics tool, never named in the UI). Members only ever
+  see their own group; the server enforces this on every query. Admins also get "All groups"
+  with a group filter, plus the admin console: overview, groups and users, all accounts (with
+  account detail), sharing and limits, model catalog, routing, gateway updates, audit log and
+  system settings. Account management, requests, keys and tool setup live in the desktop app.
+  Mockup: `mockups/web/`.
 - Both use the same tokens, three themes and quota colours (`ui-contract.md`). People, groups
   and roles stay in Keycloak.
 

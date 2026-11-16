@@ -8,7 +8,7 @@ Design Read: `native utility app · developers and team admins · calm, small, g
 
 Two surfaces, one token set:
 - **Desktop app** (`mockups/app/`, everyone, where the work happens): one 400 px window (Tauri) plus tray and system notifications. Screens: Sign in, Accounts, Requests, Settings, Admin (role-gated). Secondary detail opens as a bottom sheet inside the window. Density 5.
-- **Web frontend** (`mockups/web/`, everyone): sidebar shell with Metrics (scope Me / My group; admins All groups) and, for the admin role, the admin console. No account management, requests, keys or tool setup here. Density 7, metrics-dense.
+- **Web frontend** (`mockups/web/`, signed-in users): sidebar with a Metrics section (Overview, Cost and tokens, Performance, Reliability, Accounts, People) and, for admins, the Admin section. Every metrics tab starts with the shared header: scope segmented Me / My group (admins: All groups + group filter), time range, Open full metrics. No account management, requests, keys or tool setup here. Density 7.
 
 ## Themes
 `dark` (default), `light`, `contrast` (high-contrast dark). Each theme defines the same token set.
