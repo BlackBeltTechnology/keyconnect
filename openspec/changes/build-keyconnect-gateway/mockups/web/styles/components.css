@@ -123,12 +123,15 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .quota-seg.owner { background: var(--quota-owner); } .quota-seg.grant { background: var(--quota-grant); }
 .quota-seg.public { background: var(--quota-public); }
 .quota-seg + .quota-seg { border-left: 2px solid var(--surface); }
+.quota-track { height: 10px; }
 .quota-seg.me { background: var(--accent); } .quota-seg.used { background: var(--text-muted); }
 .quota-seg.warn { background: var(--warn); } .quota-seg.danger { background: var(--danger); }
-.quota-key { display: inline-flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
-.quota-key .sw { width: 8px; height: 8px; border-radius: 2px; margin-left: var(--space-2); }
-.quota-key .sw:first-child { margin-left: 0; }
+.quota-key { display: inline-flex; align-items: center; gap: var(--space-1) var(--space-3); flex-wrap: wrap; }
+.quota-key-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.quota-key-item b { font-weight: 500; color: var(--text); font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+.quota-key .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .sw.owner { background: var(--quota-owner); } .sw.grant { background: var(--quota-grant); } .sw.public { background: var(--quota-public); }
+.sw.free { background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--border-strong, var(--border)); }
 .quota-marker { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); }
 .quota-meta { font-size: var(--text-xs); color: var(--text-muted); display: flex; justify-content: space-between; gap: var(--space-2); }
 

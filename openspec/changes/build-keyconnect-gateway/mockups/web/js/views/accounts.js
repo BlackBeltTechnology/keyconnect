@@ -2,23 +2,30 @@
 import { html } from "../lib/html.js";
 import { chart, gauge } from "../lib/charts.js";
 import * as f from "../lib/format.js";
-import { icon, button, badge, panel, statPanel, quotaBar, usageTone, table, tabs, segmented, field, input, select, toggle, alert, emptyState,
+import { icon, button, badge, panel, statPanel, quotaBar, quotaKey, usageTone, table, tabs, segmented, field, input, select, toggle, alert, emptyState,
   kv, pageHead, modal, status, planBadge, providerLogo, avatar, steps, copyable } from "../components/ui.js";
 import { me, accounts, providers, users, groups, userById, accountById, series, timeAxis, policy } from "../data/mock.js";
 import { state, render, openOverlay, closeOverlay, toast } from "../app.js";
 import { myCapacity, reserveOf } from "./user.js";
 
 const ownerName = (a) => (a.owner === me.id ? "You" : userById(a.owner).name);
+/** One split bar, labelled in place: owner (named), named grants, public, free. Used by list + detail. */
+export function splitBar(a, w, { marker, right, compact } = {}) {
+  const who = a.owner === me.id ? "You" : userById(a.owner).name.split(" ")[0];
+  const items = [{ kind: "owner", label: compact ? who : `${who} (owner)`, pct: w.split.owner }, { kind: "grant", label: compact ? "Grants" : "Named grants", pct: w.split.grant }, { kind: "public", label: "Public", pct: w.split.public }];
+  return quotaBar({ label: w.label, right: `${f.pct(w.used)} used`, marker, aria: `${a.label} ${w.label}`,
+    segments: items.map((i) => ({ pct: i.pct, kind: i.kind, label: `${i.label}: ${Math.round(i.pct)}%` })),
+    meta: html`${quotaKey(items, compact ? null : 100 - w.used)}${right || ""}` });
+}
+
 const subjectName = (g) => (g.type === "group" ? `Group: ${g.subject}` : userById(g.subject).name);
 
 function capacityCell(a) {
   if (a.windows) {
-    return html`<div class="stack" style="gap:var(--space-2);min-width:220px">${a.windows.map((w) => quotaBar({ label: w.label, right: `${f.pct(w.used)} used`,
-      segments: [{ pct: w.split.owner, kind: "owner", label: "Owner" }, { pct: w.split.grant, kind: "grant", label: "Grants" }, { pct: w.split.public, kind: "public", label: "Public" }],
-      aria: `${a.label} ${w.label}` }))}</div>`;
+    return html`<div class="stack" style="gap:var(--space-3);min-width:320px">${a.windows.map((w) => splitBar(a, w, { compact: true }))}</div>`;
   }
   const b = a.budget; const used = (b.used / b.cap) * 100;
-  return html`<div style="min-width:220px">${quotaBar({ label: b.period === "balance" ? "Prepaid balance" : `Budget per ${b.period}`, right: b.unit === "usd" ? `${f.usd(b.used)} of ${f.usd(b.cap)}` : `${f.tokens(b.used)} of ${f.tokens(b.cap)}`,
+  return html`<div style="min-width:320px">${quotaBar({ label: b.period === "balance" ? "Prepaid balance" : `Budget per ${b.period}`, right: b.unit === "usd" ? `${f.usd(b.used)} of ${f.usd(b.cap)}` : `${f.tokens(b.used)} of ${f.tokens(b.cap)}`,
     segments: [{ pct: used, kind: usageTone(used) }] })}</div>`;
 }
 
@@ -35,8 +42,6 @@ export function list({ empty }) {
   return html`${pageHead({ title: "Accounts", desc: "Subscription and API accounts. Owners decide how much of each account others may use. Quota is read live from the providers.",
     actions: button({ label: "Connect account", icon: "plus", variant: "primary", href: "#/accounts/new" }) })}
   ${tabs([{ id: "mine", label: "My accounts", count: accounts.filter((a) => a.owner === me.id).length }, { id: "shared", label: "Shared with me", count: accounts.filter((a) => a.owner !== me.id && myCapacity(a).pct > 0).length }, { id: "all", label: "All accounts", count: accounts.length }], tab, "acct-tab")}
-  <div class="row wrap" style="gap:var(--space-4);margin-bottom:var(--space-3);font-size:var(--text-xs)" aria-hidden="true">
-    <span class="row"><span class="quota-seg owner" style="width:12px;height:6px;border-radius:2px"></span>Owner use</span><span class="row"><span class="quota-seg grant" style="width:12px;height:6px;border-radius:2px"></span>Named grants</span><span class="row"><span class="quota-seg public" style="width:12px;height:6px;border-radius:2px"></span>Public share use</span></div>
   ${panel({ flush: true, body: table({ caption: "Accounts", columns: [
     { label: "Account", render: (a) => html`<div class="row">${providerLogo(providers[a.provider])}<div class="cell-main"><a href="#/accounts/${a.id}" style="color:var(--text)">${a.label}</a><small>${providers[a.provider].name} · ${a.identity}</small></div></div>` },
     { label: "Owner", render: ownerName }, { label: "Plan", render: (a) => planBadge(a.plan) },
@@ -73,9 +78,7 @@ function overviewTab(a) {
       ${statPanel({ label: "Models available", value: a.models, sub: "Asked from the provider with this account's token, hourly" })}
     </div>
     <div class="grid grid-2">
-      ${panel({ title: "Quota split", sub: "How the current window is used", body: a.windows ? html`<div class="stack">${a.windows.map((w) => quotaBar({ label: w.label, right: `${f.pct(w.used)} used`,
-          segments: [{ pct: w.split.owner, kind: "owner", label: "Owner" }, { pct: w.split.grant, kind: "grant", label: "Grants" }, { pct: w.split.public, kind: "public", label: "Public" }],
-          marker: 100 - reserveOf(a), meta: html`<span class="quota-key"><i class="sw owner"></i>Owner ${f.pct(w.split.owner)}<i class="sw grant"></i>Grants ${f.pct(w.split.grant)}<i class="sw public"></i>Public ${f.pct(w.split.public)}</span><span>Owner reserve from ${100 - reserveOf(a)}%</span>` }))}</div>`
+      ${panel({ title: "Quota split", sub: "How the current window is used", body: a.windows ? html`<div class="stack">${a.windows.map((w) => splitBar(a, w, { marker: 100 - reserveOf(a), right: html`<span>Reserve line: ${100 - reserveOf(a)}%</span>` }))}</div>`
         : html`<p class="muted">Pay-per-token accounts are limited by the caps on the Sharing tab, not by provider windows.</p>` })}
       ${panel({ title: "Token health", sub: "Refreshed by the server, never by your laptop", body: a.tokenExpiresMin == null ? html`<p class="muted">This account uses an API key. Nothing to refresh.</p>` : kv([
         ["Access token", a.tokenExpiresMin < 0 ? html`<span class="danger">expired ${f.duration(-a.tokenExpiresMin)} ago</span>` : `valid for ${f.duration(a.tokenExpiresMin)}`],
@@ -108,7 +111,7 @@ function sharingTab(a, mine) {
             ${ro ? "" : button({ icon: "x", size: "sm", variant: "ghost", title: `Remove grant for ${subjectName(g)}`, action: "grant-remove", attrs: `data-i="${i}"` })}</div>`)}</div>`
             : html`<p class="muted" style="font-size:var(--text-sm)">No named grants. Grants go to a Keycloak group or a person and are used before the public share.</p>`}</div>
         ${quotaBar({ label: "Resulting split of each window", right: `owner keeps ${reserve}%`, segments: [{ pct: grantsPct, kind: "grant", label: "Grants" }, { pct: editing.public, kind: "public", label: "Public" }, { pct: reserve, kind: "owner", label: "Owner reserve" }],
-          meta: html`<span class="quota-key"><i class="sw grant"></i>Grants ${grantsPct}%<i class="sw public"></i>Public ${editing.public}%<i class="sw owner"></i>Owner only ${reserve}%</span><span>Admin minimum reserve ${policy.minReserve}%</span>` })}
+          meta: html`${quotaKey([{ kind: "grant", label: "Named grants", pct: grantsPct }, { kind: "public", label: "Public", pct: editing.public }, { kind: "owner", label: "Owner only", pct: reserve }])}<span>Admin minimum reserve ${policy.minReserve}%</span>` })}
         ${invalid ? alert({ tone: "danger", title: "Owner reserve too small", body: `Your admin requires at least ${policy.minReserve}% to stay with the owner. Lower the public share or the grants.` }) : ""}
         <div class="grid grid-2">${field({ id: "s-conc", label: "Parallel requests per guest", hint: "Keeps one guest from starving your own session.", control: input({ id: "s-conc", value: editing.guestConcurrency, type: "number", attrs: ro ? "disabled" : "" }) })}
           ${field({ id: "s-models", label: "Models guests may use", control: select({ id: "s-models", options: ["All models on this account", "Exclude the most expensive tier", "Only fast models"] }) })}</div>`,

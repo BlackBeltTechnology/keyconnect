@@ -33,6 +33,6 @@ charts: `Chart` (uPlot line/area/stacked/bars), `Gauge`, `Scatter`, `BarList`.
 - One primary action per view or dialog (Von Restorff); destructive actions use `danger` and a confirm dialog that names the outcome.
 - Every data view has loading (skeleton), empty (one CTA) and error (retry) states.
 - Numbers right-aligned, monospace, `nowrap` in tables (NN/g data tables).
-- Quota split: one hue, lightness ramp. Owner `--quota-owner` (strongest), named grants `--quota-grant` (mid), public `--quota-public` (faintest); 2px `--surface` gap between segments; legend always shown with labels. Never amber (reserved for brand accent and warn); ≥75% warn, ≥90% danger. Plan badges are neutral (metadata, not status).
+- Quota split: three unrelated hues, colour-blind safe. Owner `--quota-owner` (neutral), named grants `--quota-grant` (blue), public `--quota-public` (magenta). Every split bar carries its own direct-labelled key (`quotaKey`: swatch + name + %, plus Free); no detached legends. Owner is named ("You (owner)" or first name). 2px `--surface` gap between segments. Never amber/green/red (reserved for brand, ok, warn, danger). Plan badges are neutral.
 - No em dashes in visible text; no product names of internal tooling in the UI (metrics view is "metrics", not the vendor name).
 - Admin pages render only for the Keycloak admin role; members see an "Admins only" state.

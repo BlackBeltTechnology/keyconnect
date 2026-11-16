@@ -60,6 +60,9 @@ export const quotaBar = ({ label, right, segments, marker, meta, aria }) => html
       ${marker != null ? html`<div class="quota-marker" style="left:${marker}%" title="Owner reserve starts here"></div>` : ""}
     </div>${meta ? html`<div class="quota-meta">${meta}</div>` : ""}</div>`;
 
+/** Direct-labelled key under a split bar: items [{kind,label,pct}] (zero items dropped) + free remainder. */
+export const quotaKey = (items, free) => html`<span class="quota-key">${items.filter((i) => i.pct > 0).map((i) => html`<span class="quota-key-item"><i class="sw ${i.kind}"></i>${i.label} <b class="num">${Math.round(i.pct)}%</b></span>`)}${free != null ? html`<span class="quota-key-item muted"><i class="sw free"></i>Free <b class="num">${Math.round(free)}%</b></span>` : ""}</span>`;
+
 export const usageTone = (used) => (used >= 90 ? "danger" : used >= 75 ? "warn" : "used");
 
 export const table = ({ columns, rows, empty, caption }) => html`
