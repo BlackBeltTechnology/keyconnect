@@ -248,6 +248,11 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 /* ---------- login (the only public page) ---------- */
 .lg { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; }
 .lg-brand { position: sticky; top: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-8) var(--space-12); background: var(--surface); border-right: 1px solid var(--border); }
+.lg-brand > :not(.lg-bg) { position: relative; z-index: 1; }
+.lg-bg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+.lg-bg-fade-left { opacity: 0.55; -webkit-mask-image: linear-gradient(to right, transparent 42%, #000 80%); mask-image: linear-gradient(to right, transparent 42%, #000 80%); }
+.lg-bg-dots { background-image: radial-gradient(var(--border-strong) 1px, transparent 1.5px); background-size: 22px 22px; -webkit-mask-image: radial-gradient(ellipse at 80% 40%, #000 10%, transparent 70%); mask-image: radial-gradient(ellipse at 80% 40%, #000 10%, transparent 70%); }
+[data-theme="light"] .lg-bg-fade-left { opacity: 0.7; }
 .lg-copy { max-width: 46ch; margin-top: auto; flex: none; }
 .lg-copy h1 { font-size: clamp(2rem, 3.6vw, 2.75rem); line-height: 1.08; letter-spacing: -0.03em; max-width: 14ch; }
 .lg-copy p { margin-top: var(--space-4); color: var(--text-muted); font-size: var(--text-lg); line-height: 1.6; }
