@@ -115,22 +115,27 @@ the same Keycloak realm (Generic OAuth) with roles mapped from groups. A scoped 
 accounts and usage of their own groups plus their own, and only the remaining share and reset
 time of capacity other groups share publicly (assumed; confirm).
 
-### D12. Admin console (LiteLLM-style)
-A web admin console for users with the Keycloak admin role. It sees everything and configures
-everything: users and groups (read from Keycloak, with visibility scopes), all accounts and their
-health/quota/re-auth state, sharing policies and grants, per-user and global limits, client keys,
-model catalog status (sources, last sync, unknown models, "scan now"), routing and cooldowns,
-LiteLLM version and pending image updates, Artificial Analysis sync, notifications and an audit
-log of admin changes. It is part of the same web frontend as the user views (role-gated), so
-users and admins share components and themes.
+### D12. Admin inside the app, role-gated and small
+Admins use the same desktop app. Users with the Keycloak admin role get one extra Admin screen:
+sharing rules (minimum owner reserve, largest single grant, request expiry), visibility (everyone
+sees everything, or per Keycloak group "everything" / "own group"), a link to Keycloak for people,
+groups and roles, and the gateway (version, model-list freshness, conformance result, apply
+update). Deep operations (routing, keys, raw logs) stay in LiteLLM's own admin UI and Keycloak;
+we do not rebuild them.
 
-### D13. One web frontend, mockup first
-A single web frontend serves both the desktop app's local UI and the server's web console
-(user views + role-gated admin console). It is designed as a clickable mockup in
-`mockups/web/` with reusable components and three themes (`ui-contract.md`). After approval
-the specs are updated to match the mockup exactly and the live app copies its components,
-tokens and views 1:1. The UI never names internal tooling: the per-user metrics view is called
-"metrics", not by vendor name.
+### D13. Small native desktop app, mockup first
+The only KeyConnect UI is a small cross-platform desktop app (Tauri: one 400 px window plus a
+tray icon and system notifications). It has five screens: Sign in (Keycloak in the browser),
+Accounts, Requests, Settings, Admin (role-gated). Core loop: owners connect a subscription and
+set a public percentage; teammates ask for a share of a specific account (percentage, duration,
+note); owners grant (adjustable percentage, capped by the admin's minimum reserve), decline or
+revoke. The app also sets up pi, Claude Code, Codex and OpenCode in the background. Usage
+charts, model browsing and key management are not in the app; "Usage metrics" opens the metrics
+view in the browser. The UI never names internal tooling.
+
+The approved mockup lives in `mockups/app/` and uses the tokens and three themes in
+`ui-contract.md`. The live app copies its screens, copy and components 1:1. The earlier full web
+mockup (`mockups/web/`) is superseded and kept only as reference.
 
 ## Risks / Trade-offs
 

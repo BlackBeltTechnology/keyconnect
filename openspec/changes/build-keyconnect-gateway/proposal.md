@@ -45,13 +45,16 @@ price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin U
 - **Identity.** Keycloak (default, bundled) for human login; users, groups and admin role come from Keycloak. Everyone sees everything by default; visibility can be scoped per Keycloak group.
 - **Usage KPIs.** Per-user KPI API and per-user Grafana (each user sees only their own data and
   the accounts they own or can use).
-- **Admin console.** LiteLLM-style admin views for the Keycloak admin role: users and groups,
-  visibility scopes, all accounts, sharing and limit policies, model catalog, routing, gateway
-  updates, audit log.
-- **Web frontend mockup.** Every user and admin view as a clickable mockup with reusable
-  components and themes (`mockups/web`, `ui-contract.md`); specs follow the approved mockup.
-- **Desktop client.** Sign-in, provider login + push, accounts and sharing, keys, one-click tool
-  setup (pi `models.json`, Claude Code, Codex), notifications, embedded dashboards.
+- **Admin in the app.** Keycloak admins get one role-gated Admin screen in the desktop app:
+  sharing rules, group visibility, link to Keycloak, gateway version and updates.
+- **Small native desktop app.** One small window (Tauri) with tray and notifications: sign in,
+  accounts, ask for a share, grant/decline requests, settings, admin. Mockup in `mockups/app`;
+  specs follow it exactly. The earlier web mockup (`mockups/web`) is superseded.
+- **Share requests.** Teammates ask an owner for a percentage of a specific account (duration,
+  optional note); the owner grants an adjustable amount within the admin's minimum reserve,
+  declines or revokes. Requests notify the owner through a system notification.
+- **Desktop client.** Provider login done on the desktop and pushed to the server, background
+  tool setup (pi extension, Claude Code, Codex, OpenCode); usage metrics open in the browser.
 
 ### Not included
 Client cloaking, Claude Code bypass, prompt rewriting, web scrapers, MITM, tunnels, MCP bridge,
@@ -65,9 +68,10 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `protocol-conformance`: pass-through rules, native dialect per model family, no silent drops, signature preservation, and the conformance suite.
 - `subscription-accounts`: provider OAuth login, credential push and storage, refresh and keep-alive, re-auth notification.
 - `quota`: plan types, window usage from headers and usage endpoints, owner sharing percentage, per-user and global limits, enforcement.
+- `share-requests`: ask for a share of a specific account, grant/decline/revoke, minimum owner reserve, request expiry, notifications.
 - `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
 - `usage-kpis`: per-user KPI API, visibility rules, per-user Grafana, admin dashboards.
-- `desktop-client`: the local app and its features.
+- `desktop-client`: the small native app (sign in, accounts, share requests and grants, tool setup, admin screen).
 
 ### Modified Capabilities
 - (none: greenfield project)
