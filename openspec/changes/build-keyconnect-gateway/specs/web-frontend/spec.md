@@ -6,11 +6,15 @@ Define the web client that users reach after Keycloak sign-in (API access, Deskt
 ## ADDED Requirements
 
 ### Requirement: Everything is behind sign-in
-The web client SHALL have no sign-in form and no public page. Every page MUST require a signed-in browser session (session cookie and CSRF rules in web-security); a visitor without one MUST be sent to Keycloak's login page. After sign-in, `/` MUST open the metrics Overview. An unknown address MUST show "Page not found" with a "Go to overview" link.
+The web client SHALL have no sign-in form and no public page with data. Every page MUST require a signed-in browser session (web-security); a visitor without one MUST be sent to Keycloak's login page through the sign-in routes `/api/web/auth/*`. Static web client assets (scripts, styles, fonts, images) are public and carry no data. After sign-in, `/` MUST open the metrics Overview. An unknown address MUST show "Page not found" with a "Go to overview" link.
 
 #### Scenario: Visitor without a session
 - **WHEN** a visitor without a session opens `/metrics/cost`
 - **THEN** the browser is redirected to Keycloak's login page and no web client content is shown
+
+#### Scenario: Static asset without a session
+- **WHEN** a visitor without a session requests `/js/app.js`
+- **THEN** the response is HTTP 200 with the script and it contains no user, group or usage data
 
 #### Scenario: Landing after sign-in
 - **WHEN** a signed-in user opens `/`
@@ -58,11 +62,15 @@ The sidebar SHALL show the KeyConnect brand, API access, Desktop app, a "Metrics
 - **THEN** the desktop app stays signed in, because its offline session is independent of the browser session
 
 ### Requirement: Signed-in devices
-The account menu SHALL list the user's signed-in desktop app devices (offline sessions of the desktop client) with the device label the app sent at sign-in and last use, each with a Revoke action. Revoking MUST delete that offline session. The app then stops working within 5 minutes (the access token lifetime, web-security) and must sign in again.
+The account menu SHALL list the user's signed-in desktop app devices (offline sessions of the desktop client) with only the device label the app sent at sign-in and last use, each with a Revoke action. The mockup's location and IP per device are illustrative and not shown. Revoking MUST delete that offline session. The app then stops working within 5 minutes (the access token lifetime, web-security) and must sign in again.
 
 #### Scenario: Revoke a laptop
 - **WHEN** the user clicks Revoke next to the device "work-laptop"
 - **THEN** the device leaves the list and within 5 minutes the app on "work-laptop" shows the sign-in step
+
+#### Scenario: Device row content
+- **WHEN** the user opens the devices list with one device "work-laptop" last used 2 hours ago
+- **THEN** the row shows "work-laptop", the last use and Revoke, and no location or IP address
 
 ### Requirement: Open asks are answered in the desktop app
 Sharing actions (ask, answer, give, stop a gift, reorder the queue) SHALL be available only in the desktop app, and the web client SHALL say so plainly. When the user has open asks waiting for an answer, the web client MUST show their count with the text "Answer in the desktop app", read from keyconnect-api under `/api/web/*` on each page load.
@@ -124,7 +132,7 @@ Revoking a key SHALL delete it in LiteLLM and invalidate LiteLLM's key cache so 
 - **THEN** the snippet sets ANTHROPIC_BASE_URL to the server address without `/v1` and ANTHROPIC_AUTH_TOKEN to `$KEYCONNECT_API_KEY`
 
 ### Requirement: Desktop app download page
-The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch, a "Download for <OS>" button with system requirements, and an "All downloads" table listing every installer of the current version (set in release-deployment) with file name, size and Download. Installer downloads on this page MUST use short-lived signed URLs from this server.
+The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch, a "Download for <OS>" button with system requirements, and an "All downloads" table listing every installer of the current version (set in release-deployment) with file name, size and Download. Installer downloads on this page MUST use short-lived signed URLs from this server under `/downloads/<version>/`.
 
 #### Scenario: Windows visitor
 - **WHEN** a user on Windows opens the Desktop app page
@@ -138,12 +146,20 @@ The Desktop app page SHALL preselect the visitor's operating system, offer a mac
 - **WHEN** the user views "All downloads"
 - **THEN** the table lists the macOS .dmg, the x64 and ARM64 .msi files, and the AppImage, .deb and .rpm for both x86_64 and arm64
 
+#### Scenario: Signed download link
+- **WHEN** a signed-in user clicks Download for the 0.9.0 macOS .dmg
+- **THEN** the link points under `/downloads/0.9.0/` and carries `sig` and `exp` query parameters
+
 ### Requirement: Linux signature verification on the download page
-The Desktop app page SHALL show the GPG public key fingerprint used to sign the Linux installers, a link to the public key and the `SHA256SUMS` file, and a one-line verification command for each Linux format.
+The Desktop app page SHALL show the GPG public key fingerprint used to sign the Linux installers, a link to the public key and the `SHA256SUMS` file, and a one-line verification command for each Linux format: `gpg --verify` against the detached `.asc` for .deb and AppImage, and `rpm --checksig` for .rpm. The mockup's single checksum command is replaced by these (exception to the mockup).
 
 #### Scenario: Verify a .deb
 - **WHEN** a Linux user opens "All downloads"
 - **THEN** the page shows the GPG key fingerprint and a command that checks the .deb against its detached signature
+
+#### Scenario: Verify an .rpm
+- **WHEN** a Linux user views the verification commands
+- **THEN** the .rpm line uses `rpm --checksig` with the 0.9.0 .rpm file name
 
 ### Requirement: Open in app carries only the server address
 "Open in app" on the Desktop app page SHALL open the link `keyconnect://open?server=https://<server>` and carry nothing else: no code, token or user identity. The desktop app then signs in on its own (desktop-client).
@@ -175,11 +191,22 @@ Every metrics tab SHALL start with the same header: title and description, time 
 - **THEN** the header shows range, Refresh and scope and no "Open full metrics" button
 
 ### Requirement: Metrics tabs content
-The six tabs SHALL render the KPIs from the KPI API (usage-kpis) for the chosen scope and range: Overview (Requests, Tokens, Cost at list price, Time to first token p50, Requests and cost chart, Top models, Top people outside "Me"), Cost and tokens, Performance, Reliability, Accounts (per-account usage bars per window, Value this month, Status) and People. The tabs are the only metrics interface for members and admins.
+The six tabs SHALL render the KPIs from the KPI API (usage-kpis) for the chosen scope and range: Overview (Requests, Tokens, Cost at list price, Time to first token p50, Requests and cost chart, Top models, Top people outside "Me"), Cost and tokens, Performance, Reliability, Accounts (per-account usage bars per window, Value this month, Status) and People. The KPI data comes from KeyConnect's `request_events` only. The tabs are the only metrics interface for members and admins.
 
 #### Scenario: People with scope Me
 - **WHEN** the user opens People with scope "Me"
 - **THEN** the page shows "Switch to your group" with a "Show my group" button that switches the scope to My group
+
+#### Scenario: Failover hidden without retry
+- **WHEN** the deployment runs without the retry option and the user opens Reliability
+- **THEN** the tab shows no failover count
+
+### Requirement: Model insight in the Performance tab
+The Performance tab SHALL show model insight (usage-kpis) next to each model: intelligence index, median speed, median time to first token, prices with attribution, and remaining quota. Remaining quota for a model MUST be the caller's room on the accounts that serve that model in their group.
+
+#### Scenario: Model row with insight
+- **WHEN** a member opens Performance and `anthropic/claude-sonnet-4-5` has mapped insight data and is served by 2 accounts where the member has 30% and 15% room
+- **THEN** the model row shows the insight values with attribution and the member's remaining room on those 2 accounts
 
 ### Requirement: Admin without a group in metrics
 For an admin in no group, the scopes "Me" and "My group" SHALL show "You have no group" with no data, and "All groups" MUST work.
@@ -189,7 +216,7 @@ For an admin in no group, the scopes "Me" and "My group" SHALL show "You have no
 - **THEN** the tab shows "You have no group" and selecting "All groups" shows every group's KPIs
 
 ### Requirement: Accounts tab split and value
-The Accounts tab usage bar SHALL split each window into owner, Gifts, Group and Outside KeyConnect with direct labels. Value this month SHALL be shown beside the subscription fee when the owner set one.
+The Accounts tab usage bar SHALL split each window into owner, Gifts, Group and Outside KeyConnect with direct labels. Value this month SHALL be shown beside the subscription fee when the owner set one; when the fee is empty there is no "value vs fee" line.
 
 #### Scenario: Accounts tab split bar
 - **WHEN** the user opens the Accounts tab
@@ -198,6 +225,10 @@ The Accounts tab usage bar SHALL split each window into owner, Gifts, Group and 
 #### Scenario: Use outside KeyConnect
 - **WHEN** a window's provider total is 40% and KeyConnect attributed 32% to the owner, gifts and group
 - **THEN** the Outside KeyConnect segment shows 8%
+
+#### Scenario: No fee set
+- **WHEN** the owner left the subscription fee empty at connect
+- **THEN** the account shows Value this month with no "value vs fee" line
 
 ### Requirement: Loading, empty and error states
 Each metrics tab SHALL show skeleton panels while loading, an error state with a retry action when loading fails, and, when no requests exist in range, "No requests in this time range" with a "Show last 30 days" button.
@@ -269,8 +300,12 @@ Every web client and login theme screen SHALL pass WCAG 2.2 AA in the light, dar
 - **THEN** it reports no WCAG 2.2 AA violations
 
 ### Requirement: Screens not drawn in the mockup
-Content the specs define but the web mockup does not draw, such as the system requirements on the Desktop app page, SHALL follow the spec text and reuse the mockup's existing components and tokens. It is an exception to copying the mockup 1:1.
+Content the specs define but the web mockup does not draw or draws differently SHALL follow the spec text and reuse the mockup's components and tokens (D13 exceptions): system requirements, Outside KeyConnect segment, provider-prefixed model ids, chat completions family list, Linux per-format verify commands, devices list details, "You have no group", model insight and the Updates line. Mockup data rows no spec defines are illustrative only.
 
 #### Scenario: System requirements
 - **WHEN** the Desktop app page shows the system requirements under "Download for macOS"
 - **THEN** they use an existing mockup component and theme tokens and no new component is introduced
+
+#### Scenario: Snippet model id differs from the mockup
+- **WHEN** the pi snippet names a Claude model while the mockup shows the bare id `claude-sonnet-5-5`
+- **THEN** the live snippet uses the provider-prefixed id, for example `anthropic/claude-sonnet-4-5`

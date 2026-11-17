@@ -44,6 +44,17 @@ The proxy SHALL serve three hosts: `<domain>` (web client, `/api`, `/auth`, `/v1
 - **WHEN** a client requests `https://keyconnect.example.com/apix/status`
 - **THEN** the request is not handled by the `/api/*` route
 
+### Requirement: Keycloak admin console for admins
+The `keyconnect-admin` role SHALL be a composite role that includes the `realm-management` roles of the `keyconnect` realm (such as manage-users, view-users and manage-groups). Admins SHALL sign in to the Keycloak admin console at `kcadmin.<domain>` behind the auth gate. The realm export SHALL hold this role definition.
+
+#### Scenario: Admin manages a group
+- **WHEN** a `keyconnect-admin` user with a gate session opens `https://kcadmin.keyconnect.example.com`
+- **THEN** the admin can add a user to group "platform" in the `keyconnect` realm
+
+#### Scenario: Role in the realm export
+- **WHEN** the realm export is imported into a new Keycloak
+- **THEN** `keyconnect-admin` exists as a composite role including `manage-users`, `view-users` and `manage-groups`
+
 ### Requirement: Auth gate only on the admin hosts
 Caddy `forward_auth` to keyconnect-api `/internal/authz` SHALL apply only to `gateway.<domain>` and `kcadmin.<domain>`. On `<domain>`, `/v1` MUST NOT pass through keyconnect-api except `GET /v1/models` and `GET /v1/models/{id}`; model requests are authenticated by LiteLLM virtual keys. Route classes for `<domain>` are defined by `web-security`.
 
@@ -80,6 +91,17 @@ The auth gate SHALL authenticate admins on `gateway.<domain>` and `kcadmin.<doma
 - **WHEN** a `keyconnect-admin` user with no second factor configured signs in at the gate
 - **THEN** Keycloak asks them to enrol a second factor before the gate issues a session
 
+### Requirement: Gate session lifetime and re-check
+The auth gate session SHALL last at most 8 hours, and `/internal/authz` SHALL re-check the `keyconnect-admin` role and the session against the membership store on every request.
+
+#### Scenario: Gate session expires
+- **WHEN** an admin's gate session was issued 8 hours and 1 minute ago
+- **THEN** the next request to `gateway.<domain>` is sent to sign in again
+
+#### Scenario: Role removed during a session
+- **WHEN** an admin's `keyconnect-admin` role is removed while their gate session is 1 hour old
+- **THEN** the next request to `gateway.<domain>` is refused by `/internal/authz`
+
 ### Requirement: LiteLLM admin site signs in with its own SSO
 After the gate, LiteLLM's admin site SHALL sign the admin in with its own SSO against the same Keycloak through the OIDC client `litellm-admin`, silently because the Keycloak session exists. LiteLLM UI login with a password, the master key or a virtual key MUST be blocked at the gate.
 
@@ -96,12 +118,15 @@ After the gate, LiteLLM's admin site SHALL sign the admin in with its own SSO ag
 - **THEN** the sign-in is refused
 
 ### Requirement: Break-glass and bootstrap access
-The first Keycloak admin SHALL be created with `kc.sh bootstrap-admin`. For break-glass, the LiteLLM UI SHALL be reachable on an internal port through an SSH tunnel with the master key, never on a public host. Both procedures SHALL be documented in `docs/deploy.md`.
+The first Keycloak admin SHALL be created with `kc.sh bootstrap-admin`. For break-glass, the LiteLLM UI SHALL NOT be published; it is reached with `docker compose exec` or an SSH tunnel into the container network, with the master key. Only ports 80 and 443 SHALL be published. Both procedures SHALL be documented in `docs/deploy.md`.
 
 #### Scenario: Keycloak unavailable
-- **WHEN** Keycloak is down and an operator opens an SSH tunnel to the LiteLLM internal port
+- **WHEN** Keycloak is down and an operator opens an SSH tunnel to the LiteLLM container on the container network
 - **THEN** the operator can sign in to the LiteLLM UI with the master key through the tunnel
-- **AND** the same internal port is not reachable from any public host
+
+#### Scenario: Published ports
+- **WHEN** the published ports of the running stack are listed
+- **THEN** only 80 and 443 are published and no LiteLLM port is
 
 ### Requirement: Management paths blocked on the main host
 On `<domain>` only the `/v1` allowlist defined by `gateway-runtime` SHALL reach LiteLLM; every LiteLLM management path (such as `/key/*`, `/model/*`, `/team/*`, `/user/*`, `/reload/*`, `/config/*`, `/global/*` and `/spend/*`) MUST be blocked there and allowed on `gateway.<domain>` only for an admin session. keyconnect-api SHALL reach LiteLLM management only on the internal compose network.
@@ -133,16 +158,16 @@ Only `keyconnect-admin` users SHALL exist as LiteLLM internal users, with role `
 - **THEN** the next sync removes that user's LiteLLM internal user
 
 ### Requirement: At most 5 admins
-KeyConnect SHALL stay within LiteLLM's 5 free SSO users. When a 6th user gets the `keyconnect-admin` role, the sync SHALL NOT create a LiteLLM user for them, SHALL log it and SHALL tell them that LiteLLM admin access is full. The 6th admin SHALL keep the KeyConnect admin role, including the All groups metrics scope.
+KeyConnect SHALL stay within LiteLLM's 5 free SSO users. The gate SHALL refuse `gateway.<domain>` to admins beyond the first 5, ordered by admin grant time, with "LiteLLM admin seats are full", so LiteLLM never auto-creates a 6th user; the sync SHALL NOT create one and SHALL log it. The 6th admin SHALL keep the KeyConnect admin role, including the All groups metrics scope.
 
 #### Scenario: Sixth admin
 - **WHEN** 5 admins exist and a 6th user is given the `keyconnect-admin` role
-- **THEN** the 6th user cannot sign in to the LiteLLM admin site and sees "LiteLLM admin access is full (at most 5 admins)"
+- **THEN** the gate refuses the 6th user at `gateway.<domain>` with "LiteLLM admin seats are full" and LiteLLM creates no user for them
 - **AND** the refusal is logged
 - **AND** the 6th user still sees the All groups metrics scope in the web client
 
 ### Requirement: Accounts are LiteLLM deployments with KeyConnect metadata
-Each connected account SHALL be exactly one wildcard LiteLLM deployment written by KeyConnect. Its `model_info` SHALL carry `kc_account`, `kc_owner`, `kc_group`, `kc_plan`, `kc_token_expires`, `kc_status` and `kc_models`, written only when account state changes and used for display (enforcement uses KeyConnect's ledger, see `gateway-runtime`). Admins see quota in the metrics tabs (All groups), not in model_info.
+Each connected account SHALL be exactly one wildcard LiteLLM deployment written by KeyConnect. Its `model_info` SHALL carry `kc_account`, `kc_owner`, `kc_group`, `kc_plan`, `kc_token_expires`, `kc_status`, `kc_models` and, on KeyConnect's own pauses, `kc_paused_by: keyconnect`, written only when account state changes and used for display (enforcement uses KeyConnect's ledger, see `gateway-runtime`). Admins see quota in the metrics tabs (All groups), not in model_info.
 
 #### Scenario: Claude Max account connected
 - **WHEN** owner Ana in group "platform" connects a Claude Max subscription
@@ -161,12 +186,20 @@ KeyConnect SHALL keep a desired-state record per account with `admin_disabled` a
 - **THEN** reconcile leaves the deployment disabled
 
 ### Requirement: Admin disables an account
-An admin SHALL disable an account by setting `kc_status: paused` in the deployment's `model_info` in the LiteLLM admin site, unless a spike finds a native LiteLLM disable flag, which is then used instead. KeyConnect SHALL then set `admin_disabled`, stop routing to the account and show the owner that the account is paused by an admin. Reconcile MUST NOT restore `kc_status` on such an account.
+An admin SHALL disable an account by setting `kc_status: paused` in the deployment's `model_info` in the LiteLLM admin site, unless a spike finds a native disable flag. Only such an edit absent from KeyConnect's write log SHALL count as an admin disable; KeyConnect's own pauses carry `kc_paused_by: keyconnect`. KeyConnect SHALL then set `admin_disabled`, stop routing and show the owner "Paused by an admin". Reconcile MUST NOT restore `kc_status` on such an account.
 
 #### Scenario: Admin disables an account
 - **WHEN** an admin sets `kc_status: paused` in the `model_info` of Ana's account deployment in the admin site
 - **THEN** KeyConnect stops routing to it and Ana's desktop app shows the account as paused by an admin
 - **AND** the next reconcile does not re-enable it
+
+#### Scenario: KeyConnect's own pause
+- **WHEN** KeyConnect pauses Ana's account because Ana left every group and writes `kc_status: paused` with `kc_paused_by: keyconnect`
+- **THEN** the account is not marked `admin_disabled` and resumes when Ana is back in exactly one group
+
+#### Scenario: Admin re-enables an account
+- **WHEN** an admin changes `kc_status` from `paused` back to `active` on Ana's admin-disabled deployment
+- **THEN** the next reconcile clears `admin_disabled`, routing resumes and Ana's desktop app shows the account as active
 
 ### Requirement: Admin delete detection
 KeyConnect SHALL detect an admin delete by comparing its desired-state record and its own write log with LiteLLM: a deployment missing after a successful KeyConnect write is an admin delete. When more than 20% of KeyConnect deployments vanish at once (a restore or crash), reconcile SHALL recreate them and raise an operator alert instead of marking them removed.
@@ -282,7 +315,7 @@ On KeyConnect model groups the reconcile SHALL disable the response cache, conte
 - **THEN** the next reconcile turns it off, logs it and raises an operator alert
 
 ### Requirement: Reconcile every 5 minutes and after each change
-KeyConnect SHALL reconcile the LiteLLM data it owns every 5 minutes and right after each of its own changes. A conflicting edit made in LiteLLM to a KeyConnect-owned field (key limits, credentials, `kc_*` fields) SHALL be put back to KeyConnect's value and recorded as an audit event, except an admin disable through `kc_status: paused`.
+KeyConnect SHALL reconcile the LiteLLM data it owns every 5 minutes and right after each of its own changes. A conflicting edit made in LiteLLM to a KeyConnect-owned field (key limits, credentials, `kc_*` fields) SHALL be put back to KeyConnect's value and recorded as an audit event, except an admin disable through `kc_status: paused` made outside KeyConnect's write log. A key KeyConnect blocked through `/key/block` is KeyConnect-owned state, not a conflicting edit.
 
 #### Scenario: Edited key limit is put back
 - **WHEN** an admin raises the RPM limit of a KeyConnect-managed virtual key from 120 to 500 in the admin site

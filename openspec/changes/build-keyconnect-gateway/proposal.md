@@ -75,7 +75,8 @@ not used for KeyConnect accounts (D1).
 - **Themes.** Web client, Keycloak theme and desktop app follow the system light/dark setting by
   default (system "more contrast" → high contrast); users can pick light, dark or high contrast.
 - **Deployment and release.** One Docker Compose stack on the remote server (Caddy, LiteLLM +
-  plugin, keyconnect-api, Keycloak + theme, Postgres, Redis). CI builds
+  plugin, keyconnect-api, Keycloak + theme + event listener, Postgres, Redis, a separate Redis for
+  the KeyConnect ledger, backup). CI builds
   signed multi-arch images and signed installers for every version; the installers ship as an
   image the server serves to signed-in users, and installed apps update from their own server
   (D16).
@@ -97,8 +98,8 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `subscription-accounts`: provider OAuth login, credential push and storage, refresh and keep-alive, re-auth notification.
 - `quota`: plan types, window usage from headers and usage endpoints, per-account limit (ceiling) and leftover rule, fair split, admin bounds, enforcement.
 - `share-requests`: ask someone for tokens, rolling gifts (yes / no thanks / stop), limit per account, leftovers before reset, fallback order, ask expiry, notifications.
-- `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
-- `usage-kpis`: per-user KPI API with scopes me / group / all (admins), data from LiteLLM spend logs and the KeyConnect ledger, Artificial Analysis model insight.
+- `identity`: Keycloak login for humans, one group per user, synced membership, admins as the only LiteLLM users, member keys as LiteLLM team keys, secret handling.
+- `usage-kpis`: per-user KPI API with scopes me / group / all (admins), data from KeyConnect's `request_events` table, Artificial Analysis model insight.
 - `desktop-client`: background tray app (setup wizard, accounts, limit slider, asks and gifts, queue, notifications, no admin screen); no keys or tool setup.
 - `web-frontend`: web client after Keycloak sign-in: API access page, desktop app download page, six metrics tabs scoped to me / my group (admins: all groups; no admin pages or admin links); plus the Keycloak login theme.
 - `web-security`: Keycloak OIDC + PKCE, BFF session cookies, MFA for admin hosts, route classes, admin gate, per-request authorization, browser hardening, rate limits, audit.
@@ -119,7 +120,7 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - Repository: `server/plugin`, `server/api` (Python, uv), `server/web` (web frontend), `client`
   (Rust, Tauri 2), `ops/` (compose, Caddy, Keycloak theme, Renovate), `tests/conformance`.
 - Runtime: one Docker Compose stack: Caddy, LiteLLM (official image + plugin), keyconnect-api,
-  Keycloak (+ theme), Postgres, Redis.
+  Keycloak (+ theme, event listener), Postgres, Redis, `redis-kc`, `backup`.
 - Release: CI builds signed multi-arch images and signed installers per version; the installers ship
   as a `keyconnect-installers` image served by the server (design D16).
 - Desktop: Rust thin client; provider OAuth and token handling run in `keyconnect-api` (design D15).

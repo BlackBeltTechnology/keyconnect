@@ -1,16 +1,17 @@
 # subscription-accounts Specification
 
 ## Purpose
-Let a user connect a subscription they pay for (Claude Pro/Max, Google AI Pro, Kimi Coding, then the other 9router subscription providers) or a pay-per-token API key, keep its login alive on the server, and ask the owner to sign in again only when the provider has truly revoked it.
+Let a user connect a subscription they pay for (in v1 Claude, ChatGPT, GitHub Copilot, Gemini, Kimi and Z.ai GLM; the rest of 9router's providers come in later changes, one per provider) or a pay-per-token API key, keep its login alive on the server, and ask the owner to sign in again only when the provider has truly revoked it.
 
 ## ADDED Requirements
 
 ### Requirement: Supported account types
-The system SHALL let a user connect Claude, ChatGPT, GitHub Copilot, Gemini, Kimi and Z.ai GLM subscriptions by provider login, and pay-per-token API keys (OpenAI, Anthropic API, DeepSeek, OpenRouter, Mistral) by pasting a key. Provider logins SHALL be delivered in the order Claude Pro/Max, Google AI Pro (Gemini), Kimi Coding, then the rest.
+The system SHALL let a user connect Claude, ChatGPT, GitHub Copilot, Gemini, Kimi and Z.ai GLM subscriptions by provider login, and pay-per-token API keys (OpenAI, Anthropic API, DeepSeek, OpenRouter, Mistral) by pasting a key. This list SHALL be closed for v1; any other 9router provider SHALL come in a later change, one per provider. Provider logins SHALL be delivered in the order Claude Pro/Max, Google AI Pro (Gemini), Kimi Coding, then the rest of this list.
 
 #### Scenario: Provider list in the connect sheet
 - **WHEN** a user opens "Connect an account" in the desktop app
 - **THEN** the list offers Claude, ChatGPT, GitHub Copilot, Gemini, Kimi, Z.ai GLM and API key
+- **AND** no other subscription provider is offered
 - **AND** the hint reads "Pick the subscription or API you own. You decide later how much others may use."
 
 #### Scenario: Pay-per-token key
@@ -82,7 +83,7 @@ Every provider OAuth login SHALL use S256 PKCE with the verifier held only by ke
 - **THEN** the server rejects the new login
 
 ### Requirement: Redirect matches the provider loopback
-The server SHALL accept a posted redirect URL only when its host and path match the loopback host and path in the provider definition and its state is valid.
+The server SHALL accept a posted redirect URL only when its port and path match the provider definition, its host is `localhost`, `127.0.0.1` or `[::1]`, and its state is valid. The desktop app SHALL listen on both 127.0.0.1 and ::1 on the provider's port.
 
 #### Scenario: Matching redirect
 - **WHEN** the app posts `http://localhost:1455/auth/callback?code=abc&state=s1` for a ChatGPT login whose definition uses `localhost:1455/auth/callback`
@@ -90,6 +91,14 @@ The server SHALL accept a posted redirect URL only when its host and path match 
 
 #### Scenario: Wrong path
 - **WHEN** the app posts `http://localhost:1455/other?code=abc&state=s1` for the same login
+- **THEN** the server rejects it and the login stays pending
+
+#### Scenario: IPv6 loopback
+- **WHEN** the browser redirects to `http://[::1]:1455/auth/callback?code=abc&state=s1` and the app posts that URL for the same login
+- **THEN** the server accepts it and exchanges the code
+
+#### Scenario: Foreign host
+- **WHEN** the app posts `http://example.com:1455/auth/callback?code=abc&state=s1` for the same login
 - **THEN** the server rejects it and the login stays pending
 
 ### Requirement: Busy loopback port
@@ -116,7 +125,7 @@ For providers that use a device code (GitHub Copilot), the server SHALL request 
 - **THEN** the server's polling receives the tokens and the account is connected without the app handling any token
 
 ### Requirement: Provider account identity
-The server SHALL store the provider account id (subject or email) of every connected account. A login for an existing account MUST match that id, and the same provider account MUST NOT be connected twice anywhere in the deployment.
+The server SHALL store the provider account id (subject or email) of every connected account. A login for an existing account MUST match that id, and the same provider account MUST NOT be connected twice anywhere in the deployment. The duplicate check SHALL run only after the provider login completes and the id is known, answer with one generic message, and be rate-limited and audited.
 
 #### Scenario: Different account on sign-in again
 - **WHEN** Kenji signs in again to his Claude Pro account but completes the login as a different Claude account
@@ -127,6 +136,11 @@ The server SHALL store the provider account id (subject or email) of every conne
 - **WHEN** Priya connects a Claude account whose provider account id is already connected by Ben in another group
 - **THEN** the server rejects the connection with "This account can't be connected here" and no second account is created
 - **AND** the message names no owner and no group
+- **AND** the attempt is written to the audit log
+
+#### Scenario: No check before login
+- **WHEN** Priya starts a Claude login and has not completed it at the provider
+- **THEN** the server answers nothing about whether that provider account is already connected
 
 ### Requirement: Connected account is private and routable
 A newly connected account SHALL belong to the connecting user and their group and SHALL become routable for its owner as soon as the login completes (see `litellm-admin` for how accounts are stored). It SHALL start with sharing off and the limit set as defined in `quota`.
@@ -138,7 +152,7 @@ A newly connected account SHALL belong to the connecting user and their group an
 - **AND** no other group member's request is served by it
 
 ### Requirement: Weekly budget and subscription fee at connect
-The server MUST NOT save a `metered` or `prepaid` account without a weekly budget in dollars (see `quota`). Every account SHALL take an optional monthly subscription fee, defaulting to the value in the provider definition, used only to show value this month beside the fee (see `usage-kpis`).
+The server MUST NOT save a `metered` or `prepaid` account without a weekly budget in dollars (see `quota`). Every account SHALL take an optional monthly subscription fee, defaulting to the value in the provider definition, used only to show value this month beside the fee (see `usage-kpis`). With no fee there SHALL be no "value vs fee" line.
 
 #### Scenario: Budget missing
 - **WHEN** a client connects an OpenAI API key account without a weekly budget
@@ -151,6 +165,7 @@ The server MUST NOT save a `metered` or `prepaid` account without a weekly budge
 #### Scenario: Fee cleared
 - **WHEN** a user connects a Claude Max account with the fee field cleared
 - **THEN** the account connects with no fee and is gated exactly as with a fee
+- **AND** its usage shows no "value vs fee" line
 
 ### Requirement: Credentials encrypted and never returned
 Provider tokens and API keys SHALL be encrypted at rest in the KeyConnect database and MUST NOT be returned by any KeyConnect API after they are stored, including to their owner. Tokens MUST NOT be kept in any file-based token store that refreshes on its own.
@@ -175,15 +190,16 @@ Each provider's endpoints, client id, loopback host and path, headers and quota 
 - **THEN** the test suite fails
 
 ### Requirement: Access token refresh timing
-The server SHALL refresh the access token of an account that served a request since its last refresh when the token reaches 80% of its lifetime, and SHALL refresh an expired token on its first use before the request is sent. A provider's minimum refresh interval MUST NOT delay a refresh the access token needs.
+The server SHALL refresh the access token of an account that served a request since its last refresh when the token reaches 80% of its lifetime. No refresh SHALL run in the request path: the routing strategy SHALL skip an account whose access token is past expiry, send the request to the next source and ask keyconnect-api to refresh it in the background. A provider's minimum refresh interval MUST NOT delay a refresh the access token needs.
 
 #### Scenario: Refresh at 80 percent
 - **WHEN** an account in use has an access token with an 8-hour lifetime
 - **THEN** the server refreshes it 6 hours 24 minutes after it was issued
 
 #### Scenario: Expired on first use
-- **WHEN** an idle account's access token expired 2 hours ago and a request is routed to it
-- **THEN** the server refreshes the token and the request is sent with the new token
+- **WHEN** an idle account's access token expired 2 hours ago and it is the first item in Priya's queue that serves her model
+- **THEN** the request is sent to the next source in her queue without waiting
+- **AND** keyconnect-api refreshes the token in the background and the account is routable again once the new token is written
 
 #### Scenario: Minimum interval does not block
 - **WHEN** a provider's minimum refresh interval is 1 hour, the access token lifetime is 30 minutes and the account is in use
@@ -201,20 +217,20 @@ For an account with no traffic the server SHALL refresh only to keep the refresh
 - **THEN** the idle account is refreshed about once a day
 
 ### Requirement: Single-flight refresh per account
-The server SHALL refresh each account through one refresh at a time, holding a blocking Postgres row lock on the account (`SELECT ... FOR UPDATE`) with a 10-second lock timeout. A worker that waited for the lock SHALL re-read the stored token and, if a newer one is already stored, use it instead of refreshing. A request whose lock wait times out SHALL get a retryable HTTP 503 with type `keyconnect_refresh_busy`.
+The server SHALL refresh each account through one refresh at a time, holding a blocking Postgres row lock on the account (`SELECT ... FOR UPDATE`) with a 10-second lock timeout. A worker that waited for the lock SHALL re-read the stored token and, if a newer one is already stored, use it instead of refreshing. A refresh job whose lock wait times out SHALL be dropped, leaving the refresh to the holder. Requests never wait for this lock.
 
 #### Scenario: Two workers need a refresh
-- **WHEN** two requests find the same Claude token expired at the same moment and the first refresh takes 2 seconds
+- **WHEN** two gateway replicas ask keyconnect-api to refresh the same expired Claude token at the same moment and the first refresh takes 2 seconds
 - **THEN** exactly one refresh call reaches the provider and the second worker waits for the lock
-- **AND** both requests use the new access token
+- **AND** the second worker finds the new token stored and makes no refresh call
 
 #### Scenario: Newer token already stored
 - **WHEN** a refresh is about to start and the stored token is newer than the one that expired
 - **THEN** no refresh call is made and the stored token is used
 
 #### Scenario: Lock wait times out
-- **WHEN** a request waits for an account's refresh lock and the holding refresh is still running after 10 seconds
-- **THEN** the request gets a retryable HTTP 503 with type `keyconnect_refresh_busy`
+- **WHEN** a refresh job waits for an account's refresh lock and the holding refresh is still running after 10 seconds
+- **THEN** the waiting job is dropped without a provider call and the holding refresh stores the new token
 
 ### Requirement: Rotated tokens survive a crash
 The server SHALL write a new token pair to a `pending_refresh` row as soon as the provider returns it and before using it, then replace the old pair atomically. On recovery after a crash it SHALL try the pending pair first.
@@ -225,29 +241,33 @@ The server SHALL write a new token pair to a `pending_refresh` row as soon as th
 - **AND** the account is not marked "needs login"
 
 ### Requirement: Refresh errors are classified
-A refresh rejected with an `invalid_grant`-class error SHALL mark the account "needs login". A 5xx, 429 or network error SHALL be retried with backoff from 30 seconds doubling up to 15 minutes. The account SHALL stay routable while its access token is valid and MUST NOT be routed to after it expires until a refresh succeeds. The "refresh failing" state is defined separately and does not decide routing.
+A refresh rejected with an `invalid_grant`-class error SHALL mark the account "needs login". A 5xx, 429 or network error SHALL be retried with backoff from 30 seconds doubling up to 15 minutes. The account SHALL stay routable while its access token is valid and it is not "refresh failing", and MUST NOT be routed to after the token expires until a refresh succeeds.
 
 #### Scenario: Provider outage during refresh
 - **WHEN** a refresh gets HTTP 503 while the access token has 1 hour left
 - **THEN** the refresh is retried after 30 seconds, then 60 seconds, doubling up to 15 minutes
-- **AND** the account keeps serving requests for that hour
+- **AND** while the retries fail the account keeps serving requests until it enters "refresh failing" 15 minutes 30 seconds after the first failure
 
 #### Scenario: Token expires while refresh keeps failing
-- **WHEN** refreshes have failed with network errors for 1 hour and the access token expires
-- **THEN** no request is routed to the account until a refresh succeeds
-- **AND** the account shows "refresh failing"
+- **WHEN** a refresh first fails with a network error at 10:00:00, its retry at 10:00:30 also fails and the access token expires at 10:01:00
+- **THEN** no request is routed to the account from 10:01:00 until a refresh succeeds
+- **AND** the account shows "refresh failing" from 10:01:00
 
 ### Requirement: Refresh failing state
-An account SHALL enter the state "refresh failing" when at least 3 refreshes in a row have failed with a 5xx, 429 or network error and at least 15 minutes have passed since the first of them. It SHALL leave the state on the next successful refresh.
+An account SHALL enter the state "refresh failing" at the first of: at least 3 refreshes in a row have failed with a 5xx, 429 or network error and at least 15 minutes have passed since the first of them; or its access token expires while its latest refresh has failed. A "refresh failing" account MUST NOT be routed to and SHALL be labelled "refresh failing". It SHALL leave the state on the next successful refresh.
 
 #### Scenario: Failures over 15 minutes
-- **WHEN** a refresh first fails with HTTP 503 at 10:00:00 and its retries at 10:00:30, 10:01:30, 10:03:30, 10:07:30 and 10:15:30 also fail
+- **WHEN** an access token has 1 hour left, a refresh first fails with HTTP 503 at 10:00:00 and its retries at 10:00:30, 10:01:30, 10:03:30, 10:07:30 and 10:15:30 also fail
 - **THEN** the account is not "refresh failing" after the failures up to 10:07:30
 - **AND** it shows "refresh failing" from 10:15:30
 
 #### Scenario: Short blip
-- **WHEN** 3 refreshes fail within 90 seconds and the next one succeeds
+- **WHEN** 3 refreshes fail within 90 seconds while the access token has 1 hour left, and the next one succeeds
 - **THEN** the account never shows "refresh failing"
+
+#### Scenario: Token expires first
+- **WHEN** a refresh first fails with HTTP 503 at 10:00:00, its retries at 10:00:30 and 10:01:30 also fail and the access token expires at 10:02:00
+- **THEN** the account shows "refresh failing" from 10:02:00 and is not routed to
 
 #### Scenario: Recovery
 - **WHEN** an account in "refresh failing" gets a successful refresh
@@ -262,7 +282,7 @@ After every successful login or refresh the server SHALL write only the changed 
 - **AND** the old token, refreshed at 80% of its lifetime, stays valid at the provider while the new one reaches every replica
 
 ### Requirement: Sign in again only on a revoked grant
-An account SHALL be marked "needs login" only when a refresh is rejected with an `invalid_grant`-class error. A provider 401 or 403 SHALL first trigger one refresh and retry (see `gateway-runtime`). A "needs login" account MUST NOT be routed to; it SHALL show "Sign in again" to the owner and "{owner} needs to sign in again" to the group, and asks for it SHALL be disabled.
+An account SHALL be marked "needs login" only when a refresh is rejected with an `invalid_grant`-class error. A provider 401 SHALL trigger one refresh (see `gateway-runtime`), at most one per account per 60 seconds; a provider 403 SHALL NOT trigger a refresh and SHALL be returned as a provider refusal. A "needs login" account MUST NOT be routed to; it SHALL show "Sign in again" to the owner and "{owner} needs to sign in again" to the group, and asks for it SHALL be disabled.
 
 #### Scenario: Refresh token revoked
 - **WHEN** the provider rejects the refresh token of Kenji's Claude Pro account with `invalid_grant`
@@ -272,7 +292,15 @@ An account SHALL be marked "needs login" only when a refresh is rejected with an
 
 #### Scenario: 401 fixed by a refresh
 - **WHEN** a request gets a provider 401 and the following refresh succeeds
-- **THEN** the request is retried with the new token and the account stays active
+- **THEN** the account stays active and later requests use the new token (the retry of the failed request is defined in `gateway-runtime`)
+
+#### Scenario: Second 401 within 60 seconds
+- **WHEN** a provider 401 triggered a refresh of an account at 10:00:00 and another request on it gets a 401 at 10:00:40
+- **THEN** no second refresh starts before 10:01:00 and the 401 is returned to the client
+
+#### Scenario: 403 is not refreshed
+- **WHEN** a provider answers a request with HTTP 403
+- **THEN** no refresh starts, the account stays active and the client receives the 403
 
 #### Scenario: Signing in again restores the account
 - **WHEN** the owner completes a new login with the same provider account id for an account marked "needs login"
@@ -298,7 +326,7 @@ The system SHALL notify the owner on three independent triggers: "refresh failin
 - **THEN** no expiry notification is shown, and the account row still shows "Sign in again" once it needs login
 
 ### Requirement: Own accounts follow a group change
-When the owner moves to another group, their own accounts SHALL move with them to the new group (as part of the group change defined in `identity`) and MUST NOT serve members of the old group afterwards. When the owner's group is deleted, their accounts SHALL be paused and the owner notified.
+When the owner moves to another group, their own accounts SHALL move with them to the new group (as part of the group change defined in `identity`) and MUST NOT serve members of the old group afterwards. When the owner's group is deleted, or the owner ends up in no group or in two or more groups, their accounts SHALL be paused and the owner notified; they SHALL resume when the owner is back in exactly one group.
 
 #### Scenario: Ana moves group
 - **WHEN** Ana, owner of "Claude Pro", moves from group "platform" to group "data"
@@ -310,8 +338,16 @@ When the owner moves to another group, their own accounts SHALL move with them t
 - **THEN** "Claude Pro" is paused and no request is routed to it
 - **AND** Ana is notified
 
+#### Scenario: Added to a second group
+- **WHEN** Ana, owner of "Claude Pro" in group "platform", is added to group "data" as well
+- **THEN** "Claude Pro" is paused, no request is routed to it and Ana is notified
+
+#### Scenario: Back in one group
+- **WHEN** Ana is then removed from group "data" and is only in "platform"
+- **THEN** "Claude Pro" resumes in group "platform" with its sharing settings unchanged
+
 ### Requirement: Accounts that are not active
-An account that needs login, is disabled by an admin or was removed by an admin MUST NOT be routed to. Its gifts SHALL pause, queue items for it SHALL be skipped and new asks for it SHALL be rejected (see `share-requests`). Paused gifts SHALL resume when the account is active again.
+An account that needs login, is disabled by an admin or was removed by an admin MUST NOT be routed to. Its gifts SHALL pause, queue items for it SHALL be skipped and new asks for it SHALL be rejected (see `share-requests`). Paused gifts SHALL resume when the account is active again. Pauses KeyConnect makes itself SHALL be tagged `kc_paused_by: keyconnect` and are never an admin disable (see `litellm-admin`).
 
 #### Scenario: Admin disables an account
 - **WHEN** an admin disables Ana's "Claude Pro", on which Tomás has a 10% gift
@@ -321,6 +357,10 @@ An account that needs login, is disabled by an admin or was removed by an admin 
 #### Scenario: Gift resumes
 - **WHEN** Kenji's account needed login, Ben's 15% gift on it was paused, and Kenji signs in again
 - **THEN** Ben's gift is served again with its 15% unchanged
+
+#### Scenario: KeyConnect's own pause
+- **WHEN** KeyConnect pauses Ana's "Claude Pro" because her group was deleted
+- **THEN** the account carries `kc_status: paused` with `kc_paused_by: keyconnect` and is not shown as "Paused by an admin"
 
 ### Requirement: Accounts of a disabled owner
 When the owner's Keycloak user is disabled, the owner's accounts SHALL pause and MUST NOT be routed to, and gifts given from them SHALL end. Keep-alive refresh SHALL continue for 30 days after the disable and then stop. When the user is enabled again, the accounts SHALL resume.

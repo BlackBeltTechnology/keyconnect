@@ -6,7 +6,7 @@ Defines the single Docker Compose stack KeyConnect runs on, the CI release of si
 ## ADDED Requirements
 
 ### Requirement: One Docker Compose stack
-KeyConnect SHALL deploy as one Docker Compose stack configured by one `.env` with a pinned `KEYCONNECT_VERSION`. Long-running services: `proxy` (Caddy), `litellm` (with the plugin), `keyconnect-api`, `keycloak` (KeyConnect login theme pre-built), `postgres`, `redis` (LiteLLM), `redis-kc` (KeyConnect ledger), `backup`. One-shot jobs: `migrate`, `model-map-init`, `installers-init`. Host and domain SHALL be set in `.env`; nothing ships with a fixed domain.
+KeyConnect SHALL deploy as one Docker Compose stack configured by one `.env` with a pinned `KEYCONNECT_VERSION`. Long-running services: `proxy` (Caddy), `litellm` (with the plugin), `keyconnect-api`, `keycloak` (KeyConnect login theme and `keyconnect-events` listener pre-built), `postgres`, `redis` (LiteLLM), `redis-kc` (KeyConnect ledger), `backup`. One-shot jobs: `migrate`, `model-map-init`, `installers-init`. Host and domain SHALL be set in `.env`; nothing ships with a fixed domain.
 
 #### Scenario: Fresh deployment
 - **WHEN** an operator fills in `.env` and runs `docker compose up -d`
@@ -20,6 +20,13 @@ KeyConnect SHALL deploy as one Docker Compose stack configured by one `.env` wit
 #### Scenario: No metrics tool in the stack
 - **WHEN** the compose file is inspected
 - **THEN** it defines no service other than the eight long-running services and three one-shot jobs listed above
+
+### Requirement: Keycloak event listener in the image
+CI SHALL build the Keycloak SPI jar `keyconnect-events`, which POSTs signed group and user events to keyconnect-api `/internal/keycloak-events` (identity), and add it with the login theme to the `keycloak` image. The image MUST fail its build check when the jar is missing.
+
+#### Scenario: Listener present
+- **WHEN** the 0.9.0 `keycloak` image starts
+- **THEN** Keycloak lists `keyconnect-events` among its event listeners and the `keyconnect` realm has it enabled
 
 ### Requirement: Three hosts with TLS
 The proxy SHALL obtain TLS certificates automatically for three hosts: `<domain>` (web client, `/api`, `/auth`, `/v1`), `gateway.<domain>` (LiteLLM admin site, see litellm-admin) and `kcadmin.<domain>` (Keycloak admin console). On `<domain>` the path `/auth/admin` MUST be blocked.
@@ -37,7 +44,7 @@ The proxy SHALL obtain TLS certificates automatically for three hosts: `<domain>
 - **THEN** `keyconnect.example.com`, `gateway.keyconnect.example.com` and `kcadmin.keyconnect.example.com` are served over valid TLS
 
 ### Requirement: Keycloak hostname topology
-Keycloak SHALL run with `KC_HTTP_RELATIVE_PATH=/auth`, public hostname `<domain>` and admin hostname `kcadmin.<domain>` set through `KC_HOSTNAME_ADMIN`. Caddy SHALL clean each request path (collapse `//`, resolve `..`, reject encoded slashes) before matching routes, and MUST block `/auth/admin` on `<domain>`.
+Keycloak SHALL run with `KC_HTTP_RELATIVE_PATH=/auth`, public hostname `<domain>` and admin hostname `kcadmin.<domain>` set through `KC_HOSTNAME_ADMIN`. Caddy SHALL clean each request path (collapse `//`, resolve `..`) before matching routes and MUST block `/auth/admin` on `<domain>`. Encoded slashes (`%2F`) MUST be rejected everywhere except inside `/v1/models/{id}`, where `%2F` is decoded to `/`.
 
 #### Scenario: Keycloak URLs
 - **WHEN** the stack runs with domain `keyconnect.example.com` and realm `keyconnect`
@@ -50,6 +57,10 @@ Keycloak SHALL run with `KC_HTTP_RELATIVE_PATH=/auth`, public hostname `<domain>
 #### Scenario: Encoded slash does not bypass the block
 - **WHEN** a client requests `https://<domain>/auth%2Fadmin/master/console/`
 - **THEN** the proxy refuses the request and it does not reach Keycloak
+
+#### Scenario: Encoded slash in a model id
+- **WHEN** a client requests `GET https://<domain>/v1/models/anthropic%2Fclaude-sonnet-4-5`
+- **THEN** keyconnect-api answers for the model id `anthropic/claude-sonnet-4-5`
 
 ### Requirement: Path routing on the main host
 On `<domain>` the proxy SHALL route `POST` `/v1/responses`, `/v1/chat/completions`, `/v1/messages` and `/v1/messages/count_tokens` to LiteLLM; `GET /v1/models` and `GET /v1/models/{id}` to keyconnect-api; every other `/v1` path or method to HTTP 404; `/auth/*` to Keycloak; `/internal/*` to HTTP 404; and every other path to keyconnect-api. Matchers MUST be segment-exact (`/api/*`).
@@ -104,12 +115,34 @@ LiteLLM management paths (`/key/*`, `/model/*`, `/team/*`, `/user/*`, `/reload/*
 - **WHEN** an admin whose token `acr` shows no second factor requests `https://gateway.<domain>/ui`
 - **THEN** the gate refuses and Keycloak asks the admin to enrol a second factor
 
+### Requirement: Admin gate session and seats
+The gate session SHALL last at most 8 hours, and `/internal/authz` MUST re-check the `keyconnect-admin` role and the session against the membership store on every request. The gate MUST refuse `gateway.<domain>` to admins beyond the first 5 by admin grant time with "LiteLLM admin seats are full", so LiteLLM never creates a 6th user.
+
+#### Scenario: Role removed mid-session
+- **WHEN** an admin's `keyconnect-admin` role is removed while their gate session is 1 hour old
+- **THEN** their next request to `gateway.<domain>` is refused with HTTP 403
+
+#### Scenario: Sixth admin
+- **WHEN** a sixth user is granted `keyconnect-admin` and opens `https://gateway.<domain>/ui`
+- **THEN** the gate refuses with "LiteLLM admin seats are full" and LiteLLM has still 5 users
+
+#### Scenario: Gate session expires
+- **WHEN** an admin's gate session is 8 hours old
+- **THEN** the next request to `kcadmin.<domain>` signs in again through Keycloak
+
 ### Requirement: Break-glass and first admin
-`docs/deploy.md` SHALL document creating the first admin with `kc.sh bootstrap-admin` and reaching the LiteLLM UI through an SSH tunnel to an internal port with the master key. That internal port MUST NOT be published on any host interface.
+`docs/deploy.md` SHALL document creating the first admin with `kc.sh bootstrap-admin` and reaching the LiteLLM UI with the master key through `docker compose exec` or an SSH tunnel into the compose network. The LiteLLM UI port MUST NOT be published on any host interface; only 80 and 443 are published.
 
 #### Scenario: Internal LiteLLM UI port
 - **WHEN** the published ports of the running stack are listed
-- **THEN** only the proxy's ports 80 and 443 are published and the LiteLLM UI port is reachable only from the host through a tunnel
+- **THEN** only the proxy's ports 80 and 443 are published and the LiteLLM UI port is reachable only inside the compose network
+
+### Requirement: Admin role in the realm export
+The shipped realm export SHALL define `keyconnect-admin` as a composite role that includes the `realm-management` roles manage-users, view-users and manage-groups of the `keyconnect` realm, so admins sign in to the Keycloak admin console at `kcadmin.<domain>` behind the gate with their own account.
+
+#### Scenario: Admin edits a group in the console
+- **WHEN** an admin with `keyconnect-admin` passes the gate and opens `https://kcadmin.<domain>/admin/keyconnect/console/`
+- **THEN** the admin can add a user to a group in the `keyconnect` realm
 
 ### Requirement: Master key kept internal
 The LiteLLM master key SHALL be set only in the environment of `litellm` and `keyconnect-api` and MUST never be written to any log.
@@ -119,7 +152,7 @@ The LiteLLM master key SHALL be set only in the environment of `litellm` and `ke
 - **THEN** no match is found
 
 ### Requirement: Separate databases
-Postgres SHALL hold separate databases for LiteLLM, KeyConnect and Keycloak, each used only by its own service. KPI data comes from KeyConnect's own `request_events` table; keyconnect-api MAY read LiteLLM's spend logs read-only only for a cost cross-check (usage-kpis).
+Postgres SHALL hold separate databases for LiteLLM, KeyConnect and Keycloak, each owned by its own service. KPI data comes from KeyConnect's own `request_events` table. keyconnect-api's only access outside its database MUST be a read-only role on LiteLLM's spend tables, used only for a cost cross-check (usage-kpis).
 
 #### Scenario: Database isolation
 - **WHEN** the stack is running
@@ -127,7 +160,7 @@ Postgres SHALL hold separate databases for LiteLLM, KeyConnect and Keycloak, eac
 - **AND** keyconnect-api's role on the LiteLLM database has only SELECT on the spend log tables
 
 ### Requirement: Separate Redis for the KeyConnect ledger
-`redis` SHALL hold LiteLLM routing state and rate limit counters across replicas. `redis-kc` SHALL hold only KeyConnect's live ledger under `kc:` (gateway-runtime), with `maxmemory-policy noeviction`, AOF on and a named volume. Gifts, queue, cooldowns and limits MUST be rehydrated from Postgres at start; pins and reservations are ephemeral.
+`redis` SHALL hold LiteLLM routing state and rate limit counters across replicas. `redis-kc` SHALL hold only KeyConnect's live ledger under `kc:` (gateway-runtime), with `maxmemory-policy noeviction`, AOF on and a named volume. Gifts, queue, cooldowns, limits, membership and sharing rules MUST be rehydrated from Postgres at start; pins and reservations are ephemeral.
 
 #### Scenario: Namespaces
 - **WHEN** the keys of both Redis instances of a running stack are listed
@@ -193,6 +226,7 @@ CI SHALL build on native runners: a macOS universal `.dmg`; Windows `.msi` for x
 #### Scenario: Installer set for a release
 - **WHEN** release 0.9.0 is built
 - **THEN** it contains 1 macOS installer, 2 Windows installers and 6 Linux installers (AppImage, .deb, .rpm for x86_64 and arm64), each named with version 0.9.0
+- **AND** it contains the update files with their `.sig` files: the macOS `.app.tar.gz`, the 2 Windows `.msi` files and the 2 AppImages
 
 #### Scenario: Generic installer
 - **WHEN** the same installer file is downloaded from two different KeyConnect servers
@@ -242,18 +276,22 @@ The release files SHALL be published as a `keyconnect-installers` image based on
 - **THEN** after `installers-init` exits that file is gone
 
 ### Requirement: Installers served only to signed-in users
-keyconnect-api SHALL serve installers on the Desktop app page only to signed-in users, through short-lived signed URLs. The same generic bytes are also public as update files (they are not secret); the gate only governs the page's download links. Session and URL rules are defined by web-security.
+keyconnect-api SHALL serve installers on the Desktop app page only to signed-in users, through short-lived signed URLs under `/downloads/<version>/`. Update files are a separate public set under `/updates/<version>/` (Public update manifest and artifacts). Session and URL rules are defined by web-security.
 
 #### Scenario: Signed-in download
 - **WHEN** a signed-in user downloads the macOS installer
-- **THEN** the file is delivered through a short-lived signed URL
+- **THEN** the file is delivered through a short-lived signed URL under `/downloads/0.9.0/`
+
+#### Scenario: Installer path without a signature
+- **WHEN** a client without a session requests `/downloads/0.9.0/` plus the .dmg file name with no `sig`
+- **THEN** the download is refused
 
 #### Scenario: Expired download link
 - **WHEN** a signed download URL is used after it expired
 - **THEN** the download is refused
 
 ### Requirement: Public update manifest and artifacts
-keyconnect-api SHALL build the app update manifest at runtime with absolute URLs to its own host and serve it and the signed update files at stable public URLs without authentication. Their protection is the Tauri signature of each update file, which the app verifies against its built-in public key (desktop-client).
+keyconnect-api SHALL build the app update manifest at runtime with absolute URLs to its own host and serve it and the signed update files (macOS `.app.tar.gz`, Windows `.msi`, AppImage, each with its `.sig`) at stable public URLs under `/updates/<version>/` without authentication. Their protection is the Tauri signature of each update file, which the app verifies against its built-in public key (desktop-client).
 
 #### Scenario: Server updated to a newer version
 - **WHEN** the server is updated from 0.9.0 to 0.9.1 and an app at 0.9.0 checks for updates without a session
@@ -261,22 +299,26 @@ keyconnect-api SHALL build the app update manifest at runtime with absolute URLs
 
 #### Scenario: Manifest points at its own server
 - **WHEN** an app connected to `keyconnect.example.com` requests the update manifest
-- **THEN** every update file URL in it starts with `https://keyconnect.example.com/`
+- **THEN** every update file URL in it starts with `https://keyconnect.example.com/updates/`
 
 #### Scenario: Tampered update file
 - **WHEN** an update file's Tauri signature does not verify
 - **THEN** the app does not install the update
 
 ### Requirement: API version and minimum app version
-Every keyconnect-api response SHALL carry `X-KeyConnect-API: <major.minor>`. The public `/api/public/config` SHALL return the Keycloak issuer, client ids, `minAppVersion`, API version and feature flags without authentication. A call to `/api/app/*` from an app older than `minAppVersion` SHALL get HTTP 426 with the update info. Compatibility handling in the app is defined by desktop-client.
+Every keyconnect-api response SHALL carry `X-KeyConnect-API: <major.minor>`. The public `/api/public/config` SHALL return the Keycloak issuer, client ids, `minAppVersion`, API version and feature flags without authentication. The app sends `X-KeyConnect-App: <version>` on every `/api/app/*` call; a call whose version is below `minAppVersion` SHALL get HTTP 426 with the update info. The update manifest and update files MUST never answer 426. App handling is defined by desktop-client.
 
 #### Scenario: Public config
 - **WHEN** a client without a session requests `GET https://<domain>/api/public/config`
 - **THEN** the response has HTTP 200, carries `X-KeyConnect-API` and a body with issuer, client ids, `minAppVersion`, API version and feature flags
 
 #### Scenario: App below the minimum version
-- **WHEN** an app at 0.9.0 calls `GET /api/app/accounts` and `minAppVersion` is 0.10.0
+- **WHEN** an app sends `X-KeyConnect-App: 0.9.0` on `GET /api/app/accounts` and `minAppVersion` is 0.10.0
 - **THEN** the response is HTTP 426 with the update info and no account data
+
+#### Scenario: Old app fetches an update
+- **WHEN** an app at 0.9.0 requests the update manifest and `minAppVersion` is 0.10.0
+- **THEN** the manifest is served with HTTP 200
 
 ### Requirement: LiteLLM updates arrive as tested pull requests
 In the project repository Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the new image digest. CI MUST run recorded-fixture conformance and the live conformance suite (protocol-conformance) on that pull request before merge. Merging is followed by a release tag that builds images and installers.
@@ -312,7 +354,7 @@ The operator SHALL update by changing `KEYCONNECT_VERSION` (by a Renovate pull r
 - **THEN** a new backup exists and every service runs the 0.9.1 images
 
 ### Requirement: Rollback guarded by backups
-`ops/upgrade.sh` SHALL take a Postgres backup before every upgrade. CI SHALL compare LiteLLM Prisma migrations between the old and new digest; if any is destructive, the release notes MUST mark rollback as "restore the pre-upgrade backup" instead of a version revert.
+`ops/upgrade.sh` SHALL take a Postgres backup before every upgrade. CI SHALL compare LiteLLM Prisma migrations between the old and new digest, and the Keycloak and Postgres major versions between releases; if a LiteLLM migration is destructive or a Keycloak or Postgres major changes, the release notes MUST mark rollback as "restore the pre-upgrade backup" instead of a version revert.
 
 #### Scenario: Plain rollback
 - **WHEN** 0.9.1 has no destructive LiteLLM migration and the operator sets `KEYCONNECT_VERSION` back to 0.9.0 and runs `ops/upgrade.sh`
@@ -321,6 +363,10 @@ The operator SHALL update by changing `KEYCONNECT_VERSION` (by a Renovate pull r
 #### Scenario: Destructive LiteLLM migration
 - **WHEN** CI finds a LiteLLM migration that drops a column between the two digests
 - **THEN** the release notes say rollback requires restoring the pre-upgrade backup
+
+#### Scenario: Keycloak major change
+- **WHEN** release 0.10.0 moves Keycloak from major 25 to major 26
+- **THEN** the release notes say a rollback to 0.9.x requires restoring the pre-upgrade backup
 
 ### Requirement: Secrets outside images
 Secrets SHALL come from `.env` or Docker secrets at runtime. No published image MUST contain secrets.

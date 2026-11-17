@@ -40,6 +40,10 @@ When a provider rejects a request, the client SHALL receive the provider's error
 - **THEN** the client receives HTTP 400 with that message
 - **AND** no second request with altered content is sent
 
+#### Scenario: Provider refuses with 403
+- **WHEN** a provider answers HTTP 403 with message "plan does not include this model"
+- **THEN** the client receives HTTP 403 with that message and no token refresh or retry is made
+
 ### Requirement: One endpoint, openai-responses for every model
 Every model SHALL be usable through the `openai-responses` dialect at `https://<server>/v1` with the user's API key, unless its family is listed on the API access page as "use chat completions for <family>". A family that fails the `openai-responses` conformance run SHALL be listed that way until it passes. This is the registration the API access page shows and recommends for pi, Codex and the OpenAI SDK.
 
@@ -192,6 +196,17 @@ The suite SHALL include output-side tests, streaming and non-streaming, that che
 #### Scenario: Output item lost
 - **WHEN** a change makes the proxy omit a provider's output item from the client stream
 - **THEN** the output-side drop test fails and the release is blocked
+
+### Requirement: Key management contract tests
+The suite SHALL check on every LiteLLM bump that `/key/block` stops a key and `/key/unblock` restores it on every replica within 60 seconds, and that `/key/update` with a new `team_id` moves a key without changing its secret. A failure MUST block the bump unless the documented fallback (delete and re-issue) is active.
+
+#### Scenario: Block no longer propagates
+- **WHEN** a bumped LiteLLM version still accepts a blocked key on a second replica after 60 seconds
+- **THEN** the contract test fails and the bump cannot be merged
+
+#### Scenario: Team move changes the secret
+- **WHEN** a bumped LiteLLM version returns a different key secret after `/key/update` with a new `team_id`
+- **THEN** the contract test fails and the bump cannot be merged
 
 ### Requirement: Spend-log contract test
 The suite SHALL include a contract test that checks LiteLLM's spend log entry for a known request carries the fields KeyConnect's cost cross-check reads (key, model, tokens and cost), and MUST fail the bump when they change.

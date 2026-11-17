@@ -165,6 +165,10 @@ The owner SHALL answer an ask with "Yes, give N%" or "No thanks". The amount SHA
 - **THEN** the app shows "Told Priya no, nicely"
 - **AND** Priya's ask shows "Said no"
 
+#### Scenario: Biggest gift caps the slider
+- **WHEN** Priya asks Ben for 50% of an account with limit 80% and 10% already given, in a group whose biggest gift is 50%
+- **THEN** the slider ranges from 5% to 50% (the smaller of 50% and 70%) and starts at 50%
+
 #### Scenario: Gift above what is left
 - **WHEN** a client submits a gift larger than the owner's limit minus gifts already given
 - **THEN** the server rejects it
@@ -185,7 +189,7 @@ The server SHALL check and record each approval in one transaction against the a
 - **AND** the other is rejected and the owner sees 20% room left
 
 ### Requirement: Rolling gifts
-A gift SHALL be the given percent of every window of the account (both 5-hour and weekly for Claude), renewing at each reset, labelled by the account's longest window ("every 5 hours", "every day", "every week", "every month"). For dollar plans a gift SHALL be dollars per rolling 7 days. Rate-limited and unlimited accounts SHALL have no gifts.
+A gift SHALL be the given percent of every window of the account (both 5-hour and weekly for Claude), renewing at each reset, labelled by the account's longest window ("every 5 hours", "every day", "every week", "every month"). For dollar plans a gift SHALL be dollars per rolling 7 days, labelled "every week", reserving the gift minus the receiver's spend through it in the rolling 7 days. Rate-limited and unlimited accounts SHALL have no gifts.
 
 #### Scenario: Renewal
 - **WHEN** Tomás used his full 10% weekly gift and the weekly window resets
@@ -198,6 +202,11 @@ A gift SHALL be the given percent of every window of the account (both 5-hour an
 #### Scenario: Label names the longest window
 - **WHEN** Ben gives Priya 20% of "Claude Max 20x", which has 5-hour and weekly windows
 - **THEN** the gift is labelled "20% every week"
+
+#### Scenario: Dollar gift on rolling spend
+- **WHEN** Tomás has a $10 every week gift on an API key account and spent $4 through it, all on Monday at 09:00
+- **THEN** $6 of the gift stays reserved for him until the following Monday at 09:00
+- **AND** from then on the full $10 is reserved for him again
 
 ### Requirement: Gift duration
 A gift SHALL last for the asked duration ("1 day", "1 week") or until the owner stops it, and SHALL end at the end of its duration even in the middle of a window.
@@ -223,7 +232,7 @@ A gift SHALL live inside the owner's limit and be reserved against the group's s
 - **THEN** his next request on it counts against the group's spare tokens and he counts in the fair split (see `quota`)
 
 ### Requirement: Unused gift released near the reset
-In the final 10% of a window's time, the unused part of a gift that the receiver will not need at their pace (estimator defined in `quota`) SHALL be released to the group's spare tokens. With no pace estimate for the receiver nothing SHALL be released early.
+On percent plans, in the final 10% of a window's time, the unused part of a gift that the receiver will not need at their pace (estimator defined in `quota`) SHALL be released to the group's spare tokens. With no pace estimate for the receiver nothing SHALL be released early.
 
 #### Scenario: Release in the final hours
 - **WHEN** a weekly window has 10 hours left (within its final 16.8 hours), Tomás used 5% of his 15% gift, and his pace on the gift from daily buckets is 14.4% per day (90th percentile 9.6% per day, margin 0.5)
@@ -306,6 +315,11 @@ When a user changes group, is disabled, ends up in no group or in two or more gr
 #### Scenario: Added to a second group
 - **WHEN** Priya, who receives 20% from Ben and has a waiting ask to Kenji, is added to a second group
 - **THEN** Priya's gift from Ben ends, her ask to Kenji is closed and her queue is cleared
+
+#### Scenario: Back in one group
+- **WHEN** Priya is then removed from the second group and is again only in her first group
+- **THEN** her API keys work again
+- **AND** her gift from Ben and her ask to Kenji do not come back, and she may ask again
 
 ### Requirement: Sharing actions are desktop-only
 Asking, answering, giving, stopping a gift and reordering the queue SHALL be available only in the desktop app; the web client only shows the count of open asks (see `web-frontend`).

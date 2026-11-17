@@ -17,7 +17,7 @@ Give every signed-in user usage KPIs for their own requests and their group's re
 - **THEN** the API responds 401 and returns no usage data
 
 ### Requirement: Every request is recorded in request_events
-KeyConnect SHALL record every model request in its own Postgres table `request_events`, written from the LiteLLM hooks through keyconnect-api asynchronously in batches and kept 90 days. Each row SHALL hold person, group at request time, account, source, gift giver, model, tokens, cost or estimate, status class, failover flag, sticky flag, TTFT and latency.
+KeyConnect SHALL record every model request in its own Postgres table `request_events`, kept 90 days. Each row SHALL hold person, group at request time, account, source, gift giver, model, input, output and cache read tokens, list-price cost, actual cost when known, an estimate flag, status class, failover flag, sticky flag, TTFT and latency.
 
 #### Scenario: Failed request recorded
 - **WHEN** a request fails with a provider 429
@@ -27,8 +27,19 @@ KeyConnect SHALL record every model request in its own Postgres table `request_e
 - **WHEN** a `request_events` row reaches 91 days of age
 - **THEN** it is deleted
 
+### Requirement: Request events pass through a bounded Redis stream
+The LiteLLM hooks SHALL write each request event to a Redis stream in `redis-kc` bounded to 24 hours, and keyconnect-api SHALL consume the stream into `request_events`. While keyconnect-api is down events SHALL wait in the stream. Events dropped beyond 24 hours SHALL be counted and SHALL raise an operator alert.
+
+#### Scenario: keyconnect-api down for 2 hours
+- **WHEN** keyconnect-api is down for 2 hours while 3,000 model requests succeed
+- **THEN** after it restarts all 3,000 rows appear in `request_events`
+
+#### Scenario: Stream overflow
+- **WHEN** keyconnect-api stays down for 25 hours and 400 events fall outside the 24-hour bound
+- **THEN** the 400 dropped events are counted and an operator alert names them
+
 ### Requirement: KPI data sources
-The KPI API SHALL compute KPIs only from `request_events` and KeyConnect's ledger (window usage, attribution, gifts, cooldowns). LiteLLM's spend logs SHALL be read only for a cost cross-check, with a read-only database role, behind a spend-log contract test in the conformance suite. The KPI API MUST NOT write to LiteLLM's database.
+The KPI API SHALL compute KPIs only from `request_events` and KeyConnect's ledger (window usage, attribution, gifts, cooldowns). LiteLLM's spend logs SHALL be read only for a cost cross-check, with a read-only role on LiteLLM's spend tables only, behind a spend-log contract test in the conformance suite. The KPI API MUST NOT write to LiteLLM's database.
 
 #### Scenario: Read-only access to LiteLLM data
 - **WHEN** the KPI API's database role attempts an INSERT into LiteLLM's spend log table
@@ -122,7 +133,11 @@ The API SHALL report end-to-end latency p50 and p95, time to first token p50 and
 - **THEN** each model used in that range has a row with first token p50, first token p95, latency p50 and output speed in tok/s
 
 ### Requirement: Reliability KPIs
-The API SHALL report success rate, error count, failover count, sticky routing hit rate (share of requests that kept their account), the number of accounts in cooldown for any cause (provider 429, 5xx or timeout), and errors over time split by class: provider quota (429), KeyConnect no room (`keyconnect_no_room` 429), key limit (LiteLLM key limit 429), overloaded and request (4xx).
+The API SHALL report success rate, error count, failover count, sticky routing hit rate (share of pinned-conversation turns that kept their pinned account), the number of accounts in cooldown for any cause (provider 429, 5xx or timeout), and errors over time split by class: provider quota (429), KeyConnect no room (`keyconnect_no_room` 429), key limit (LiteLLM key limit 429), overloaded and request (4xx).
+
+#### Scenario: Sticky hit rate counts kept pins
+- **WHEN** 100 turns in range belonged to pinned conversations and 92 of them stayed on their pinned account
+- **THEN** the API reports a sticky routing hit rate of 92%
 
 #### Scenario: Cooldown count covers every cause
 - **WHEN** one account in scope is in cooldown after a provider 429 and another after a provider 503
@@ -133,14 +148,18 @@ The API SHALL report success rate, error count, failover count, sticky routing h
 - **THEN** the API reports 5 provider quota errors, 3 no room errors and 2 key limit errors as separate classes
 
 ### Requirement: Failover requests count as successes
-A request that failed on one account and succeeded on another before the first byte reached the client SHALL count as a success with a failover flag, and SHALL NOT count as an error.
+When the gateway retry spike passes, a request that failed on one account and succeeded on another before the first byte reached the client SHALL count as a success with a failover flag, and SHALL NOT count as an error. Without gateway retry, the failover count SHALL always be 0 and the Reliability tab SHALL hide it.
 
 #### Scenario: Failovers are counted
 - **WHEN** 41 requests in range hit an upstream error and 37 of them succeeded on another account
 - **THEN** the API reports 4 errors and 37 successes flagged as failover
 
+#### Scenario: No gateway retry
+- **WHEN** the retry spike failed, so upstream errors go to the client, and 41 requests in range hit an upstream error
+- **THEN** the API reports 41 errors and a failover count of 0, and the Reliability tab shows no failover count
+
 ### Requirement: Account quota KPIs
-For each account in scope the API SHALL return the owner, plan, status, every quota window with used percent, the split of that use between owner, gifts, group and outside KeyConnect, and the reset time. For dollar-plan accounts it SHALL return spend in the rolling 7 days against the weekly budget. It SHALL return list-price value used this month beside the subscription fee.
+For each account in scope the API SHALL return the owner, plan, status, every quota window with used percent, the split of that use between owner, gifts, group and outside KeyConnect, and the reset time. For dollar-plan accounts it SHALL return spend in the rolling 7 days against the weekly budget. It SHALL return list-price value used this month beside the subscription fee when the owner entered one; the fee is optional, and with no fee no value against fee line SHALL be returned.
 
 #### Scenario: Window split
 - **WHEN** a member requests Accounts KPIs for their Claude Max account whose 5h window is 72% used
@@ -159,8 +178,8 @@ For each account in scope the API SHALL return the owner, plan, status, every qu
 - **THEN** the response reports value this month $612 for the $200 fee
 
 #### Scenario: Fee left empty at connect
-- **WHEN** the owner entered no fee at connect and the provider definition gives $100 for the plan
-- **THEN** the value this month is shown beside the $100 fee
+- **WHEN** the owner left the fee empty at connect
+- **THEN** the response carries no value against fee line for that account
 
 #### Scenario: Dollar-plan account
 - **WHEN** the account is a pay-per-token key with a $150 weekly budget and $90 spent in the rolling 7 days, owner included
@@ -227,11 +246,15 @@ keyconnect-api SHALL map Artificial Analysis model ids to KeyConnect model ids b
 - **THEN** the model is listed as unmatched in the server log and shown for no KeyConnect model
 
 ### Requirement: Model insight is shown with attribution to members and admins
-Members and admins SHALL see model insight (intelligence index, median speed, median time to first token, prices) beside their own KPIs and remaining quota for the models they can use, with the attribution text "Data from Artificial Analysis" linking to its site.
+Members and admins SHALL see model insight (intelligence index, median speed, median time to first token, prices) in the Performance tab next to each model they can use, beside their own KPIs and remaining quota, with the attribution text "Data from Artificial Analysis" linking to its site. Remaining quota SHALL be the caller's room on the accounts serving that model.
 
 #### Scenario: Insight beside a usable model
-- **WHEN** a member views a model their group can serve that has mapped insight data
-- **THEN** the intelligence index, median speed and median time to first token are shown with "Data from Artificial Analysis"
+- **WHEN** a member opens the Performance tab and a model their group can serve has mapped insight data
+- **THEN** the intelligence index, median speed and median time to first token are shown next to that model with "Data from Artificial Analysis"
+
+#### Scenario: Remaining quota for a model
+- **WHEN** a member has 30% room on the one Claude Max account serving `anthropic/claude-sonnet-4-5`
+- **THEN** the Performance tab shows 30% remaining quota next to that model
 
 ### Requirement: Empty results
 When no requests exist in the chosen scope and range the API SHALL return zero counts and empty series with a success status, not an error.

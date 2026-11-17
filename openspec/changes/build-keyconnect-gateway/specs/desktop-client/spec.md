@@ -46,7 +46,7 @@ The app SHALL contain no compiled server address, domain or group. It MUST get t
 - **THEN** the app uses `https://keyconnect.example.com` for every server call
 
 ### Requirement: Server discovery before sign-in
-Before sign-in the app SHALL read the public `/api/public/config` of the server (Keycloak issuer, client ids, `minAppVersion`, API version and feature flags) and use that issuer and the desktop client id for sign-in. The app MUST use only the features the server lists.
+Before sign-in the app SHALL read the public `/api/public/config` of the server (Keycloak issuer, client ids, `minAppVersion`, API version and feature flags) and use that issuer and the desktop client id for sign-in. The app MUST accept the config only if the issuer is `https://<same host>/auth/...`, the same origin as the server address, and MUST use only the features the server lists.
 
 #### Scenario: Config read on connect
 - **WHEN** the user confirms `https://keyconnect.example.com`
@@ -55,6 +55,10 @@ Before sign-in the app SHALL read the public `/api/public/config` of the server 
 #### Scenario: Feature not listed
 - **WHEN** the app supports a feature flag that the server's config does not list
 - **THEN** the app hides that feature and makes no call for it
+
+#### Scenario: Issuer on another host
+- **WHEN** `https://keyconnect.example.com/api/public/config` returns the issuer `https://login.other.example/auth/realms/keyconnect`
+- **THEN** the app refuses the config, starts no sign-in and shows that the server could not be used
 
 ### Requirement: Open in app link needs confirmation
 The app SHALL accept `keyconnect://open?server=<https address>` links and read only the server address from them. On the first use of a server the app MUST show that server's host name and ask the user to confirm before connecting. A link to a non-HTTPS address MUST be refused.
@@ -87,7 +91,7 @@ The app SHALL sign in as a public Keycloak client using authorization code with 
 - **THEN** the app sends exactly 1 refresh request and all 3 calls use the new access token
 
 ### Requirement: Device label at sign-in
-At sign-in the app SHALL send a device label, by default the computer name the OS shows to the user, which the user can edit in Settings. The server shows it in the web client's devices list.
+At sign-in the app SHALL send a device label, by default the computer name the OS shows to the user, which the user can edit in Settings. The server shows it in the web client's devices list. The Settings field is not in the mockup (exception to the mockup).
 
 #### Scenario: Default label
 - **WHEN** the app signs in on a computer named "work-laptop"
@@ -153,7 +157,7 @@ Expanding an own account SHALL show "Let my group use it", a "Don't let others g
 - **THEN** the message "Ana no longer gets tokens from <account>" appears and the gift is removed
 
 ### Requirement: Sharing slider bounds
-The "Don't let others go over" slider SHALL range from the larger of 10% and the sum of active gifts on the account rounded up to 5%, to the admin's highest limit (default 80%). For rate-limited and unlimited accounts the app MUST show only "Let my group use it", with no slider and no gifts (quota).
+The "Don't let others go over" slider SHALL range from the larger of 10% and the sum of active gifts on the account rounded up to 5%, to the admin's highest limit (default 80%) or the provider's highest limit when set lower (10% to the group's highest, in 5% steps). For rate-limited and unlimited accounts the app MUST show only "Let my group use it", with no slider and no gifts (quota).
 
 #### Scenario: Slider maximum
 - **WHEN** the admin's highest limit is 80%
@@ -208,14 +212,18 @@ An ended gift SHALL leave the queue by itself and the app MUST tell the user.
 - **THEN** the row says "<name> needs to sign in again" and "Ask <name>" is disabled
 
 ### Requirement: Dollar plan asks and gifts
-For dollar plan accounts the ask sheet and the answer slider SHALL use dollars per week instead of percent, up to the biggest gift percent of the owner's weekly budget.
+For dollar plan accounts the ask sheet and the answer slider SHALL use dollars per rolling 7 days instead of percent, labelled "every week", up to the biggest gift percent of the owner's weekly budget; the answer slider maximum follows the same rule as for percent (Answer asks), in dollars.
 
 #### Scenario: Dollar plan ask
 - **WHEN** the user asks for tokens on an API key account with a $100 weekly budget and a biggest gift of 50%
 - **THEN** the amount is offered in dollars per week from $5 to $50
 
+#### Scenario: Dollar gift label
+- **WHEN** the owner gives Ana $20 on an API key account
+- **THEN** the gift reads "Ana gets $20 every week" and counts against the account's rolling 7-day spend
+
 ### Requirement: Ask limits shown in the app
-The app SHALL disable "Ask <name>" and show the reason when an ask is not allowed (share-requests): an open ask on that account ("Asked for N%"), a "No thanks" on that account less than 24 hours ago, or 5 open asks already.
+The app SHALL disable "Ask <name>" and show the reason when an ask is not allowed (share-requests): an open ask on that account ("Asked for N%"), a "No thanks" on that account less than 24 hours ago, 5 open asks already, an account paused by an admin ("Paused by an admin") or under 5% room ("Not enough room to ask").
 
 #### Scenario: Ask already open
 - **WHEN** the user has an open ask for 20% on Kenji's account
@@ -225,12 +233,20 @@ The app SHALL disable "Ask <name>" and show the reason when an ask is not allowe
 - **WHEN** the user has 5 open asks
 - **THEN** every "Ask <name>" button is disabled with "You have 5 open asks. Wait for an answer first."
 
+#### Scenario: Account paused by an admin
+- **WHEN** an admin has paused Kenji's account
+- **THEN** the account shows "Paused by an admin" and "Ask Kenji" is disabled
+
 ### Requirement: Answer asks
-The Asks tab SHALL show "People asking you" as cards reading "<name> asks: can I get N% of your <account> every <window>?" with duration, age and optional message, a "Give <name>" slider from 5% to the room left under the limit, and "No thanks" and "Yes, give N%". "You asked" SHALL list the user's asks with Waiting, Said yes or Said no.
+The Asks tab SHALL show "People asking you" as cards reading "<name> asks: can I get N% of your <account> every <window>?" with duration, age and optional message, a "Give <name>" slider from 5% to the smaller of the group's biggest gift and the limit minus gifts already given, and "No thanks" and "Yes, give N%". "You asked" SHALL list the user's asks with Waiting, Said yes or Said no.
 
 #### Scenario: Say yes with less
 - **WHEN** Ana asks for 20% and the user sets the slider to 10% and clicks "Yes, give 10%"
 - **THEN** the message "Ana now gets 10% of <account> every week" appears and the ask leaves the list
+
+#### Scenario: Slider maximum
+- **WHEN** the limit is 80%, gifts already given total 10% and the biggest gift is 50%
+- **THEN** the "Give <name>" slider cannot be set above 50%
 
 #### Scenario: Say no
 - **WHEN** the user clicks "No thanks"
@@ -263,7 +279,7 @@ When the room left under the account's limit is below 5%, the ask card SHALL dis
 - **THEN** the message "<provider> connected. Not shared until you choose." appears
 
 ### Requirement: Checks on server-provided login data
-The app SHALL open an authorize URL only if it uses https and no custom scheme. The loopback listener MUST bind 127.0.0.1 only and accept only the path and `state` from the start-login response; any other request gets HTTP 404 and is not posted to the server.
+The app SHALL open an authorize URL only if it uses https and no custom scheme. The loopback listener MUST bind both 127.0.0.1 and ::1 on the provider port, and no other interface, and accept only the path and `state` from the start-login response; any other request gets HTTP 404 and is not posted to the server.
 
 #### Scenario: Non-https authorize URL
 - **WHEN** the server's start-login response gives `http://auth.example.com/authorize`
@@ -273,8 +289,12 @@ The app SHALL open an authorize URL only if it uses https and no custom scheme. 
 - **WHEN** a request reaches the loopback port with a `state` other than the expected one
 - **THEN** the listener answers HTTP 404 and nothing is posted to the server
 
+#### Scenario: Browser resolves localhost to IPv6
+- **WHEN** the provider redirects to `http://localhost:1455/auth/callback` and the browser connects to `[::1]:1455`
+- **THEN** the listener receives the redirect and the app posts the full redirect URL to the server
+
 ### Requirement: Budget and fee at connect
-When connecting a dollar plan account the sheet SHALL ask for a weekly budget in dollars. For every plan it SHALL offer an optional monthly subscription fee prefilled from the provider definition, used only to show value this month beside the fee.
+When connecting a dollar plan account the sheet SHALL ask for a weekly budget in dollars. For every plan it SHALL offer an optional monthly subscription fee prefilled from the provider definition, used only to show value this month beside the fee. A cleared fee is stored as no fee and no "value vs fee" line is shown.
 
 #### Scenario: API key account
 - **WHEN** the user connects an OpenAI API key account
@@ -282,7 +302,7 @@ When connecting a dollar plan account the sheet SHALL ask for a weekly budget in
 
 #### Scenario: Fee left empty
 - **WHEN** the user connects a Claude Max account and clears the fee field
-- **THEN** the account connects and the metrics show value this month without a fee
+- **THEN** the account connects with no fee and the metrics show value this month with no "value vs fee" line
 
 ### Requirement: Loopback port in use
 When the provider's fixed loopback port is taken by another program, the app SHALL show "Port N is in use by another program" and offer device code sign-in where the provider supports it.
@@ -318,7 +338,7 @@ Settings SHALL show the user's name, email, group (with "You see and share only 
 - **THEN** the app deletes its offline session, forgets its tokens and shows the setup wizard, and the browser session stays signed in
 
 ### Requirement: App self-update
-The app SHALL update itself with the Tauri updater from the server it is connected to on macOS, Windows and AppImage, using the update manifest URL of that server set at runtime and installing only an update file whose Tauri signature verifies against the public key built into the app (release-deployment). Installs from .deb or .rpm MUST NOT self-update and SHALL show "Update available, download from the Desktop app page".
+The app SHALL update itself with the Tauri updater from the server it is connected to on macOS, Windows and AppImage, using the update manifest URL of that server set at runtime and installing only an update file (macOS `.app.tar.gz`, Windows `.msi`, AppImage) whose Tauri `.sig` signature verifies against the public key built into the app (release-deployment). Installs from .deb or .rpm MUST NOT self-update and SHALL show "Update available, download from the Desktop app page".
 
 #### Scenario: AppImage update
 - **WHEN** the server offers 0.9.1 with a valid signature and the AppImage at 0.9.0 checks for updates
@@ -336,7 +356,7 @@ The app SHALL refuse an update whose version is lower than the installed version
 - **THEN** the app installs nothing and stays on 0.9.1
 
 ### Requirement: Server API compatibility
-The app SHALL read the API version and `minAppVersion` from `/api/public/config`. When the API major matches the app's, it MUST keep working and use only the features the server lists. When the major differs it SHALL show "Your server and app versions don't match". An app older than `minAppVersion` MUST show that it must update and make no other server call until it is updated.
+The app SHALL send `X-KeyConnect-App: <version>` on every `/api/app/*` call and read the API version and `minAppVersion` from `/api/public/config`. On a matching API major it MUST keep working with the listed features; on a different major it SHALL show "Your server and app versions don't match". An app older than `minAppVersion`, or answered HTTP 426, MUST show that it must update and make no `/api/app/*` call; the updater still checks for updates.
 
 #### Scenario: Same major
 - **WHEN** the app speaks API 1.3 and the server's config reports API 1.2
@@ -349,6 +369,11 @@ The app SHALL read the API version and `minAppVersion` from `/api/public/config`
 #### Scenario: App older than minimum
 - **WHEN** the app is 0.9.0 and the server's config reports `minAppVersion` 0.10.0
 - **THEN** the app shows that it must update and makes no `/api/app/*` call
+- **AND** the updater fetches the update manifest and installs a newer update file
+
+#### Scenario: Version header
+- **WHEN** the app at 0.9.0 requests `/api/app/accounts`
+- **THEN** the request carries `X-KeyConnect-App: 0.9.0`
 
 ### Requirement: Themes follow the system
 The app SHALL default to the System theme: light or dark from the OS, and high contrast when the OS asks for more contrast, following live OS changes. Settings SHALL offer System, Light, Dark and High contrast, remembered on the device. Every screen MUST pass WCAG 2.2 AA in all three themes and use no em dashes in visible text.
@@ -369,7 +394,7 @@ CI SHALL build and sign the app for every platform, run a startup smoke test of 
 - **THEN** CI reports build, signing and startup smoke results per platform and the release is blocked until the per-OS tray and notification checklist is signed off
 
 ### Requirement: Screens not drawn in the mockup
-Screens the specs define but the app mockup does not draw SHALL follow the spec text and reuse the mockup's existing components and tokens: the port-busy message, the .deb and .rpm update message, the version mismatch message, and the weekly budget and fee fields at connect. They are exceptions to copying the mockup 1:1.
+Screens the specs define but the app mockup does not draw SHALL follow the spec text and reuse the mockup's components and tokens (D13 exceptions): the port-busy message, the .deb and .rpm update message, the version mismatch message, the weekly budget and fee fields, "Usage unknown, shared use paused", the ask-limit messages, "Paused by an admin" and the device label field. Mockup data rows no spec defines are illustrative only.
 
 #### Scenario: Version mismatch screen
 - **WHEN** the app shows "Your server and app versions don't match"

@@ -37,7 +37,7 @@ The plugin SHALL reach LiteLLM through public extension points: callbacks loaded
 - **AND** the router's routing strategy is the KeyConnect strategy
 
 ### Requirement: One routing locus
-The KeyConnect routing strategy SHALL be the only place that selects a deployment. It applies group isolation, the per-account model allow-list, sharing on/off, the owner's limit, gifts, the caller's queue and the fair split (policies defined by `quota` and `share-requests`). The caller's group SHALL come from KeyConnect's synced membership store, not from token claims. The pre-call hook MUST only validate input and reject; it MUST NOT choose accounts.
+The KeyConnect routing strategy SHALL be the only place that selects a deployment, applying group isolation, the model allow-list, sharing, limits, gifts, the queue and the fair split (see `quota`, `share-requests`). It SHALL read membership, sharing rules and the ledger only from `redis-kc`; `/v1` MUST NOT call keyconnect-api. The caller's group SHALL come from KeyConnect's membership, never from token claims or the key's LiteLLM team. The pre-call hook MUST only validate and reject.
 
 #### Scenario: Pre-call hook does not route
 - **WHEN** a valid request passes the pre-call hook
@@ -46,6 +46,14 @@ The KeyConnect routing strategy SHALL be the only place that selects a deploymen
 #### Scenario: Group isolation in the strategy
 - **WHEN** a caller in group "platform" requests a model served only by an account in group "research"
 - **THEN** the strategy selects no deployment of group "research"
+
+#### Scenario: Key team differs from membership
+- **WHEN** a key still carries LiteLLM team "research" while KeyConnect's membership in `redis-kc` puts its owner in group "platform"
+- **THEN** the strategy routes the request as group "platform"
+
+#### Scenario: No keyconnect-api call on the request path
+- **WHEN** a caller sends `POST /v1/responses` and the strategy routes it
+- **THEN** no request is made from LiteLLM to keyconnect-api for that request
 
 ### Requirement: Routing strategy re-installs itself
 On every model request the strategy SHALL check that it is the router's installed strategy and re-install itself when a router rebuild replaced it. Only when the re-install fails MUST the request be rejected with HTTP 503 and error type `keyconnect_routing_unavailable`; the gateway MUST NOT fall back to LiteLLM's default routing.
@@ -71,7 +79,7 @@ The KeyConnect ledger SHALL be the single source of truth for pins and cooldowns
 - **THEN** LiteLLM does not continue the stream on another deployment or model
 
 ### Requirement: Separate Redis for the ledger
-KeyConnect's live ledger (window usage, in-flight reservations, gifts, queue, pins and cooldowns) SHALL live in a separate Redis instance `redis-kc` under the `kc:` key namespace, configured with `maxmemory-policy noeviction` and AOF on, and be changed only with atomic operations.
+KeyConnect's ledger SHALL live in a separate Redis `redis-kc` under `kc:`, with `maxmemory-policy noeviction` and AOF on, changed only atomically. It holds window usage, reservations, gifts and their reservations, queue, cooldowns, pins, 15-minute active sets, rolling 7-day settled spend per account (written by the success hook from the request cost), tokens-per-percent, pace history, membership and sharing rules.
 
 #### Scenario: Two replicas see one ledger
 - **WHEN** replica 1 reserves window usage for a request on account A
@@ -81,16 +89,24 @@ KeyConnect's live ledger (window usage, in-flight reservations, gifts, queue, pi
 - **WHEN** the running `redis-kc` configuration is read
 - **THEN** `maxmemory-policy` is `noeviction` and `appendonly` is `yes`
 
+#### Scenario: Settled spend recorded
+- **WHEN** a request on a dollar-plan account succeeds with a cost of 0.42 USD
+- **THEN** the success hook adds 0.42 USD to that account's rolling 7-day settled spend in `redis-kc`
+
 ### Requirement: Durable ledger state rehydrated from Postgres
-Gifts, queue, cooldowns and limits SHALL be written to Postgres (KeyConnect database, the system of record) on every change and rehydrated into `redis-kc` at start. Pins and reservations SHALL be ephemeral and MUST NOT be restored.
+Gifts, queue, cooldowns, limits, membership and sharing rules SHALL be written to Postgres (KeyConnect database, the system of record) on every change, mirrored into `redis-kc` by keyconnect-api on every change and rehydrated into `redis-kc` at start. Pins and reservations SHALL be ephemeral and MUST NOT be restored.
 
 #### Scenario: Ledger Redis restarted empty
 - **WHEN** `redis-kc` restarts with no data while account A has 1 active gift and a cooldown ending in 20 minutes
 - **THEN** after rehydration the gift and the cooldown apply again before any shared source is routed
 - **AND** pinned conversations route fresh on their next turn
 
+#### Scenario: Membership change mirrored
+- **WHEN** Ben moves from group "platform" to group "research" in Keycloak and keyconnect-api syncs it
+- **THEN** keyconnect-api writes Ben's new group to Postgres and `redis-kc`, and Ben's next request routes as group "research"
+
 ### Requirement: Reservation lifecycle
-Every request, the owner's included, SHALL reserve its estimated window cost in the ledger before it is routed. A reservation SHALL expire after 10 minutes, MUST be released on failure, cancel or client disconnect, and a reaper SHALL clear leftovers.
+The strategy SHALL pick the candidate account first, then reserve in that account's unit, for every request including the owner's. The estimate SHALL be the caller's median token cost for the model converted with the account's observed tokens-per-percent, default 0.5% of the window (or of the weekly budget). Reservation MUST be idempotent per request id. It SHALL expire after 10 minutes, MUST be released on failure, cancel or disconnect, and a reaper clears leftovers.
 
 #### Scenario: Client disconnects mid-stream
 - **WHEN** a client disconnects 5 seconds into a streamed response
@@ -99,6 +115,14 @@ Every request, the owner's included, SHALL reserve its estimated window cost in 
 #### Scenario: Worker crashes
 - **WHEN** a LiteLLM worker crashes while holding a reservation
 - **THEN** the reservation stops counting at most 10 minutes after it was taken
+
+#### Scenario: Strategy called twice for one request
+- **WHEN** the strategy runs twice for request id `req-42` on account A
+- **THEN** account A holds exactly one reservation for `req-42`
+
+#### Scenario: No history yet
+- **WHEN** a caller with no prior requests for the model is routed to a percent-window account
+- **THEN** the reservation is 0.5% of that account's window
 
 ### Requirement: Account metadata written only on state change
 The `kc_*` model_info fields SHALL be written only when account state changes (status, plan, owner, group or allowed models) and never for usage. They are for display and MUST NOT be read for enforcement.
@@ -112,7 +136,7 @@ The `kc_*` model_info fields SHALL be written only when account state changes (s
 - **THEN** one `/model/update` call writes the new `kc_status`
 
 ### Requirement: Degraded mode for shared sources
-Each replica SHALL keep an in-memory copy of the ledger refreshed every 30 seconds. When `redis-kc` or keyconnect-api is unavailable, the strategy SHALL serve the caller only from the caller's own accounts using that copy, MUST NOT route to shared accounts, gifts or other groups, and SHALL log the condition. It MUST never fail open across groups.
+Each replica SHALL keep an in-memory copy of the ledger, membership included, refreshed every 30 seconds. When `redis-kc` is unavailable, the strategy SHALL serve the caller only from the caller's own accounts using that copy, MUST NOT route to shared accounts, gifts or other groups, and SHALL log the condition. It MUST never fail open across groups. keyconnect-api being down SHALL NOT change routing.
 
 #### Scenario: Ledger Redis down
 - **WHEN** `redis-kc` is unreachable and a caller with one own Claude account and a gift requests a Claude model
@@ -123,8 +147,12 @@ Each replica SHALL keep an in-memory copy of the ledger refreshed every 30 secon
 - **WHEN** `redis-kc` is unreachable and the replica's last copy shows the caller's own account in cooldown
 - **THEN** the strategy does not route to that account
 
+#### Scenario: keyconnect-api down
+- **WHEN** keyconnect-api is stopped, `redis-kc` is up and a caller has a gift on Ana's account
+- **THEN** the strategy still routes the caller to the gifted account
+
 ### Requirement: Conversation key
-The conversation key SHALL be, in order: `previous_response_id`; the Responses `prompt_cache_key`; the `x-session-id` header; the Anthropic `metadata.user_id`; else a hash of the API key and the first user message. The strategy SHALL keep pins in the KeyConnect ledger. Which account a conversation starts on is defined by `share-requests`.
+The conversation key SHALL be, in order: `previous_response_id` when it is in KeyConnect's pin map (the strategy records the response ids it routed), else it is ignored for routing; the Responses `prompt_cache_key`; the `x-session-id` header; the Anthropic `metadata.user_id`; else a hash of the API key and the first user message. The strategy SHALL keep pins in the KeyConnect ledger. Which account a conversation starts on is defined by `share-requests`.
 
 #### Scenario: Follow-up turn stays on its account
 - **WHEN** a client sends a Responses request with the `previous_response_id` of a turn served by account A and A is still allowed for the caller
@@ -134,8 +162,12 @@ The conversation key SHALL be, in order: `previous_response_id`; the Responses `
 - **WHEN** turn 2 of a conversation carries no `previous_response_id`, `prompt_cache_key`, `x-session-id` or `metadata.user_id`, has the same API key and the same first user message as turn 1, and turn 1 went to account A
 - **THEN** turn 2 is routed to account A
 
+#### Scenario: Unknown previous_response_id
+- **WHEN** a request carries a `previous_response_id` that is not in KeyConnect's pin map and a `prompt_cache_key` pinned to account B
+- **THEN** the request is routed to account B
+
 ### Requirement: Pins are scoped and re-validated
-A pin SHALL last 1 hour and be scoped to the caller's API key. The routing strategy SHALL re-validate every pinned deployment and drop the pin when its account's gate closes for the caller, its gift ends, the account cools down, or the caller changes group.
+A pin SHALL last 1 hour and be scoped to the caller's API key. A pinned conversation SHALL keep its account while the account has any room for the caller; the taper and the owner's limit MUST NOT move it. The strategy SHALL drop the pin when the account reaches its hard limit, cools down, the gift ends or the caller changes group. The next turn then moves; a signature rejection is returned. The "sticky" KPI counts kept pins.
 
 #### Scenario: Pins cannot be steered across keys
 - **WHEN** a client with a different API key sends the same session id as another user's conversation
@@ -144,6 +176,14 @@ A pin SHALL last 1 hour and be scoped to the caller's API key. The routing strat
 #### Scenario: Pin dropped when the gift ends
 - **WHEN** a conversation is pinned to a gifted account and the gift ends
 - **THEN** the next turn is routed fresh by the strategy and the pin is removed
+
+#### Scenario: Taper does not move a conversation
+- **WHEN** a conversation is pinned to account A and A passes the owner's limit for new conversations but still has room in its window
+- **THEN** the next turn stays on account A and counts as a kept pin
+
+#### Scenario: Hard limit moves a conversation
+- **WHEN** account A reaches its hard limit and the conversation's next turn arrives
+- **THEN** the turn is routed to another account of the same family and, if the provider rejects the replayed signature, the provider's error is returned
 
 #### Scenario: Pin expires
 - **WHEN** a pinned conversation sends its next turn 61 minutes after the previous one
@@ -173,11 +213,11 @@ If a spike shows LiteLLM re-invokes the KeyConnect strategy on retry with the fa
 - **AND** the caller's next request is routed to another account because A is in cooldown
 
 ### Requirement: Model-conditional queue errors
-The strategy SHALL use the first queue item that can serve the requested model and has room. If no account in the caller's group serves the model, it SHALL return HTTP 404 `model_not_available_in_group`. If accounts exist but none has room, it SHALL return HTTP 429 with type `keyconnect_no_room` and `Retry-After` set to the earliest reset, in the error format of the request's dialect.
+The strategy SHALL use the first queue item that can serve the requested model and has room. If no account in the caller's group serves the model, it SHALL return HTTP 404 `keyconnect_model_not_available`. If accounts exist but none has room, it SHALL return HTTP 429 with type `keyconnect_no_room` and `Retry-After` set to the earliest reset, in the error format of the request's dialect.
 
 #### Scenario: Model not served in the group
 - **WHEN** a caller requests `gemini/gemini-2.5-pro` and no account in the caller's group serves it
-- **THEN** the response is HTTP 404 with error code `model_not_available_in_group`
+- **THEN** the response is HTTP 404 with error code `keyconnect_model_not_available`
 
 #### Scenario: No room
 - **WHEN** every account serving the model is closed for the caller and the earliest reset is in 1200 seconds
@@ -211,7 +251,7 @@ After a provider 429 with a reset (header or usage endpoint) the account SHALL c
 - **THEN** its backoffs are 30, 60, 120 and 240 seconds, never above 300 seconds
 
 ### Requirement: Auth failures refresh once
-On a provider 401 or 403 the gateway SHALL ask keyconnect-api to refresh the account's token once. The request is retried only when gateway retry is enabled; otherwise the error, including a 401 within 60 seconds after a refresh, goes to the client. Only a refresh rejected with an `invalid_grant`-class error SHALL mark the account "needs login" (see `subscription-accounts`).
+On a provider 401 the gateway SHALL ask keyconnect-api to refresh the account's token once, at most one refresh per account per 60 seconds. A 403 MUST NOT trigger a refresh; it is a provider refusal and is returned. The request is retried only when gateway retry is enabled; otherwise the error goes to the client. Only a refresh rejected with an `invalid_grant`-class error SHALL mark the account "needs login" (see `subscription-accounts`).
 
 #### Scenario: Expired token with retry enabled
 - **WHEN** retry is enabled, a provider returns 401 and the refresh succeeds
@@ -225,6 +265,29 @@ On a provider 401 or 403 the gateway SHALL ask keyconnect-api to refresh the acc
 - **WHEN** the refresh after a 401 fails with `invalid_grant`
 - **THEN** the account is marked "needs login" and the request fails before the first byte
 
+#### Scenario: Provider 403
+- **WHEN** a provider answers HTTP 403 with "model not available in your region"
+- **THEN** no refresh is requested and the client receives the 403 with the provider's message
+
+#### Scenario: Refresh rate limit
+- **WHEN** account A gets a second 401 30 seconds after a refresh was requested for it
+- **THEN** no new refresh is requested and the 401 goes to the client
+
+### Requirement: No synchronous refresh on the request path
+The strategy SHALL skip an account whose access token is past expiry, ask keyconnect-api asynchronously to refresh it and route the request to the next source. An account SHALL be unroutable and labelled "refresh failing" after 3 refresh failures with 15 minutes since the first, or when its access token expired while refresh is failing, whichever comes first.
+
+#### Scenario: Expired token on first use
+- **WHEN** a request would use account A whose access token expired 2 minutes ago and account B of the same family has room
+- **THEN** the request is routed to account B without waiting and a refresh of A is requested asynchronously
+
+#### Scenario: Refresh failing
+- **WHEN** account A's refresh has failed 3 times and the first failure was 15 minutes ago
+- **THEN** account A is not routed to and is labelled "refresh failing"
+
+#### Scenario: Token expires while refresh fails
+- **WHEN** account A's refresh failed once 4 minutes ago and its access token now expires
+- **THEN** account A is labelled "refresh failing" and is not routed to
+
 ### Requirement: Virtual keys instead of custom auth
 API keys SHALL be authenticated by LiteLLM's own virtual keys, so the LiteLLM admin site keeps working. The gateway MUST NOT replace LiteLLM authentication with a custom auth hook. Key creation and mapping to people are defined by `identity`.
 
@@ -233,11 +296,22 @@ API keys SHALL be authenticated by LiteLLM's own virtual keys, so the LiteLLM ad
 - **THEN** LiteLLM authenticates it as a virtual key
 
 ### Requirement: Request events recorded by KeyConnect
-The success and failure hooks SHALL send one event per request to keyconnect-api, asynchronously and batched, which stores it in the `request_events` table defined by `usage-kpis`. LiteLLM spend logs MUST be used only for a cost cross-check.
+The success and failure hooks SHALL write one event per request to a Redis stream in `redis-kc`, bounded to 24 hours. keyconnect-api SHALL consume it into the `request_events` table defined by `usage-kpis`; while keyconnect-api is down events wait in the stream, and events dropped beyond 24 hours SHALL be counted and alerted. LiteLLM spend logs MUST be used only for a cost cross-check.
 
 #### Scenario: Request recorded
 - **WHEN** a request through account A succeeds
 - **THEN** a `request_events` row records the person, the group at request time, account A, the model, tokens and cost
+
+#### Scenario: keyconnect-api down for an hour
+- **WHEN** keyconnect-api is stopped for 60 minutes while 500 requests succeed
+- **THEN** the 500 events wait in the stream and all 500 rows appear in `request_events` after keyconnect-api restarts
+
+### Requirement: Database ownership
+Each Postgres database SHALL be owned by its own service (LiteLLM, KeyConnect, Keycloak). keyconnect-api SHALL have a read-only role on LiteLLM's spend tables only, used for the cost cross-check.
+
+#### Scenario: keyconnect-api writes to LiteLLM tables
+- **WHEN** keyconnect-api's database role tries to update a row in LiteLLM's key table
+- **THEN** Postgres refuses the statement
 
 ### Requirement: Key format
 API keys SHALL use LiteLLM's virtual key format. KeyConnect SHALL request the `sk-kc-` prefix when the pinned LiteLLM version accepts custom key values, and otherwise use LiteLLM's default `sk-` prefix.
@@ -252,6 +326,24 @@ Revoking a key SHALL delete it in LiteLLM and bust LiteLLM's key cache on every 
 #### Scenario: Revoked key across replicas
 - **WHEN** a key is revoked while two LiteLLM replicas have it cached
 - **THEN** within 60 seconds requests with that key are rejected with HTTP 401 on both replicas
+
+### Requirement: Key suspension through key block
+A suspended key SHALL be blocked with LiteLLM `/key/block` and unblocked with `/key/unblock` on restore, taking effect within 60 seconds on every replica. A spike SHALL verify the block endpoint on the pinned version; if it fails, suspension deletes the key and restore re-issues it with an owner notice. A user back in exactly one group gets keys unblocked; gifts and asks do not come back.
+
+#### Scenario: User leaves every group
+- **WHEN** Ben is removed from his only group and has 2 keys
+- **THEN** both keys are blocked through `/key/block` and rejected on every replica within 60 seconds
+
+#### Scenario: User back in one group
+- **WHEN** Ben is added back to exactly one group
+- **THEN** his 2 keys are unblocked and his earlier gifts and asks stay ended
+
+### Requirement: Key moves to a new team
+When a key owner's group changes, keyconnect-api SHALL move the key with `/key/update` setting the new `team_id`. A spike SHALL verify this; if it fails, the key is re-issued with the same secret when LiteLLM accepts a custom key value, else a new key is issued and the owner notified.
+
+#### Scenario: Group move
+- **WHEN** Ben moves from group "platform" to group "research"
+- **THEN** each of Ben's keys is updated through `/key/update` with the team id of "research" and keeps working
 
 ### Requirement: Default virtual key limits
 Every KeyConnect virtual key SHALL be created with an RPM limit of 120 and a maximum of 8 parallel requests, enforced by LiteLLM key limits on top of the plan concurrency defined by `quota`.
@@ -275,6 +367,10 @@ After a token refresh keyconnect-api SHALL write only the changed `api_key` thro
 - **THEN** a replica that has not yet picked up the new token keeps calling Claude with the old one, which stays valid for the remaining 1 hour 36 minutes
 - **AND** keyconnect-api reads no credential version from either replica
 
+#### Scenario: Pins survive the update
+- **WHEN** `/model/update` rebuilds the router for an account with 3 pinned conversations
+- **THEN** the 3 pins and any cooldown on the account still apply afterwards
+
 #### Scenario: Key stored encrypted
 - **WHEN** keyconnect-api writes a deployment `api_key` through `/model/new` or `/model/update` on LiteLLM v1.109.1
 - **THEN** LiteLLM's database holds `litellm_params.api_key` encrypted with the salt key, not in plain text
@@ -285,10 +381,6 @@ A spike SHALL check whether the LiteLLM admin site or `/model/info` reveals a de
 #### Scenario: Key shown to admins
 - **WHEN** the spike finds that `/model/info` returns the decrypted Claude token to an admin session
 - **THEN** the finding is recorded and only `keyconnect-admin` users with a second factor can reach `/model/info`
-
-#### Scenario: Pins survive the update
-- **WHEN** `/model/update` rebuilds the router for an account with 3 pinned conversations
-- **THEN** the 3 pins and any cooldown on the account still apply afterwards
 
 ### Requirement: Subscription tokens supplied by keyconnect-api
 Subscription credentials SHALL reach LiteLLM only as deployment keys written by keyconnect-api (provider logins defined by `subscription-accounts`). Claude Pro/Max MUST use LiteLLM's built-in Anthropic provider with the OAuth token. LiteLLM file-based or built-in token refresh and exchange (such as the ChatGPT local auth file or LiteLLM's Copilot token exchange) MUST NOT be used.
@@ -440,7 +532,7 @@ keyconnect-api SHALL ask each provider's model list with the account's own token
 - **THEN** after the next hourly check that account is no longer used for that model
 
 ### Requirement: Main-host /v1 allowlist
-On the main host the proxy SHALL send exactly `POST /v1/responses`, `POST /v1/chat/completions`, `POST /v1/messages` and `POST /v1/messages/count_tokens` to LiteLLM, and `GET /v1/models` and `GET /v1/models/{id}` to keyconnect-api. Every other `/v1` path and method MUST answer HTTP 404. `count_tokens` MUST take no reservation.
+On the main host the proxy SHALL send exactly `POST /v1/responses`, `POST /v1/chat/completions`, `POST /v1/messages` and `POST /v1/messages/count_tokens` to LiteLLM, and `GET /v1/models` and `GET /v1/models/{id}` to keyconnect-api. Every other `/v1` path and method MUST answer HTTP 404. `count_tokens` MUST take no reservation. An encoded slash `%2F` SHALL be accepted only inside `/v1/models/{id}`, decoded to `/`, and rejected elsewhere.
 
 #### Scenario: Out-of-scope endpoint
 - **WHEN** a client sends `POST https://keyconnect.example.com/v1/files` with a valid API key
@@ -450,8 +542,16 @@ On the main host the proxy SHALL send exactly `POST /v1/responses`, `POST /v1/ch
 - **WHEN** Claude Code sends `POST /v1/messages/count_tokens`
 - **THEN** LiteLLM answers it and no window reservation is made
 
+#### Scenario: Encoded slash in a model id
+- **WHEN** a client sends `GET /v1/models/anthropic%2Fclaude-sonnet-4-5`
+- **THEN** keyconnect-api receives the id `anthropic/claude-sonnet-4-5`
+
+#### Scenario: Encoded slash elsewhere
+- **WHEN** a client sends `POST /v1%2Fresponses`
+- **THEN** the proxy rejects the request and LiteLLM never receives it
+
 ### Requirement: Per-user model list served by keyconnect-api
-keyconnect-api SHALL validate the API key through LiteLLM `/key/info`, cached 15 seconds and busted on revoke and group move, and list provider-prefixed ids the caller's group can reach with context window, max output, prices, reasoning support and input types from the served catalog. It SHALL answer in Anthropic list shape when the request carries `anthropic-version`, else in OpenAI shape.
+keyconnect-api SHALL validate the API key through LiteLLM `/key/info`, cached 15 seconds and busted on revoke and group move through Redis pub/sub to every keyconnect-api replica, and list provider-prefixed ids the caller's group can reach with context window, max output, prices, reasoning support and input types from the served catalog. It SHALL answer in Anthropic list shape when the request carries `anthropic-version`, else in OpenAI shape.
 
 #### Scenario: Model list follows the caller's accounts
 - **WHEN** a user calls `GET /v1/models` with their API key
@@ -461,6 +561,10 @@ keyconnect-api SHALL validate the API key through LiteLLM `/key/info`, cached 15
 #### Scenario: Revoked key
 - **WHEN** `GET /v1/models` is called right after the key was revoked
 - **THEN** the response is HTTP 401
+
+#### Scenario: Revoked key on another replica
+- **WHEN** a key cached on keyconnect-api replica 2 is revoked through replica 1
+- **THEN** replica 2 drops its cache entry on the pub/sub message and answers `GET /v1/models` with HTTP 401
 
 #### Scenario: Anthropic client
 - **WHEN** `GET /v1/models` carries the header `anthropic-version: 2023-06-01`
@@ -511,7 +615,7 @@ Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the n
 - **THEN** the pull request cannot be merged and the running version is unchanged
 
 ### Requirement: Rollback one minor version
-Rollback SHALL be supported one minor version back. KeyConnect migrations SHALL be expand/contract so version N-1 runs on schema N. A Postgres backup SHALL be taken nightly and before every upgrade. CI SHALL check LiteLLM Prisma migrations between digests and block automatic rollback when one is destructive, in which case the backup is restored.
+Rollback SHALL be supported one minor version back. KeyConnect migrations SHALL be expand/contract so version N-1 runs on schema N. A Postgres backup SHALL be taken nightly and before every upgrade. CI SHALL check LiteLLM Prisma migrations and the Keycloak and Postgres major versions between releases, and block automatic rollback across a destructive migration or a Keycloak or Postgres major, in which case the backup is restored.
 
 #### Scenario: Rollback on the same schema
 - **WHEN** an operator rolls back from 1.4 to 1.3 after KeyConnect migrations of 1.4 ran
@@ -520,3 +624,7 @@ Rollback SHALL be supported one minor version back. KeyConnect migrations SHALL 
 #### Scenario: Destructive LiteLLM migration
 - **WHEN** the LiteLLM digest in 1.4 includes a migration that drops a column
 - **THEN** CI marks automatic rollback to 1.3 as blocked and the release notes say rollback requires restoring the pre-upgrade backup
+
+#### Scenario: Keycloak major changed
+- **WHEN** release 1.4 moves Keycloak from major 25 to major 26 and an operator rolls back to 1.3
+- **THEN** automatic rollback is blocked and the pre-upgrade backup is restored

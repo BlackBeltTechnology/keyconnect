@@ -6,7 +6,7 @@ Defines how the KeyConnect web client, desktop app, server API and admin sites a
 ## ADDED Requirements
 
 ### Requirement: Every route belongs to exactly one route class
-Each route SHALL belong to exactly one class: browser `/api/web/*`; desktop `/api/app/*`; model `/v1/*`; public; Keycloak-called `/api/web/backchannel-logout`; internal `/internal/*`; signed-URL downloads. Requests without valid credentials for their class SHALL get 401. Caddy path matchers SHALL be segment-exact (`/api/*`).
+Each route SHALL belong to exactly one class: OIDC login `/api/web/auth/*` (login transaction cookie); browser `/api/web/*` other paths; desktop `/api/app/*`; model `/v1/*`; public (incl. static web client assets); logout token `/api/keycloak/backchannel-logout`; internal `/internal/*`; signed-URL downloads `/downloads/*`. API requests without valid credentials for their class SHALL get 401. `/api/events` SHALL NOT exist. Caddy path matchers SHALL be segment-exact (`/api/*`).
 
 #### Scenario: Web page path is not an API route
 - **WHEN** a signed-in browser opens `/api-access`
@@ -15,6 +15,14 @@ Each route SHALL belong to exactly one class: browser `/api/web/*`; desktop `/ap
 #### Scenario: Session cookie on a desktop route
 - **WHEN** a browser calls `GET /api/app/accounts` with only a session cookie
 - **THEN** the response is 401
+
+#### Scenario: Sign-in callback without a session
+- **WHEN** Keycloak redirects a browser that has only the `__Host-kc-login` cookie to `/api/web/auth/callback`
+- **THEN** the callback is handled in the OIDC login class and no session cookie or CSRF token is required
+
+#### Scenario: Old event path
+- **WHEN** a client calls `GET /api/events`
+- **THEN** the response is 404
 
 ### Requirement: Browser routes use a session cookie and CSRF token
 Routes under `/api/web/*` SHALL authenticate with a `__Host-` session cookie, and every state-changing request on them SHALL also carry a valid CSRF token. CORS SHALL allow only the site's own origin.
@@ -39,7 +47,7 @@ Routes under `/api/app/*` SHALL authenticate with a Keycloak bearer access token
 - **THEN** the response is 401
 
 ### Requirement: Model routes use an API key and bypass keyconnect-api
-`/v1/*` routes SHALL authenticate with an API key checked by LiteLLM. Caddy SHALL send them to LiteLLM without `forward_auth`, except `GET /v1/models` and `GET /v1/models/{id}`, which go to keyconnect-api (see gateway-runtime for the `/v1` allowlist).
+`/v1/*` routes SHALL authenticate with an API key checked by LiteLLM. Caddy SHALL forward only the four allowlisted POST `/v1` paths to LiteLLM, without `forward_auth`; `GET /v1/models` and `GET /v1/models/{id}` go to keyconnect-api; every other `/v1` path or method SHALL get 404 (see gateway-runtime for the allowlist).
 
 #### Scenario: Inference does not pass through keyconnect-api
 - **WHEN** a client sends `POST /v1/responses` with a valid API key
@@ -49,8 +57,23 @@ Routes under `/api/app/*` SHALL authenticate with a Keycloak bearer access token
 - **WHEN** a client sends `GET /v1/models` with a valid API key
 - **THEN** keyconnect-api answers it
 
+#### Scenario: Unlisted model path
+- **WHEN** a client sends `POST /v1/files` with a valid API key
+- **THEN** Caddy answers 404 and LiteLLM receives no call
+
+### Requirement: Encoded slashes are accepted only in model ids
+Caddy SHALL accept `%2F` only inside `/v1/models/{id}`, decoding it to `/`. On every other path a request with an encoded slash SHALL be rejected before routing.
+
+#### Scenario: Encoded model id
+- **WHEN** a client sends `GET /v1/models/anthropic%2Fclaude-sonnet-4-5` with a valid API key
+- **THEN** keyconnect-api answers for model `anthropic/claude-sonnet-4-5`
+
+#### Scenario: Encoded slash elsewhere
+- **WHEN** a client requests `/api/web/accounts%2Fx`
+- **THEN** Caddy rejects the request with 400 and keyconnect-api receives no call
+
 ### Requirement: Only listed routes are public
-Only `/healthz`, `/api/public/config`, the app update manifest and the update files SHALL be served without authentication. `/api/public/config` SHALL return the issuer, client ids, `minAppVersion`, API version and feature flags. Every other web page and KeyConnect API route SHALL require a session: an unauthenticated API request gets 401 and an unauthenticated page request is redirected to the Keycloak login.
+Only `/healthz`, `/api/public/config`, the app update manifest, the update files under `/updates/<version>/` and the static web client assets (which hold no data) SHALL be served without authentication. `/api/public/config` SHALL return the issuer, client ids, `minAppVersion`, API version and feature flags. Every other web page and KeyConnect API route SHALL require a session: an unauthenticated API request gets 401 and an unauthenticated page request is redirected to the Keycloak login.
 
 #### Scenario: Anonymous page request
 - **WHEN** a browser without a session opens `/metrics`
@@ -65,24 +88,28 @@ Only `/healthz`, `/api/public/config`, the app update manifest and the update fi
 - **THEN** the response carries the issuer URL, the desktop client id, `minAppVersion`, the API version and the feature flags
 
 ### Requirement: Update files are public and signed
-The update files SHALL be public at stable URLs, each signed in CI (Tauri `.sig`); they are generic bytes and not secret. keyconnect-api SHALL build the update manifest at runtime with its own URLs and each file's signature (see release-deployment).
+The update files SHALL be public at `/updates/<version>/`: macOS `.app.tar.gz`, Windows `.msi` and Linux AppImage, each with its CI-made Tauri `.sig`; they are generic bytes, not secret. CI SHALL build no update manifest; keyconnect-api SHALL build it at runtime with its own URLs and each file's signature (see release-deployment).
+
+#### Scenario: Update files listed
+- **WHEN** release 0.9.0 is published
+- **THEN** `/updates/0.9.0/` serves the macOS `.app.tar.gz`, the Windows `.msi` and the AppImage, each beside its `.sig`, without authentication
 
 #### Scenario: Public update manifest
 - **WHEN** a client without credentials fetches the app update manifest from `https://keyconnect.example.com`
 - **THEN** the manifest is returned, its file URLs point at `https://keyconnect.example.com` and each entry carries the file's signature
 
 ### Requirement: Installers need a session and a signed URL
-Installers on the Desktop app page SHALL be served only to a signed-in user through short-lived signed URLs, checked by signature and expiry.
+Installers on the Desktop app page SHALL be served at `/downloads/<version>/` only to a signed-in user through short-lived signed URLs, checked by signature and expiry.
 
 #### Scenario: Expired installer link
 - **WHEN** someone opens an installer download URL after its signature has expired
 - **THEN** the download is refused
 
 ### Requirement: Back-channel logout validates the logout token
-`/api/web/backchannel-logout` SHALL accept only a logout token signed by the realm with the expected issuer and audience, and SHALL then end the matching KeyConnect session.
+`/api/keycloak/backchannel-logout` SHALL accept only a logout token signed by the realm with the expected issuer and audience, and SHALL then end the matching KeyConnect session.
 
 #### Scenario: Forged logout token
-- **WHEN** a request to `/api/web/backchannel-logout` carries a logout token with an invalid signature
+- **WHEN** a request to `/api/keycloak/backchannel-logout` carries a logout token with an invalid signature
 - **THEN** it is rejected and no session ends
 
 ### Requirement: Internal routes are unreachable from outside
@@ -101,10 +128,10 @@ Caddy SHALL send every request on `gateway.<domain>` and `kcadmin.<domain>` thro
 
 #### Scenario: Admin console on its own host
 - **WHEN** an admin with a valid admin-host session opens `https://kcadmin.<domain>/`
-- **THEN** the Keycloak admin console is served
+- **THEN** the Keycloak admin console is served and the admin manages people and groups through the `keyconnect-admin` composite role (see identity)
 
 ### Requirement: Admin hosts use their own admin session
-`gateway.<domain>` and `kcadmin.<domain>` SHALL use their own host-scoped session from OIDC client `kc-gate`, issued only to a user with the `keyconnect-admin` role, an `acr` proving a second factor and an authentication within 12 hours (`max_age`). A member session or a `<domain>` session cookie SHALL NOT open an admin host.
+`gateway.<domain>` and `kcadmin.<domain>` SHALL use their own host-scoped session from OIDC client `kc-gate`, issued only to a user with the `keyconnect-admin` role, an `acr` proving a second factor and an authentication within 12 hours (`max_age`), and living 8 hours. `/internal/authz` SHALL re-check the role and session against the membership store on every request. A member session or `<domain>` cookie SHALL NOT open an admin host.
 
 #### Scenario: Member opens the gateway host
 - **WHEN** a signed-in member without the `keyconnect-admin` role opens `https://gateway.<domain>/`
@@ -113,6 +140,14 @@ Caddy SHALL send every request on `gateway.<domain>` and `kcadmin.<domain>` thro
 #### Scenario: Main-host cookie not accepted
 - **WHEN** an admin with only a `<domain>` session cookie opens `https://gateway.<domain>/`
 - **THEN** the admin is sent through the admin-host sign-in first
+
+#### Scenario: Role removed during an admin-host session
+- **WHEN** an admin with a 1-hour-old admin-host session loses the `keyconnect-admin` role and the event reaches keyconnect-api
+- **THEN** the admin's next request to `gateway.<domain>` is refused with 403
+
+#### Scenario: Admin-host session expires
+- **WHEN** an admin-host session reaches 8 hours of age
+- **THEN** the next request to `gateway.<domain>` goes through the admin-host sign-in again
 
 #### Scenario: Sign-in without a second factor
 - **WHEN** an admin signs in to the admin host with a password only and the token's `acr` shows no second factor
@@ -134,15 +169,15 @@ After the gate, the LiteLLM admin site SHALL sign the admin in with its own SSO 
 - **THEN** the gate blocks the request and it never reaches LiteLLM
 
 ### Requirement: Break-glass and bootstrap access are documented
-`docs/deploy.md` SHALL document creating the first admin with `kc.sh bootstrap-admin` and reaching the LiteLLM UI on an internal port through an SSH tunnel with the master key. The internal port SHALL be bound to the server's loopback interface only.
+`docs/deploy.md` SHALL document creating the first admin with `kc.sh bootstrap-admin` and reaching the LiteLLM UI with the master key through `docker compose exec` or an SSH tunnel into the container network. The LiteLLM UI SHALL NOT be published on any host port; only ports 80 and 443 SHALL be published.
 
 #### Scenario: Gate down
 - **WHEN** keyconnect-api is down and an operator follows the break-glass steps in `docs/deploy.md`
-- **THEN** the operator reaches the LiteLLM UI through an SSH tunnel to the internal port
+- **THEN** the operator reaches the LiteLLM UI through an SSH tunnel into the container network
 
-#### Scenario: Internal port not public
-- **WHEN** a client on the internet connects to the LiteLLM UI's internal port on the server
-- **THEN** the connection is refused
+#### Scenario: Only web ports published
+- **WHEN** the published ports of the running stack are listed
+- **THEN** only ports 80 and 443 are published and no LiteLLM port is among them
 
 ### Requirement: Sign-in happens only on Keycloak's themed login page
 Sign-in SHALL be Keycloak's own login page with the KeyConnect theme, served under `/auth` on the same domain. KeyConnect code SHALL never receive passwords or OTP codes and SHALL NOT use the password grant. Keycloak's frame protection SHALL stay on. Brute-force detection, lockout and password policy SHALL be Keycloak's.
@@ -227,7 +262,7 @@ KeyConnect web sessions SHALL have an idle timeout of 8 hours and an absolute ti
 - **THEN** the next request is treated as unauthenticated
 
 ### Requirement: Refresh tokens rotate and refresh single-flight
-Refresh tokens SHALL be single use with reuse detection, so reuse of an old refresh token ends its session. The backend-for-frontend and the desktop app's Rust client SHALL each refresh single-flight per session, so parallel requests at token expiry cause one refresh.
+Refresh tokens SHALL be single use with reuse detection, so reuse of an old refresh token ends its session. The backend-for-frontend SHALL refresh single-flight per session through a Redis lock shared by all keyconnect-api replicas, and the desktop app's Rust client single-flight per session, so parallel requests at token expiry cause one refresh.
 
 #### Scenario: Old refresh token reused
 - **WHEN** a refresh token that was already used is sent to Keycloak again
@@ -236,6 +271,10 @@ Refresh tokens SHALL be single use with reuse detection, so reuse of an old refr
 #### Scenario: Parallel requests at expiry
 - **WHEN** 5 web requests of one session arrive at the same moment just after the access token expired
 - **THEN** the backend-for-frontend sends one refresh to Keycloak and all 5 requests succeed
+
+#### Scenario: Parallel requests on two replicas
+- **WHEN** 2 requests of one session reach 2 different keyconnect-api replicas just after the access token expired
+- **THEN** one refresh is sent to Keycloak, under the shared Redis lock, and both requests succeed
 
 ### Requirement: Event stream re-checks the session
 The desktop event stream at `/api/app/events` SHALL re-check the caller's session every 5 minutes and SHALL close on session revoke, group move or role change.
@@ -260,12 +299,16 @@ MFA with WebAuthn or TOTP SHALL be configurable in Keycloak and shown on the the
 - **THEN** Keycloak asks for the password and second factor again before the admin site opens
 
 ### Requirement: Desktop app signs in as a public client in the system browser
-The desktop app SHALL sign in as a public OIDC client with PKCE through the system browser and a loopback redirect, requesting `offline_access`. Its offline session SHALL be independent of the browser session. The app SHALL never see the user's password. The loopback listener SHALL bind 127.0.0.1 only and accept only the expected path and `state`.
+The desktop app SHALL sign in as a public OIDC client with PKCE through the system browser and a loopback redirect, requesting `offline_access`. Its offline session SHALL be independent of the browser session. The app SHALL never see the user's password. The loopback listener SHALL bind both 127.0.0.1 and ::1 on the same port and accept only the expected path and `state`. The server SHALL accept `localhost`, `127.0.0.1` or `[::1]` as the redirect host.
 
 #### Scenario: Sign-in opens the browser
 - **WHEN** a user clicks Sign in in the desktop app
 - **THEN** the company sign-in (Keycloak) opens in the system browser and the app shows "Finish in your browser"
 - **AND** the app receives the result on a loopback redirect to 127.0.0.1
+
+#### Scenario: Browser resolves localhost to IPv6
+- **WHEN** the redirect goes to `http://localhost:<port>/callback` and the browser connects over ::1
+- **THEN** the app's listener on ::1 receives it and sign-in completes
 
 #### Scenario: Wrong state on the loopback
 - **WHEN** the loopback listener receives a redirect whose `state` does not match the pending sign-in
@@ -290,7 +333,7 @@ The web client's account menu SHALL list the user's desktop offline sessions by 
 - **THEN** that offline session is deleted and within 5 minutes the app's API calls get 401 and its event stream closes
 
 ### Requirement: Open in app carries only the server address
-"Open in app" SHALL open `keyconnect://open?server=<server URL>` carrying only the server address and no token or code. On first use for a server the app SHALL show the server host and ask the user to confirm, then run its own Keycloak PKCE sign-in in the system browser.
+"Open in app" SHALL open `keyconnect://open?server=<server URL>` carrying only the server address and no token or code. On first use for a server the app SHALL show the server host and ask the user to confirm, then run its own Keycloak PKCE sign-in in the system browser. The app SHALL accept `/api/public/config` only if its issuer is `https://<same host>/auth/...`, the same origin as the server address, and SHALL refuse the server otherwise.
 
 #### Scenario: Link carries no credential
 - **WHEN** a user clicks "Open in app" on `https://keyconnect.example.com`
@@ -303,6 +346,21 @@ The web client's account menu SHALL list the user's desktop offline sessions by 
 #### Scenario: Sign-in after confirming
 - **WHEN** the user confirms and already has a Keycloak session in the browser
 - **THEN** the app runs its PKCE sign-in in the system browser and is signed in without entering a password
+
+#### Scenario: Issuer on another origin
+- **WHEN** `https://keyconnect.example.com/api/public/config` names issuer `https://login.evil.example/auth/realms/keyconnect`
+- **THEN** the app refuses the server and starts no sign-in
+
+### Requirement: Desktop calls carry the app version
+The app SHALL send `X-KeyConnect-App: <version>` on every `/api/app/*` call. The server SHALL answer 426 to an `/api/app/*` call whose version is below `minAppVersion`. Update manifest and update file endpoints SHALL never answer 426, so an old app can still update.
+
+#### Scenario: Old app blocked
+- **WHEN** an app sends `X-KeyConnect-App: 0.9.0` to `GET /api/app/accounts` and `minAppVersion` is 1.0.0
+- **THEN** the server answers 426
+
+#### Scenario: Old app can still update
+- **WHEN** the same 0.9.0 app fetches the update manifest
+- **THEN** the manifest is returned with 200
 
 ### Requirement: Authorization is checked on every request from the membership store
 Group isolation and the admin role SHALL be checked on every API call, using the identity from the validated session or token and the group and role from KeyConnect's synced membership store (see identity), never token claims or group, user or role values sent by the client.
