@@ -99,11 +99,15 @@ The update files SHALL be public at `/updates/<version>/`: macOS `.app.tar.gz`, 
 - **THEN** the manifest is returned, its file URLs point at `https://keyconnect.example.com` and each entry carries the file's signature
 
 ### Requirement: Installers need a session and a signed URL
-Installers on the Desktop app page SHALL be served at `/downloads/<version>/` only to a signed-in user through short-lived signed URLs, checked by signature and expiry.
+Installers on the Desktop app page SHALL be served at `/downloads/<version>/` only to a signed-in user through signed URLs that live 5 minutes, checked by signature, expiry and a valid session. A URL past expiry, or opened without a session, SHALL be refused with 401 or 403.
 
 #### Scenario: Expired installer link
 - **WHEN** someone opens an installer download URL after its signature has expired
 - **THEN** the download is refused
+
+#### Scenario: Signed link opened without a session
+- **WHEN** a valid, unexpired installer URL is opened in a browser with no session cookie
+- **THEN** the download is refused with 401
 
 ### Requirement: Back-channel logout validates the logout token
 `/api/keycloak/backchannel-logout` SHALL accept only a logout token signed by the realm with the expected issuer and audience, and SHALL then end the matching KeyConnect session.
@@ -131,7 +135,7 @@ Caddy SHALL send every request on `gateway.<domain>` and `kcadmin.<domain>` thro
 - **THEN** the Keycloak admin console is served and the admin manages people and groups through the `keyconnect-admin` composite role (see identity)
 
 ### Requirement: Admin hosts use their own admin session
-`gateway.<domain>` and `kcadmin.<domain>` SHALL use their own host-scoped session from OIDC client `kc-gate`, issued only to a user with the `keyconnect-admin` role, an `acr` proving a second factor and an authentication within 12 hours (`max_age`), and living 8 hours. `/internal/authz` SHALL re-check the role and session against the membership store on every request. A member session or `<domain>` cookie SHALL NOT open an admin host.
+`gateway.<domain>` and `kcadmin.<domain>` SHALL use their own host-scoped session from OIDC client `kc-gate`, issued only to a user with the `keyconnect-admin` role, `acr` 2 or higher (Keycloak LoA: password plus fresh OTP or WebAuthn) and an authentication within 12 hours (`max_age`), and living 8 hours. `/internal/authz` SHALL re-check the role and session against the membership store on every request. A member session or `<domain>` cookie SHALL NOT open an admin host.
 
 #### Scenario: Member opens the gateway host
 - **WHEN** a signed-in member without the `keyconnect-admin` role opens `https://gateway.<domain>/`
@@ -152,6 +156,10 @@ Caddy SHALL send every request on `gateway.<domain>` and `kcadmin.<domain>` thro
 #### Scenario: Sign-in without a second factor
 - **WHEN** an admin signs in to the admin host with a password only and the token's `acr` shows no second factor
 - **THEN** the gate refuses the admin-host session
+
+#### Scenario: Remembered device without a fresh second factor
+- **WHEN** an admin signs in to the admin host on a remembered device and the token carries `acr="1"`
+- **THEN** the gate refuses the admin-host session and asks for the second factor
 
 ### Requirement: LiteLLM admin site signs in only through Keycloak SSO
 After the gate, the LiteLLM admin site SHALL sign the admin in with its own SSO against the same Keycloak (client `litellm-admin`), silently because the Keycloak session exists. The gate SHALL block LiteLLM's UI password login, master-key login and virtual-key login.
@@ -262,7 +270,7 @@ KeyConnect web sessions SHALL have an idle timeout of 8 hours and an absolute ti
 - **THEN** the next request is treated as unauthenticated
 
 ### Requirement: Refresh tokens rotate and refresh single-flight
-Refresh tokens SHALL be single use with reuse detection, so reuse of an old refresh token ends its session. The backend-for-frontend SHALL refresh single-flight per session through a Redis lock shared by all keyconnect-api replicas, and the desktop app's Rust client single-flight per session, so parallel requests at token expiry cause one refresh.
+Refresh tokens SHALL be single use with reuse detection, so reuse of an old refresh token ends its session. The backend-for-frontend SHALL refresh single-flight per session through a Redis lock shared by all keyconnect-api replicas, with a 10 second lock TTL. A waiter SHALL re-read once after the lock frees or expires and, still without a fresh token, answer a retryable 503. The desktop app's Rust client single-flight per session, so parallel requests at token expiry cause one refresh.
 
 #### Scenario: Old refresh token reused
 - **WHEN** a refresh token that was already used is sent to Keycloak again
@@ -275,6 +283,10 @@ Refresh tokens SHALL be single use with reuse detection, so reuse of an old refr
 #### Scenario: Parallel requests on two replicas
 - **WHEN** 2 requests of one session reach 2 different keyconnect-api replicas just after the access token expired
 - **THEN** one refresh is sent to Keycloak, under the shared Redis lock, and both requests succeed
+
+#### Scenario: Lock holder dies mid-refresh
+- **WHEN** the replica holding the refresh lock is killed before it stores the new token
+- **THEN** the lock expires after 10 seconds, the waiting request re-reads once, finds no fresh token and answers a retryable 503
 
 ### Requirement: Event stream re-checks the session
 The desktop event stream at `/api/app/events` SHALL re-check the caller's session every 5 minutes and SHALL close on session revoke, group move or role change.
@@ -352,7 +364,7 @@ The web client's account menu SHALL list the user's desktop offline sessions by 
 - **THEN** the app refuses the server and starts no sign-in
 
 ### Requirement: Desktop calls carry the app version
-The app SHALL send `X-KeyConnect-App: <version>` on every `/api/app/*` call. The server SHALL answer 426 to an `/api/app/*` call whose version is below `minAppVersion`. Update manifest and update file endpoints SHALL never answer 426, so an old app can still update.
+The app SHALL send `X-KeyConnect-App: <version>` on every `/api/app/*` call. The server SHALL answer 426 with update info to an `/api/app/*` call whose version is below `minAppVersion` or whose header is missing or malformed. Versions, including pre-releases, SHALL be ordered by semver (1.0.0-rc.1 is below 1.0.0). Update manifest and update file endpoints SHALL never answer 426, so an old app can still update.
 
 #### Scenario: Old app blocked
 - **WHEN** an app sends `X-KeyConnect-App: 0.9.0` to `GET /api/app/accounts` and `minAppVersion` is 1.0.0
@@ -361,6 +373,14 @@ The app SHALL send `X-KeyConnect-App: <version>` on every `/api/app/*` call. The
 #### Scenario: Old app can still update
 - **WHEN** the same 0.9.0 app fetches the update manifest
 - **THEN** the manifest is returned with 200
+
+#### Scenario: Missing or malformed version header
+- **WHEN** a call to `GET /api/app/accounts` has no `X-KeyConnect-App` header, or the value `abc`
+- **THEN** the server answers 426 with update info
+
+#### Scenario: Pre-release below the minimum
+- **WHEN** an app sends `X-KeyConnect-App: 1.0.0-rc.1` and `minAppVersion` is 1.0.0
+- **THEN** the server answers 426
 
 ### Requirement: Authorization is checked on every request from the membership store
 Group isolation and the admin role SHALL be checked on every API call, using the identity from the validated session or token and the group and role from KeyConnect's synced membership store (see identity), never token claims or group, user or role values sent by the client.
@@ -398,7 +418,7 @@ Every response served by keyconnect-api SHALL carry a strict Content-Security-Po
 - **THEN** it uses no inline `style` attribute, the mockups' inline styles having become classes, and the browser reports no CSP violation
 
 ### Requirement: External fetches are SSRF-guarded
-Every external provider and catalog fetch from keyconnect-api SHALL go only to hosts allowlisted in the source or provider definition, over HTTPS, to a resolved public address (not private, link-local, loopback or ULA), connecting to the validated IP, without following redirects, with a 30 second timeout and a size cap.
+Every external provider and catalog fetch from keyconnect-api SHALL go only to hosts allowlisted in its source or provider definition, over HTTPS, to a resolved public address (not private, link-local, loopback or ULA), connecting to the validated IP, without following redirects, with a 30 second timeout and a size cap: 50,000,000 bytes for catalog and Artificial Analysis, 5,000,000 bytes for provider model-list, OAuth and usage responses. Over the cap, it SHALL abort and count as failed.
 
 #### Scenario: Private address refused
 - **WHEN** an allowlisted host name resolves to 10.0.0.5
@@ -415,6 +435,10 @@ Every external provider and catalog fetch from keyconnect-api SHALL go only to h
 #### Scenario: Plain HTTP refused
 - **WHEN** a provider definition names an `http://` URL
 - **THEN** keyconnect-api refuses the fetch
+
+#### Scenario: Usage response over the cap
+- **WHEN** a provider usage endpoint returns a 5,000,001-byte body
+- **THEN** keyconnect-api aborts the fetch and counts it as failed
 
 ### Requirement: Internal calls use their own allowlist
 Calls from keyconnect-api to LiteLLM, Keycloak, Redis and the operator alert webhook SHALL use a separate allowlist of internal services and the configured webhook URL, and SHALL NOT go to any other address.
@@ -454,7 +478,7 @@ No service log SHALL contain prompts, completions, OAuth or session tokens, API 
 - **THEN** the LiteLLM spend log row for it has no prompt or response content
 
 ### Requirement: Rate limits on sensitive endpoints
-Sign-in, the KeyConnect API and the API key endpoints SHALL be rate-limited, per signed-in user on authenticated routes and per client IP otherwise. A request over the limit SHALL get 429 and no effect. Per-key model request limits are defined in identity.
+Sign-in, the KeyConnect API and the API key endpoints SHALL be rate-limited, per signed-in user on authenticated routes and per client IP otherwise. The limits SHALL be operator-configurable, with defaults of 10 sign-ins per minute per IP, 120 KeyConnect API calls per minute per user and 10 key creations per hour per user. A request over the limit SHALL get 429 with `Retry-After` and no effect until the window passes. Per-key model request limits are defined in identity.
 
 #### Scenario: Too many key creations
 - **WHEN** a user exceeds the rate limit on the API key endpoint
@@ -464,6 +488,10 @@ Sign-in, the KeyConnect API and the API key endpoints SHALL be rate-limited, per
 #### Scenario: Shared office address
 - **WHEN** two signed-in users behind the same office IP call the KeyConnect API and one exceeds the limit
 - **THEN** only that user gets 429
+
+#### Scenario: Default key creation limit
+- **WHEN** a user with default limits creates 10 keys within an hour and then tries an 11th
+- **THEN** the 11th request gets 429 with `Retry-After` and no key is created
 
 ### Requirement: Audit events are append-only and kept for one year
 Every key action, gift change, reconcile correction and Keycloak admin event SHALL be written to an append-only `audit_events` table in the KeyConnect database with who, what, before, after and source. Records SHALL be kept for 1 year and included in backups. Purging SHALL run under a separate database role, and DELETE of rows younger than 1 year SHALL be rejected.
@@ -485,7 +513,7 @@ Every key action, gift change, reconcile correction and Keycloak admin event SHA
 - **THEN** the database rejects it
 
 ### Requirement: LiteLLM-side edits are audited with the best known actor
-An edit made in the LiteLLM admin site and found by reconcile SHALL be audited, best effort, with the actor taken from the `gateway.<domain>` auth gate access log when one admin request matches within 2 minutes of the edit, and otherwise with actor "unknown admin (LiteLLM admin site)".
+An edit made in the LiteLLM admin site and found by reconcile SHALL be audited, best effort, with the actor taken from the `gateway.<domain>` auth gate access log when exactly one admin's requests match within 2 minutes of the edit, and otherwise (none or several candidate admins) with actor "unknown admin (LiteLLM admin site)".
 
 #### Scenario: Actor matched
 - **WHEN** reconcile finds a key edited in LiteLLM and the gate log shows only admin Ben made a request within 2 minutes of the edit
@@ -495,8 +523,12 @@ An edit made in the LiteLLM admin site and found by reconcile SHALL be audited, 
 - **WHEN** reconcile finds an edit with no matching gate log entry within 2 minutes
 - **THEN** the audit record names "unknown admin (LiteLLM admin site)"
 
+#### Scenario: Several candidate admins
+- **WHEN** reconcile finds an edit and the gate log shows admins Ben and Ana both made requests within 2 minutes of it
+- **THEN** the audit record names "unknown admin (LiteLLM admin site)"
+
 ### Requirement: Operator alerts go to a configurable webhook
-keyconnect-api SHALL send operator alerts to a configurable webhook for: backup failure, model catalog older than 6 hours, reconcile drift (see litellm-admin), refresh failures on more than 20% of accounts, and a burst of Keycloak `LOGIN_ERROR` events for client `kc-gate`.
+keyconnect-api SHALL send operator alerts to a configurable webhook for: backup failure, model catalog older than 6 hours, reconcile drift (see litellm-admin), refresh failures on more than 20% of accounts, and a burst of Keycloak `LOGIN_ERROR` events for client `kc-gate` (10 or more in a sliding 5-minute window). Each incident SHALL produce one alert and one "resolved" alert, with no repeats while the condition holds. A failed webhook POST SHALL be retried up to 3 times with backoff.
 
 #### Scenario: Stale catalog alert
 - **WHEN** the last successful catalog update is 6 hours and 1 minute old
@@ -509,3 +541,11 @@ keyconnect-api SHALL send operator alerts to a configurable webhook for: backup 
 #### Scenario: Admin sign-in failure burst
 - **WHEN** Keycloak records 10 `LOGIN_ERROR` events for client `kc-gate` within 5 minutes
 - **THEN** an alert naming the admin host sign-in failures is posted to the webhook
+
+#### Scenario: Below the burst threshold
+- **WHEN** Keycloak records 9 `LOGIN_ERROR` events for client `kc-gate` within a sliding 5-minute window
+- **THEN** no alert is posted
+
+#### Scenario: Long outage alerts once
+- **WHEN** the model catalog stays stale for 3 hours past the 6-hour mark and is then refreshed
+- **THEN** exactly one "Model catalog is stale" alert and one "resolved" alert are posted

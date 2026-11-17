@@ -58,7 +58,7 @@ The lowest limit the owner can pick SHALL be the larger of 10% and the sum of th
 - **THEN** the clamp is applied as defined in `quota` and is not rejected by this rule
 
 ### Requirement: Ask someone for tokens
-A user SHALL be able to ask any member of their own group for a share of one of that member's accounts: 5% to the group's biggest gift (default 50%) in 5% steps, default the smaller of 20% and the biggest gift; on dollar plans the same steps of the weekly budget, shown in dollars per week; for "1 day", "1 week" (default) or "Until stopped"; with an optional message. The owner SHALL be notified.
+A user SHALL be able to ask any member of their own group for a share of one of that member's accounts: 5% to the group's biggest gift (default 50%) in 5% steps, default the smaller of 20% and the biggest gift; on dollar plans the same steps of the weekly budget in dollars per week; for "1 day", "1 week" (default) or "Until stopped"; with an optional plain-text message of up to 200 characters, control characters stripped, line breaks made spaces (longer: HTTP 400). The owner SHALL be notified.
 
 #### Scenario: Send an ask
 - **WHEN** Ben asks Kenji for 25% of "Gemini Pro" for 1 week
@@ -78,6 +78,10 @@ A user SHALL be able to ask any member of their own group for a share of one of 
 - **WHEN** Ben asks for tokens on an API key account with a $100 weekly budget and a biggest gift of 50%
 - **THEN** the amount is offered from $5 to $50 per week in $5 steps, starting at $20
 - **AND** a submitted ask for $55 per week is rejected
+
+#### Scenario: Ask message
+- **WHEN** Ben sends an ask with the message "need it\nfor a demo" and another with a 201-character message
+- **THEN** the first is stored as "need it for a demo" and the second is refused with HTTP 400
 
 #### Scenario: Account needs sign-in
 - **WHEN** the account's owner needs to sign in again
@@ -119,6 +123,13 @@ The server SHALL accept an ask only for an active account whose plan type allows
 - **THEN** the server rejects it
 - **AND** the same ask 25 hours after the answer is accepted
 
+### Requirement: Asks to an account whose refresh is failing
+The server MUST reject an ask to an account in the state "refresh failing" (see `subscription-accounts`) with "Not available right now" and SHALL not notify its owner.
+
+#### Scenario: Refresh failing
+- **WHEN** Priya submits an ask for Kenji's account while it shows "refresh failing"
+- **THEN** the server rejects it with "Not available right now" and Kenji is not notified
+
 ### Requirement: Asks stay inside the group
 The server MUST only accept asks to, and gifts for, members of the caller's own group, checked from the caller's identity on every request. There SHALL be no group-to-group asks or gifts.
 
@@ -147,7 +158,7 @@ Open asks for an account SHALL close automatically when the account is disconnec
 - **THEN** Ben's ask is closed and answering it is rejected
 
 ### Requirement: Answer an ask
-The owner SHALL answer an ask with "Yes, give N%" or "No thanks". The amount SHALL default to the asked amount, capped by the room left to give: the smaller of the biggest gift and the owner's limit minus gifts already given (on dollar plans both as dollars of the weekly budget). The owner MAY lower it before saying yes.
+The owner SHALL answer an ask with "Yes, give N%" or "No thanks". The amount SHALL default to the asked amount, capped by the room left to give: the smaller of the biggest gift and the owner's limit minus gifts already given (on dollar plans both as dollars of the weekly budget), rounded down to the step (5%, or $5). Below 5% or $5 no gift is possible and "Yes" is disabled. The owner MAY lower it before saying yes.
 
 #### Scenario: Ask card
 - **WHEN** Priya asks Ben for 20% of "Claude Max 20x" for 1 week, the account has limit 60% with 15% already given, and leftovers are off
@@ -168,6 +179,10 @@ The owner SHALL answer an ask with "Yes, give N%" or "No thanks". The amount SHA
 #### Scenario: Biggest gift caps the slider
 - **WHEN** Priya asks Ben for 50% of an account with limit 80% and 10% already given, in a group whose biggest gift is 50%
 - **THEN** the slider ranges from 5% to 50% (the smaller of 50% and 70%) and starts at 50%
+
+#### Scenario: Room not a step multiple
+- **WHEN** an API key account has room left to give of $47.50 per week
+- **THEN** the slider ends at $45 per week
 
 #### Scenario: Gift above what is left
 - **WHEN** a client submits a gift larger than the owner's limit minus gifts already given
@@ -220,12 +235,20 @@ A gift SHALL last for the asked duration ("1 day", "1 week") or until the owner 
 - **THEN** it ends and the receiver is no longer served from it
 
 ### Requirement: Gift is a reserved lane inside the limit
-A gift SHALL live inside the owner's limit and be reserved against the group's spare tokens until the receiver has used it in that window, so others cannot use it up. It SHALL still yield to the owner. The receiver's usage SHALL count against the gift first, then the group's spare tokens.
+A gift SHALL live inside the owner's limit and be reserved against the group's spare tokens until the receiver has used it in that window, so others cannot use it up, and SHALL yield to the owner. The receiver's usage SHALL count against the gift first, then the spare tokens. Each reservation SHALL come from one lane: the gift when the whole reservation fits, otherwise the spare allowance, or none. An unused gift SHALL keep serving while the account has any room (last-room rule in `quota`).
 
 #### Scenario: Reserved against the group
 - **WHEN** an account has limit 60%, Tomás has a 15% gift he has not used, and the window is at 45%
 - **THEN** group members without a gift are not served by it
 - **AND** Tomás is
+
+#### Scenario: Reservation larger than the gift left
+- **WHEN** Tomás has 0.2% of his gift left, no spare allowance, and sends a request with a 0.5% reservation
+- **THEN** the request is not served by that account and goes to the next source in his queue
+
+#### Scenario: Gift past the limit
+- **WHEN** an account has limit 60%, the owner's use has brought it to 75%, and Tomás has 10% of his gift unused
+- **THEN** Tomás's request with a 0.5% reservation is served from his gift
 
 #### Scenario: Gift used up
 - **WHEN** Tomás has used his full gift and the account still has spare headroom
@@ -255,7 +278,7 @@ The owner SHALL be able to stop any gift they give at any time; it SHALL end imm
 - **AND** Tomás's next request is not served from that gift
 
 ### Requirement: Your queue
-Each person SHALL have one ordered queue: their own accounts, then gifts in the order they were approved, then the group's spare tokens, always last. A newly connected own account SHALL join right after the last own account; a new gift SHALL join just before the group's spare tokens; an ended gift SHALL leave by itself. A gift on an account that is not active (see `subscription-accounts`) SHALL stay in the queue and be skipped.
+Each person SHALL have one ordered queue: their own accounts, then gifts in the order they were approved, then the group's spare tokens, always last. A newly connected own account SHALL join right after the last own account in the current order; a new gift SHALL join just before the group's spare tokens; an ended gift SHALL leave by itself. A gift on an account that is not active (see `subscription-accounts`) SHALL stay in the queue and be skipped.
 
 #### Scenario: New gift joins the end
 - **WHEN** Kenji says yes to Ben's ask and Ben's queue has 4 items before the group's spare tokens
@@ -264,6 +287,10 @@ Each person SHALL have one ordered queue: their own accounts, then gifts in the 
 #### Scenario: New own account
 - **WHEN** Ben's queue is "GLM Coding Plan", "Claude Max 20x", "Copilot Business" (a gift), then the group's spare tokens, and Ben connects "Gemini Pro"
 - **THEN** his queue becomes "GLM Coding Plan", "Claude Max 20x", "Gemini Pro", "Copilot Business", then the group's spare tokens
+
+#### Scenario: New own account after a reorder
+- **WHEN** Ben's queue is "Copilot Business" (a gift), "GLM Coding Plan", then the group's spare tokens, and Ben connects "Gemini Pro"
+- **THEN** his queue becomes "Copilot Business", "GLM Coding Plan", "Gemini Pro", then the group's spare tokens
 
 #### Scenario: Gift ends
 - **WHEN** Tomás's gift to Ben ends
@@ -293,7 +320,7 @@ For a new conversation KeyConnect SHALL use the first queue item that can serve 
 - **THEN** the request fails with HTTP 429 `keyconnect_no_room` as defined in `gateway-runtime`
 
 ### Requirement: Reorder the queue
-A person SHALL be able to move any item in their queue up or down, mixing own accounts and gifts freely. The first item cannot move up, the last movable item cannot move down, and the group's spare tokens SHALL stay last.
+A person SHALL be able to move any item in their queue up or down, mixing own accounts and gifts freely. The first item cannot move up, the last movable item cannot move down, and the group's spare tokens SHALL stay last. The server SHALL answer HTTP 400 and change nothing unless a submitted order is an exact permutation of the person's current queue with the spare tokens last.
 
 #### Scenario: Move a gift up
 - **WHEN** Ben moves "Copilot Business" from number 3 to number 2
@@ -302,6 +329,10 @@ A person SHALL be able to move any item in their queue up or down, mixing own ac
 #### Scenario: Spare tokens stay last
 - **WHEN** a client submits a queue order with the group's spare tokens before a gift
 - **THEN** the server rejects it
+
+#### Scenario: Order with a missing or foreign item
+- **WHEN** a client submits an order that leaves out one gift, or one that adds a gift id from another person's queue
+- **THEN** the server answers HTTP 400 and the stored queue is unchanged
 
 ### Requirement: Group change ends sharing ties
 When a user changes group, is disabled, ends up in no group or in two or more groups, or their group is deleted (see `identity`), the system SHALL end every gift the user gives or receives, close the user's open asks and asks to the user's accounts, and clear the user's queue and pins.

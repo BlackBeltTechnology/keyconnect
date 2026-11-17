@@ -150,6 +150,14 @@ The Desktop app page SHALL preselect the visitor's operating system, offer a mac
 - **WHEN** a signed-in user clicks Download for the 0.9.0 macOS .dmg
 - **THEN** the link points under `/downloads/0.9.0/` and carries `sig` and `exp` query parameters
 
+
+### Requirement: Download page on an unsupported OS
+When the visitor's operating system is not macOS, Windows or Linux, the Desktop app page SHALL preselect no OS and show a "not available for this device" note above the full "All downloads" table.
+
+#### Scenario: Phone visitor
+- **WHEN** a user on Android opens the Desktop app page
+- **THEN** no OS is preselected, the note "not available for this device" is shown and the table lists every installer
+
 ### Requirement: Linux signature verification on the download page
 The Desktop app page SHALL show the GPG public key fingerprint used to sign the Linux installers, a link to the public key and the `SHA256SUMS` file, and a one-line verification command for each Linux format: `gpg --verify` against the detached `.asc` for .deb and AppImage, and `rpm --checksig` for .rpm. The mockup's single checksum command is replaced by these (exception to the mockup).
 
@@ -208,12 +216,24 @@ The Performance tab SHALL show model insight (usage-kpis) next to each model: in
 - **WHEN** a member opens Performance and `anthropic/claude-sonnet-4-5` has mapped insight data and is served by 2 accounts where the member has 30% and 15% room
 - **THEN** the model row shows the insight values with attribution and the member's remaining room on those 2 accounts
 
+
+### Requirement: Metrics tabs load within the KPI budget
+Each metrics tab SHALL get its KPI data within the KPI API budget (usage-kpis): p95 under 500 ms for scope My group and range 30d with 1 million `request_events` rows.
+
+#### Scenario: Group scope over 30 days
+- **WHEN** 1 million `request_events` rows exist and members open Overview with scope My group and range 30d repeatedly
+- **THEN** the KPI calls have a p95 under 500 ms
+
 ### Requirement: Admin without a group in metrics
-For an admin in no group, the scopes "Me" and "My group" SHALL show "You have no group" with no data, and "All groups" MUST work.
+For an admin in no group, the scopes "Me" and "My group" SHALL show "You have no group" with no data, and "All groups" MUST work. For an admin in two or more groups, "Me" and "My group" SHALL show "Your account needs exactly one group" (HTTP 403) and "All groups" MUST work.
 
 #### Scenario: Admin without a group
 - **WHEN** an admin who is in no group selects "Me"
 - **THEN** the tab shows "You have no group" and selecting "All groups" shows every group's KPIs
+
+#### Scenario: Admin in two groups
+- **WHEN** an admin in "platform" and "data" selects "My group"
+- **THEN** the tab shows "Your account needs exactly one group" and selecting "All groups" shows every group's KPIs
 
 ### Requirement: Accounts tab split and value
 The Accounts tab usage bar SHALL split each window into owner, Gifts, Group and Outside KeyConnect with direct labels. Value this month SHALL be shown beside the subscription fee when the owner set one; when the fee is empty there is no "value vs fee" line.

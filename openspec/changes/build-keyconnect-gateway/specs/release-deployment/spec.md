@@ -115,6 +115,14 @@ LiteLLM management paths (`/key/*`, `/model/*`, `/team/*`, `/user/*`, `/reload/*
 - **WHEN** an admin whose token `acr` shows no second factor requests `https://gateway.<domain>/ui`
 - **THEN** the gate refuses and Keycloak asks the admin to enrol a second factor
 
+
+### Requirement: Second factor level at the gate
+The gate SHALL use Keycloak's step-up level mapping where `acr` "2" means password plus OTP or WebAuthn, and MUST accept only `acr` 2 or higher. A remembered device without a fresh second factor MUST be refused.
+
+#### Scenario: Password only
+- **WHEN** an admin's gate token carries `acr` "1"
+- **THEN** the gate refuses `https://gateway.<domain>/ui` and Keycloak asks for the second factor
+
 ### Requirement: Admin gate session and seats
 The gate session SHALL last at most 8 hours, and `/internal/authz` MUST re-check the `keyconnect-admin` role and the session against the membership store on every request. The gate MUST refuse `gateway.<domain>` to admins beyond the first 5 by admin grant time with "LiteLLM admin seats are full", so LiteLLM never creates a 6th user.
 
@@ -129,6 +137,14 @@ The gate session SHALL last at most 8 hours, and `/internal/authz` MUST re-check
 #### Scenario: Gate session expires
 - **WHEN** an admin's gate session is 8 hours old
 - **THEN** the next request to `kcadmin.<domain>` signs in again through Keycloak
+
+
+### Requirement: Freed admin seat
+When one of the first 5 admins loses `keyconnect-admin`, the gate SHALL admit the next admin by grant time only after the sync confirms that the old admin's LiteLLM user is deleted.
+
+#### Scenario: Seat freed
+- **WHEN** admin 2 of 6 loses `keyconnect-admin` and the sync has not yet deleted their LiteLLM user
+- **THEN** admin 6 is still refused with "LiteLLM admin seats are full" and is admitted after the deletion is confirmed, with LiteLLM never holding more than 5 users
 
 ### Requirement: Break-glass and first admin
 `docs/deploy.md` SHALL document creating the first admin with `kc.sh bootstrap-admin` and reaching the LiteLLM UI with the master key through `docker compose exec` or an SSH tunnel into the compose network. The LiteLLM UI port MUST NOT be published on any host interface; only 80 and 443 are published.
@@ -182,11 +198,15 @@ The one-shot `migrate` job SHALL apply only the KeyConnect database schema and f
 - **THEN** keyconnect-api does not start on the new version
 
 ### Requirement: Expand and contract migrations
-KeyConnect migrations SHALL be expand and contract: release N only expands, and a contract step ships no earlier than release N+1, so version N-1 of keyconnect-api runs correctly on schema N. Rollback SHALL be supported for one minor version.
+KeyConnect migrations SHALL be expand and contract: release N only expands, and a contract step ships no earlier than release N+1, so version N-1 of keyconnect-api runs correctly on schema N. Rollback SHALL be supported for one minor version. On a rollback by more than one minor version keyconnect-api MUST exit non-zero at startup with "rollback beyond one minor; restore the backup".
 
 #### Scenario: Previous version on new schema
 - **WHEN** keyconnect-api 0.9.0 starts against a database migrated by 0.10.0
 - **THEN** it starts healthy and the conformance smoke suite passes
+
+#### Scenario: Rollback by two minors
+- **WHEN** keyconnect-api 0.8.0 starts against a database migrated by 0.10.0
+- **THEN** it exits non-zero with "rollback beyond one minor; restore the backup"
 
 ### Requirement: Local model cost map
 The `model-map-init` job SHALL extract `model_prices_and_context_window_backup.json` from the pinned LiteLLM image into a volume keyed by the LiteLLM digest. keyconnect-api serves the map with the catalog overlay at `LITELLM_MODEL_COST_MAP_URL` (gateway-runtime). LiteLLM MUST depend on keyconnect-api being healthy and has no GitHub fallback.
@@ -290,6 +310,18 @@ keyconnect-api SHALL serve installers on the Desktop app page only to signed-in 
 - **WHEN** a signed download URL is used after it expired
 - **THEN** the download is refused
 
+
+### Requirement: Signed installer URL lifetime
+A signed installer URL SHALL be valid for 5 minutes and MUST be used with a valid session. A URL past its expiry, or opened without a session, MUST be refused with HTTP 401 or 403.
+
+#### Scenario: Expiry boundary
+- **WHEN** a signed-in user opens a signed URL 4 minutes 59 seconds and another 5 minutes 1 second after it was issued
+- **THEN** the first download succeeds and the second is refused
+
+#### Scenario: Signed URL without a session
+- **WHEN** a valid, unexpired signed URL is opened in a browser with no session
+- **THEN** the download is refused with HTTP 401 or 403
+
 ### Requirement: Public update manifest and artifacts
 keyconnect-api SHALL build the app update manifest at runtime with absolute URLs to its own host and serve it and the signed update files (macOS `.app.tar.gz`, Windows `.msi`, AppImage, each with its `.sig`) at stable public URLs under `/updates/<version>/` without authentication. Their protection is the Tauri signature of each update file, which the app verifies against its built-in public key (desktop-client).
 
@@ -319,6 +351,18 @@ Every keyconnect-api response SHALL carry `X-KeyConnect-API: <major.minor>`. The
 #### Scenario: Old app fetches an update
 - **WHEN** an app at 0.9.0 requests the update manifest and `minAppVersion` is 0.10.0
 - **THEN** the manifest is served with HTTP 200
+
+
+### Requirement: App version header rules
+An `/api/app/*` call with a missing or malformed `X-KeyConnect-App` SHALL get HTTP 426 with the update info. Versions SHALL compare by semver, with a pre-release lower than its release (1.0.0-rc.1 is lower than 1.0.0).
+
+#### Scenario: Header missing
+- **WHEN** a call to `GET /api/app/accounts` carries no `X-KeyConnect-App`
+- **THEN** the response is HTTP 426 with the update info
+
+#### Scenario: Pre-release below minimum
+- **WHEN** an app sends `X-KeyConnect-App: 1.0.0-rc.1` and `minAppVersion` is 1.0.0
+- **THEN** the response is HTTP 426
 
 ### Requirement: LiteLLM updates arrive as tested pull requests
 In the project repository Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the new image digest. CI MUST run recorded-fixture conformance and the live conformance suite (protocol-conformance) on that pull request before merge. Merging is followed by a release tag that builds images and installers.
@@ -376,11 +420,11 @@ Secrets SHALL come from `.env` or Docker secrets at runtime. No published image 
 - **THEN** they contain no provider credentials, client secrets, database passwords or signing keys
 
 ### Requirement: Health checks and logs
-Every long-running service SHALL have a health check and SHALL write its logs to stdout. `/healthz` on keyconnect-api SHALL be public and reveal no data beyond status.
+Every long-running service SHALL have a health check and SHALL write its logs to stdout. `/healthz` on keyconnect-api SHALL be public and reveal no data beyond status. Health checks SHALL run every 10 seconds with 3 retries, so a service that stops answering is unhealthy within 30 seconds.
 
 #### Scenario: Unhealthy service
 - **WHEN** a service stops answering its health check
-- **THEN** `docker compose ps` reports it as unhealthy
+- **THEN** `docker compose ps` reports it as unhealthy within 30 seconds
 
 ### Requirement: Proxy access logs redact query strings
 The proxy's access logs SHALL omit query strings, so signed-URL signatures, OAuth codes and `state` values never reach a log.
@@ -390,7 +434,7 @@ The proxy's access logs SHALL omit query strings, so signed-URL signatures, OAut
 - **THEN** the proxy access log line shows the path without `sig=abc123`
 
 ### Requirement: Encrypted nightly backups
-The `backup` service SHALL write an encrypted dump of the LiteLLM, KeyConnect and Keycloak databases every night to a mounted backup path, keeping 14 daily and 8 weekly dumps. The encryption key and the `.env` secrets MUST be backed up separately, as documented in the operator guide.
+The `backup` service SHALL write an encrypted dump of the LiteLLM, KeyConnect and Keycloak databases every night to a mounted backup path, keeping 14 daily and 8 weekly dumps; the weekly dump kept is the first successful dump of each ISO week (UTC). The encryption key and the `.env` secrets MUST be backed up separately, as documented in the operator guide.
 
 #### Scenario: Nightly dump
 - **WHEN** a night passes with the stack running
@@ -399,6 +443,10 @@ The `backup` service SHALL write an encrypted dump of the LiteLLM, KeyConnect an
 #### Scenario: Retention
 - **WHEN** the stack has run for 120 days
 - **THEN** the backup path holds 14 daily and 8 weekly dumps and no older ones
+
+#### Scenario: Weekly dump choice
+- **WHEN** the Monday dump of an ISO week failed and the Tuesday dump succeeded
+- **THEN** the Tuesday dump is kept as that week's weekly dump
 
 ### Requirement: Backup failure alert
 A failed backup SHALL raise an operator alert on the configured operator alert webhook.

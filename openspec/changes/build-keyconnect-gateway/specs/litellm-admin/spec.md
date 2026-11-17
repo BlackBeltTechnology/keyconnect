@@ -158,13 +158,17 @@ Only `keyconnect-admin` users SHALL exist as LiteLLM internal users, with role `
 - **THEN** the next sync removes that user's LiteLLM internal user
 
 ### Requirement: At most 5 admins
-KeyConnect SHALL stay within LiteLLM's 5 free SSO users. The gate SHALL refuse `gateway.<domain>` to admins beyond the first 5, ordered by admin grant time, with "LiteLLM admin seats are full", so LiteLLM never auto-creates a 6th user; the sync SHALL NOT create one and SHALL log it. The 6th admin SHALL keep the KeyConnect admin role, including the All groups metrics scope.
+KeyConnect SHALL stay within LiteLLM's 5 free SSO users. The gate SHALL refuse `gateway.<domain>` to admins beyond the first 5, ordered by admin grant time, with "LiteLLM admin seats are full", so LiteLLM never auto-creates a 6th user; the sync SHALL NOT create one and SHALL log it. The 6th admin SHALL keep the KeyConnect admin role, including the All groups metrics scope. When a seat frees, the gate SHALL admit the next admin only after the sync confirms the old LiteLLM user is deleted.
 
 #### Scenario: Sixth admin
 - **WHEN** 5 admins exist and a 6th user is given the `keyconnect-admin` role
 - **THEN** the gate refuses the 6th user at `gateway.<domain>` with "LiteLLM admin seats are full" and LiteLLM creates no user for them
 - **AND** the refusal is logged
 - **AND** the 6th user still sees the All groups metrics scope in the web client
+
+#### Scenario: Seat freed
+- **WHEN** one of the first 5 admins loses the `keyconnect-admin` role while a 6th admin waits
+- **THEN** the gate keeps refusing the 6th admin until the sync confirms the old LiteLLM user is deleted, then admits them, and LiteLLM never holds 6 users
 
 ### Requirement: Accounts are LiteLLM deployments with KeyConnect metadata
 Each connected account SHALL be exactly one wildcard LiteLLM deployment written by KeyConnect. Its `model_info` SHALL carry `kc_account`, `kc_owner`, `kc_group`, `kc_plan`, `kc_token_expires`, `kc_status`, `kc_models` and, on KeyConnect's own pauses, `kc_paused_by: keyconnect`, written only when account state changes and used for display (enforcement uses KeyConnect's ledger, see `gateway-runtime`). Admins see quota in the metrics tabs (All groups), not in model_info.
@@ -177,6 +181,10 @@ Each connected account SHALL be exactly one wildcard LiteLLM deployment written 
 #### Scenario: Status change visible to the admin
 - **WHEN** the account's login expires and it needs the owner to sign in again
 - **THEN** KeyConnect writes the new `kc_status` and `kc_token_expires` to the deployment when the state changes
+
+#### Scenario: Routine refresh shows the new expiry
+- **WHEN** an account's token is refreshed and its status stays active
+- **THEN** one `/model/update` call writes the new `api_key` and `kc_token_expires`, and the admin site shows the new expiry
 
 ### Requirement: Desired state per account
 KeyConnect SHALL keep a desired-state record per account with `admin_disabled` and `admin_removed` flags. Reconcile SHALL overwrite only the credentials and `kc_*` fields of active accounts and MUST NOT re-enable or recreate a deployment an admin disabled or deleted.
@@ -253,7 +261,7 @@ Sharing rules SHALL be stored in the Keycloak group attribute `keyconnect.sharin
 - **THEN** KeyConnect applies the new value within 5 minutes without a restart
 
 ### Requirement: Sharing rules validation
-Sharing rule percents SHALL be integers and multiples of 5, with 10 <= highestLimit <= 100, defaultLimit <= highestLimit and 5 <= biggestGift <= highestLimit. A malformed value MUST NOT be applied: KeyConnect keeps the last valid value, logs it and raises an operator alert.
+Sharing rule percents SHALL be integers and multiples of 5, with 10 <= highestLimit <= 100, defaultLimit <= highestLimit and 5 <= biggestGift <= highestLimit. `askExpiryDays` SHALL be an integer 1..30 and `leftoverMargin` a percent 0..50 in steps of 5. A malformed value MUST NOT be applied: KeyConnect keeps the last valid value, or the realm defaults when none exists, logs it and raises an operator alert.
 
 #### Scenario: Malformed attribute
 - **WHEN** group "platform" sets `highestLimit` to 73
@@ -263,8 +271,20 @@ Sharing rule percents SHALL be integers and multiples of 5, with 10 <= highestLi
 - **WHEN** a group sets `defaultLimit` 80 and `highestLimit` 70
 - **THEN** the value is rejected and the last valid rules stay in force
 
+#### Scenario: Ask expiry out of range
+- **WHEN** a group sets `askExpiryDays` to 31 while its last valid value is 7
+- **THEN** KeyConnect keeps 7, logs the error and raises an operator alert, while 30 would be accepted
+
+#### Scenario: Leftover margin not a step
+- **WHEN** a group sets `leftoverMargin` to 12
+- **THEN** the value is rejected and the last valid margin stays in force
+
+#### Scenario: Malformed first value
+- **WHEN** a new group's first `keyconnect.sharing` value has `highestLimit` 73
+- **THEN** the group uses the realm defaults, and KeyConnect logs the error and raises an operator alert
+
 ### Requirement: Lowered bounds clamp stored values
-When a sharing rule bound is lowered, at the next sync the stored limit SHALL be clamped first; if the account's gifts then exceed the new limit, the newest gifts SHALL shrink first. Owners and receivers SHALL be notified and the clamp audited. System clamps are exempt from the rule that a limit cannot drop below its gifts.
+When a sharing rule bound is lowered, at the next sync the stored limit SHALL be clamped first; if the account's gifts then exceed the new limit, the newest gifts SHALL shrink first, in steps of 5. A gift that would drop below 5% ends, and its owner and receiver are notified that the gift ended. Owners and receivers SHALL be notified and the clamp audited. System clamps are exempt from the rule that a limit cannot drop below its gifts.
 
 #### Scenario: Highest limit lowered
 - **WHEN** group "platform" lowers `highestLimit` from 80 to 60 and Ana's limit is 75
@@ -273,6 +293,10 @@ When a sharing rule bound is lowered, at the next sync the stored limit SHALL be
 #### Scenario: Gifts exceed the clamped limit
 - **WHEN** Ana's limit is clamped from 75 to 50 and her account carries an older gift of 30% to Ben and a newer gift of 30% to Cara
 - **THEN** Cara's gift shrinks to 20%, Ben's stays 30%, Ana, Ben and Cara are notified and an audit event records the clamp
+
+#### Scenario: Clamp ends a gift
+- **WHEN** Ana's limit is clamped from 75 to 40 and her account carries gifts of 30% to Ben, 20% to Cara and 15% to Dan, oldest first
+- **THEN** Dan's gift ends, Cara's shrinks to 10%, Ben's stays 30%, Ana and Cara are notified of the shrink, Ana and Dan that Dan's gift ended, and the clamp is audited
 
 ### Requirement: People and groups are managed in Keycloak
 People, groups and roles SHALL be managed only in Keycloak. KeyConnect SHALL offer no screen to add, remove or move people or groups. Their mirroring into LiteLLM is defined in identity.

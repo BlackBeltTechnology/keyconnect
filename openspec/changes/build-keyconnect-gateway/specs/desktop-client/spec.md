@@ -16,6 +16,18 @@ The app SHALL live in the menu bar (system tray on Windows and Linux) with no do
 - **WHEN** the app is connected to keyconnect.example.com
 - **THEN** the popover footer reads "Connected · keyconnect.example.com"
 
+
+### Requirement: Connection state in the footer
+The popover footer SHALL read "Connected · <host>" while the event stream is up, "Reconnecting · <host>" while the stream is down and the app polls, "Offline · <host>" when the server cannot be reached and "Signed out" when the app has no session.
+
+#### Scenario: Stream down, polling works
+- **WHEN** the SSE stream to keyconnect.example.com is down and polling succeeds
+- **THEN** the footer reads "Reconnecting · keyconnect.example.com"
+
+#### Scenario: Server unreachable
+- **WHEN** neither the stream nor polling reaches keyconnect.example.com
+- **THEN** the footer reads "Offline · keyconnect.example.com"
+
 ### Requirement: Tray menu
 Right-clicking the tray icon SHALL show a menu with: People asking you (with count), Ask for tokens…, Connect an account…, Open metrics, API access, Settings… and Quit KeyConnect. Open metrics and API access MUST open those pages of the web client in the browser.
 
@@ -45,6 +57,18 @@ The app SHALL contain no compiled server address, domain or group. It MUST get t
 - **WHEN** the user types `keyconnect.example.com` on the Server step
 - **THEN** the app uses `https://keyconnect.example.com` for every server call
 
+
+### Requirement: Typed server address rules
+A typed server address without a scheme SHALL get `https://`. An `http://` address MUST be refused. The port SHALL be kept, any path and trailing slash dropped and the host lowercased.
+
+#### Scenario: Address with port, path and capitals
+- **WHEN** the user types `KeyConnect.Example.com:8443/metrics/`
+- **THEN** the app uses `https://keyconnect.example.com:8443` for every server call
+
+#### Scenario: Typed plain HTTP
+- **WHEN** the user types `http://keyconnect.example.com`
+- **THEN** the app refuses the address and does not contact it
+
 ### Requirement: Server discovery before sign-in
 Before sign-in the app SHALL read the public `/api/public/config` of the server (Keycloak issuer, client ids, `minAppVersion`, API version and feature flags) and use that issuer and the desktop client id for sign-in. The app MUST accept the config only if the issuer is `https://<same host>/auth/...`, the same origin as the server address, and MUST use only the features the server lists.
 
@@ -71,6 +95,18 @@ The app SHALL accept `keyconnect://open?server=<https address>` links and read o
 - **WHEN** the app receives `keyconnect://open?server=http://keyconnect.example.com`
 - **THEN** it refuses the link and does not contact that address
 
+
+### Requirement: Switching to another server
+The app SHALL use one server at a time. An "Open in app" link for another server while signed in MUST ask "Switch to <host>?"; on yes the app signs out of the current server, revoking its offline session, and then signs in to the new one; on no nothing changes.
+
+#### Scenario: Link for a second server
+- **WHEN** the app is signed in to `keyconnect.example.com` and receives `keyconnect://open?server=https://other.example.org`
+- **THEN** it asks "Switch to other.example.org?" and, after yes, the offline session at keyconnect.example.com is revoked and sign-in starts at other.example.org
+
+#### Scenario: Switch declined
+- **WHEN** the user answers no to "Switch to other.example.org?"
+- **THEN** the app stays signed in to keyconnect.example.com and makes no request to other.example.org
+
 ### Requirement: Own sign-in with Keycloak PKCE
 The app SHALL sign in as a public Keycloak client using authorization code with PKCE in the system browser, requesting `offline_access`; the app never sees the password. Its offline session is independent of the browser session. The app MUST call `/api/app/*` with the access token as a bearer token, without cookies or CSRF tokens (web-security), and refresh tokens single-flight.
 
@@ -91,11 +127,19 @@ The app SHALL sign in as a public Keycloak client using authorization code with 
 - **THEN** the app sends exactly 1 refresh request and all 3 calls use the new access token
 
 ### Requirement: Device label at sign-in
-At sign-in the app SHALL send a device label, by default the computer name the OS shows to the user, which the user can edit in Settings. The server shows it in the web client's devices list. The Settings field is not in the mockup (exception to the mockup).
+At sign-in the app SHALL send a device label, by default the computer name the OS shows to the user, which the user can edit in Settings. The server shows it in the web client's devices list. The label has 1 to 64 characters; an empty label falls back to the OS computer name. A Settings edit applies at the next sign-in. The Settings field is not in the mockup (exception to the mockup).
 
 #### Scenario: Default label
 - **WHEN** the app signs in on a computer named "work-laptop"
 - **THEN** the web client's devices list shows "work-laptop" for that session
+
+#### Scenario: Empty label
+- **WHEN** the user clears the device label in Settings and signs in again on "work-laptop"
+- **THEN** the devices list shows "work-laptop"
+
+#### Scenario: Edit applies at next sign-in
+- **WHEN** the user renames the label to "desk" while signed in
+- **THEN** the devices list keeps the old label until the app signs in again, then shows "desk"
 
 ### Requirement: Token storage
 The app SHALL keep its refresh token in the OS keychain and in no file. On Linux without a secret service, the app MUST keep tokens in memory only, ask the user to sign in at each start and show a notice that sign-in cannot be remembered on this computer.
@@ -119,8 +163,20 @@ The app SHALL receive server events over SSE at `/api/app/events` with its beare
 - **WHEN** the user revokes this device in the web client while the SSE stream is open
 - **THEN** within 5 minutes the server closes the stream and the app shows the sign-in step
 
+
+### Requirement: Stream heartbeat and resync
+The server SHALL send a heartbeat comment on `/api/app/events` every 30 seconds. After 90 seconds without any data the app MUST treat the stream as down, poll every 60 seconds and keep trying to reconnect. When the resume id is older than the kept events, the server SHALL send a `resync` event and the app MUST reload all its state.
+
+#### Scenario: Silent stream
+- **WHEN** the stream stays open but no data arrives for 90 seconds
+- **THEN** the app starts polling `/api/app/events?since=<last id>` every 60 seconds and retries the stream
+
+#### Scenario: Resume past retention
+- **WHEN** the app reconnects with `Last-Event-ID: 41` and event 41 is older than 14 days
+- **THEN** the server sends a `resync` event and the app reloads accounts, gifts, queue and asks
+
 ### Requirement: Your accounts
-Accounts SHALL list the user's own accounts, each with name, how it is shared in one line ("Only you use it", "Group can use it up to 60%", "Ana gets 10%"), the percent left, a usage bar labelled You, Your gifts and Group with "Others stop at N%", and "New tokens in <time>". An account whose login expired MUST show a "Sign in again" badge.
+Accounts SHALL list the user's own accounts, each with name, how it is shared in one line ("Only you use it", "Group can use it up to 60%", "Ana gets 10%"), the percent left, a usage bar labelled You, Your gifts and Group with "Others stop at N%", and "New tokens in <time>". When the group can use it and gifts exist, the line joins both, for example "Group can use it up to 60%, Ana gets 10%". An account whose login expired MUST show a "Sign in again" badge.
 
 #### Scenario: Shared account row
 - **WHEN** the user owns a Claude account shared with the group up to 60% that is 35% used
@@ -133,6 +189,10 @@ Accounts SHALL list the user's own accounts, each with name, how it is shared in
 #### Scenario: Usage unknown
 - **WHEN** an own shared account's usage snapshot is older than the freshness limit (quota)
 - **THEN** its row shows "Usage unknown, shared use paused"
+
+#### Scenario: Shared and gifted
+- **WHEN** an own account is shared with the group up to 60% and gives Ana 10%
+- **THEN** the row reads "Group can use it up to 60%, Ana gets 10%"
 
 ### Requirement: No accounts yet
 With no own accounts and no gifts received, Accounts SHALL show "No accounts yet. Connect a subscription you pay for, or ask someone in <group> for some of their tokens." with one "Connect account" button.
@@ -183,7 +243,7 @@ The "Don't let others go over" slider SHALL range from the larger of 10% and the
 - **THEN** the row reads "Kenji gives you 10% every week"
 
 ### Requirement: Your queue
-"Your queue" SHALL show the order KeyConnect uses as numbered items: own accounts first, then gifts in approval order, with "Group's spare tokens" always last and not movable. The user MUST be able to move any other item up or down. A newly connected own account MUST be added at the end of the own accounts; a newly approved gift at the end of the gifts, marked New.
+"Your queue" SHALL show the order KeyConnect uses as numbered items: own accounts first, then gifts in approval order, with "Group's spare tokens" always last and not movable. The user MUST be able to move any other item up or down. A newly connected own account MUST be placed right after the last own account in the current order; a newly approved gift at the end of the gifts, marked New.
 
 #### Scenario: Reorder
 - **WHEN** the user moves item 3 up
@@ -192,6 +252,10 @@ The "Don't let others go over" slider SHALL range from the larger of 10% and the
 #### Scenario: New gift placement
 - **WHEN** the queue is "Own A, Gift from Ana, Group's spare tokens" and a gift from Kenji is approved
 - **THEN** the queue becomes "Own A, Gift from Ana, Gift from Kenji (New), Group's spare tokens"
+
+#### Scenario: New own account after a reorder
+- **WHEN** the queue is "Gift from Ana, Own A, Gift from Kenji, Group's spare tokens" and own account B is connected
+- **THEN** the queue becomes "Gift from Ana, Own A, Own B, Gift from Kenji, Group's spare tokens"
 
 ### Requirement: Ended gifts leave the queue
 An ended gift SHALL leave the queue by itself and the app MUST tell the user.
@@ -211,6 +275,18 @@ An ended gift SHALL leave the queue by itself and the app MUST tell the user.
 - **WHEN** the account owner's login has expired
 - **THEN** the row says "<name> needs to sign in again" and "Ask <name>" is disabled
 
+
+### Requirement: Ask message
+The optional ask message SHALL be plain text of at most 200 characters. Control characters MUST be stripped and line breaks become spaces. A longer message MUST be refused with HTTP 400 and the sheet keeps Send disabled.
+
+#### Scenario: Message with line breaks
+- **WHEN** the user sends the message "Need it\nfor a demo"
+- **THEN** the owner sees "Need it for a demo"
+
+#### Scenario: Message too long
+- **WHEN** an ask with a 201-character message is posted
+- **THEN** the server answers HTTP 400 and no ask is created
+
 ### Requirement: Dollar plan asks and gifts
 For dollar plan accounts the ask sheet and the answer slider SHALL use dollars per rolling 7 days instead of percent, labelled "every week", up to the biggest gift percent of the owner's weekly budget; the answer slider maximum follows the same rule as for percent (Answer asks), in dollars.
 
@@ -223,7 +299,7 @@ For dollar plan accounts the ask sheet and the answer slider SHALL use dollars p
 - **THEN** the gift reads "Ana gets $20 every week" and counts against the account's rolling 7-day spend
 
 ### Requirement: Ask limits shown in the app
-The app SHALL disable "Ask <name>" and show the reason when an ask is not allowed (share-requests): an open ask on that account ("Asked for N%"), a "No thanks" on that account less than 24 hours ago, 5 open asks already, an account paused by an admin ("Paused by an admin") or under 5% room ("Not enough room to ask").
+The app SHALL disable "Ask <name>" and show the reason when an ask is not allowed (share-requests): an open ask on that account ("Asked for N%"), a "No thanks" on that account less than 24 hours ago, 5 open asks already, an account paused by an admin ("Paused by an admin"), an account whose refresh is failing ("Not available right now") or under 5% room ("Not enough room to ask").
 
 #### Scenario: Ask already open
 - **WHEN** the user has an open ask for 20% on Kenji's account
@@ -236,6 +312,10 @@ The app SHALL disable "Ask <name>" and show the reason when an ask is not allowe
 #### Scenario: Account paused by an admin
 - **WHEN** an admin has paused Kenji's account
 - **THEN** the account shows "Paused by an admin" and "Ask Kenji" is disabled
+
+#### Scenario: Refresh failing
+- **WHEN** Kenji's account is in the "refresh failing" state
+- **THEN** the account shows "Not available right now" and "Ask Kenji" is disabled
 
 ### Requirement: Answer asks
 The Asks tab SHALL show "People asking you" as cards reading "<name> asks: can I get N% of your <account> every <window>?" with duration, age and optional message, a "Give <name>" slider from 5% to the smaller of the group's biggest gift and the limit minus gifts already given, and "No thanks" and "Yes, give N%". "You asked" SHALL list the user's asks with Waiting, Said yes or Said no.
@@ -255,6 +335,18 @@ The Asks tab SHALL show "People asking you" as cards reading "<name> asks: can I
 #### Scenario: Nobody asking
 - **WHEN** there are no waiting asks
 - **THEN** the section shows "Nobody is asking right now."
+
+
+### Requirement: Slider maximums round down
+A slider maximum that is not a multiple of its step SHALL be rounded down to the step: 68% becomes 65% and $47.50 becomes $45. When the rounded maximum is below 5% or $5, no gift is possible and the Yes button MUST be disabled.
+
+#### Scenario: Percent maximum rounded
+- **WHEN** the limit is 80%, gifts given total 12% and the biggest gift is 100%
+- **THEN** the "Give <name>" slider maximum is 65%
+
+#### Scenario: Dollar maximum rounded
+- **WHEN** the dollar maximum computes to $47.50
+- **THEN** the slider maximum is $45
 
 ### Requirement: Not enough room to give
 When the room left under the account's limit is below 5%, the ask card SHALL disable the Yes button and show "Not enough room left to give". The server checks the room again when the answer is saved (share-requests).
@@ -277,6 +369,14 @@ When the room left under the account's limit is below 5%, the ask card SHALL dis
 #### Scenario: Connected
 - **WHEN** the connection completes
 - **THEN** the message "<provider> connected. Not shared until you choose." appears
+
+
+### Requirement: Device code sign-in states
+For device code providers the app SHALL follow the server's device code state: it MUST show "The code expired, start again" when the code expires and "Sign-in was denied" when the user refuses. A device code login counts toward the 3 pending logins (subscription-accounts).
+
+#### Scenario: Code expired
+- **WHEN** the device code reaches its `expires_in` without approval
+- **THEN** the sheet shows "The code expired, start again"
 
 ### Requirement: Checks on server-provided login data
 The app SHALL open an authorize URL only if it uses https and no custom scheme. The loopback listener MUST bind both 127.0.0.1 and ::1 on the provider port, and no other interface, and accept only the path and `state` from the start-login response; any other request gets HTTP 404 and is not posted to the server.
@@ -304,12 +404,28 @@ When connecting a dollar plan account the sheet SHALL ask for a weekly budget in
 - **WHEN** the user connects a Claude Max account and clears the fee field
 - **THEN** the account connects with no fee and the metrics show value this month with no "value vs fee" line
 
+
+### Requirement: Weekly budget and fee values
+The weekly budget SHALL be whole dollars from $1 to $100,000; an empty, 0, negative, fractional or larger value MUST be refused. The fee SHALL be $0 or more with cents allowed, or empty for no fee.
+
+#### Scenario: Budget bounds
+- **WHEN** the user enters a weekly budget of $0, $1, $100,000, $100,001 and $12.50
+- **THEN** only $1 and $100,000 are accepted
+
+#### Scenario: Fee with cents
+- **WHEN** the user enters a fee of $19.99
+- **THEN** the account is saved with a fee of $19.99
+
 ### Requirement: Loopback port in use
-When the provider's fixed loopback port is taken by another program, the app SHALL show "Port N is in use by another program" and offer device code sign-in where the provider supports it.
+When the provider's fixed loopback port is taken by another program on 127.0.0.1 or on ::1, the app SHALL show "Port N is in use by another program" and offer device code sign-in where the provider supports it.
 
 #### Scenario: Port busy
 - **WHEN** the user picks a provider whose loopback port 1455 is already in use
 - **THEN** the sheet shows "Port 1455 is in use by another program" and, if the provider supports device code, a "Use a code instead" option
+
+#### Scenario: Busy on IPv6 only
+- **WHEN** port 1455 is free on 127.0.0.1 but taken on ::1
+- **THEN** the sheet shows "Port 1455 is in use by another program"
 
 ### Requirement: System notifications
 The app SHALL send system notifications for: someone asks for tokens (with "Yes, give N%", Open and Later), someone answers an ask ("<name> said yes. You get N% of <account> every <window>. It's number N in your queue."), a login about to expire (one click to sign in again) and tokens given to the user almost gone. Each type MUST be switchable in setup and Settings.
@@ -336,6 +452,14 @@ Settings SHALL show the user's name, email, group (with "You see and share only 
 #### Scenario: Sign out
 - **WHEN** the user clicks Sign out
 - **THEN** the app deletes its offline session, forgets its tokens and shows the setup wizard, and the browser session stays signed in
+
+
+### Requirement: Sign out while offline
+When the server cannot be reached, Sign out SHALL forget the tokens locally and show the setup wizard at once, and the app MUST retry the server-side revoke of its offline session later.
+
+#### Scenario: Offline sign-out
+- **WHEN** the user clicks Sign out with the server unreachable and the server comes back 10 minutes later
+- **THEN** the wizard shows at once, no token remains on the computer, and after the server returns the offline session is revoked
 
 ### Requirement: App self-update
 The app SHALL update itself with the Tauri updater from the server it is connected to on macOS, Windows and AppImage, using the update manifest URL of that server set at runtime and installing only an update file (macOS `.app.tar.gz`, Windows `.msi`, AppImage) whose Tauri `.sig` signature verifies against the public key built into the app (release-deployment). Installs from .deb or .rpm MUST NOT self-update and SHALL show "Update available, download from the Desktop app page".

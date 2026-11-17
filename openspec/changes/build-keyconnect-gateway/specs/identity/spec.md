@@ -57,7 +57,7 @@ Each member SHALL belong to exactly one Keycloak group, which is the member's te
 - **THEN** KeyConnect counts two groups and the response is 403 with "Your account needs exactly one group"
 
 ### Requirement: A user without exactly one group loses shared state
-When a user ends up in no group or in two or more groups, KeyConnect SHALL suspend the user's API keys, pause the user's own accounts and notify the user as their owner, end gifts the user gave and received, close the user's open asks and clear the user's queue and pins. This SHALL apply to members and admins alike.
+When a user ends up in no group or in two or more groups, KeyConnect SHALL suspend the user's API keys, pause the user's own accounts and notify the user as their owner, end gifts the user gave and received, close the user's open asks and clear the user's queue and pins. This SHALL apply to members and admins alike. An admin in two or more groups SHALL still use KPI scope "all", while "me", "group" and other group-scoped routes SHALL answer 403 "Your account needs exactly one group".
 
 #### Scenario: User removed from every group
 - **WHEN** an admin removes Ana from her only group "platform"
@@ -68,6 +68,11 @@ When a user ends up in no group or in two or more groups, KeyConnect SHALL suspe
 #### Scenario: User added to a second group
 - **WHEN** Ana of "platform" is also added to "data"
 - **THEN** Ana's API keys are suspended and her gifts, asks and queue are ended as for a user in no group
+
+#### Scenario: Admin in two groups reads metrics
+- **WHEN** an admin in groups "platform" and "data" requests usage with scope "group" and then with scope "all"
+- **THEN** scope "group" answers 403 "Your account needs exactly one group"
+- **AND** scope "all" returns usage for every group
 
 ### Requirement: Suspended keys are blocked in LiteLLM and restored with one group
 KeyConnect SHALL suspend a key with LiteLLM `/key/block`, so it is rejected within 60 seconds on every LiteLLM replica, and lift it with `/key/unblock`. When the user is back in exactly one group, KeyConnect SHALL unblock the user's suspended keys and resume the user's paused own accounts; ended gifts and closed asks SHALL NOT come back. If the block spike fails on the pinned LiteLLM version, KeyConnect SHALL delete the key and re-issue it later with a notice to the owner.
@@ -160,7 +165,11 @@ The `keyconnect-admin` realm role SHALL be a composite that includes the `realm-
 - **THEN** the `keyconnect-admin` role includes `manage-users`, `view-users` and `manage-groups` of the `keyconnect` realm
 
 ### Requirement: Keycloak events reach KeyConnect only signed and internally
-The Keycloak event listener SHALL call keyconnect-api at `/internal/keycloak-events` on the internal compose network only, signed with an HMAC over the body using a shared secret. keyconnect-api SHALL reject and log any call without a valid signature. Caddy SHALL answer 404 for `/internal/*`.
+The Keycloak event listener SHALL call keyconnect-api at `/internal/keycloak-events` on the internal compose network only, signed with an HMAC over the body using a shared secret. keyconnect-api SHALL reject and log any call without a valid signature. Each accepted event SHALL only trigger a re-read of that user's current memberships and status from the Keycloak admin API, so a replayed event is harmless. Caddy SHALL answer 404 for `/internal/*`.
+
+#### Scenario: Replayed event is harmless
+- **WHEN** a captured valid event "add Ana to platform" is replayed after Ana was moved to "data"
+- **THEN** keyconnect-api re-reads Ana's memberships from Keycloak and Ana stays in "data"
 
 #### Scenario: Unsigned event rejected
 - **WHEN** a container on the compose network posts a group-change event to `/internal/keycloak-events` without a signature

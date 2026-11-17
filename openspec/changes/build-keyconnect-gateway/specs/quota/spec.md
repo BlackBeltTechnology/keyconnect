@@ -39,7 +39,7 @@ For `subscription_window` accounts the limit and gifts SHALL be percent of each 
 - **THEN** its usage for sharing decisions in that window is 46%
 
 ### Requirement: Request plans count percent of the allowance
-For `subscription_requests` accounts (GitHub Copilot) the limit and gifts SHALL be percent of the monthly request allowance, and each request SHALL count with the model's request multiplier. Multipliers SHALL be read from the provider definition, which is versioned data (see `subscription-accounts`).
+For `subscription_requests` accounts (GitHub Copilot) the limit and gifts SHALL be percent of the monthly request allowance, and each request SHALL count with the model's request multiplier. Multipliers SHALL be read from the provider definition, which is versioned data (see `subscription-accounts`). A model with no multiplier there SHALL count at the definition's highest multiplier, marked as an estimate and logged.
 
 #### Scenario: Multiplier applied
 - **WHEN** a Copilot account has a 300-request monthly allowance and a request uses a model whose multiplier in the provider definition is 3
@@ -48,6 +48,10 @@ For `subscription_requests` accounts (GitHub Copilot) the limit and gifts SHALL 
 #### Scenario: Multiplier updated with the definition
 - **WHEN** a server update changes that model's multiplier in the Copilot provider definition from 3 to 1
 - **THEN** later requests on that model count as 1 request of the 300, about 0.33% of the allowance
+
+#### Scenario: Model without a multiplier
+- **WHEN** a Copilot request uses a model the provider definition lists no multiplier for and the highest multiplier in the definition is 10
+- **THEN** the request counts as 10 requests of the 300, marked as an estimate, and a log line names the model
 
 ### Requirement: Dollar plans gate total spend against a weekly budget
 For `metered` and `prepaid` accounts the limit SHALL be a percent of the weekly budget in dollars the owner set at connect. Others SHALL be served only while the account's spend in the rolling 7 days (counted as in the list price rule below), the owner's included, plus in-flight reservations, plus unused gift reservations, plus this request's reservation stays at or below the limit percent of the budget. The success hook SHALL add each cost to that spend in `redis-kc`.
@@ -83,7 +87,7 @@ The gate SHALL count in-flight reservations and requests without a known actual 
 - **THEN** the gate counts $0.40 toward the rolling 7-day spend until the actual cost arrives
 
 ### Requirement: Rate-limited and unlimited plans share by concurrency
-For `rate_limited` and `unlimited` accounts one slot of the account's parallel-request limit from its provider definition SHALL be held for the owner, and others SHALL get an equal split of the remaining slots among active people other than the owner. A person is active after a request on the account in the last 15 minutes. Each key's limit of 8 parallel requests (see `identity`) applies on top.
+For `rate_limited` and `unlimited` accounts one slot of the account's parallel-request limit (provider definition) SHALL be held for the owner, and others SHALL get an equal split, rounded down per person, of the remaining slots among active people other than the owner. The owner's in-flight requests beyond the held slot SHALL reduce the slots to split. A person is active after a request on the account in the last 15 minutes. The key limit of 8 parallel requests (see `identity`) applies on top.
 
 #### Scenario: Concurrency split
 - **WHEN** a `rate_limited` account with sharing on allows 7 parallel requests and 3 people other than the owner are active on it
@@ -96,6 +100,14 @@ For `rate_limited` and `unlimited` accounts one slot of the account's parallel-r
 #### Scenario: Key limit on top
 - **WHEN** an `unlimited` account allows 20 parallel requests, Priya is the only active person other than the owner, and she sends 10 parallel requests with one key
 - **THEN** her split is 19 slots but LiteLLM rejects her 9th and 10th requests with the key's limit of 8
+
+#### Scenario: Uneven split
+- **WHEN** a `rate_limited` account allows 7 parallel requests and 4 people other than the owner are active
+- **THEN** each of them has at most 1 request in flight on it (6 slots split by 4, rounded down)
+
+#### Scenario: Owner uses more slots
+- **WHEN** the same 7-slot account has 3 people other than the owner active and Ben (owner) has 3 requests in flight
+- **THEN** 4 slots remain for others and each of the 3 has at most 1 request in flight on it
 
 ### Requirement: Window snapshots from headers and usage endpoints
 For each account window the system SHALL keep a snapshot of window, used percent, reset time and source, updated passively from the provider's rate-limit response headers on every successful call and actively from the provider's usage endpoint. The reset time SHALL be shown as "New tokens in {time}".
@@ -144,7 +156,7 @@ While another person is waiting for an account (its unknown usage keeps them fro
 - **THEN** it stays closed to Priya until Ben's next request refreshes the snapshot
 
 ### Requirement: Per-request window cost attribution
-For each request the system SHALL estimate its cost in window percent as the request's tokens weighted by model price divided by the account's observed weighted tokens per percent from the last header deltas, at least 0, and SHALL attribute it to the person and source (see `usage-kpis`). With no observed rate yet the estimate SHALL be the default reservation of 0.5%.
+For each request the system SHALL estimate its cost in window percent as the request's tokens weighted by model price divided by the account's observed weighted tokens per percent from the last header deltas, at least 0, and SHALL attribute it to the person and source (see `usage-kpis`). With no observed rate yet the estimate SHALL be the default reservation of 0.5%. A header delta of 0% or below (a window reset) SHALL be ignored and the previous observed rate kept.
 
 #### Scenario: Estimate from observed rate
 - **WHEN** a request uses 40,000 price-weighted tokens and the account's last header deltas show 20,000 price-weighted tokens per percent
@@ -153,6 +165,14 @@ For each request the system SHALL estimate its cost in window percent as the req
 #### Scenario: No observed rate yet
 - **WHEN** the first request on a newly connected account finishes before any header delta exists
 - **THEN** the request is attributed 0.5% of the window
+
+#### Scenario: Zero delta ignored
+- **WHEN** the observed rate is 20,000 price-weighted tokens per percent and the next response's headers show the same used percent as the previous one
+- **THEN** the observed rate stays 20,000 per percent
+
+#### Scenario: Window reset delta ignored
+- **WHEN** the observed rate is 20,000 per percent and the next headers show 3% after 70% because the window reset
+- **THEN** the observed rate stays 20,000 per percent
 
 ### Requirement: Attribution reconciled to provider totals
 Each window the system SHALL reconcile the per-request estimates to the provider's header total and SHALL put the difference in an "outside KeyConnect" bucket shown in the window split. When the estimates exceed the header total they SHALL be scaled down proportionally and the bucket SHALL be 0.
@@ -205,7 +225,7 @@ Others SHALL be served from the limit headroom only while window usage plus all 
 - **THEN** only the owner's requests are served by it
 
 ### Requirement: In-flight reservations
-Every request, the owner's included, SHALL reserve its estimate (see below) in `redis-kc`, in the unit of the candidate account the routing strategy picked, before it is sent. Reservations SHALL be keyed by request id, so repeated strategy calls reserve once. The reservation SHALL be settled with the attributed cost after the response. For new conversations, overshoot above the allowed level MUST stay at or below 2 percentage points of the window.
+Every request, the owner's included, SHALL reserve its estimate (see below) in `redis-kc`, in the unit of the candidate account the routing strategy picked, before it is sent. Reservations SHALL be keyed by request id and account, so repeated strategy calls reserve once. The reservation SHALL be settled with the attributed cost after the response. For new conversations, overshoot above the allowed level MUST stay at or below 2 percentage points of the window.
 
 #### Scenario: Default reservation
 - **WHEN** Priya sends her first request on a model
@@ -224,6 +244,13 @@ Every request, the owner's included, SHALL reserve its estimate (see below) in `
 - **THEN** each person's share of the 2% leftovers is 0.5%, so 4 requests (one per person) are served by the account and 16 go to the next source in each queue
 - **AND** after all responses settle the window is at or below 87%
 
+### Requirement: One reservation per request and account
+A reservation SHALL be keyed by request id and account. When the routing strategy runs again for the same request and picks a different account, the reservation on the account it left SHALL be released.
+
+#### Scenario: Strategy picks another account
+- **WHEN** a request reserved 0.5% on account A, A failed and the strategy runs again for the same request id and picks account B
+- **THEN** the ledger holds one reservation for that request, on account B, and none on account A
+
 ### Requirement: Reservation estimate per account
 The reservation estimate SHALL be per caller, model and account: the median price-weighted tokens of the caller's last 20 requests on that model divided by the account's observed price-weighted tokens per percent (as in the cost attribution). With no history or no observed rate it SHALL be 0.5% of the window. On dollar plans it SHALL be the median list-price cost of those requests, or 0.5% of the weekly budget with no history.
 
@@ -240,7 +267,7 @@ The reservation estimate SHALL be per caller, model and account: the median pric
 - **THEN** her request reserves 0.5% of that account's window
 
 ### Requirement: Reservations expire
-A reservation SHALL be released when its request fails, is cancelled or the client disconnects, and SHALL expire 10 minutes after its last heartbeat; a streaming request renews its reservation every 2 minutes while the stream is open. A reaper SHALL remove expired reservations from the ledger.
+A reservation SHALL be released when its request fails, is cancelled or the client disconnects, and SHALL expire 10 minutes after its last heartbeat; an open request, streaming or not, renews its reservation every 2 minutes. A reaper SHALL remove expired reservations from the ledger.
 
 #### Scenario: Failed request
 - **WHEN** a request with a 0.5% reservation fails with a provider 500
@@ -253,6 +280,10 @@ A reservation SHALL be released when its request fails, is cancelled or the clie
 #### Scenario: Long stream keeps its reservation
 - **WHEN** a streamed answer stays open for 25 minutes
 - **THEN** its reservation is renewed every 2 minutes and still counts in the gate until the stream ends
+
+#### Scenario: Long non-streaming request
+- **WHEN** a non-streaming request stays open for 9 minutes 30 seconds before its answer
+- **THEN** its reservation is renewed every 2 minutes and still counts in the gate when the answer arrives
 
 ### Requirement: Taper toward the limit
 For percent plans each person's share of the limit headroom SHALL be multiplied by (limit minus window usage) divided by 20, capped between 0 and 1, a fixed rule with no owner control, so it falls linearly from limit minus 20 to zero at the limit. Gift lanes and the leftovers SHALL not be tapered.
@@ -283,6 +314,17 @@ For each window the owner's maximum pace SHALL be the 90th percentile of the own
 #### Scenario: Cold start
 - **WHEN** an account has 1 completed window
 - **THEN** the owner's maximum pace is unavailable
+
+### Requirement: Percentile method for the pace
+The 90th percentile in the pace estimate SHALL use the nearest-rank method over complete buckets only; partial buckets are excluded.
+
+#### Scenario: Twenty hourly buckets
+- **WHEN** the last 4 completed 5-hour windows give 20 complete hourly rates of 1% to 20% per hour, one of each, and the margin is 0.5
+- **THEN** the 90th percentile is the 18th value, 18% per hour, and the maximum pace is 27% per hour
+
+#### Scenario: Partial bucket excluded
+- **WHEN** one of the window's hourly buckets covers only 20 minutes and shows a rate of 60% per hour
+- **THEN** that bucket is not used for the percentile
 
 ### Requirement: Give away what I won't use
 When the owner turns on "Give away what I won't use" on a percent plan, the leftover level SHALL be 100% minus the owner's maximum pace times the time left in the window, and the leftovers SHALL be that level minus window usage, at least 0. Leftovers SHALL not be tapered. With no pace estimate the leftovers SHALL be 0. Near the reset this may use the owner's reserve, as the UI states.
@@ -324,6 +366,13 @@ Each active person other than the owner SHALL get an equal split of each lane's 
 - **WHEN** one of the 4 people makes no request through the spare tokens for 15 minutes
 - **THEN** the next routing decision splits the 20% among 3 people
 
+### Requirement: The caller counts in the split
+A caller who is not yet active SHALL count in the fair split of their own request, so the split is over the active people and the caller.
+
+#### Scenario: First request in 15 minutes
+- **WHEN** an account with limit 60% and leftovers off is at 30% with no gifts, 3 people are active on its spare tokens and Priya, not active, sends a request
+- **THEN** her allowance is 7.5% (30% headroom split by 4)
+
 ### Requirement: A request fits the person's allowance
 A request from someone other than the owner SHALL be served from the group's spare tokens only when the person's in-flight reservations on that account plus this request's reservation stay within their allowance. Turns of a pinned conversation follow the pinned conversation rule instead.
 
@@ -355,7 +404,7 @@ For percent and dollar plans owners SHALL only pick a limit between 10% and the 
 - **THEN** the server rejects it and the stored rules are unchanged
 
 ### Requirement: Lowered bounds clamp stored values
-When an admin lowers a group's highest limit or biggest gift, the next sync SHALL first clamp stored limits and gifts to the new bounds; if an account's gifts then exceed its limit, its newest gifts SHALL shrink first, ending at 0. Owners and receivers SHALL be notified and each clamp audited. These system clamps are exempt from the minimum limit rule in `share-requests`.
+When an admin lowers a group's highest limit or biggest gift, the next sync SHALL first clamp stored limits and gifts to the new bounds; if an account's gifts then exceed its limit, its newest gifts SHALL shrink first in 5% steps; a gift that would go below 5% SHALL end and its receiver be told "gift ended". Owners and receivers SHALL be notified and each clamp audited. These system clamps are exempt from the minimum limit rule in `share-requests`.
 
 #### Scenario: Highest limit lowered
 - **WHEN** a group's highest limit is lowered from 80% to 50% and Ben's account has limit 70% and no gifts
@@ -369,6 +418,10 @@ When an admin lowers a group's highest limit or biggest gift, the next sync SHAL
 #### Scenario: Newest gift ends
 - **WHEN** the same account and gifts face a highest limit lowered to 30%
 - **THEN** the limit is 30%, Priya's gift shrinks to 0 and ends, and Tomás's stays 30%
+
+#### Scenario: Newest gift shrinks to 5%
+- **WHEN** Ben's account has limit 60% with gifts of 30% to Tomás (approved first) and 10% to Priya (approved later), and the highest limit is lowered to 35%
+- **THEN** after the next sync the limit is 35%, Priya's gift is 5% and Tomás's stays 30%
 
 #### Scenario: Biggest gift lowered
 - **WHEN** the biggest gift is lowered from 50% to 20% and Tomás has a 30% gift
@@ -400,6 +453,14 @@ The gate SHALL read its state from the `redis-kc` ledger defined in `gateway-run
 - **WHEN** Redis is unavailable and Priya sends a request
 - **THEN** only Priya's own accounts may serve it, gated by the replica's last known state
 
+### Requirement: Slow ledger counts as unavailable
+A `redis-kc` command that takes longer than 500 milliseconds SHALL count as `redis-kc` unavailable, and that request SHALL run in degraded mode from the replica's in-memory copy, serving only the caller's own accounts. There is no circuit breaker in v1.
+
+#### Scenario: Ledger stalls
+- **WHEN** `redis-kc` answers Priya's gate read after 700 milliseconds
+- **THEN** her request is served only by her own accounts, gated by the replica's in-memory copy
+- **AND** the next request whose ledger commands answer within 500 milliseconds is gated from `redis-kc` as usual
+
 ### Requirement: Routing reads only redis-kc
 The routing strategy SHALL read membership, sharing rules and the ledger only from `redis-kc` and MUST NOT call keyconnect-api for a `/v1` request. keyconnect-api SHALL mirror membership into `redis-kc` on every change and rehydrate it from Postgres at start. The caller's group SHALL come only from this membership store; the LiteLLM team on the key MUST NOT be used for routing decisions.
 
@@ -428,8 +489,12 @@ A turn of a pinned conversation (see `gateway-runtime`) SHALL stay on its accoun
 - **THEN** the client receives that status and message unchanged
 
 ### Requirement: Unknown model price
-For a routable model with no known price, dollar limits SHALL use the price of the highest-priced sibling model of the same provider family and SHALL mark the cost as an estimate.
+For a routable model with no known price, dollar limits SHALL use the price of the highest-priced sibling model of the same provider family and SHALL mark the cost as an estimate. With no priced sibling they SHALL use the highest price across all families, marked as an estimate; the model stays routable.
 
 #### Scenario: Brand-new model
 - **WHEN** a request uses a new Anthropic model id not yet in any catalog on a pay-per-token key with a dollar limit
 - **THEN** its cost is counted with the highest-priced Anthropic model's price and marked as an estimate
+
+#### Scenario: No priced sibling
+- **WHEN** a request uses a model of a provider family with no priced model on a pay-per-token key with a dollar limit
+- **THEN** its cost is counted with the highest price in the catalog across all families, marked as an estimate, and the request is served

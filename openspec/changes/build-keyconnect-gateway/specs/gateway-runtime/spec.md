@@ -55,6 +55,17 @@ The KeyConnect routing strategy SHALL be the only place that selects a deploymen
 - **WHEN** a caller sends `POST /v1/responses` and the strategy routes it
 - **THEN** no request is made from LiteLLM to keyconnect-api for that request
 
+### Requirement: Routing latency budget
+The KeyConnect strategy plus its reservation round trips to `redis-kc` SHALL add at most 10 ms at p95 and 25 ms at p99 to a request, measured at 50 concurrent requests per LiteLLM replica. `GET /v1/models` SHALL answer within 100 ms at p95 with a warm `/key/info` cache.
+
+#### Scenario: Routing overhead under load
+- **WHEN** a load test sends 50 concurrent requests per replica to a stubbed provider
+- **THEN** the time spent in the strategy and reservation is at most 10 ms at p95 and 25 ms at p99
+
+#### Scenario: Model list latency
+- **WHEN** a load test calls `GET /v1/models` with keys whose `/key/info` result is cached
+- **THEN** the p95 response time is at most 100 ms
+
 ### Requirement: Routing strategy re-installs itself
 On every model request the strategy SHALL check that it is the router's installed strategy and re-install itself when a router rebuild replaced it. Only when the re-install fails MUST the request be rejected with HTTP 503 and error type `keyconnect_routing_unavailable`; the gateway MUST NOT fall back to LiteLLM's default routing.
 
@@ -135,8 +146,12 @@ The `kc_*` model_info fields SHALL be written only when account state changes (s
 - **WHEN** account A moves from active to needs login
 - **THEN** one `/model/update` call writes the new `kc_status`
 
+#### Scenario: Routine refresh updates the expiry
+- **WHEN** account A's token is refreshed and its status does not change
+- **THEN** one `/model/update` call writes the new `api_key` and `kc_token_expires` together
+
 ### Requirement: Degraded mode for shared sources
-Each replica SHALL keep an in-memory copy of the ledger, membership included, refreshed every 30 seconds. When `redis-kc` is unavailable, the strategy SHALL serve the caller only from the caller's own accounts using that copy, MUST NOT route to shared accounts, gifts or other groups, and SHALL log the condition. It MUST never fail open across groups. keyconnect-api being down SHALL NOT change routing.
+Each replica SHALL keep an in-memory copy of the ledger, membership included, refreshed every 30 seconds. `redis-kc` counts as unavailable for a request when a command fails or exceeds a 500 ms timeout (no circuit breaker). Then the strategy SHALL serve the caller only from the caller's own accounts using that copy, MUST NOT route to shared accounts, gifts or other groups, and SHALL log the condition. It MUST never fail open across groups. keyconnect-api being down SHALL NOT change routing.
 
 #### Scenario: Ledger Redis down
 - **WHEN** `redis-kc` is unreachable and a caller with one own Claude account and a gift requests a Claude model
@@ -150,6 +165,21 @@ Each replica SHALL keep an in-memory copy of the ledger, membership included, re
 #### Scenario: keyconnect-api down
 - **WHEN** keyconnect-api is stopped, `redis-kc` is up and a caller has a gift on Ana's account
 - **THEN** the strategy still routes the caller to the gifted account
+
+#### Scenario: Slow ledger command
+- **WHEN** a `redis-kc` command for a request takes longer than 500 ms
+- **THEN** that request is served in degraded mode from the caller's own accounts only
+
+#### Scenario: No own account while degraded
+- **WHEN** `redis-kc` is unreachable and the caller has no own account serving the model, while a shared account has room
+- **THEN** the response is HTTP 429 `keyconnect_no_room` with `x-keyconnect-origin: gateway` and `Retry-After` set to the earliest reset among the caller's own accounts
+
+### Requirement: Replica not ready without the ledger
+A LiteLLM replica's readiness check SHALL fail until `redis-kc` is reachable and its first in-memory copy is loaded, so a replica that starts while `redis-kc` is down gets no traffic. When no eligible account remains because of the family or degraded rules, the strategy SHALL return HTTP 429 `keyconnect_no_room` with `Retry-After` set to the earliest reset among the eligible (same-family or own) accounts.
+
+#### Scenario: Cold start with the ledger down
+- **WHEN** a replica starts while `redis-kc` is unreachable
+- **THEN** its readiness check fails and it receives no requests until `redis-kc` is reachable and the first copy is loaded
 
 ### Requirement: Conversation key
 The conversation key SHALL be, in order: `previous_response_id` when it is in KeyConnect's pin map (the strategy records the response ids it routed), else it is ignored for routing; the Responses `prompt_cache_key`; the `x-session-id` header; the Anthropic `metadata.user_id`; else a hash of the API key and the first user message. The strategy SHALL keep pins in the KeyConnect ledger. Which account a conversation starts on is defined by `share-requests`.
@@ -199,6 +229,7 @@ A conversation SHALL move only to another account of the same provider family se
 #### Scenario: No cross-family move
 - **WHEN** a Claude conversation's account is in cooldown and the only other source with room serves the model through GitHub Copilot
 - **THEN** the conversation is not moved there
+- **AND** the response is HTTP 429 `keyconnect_no_room` with `Retry-After` set to the earliest reset among the caller's Claude accounts
 
 ### Requirement: Gateway retry only with strategy re-invocation
 If a spike shows LiteLLM re-invokes the KeyConnect strategy on retry with the failed deployment excluded, `num_retries` SHALL be 1 for a provider 401 after refresh, 429 or 5xx, before the first byte only. Otherwise `num_retries` SHALL be 0: the provider error goes to the client and the next request routes elsewhere because the ledger cooldown is set.
@@ -236,7 +267,7 @@ Every KeyConnect refusal SHALL carry an error `type` starting with `keyconnect_`
 - **THEN** the failure is classified as origin `litellm` and no account enters cooldown
 
 ### Requirement: Cooldown rules
-After a provider 429 with a reset (header or usage endpoint) the account SHALL cool down until that reset, clamped to 31 days with longer values logged as anomalies. A 429 without a reset SHALL cool down 60 seconds, doubling up to 15 minutes. A 5xx or timeout SHALL back off 30 seconds, doubling up to 5 minutes. Cooldowns live in the KeyConnect ledger.
+After a provider 429 with a reset (header or usage endpoint) the account SHALL cool down until that reset, clamped to 31 days with longer values logged as anomalies. A 429 without a reset SHALL cool down 60 seconds, doubling up to 15 minutes. A 5xx or timeout (120 s to first byte or 600 s total) SHALL back off 30 seconds, doubling up to 5 minutes. 429 and 5xx streaks use separate counters, each reset by the account's first success or a quiet period equal to its cap. Cooldowns live in the ledger.
 
 #### Scenario: 429 with a reset
 - **WHEN** a Claude account returns 429 with a reset 50 minutes away
@@ -249,6 +280,26 @@ After a provider 429 with a reset (header or usage endpoint) the account SHALL c
 #### Scenario: Repeated timeouts
 - **WHEN** an account times out four times in a row
 - **THEN** its backoffs are 30, 60, 120 and 240 seconds, never above 300 seconds
+
+#### Scenario: First-byte timeout
+- **WHEN** an account sends no first byte within 120 seconds
+- **THEN** the request counts as a timeout and the account backs off 30 seconds
+
+#### Scenario: Total timeout
+- **WHEN** a stream from an account is still running 600 seconds after the request started
+- **THEN** the request counts as a timeout and the account backs off
+
+#### Scenario: Success resets the streak
+- **WHEN** an account had two 429s without a reset, then a success, then another 429 without a reset
+- **THEN** the last cooldown is 60 seconds
+
+#### Scenario: Quiet period resets the streak
+- **WHEN** an account's last 5xx was more than 5 minutes ago and it returns another 5xx
+- **THEN** the backoff is 30 seconds
+
+#### Scenario: Separate streaks
+- **WHEN** an account returns two 5xx responses and then a 429 without a reset
+- **THEN** the 429 cooldown is 60 seconds
 
 ### Requirement: Auth failures refresh once
 On a provider 401 the gateway SHALL ask keyconnect-api to refresh the account's token once, at most one refresh per account per 60 seconds. A 403 MUST NOT trigger a refresh; it is a provider refusal and is returned. The request is retried only when gateway retry is enabled; otherwise the error goes to the client. Only a refresh rejected with an `invalid_grant`-class error SHALL mark the account "needs login" (see `subscription-accounts`).
@@ -360,7 +411,7 @@ keyconnect-api SHALL create, update and delete LiteLLM deployments, keys and tea
 - **THEN** requests can route to the new account without a LiteLLM restart
 
 ### Requirement: Token propagation to every replica
-After a token refresh keyconnect-api SHALL write only the changed `api_key` through `/model/update`; LiteLLM stores it encrypted with its salt key. Because refresh runs at 80% of the access token's lifetime, the old token stays valid at the provider while the new one reaches every replica, and KeyConnect MUST NOT wait for replicas to report a credential version. Pins and cooldowns stay in the KeyConnect ledger so a router rebuild does not lose them.
+After a token refresh keyconnect-api SHALL write only the changed `api_key` and `kc_token_expires` in one `/model/update` call; LiteLLM stores it encrypted with its salt key. Because refresh runs at 80% of the access token's lifetime, the old token stays valid at the provider while the new one reaches every replica, and KeyConnect MUST NOT wait for replicas to report a credential version. Pins and cooldowns stay in the KeyConnect ledger so a router rebuild does not lose them.
 
 #### Scenario: Update reaches all replicas
 - **WHEN** keyconnect-api writes a refreshed Claude token 6 hours 24 minutes into an 8-hour lifetime and there are two LiteLLM replicas
@@ -443,7 +494,7 @@ The served map SHALL carry a sentinel entry `kc_map_version`. The plugin MUST as
 - **THEN** keyconnect-api `/healthz` still reports healthy
 
 ### Requirement: Model map reload reaches every replica
-LiteLLM SHALL run one worker per container. After each catalog change keyconnect-api SHALL call `/reload/model_cost_map` on every LiteLLM replica, discovered through compose DNS, and verify that each reports the new `kc_map_version`.
+LiteLLM SHALL run one worker per container. After each catalog change keyconnect-api SHALL call `/reload/model_cost_map` on every LiteLLM replica, discovered through compose DNS, and verify that each reports the new `kc_map_version`. A replica that does not SHALL be retried 3 times 10 seconds apart, then raise an operator alert; the next reconcile retries.
 
 #### Scenario: Reload reaches every replica
 - **WHEN** the catalog adds a model and there are two LiteLLM replicas
@@ -453,6 +504,10 @@ LiteLLM SHALL run one worker per container. After each catalog change keyconnect
 - **WHEN** one replica still reports the old `kc_map_version` after the reload
 - **THEN** keyconnect-api retries the reload on that replica and logs the failure
 
+#### Scenario: Replica never updates
+- **WHEN** a replica still reports the old `kc_map_version` after 3 retries 10 seconds apart
+- **THEN** keyconnect-api raises an operator alert for reconcile drift and the next reconcile retries the reload
+
 ### Requirement: Hourly catalog from models.dev
 keyconnect-api SHALL fetch `https://models.dev/api.json` hourly. OpenRouter's model list SHALL be used only to fill gaps, never to override models.dev prices. On any validation failure keyconnect-api MUST keep the last good copy and log the failure.
 
@@ -461,7 +516,7 @@ keyconnect-api SHALL fetch `https://models.dev/api.json` hourly. OpenRouter's mo
 - **THEN** its metadata is taken from OpenRouter
 
 ### Requirement: Catalog download validation
-A catalog download SHALL be rejected when it exceeds 50 MB, takes longer than 30 seconds, redirects off-host, is not valid JSON or fails the expected schema. Compared with the last accepted models.dev copy, the whole copy SHALL be rejected when more than 10% of its models disappear or more than 25% of entries change price or context.
+A catalog download SHALL be rejected when it exceeds 50,000,000 bytes, takes longer than 30 seconds, redirects off-host, is not valid JSON or fails the expected schema. Compared with the last accepted models.dev copy, the whole copy SHALL be rejected when more than 10% of its models disappear or more than 25% of entries change price or context.
 
 #### Scenario: Invalid catalog download
 - **WHEN** the hourly models.dev download is not valid JSON
@@ -471,12 +526,20 @@ A catalog download SHALL be rejected when it exceeds 50 MB, takes longer than 30
 - **WHEN** a download is missing 12% of the models in the last accepted models.dev copy
 - **THEN** the download is rejected and the last good copy is kept
 
+#### Scenario: Size at the cap
+- **WHEN** a valid download is exactly 50,000,000 bytes
+- **THEN** it is accepted, and a download of 50,000,001 bytes is aborted and rejected
+
 ### Requirement: Catalog first run and operator override
-With no accepted copy yet, a download SHALL be accepted when it is schema-valid and lists at least 1000 models. An operator MAY set `catalog.acceptNext: true` in configuration committed through git to accept the next download despite the change thresholds; the flag SHALL be used once and logged.
+With no accepted copy yet, a download SHALL be accepted when it is schema-valid and lists at least 1000 models. An operator MAY set `catalog.acceptNext: true` in configuration committed through git to accept the next download despite the change thresholds; the flag SHALL be used once and logged. Until a copy is accepted, keyconnect-api SHALL serve the digest's base map with the `kc_map_version` sentinel so LiteLLM boots, retry the download hourly and alert the operator.
 
 #### Scenario: First run
 - **WHEN** a new deployment downloads a schema-valid catalog with 3200 models
 - **THEN** the copy is accepted as the baseline
+
+#### Scenario: First download rejected
+- **WHEN** a new deployment's first download is schema-valid but lists 999 models
+- **THEN** the download is rejected, keyconnect-api serves the base map with the `kc_map_version` sentinel, LiteLLM starts, the operator is alerted and the download is retried an hour later
 
 #### Scenario: Operator accepts a large change
 - **WHEN** `catalog.acceptNext` is true and the next download changes 30% of prices
@@ -596,6 +659,13 @@ Every external provider and catalog fetch by keyconnect-api SHALL go only to hos
 - **WHEN** a catalog source answers with HTTP 302
 - **THEN** the redirect is not followed and the fetch fails
 
+### Requirement: Outbound fetch size caps
+Size caps SHALL use MB = 10^6 bytes: 50,000,000 bytes for the catalog and Artificial Analysis, 5,000,000 bytes for provider model-list, OAuth and usage responses. Over the cap the fetch SHALL be aborted and counted as failed.
+
+#### Scenario: Provider response over the cap
+- **WHEN** a provider usage endpoint returns a 5,000,001-byte body
+- **THEN** the fetch is aborted and counted as failed, while a 5,000,000-byte body is read
+
 ### Requirement: No secrets or content in logs
 No log of any KeyConnect component or LiteLLM SHALL contain prompts, completions, OAuth tokens, API keys or the LiteLLM master key. A log-scrubbing test SHALL check this on every release.
 
@@ -628,3 +698,10 @@ Rollback SHALL be supported one minor version back. KeyConnect migrations SHALL 
 #### Scenario: Keycloak major changed
 - **WHEN** release 1.4 moves Keycloak from major 25 to major 26 and an operator rolls back to 1.3
 - **THEN** automatic rollback is blocked and the pre-upgrade backup is restored
+
+### Requirement: Rollback beyond one minor refused
+A startup guard SHALL exit non-zero with "rollback beyond one minor; restore the backup" when the KeyConnect schema is more than one minor version newer than the starting release.
+
+#### Scenario: Rollback two minor versions
+- **WHEN** an operator starts 1.2 on a 1.4 schema
+- **THEN** the startup guard exits non-zero with "rollback beyond one minor; restore the backup"

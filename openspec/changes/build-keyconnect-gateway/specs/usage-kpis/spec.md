@@ -6,7 +6,11 @@ Give every signed-in user usage KPIs for their own requests and their group's re
 ## ADDED Requirements
 
 ### Requirement: Per-user KPI API
-`keyconnect-api` SHALL expose a KPI API that returns usage KPIs for an authenticated caller. Every request MUST carry a valid session or token; unauthenticated requests MUST get 401 and no data. The caller's identity MUST come from the validated session or token, and the caller's group and admin role from KeyConnect's synced membership store (see identity), never from request parameters.
+`keyconnect-api` SHALL expose a KPI API that returns usage KPIs for an authenticated caller. Every request MUST carry a valid session or token; unauthenticated requests MUST get 401 and no data. The caller's identity MUST come from the validated session or token, and the caller's group and admin role from KeyConnect's synced membership store (see identity), never from request parameters. KPI reads SHALL answer within p95 < 500 ms for scope group and a 30-day range with 1M `request_events` rows.
+
+#### Scenario: KPI read latency budget
+- **WHEN** KPI reads with scope "group" and range 30d run against 1M `request_events` rows
+- **THEN** p95 response time is below 500 ms
 
 #### Scenario: Signed-in member reads own KPIs
 - **WHEN** a signed-in member requests KPIs with scope "me" for the last 24h
@@ -81,7 +85,7 @@ Group KPIs SHALL attribute each request to the group recorded in `request_events
 - **THEN** scope "group" for "data" counts 10 of Ana's requests and scope "group" for "platform" still counts the 50
 
 ### Requirement: Time ranges and buckets
-The KPI API SHALL support the time ranges 1h, 24h, 7d and 30d with buckets of 1 minute for 1h, 15 minutes for 24h, 1 hour for 7d and 1 day for 30d. Buckets SHALL be aligned to UTC, and a partial first or last bucket SHALL be marked partial. An unsupported range MUST be rejected with 400.
+The KPI API SHALL support the time ranges 1h, 24h, 7d and 30d with buckets of 1 minute for 1h, 15 minutes for 24h, 1 hour for 7d and 1 day for 30d. Buckets SHALL be aligned to UTC and half-open [start, end), and a request SHALL be placed by its start time, and a partial first or last bucket SHALL be marked partial. An unsupported range MUST be rejected with 400.
 
 #### Scenario: Seven day range
 - **WHEN** a user requests the Overview KPIs for range 7d at 14:20 UTC
@@ -100,8 +104,12 @@ The KPI API SHALL support the time ranges 1h, 24h, 7d and 30d with buckets of 1 
 - **WHEN** a user requests range 90d
 - **THEN** the API responds 400 naming the supported ranges 1h, 24h, 7d and 30d
 
+#### Scenario: Request spanning a bucket edge
+- **WHEN** a request starts at 08:59:50 UTC and ends at 09:00:20 UTC and the user requests range 1h
+- **THEN** the request is counted in the 08:59 bucket and not in the 09:00 bucket
+
 ### Requirement: Overview KPIs
-For the chosen scope and range the API SHALL return request count, success rate, total tokens, share of tokens served from prompt cache, cost at list price with the change versus the previous period of equal length, time to first token p50 and p95, requests and cost over time, top models by requests and, for group and all scopes, top people by cost.
+For the chosen scope and range the API SHALL return request count, success rate, total tokens, prompt cache share (cache_read / (input + cache_read) tokens), cost at list price with the change versus the previous period of equal length, time to first token p50 and p95, requests and cost over time, top models by requests and, for group and all scopes, top people by cost. A value with a zero denominator (such as cost change versus a $0 period) SHALL be null, shown as "-".
 
 #### Scenario: Overview for a group
 - **WHEN** a member requests Overview KPIs with scope "group" for 24h
@@ -111,26 +119,46 @@ For the chosen scope and range the API SHALL return request count, success rate,
 - **WHEN** a user requests Overview KPIs with scope "me"
 - **THEN** the response contains no top people list
 
+#### Scenario: Prompt cache share
+- **WHEN** requests in range used 600 input tokens and 400 cache read tokens
+- **THEN** the prompt cache share is 40%
+
+#### Scenario: Previous period cost was zero
+- **WHEN** the previous 24h cost $0 and the current 24h cost $5
+- **THEN** the cost change is null and shown as "-"
+
 ### Requirement: Cost and token KPIs at list price
-The API SHALL report cost, input tokens, output tokens, cache read tokens and cache hit rate, tokens by model over time, cost by provider and a per-model table (requests, input, output, cache read, cost). Cost MUST be computed at provider list price from the served model catalog, including requests served by subscription accounts.
+The API SHALL report cost, input tokens, output tokens, cache read tokens and cache hit rate (share of requests with cache_read > 0), tokens by model over time, cost by provider and a per-model table (requests, input, output, cache read, cost). Cost MUST be computed at provider list price from the served model catalog, including requests served by subscription accounts.
 
 #### Scenario: Subscription use is priced
 - **WHEN** a user sent 1M input tokens to a Claude model through a Claude Max subscription account
 - **THEN** the cost KPI counts those tokens at the model's list price per input token
 
+#### Scenario: Cache hit rate counts requests
+- **WHEN** 4 of 10 requests in range had cache_read > 0
+- **THEN** the cache hit rate is 40%
+
 ### Requirement: Unknown model prices are estimates
-Cost for a model without a known price MUST use the price of the highest-priced sibling model of the same provider family, recorded in `request_events` by the success hook and flagged as an estimate.
+Cost for a model without a known price MUST use the price of the highest-priced sibling model of the same provider family, recorded in `request_events` by the success hook and flagged as an estimate. If the family has no priced model, the highest price across all families SHALL be used, flagged as an estimate; the model stays routable and counts in cost totals.
 
 #### Scenario: Unknown model price
 - **WHEN** usage includes an Anthropic model with no price in any catalog source and the highest-priced Anthropic model costs $15 per 1M input tokens
 - **THEN** its input cost is computed at $15 per 1M tokens and flagged as an estimate
 
+#### Scenario: No priced sibling
+- **WHEN** usage includes a model of a new provider family with no priced model and the highest input price across all families is $75 per 1M tokens
+- **THEN** its input cost is computed at $75 per 1M tokens, flagged as an estimate and included in cost totals
+
 ### Requirement: Performance KPIs
-The API SHALL report end-to-end latency p50 and p95, time to first token p50 and p95, output speed p50 in tokens per second, latency and time to first token over time, and a per-model table with first token p50 and p95, latency p50 and output speed.
+The API SHALL report end-to-end latency p50 and p95, time to first token p50 and p95, output speed p50 in tokens per second (output_tokens / (latency - TTFT) for streaming, output_tokens / latency for non-streaming requests), latency and time to first token over time, and a per-model table with first token p50 and p95, latency p50 and output speed.
 
 #### Scenario: Per-model performance
 - **WHEN** a user requests Performance KPIs for 24h
 - **THEN** each model used in that range has a row with first token p50, first token p95, latency p50 and output speed in tok/s
+
+#### Scenario: Streaming output speed
+- **WHEN** a streaming request produced 500 output tokens with latency 6 s and TTFT 1 s
+- **THEN** its output speed is 100 tok/s
 
 ### Requirement: Reliability KPIs
 The API SHALL report success rate, error count, failover count, sticky routing hit rate (share of pinned-conversation turns that kept their pinned account), the number of accounts in cooldown for any cause (provider 429, 5xx or timeout), and errors over time split by class: provider quota (429), KeyConnect no room (`keyconnect_no_room` 429), key limit (LiteLLM key limit 429), overloaded and request (4xx).
@@ -138,6 +166,10 @@ The API SHALL report success rate, error count, failover count, sticky routing h
 #### Scenario: Sticky hit rate counts kept pins
 - **WHEN** 100 turns in range belonged to pinned conversations and 92 of them stayed on their pinned account
 - **THEN** the API reports a sticky routing hit rate of 92%
+
+#### Scenario: Zero denominators are null
+- **WHEN** a scope has 0 requests and 0 pinned turns in range
+- **THEN** success rate and sticky routing hit rate are null and shown as "-"
 
 #### Scenario: Cooldown count covers every cause
 - **WHEN** one account in scope is in cooldown after a provider 429 and another after a provider 503
@@ -197,11 +229,15 @@ Accounts KPIs with scope "me" MUST include only the caller's own accounts. Scope
 - **THEN** the response contains all 4 accounts of "platform"
 
 ### Requirement: People KPIs
-For scope "group" (and "all" for admins) the API SHALL return, per person, requests, tokens, cost, number of own accounts and the percentage of their usage that came from other people's accounts. For scope "me" the People KPIs MUST NOT be returned.
+For scope "group" (and "all" for admins) the API SHALL return, per person, requests, tokens, cost, number of own accounts and the share of their list-price cost served by other people's accounts ("used from others"). For scope "me" the People KPIs MUST NOT be returned.
 
 #### Scenario: People in my group
 - **WHEN** a member of "platform" requests People KPIs with scope "group"
 - **THEN** the response lists only members of "platform" with requests, tokens, cost, own accounts and used from others
+
+#### Scenario: Used from others by cost
+- **WHEN** Ana's usage cost $10 at list price and $4 of it was served by other people's accounts
+- **THEN** Ana's used from others is 40%
 
 #### Scenario: People with scope me
 - **WHEN** a user requests People KPIs with scope "me"
@@ -246,7 +282,7 @@ keyconnect-api SHALL map Artificial Analysis model ids to KeyConnect model ids b
 - **THEN** the model is listed as unmatched in the server log and shown for no KeyConnect model
 
 ### Requirement: Model insight is shown with attribution to members and admins
-Members and admins SHALL see model insight (intelligence index, median speed, median time to first token, prices) in the Performance tab next to each model they can use, beside their own KPIs and remaining quota, with the attribution text "Data from Artificial Analysis" linking to its site. Remaining quota SHALL be the caller's room on the accounts serving that model.
+Members and admins SHALL see model insight (intelligence index, median speed, median time to first token, prices) in the Performance tab next to each model they can use, beside their own KPIs and remaining quota, with the attribution text "Data from Artificial Analysis" linking to its site. Remaining quota SHALL be the caller's room on the accounts serving that model, one figure per account in that account's unit.
 
 #### Scenario: Insight beside a usable model
 - **WHEN** a member opens the Performance tab and a model their group can serve has mapped insight data
@@ -255,6 +291,10 @@ Members and admins SHALL see model insight (intelligence index, median speed, me
 #### Scenario: Remaining quota for a model
 - **WHEN** a member has 30% room on the one Claude Max account serving `anthropic/claude-sonnet-4-5`
 - **THEN** the Performance tab shows 30% remaining quota next to that model
+
+#### Scenario: Several serving accounts
+- **WHEN** a member has 30% room on one account and 10% on another, both serving the same model
+- **THEN** the Performance tab shows two figures, 30% and 10%, one per account
 
 ### Requirement: Empty results
 When no requests exist in the chosen scope and range the API SHALL return zero counts and empty series with a success status, not an error.
