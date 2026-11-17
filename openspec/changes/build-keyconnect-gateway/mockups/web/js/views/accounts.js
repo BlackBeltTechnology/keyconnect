@@ -3,7 +3,7 @@ import { html } from "../lib/html.js";
 import { chart, gauge } from "../lib/charts.js";
 import * as f from "../lib/format.js";
 import { icon, button, badge, panel, statPanel, quotaBar, quotaKey, usageTone, table, tabs, segmented, field, input, select, toggle, alert, emptyState,
-  kv, pageHead, modal, status, planBadge, providerLogo, avatar, steps, copyable, gwLink } from "../components/ui.js";
+  kv, pageHead, modal, status, planBadge, providerLogo, avatar, steps, copyable } from "../components/ui.js";
 import { me, groupAccounts as accounts, providers, groupUsers as users, groups, userById, accountById, series, timeAxis, policy } from "../data/mock.js";
 import { state, render, openOverlay, closeOverlay, toast } from "../app.js";
 import { myCapacity, reserveOf } from "./user.js";

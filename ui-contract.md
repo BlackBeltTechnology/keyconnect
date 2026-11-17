@@ -8,7 +8,7 @@ Design Read: `native utility app · developers and team admins · calm, small, g
 
 Two surfaces, one token set:
 - **Desktop app** (`mockups/app/`, everyone, where the work happens): one 400 px window (Tauri) plus tray and system notifications. Screens: Sign in, Accounts, Requests, Settings, Admin (role-gated). Secondary detail opens as a bottom sheet inside the window. Density 5.
-- **Web client** (`mockups/web/`): everything after Keycloak sign-in; no sign-in form, no public page. `/` opens the metrics overview. Sidebar: API access (base URL, keys, copy-only tool snippets), Desktop app (OS switch, download, Open in app, server address, all installers), a Metrics section (Overview, Cost and tokens, Performance, Reliability, Accounts, People) and, for admins, one external link to the gateway console (no admin pages). Every metrics tab starts with the shared header: scope segmented Me / My group (admins: All groups + group filter), time range, Open full metrics. Sharing quick actions stay in the desktop app. Density 7.
+- **Web client** (`mockups/web/`): everything after Keycloak sign-in; no sign-in form, no public page. `/` opens the metrics overview. Sidebar: API access (base URL, keys, copy-only tool snippets), Desktop app (OS switch, download, Open in app, server address, all installers), a Metrics section (Overview, Cost and tokens, Performance, Reliability, Accounts, People) and, no admin pages or admin links; admins use the LiteLLM admin site at its own URL. Every metrics tab starts with the shared header: scope segmented Me / My group (admins: All groups + group filter), time range, Open full metrics. Sharing quick actions stay in the desktop app. Density 7.
 - **Keycloak login theme** (`mockups/web/#/keycloak`, served by Keycloak under `/auth`): split screen, brand panel (headline, short description, real app screenshot, animated quota-bar background in owner/grant/group colours, fading out before the text) | sign-in form (labels above fields, inline error summary with focus moved to the first bad field, OTP step, optional GitHub / SSO); stacks on mobile; theme toggle top right.
 
 ## Themes
@@ -52,8 +52,8 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - Say "tokens", never quota, ceiling, grant, reserve or pool. Fixed phrases: "Don't let others go over N%", "The other M% are always yours", "Give away what I won't use", "Ask {name}", "{name} asks: can I get N% of your {account} every week?", "Yes, give N%" / "No thanks", "{name} gives you N% every week", "Your queue", "{name} said yes … It's number N in your queue", "New tokens in {time}".
 - Every slider has a live sentence under it saying what it means for the user.
 
-## Gateway console links
-- One "Gateway console" link in the top bar for admins (new tab, external icon, screen-reader text "(opens in a new tab)"); the only other link is Routing's "Edit in gateway console". Never name the vendor in copy.
+## Admin
+- No admin pages and no links to the LiteLLM admin site from the web client or desktop app (design D17). Admins open it at its own URL.
 
 ## Theme default
 - Default preference is `system`: `prefers-color-scheme` picks light or dark, `prefers-contrast: more` picks high contrast, and the page follows live OS changes. Choices: System, Light, Dark, High contrast (web: one cycling button whose label names the current and next theme; desktop: Settings segmented control).

@@ -48,7 +48,7 @@ Verified against the v1.109.1 source (`docs/research/litellm-extension-points.md
   (they refresh on their own, which races with our single-flight refresh); tokens come from
   `keyconnect-api` instead.
 - **Keys and groups:** LiteLLM virtual keys (one per KeyConnect API key) and one team per group,
-  created by `keyconnect-api`; both free. Not `custom_auth`, so spend logs and the gateway console
+  created by `keyconnect-api`; both free. Not `custom_auth`, so spend logs and the LiteLLM admin site
   keep working.
 
 ### D2. Pass-through messaging; users register `openai-responses`
@@ -194,7 +194,7 @@ the group as the tenant boundary.
   installer: macOS .dmg, Windows .msi x64/ARM64, Linux AppImage/.deb/.rpm), the metrics tabs
   (Overview, Cost and tokens, Performance, Reliability, Accounts, People; shared header with scope
   Me / My group, time range, "Open full metrics"; the metrics tool is never named) and, for
-  admins, one link to the gateway console, where all administration happens (D17). Members only see
+  admins, nothing extra: administration happens in the LiteLLM admin site (D17). Members only see
   their own group; admins also get "All groups". Sharing quick actions and notifications live in the desktop app. Mockup: `mockups/web/` (web client) and `mockups/web/#/keycloak`
   (Keycloak login theme).
 - **One installer for every team.** No server address, domain or group is compiled into the app.
@@ -291,10 +291,11 @@ tooling: the metrics view is "metrics", not the vendor name.
 - **Operations:** health checks on every service, nightly Postgres dumps to a mounted backup
   path, secrets from `.env` or Docker secrets (never in images), logs to stdout.
 
-### D17. One admin interface: the gateway console
-- **No admin pages in KeyConnect.** Admins use LiteLLM's own admin site (the gateway console),
-  unchanged, on `gateway.<domain>`, with our logo and favicon (`UI_LOGO_PATH`, `UI_LOGO_PATH_DARK`,
-  `LITELLM_FAVICON_URL`). Our web client shows admins one sidebar link to it, new tab, no iframe.
+### D17. One admin interface: the LiteLLM admin site
+- **No admin pages in KeyConnect, and no link to admin.** Admins use LiteLLM's own admin site,
+  unchanged, at its own URL (`gateway.<domain>`), with our logo and favicon (`UI_LOGO_PATH`,
+  `UI_LOGO_PATH_DARK`, `LITELLM_FAVICON_URL`). Neither the web client nor the desktop app links
+  to it; admins bookmark it. The desktop app's admin screen is removed too.
 - **Access:** Keycloak SSO (the same realm as KeyConnect), `keyconnect-admin` role only, also
   enforced by the proxy; within LiteLLM's 5 free SSO users. Members never see it.
 - **Where each admin job lives:**
@@ -336,6 +337,6 @@ tooling: the metrics view is "metrics", not the vendor name.
 - Code-signing identities: Apple Developer ID (notarization) and a Windows signing certificate or
   Azure Trusted Signing.
 - LiteLLM keeps keys, teams, budgets and spend logs in its own Postgres database (needed by the
-  gateway console); KeyConnect is the source of truth and reconciles them (D17).
+  LiteLLM admin site); KeyConnect is the source of truth and reconciles them (D17).
 - Artificial Analysis terms for caching and showing data to many users.
 - Verify: wildcard deployments with the served model map; pi dynamic refresh for a custom provider.

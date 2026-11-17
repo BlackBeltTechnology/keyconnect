@@ -44,6 +44,6 @@ Re-check on every LiteLLM bump; the conformance suite covers the behaviour.
   (`CHATGPT_TOKEN_DIR`). Its own refresh would race with KeyConnect's single-flight refresh, so
   ChatGPT tokens come from `keyconnect-api`.
 - `custom_auth` / `enterprise_custom_auth` (`proxy/auth/user_api_key_auth.py:192`): virtual keys
-  are kept instead, so spend logs, budgets and the gateway console work.
+  are kept instead, so spend logs, budgets and the LiteLLM admin site work.
 - Organizations, team admins, audit logs, JWT auth, SSO beyond 5 users: licence-gated (see
   `litellm.md` §1.4).

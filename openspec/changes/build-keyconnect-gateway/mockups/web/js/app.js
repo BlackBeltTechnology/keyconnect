@@ -1,7 +1,7 @@
 // KeyConnect web mockup: hash router, app state, shell, event delegation.
 import { html, toString } from "./lib/html.js";
 import { mountCharts, destroyCharts } from "./lib/charts.js";
-import { icon, button, avatar, skeletonPanels, errorState, GATEWAY } from "./components/ui.js";
+import { icon, button, avatar, skeletonPanels, errorState } from "./components/ui.js";
 import { me, events, accounts } from "./data/mock.js";
 import * as user from "./views/user.js";
 import * as acct from "./views/accounts.js";
@@ -64,7 +64,6 @@ function shell(meta, body) {
       <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
       ${navLink(["/api", "API access", "key"])}${navLink(["/download", "Desktop app", "device-desktop"])}
       <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
-      ${state.role === "admin" ? html`<div class="nav-section">Admin</div><a class="nav-link" href="${GATEWAY}" target="_blank" rel="noopener">${icon("server")}<span class="grow">Gateway console</span>${icon("external-link", "icon-sm")}<span class="sr-only"> (opens in a new tab)</span></a>` : ""}
       <div class="sidebar-foot stack" style="gap:var(--space-2)">
         <div class="row" style="padding:var(--space-2)">${avatar(me.name)}<div class="grow" style="font-size:var(--text-sm)"><div>${me.name}</div>
           <div class="faint" style="font-size:var(--text-xs)">${state.role === "admin" ? "Administrator" : "Member"} · Keycloak</div></div>

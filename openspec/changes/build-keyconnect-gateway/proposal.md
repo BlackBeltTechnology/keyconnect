@@ -21,7 +21,7 @@ Provider protocols and adapters (`/chat/completions`, `/v1/messages` native pass
 `/v1/responses`), virtual keys (hashed, budgets, RPM/TPM, expiry), users/teams, deployments,
 fallbacks, cooldowns, retries, session affinity, ChatGPT/Codex and Copilot OAuth, spend logs,
 price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin UI (used as the
-gateway console).
+LiteLLM admin site).
 
 ### We add (small, tested)
 - **Runtime + auto-update.** Official LiteLLM image, never forked; our code only through public
@@ -54,10 +54,10 @@ gateway console).
 - **Web client.** Everything after sign-in, which is Keycloak's own login page with a KeyConnect
   theme (`mockups/web/#/keycloak`): API access (base URL, keys, copy-only tool snippets),
   desktop app download (every installer, Open in app), six metrics tabs scoped to me or my group;
-  admins also see all groups and a link to the gateway console (D12, D14, D17).
-- **Gateway console.** LiteLLM's own admin site on its own subdomain is the only admin interface;
+  admins also see all groups (D12, D14). No admin pages (D17).
+- **LiteLLM admin site.** LiteLLM's own admin site on its own subdomain is the only admin interface;
   KeyConnect has no admin pages (accounts are LiteLLM deployments, sharing rules are Keycloak group
-  attributes, updates are pull requests). One sidebar link for admins, Keycloak SSO for the admin role only (within LiteLLM's 5 free
+  attributes, updates are pull requests). Not linked from KeyConnect; admins open its own URL. Keycloak SSO for the admin role only (within LiteLLM's 5 free
   seats). One owner per thing: Keycloak owns people, groups and sharing rules; KeyConnect owns keys,
   limits, accounts and models in LiteLLM and puts back edits made there; aliases, fallbacks, guardrails, MCP servers and cache belong to the gateway
   console (D17).
@@ -94,8 +94,8 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `share-requests`: ask someone for tokens, rolling gifts (yes / no thanks / stop), limit per account, leftovers before reset, fallback order, ask expiry, notifications.
 - `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
 - `usage-kpis`: per-user KPI API scoped to the caller's group, per-user metrics, admin dashboards across groups.
-- `desktop-client`: background tray app (setup wizard, accounts, limit slider, asks and gifts, queue, notifications, link to the gateway console for admins); no keys or tool setup.
-- `web-frontend`: web client after Keycloak sign-in: API access page, desktop app download page, six metrics tabs scoped to me / my group (admins: all groups, plus a gateway console link; no admin pages); plus the Keycloak login theme.
+- `desktop-client`: background tray app (setup wizard, accounts, limit slider, asks and gifts, queue, notifications, no admin screen); no keys or tool setup.
+- `web-frontend`: web client after Keycloak sign-in: API access page, desktop app download page, six metrics tabs scoped to me / my group (admins: all groups; no admin pages or admin links); plus the Keycloak login theme.
 - `web-security`: Keycloak OIDC + PKCE, BFF session cookies, MFA/step-up, one-time app hand-off, per-request authorization, browser hardening, rate limits, audit.
 - `release-deployment`: Docker Compose stack, CI-built signed images and installers per version, installer serving and app self-update, health checks and backups.
 - `gateway-console`: LiteLLM admin site on its own subdomain, admin-only SSO, ownership split and reconciliation with KeyConnect.

@@ -3,7 +3,7 @@
 import { html } from "../lib/html.js";
 import { chart, barList } from "../lib/charts.js";
 import * as f from "../lib/format.js";
-import { alert, button, panel, statPanel, table, segmented, select, pageHead, timeRange, emptyState, providerLogo, avatar, status, gwLink } from "../components/ui.js";
+import { alert, button, panel, statPanel, table, segmented, select, pageHead, timeRange, emptyState, providerLogo, avatar, status } from "../components/ui.js";
 import { me, users, accounts, groups, groupOf, providers, series, timeAxis } from "../data/mock.js";
 import { state, render } from "../app.js";
 import { splitBar } from "./accounts.js";

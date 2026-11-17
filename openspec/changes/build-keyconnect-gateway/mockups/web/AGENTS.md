@@ -1,6 +1,6 @@
 # web
 
-Web frontend mockup. `/` is the front page (public): Sign in when signed out, the same page shows the desktop app download when signed in. Everything else needs a session (redirect to `/`): Metrics tabs `/metrics`, `/metrics/{cost,performance,reliability,accounts,people}` (scope Me / My group; admins All groups + group filter), no admin routes; admin role shows sidebar "Gateway console" external link (`GATEWAY`), `/accounts/:id`. Security model: design D14.
+Web frontend mockup. `/` is the front page (public): Sign in when signed out, the same page shows the desktop app download when signed in. Everything else needs a session (redirect to `/`): Metrics tabs `/metrics`, `/metrics/{cost,performance,reliability,accounts,people}` (scope Me / My group; admins All groups + group filter), no admin routes or admin links (D17), `/accounts/:id`. Security model: design D14.
 
 | File | Purpose |
 |---|---|
@@ -9,11 +9,11 @@ Web frontend mockup. `/` is the front page (public): Sign in when signed out, th
 | `styles/base.css` | Reset, typography, layout utilities (`row`, `stack`, `grid-*`). |
 | `assets/` | `app-dark.png`, `app-light.png`: real screenshots of the desktop app mock for the login page (swapped by theme via `.only-dark`/`.only-light`). |
 | `styles/components.css` | Login (`.lg-*`), shell, buttons, forms, tabs, badges, panels, quota bars, tables, overlays, mockup panel. |
-| `js/app.js` | Hash router, `state`, shell, event delegation. Routes: `/` redirects to `/metrics`; `/keycloak` (bare, `meta.public`) = Keycloak login theme preview; `/api` API access; `/download` Desktop app; metrics and admin. No auth gate in the mockup; `sign-out` goes to `/keycloak`. `submit` routes `form[data-form]` to `welcome.submitLogin`. `demoPanel` (state, role; front-page note on `/keycloak`). Top bar shows admins one "Gateway console" external link (`GATEWAY`). |
+| `js/app.js` | Hash router, `state`, shell, event delegation. Routes: `/` redirects to `/metrics`; `/keycloak` (bare, `meta.public`) = Keycloak login theme preview; `/api` API access; `/download` Desktop app; metrics and admin. No auth gate in the mockup; `sign-out` goes to `/keycloak`. `submit` routes `form[data-form]` to `welcome.submitLogin`. `demoPanel` (state, role; front-page note on `/keycloak`).|
 | `js/lib/html.js` | `html` tagged template with escaping, `raw`, `cls`. JSX-like semantics for 1:1 React port. |
 | `js/lib/format.js` | Number/currency/token/duration formatters. |
 | `js/lib/charts.js` | `chart` (uPlot, token-themed), `gauge`, `scatter`, `barList`; `mountCharts` after render. |
-| `js/components/ui.js` | Reusable component functions (inventory in `ui-contract.md`). `GATEWAY` base URL (local LiteLLM on localhost) and `gwLink` external deep link. |
+| `js/components/ui.js` | Reusable component functions (inventory in `ui-contract.md`). |
 | `js/data/mock.js` | Fixtures: users (one `group` each), `groups` (tenants), `groupOf`, `groupUsers`, `groupAccounts`, accounts per plan type, events, catalog, updates, audit, routing, policy. |
 | `js/data/models-snapshot.js` | Real models.dev snapshot (trimmed) used for model metadata. |
 | `js/views/user.js` | `myCapacity`, `reserveOf` capacity helpers. |

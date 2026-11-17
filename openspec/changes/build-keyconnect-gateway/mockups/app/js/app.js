@@ -203,30 +203,10 @@ function settingsScreen() {
     </div></div>
     <div class="section"><div class="card">
       <div class="row"><span class="grow"><span class="title" style="display:block">Usage metrics</span><span class="sub">Your and your group's requests, tokens and costs, in the browser</span></span><a class="btn sm" href="../web/#/metrics" target="_blank" rel="noopener">${icon("external-link")}Open</a></div>
-      ${state.role === "admin" ? html`<button class="row row-btn" data-action="go" data-arg="admin"><span class="grow"><span class="title" style="display:block">Admin</span><span class="sub">Sharing rules, groups, gateway updates</span></span>${icon("chevron-right")}</button>` : ""}
     </div></div>
     <div class="section actions" style="justify-content:space-between"><span class="hint">${D.server.url}</span>${btn({ label: "Sign out", ic: "logout", kind: "sm", action: "signout" })}</div>`;
 }
 
-function adminScreen() {
-  const p = state.policy;
-  return html`
-    <div class="card" style="margin-bottom:var(--space-4)"><div class="row"><span class="grow"><span class="title" style="display:block">Gateway console</span><span class="sub">Accounts, models, usage, logs, keys and teams</span></span><a class="btn sm" href="${/^(localhost|127\.)/.test(location.hostname) ? "http://localhost:4055/ui/" : "https://gateway.keyconnect.example.com/ui/"}" target="_blank" rel="noopener">${icon("external-link")}Open</a></div></div>
-    <div class="section" style="margin-top:0"><div class="section-head"><h2>Sharing rules</h2></div><div class="card" style="padding:var(--space-3);display:grid;gap:var(--space-4)">
-      <div class="field"><div class="kv"><label for="max-lim">Owners can let others use up to</label><span class="num" data-out="max-lim">${p.maxLimit}%</span></div>
-        <input type="range" id="max-lim" min="20" max="100" step="5" value="${p.maxLimit}" data-bind="policy" data-arg="maxLimit"><p class="hint">Every owner keeps at least ${100 - p.maxLimit}% for themselves.</p></div>
-      <div class="field"><div class="kv"><label for="max-g">Biggest gift to one person</label><span class="num" data-out="max-g">${p.maxGift}%</span></div>
-        <input type="range" id="max-g" min="5" max="60" step="5" value="${p.maxGift}" data-bind="policy" data-arg="maxGift"></div>
-      <label class="kv" style="align-items:center"><span>Unanswered asks expire after</span><select class="input" style="width:110px;height:var(--control-h-sm)"><option>3 days</option><option selected>7 days</option><option>14 days</option></select></label>
-    </div></div>
-    <div class="section"><div class="section-head"><h2>Groups</h2></div><div class="card"><div class="row"><span class="grow"><span class="title" style="display:block">${D.groupCount} groups, ${Object.keys(D.users).length} people in ${D.me.group}</span><span class="sub">Each group is separate: people see and share only inside their own group. Groups and people are managed in Keycloak.</span></span>${btn({ label: "Keycloak", ic: "external-link", kind: "sm", action: "toast", arg: "Opens Keycloak admin (mockup)" })}</div></div></div>
-    <div class="section"><div class="section-head"><h2>Gateway</h2></div><div class="card" style="padding:var(--space-3);display:grid;gap:var(--space-2)">
-      <div class="kv"><span>Version</span><span class="num">${D.server.gateway}</span></div>
-      <div class="kv"><span>Model list</span><span>${D.server.models} models · ${D.server.catalog.replace("Updated ", "")}</span></div>
-      <div class="kv" style="align-items:center"><span>Update ${D.server.update}</span><span class="badge ok">${icon("circle-check")}Tests ${D.server.conformance}</span></div>
-      <div class="actions">${btn({ label: `Apply ${D.server.update}`, ic: "download", kind: "primary sm", action: "toast", arg: `Updating gateway to ${D.server.update}, live traffic keeps flowing (mockup)` })}</div>
-    </div></div>`;
-}
 
 /* ---------- sheets ---------- */
 function sheet() {
@@ -262,9 +242,9 @@ function sheet() {
 /* ---------- shell ---------- */
 function windowView() {
   if (state.screen === "setup") return html`<div class="window" role="application" aria-label="KeyConnect setup"><div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>KeyConnect setup</div>${setup()}</div>`;
-  const main = { accounts: accountsScreen, requests: requestsScreen, settings: settingsScreen, admin: adminScreen }[state.screen]();
-  const title = { settings: "Settings", admin: "Admin" }[state.screen];
-  const back = { settings: "accounts", admin: "settings" }[state.screen];
+  const main = { accounts: accountsScreen, requests: requestsScreen, settings: settingsScreen }[state.screen]();
+  const title = { settings: "Settings" }[state.screen];
+  const back = { settings: "accounts" }[state.screen];
   return html`<div class="window popover" role="application" aria-label="KeyConnect">
     ${head(title || "KeyConnect", back)}${title ? "" : tabs()}
     <main class="body" id="body">${main}</main>
@@ -309,7 +289,7 @@ function trayMenu() {
 function mockBar() {
   const sel = (id, label, opts, val) => html`<label><span class="sr-only">${label}</span><select data-mock="${id}" aria-label="${label}">${opts.map(([v, l]) => html`<option value="${v}" ${v === val ? "selected" : ""}>${l}</option>`)}</select></label>`;
   return html`<div class="mock-bar"><b>Mockup</b>
-    ${sel("screen", "Screen", [["setup", "Setup wizard"], ["accounts", "Accounts"], ["requests", "Asks"], ["settings", "Settings"], ["admin", "Admin"]], state.screen)}
+    ${sel("screen", "Screen", [["setup", "Setup wizard"], ["accounts", "Accounts"], ["requests", "Asks"], ["settings", "Settings"]], state.screen)}
     ${sel("role", "Role", [["user", "Member"], ["admin", "Admin"]], state.role)}
     ${sel("empty", "Data", [["0", "With data"], ["1", "New user"]], state.empty ? "1" : "0")}
     ${sel("theme", "Theme", [["system", "System theme"], ["light", "Light"], ["dark", "Dark"], ["contrast", "High contrast"]], state.theme)}
@@ -387,7 +367,7 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const m = e.target.dataset.mock; if (!m) return;
   const v = e.target.value;
-  if (m === "screen") { state.screen = v; state.sheet = null; state.step = 0; state.signin = "idle"; } else if (m === "role") { state.role = v; if (v === "user" && state.screen === "admin") state.screen = "settings"; }
+  if (m === "screen") { state.screen = v; state.sheet = null; state.step = 0; state.signin = "idle"; } else if (m === "role") { state.role = v; }
   else if (m === "empty") state.empty = v === "1"; else if (m === "theme") actions.theme(v); else if (m === "osNote") state.osNote = v === "1"; else if (m === "trayMenu") state.trayMenu = v === "1";
   render();
 });
