@@ -194,8 +194,7 @@ the group as the tenant boundary.
   installer: macOS .dmg, Windows .msi x64/ARM64, Linux AppImage/.deb/.rpm), the metrics tabs
   (Overview, Cost and tokens, Performance, Reliability, Accounts, People; shared header with scope
   Me / My group, time range, "Open full metrics"; the metrics tool is never named) and, for
-  admins, a small admin section (accounts with detail, sharing rules, gateway updates, audit log,
-  settings); everything else admins need is in the gateway console (D17). Members only see
+  admins, one link to the gateway console, where all administration happens (D17). Members only see
   their own group; admins also get "All groups". Sharing quick actions and notifications live in the desktop app. Mockup: `mockups/web/` (web client) and `mockups/web/#/keycloak`
   (Keycloak login theme).
 - **One installer for every team.** No server address, domain or group is compiled into the app.
@@ -292,24 +291,32 @@ tooling: the metrics view is "metrics", not the vendor name.
 - **Operations:** health checks on every service, nightly Postgres dumps to a mounted backup
   path, secrets from `.env` or Docker secrets (never in images), logs to stdout.
 
-### D17. Admins work in the gateway console; ours keeps only what it can't show
-- **Gateway console** = LiteLLM's own admin site, unchanged, on its own subdomain
-  (`gateway.<domain>`), our logo and favicon via `UI_LOGO_PATH` / `UI_LOGO_PATH_DARK` /
-  `LITELLM_FAVICON_URL`. It is the admin home for traffic and troubleshooting: requests, spend and
-  usage, request logs, models and endpoints with health, aliases and fallbacks, guardrails, MCP
-  servers, playground, cache, and the synced teams, users and keys (read-only by agreement).
-- **KeyConnect admin** (web client, 5 pages) keeps only what LiteLLM can't represent without
-  changing its code: **Accounts** (subscription health, sign in again, quota windows, owner,
-  per-account sharing), **Sharing rules**, **Gateway updates** (CI gate, rollback), **Audit log**
-  (LiteLLM's is licence-gated), **Settings** (Keycloak, gateway console sync, model sources,
-  benchmarks, notifications). Removed from ours: overview, groups and users, routing, model catalog.
-- **Navigation:** one "Gateway console ↗" link in our top bar (admins only), new tab. No iframe.
-- **Access:** Keycloak SSO for the `keyconnect-admin` role only, also enforced by the proxy;
-  within LiteLLM's 5 free SSO users. Members never see it.
-- **One owner per thing:** people and groups (Keycloak); API keys, limits, sharing, accounts and the
-  model map (KeyConnect, written into LiteLLM, reconciled every 5 minutes and after each change,
-  edits made there put back and logged); aliases, fallbacks, guardrails, MCP servers and cache
-  (gateway console; KeyConnect only reads them).
+### D17. One admin interface: the gateway console
+- **No admin pages in KeyConnect.** Admins use LiteLLM's own admin site (the gateway console),
+  unchanged, on `gateway.<domain>`, with our logo and favicon (`UI_LOGO_PATH`, `UI_LOGO_PATH_DARK`,
+  `LITELLM_FAVICON_URL`). Our web client shows admins one sidebar link to it, new tab, no iframe.
+- **Access:** Keycloak SSO (the same realm as KeyConnect), `keyconnect-admin` role only, also
+  enforced by the proxy; within LiteLLM's 5 free SSO users. Members never see it.
+- **Where each admin job lives:**
+  - *Accounts* are LiteLLM deployments. `keyconnect-api` writes each one with
+    `model_info` fields `kc_account`, `kc_owner`, `kc_group`, `kc_plan`, `kc_token_expires`,
+    `kc_status`, `kc_windows`; LiteLLM shows them on the deployment's detail and raw JSON
+    (verified on v1.109.1). Health, test connection, disable and delete are LiteLLM's.
+    Sign-in reminders and quota cooldowns are automatic; owners act in the desktop app.
+  - *People and groups:* Keycloak, synced into LiteLLM teams and users.
+  - *Sharing rules* (highest limit, biggest gift, leftovers margin, ask expiry): Keycloak group
+    attributes, with realm defaults; read by `keyconnect-api` at each sync.
+  - *Gateway updates:* the daily scan opens a pull request; CI runs the conformance suite; a person
+    merges, and rollback is a revert.
+  - *Settings* (Keycloak, model sources, benchmark key, notifications): deployment config and
+    secrets, changed through git.
+  - *Audit:* Keycloak admin events, git history of config, and `keyconnect-api`'s structured log
+    (who, what, before, after), kept 1 year.
+  - *Traffic, spend, logs, models, aliases, fallbacks, guardrails, MCP, cache:* LiteLLM.
+  - *Account and quota metrics:* the shared Metrics pages, which everyone sees.
+- **One owner per thing:** Keycloak owns people, groups and sharing rules; `keyconnect-api` owns
+  keys, limits, accounts and the model map in LiteLLM, reconciles every 5 minutes, puts back
+  conflicting edits and logs them; LiteLLM owns aliases, fallbacks, guardrails, MCP and cache.
 
 ## Risks / Trade-offs
 

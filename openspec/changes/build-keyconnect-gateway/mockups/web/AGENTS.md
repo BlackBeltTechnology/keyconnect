@@ -1,6 +1,6 @@
 # web
 
-Web frontend mockup. `/` is the front page (public): Sign in when signed out, the same page shows the desktop app download when signed in. Everything else needs a session (redirect to `/`): Metrics tabs `/metrics`, `/metrics/{cost,performance,reliability,accounts,people}` (scope Me / My group; admins All groups + group filter), admin `/admin/*` (accounts, policies, updates, audit, settings; `/admin` → accounts), `/accounts/:id`. Security model: design D14.
+Web frontend mockup. `/` is the front page (public): Sign in when signed out, the same page shows the desktop app download when signed in. Everything else needs a session (redirect to `/`): Metrics tabs `/metrics`, `/metrics/{cost,performance,reliability,accounts,people}` (scope Me / My group; admins All groups + group filter), no admin routes; admin role shows sidebar "Gateway console" external link (`GATEWAY`), `/accounts/:id`. Security model: design D14.
 
 | File | Purpose |
 |---|---|
@@ -19,7 +19,6 @@ Web frontend mockup. `/` is the front page (public): Sign in when signed out, th
 | `js/views/user.js` | `myCapacity`, `reserveOf` capacity helpers. |
 | `js/views/welcome.js` | `login`: Keycloak login theme preview (brand panel with `quotaBars` animated background, app screenshot, theme toggle; sign-in form, errors, OTP step; success goes to `#/metrics`). `download`: web client Desktop app page (`PLATFORMS`, OS switch, Open in app, server address, all-installers table). See design D12, D14. |
 | `js/views/metrics.js` | Metrics tabs `overview`, `cost`, `performance`, `reliability`, `accountsView`, `people`; shared `head` (scope, range, full-metrics link); `scopeOf` clamps members to their group, `all` admin-only. |
-| `js/views/accounts.js` | Account detail for admins (overview, sharing editor, guests, usage, settings tabs); `splitBar`. |
-| `js/views/admin.js` | KeyConnect admin, 5 pages (design D17): `accountsView` (health stats + table), `policies` (Sharing rules), `updatesView`, `auditView`, `settingsView` (Keycloak, Gateway console sync, Model sources, Artificial Analysis, Notifications). Overview, users, routing, catalog moved to the gateway console. |
+| `js/views/accounts.js` | `splitBar` (used by Metrics → Accounts) + sharing actions. Admin account detail removed (D17). |
 | `js/views/api.js` | API access page `apiAccess`: base URL, personal keys table (`keys`), copy-only snippets per tool (`TOOLS` pi, Claude Code, Codex, SDK); never writes tool configs (design D4). |
 | `vendor/` | Geist fonts (OFL), Tabler icon sprite (MIT, incl. `brand-apple`, `brand-windows`, `terminal-2`), uPlot (MIT). |

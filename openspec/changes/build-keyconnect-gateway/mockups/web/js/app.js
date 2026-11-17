@@ -7,7 +7,6 @@ import * as user from "./views/user.js";
 import * as acct from "./views/accounts.js";
 import * as metrics from "./views/metrics.js";
 import * as welcome from "./views/welcome.js";
-import * as admin from "./views/admin.js";
 import * as api from "./views/api.js";
 
 /* Theme preference: "system" (default) follows the OS light/dark setting (and "more contrast" → high contrast). */
@@ -31,22 +30,11 @@ const ROUTES = [
   ["/metrics/reliability", metrics.reliability, { title: "Reliability", section: "Metrics" }],
   ["/metrics/accounts", metrics.accountsView, { title: "Accounts", section: "Metrics" }],
   ["/metrics/people", metrics.people, { title: "People", section: "Metrics" }],
-  ["/accounts/:id", acct.detail, { title: "Account", admin: true, parent: ["Accounts", "#/admin/accounts"] }],
-  ["/admin", null, { redirect: "/admin/accounts" }],
-  ["/admin/accounts", admin.accountsView, { title: "Accounts", admin: true }],
-  ["/admin/policies", admin.policies, { title: "Sharing rules", admin: true }],
-  ["/admin/updates", admin.updatesView, { title: "Gateway updates", admin: true }],
-  ["/admin/audit", admin.auditView, { title: "Audit log", admin: true }],
-  ["/admin/settings", admin.settingsView, { title: "Settings", admin: true }],
 ];
 
 const NAV_USER = [
   ["/metrics", "Overview", "layout-dashboard"], ["/metrics/cost", "Cost and tokens", "coins"], ["/metrics/performance", "Performance", "bolt"],
   ["/metrics/reliability", "Reliability", "shield-check"], ["/metrics/accounts", "Accounts", "gauge"], ["/metrics/people", "People", "users"],
-];
-const NAV_ADMIN = [
-  ["/admin/accounts", "Accounts", "database"], ["/admin/policies", "Sharing rules", "scale"],
-  ["/admin/updates", "Gateway updates", "arrow-up-circle"], ["/admin/audit", "Audit log", "history"], ["/admin/settings", "Settings", "settings"],
 ];
 
 function match(path) {
@@ -76,7 +64,7 @@ function shell(meta, body) {
       <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
       ${navLink(["/api", "API access", "key"])}${navLink(["/download", "Desktop app", "device-desktop"])}
       <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
-      ${state.role === "admin" ? html`<div class="nav-section">Admin</div>${NAV_ADMIN.map(navLink)}` : ""}
+      ${state.role === "admin" ? html`<div class="nav-section">Admin</div><a class="nav-link" href="${GATEWAY}" target="_blank" rel="noopener">${icon("server")}<span class="grow">Gateway console</span>${icon("external-link", "icon-sm")}<span class="sr-only"> (opens in a new tab)</span></a>` : ""}
       <div class="sidebar-foot stack" style="gap:var(--space-2)">
         <div class="row" style="padding:var(--space-2)">${avatar(me.name)}<div class="grow" style="font-size:var(--text-sm)"><div>${me.name}</div>
           <div class="faint" style="font-size:var(--text-xs)">${state.role === "admin" ? "Administrator" : "Member"} · Keycloak</div></div>
@@ -88,7 +76,6 @@ function shell(meta, body) {
         <button type="button" class="btn btn-ghost btn-icon menu-btn" data-action="toggle-nav" aria-label="Open navigation">${icon("menu-2")}</button>
         <div class="crumbs">${crumbs}</div>
         <div class="demo-bar">
-          ${state.role === "admin" ? html`<a class="btn btn-ghost btn-sm" href="${GATEWAY}" target="_blank" rel="noopener">${icon("server", "icon-sm")}<span>Gateway console</span>${icon("external-link", "icon-sm")}<span class="sr-only"> (opens in a new tab)</span></a>` : ""}
           ${themeButton()}
         </div>
       </header>
@@ -156,7 +143,7 @@ const ACTIONS = {
   copy: (el) => { navigator.clipboard?.writeText(el.dataset.copy); toast("Copied to clipboard"); },
   retry: () => { state.demo = "normal"; render(); },
   ui: (el) => { state.ui[el.dataset.key] = el.dataset.value; render(); },
-  ...user.actions, ...acct.actions, ...admin.actions, ...metrics.actions, ...welcome.actions, ...api.actions,
+  ...user.actions, ...acct.actions, ...metrics.actions, ...welcome.actions, ...api.actions,
   "sign-out": () => { location.hash = "#/keycloak"; }, // production: RP-initiated logout, then Keycloak's login page
 };
 
