@@ -1,0 +1,39 @@
+# Dev Caddyfile: plain HTTP on :80 (published on 127.0.0.1:$KEYCONNECT_HTTP_PORT). Production TLS config: release-deployment group.
+{
+	auto_https off
+	admin off
+}
+
+http://{$KEYCONNECT_DOMAIN}, http://{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT} {
+	@models {
+		method GET
+		path /v1/models /v1/models/*
+	}
+	handle @models {
+		reverse_proxy keyconnect-api:8000
+	}
+
+	@inference {
+		method POST
+		path /v1/responses /v1/chat/completions /v1/messages /v1/messages/count_tokens
+	}
+	handle @inference {
+		reverse_proxy litellm:4000
+	}
+
+	handle /v1/* {
+		respond 404
+	}
+
+	handle /auth/admin* {
+		respond 404
+	}
+
+	handle /auth/* {
+		reverse_proxy keycloak:8080
+	}
+
+	handle {
+		reverse_proxy keyconnect-api:8000
+	}
+}

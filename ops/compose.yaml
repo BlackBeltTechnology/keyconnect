@@ -1,0 +1,167 @@
+# KeyConnect dev stack (design D16). Only Caddy is published. Production file: release-deployment group.
+# Secrets come from ops/.env (create it with ops/dev-env.sh).
+name: keyconnect
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  proxy:
+    <<: *restart
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      KEYCONNECT_DOMAIN: ${KEYCONNECT_DOMAIN:-keyconnect.example.com}
+      KEYCONNECT_HTTP_PORT: ${KEYCONNECT_HTTP_PORT:-8480}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:${KEYCONNECT_HTTP_PORT:-8480}:80"
+    depends_on:
+      keyconnect-api: { condition: service_healthy }
+      litellm: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:80/healthz", "--header", "Host: ${KEYCONNECT_DOMAIN:-keyconnect.example.com}"]
+      interval: 5s
+      retries: 20
+
+  litellm:
+    <<: *restart
+    build: { context: .., dockerfile: ops/litellm/Dockerfile }
+    image: keyconnect/litellm:dev
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}
+      LITELLM_DATABASE_URL: postgresql://litellm:${PG_PASSWORD_LITELLM:?}@postgres:5432/litellm
+      DATABASE_URL: postgresql://litellm:${PG_PASSWORD_LITELLM:?}@postgres:5432/litellm
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      LITELLM_LOG: INFO
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness').status==200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  keyconnect-api:
+    <<: *restart
+    build: { context: .., dockerfile: ops/api/Dockerfile }
+    image: keyconnect/api:dev
+    environment:
+      KEYCONNECT_DOMAIN: ${KEYCONNECT_DOMAIN:-keyconnect.example.com}
+      KEYCONNECT_HTTP_PORT: ${KEYCONNECT_HTTP_PORT:-}
+      KEYCONNECT_DATABASE_URL: postgresql://keyconnect:${PG_PASSWORD_KEYCONNECT:?}@postgres:5432/keyconnect
+      KEYCONNECT_REDIS_URL: redis://redis-kc:6379/0
+      LITELLM_URL: http://litellm:4000
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      model-map-init: { condition: service_completed_successfully }
+      installers-init: { condition: service_completed_successfully }
+      redis-kc: { condition: service_healthy }
+
+  keycloak:
+    <<: *restart
+    build: { context: .., dockerfile: ops/keycloak/Dockerfile }
+    image: keyconnect/keycloak:dev
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${PG_PASSWORD_KEYCLOAK:?}
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: http://${KEYCONNECT_DOMAIN:-keyconnect.example.com}:${KEYCONNECT_HTTP_PORT:-8480}/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-bootstrap-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?}
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /auth/health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 5s
+      retries: 60
+      start_period: 20s
+
+  postgres:
+    <<: *restart
+    image: postgres:18-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    environment:
+      POSTGRES_PASSWORD: ${PG_PASSWORD_ROOT:?}
+      PG_PASSWORD_LITELLM: ${PG_PASSWORD_LITELLM:?}
+      PG_PASSWORD_KEYCONNECT: ${PG_PASSWORD_KEYCONNECT:?}
+      PG_PASSWORD_KEYCLOAK: ${PG_PASSWORD_KEYCLOAK:?}
+    volumes:
+      - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/10-databases.sh:ro
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres && psql -U postgres -tAc \"select 1 from pg_database where datname='keycloak'\" | grep -q 1"]
+      interval: 3s
+      retries: 40
+
+  redis:
+    <<: *restart
+    image: redis:8-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  redis-kc:
+    <<: *restart
+    image: redis:8-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redis-kc-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  backup:
+    <<: *restart
+    build: { context: .., dockerfile: ops/backup/Dockerfile }
+    image: keyconnect/backup:dev
+    environment:
+      PGPASSWORD: ${PG_PASSWORD_ROOT:?}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?}
+    volumes:
+      - backups:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/healthy"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    image: keyconnect/api:dev
+    command: ["/venv/bin/python", "-m", "keyconnect_api.jobs", "migrate"]
+    environment:
+      KEYCONNECT_DATABASE_URL: postgresql://keyconnect:${PG_PASSWORD_KEYCONNECT:?}@postgres:5432/keyconnect
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  model-map-init:
+    image: keyconnect/api:dev
+    command: ["/venv/bin/python", "-m", "keyconnect_api.jobs", "model-map-init"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: "no"
+
+  installers-init:
+    image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+    # Dev: no installers image; creates the version directory only. Release: copies from keyconnect-installers.
+    command: ["sh", "-c", "rm -rf /downloads/${KEYCONNECT_VERSION:-dev} && mkdir -p /downloads/${KEYCONNECT_VERSION:-dev}"]
+    volumes:
+      - downloads:/downloads
+    restart: "no"
+
+volumes:
+  pgdata:
+  redis-kc-data:
+  backups:
+  downloads:

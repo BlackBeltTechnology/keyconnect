@@ -1,0 +1,8 @@
+{
+  "name": "keyconnect-conformance",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.5.2"
+  }
+}

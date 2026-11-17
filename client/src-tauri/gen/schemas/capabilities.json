@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Main window: no extra permissions until a feature needs one.","local":true,"windows":["main"],"permissions":["core:default"]}}

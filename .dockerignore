@@ -1,0 +1,12 @@
+**/.venv
+**/node_modules
+**/target
+**/__pycache__
+**/.pytest_cache
+.git
+.pi
+openspec
+docs
+client
+tests
+.env

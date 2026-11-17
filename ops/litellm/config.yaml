@@ -1,0 +1,14 @@
+# LiteLLM proxy config. Accounts are written at runtime by keyconnect-api (/model/new); none here.
+model_list: []
+
+litellm_settings:
+  drop_params: false
+  num_retries: 0
+  disable_cooldowns: true
+  json_logs: true
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/LITELLM_DATABASE_URL
+  store_prompts_in_spend_logs: false
+  store_model_in_db: true

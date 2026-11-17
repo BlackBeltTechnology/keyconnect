@@ -1,0 +1,7 @@
+# Secret scan config: gitleaks defaults plus an allowlist for mockup sample data (fake keys only).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Mockup sample data uses invented key strings"
+paths = ['''openspec/changes/[^/]+/mockups/.*''']

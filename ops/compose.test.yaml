@@ -1,0 +1,31 @@
+# Test overlay for L2/L3/conformance: fake provider, test clock, internal ports on 127.0.0.1,
+# and the `replicas` profile with a second LiteLLM replica. Use with ops/compose.yaml:
+#   docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait
+services:
+  fake-provider:
+    image: keyconnect/api:dev
+    command: ["/venv/bin/uvicorn", "app:app", "--app-dir", "/fake", "--host", "0.0.0.0", "--port", "9000"]
+    volumes:
+      - ../tests/integration/fake_provider:/fake:ro
+    ports: ["127.0.0.1:19000:9000"]
+    healthcheck:
+      test: ["CMD", "/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/healthz')"]
+      interval: 3s
+      retries: 20
+
+  litellm:
+    environment: { KEYCONNECT_TEST_CLOCK: "1" }
+    ports: ["127.0.0.1:14000:4000"]
+  keyconnect-api:
+    environment: { KEYCONNECT_TEST_CLOCK: "1" }
+    ports: ["127.0.0.1:18000:8000"]
+  redis-kc:
+    ports: ["127.0.0.1:16379:6379"]
+  keycloak:
+    ports: ["127.0.0.1:18081:8080"]
+
+  litellm-b:
+    profiles: ["replicas"]
+    extends: { file: compose.yaml, service: litellm }
+    environment: { KEYCONNECT_TEST_CLOCK: "1" }
+    ports: ["127.0.0.1:14001:4000"]

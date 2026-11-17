@@ -1,0 +1,182 @@
+"""Fake upstream provider for L2 tests: OpenAI Chat, OpenAI Responses and Anthropic Messages.
+
+Control per model with POST /_control: {"model", "status", "delay_ms", "headers", "body", "sse", "times"}.
+`sse` is a recorded stream, a list of {"event", "data"}, replayed as-is for streamed requests.
+`times` (default unlimited) limits how many requests the rule answers; then the default 200 applies.
+GET /_requests returns every request received (path, headers, body); POST /_reset clears rules and log.
+"""
+
+import asyncio
+import json
+import time
+import uuid
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+app = FastAPI()
+RULES: dict[str, dict] = {}
+LOG: list[dict] = []
+
+
+@app.get("/healthz")
+def healthz():
+    return {"status": "ok"}
+
+
+@app.post("/_control")
+async def control(rule: dict):
+    RULES[rule.get("model", "*")] = rule
+    return {"ok": True}
+
+
+@app.post("/_reset")
+def reset():
+    RULES.clear()
+    LOG.clear()
+    return {"ok": True}
+
+
+@app.get("/_requests")
+def requests_log():
+    return LOG
+
+
+def _rule_for(model: str) -> dict | None:
+    rule = RULES.get(model) or RULES.get("*")
+    if rule is None:
+        return None
+    if "times" in rule:
+        if rule["times"] <= 0:
+            return None
+        rule["times"] -= 1
+    return rule
+
+
+async def _apply(request: Request, dialect: str):
+    body = await request.json()
+    LOG.append({"path": request.url.path, "headers": dict(request.headers), "body": body, "at": time.time()})
+    rule = _rule_for(body.get("model", "")) or {}
+    if rule.get("delay_ms"):
+        await asyncio.sleep(rule["delay_ms"] / 1000)
+    headers = rule.get("headers", {})
+    status = rule.get("status", 200)
+    if status != 200:
+        return JSONResponse(
+            rule.get("body") or {"error": {"message": f"fake {status}", "type": "fake"}}, status, headers
+        )
+    text = rule.get("text", "fake answer")
+    if body.get("stream") and rule.get("sse"):
+        return StreamingResponse(_replay(rule["sse"]), media_type="text/event-stream", headers=headers)
+    if body.get("stream"):
+        return StreamingResponse(_stream(dialect, body, text), media_type="text/event-stream", headers=headers)
+    return JSONResponse(rule.get("body") or _answer(dialect, body, text), 200, headers)
+
+
+def _answer(dialect: str, body: dict, text: str) -> dict:
+    model = body.get("model", "fake")
+    if dialect == "anthropic":
+        return {
+            "id": f"msg_{uuid.uuid4().hex}",
+            "type": "message",
+            "role": "assistant",
+            "model": model,
+            "content": [{"type": "text", "text": text}],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 10, "output_tokens": 5},
+        }
+    if dialect == "responses":
+        return {
+            "id": f"resp_{uuid.uuid4().hex}",
+            "object": "response",
+            "created_at": int(time.time()),
+            "status": "completed",
+            "model": model,
+            "output": [
+                {
+                    "type": "message",
+                    "id": f"msg_{uuid.uuid4().hex}",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": text, "annotations": []}],
+                }
+            ],
+            "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+        }
+    return {
+        "id": f"chatcmpl-{uuid.uuid4().hex}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+    }
+
+
+async def _replay(events: list[dict]):
+    for e in events:
+        prefix = f"event: {e['event']}\n" if e.get("event") else ""
+        data = e["data"] if isinstance(e["data"], str) else json.dumps(e["data"])
+        yield f"{prefix}data: {data}\n\n"
+
+
+async def _stream(dialect: str, body: dict, text: str):
+    model = body.get("model", "fake")
+    if dialect == "anthropic":
+        mid = f"msg_{uuid.uuid4().hex}"
+        events = [
+            (
+                "message_start",
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": mid,
+                        "type": "message",
+                        "role": "assistant",
+                        "model": model,
+                        "content": [],
+                        "usage": {"input_tokens": 10, "output_tokens": 0},
+                    },
+                },
+            ),
+            (
+                "content_block_start",
+                {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+            ),
+            (
+                "content_block_delta",
+                {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+            ),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            (
+                "message_delta",
+                {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 5}},
+            ),
+            ("message_stop", {"type": "message_stop"}),
+        ]
+        for name, data in events:
+            yield f"event: {name}\ndata: {json.dumps(data)}\n\n"
+        return
+    cid = f"chatcmpl-{uuid.uuid4().hex}"
+    base = {"id": cid, "object": "chat.completion.chunk", "created": int(time.time()), "model": model}
+    first = {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}}]}
+    usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+    last = {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": usage}
+    yield f"data: {json.dumps(first)}\n\n"
+    yield f"data: {json.dumps(last)}\n\n"
+    yield "data: [DONE]\n\n"
+
+
+@app.post("/v1/chat/completions")
+async def chat(request: Request):
+    return await _apply(request, "chat")
+
+
+@app.post("/v1/responses")
+async def responses(request: Request):
+    return await _apply(request, "responses")
+
+
+@app.post("/v1/messages")
+async def messages(request: Request):
+    return await _apply(request, "anthropic")

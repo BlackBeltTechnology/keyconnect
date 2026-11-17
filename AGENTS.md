@@ -3,12 +3,12 @@
 ## Project Overview
 
 KeyConnect is a lean key router built on **unmodified, auto-updated LiteLLM**. It adds
-subscription OAuth accounts (ported cleanly from 9router), quota sharing between users,
-security, and a desktop client with per-user Grafana-style usage KPIs. The server is a thin
-LiteLLM plugin (extension points only, never a fork) plus our own `keyconnect-api` service
-(Python, uv); the desktop client is TypeScript (npm). Main goal: no silent message drops and
-no lost thinking signatures. Every dialect type is handled exhaustively and contract-tested
-with pi's own clients. See `PROJECT.md` and `docs/research/`.
+subscription OAuth accounts, quota sharing inside Keycloak groups, security, per-user usage KPIs,
+a web client and a Tauri 2 desktop app. Server: a thin LiteLLM plugin (`server/plugin`, extension
+points only, never a fork) plus `keyconnect-api` (`server/api`, Python, uv); web client
+`server/web` (Vite); desktop app `client/` (Rust, Tauri 2); stack `ops/`. Main goal: no silent
+message drops and no lost thinking signatures. Design and requirements:
+`openspec/changes/build-keyconnect-gateway/` (see `PROJECT.md`), research in `docs/research/`.
 
 > Keep this root file lean. It loads into every agent turn — verbose doctrine
 > buries the rules the model must follow (signal dilution). Route per-file and
@@ -58,9 +58,14 @@ speed. For trivial tasks, use judgment.
 <!-- Filled from the detected project stack; edit if your commands differ. -->
 
 ```bash
-uv sync && npm ci # install dependencies
-uv run pytest && npm test # run tests
-uv build && npm run build # build
+uv sync --all-packages --all-groups                      # Python workspace (plugin + api)
+npm ci --prefix server/web && npm ci --prefix client     # web client, Tauri CLI
+uv run pytest server                                     # L1 Python
+npm test --prefix server/web                             # L1 web
+cargo test --manifest-path client/src-tauri/Cargo.toml   # L1 desktop
+docker compose -f ops/compose.yaml up -d --wait          # dev stack
+uv run pytest tests/integration tests/conformance        # L2 + conformance
+npx --prefix tests/e2e playwright test -c tests/e2e      # L3
 ```
 
 ## OpenSpec

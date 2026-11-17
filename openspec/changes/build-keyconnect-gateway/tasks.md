@@ -4,14 +4,14 @@ Implementation tasks first in each group, then one test task per `automated` sce
 
 ## 1. Repository, dev stack and test harnesses
 
-- [ ] 1.1 Replace `PROJECT.md` with a pointer to this change; create `server/plugin`, `server/api` (uv), `server/web`, `client` (Tauri 2), `ops/`, `tests/integration`, `tests/e2e`, `tests/conformance`, each with an `AGENTS.md`; verify `ls` shows them and `uv sync` / `cargo check` / `npm ci` succeed.
-- [ ] 1.2 Add `ops/compose.yaml` dev profile: Caddy, LiteLLM (official image by digest, one worker), keyconnect-api, Keycloak, Postgres (three databases), `redis`, `redis-kc` (noeviction, AOF), `backup`, one-shot `migrate`, `model-map-init`, `installers-init`; no Grafana or Prometheus; verify every service reaches healthy with `docker compose up -d`.
-- [ ] 1.3 Create the L1 harness exemplars: `server/api/tests/unit/test_smoke.py`, `server/plugin/tests/unit/test_smoke.py`, `server/web/src/__tests__/smoke.test.ts`, `client/src-tauri/tests/smoke.rs`; verify each runs green in CI.
-- [ ] 1.4 Create the L2 harness exemplar `tests/integration/test_stack_smoke.py` with fake providers (controllable delay, status, headers), a test clock, and a two-replica LiteLLM profile; verify it starts the stack and passes.
-- [ ] 1.5 Create the L3 harness exemplar `tests/e2e/smoke.spec.ts` (Playwright against the stack, signed-in fixture, light/dark/contrast, axe check); verify it passes.
-- [ ] 1.6 Create the conformance exemplar `tests/conformance/test_smoke.py` driving pi's `openai-responses` client through the proxy with recorded fixtures; verify it passes.
+- [x] 1.1 Replace `PROJECT.md` with a pointer to this change; create `server/plugin`, `server/api` (uv), `server/web`, `client` (Tauri 2), `ops/`, `tests/integration`, `tests/e2e`, `tests/conformance`, each with an `AGENTS.md`; verify `ls` shows them and `uv sync` / `cargo check` / `npm ci` succeed.
+- [x] 1.2 Add `ops/compose.yaml` dev profile: Caddy, LiteLLM (official image by digest, one worker), keyconnect-api, Keycloak, Postgres (three databases), `redis`, `redis-kc` (noeviction, AOF), `backup`, one-shot `migrate`, `model-map-init`, `installers-init`; no Grafana or Prometheus; verify every service reaches healthy with `docker compose up -d`.
+- [x] 1.3 Create the L1 harness exemplars: `server/api/tests/unit/test_smoke.py`, `server/plugin/tests/unit/test_smoke.py`, `server/web/src/__tests__/smoke.test.ts`, `client/src-tauri/tests/smoke.rs`; verify each runs green in CI.
+- [x] 1.4 Create the L2 harness exemplar `tests/integration/test_stack_smoke.py` with fake providers (controllable delay, status, headers), a test clock, and a two-replica LiteLLM profile; verify it starts the stack and passes.
+- [x] 1.5 Create the L3 harness exemplar `tests/e2e/smoke.spec.ts` (Playwright against the stack, signed-in fixture, light/dark/contrast, axe check); verify it passes.
+- [x] 1.6 Create the conformance exemplar `tests/conformance/test_smoke.py` driving pi's `openai-responses` client through the proxy with recorded fixtures; verify it passes.
 - [ ] 1.7 Create the CI exemplar `.github/workflows/ci.yml` (lint, types, L1, L2, L3, recorded conformance, secret scan) and the protected `conformance-live` environment with a required reviewer; verify a pull request runs every job green.
-- [ ] 1.8 Configure the domain through `KEYCONNECT_DOMAIN` (default `keyconnect.example.com`) with no hard-coded host; verify `rg keyconnect.example.com server client ops` matches only defaults and docs.
+- [x] 1.8 Configure the domain through `KEYCONNECT_DOMAIN` (default `keyconnect.example.com`) with no hard-coded host; verify `rg keyconnect.example.com server client ops` matches only defaults and docs.
 
 ## 2. Spikes on the pinned LiteLLM, Keycloak and Tauri (each records its result in docs/research/ and applies its fallback if it fails)
 
