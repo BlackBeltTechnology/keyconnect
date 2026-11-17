@@ -2,7 +2,7 @@
 import { html, toString } from "./lib/html.js";
 import { mountCharts, destroyCharts } from "./lib/charts.js";
 import { icon, button, avatar, skeletonPanels, errorState } from "./components/ui.js";
-import { me, events, accounts } from "./data/mock.js";
+import { me, openAsks } from "./data/mock.js";
 import * as user from "./views/user.js";
 import * as acct from "./views/accounts.js";
 import * as metrics from "./views/metrics.js";
@@ -52,12 +52,12 @@ const path = () => (location.hash.replace(/^#/, "") || "/").split("?")[0];
 function shell(meta, body) {
   const current = path();
   const navLink = ([href, label, ic]) => {
-    const active = href === current || (href !== "/metrics" && href !== "/admin" && current.startsWith(href + "/"));
-    const count = null;
-    return html`<a class="nav-link" href="#${href}" ${active ? html`aria-current="page"` : ""}>${icon(ic)}<span>${label}</span>${count ? html`<span class="count badge badge-accent">${count}</span>` : ""}</a>`;
+    const active = href === current || (href !== "/metrics" && current.startsWith(href + "/"));
+    const count = href === "/download" && openAsks ? openAsks : null; // open asks are answered in the desktop app (web shows the count only)
+    return html`<a class="nav-link" href="#${href}" ${active ? html`aria-current="page"` : ""}>${icon(ic)}<span>${label}</span>${count ? html`<span class="count badge badge-accent" title="${count} open asks. Answer in the desktop app">${count}<span class="sr-only"> open asks</span></span>` : ""}</a>`;
   };
   const crumbs = meta.parent ? html`<a href="${meta.parent[1]}" class="muted">${meta.parent[0]}</a>${icon("chevron-right", "icon-sm")}<strong>${meta.title}</strong>`
-    : html`${meta.admin ? html`<span>Admin</span>${icon("chevron-right", "icon-sm")}` : meta.section ? html`<span>${meta.section}</span>${icon("chevron-right", "icon-sm")}` : ""}<strong>${meta.title}</strong>`;
+    : html`${meta.section ? html`<span>${meta.section}</span>${icon("chevron-right", "icon-sm")}` : ""}<strong>${meta.title}</strong>`;
   return html`<a class="skip-link" href="#main">Skip to content</a>
   <div class="shell" data-nav="${state.nav}">
     <nav class="sidebar" aria-label="Main">
@@ -106,7 +106,6 @@ function demoPanel(front) {
 }
 
 function renderBody(m) {
-  if (m.meta.admin && state.role !== "admin") return html`<div class="empty">${icon("shield-lock")}<h3>Admins only</h3><p>This page needs the admin role in Keycloak. Your accounts, share requests and grants are in the KeyConnect desktop app.</p><a class="btn" href="#/metrics">Back to metrics</a></div>`;
   if (!m.meta.bare && state.demo === "loading") return skeletonPanels();
   if (!m.meta.bare && state.demo === "error") return errorState({});
   return m.view({ ...m.params, state, empty: state.demo === "empty" });

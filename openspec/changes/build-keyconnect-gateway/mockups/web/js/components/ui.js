@@ -96,6 +96,9 @@ export const alert = ({ tone = "info", title, body, actions }) => html`<div clas
   ${icon({ warn: "alert-triangle", danger: "alert-circle", info: "info-circle", ok: "circle-check" }[tone])}
   <div class="grow">${title ? html`<strong>${title}</strong>` : ""}<div>${body}</div></div>${actions ? html`<div class="row">${actions}</div>` : ""}</div>`;
 
+/** Open asks (share requests waiting for you): the web client shows only the count; answering is desktop-only. */
+export const asksNote = (n) => (n ? alert({ tone: "info", title: `${n} open ${n === 1 ? "ask" : "asks"}`, body: "Answer in the desktop app." }) : "");
+
 export const emptyState = ({ icon: ic = "box", title, body, action }) => html`<div class="empty">${icon(ic)}<h3>${title}</h3>${body ? html`<p>${body}</p>` : ""}${action || ""}</div>`;
 
 export const errorState = ({ title = "Could not load this view", body, retry = "retry" }) => html`<div class="empty" role="alert">${icon("alert-triangle")}<h3>${title}</h3>

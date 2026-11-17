@@ -1,7 +1,7 @@
 # subscription-accounts Specification
 
 ## Purpose
-Let a user connect a subscription they pay for (Claude Pro/Max, Google AI Pro, Kimi Coding, then the other 9router subscription providers) or a pay-per-token API key, keep its login alive on the server, and ask the owner to sign in again only when it truly expires.
+Let a user connect a subscription they pay for (Claude Pro/Max, Google AI Pro, Kimi Coding, then the other 9router subscription providers) or a pay-per-token API key, keep its login alive on the server, and ask the owner to sign in again only when the provider has truly revoked it.
 
 ## ADDED Requirements
 
@@ -15,25 +15,93 @@ The system SHALL let a user connect Claude, ChatGPT, GitHub Copilot, Gemini, Kim
 
 #### Scenario: Pay-per-token key
 - **WHEN** a user picks "API key", chooses DeepSeek and enters a key starting with "sk-"
-- **THEN** the account is created as a pay-per-token account
-- **AND** the sheet states "For pay-per-token keys you share a dollar amount per week instead of a percentage."
+- **THEN** the account is created with plan type `metered`
+- **AND** the sheet states "For pay-per-token keys you share a dollar amount per 7 days instead of a percentage."
+
+### Requirement: Who signs in per provider
+keyconnect-api SHALL perform every provider login and write the resulting credential into the account's gateway deployment: Claude Pro/Max by OAuth (access token `sk-ant-oat...`), ChatGPT/Codex by OAuth, GitHub Copilot by device code for the GitHub token followed by keyconnect-api's own Copilot token exchange, Gemini, Kimi and others per provider definition, and API-key accounts by the pasted key. LiteLLM's own logins and token exchanges MUST NOT be used (see `gateway-runtime`).
+
+#### Scenario: Claude token in the deployment
+- **WHEN** a Claude Pro login completes
+- **THEN** the account's deployment holds the Claude access token starting with `sk-ant-oat` as its key
+
+#### Scenario: ChatGPT without LiteLLM's authenticator
+- **WHEN** a ChatGPT login completes
+- **THEN** the token comes from keyconnect-api's OAuth flow and no LiteLLM local auth file is created or read
+
+#### Scenario: Copilot token exchange
+- **WHEN** a GitHub Copilot device-code login completes
+- **THEN** keyconnect-api exchanges the GitHub token for a Copilot token and writes only the short-lived Copilot token into the deployment
+- **AND** the GitHub token stays encrypted in the KeyConnect database
+
+### Requirement: Claude logins add nothing to requests
+For Claude subscriptions KeyConnect SHALL only sign in, store and refresh the token, and write it into the deployment. It MUST NOT add a client identity, system prompt, tool renaming or headers; the harness is responsible for what Anthropic requires. Request handling, including the allowed LiteLLM OAuth beta header and passing provider rejections through unchanged, is defined in `gateway-runtime`.
+
+#### Scenario: Request sent as the client wrote it
+- **WHEN** pi sends a Messages request that is routed to a Claude Pro account
+- **THEN** the upstream request carries the client's system prompt, tools and headers unchanged apart from the OAuth token and LiteLLM's OAuth beta header
+
+#### Scenario: Anthropic rejects the request
+- **WHEN** Anthropic answers a request on a Claude Max account with HTTP 400 and its own error message
+- **THEN** the client receives that status and message unchanged
 
 ### Requirement: Provider login runs on the server
-The server SHALL run every provider OAuth flow: it starts the login, returns the authorize URL, exchanges the code and stores the tokens. The desktop app SHALL only open the system browser, catch the redirect on the loopback port the provider expects, and post the code back. The desktop app SHALL never receive or store provider tokens.
+The server SHALL run every provider OAuth flow: it starts the login, returns the authorize URL, exchanges the code and stores the tokens. The desktop app SHALL only open the system browser, catch the redirect on the loopback port the provider expects, and post the full redirect URL to the server. The desktop app MUST never receive or store provider tokens.
 
 #### Scenario: Browser login for Claude
 - **WHEN** a user picks Claude in the connect sheet
 - **THEN** the app asks the server to start a login and opens the returned authorize URL in the system browser
 - **AND** the app shows "Sign in to Claude in the browser window that just opened. KeyConnect stores the login on the server, never on this computer."
 
-#### Scenario: Code handed to the server
+#### Scenario: Redirect handed to the server
 - **WHEN** the provider redirects to the loopback port with an authorization code
-- **THEN** the app posts the code to the server and the server exchanges it for tokens
+- **THEN** the app posts the full redirect URL to the server and the server exchanges the code for tokens
 - **AND** no access or refresh token is returned to the app
 
 #### Scenario: Reopen the browser
 - **WHEN** the user closes the provider page before finishing and clicks "Reopen browser"
 - **THEN** the same pending login opens again in the system browser
+
+### Requirement: PKCE and bound state for pending logins
+Every provider OAuth login SHALL use S256 PKCE with the verifier held only by keyconnect-api. Its `state` SHALL be bound to the calling user and the pending login, accepted exactly once, and expire after 10 minutes. A user SHALL have at most 3 pending logins. The server MUST reject a redirect whose state is unknown, used, expired or belongs to another user.
+
+#### Scenario: Replayed redirect
+- **WHEN** the app posts the same redirect URL a second time
+- **THEN** the server rejects it and no second account is created
+
+#### Scenario: Another user's login
+- **WHEN** a user posts a redirect URL whose state belongs to a login started by a different user
+- **THEN** the server rejects it and the other user's login stays pending
+
+#### Scenario: Expired login
+- **WHEN** a redirect URL arrives 11 minutes after its login was started
+- **THEN** the server rejects it and the user must start the login again
+
+#### Scenario: Fourth pending login
+- **WHEN** a user with 3 pending logins starts another one
+- **THEN** the server rejects the new login
+
+### Requirement: Redirect matches the provider loopback
+The server SHALL accept a posted redirect URL only when its host and path match the loopback host and path in the provider definition and its state is valid.
+
+#### Scenario: Matching redirect
+- **WHEN** the app posts `http://localhost:1455/auth/callback?code=abc&state=s1` for a ChatGPT login whose definition uses `localhost:1455/auth/callback`
+- **THEN** the server accepts it and exchanges the code
+
+#### Scenario: Wrong path
+- **WHEN** the app posts `http://localhost:1455/other?code=abc&state=s1` for the same login
+- **THEN** the server rejects it and the login stays pending
+
+### Requirement: Busy loopback port
+When the provider's fixed loopback port is in use, the desktop app SHALL show "Port N is in use by another program" with N the port number, and SHALL offer device-code login when the provider definition supports it.
+
+#### Scenario: Port taken
+- **WHEN** a user starts a ChatGPT login and port 1455 is held by another program
+- **THEN** the app shows "Port 1455 is in use by another program"
+
+#### Scenario: Device code offered
+- **WHEN** the loopback port is busy for a provider whose definition supports device code
+- **THEN** the app offers device-code login for that provider
 
 ### Requirement: Device-code login
 For providers that use a device code (GitHub Copilot), the server SHALL request the code and poll for completion; the desktop app SHALL show the verification URL and the code with a "Copy and open" action.
@@ -47,19 +115,20 @@ For providers that use a device code (GitHub Copilot), the server SHALL request 
 - **WHEN** the user enters the code on the provider's page
 - **THEN** the server's polling receives the tokens and the account is connected without the app handling any token
 
-### Requirement: Pending logins are bound and single-use
-A pending provider login SHALL belong to the user who started it and SHALL accept exactly one completion. The server MUST reject a code or callback that does not match a pending login of the calling user, or that was already used.
+### Requirement: Provider account identity
+The server SHALL store the provider account id (subject or email) of every connected account. A login for an existing account MUST match that id, and the same provider account MUST NOT be connected twice anywhere in the deployment.
 
-#### Scenario: Replayed code
-- **WHEN** the app posts the same authorization code a second time
-- **THEN** the server rejects it and no second account is created
+#### Scenario: Different account on sign-in again
+- **WHEN** Kenji signs in again to his Claude Pro account but completes the login as a different Claude account
+- **THEN** the server rejects it with "This is a different account; connect it as a new account"
+- **AND** the stored account, its sharing settings and gifts are unchanged
 
-#### Scenario: Another user's login
-- **WHEN** a user posts a code for a login started by a different user
-- **THEN** the server rejects it and the other user's login stays pending
+#### Scenario: Same subscription connected twice
+- **WHEN** Priya connects a Claude account whose provider account id is already connected by Ben in another group
+- **THEN** the server rejects the connection and no second account is created
 
 ### Requirement: Connected account is private and routable
-A newly connected account SHALL belong to the connecting user and their group, SHALL become routable for its owner as soon as the login completes (see `litellm-admin` for how accounts are stored), and SHALL NOT be shared until the owner chooses (see `quota` for the default limit).
+A newly connected account SHALL belong to the connecting user and their group and SHALL become routable for its owner as soon as the login completes (see `litellm-admin` for how accounts are stored). It SHALL start with sharing off and the limit set as defined in `quota`.
 
 #### Scenario: Connected, not shared
 - **WHEN** a Claude login completes
@@ -68,7 +137,7 @@ A newly connected account SHALL belong to the connecting user and their group, S
 - **AND** no other group member's request is served by it
 
 ### Requirement: Credentials encrypted and never returned
-Provider tokens and API keys SHALL be encrypted at rest on the server and SHALL NOT be returned by any API after they are stored, including to their owner. Tokens SHALL NOT be kept in any file-based token store that refreshes on its own.
+Provider tokens and API keys SHALL be encrypted at rest on the server and MUST NOT be returned by any KeyConnect API after they are stored, including to their owner. Tokens MUST NOT be kept in any file-based token store that refreshes on its own.
 
 #### Scenario: Reading an account
 - **WHEN** the owner fetches their account through the API
@@ -79,7 +148,7 @@ Provider tokens and API keys SHALL be encrypted at rest on the server and SHALL 
 - **THEN** the token fields hold ciphertext, not the token
 
 ### Requirement: Provider definitions are versioned data
-Each provider's endpoints, client id, headers and quota endpoint SHALL be versioned data on the server with a contract test per provider. A new or changed provider SHALL ship with a server update and SHALL NOT need a desktop app release.
+Each provider's endpoints, client id, loopback host and path, headers and quota endpoint SHALL be versioned data on the server with a contract test per provider. A new or changed provider SHALL ship with a server update and MUST NOT need a desktop app release.
 
 #### Scenario: Provider endpoint change
 - **WHEN** a provider changes its token endpoint and the server's provider definition is updated
@@ -89,8 +158,34 @@ Each provider's endpoints, client id, headers and quota endpoint SHALL be versio
 - **WHEN** a provider definition is added without a contract test
 - **THEN** the test suite fails
 
-### Requirement: Rotation-safe single-flight refresh
-The server SHALL refresh each account's token through one refresh at a time per account. Before refreshing it SHALL re-read the stored token and, if a newer one is already stored, adopt it instead of refreshing. A rotated refresh token SHALL replace the old one atomically with the new access token.
+### Requirement: Access token refresh timing
+The server SHALL refresh the access token of an account that served a request since its last refresh when the token reaches 80% of its lifetime, and SHALL refresh an expired token on its first use before the request is sent. A provider's minimum refresh interval MUST NOT delay a refresh the access token needs.
+
+#### Scenario: Refresh at 80 percent
+- **WHEN** an account in use has an access token with an 8-hour lifetime
+- **THEN** the server refreshes it 6 hours 24 minutes after it was issued
+
+#### Scenario: Expired on first use
+- **WHEN** an idle account's access token expired 2 hours ago and a request is routed to it
+- **THEN** the server refreshes the token and the request is sent with the new token
+
+#### Scenario: Minimum interval does not block
+- **WHEN** a provider's minimum refresh interval is 1 hour, the access token lifetime is 30 minutes and the account is in use
+- **THEN** the token is refreshed 24 minutes after it was issued
+
+### Requirement: Idle keep-alive refresh
+For an account with no traffic the server SHALL refresh only to keep the refresh token alive, at an interval equal to the smaller of the provider's minimum interval and 80% of the refresh token's lifetime, with jitter.
+
+#### Scenario: Unused account stays signed in
+- **WHEN** an account has no traffic for 45 days and its refresh token expires after 30 days without use
+- **THEN** keep-alive refreshes have kept it signed in and its status is still active
+
+#### Scenario: Keep-alive interval
+- **WHEN** a provider's minimum interval is 1 day and its refresh token lifetime is 30 days
+- **THEN** the idle account is refreshed about once a day
+
+### Requirement: Single-flight refresh per account
+The server SHALL refresh each account through one refresh at a time, holding a Postgres row lock on the account (`SELECT ... FOR UPDATE NOWAIT`). Before refreshing it SHALL re-read the stored token and, if a newer one is already stored, use it instead of refreshing.
 
 #### Scenario: Two workers need a refresh
 - **WHEN** two requests find the same Claude token expired at the same moment
@@ -101,53 +196,83 @@ The server SHALL refresh each account's token through one refresh at a time per 
 - **WHEN** a refresh is about to start and the stored token is newer than the one that expired
 - **THEN** no refresh call is made and the stored token is used
 
-### Requirement: Keep-alive refresh
-The server SHALL refresh every account's token in the background at about 80% of its lifetime, no more often than the provider's minimum interval, with jitter, so that refresh tokens of unused accounts do not expire.
+### Requirement: Rotated tokens survive a crash
+The server SHALL write a new token pair to a `pending_refresh` row as soon as the provider returns it and before using it, then replace the old pair atomically. On recovery after a crash it SHALL try the pending pair first.
 
-#### Scenario: Unused account stays signed in
-- **WHEN** an account has no traffic for longer than its refresh token's idle lifetime
-- **THEN** keep-alive refreshes have kept it signed in and its status is still active
+#### Scenario: Crash after the provider answered
+- **WHEN** the server stops after a refresh returned a rotated refresh token but before the account row was updated
+- **THEN** on restart the pending pair is tried first and becomes the stored pair when it works
+- **AND** the account is not marked "needs login"
 
-#### Scenario: Minimum interval respected
-- **WHEN** a provider's minimum refresh interval is 1 hour and 80% of its token lifetime is 30 minutes
-- **THEN** keep-alive refreshes for that account are at least 1 hour apart
+### Requirement: Refresh errors are classified
+A refresh rejected with an `invalid_grant`-class error SHALL mark the account "needs login". A 5xx, 429 or network error SHALL be retried with backoff from 30 seconds doubling up to 15 minutes; the account SHALL stay active until its access token expires and SHALL then show the state "refresh failing".
+
+#### Scenario: Provider outage during refresh
+- **WHEN** a refresh gets HTTP 503 while the access token has 1 hour left
+- **THEN** the refresh is retried after 30 seconds, then 60 seconds, doubling up to 15 minutes
+- **AND** the account keeps serving requests for that hour
+
+#### Scenario: Token expires while refresh keeps failing
+- **WHEN** the access token expires and every retry so far failed with network errors
+- **THEN** the account shows "refresh failing" and no request is routed to it until a refresh succeeds
 
 ### Requirement: Fresh token reaches the gateway
-After every successful login or refresh the server SHALL write the new access token into the account's gateway deployment, so the gateway always calls the provider with the current token and never refreshes on its own.
+After every successful login or refresh the server SHALL write only the changed key into the account's gateway deployment, so the gateway always calls the provider with the current token and never refreshes on its own. Propagation to every replica and the retry of an early 401 are defined in `gateway-runtime`.
 
 #### Scenario: Refresh updates the deployment
-- **WHEN** a keep-alive refresh returns a new Claude access token
-- **THEN** the next request routed to that account uses the new token
+- **WHEN** a refresh returns a new Claude access token
+- **THEN** only the deployment's key changes and its other settings stay the same
+- **AND** requests routed to that account after every replica confirms the new credential use the new token
 
-### Requirement: Sign in again on auth failure
-When a refresh is rejected by the provider or a provider call fails authentication, the server SHALL mark the account "needs login", stop routing to it, and show it as "Sign in again" to the owner and "{owner} needs to sign in again" to the group. Asks for that account SHALL be disabled until the owner signs in again.
+### Requirement: Sign in again only on a revoked grant
+An account SHALL be marked "needs login" only when a refresh is rejected with an `invalid_grant`-class error. A provider 401 or 403 SHALL first trigger one refresh and retry (see `gateway-runtime`). A "needs login" account MUST NOT be routed to; it SHALL show "Sign in again" to the owner and "{owner} needs to sign in again" to the group, and asks for it SHALL be disabled.
 
 #### Scenario: Refresh token revoked
-- **WHEN** the provider rejects the refresh token of Kenji's Claude Pro account
+- **WHEN** the provider rejects the refresh token of Kenji's Claude Pro account with `invalid_grant`
 - **THEN** no request is routed to that account
 - **AND** Kenji's account row shows the badge "Sign in again"
 - **AND** other members see "Kenji needs to sign in again" and the "Ask Kenji" button is disabled
 
+#### Scenario: 401 fixed by a refresh
+- **WHEN** a request gets a provider 401 and the following refresh succeeds
+- **THEN** the request is retried with the new token and the account stays active
+
 #### Scenario: Signing in again restores the account
-- **WHEN** the owner completes a new login for an account marked "needs login"
+- **WHEN** the owner completes a new login with the same provider account id for an account marked "needs login"
 - **THEN** the account returns to active with its sharing settings and gifts unchanged
 
 ### Requirement: Login expiry notification ladder
-The system SHALL notify the owner in three steps: refresh failing, login expiring soon, and needs sign-in again. Each step SHALL be an OS notification from the desktop app with one-click sign-in, sent only when the owner has "A login is about to expire" turned on.
+The system SHALL notify the owner in three steps: "refresh failing" after 3 failed refresh attempts, "expiring soon" when a known refresh-token expiry is within 48 hours, and "needs login" on an `invalid_grant` rejection. Each step SHALL be a desktop notification with one-click sign-in, sent only when "A login is about to expire" is on, and delivered as defined in `desktop-client`.
 
 #### Scenario: Refresh keeps failing
-- **WHEN** keep-alive refreshes for an account fail but the access token is still valid
+- **WHEN** the third refresh attempt in a row fails with HTTP 503
 - **THEN** the owner gets a "refresh failing" notification with a sign-in action
+
+#### Scenario: Expiring soon
+- **WHEN** an account's refresh token is known to expire in 47 hours
+- **THEN** the owner gets an "expiring soon" notification with a sign-in action
 
 #### Scenario: Notification turned off
 - **WHEN** the owner turned off "A login is about to expire"
 - **THEN** no expiry notification is shown, and the account row still shows "Sign in again" once it needs login
 
+### Requirement: Own accounts follow a group change
+When the owner moves to another group, their own accounts SHALL move with them to the new group (as part of the group change defined in `identity`) and MUST NOT serve members of the old group afterwards.
+
+#### Scenario: Ana moves group
+- **WHEN** Ana, owner of "Claude Pro", moves from group "platform" to group "data"
+- **THEN** "Claude Pro" belongs to group "data"
+- **AND** no request from a "platform" member is served by it
+
 ### Requirement: Disconnect an account
-The owner SHALL be able to disconnect an account. Disconnecting SHALL delete its stored credentials and its gateway deployment, end every gift given from it, and remove it from every queue.
+The owner SHALL be able to disconnect an account. Disconnecting SHALL delete its stored credentials and its gateway deployment, end every gift given from it, remove it from every queue and close open asks for it.
 
 #### Scenario: Owner disconnects
 - **WHEN** Ben disconnects "Claude Max 20x", which gives Tomás 15%
 - **THEN** no further request is routed to that account
 - **AND** Tomás's gift from it ends and leaves his queue
 - **AND** the stored tokens are deleted
+
+#### Scenario: Open ask closes
+- **WHEN** Priya has an open ask for "Claude Max 20x" and Ben disconnects it
+- **THEN** Priya's ask is closed and can no longer be answered

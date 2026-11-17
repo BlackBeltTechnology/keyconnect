@@ -20,13 +20,14 @@ signatures, every feature proven by tests**.
 Provider protocols and adapters (`/chat/completions`, `/v1/messages` native passthrough,
 `/v1/responses`), virtual keys (hashed, budgets, RPM/TPM, expiry), users/teams, deployments,
 fallbacks, cooldowns, retries, session affinity, ChatGPT/Codex and Copilot OAuth, spend logs,
-price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin UI (used as the
-LiteLLM admin site).
+price map with reload, spend logs, admin UI (used as the LiteLLM admin site).
 
 ### We add (small, tested)
-- **Runtime + auto-update.** Official LiteLLM image, never forked; our code only through public
-  extension points (thin `keyconnect-plugin`) plus a small `keyconnect-api` service. A
-  Renovate → test gate → deploy/rollback pipeline keeps LiteLLM current (design D1).
+- **Runtime + auto-update.** Official LiteLLM image, never forked; our code through public
+  extension points (thin `keyconnect-plugin`) plus one documented internal touchpoint (installing
+  the routing strategy, tested on every bump, fail closed) and a small `keyconnect-api` service. A
+  Renovate pull request → conformance gate → release → operator upgrade pipeline keeps LiteLLM
+  current (design D1, D16).
 - **Live model catalog.** models.dev is fetched hourly, validated and registered into LiteLLM at
   runtime; accounts are wildcard deployments, so a new model routes and is costed within the hour
   without a LiteLLM release. `/v1/models` lists every model the user can use (D3).
@@ -50,7 +51,8 @@ LiteLLM admin site).
 - **Identity and groups.** Keycloak (default, bundled) for human login; each user's group and the
   admin role come from Keycloak. Groups are isolated tenants: members see and share only inside
   their own group; admins see all groups (D11).
-- **Usage KPIs.** Per-user KPI API and per-user metrics, scoped to the caller's group (D10).
+- **Usage KPIs.** Per-user KPI API (scopes me, group, and all for admins) behind the web client's
+  six metrics tabs; no Grafana, no Prometheus (D10).
 - **Web client.** Everything after sign-in, which is Keycloak's own login page with a KeyConnect
   theme (`mockups/web/#/keycloak`): API access (base URL, keys, copy-only tool snippets),
   desktop app download (every installer, Open in app), six metrics tabs scoped to me or my group;
@@ -71,7 +73,7 @@ LiteLLM admin site).
 - **Themes.** Web client, Keycloak theme and desktop app follow the system light/dark setting by
   default (system "more contrast" → high contrast); users can pick light, dark or high contrast.
 - **Deployment and release.** One Docker Compose stack on the remote server (Caddy, LiteLLM +
-  plugin, keyconnect-api, Keycloak + theme, Postgres, Redis, Prometheus, Grafana). CI builds
+  plugin, keyconnect-api, Keycloak + theme, Postgres, Redis). CI builds
   signed multi-arch images and signed installers for every version; the installers ship as an
   image the server serves to signed-in users, and installed apps update from their own server
   (D16).
@@ -94,7 +96,7 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `quota`: plan types, window usage from headers and usage endpoints, per-account limit (ceiling) and leftover rule, fair split, admin bounds, enforcement.
 - `share-requests`: ask someone for tokens, rolling gifts (yes / no thanks / stop), limit per account, leftovers before reset, fallback order, ask expiry, notifications.
 - `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
-- `usage-kpis`: per-user KPI API scoped to the caller's group, per-user metrics, admin dashboards across groups.
+- `usage-kpis`: per-user KPI API with scopes me / group / all (admins), data from LiteLLM spend logs and the KeyConnect ledger, Artificial Analysis model insight.
 - `desktop-client`: background tray app (setup wizard, accounts, limit slider, asks and gifts, queue, notifications, no admin screen); no keys or tool setup.
 - `web-frontend`: web client after Keycloak sign-in: API access page, desktop app download page, six metrics tabs scoped to me / my group (admins: all groups; no admin pages or admin links); plus the Keycloak login theme.
 - `web-security`: Keycloak OIDC + PKCE, BFF session cookies, MFA/step-up, one-time app hand-off, per-request authorization, browser hardening, rate limits, audit.
@@ -113,9 +115,9 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 ## Impact
 
 - Repository: `server/plugin`, `server/api` (Python, uv), `server/web` (web frontend), `client`
-  (Rust, Tauri 2), `ops/` (compose, Caddy, Keycloak theme, Grafana, Renovate), `tests/conformance`.
+  (Rust, Tauri 2), `ops/` (compose, Caddy, Keycloak theme, Renovate), `tests/conformance`.
 - Runtime: one Docker Compose stack: Caddy, LiteLLM (official image + plugin), keyconnect-api,
-  Keycloak (+ theme), Postgres, Redis, Prometheus, Grafana OSS.
+  Keycloak (+ theme), Postgres, Redis.
 - Release: CI builds signed multi-arch images and signed installers per version; the installers ship
   as a `keyconnect-installers` image served by the server (design D16).
 - Desktop: Rust thin client; provider OAuth and token handling run in `keyconnect-api` (design D15).

@@ -1,10 +1,10 @@
 // Keycloak login theme preview (`login`, not part of the web client: production serves it from Keycloak
 // under /auth, design D14) and the web client's Desktop app download page (`download`).
-// Installers are identical for every server: no domain or group is baked in; the app gets both from the API
-// through a one-time "Open in app" code.
+// Installers are identical for every server: no domain or group is baked in. "Open in app" passes only the
+// server address (keyconnect://open?server=...); the app confirms the host, then signs in with Keycloak itself.
 import { html } from "../lib/html.js";
-import { icon, button, segmented, field, input, panel, pageHead, table, copyable, kv } from "../components/ui.js";
-import { me } from "../data/mock.js";
+import { icon, button, segmented, field, input, panel, pageHead, table, copyable, kv, asksNote } from "../components/ui.js";
+import { me, openAsks } from "../data/mock.js";
 import { state, render, toast, themeButton } from "../app.js";
 
 const VERSION = "0.9.0";
@@ -70,6 +70,7 @@ function signInCard() {
       <label class="row" style="gap:var(--space-2);font-size:var(--text-sm)"><input type="checkbox" id="remember"> Keep me signed in on this device</label>
     </div>
     <button type="submit" class="btn btn-primary" style="height:44px;width:100%">${icon("login")}<span>Sign in</span></button>
+    <!-- Mockup note: the "or" divider and identity-provider buttons render only for identity providers configured in Keycloak (none configured = none shown). -->
     <div class="lg-or" role="separator"><span>or</span></div>
     <div class="stack" style="gap:var(--space-2)">
       ${button({ label: "Continue with GitHub", icon: "brand-github", action: "sign-in", attrs: 'style="width:100%"' })}
@@ -84,13 +85,13 @@ export const download = () => {
   const os = state.ui.os || detectOS(); const p = PLATFORMS[os];
   const all = Object.values(PLATFORMS).flatMap((x) => x.files.map(([label, file, size]) => ({ os: x.name, label, file, size })));
   return html`${pageHead({ title: "Desktop app", desc: "Runs quietly in the background: notifies you about share requests and expiring logins, with quick actions for your accounts and requests. Tools connect through API access, not the app." })}
-  <div class="stack-lg"><div class="grid grid-2">
+  <div class="stack-lg">${asksNote(openAsks)}<div class="grid grid-2">
     ${panel({ title: "Get the desktop app", sub: `Version ${VERSION}`, icon: "download", body: html`<div class="stack-lg">
       ${segmented(Object.entries(PLATFORMS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system")}
       ${button({ label: `Download for ${p.name}`, icon: "download", variant: "primary", action: "download", attrs: `data-file="${p.files[0][1]}" style="height:44px;width:100%"` })}
       <p class="faint" style="font-size:var(--text-xs);margin-top:calc(-1 * var(--space-3))">${p.req}</p>
       <div class="stack" style="gap:var(--space-2)">${button({ label: "Open in app", icon: "external-link", action: "open-app", attrs: 'style="width:100%"' })}
-        <p class="faint" style="font-size:var(--text-xs)">Already installed? This signs the app in as you with a one-time code.</p></div></div>` })}
+        <p class="faint" style="font-size:var(--text-xs)">Already installed? This opens the app with this server's address. Confirm it there and sign in.</p></div></div>` })}
     ${panel({ title: "Connect to this server", sub: "Only needed if you don't use Open in app", icon: "plug", body: html`<div class="stack-lg">
       ${kv([["Server", "keyconnect.example.com"], ["Signed in as", `${me.name} · ${me.group}`], ["Updates", "Automatic, from this server"]])}
       ${copyable("https://keyconnect.example.com")}</div>` })}
@@ -125,5 +126,5 @@ export const actions = {
   "sign-in": () => { state.ui.login = null; location.hash = "#/metrics"; },
   "dl-os": (el) => { state.ui.os = el.dataset.value; render(); },
   download: (el) => toast("Download started", el.dataset.file, "download"),
-  "open-app": () => toast("Opening KeyConnect", "One-time code sent to the app. It expires in 60 seconds.", "external-link"),
+  "open-app": () => toast("Opening KeyConnect", "keyconnect://open?server=https://keyconnect.example.com", "external-link"),
 };

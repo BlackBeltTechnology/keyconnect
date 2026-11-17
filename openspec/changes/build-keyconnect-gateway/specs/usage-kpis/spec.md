@@ -1,7 +1,7 @@
 # usage-kpis Specification
 
 ## Purpose
-Give every signed-in user usage KPIs for their own requests and their group's requests through a per-user KPI API and per-user metrics, with visibility enforced on the server so nothing crosses groups.
+Give every signed-in user usage KPIs for their own requests and their group's requests, and admins KPIs for all groups, through a per-user KPI API in keyconnect-api with visibility enforced on the server. KPI data comes from LiteLLM's spend logs (read-only) and KeyConnect's own ledger. The only place KPIs are shown is the web client's six metrics tabs; there is no separate metrics tool.
 
 ## ADDED Requirements
 
@@ -16,12 +16,23 @@ Give every signed-in user usage KPIs for their own requests and their group's re
 - **WHEN** a request without a valid session or token calls the KPI API
 - **THEN** the API responds 401 and returns no usage data
 
+### Requirement: KPI data sources
+The KPI API SHALL compute KPIs only from LiteLLM's spend logs, read from LiteLLM's Postgres database with a read-only database role, and from KeyConnect's own ledger (window usage, attribution, gifts, cooldowns). The KPI API MUST NOT write to LiteLLM's database.
+
+#### Scenario: Read-only access to LiteLLM data
+- **WHEN** the KPI API's database role attempts an INSERT into LiteLLM's spend log table
+- **THEN** the database rejects it with a permission error
+
+#### Scenario: Spend logs and ledger combined
+- **WHEN** a member requests Accounts KPIs
+- **THEN** request counts come from LiteLLM's spend logs and window usage with its split comes from KeyConnect's ledger
+
 ### Requirement: Scope is enforced on the server
-The KPI API SHALL accept the scopes "me", "group" and "all". "me" MUST cover only the caller's requests and "group" only the caller's own group. "all" and a group filter MUST be honoured only for the Keycloak admin role. A member asking for "all" or for another group MUST NOT receive any data outside their own group.
+The KPI API SHALL accept the scopes "me", "group" and "all". "me" MUST cover only the caller's own requests and own accounts. "group" MUST cover the caller's group: its accounts and people. "all" and a group filter MUST be honoured only for the `keyconnect-admin` role; a member asking for "all" or naming another group MUST get 403 and no data.
 
 #### Scenario: Member asks for all groups
 - **WHEN** a member of group "platform" requests scope "all"
-- **THEN** the API returns 403 and no data from any other group
+- **THEN** the API returns 403 and no data from any group
 
 #### Scenario: Member names another group
 - **WHEN** a member of group "platform" requests scope "group" with a group filter of "research"
@@ -31,12 +42,16 @@ The KPI API SHALL accept the scopes "me", "group" and "all". "me" MUST cover onl
 - **WHEN** an admin requests scope "all" with group filter "research"
 - **THEN** the API returns KPIs computed only from requests made by members of "research"
 
-### Requirement: Time ranges
-The KPI API SHALL support the time ranges 1h, 24h, 7d and 30d and return time series bucketed for the chosen range. An unsupported range MUST be rejected with 400.
+### Requirement: Time ranges and buckets
+The KPI API SHALL support the time ranges 1h, 24h, 7d and 30d and return time series with buckets of 1 minute for 1h, 15 minutes for 24h, 1 hour for 7d and 1 day for 30d. An unsupported range MUST be rejected with 400.
 
 #### Scenario: Seven day range
 - **WHEN** a user requests the Overview KPIs for range 7d
-- **THEN** the series cover the last 7 days in hourly buckets
+- **THEN** the series cover the last 7 days in 168 hourly buckets
+
+#### Scenario: One hour range
+- **WHEN** a user requests the Overview KPIs for range 1h
+- **THEN** the series cover the last hour in 60 one-minute buckets
 
 #### Scenario: Unsupported range
 - **WHEN** a user requests range 90d
@@ -54,15 +69,18 @@ For the chosen scope and range the API SHALL return request count, success rate,
 - **THEN** the response contains no top people list
 
 ### Requirement: Cost and token KPIs at list price
-The API SHALL report cost, input tokens, output tokens, cache read tokens and cache hit rate, tokens by model over time, cost by provider and a per-model table (requests, input, output, cache read, cost). Cost MUST be computed at provider list price from the live model catalog, including requests served by subscription accounts. Cost for a model without a known price MUST be marked as an estimate.
+The API SHALL report cost, input tokens, output tokens, cache read tokens and cache hit rate, tokens by model over time, cost by provider and a per-model table (requests, input, output, cache read, cost). Cost MUST be computed at provider list price from the served model catalog, including requests served by subscription accounts.
 
 #### Scenario: Subscription use is priced
 - **WHEN** a user sent 1M input tokens to a Claude model through a Claude Max subscription account
 - **THEN** the cost KPI counts those tokens at the model's list price per input token
 
+### Requirement: Unknown model prices are estimates
+Cost for a model without a known price MUST use the price of the highest-priced sibling model of the same provider family and MUST be flagged as an estimate.
+
 #### Scenario: Unknown model price
-- **WHEN** usage includes a routable model that has no price in any catalog source
-- **THEN** its cost is computed from the provider sibling price and flagged as an estimate
+- **WHEN** usage includes an Anthropic model with no price in any catalog source and the highest-priced Anthropic model costs $15 per 1M input tokens
+- **THEN** its input cost is computed at $15 per 1M tokens and flagged as an estimate
 
 ### Requirement: Performance KPIs
 The API SHALL report end-to-end latency p50 and p95, time to first token p50 and p95, output speed p50 in tokens per second, latency and time to first token over time, and a per-model table with first token p50 and p95, latency p50 and output speed.
@@ -72,30 +90,48 @@ The API SHALL report end-to-end latency p50 and p95, time to first token p50 and
 - **THEN** each model used in that range has a row with first token p50, first token p95, latency p50 and output speed in tok/s
 
 ### Requirement: Reliability KPIs
-The API SHALL report success rate, error count, how many errors failed over to another source before reaching the tool, sticky routing hit rate (share of requests that kept their account), the number of accounts in cooldown after a 429, and errors over time split by class: quota (429), overloaded and request (4xx).
-
-#### Scenario: Failovers are counted
-- **WHEN** 41 requests in range hit an error and 37 of them succeeded on another source
-- **THEN** the API reports 41 errors of which 37 failed over before reaching the tool
+The API SHALL report success rate, error count, failover count, sticky routing hit rate (share of requests that kept their account), the number of accounts in cooldown after a provider 429, and errors over time split by class: provider quota (429), KeyConnect no room (`keyconnect_no_room` 429), overloaded and request (4xx).
 
 #### Scenario: Cooldown count
 - **WHEN** two accounts in scope are paused after a provider 429 until their reset
 - **THEN** the API reports 2 cooldowns
 
+#### Scenario: KeyConnect 429 counted separately
+- **WHEN** 5 requests in range got a provider 429 and 3 got a KeyConnect `keyconnect_no_room` 429
+- **THEN** the API reports 5 provider quota errors and 3 no room errors as separate classes
+
+### Requirement: Failover requests count as successes
+A request that failed on one account and succeeded on another before the first byte reached the client SHALL count as a success with a failover flag, and SHALL NOT count as an error.
+
+#### Scenario: Failovers are counted
+- **WHEN** 41 requests in range hit an upstream error and 37 of them succeeded on another account
+- **THEN** the API reports 4 errors and 37 successes flagged as failover
+
 ### Requirement: Account quota KPIs
-For each account in scope the API SHALL return the owner, the plan, every quota window with used percent, the split of that use between owner, gifts and group, and the reset time, or for pay-per-token accounts the budget used and cap for the period. It SHALL also return the list-price value used this month beside the subscription fee, and the account status. Scope "me" MUST include the caller's own accounts and accounts of their group they can draw from.
+For each account in scope the API SHALL return the owner, the plan, every quota window with used percent, the split of that use between owner, gifts, group and outside KeyConnect, and the reset time, or for pay-per-token accounts the budget used and cap for the period. It SHALL also return list-price value used this month beside the subscription fee, and the account status.
 
 #### Scenario: Window split
-- **WHEN** a member requests Accounts KPIs for a Claude Max account whose 5h window is 72% used
-- **THEN** the response shows 72% used for the 5h window, split into owner, gifts and group percentages, with the reset time
+- **WHEN** a member requests Accounts KPIs for their Claude Max account whose 5h window is 72% used
+- **THEN** the response shows 72% used for the 5h window, split into owner, gifts, group and outside KeyConnect percentages, with the reset time
 
 #### Scenario: Value against the fee
 - **WHEN** a subscription account with a $200 monthly fee served requests worth $612 at list price this month
 - **THEN** the response reports value this month $612 for the $200 fee
 
 #### Scenario: Metered account
-- **WHEN** the account is a pay-per-token key with a weekly $150 budget and $90 used
-- **THEN** the response reports $90 of $150 this week and marks the value column as metered
+- **WHEN** the account is a pay-per-token key with a $150 budget per rolling 7 days and $90 used
+- **THEN** the response reports $90 of $150 for the last 7 days and marks the value column as metered
+
+### Requirement: Accounts in each scope
+Accounts KPIs with scope "me" MUST include only the caller's own accounts. Scope "group" MUST add every account of the caller's group. Scope "all" MUST include every account on the server and is admin only.
+
+#### Scenario: Scope me excludes group accounts
+- **WHEN** member Ana of "platform" owns 1 account, "platform" has 4 accounts in total and Ana requests Accounts KPIs with scope "me"
+- **THEN** the response contains only Ana's 1 account
+
+#### Scenario: Scope group includes group accounts
+- **WHEN** Ana requests Accounts KPIs with scope "group"
+- **THEN** the response contains all 4 accounts of "platform"
 
 ### Requirement: People KPIs
 For scope "group" (and "all" for admins) the API SHALL return, per person, requests, tokens, cost, number of own accounts and the percentage of their usage that came from other people's accounts. For scope "me" the People KPIs MUST NOT be returned.
@@ -109,33 +145,48 @@ For scope "group" (and "all" for admins) the API SHALL return, per person, reque
 - **THEN** the API returns no person rows and indicates that a group scope is required
 
 ### Requirement: Usage attribution by source
-Every successful request SHALL be attributed to the person who made it and to the source that served it: the person's own account, a gift (with the giver), or the group's spare tokens. KPIs and the "used from others" figure MUST be computed from this attribution.
+Every successful request SHALL be attributed to the person who made it and to the source that served it: the person's own account, a gift (with the giver), or the group's spare tokens. KPIs and the "used from others" figure MUST be computed from this attribution. How window percent is estimated per request is defined in quota.
 
 #### Scenario: Request served by a gift
 - **WHEN** a member's request is served from a gift on another member's account
 - **THEN** the request counts in the member's KPIs as used from others and in the account's window split as gifts
 
-### Requirement: Per-user metrics tool behind the same login
-A full metrics tool (Grafana) SHALL be reachable for every signed-in user through the same Keycloak login, with the KPI API as its only data source and the caller's identity forwarded. It MUST apply the same scope rules as the KPI API, and the UI MUST call it "metrics" and never name the vendor.
+### Requirement: Metrics are shown only in the web client tabs
+KPIs SHALL be shown to members and admins only in the web client's six metrics tabs at `/metrics`, `/metrics/cost` and the other tab paths, served by keyconnect-api (rendering is defined in web-frontend). Admins SHALL additionally get the "All groups" scope. KeyConnect SHALL ship no separate metrics tool; admins see traffic, spend and request logs in the LiteLLM admin site (see litellm-admin).
 
-#### Scenario: Member opens full metrics
-- **WHEN** a member opens full metrics
-- **THEN** the dashboards show only data the KPI API returns for that member and their group
+#### Scenario: Member opens metrics
+- **WHEN** a signed-in member opens `/metrics`
+- **THEN** keyconnect-api serves the Overview tab with scopes "Me" and "My group"
+- **AND** the page offers no link to another metrics tool
 
-#### Scenario: Direct query for another group
-- **WHEN** a member's metrics session queries data for another group
-- **THEN** the query returns no data from that group
+#### Scenario: Admin opens metrics
+- **WHEN** an admin opens `/metrics/cost`
+- **THEN** the scope control also offers "All groups"
 
-### Requirement: Admin dashboards across groups
-Dashboards that read Prometheus or the databases directly SHALL be visible only to users with the Keycloak admin role. They MAY show every group. Members MUST NOT be able to open them or query their data sources.
+### Requirement: Model insight data is fetched daily and cached
+keyconnect-api SHALL fetch Artificial Analysis `GET /api/v2/language/models` once a day with one shared key, cache the result, and serve the cached copy to clients. A failed fetch SHALL keep the last cached copy. The data SHALL be display only and never used for routing, pricing or quota.
 
-#### Scenario: Member tries an admin dashboard
-- **WHEN** a member requests an admin dashboard by URL
-- **THEN** access is denied and no cross-group data is returned
+#### Scenario: Daily fetch
+- **WHEN** 24 hours have passed since the last successful fetch
+- **THEN** keyconnect-api makes one request to Artificial Analysis and replaces the cache
 
-#### Scenario: Admin sees every group
-- **WHEN** an admin opens an admin dashboard
-- **THEN** it shows usage for all groups on the server
+#### Scenario: Fetch fails
+- **WHEN** the daily fetch returns HTTP 500
+- **THEN** clients keep receiving the previous cached data
+
+### Requirement: Model insight ids are mapped, never guessed
+keyconnect-api SHALL map Artificial Analysis model ids to KeyConnect model ids by an explicit mapping. An Artificial Analysis model without a mapping SHALL be flagged as unmatched and not shown beside any KeyConnect model.
+
+#### Scenario: Unmatched model
+- **WHEN** Artificial Analysis returns a model id with no mapping
+- **THEN** the model is listed as unmatched in the server log and shown for no KeyConnect model
+
+### Requirement: Model insight is shown with attribution to members and admins
+Members and admins SHALL see model insight (intelligence index, median speed, median time to first token, prices) beside their own KPIs and remaining quota for the models they can use, with the attribution text "Data from Artificial Analysis" linking to its site.
+
+#### Scenario: Insight beside a usable model
+- **WHEN** a member views a model their group can serve that has mapped insight data
+- **THEN** the intelligence index, median speed and median time to first token are shown with "Data from Artificial Analysis"
 
 ### Requirement: Empty results
 When no requests exist in the chosen scope and range the API SHALL return zero counts and empty series with a success status, not an error.
