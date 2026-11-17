@@ -18,9 +18,10 @@ signatures, every feature proven by tests**.
 
 ### LiteLLM provides (configured, not rebuilt)
 Provider protocols and adapters (`/chat/completions`, `/v1/messages` native passthrough,
-`/v1/responses`), virtual keys (hashed, budgets, RPM/TPM, expiry), users/teams, deployments,
-fallbacks, cooldowns, retries, session affinity, ChatGPT/Codex and Copilot OAuth, spend logs,
-price map with reload, spend logs, admin UI (used as the LiteLLM admin site).
+`/v1/responses`), virtual keys (hashed, RPM and parallel limits, expiry), teams, deployments, the
+router (with KeyConnect's strategy), price map with reload, spend logs, admin UI (used as the
+LiteLLM admin site). Its own affinity, cooldowns, fallbacks and file-based subscription logins are
+not used for KeyConnect accounts (D1).
 
 ### We add (small, tested)
 - **Runtime + auto-update.** Official LiteLLM image, never forked; our code through public
@@ -36,12 +37,13 @@ price map with reload, spend logs, admin UI (used as the LiteLLM admin site).
   for every model: LiteLLM's Responses bridge carries Claude's signed thinking through
   `encrypted_content`, so signatures survive. A conformance suite driven by pi's own clients
   (multi-turn thinking + tools) gates every release (D2, D5).
-- **Subscription accounts.** OAuth login for the subscription providers LiteLLM lacks (Claude
-  Pro/Max, then Google AI Pro, Kimi Coding, then 9router's others). The server runs the flow and stores the tokens; the
+- **Subscription accounts.** OAuth login for every subscription provider, run by `keyconnect-api`
+  (Claude Pro/Max, then Google AI Pro, Kimi Coding, then 9router's others, including ChatGPT and
+  Copilot). The server runs the flow and stores the tokens; the
   desktop app only opens the browser and catches the redirect. Rotation-safe refresh, keep-alive
   refresh so unused tokens do not expire, and a re-auth notification when one does (D6, D15).
 - **Quota.** Real window usage (5h / weekly / monthly) from response headers and provider usage
-  endpoints, enforced in one LiteLLM pre-call hook (D7).
+  endpoints, enforced by the KeyConnect routing strategy with in-flight reservations (D1, D7).
 - **Sharing in plain words.** Per account a limit ("don't let others go over 60%"), optional
   "give away what I won't use" before the reset, asks answered with rolling gifts ("yes, 10%
   every week"), and a per-person queue: own accounts, then gifts in approval order (a new gift
@@ -99,7 +101,7 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `usage-kpis`: per-user KPI API with scopes me / group / all (admins), data from LiteLLM spend logs and the KeyConnect ledger, Artificial Analysis model insight.
 - `desktop-client`: background tray app (setup wizard, accounts, limit slider, asks and gifts, queue, notifications, no admin screen); no keys or tool setup.
 - `web-frontend`: web client after Keycloak sign-in: API access page, desktop app download page, six metrics tabs scoped to me / my group (admins: all groups; no admin pages or admin links); plus the Keycloak login theme.
-- `web-security`: Keycloak OIDC + PKCE, BFF session cookies, MFA/step-up, one-time app hand-off, per-request authorization, browser hardening, rate limits, audit.
+- `web-security`: Keycloak OIDC + PKCE, BFF session cookies, MFA for admin hosts, route classes, admin gate, per-request authorization, browser hardening, rate limits, audit.
 - `release-deployment`: Docker Compose stack, CI-built signed images and installers per version, installer serving and app self-update, health checks and backups.
 - `litellm-admin`: LiteLLM admin site as the only admin interface, on its own subdomain, admin-only SSO, unlinked from KeyConnect; ownership split and reconciliation with KeyConnect; accounts as deployments with KeyConnect metadata; sharing rules as Keycloak group attributes.
 

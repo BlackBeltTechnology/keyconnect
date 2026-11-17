@@ -65,7 +65,7 @@ legend { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0
 .stat small { font-size: var(--text-xs); color: var(--text-faint); }
 
 .badge { font-size: var(--text-xs); font-weight: var(--weight-medium); padding: 1px var(--space-2); border-radius: var(--radius-full); }
-.badge.ok { background: var(--ok-soft); color: var(--ok); } .badge.danger { background: var(--danger-soft); color: var(--danger); }
+.badge.ok { background: var(--ok-soft); color: var(--ok); } .badge.nv1 { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); white-space: nowrap; } .badge.danger { background: var(--danger-soft); color: var(--danger); }
 .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
 .card { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--text-sm); color: var(--text-muted); }
 .card h3 { color: var(--text); } .card.best { border-color: var(--accent); }

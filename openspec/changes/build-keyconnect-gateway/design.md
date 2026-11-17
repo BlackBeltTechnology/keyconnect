@@ -1,7 +1,7 @@
 # Design
 
-> Planning decisions, reviewed in doubt cycle 1 (three fresh-context and three cross-model
-> reviewers plus a security threat model). Items that still need verification against the pinned
+> Planning decisions, reviewed in doubt cycles 1 and 2 (three fresh-context and three
+> cross-model reviewers per cycle plus a security threat model; decisions in `reviews/`). Items that still need verification against the pinned
 > LiteLLM image are spike tasks in `tasks.md`, each with the fallback it would trigger.
 
 ## Context
@@ -37,36 +37,52 @@ Facts below are from `docs/research/litellm-extension-points.md` (v1.109.1 image
   `router.set_custom_routing_strategy` on the proxy's router at startup: an internal touchpoint,
   accepted as the one documented exception to "public extension points only" and covered by a
   conformance test on every LiteLLM bump. A self-check runs at startup and after every router
-  rebuild; if the strategy is missing the gateway answers 503 instead of falling back to LiteLLM's
-  default routing. *Spike:* the Rust router core honours a Python strategy; fallback = one
+  rebuild; the strategy also checks on every request that it is still installed and re-installs
+  itself after a router rebuild. Only if that fails does the gateway answer 503 instead of falling
+  back to LiteLLM's default routing. *Spike:* the Rust router core honours a Python strategy; fallback = one
   deployment per account and model with LiteLLM model-group routing plus pre-call rejection.
 - **Hooks** (`CustomLogger` in `litellm_settings.callbacks`): `async_pre_call_hook` validates the
   request (dialect items, D2) and rejects; it never chooses accounts. `async_log_success_event`
   attributes usage and reads quota from `llm_provider-*` headers; `async_post_call_failure_hook`
   classifies failures (D7); `async_post_call_streaming_iterator_hook` guards output items (D2).
 - **Shared state.** KeyConnect's live ledger (window usage, in-flight reservations, gifts, queue,
-  pins, cooldowns) is in Redis under `kc:` with atomic operations; the KeyConnect Postgres database
-  is the system of record. If Redis or `keyconnect-api` is unreachable, only the caller's own
-  accounts serve (last known state); shared sources are closed. Never fail open across groups.
-- **Affinity.** LiteLLM's `responses_api_deployment_check` (`previous_response_id`) and
-  `session_affinity` are on; API-key affinity is off (it would override the queue). Conversation key:
-  `previous_response_id`, else a session id (`x-session-id`, Responses `prompt_cache_key`,
-  Anthropic `metadata.user_id`), else none. Pins live 1 hour, scoped to the caller's key, and the
-  strategy re-validates a pinned account on every turn. *Spike:* affinity check order.
+  pins, cooldowns) is in its own Redis (`redis-kc`, no eviction, AOF) with atomic operations. Gifts,
+  queue, cooldowns and limits are also written to the KeyConnect Postgres database on every change
+  and rehydrated at start; pins and reservations are ephemeral (reservations expire after 10
+  minutes, are released on failure or disconnect, and a reaper clears leftovers). If `redis-kc` or
+  `keyconnect-api` is unreachable, each replica uses its in-memory copy (refreshed every 30 s) and
+  only the caller's own accounts serve. Never fail open across groups.
+- **Pins, cooldowns and retries are KeyConnect's.** LiteLLM's affinity checks, cooldowns
+  (`disable_cooldowns: true`), fallbacks and mid-stream fallback are off for KeyConnect model groups,
+  so there is one source of truth. Conversation key: `previous_response_id`, Responses
+  `prompt_cache_key`, `x-session-id`, Anthropic `metadata.user_id`, else a hash of the key and the
+  first user message; pins live 1 hour and are re-validated on every turn (*spike:* what pi and
+  Claude Code send). Retry: `num_retries: 1` before the first byte only if LiteLLM re-invokes the
+  strategy with the failed account excluded (*spike*); otherwise no gateway retry and the next
+  request routes elsewhere. KeyConnect refusals carry `x-keyconnect-origin: gateway` and never
+  cool an account down; only upstream provider errors do.
+- **LiteLLM features admins own** (aliases, fallbacks, guardrails, MCP, cache) are checked by the
+  reconcile on KeyConnect model groups: response cache, content-modifying guardrails and any alias or
+  fallback that crosses provider family are disabled, logged and alerted.
 - **Accounts are deployments** written by `keyconnect-api` through `/model/new`, `/model/update`,
   `/model/delete` on the internal network, one wildcard deployment per account; its allowed model ids
-  are kept by KeyConnect (shown as `kc_models`). Refresh writes only a changed `api_key`.
+  are kept by KeyConnect (shown as `kc_models`). Refresh writes only a changed `api_key`; `kc_*`
+  fields change only with account state, never with usage, to avoid router churn.
   *Spike:* what `/model/update` resets and how fast it reaches every replica.
 - **Claude subscriptions need no custom provider:** LiteLLM accepts `sk-ant-oat…` tokens and adds
-  its OAuth beta header. KeyConnect adds no client identity, system prompt or headers; whatever
-  Anthropic requires beyond that is the harness's job (pi). `CustomLLM` stays for providers LiteLLM
+  its OAuth beta header. KeyConnect adds no client identity, system prompt or headers (headers that
+  LiteLLM's own provider code adds are fine); whatever Anthropic requires beyond that is the
+  harness's job (pi, through its KeyConnect extension; early acceptance spike, see Risks).
+  ChatGPT and Copilot tokens are injected as the deployment key (*spike*; fallback: an
+  OpenAI-compatible deployment with headers, or `CustomLLM`). `CustomLLM` stays for providers LiteLLM
   lacks. Not used: LiteLLM's `claude_code` harness and its file-based token stores (ChatGPT
   authenticator, Copilot token exchange); `keyconnect-api` owns every token.
 - **Keys and admins:** member API keys are LiteLLM team keys (team = group) with `kc_user`
   metadata; members are not LiteLLM users. Only `keyconnect-admin` users exist in LiteLLM, as
   `proxy_admin`, so LiteLLM's free SSO cap (5) covers them (*spike:* what the cap counts). Keys get a
   default 120 requests per minute and 8 parallel requests. Revocation deletes the key and
-  invalidates LiteLLM's key cache; it stops working within 60 seconds on every replica. KeyConnect
+  invalidates LiteLLM's key cache; it stops working within 60 seconds on every replica. The plugin is
+  installed with `--no-deps`; a hash check proves LiteLLM's files are unchanged. KeyConnect
   asks for an `sk-kc-` prefix if the pinned version accepts custom key values (*spike*).
 - **No content in logs:** `store_prompts_in_spend_logs: false`, no body logging; no prompt,
   completion, token, key or master key in any log (log-scrubbing test). The master key is only in
@@ -82,12 +98,16 @@ next turn (`litellm/responses/litellm_completion_transformation/reasoning_items.
 `include: ["reasoning.encrypted_content"]` and replays those items. So Claude's signatures survive,
 OpenAI models are native, and the bridge carries reasoning for the others. Gemini, GLM, Kimi and
 DeepSeek are proven per family by the conformance suite (D5), not assumed.
-- **No silent drops.** LiteLLM runs with `drop_params: false` and `modify_params: false`. Input:
+- **No silent drops.** LiteLLM runs with `drop_params: false` and `modify_params: false`; a
+  checked-in list of Responses-only fields a target may ignore (`store`, `include`,
+  `prompt_cache_key`, …) is handled explicitly (*spike:* pi's exact request shapes). Input:
   the pre-call hook checks every item and content type against a per-provider capability table
   (owned by the plugin, generated from the catalog plus a checked-in table, drift-tested) and
   rejects an unsupported one with HTTP 400 naming it. Output: the streaming iterator hook forwards
-  items unchanged; an item that can't be represented in the client's dialect ends the stream with a
-  typed error event, never an omission. Output-side drop tests gate releases.
+  items unchanged (the success hook does the same for non-streamed answers); an item that can't be
+  represented in the client's dialect ends the answer with the dialect's error (Responses
+  `response.failed`, Messages `error` event, Chat Completions a final `error` chunk), never an
+  omission. Output-side drop tests gate releases.
 - **Signatures:** no placeholder or fabricated signature is ever sent upstream. An unsigned block
   in a replay goes to the provider as-is and the provider's error comes back (LiteLLM error envelope,
   provider status and message kept).
@@ -107,9 +127,11 @@ DeepSeek are proven per family by the conformance suite (D5), not assumed.
   map bundled in the pinned LiteLLM image.
 - **Availability per account:** each account's own token asks the provider's model list which
   models it may use (hourly, jittered, ETag where supported); the result is the account's allow-list.
-- **Validation:** max 50 MB, 30 s timeout, no off-host redirects; prices > 0 and under $1000 per
-  1M tokens, context and max output at most 10M; the whole copy is rejected if more than 10% of
-  models disappear or more than 25% change price or context; a field that fails keeps its last good
+- **Validation:** max 50 MB, 30 s timeout, no off-host redirects; prices >= 0 (0 = free) and under
+  $1000 per 1M tokens, context and max output at most 10M; compared with the last accepted copy, the
+  whole copy is rejected if more than 10% of models disappear or more than 25% change price or
+  context (the first copy needs a valid schema and at least 1000 models; an operator can accept the
+  next copy once with `catalog.acceptNext` in git); a field that fails keeps its last good
   value; a price or context change over 50% for an existing model is applied and logged as a
   catalog event. Last good copy kept on any failure.
 - **Merge:** models.dev wins for base price, context, max output and capability flags; LiteLLM-only
@@ -120,14 +142,21 @@ DeepSeek are proven per family by the conformance suite (D5), not assumed.
   `model_prices_and_context_window_backup.json` out of the pinned LiteLLM image into a volume keyed
   by the LiteLLM digest. `keyconnect-api` overlays the catalog on it and serves it at
   `LITELLM_MODEL_COST_MAP_URL`; LiteLLM starts only after `keyconnect-api` is healthy and refuses to
-  start without the served map (no GitHub fallback). LiteLLM runs one worker per container;
+  start without the served map: the plugin asserts a `kc_map_version` sentinel entry at startup and
+  raises if it is missing (no GitHub or bundled fallback). `keyconnect-api` health never depends on
+  LiteLLM. LiteLLM runs one worker per container;
   `keyconnect-api` calls `/reload/model_cost_map` on every replica and checks each reports the new
   map version. *Spike:* reload is per process.
-- **Model ids** are provider-prefixed (`anthropic/claude-sonnet-4-5`). `GET /v1/models` and
+- **Model ids** are provider-prefixed (`anthropic/claude-sonnet-4-5`). A bare id maps to the
+  prefixed one when exactly one provider family has it, else 404 listing the candidates. `GET /v1/models` and
   `GET /v1/models/{id}` are served by `keyconnect-api` (Caddy routes exactly those two paths there):
   it validates the key through LiteLLM `/key/info` (cached 60 s) and lists the models the caller's
-  group can reach, with context window, max output, prices, reasoning and input types.
-- **Unknown model** (routable, not yet in any source): works; context and price shown as unknown.
+  group can reach, with context window, max output, prices, reasoning and input types (Anthropic
+  shape when the request has `anthropic-version`). Only these `/v1` paths exist on the main host:
+  `responses`, `chat/completions`, `messages`, `messages/count_tokens` (to LiteLLM) and `models`;
+  everything else is 404.
+- **Unknown model** (routable, not yet in any source): works; context shown as unknown; its cost is
+  the sibling estimate recorded in KeyConnect's request table.
 
 ### D4. Tools connect like any other provider
 KeyConnect is one endpoint (`https://<server>/v1`) used with the user's own API key. Every tool adds
@@ -147,8 +176,9 @@ tests driven by pi's own clients through the proxy for every family, output-drop
 conversion tests, drift test (served `/v1/models` = LiteLLM's registered cost map), strategy and
 hook installation checks, nightly direct-vs-proxy parity on structural invariants (item types,
 order, signature presence), never content equality.
-- **Credentials:** dedicated test accounts per provider with a monthly spend cap, available to
-  in-repo branches (Renovate PRs). Pull requests run recorded fixtures; the live suite must pass
+- **Credentials:** dedicated low-tier test accounts per provider in a protected CI environment
+  (`conformance-live`) with a required reviewer; API-key accounts have a monthly spend cap. A
+  spend-log contract test guards the LiteLLM tables KeyConnect reads. Pull requests run recorded fixtures; the live suite must pass
   before merge. A failing live test is retried twice; during a provider outage a maintainer may
   merge with a `provider-outage` label that is recorded in the release notes.
 
@@ -174,28 +204,36 @@ browser and returns the redirect (D15). Tokens are encrypted at rest. Provider d
 - **Refresh:** when the access token reaches 80% of its lifetime, or on first use after expiry.
   Idle keep-alive refreshes keep the refresh token alive (interval = the smaller of the provider's
   minimum and 80% of the refresh token's lifetime); the minimum never blocks a needed refresh.
-  Single flight with a Postgres row lock per account; the new token pair is written to a pending row
+  Single flight with a blocking Postgres row lock per account (10 s timeout; the waiting worker
+  re-reads and uses the new token); the new token pair is written to a pending row
   before use, and crash recovery tries the pending pair first.
 - **Errors:** a rejected refresh (`invalid_grant`) means "needs login"; 5xx, 429 and network
   errors retry with backoff from 30 s to 15 min and the account stays active until the access token
   expires, then shows "refresh failing". A 401 first triggers one refresh and retry.
-- **Ladder:** refresh failing (3 failed attempts) → expiring soon (known refresh-token expiry
-  within 48 h) → needs login (OS notification + one-click sign-in).
+- **Disabled owner:** accounts pause, gifts on them end, keep-alive continues 30 days then stops.
+- **Notifications** (independent triggers): refresh failing (3 failures and at least 15 minutes
+  since the first), expiring soon (known refresh-token expiry within 48 h), needs login (OS
+  notification + one-click sign-in). A duplicate connection gets a generic "This account can't be
+  connected here". An optional subscription fee (default from the provider definition) feeds
+  "value this month".
 
 ### D7. Quota observation and cooldowns
 Plan types: `subscription_window` (percent of each window), `subscription_requests` (Copilot:
 percent of the monthly request allowance, model multipliers applied), `metered` and `prepaid`
-(dollars per rolling 7 days), `rate_limited` and `unlimited` (no window). Snapshots
+(dollars per rolling 7 days against a weekly budget the owner sets), `rate_limited` and `unlimited` (no window). Snapshots
 `{window, usedPct, resetAt, source}` come from response headers (passive) and provider usage
 endpoints ported from 9router's fetchers (active).
-- **Freshness:** a snapshot older than 2 window lengths counts as unknown, and unknown closes the
-  account to others (owner only). Every request first reserves its estimated cost (median of the
+- **Freshness:** a snapshot older than the smaller of 2 window lengths and 2 hours counts as
+  unknown, and unknown closes the account to others ("Usage unknown, shared use paused"). Every
+  request, the owner's too, first reserves its estimated cost (median of the
   caller's last 20 requests on that model, default 0.5% of the window) in the Redis ledger and
   settles it after the response, so parallel requests can't all pass the same gate; accepted
-  overshoot is at most 2 percentage points.
+  overshoot is at most 2 percentage points. When room for only one more reservation is left, only the
+  owner may take it.
 - **Attribution:** per request, window percent is estimated from price-weighted tokens divided by
   the account's observed tokens per percent; estimates are reconciled to the header totals each
-  window and the difference is shown as "outside KeyConnect".
+  window (clamped at 0, scaled down when over) and the difference is shown as "outside KeyConnect".
+  Every request is recorded in KeyConnect's `request_events` table (90 days, group at request time).
 - **Cooldowns:** a provider 429 with a reset time parks the account until that reset (clamped to 31
   days, longer values logged as anomalies); a 429 without a reset parks it 60 s, doubling to 15
   min; 5xx and timeouts back off from 30 s to 5 min. KeyConnect's own refusals never trigger a
@@ -206,11 +244,12 @@ Explainer with simulations: `mockups/sharing/`. The UI says "tokens"; underneath
 type's unit (D7). Sharing is per account and off for a new account (limit = the group's default).
 - **"Don't let others go over 60%."** With sharing on, others may use the account while the
   window's total usage (plus reservations) is below the limit. A fixed taper slows them from limit
-  − 20 points to the limit (no owner control in v1). The owner is never rejected by the gate and has
+  − 20 points to the limit (no owner control in v1); the taper applies to limit headroom only. The owner is never rejected by the gate and has
   priority over others.
 - **"Give away what I won't use."** Optional per account. Near the reset, leftovers = what is left −
   the owner's maximum pace × hours left. Maximum pace = the 90th percentile of the owner's hourly
-  usage rate over the last 4 completed windows × (1 + margin, default 0.5); with fewer than 2
+  usage rate (hourly buckets for windows up to 24 h, daily buckets for longer ones) over the last 4
+  completed windows × (1 + margin, default 0.5); with fewer than 2
   completed windows nothing is released. Others may use `max(limit headroom, leftovers)`, so
   leftovers can use the owner's reserve near the reset; the UI says so.
 - **Gifts: "Yes, 10% every week."** A gift is N% of every window of the account (5 h and weekly for
@@ -232,9 +271,12 @@ type's unit (D7). Sharing is per account and off for a new account (limit = the 
   disconnected account close.
 - **Group bounds** (D17): highest limit (default 80%), default limit (60%), biggest gift (50%),
   leftover margin, ask expiry (7 days), lower highest limits per provider. A lowered bound clamps
-  stored limits and gifts at the next sync and notifies the owners. No cross-group sharing (D11).
+  stored limits at the next sync; if gifts then exceed the limit, the newest shrink first; owners and
+  receivers are notified and the clamp is audited. No cross-group sharing (D11).
 - **Plan types:** `rate_limited` and `unlimited` accounts have sharing on/off only (no limit, no
-  gifts); the pool is shared by concurrency.
+  gifts); the pool is shared by concurrency with one parallel slot held for the owner. On dollar
+  plans, others are served while total spend (owner included) is below limit% of the weekly budget;
+  asks and gifts are in dollars per week.
 
 ### D9. Model insight (Artificial Analysis)
 `keyconnect-api` fetches `GET /api/v2/language/models` once a day with one shared free key
@@ -253,20 +295,25 @@ Buckets: 1 h → 1 min, 24 h → 15 min, 7 d → 1 h, 30 d → 1 day.
 ### D11. Identity and groups as isolated tenants (Keycloak)
 Keycloak is the default identity provider and ships in the compose stack; it can federate
 GitHub/Google or a company directory. Users, their group and the `keyconnect-admin` role come from
-Keycloak; KeyConnect stores no membership of its own.
+Keycloak; KeyConnect keeps only a synced copy, keyed by Keycloak group id (a rename keeps
+everything).
 
 A group is a tenant. Each user belongs to exactly one group; a user in no group or in two or more is
 denied ("Your account needs exactly one group"). Inside a group everyone sees everyone: members,
 accounts, sharing and usage. Nothing crosses groups: users never see other groups' people, accounts
-or usage, and routing only uses accounts of the caller's group. The web API reads group and role
-from the Keycloak token on every request; model requests use the synced key → team mapping.
-- **Changes apply at once:** a Keycloak event listener tells `keyconnect-api` about group changes
-  and disabled users (target under 10 s; the 5-minute sync is the backstop). A move ends the user's
+or usage, and routing only uses accounts of the caller's group. Every web, desktop and model
+request resolves group and role from the synced copy, not from token claims; access tokens live 5
+minutes.
+- **Changes apply at once:** a Keycloak event listener (internal network, HMAC-signed) tells
+  `keyconnect-api` about group changes and disabled users (target under 10 s; the 5-minute sync is
+  the backstop). A deleted group: members denied, keys suspended, gifts and asks end, accounts
+  paused. Nested subgroups count as two groups. A move ends the user's
   gifts given and received, closes open asks, clears the queue and pins, moves the user's own
   accounts and keys to the new group; a disable revokes the keys.
-- **Admins are the one cross-tenant exception, read-only:** they see all groups in the metrics tabs
-  and in the LiteLLM admin site. Their own keys, routing and sharing stay in their own group; an
-  admin without a group can read but not use the gateway.
+- **Admins are the one cross-tenant exception:** read-only in KeyConnect (all groups in the
+  metrics tabs); in the LiteLLM admin site `proxy_admin` can write, and drift is reconciled. Their own
+  keys, routing and sharing stay in their own group; an admin without a group sees "You have no
+  group" for Me and My group, and All groups works.
 
 ### D12. Two clients with separate jobs
 - **Desktop app (everyone): background notifier with quick actions.** Lives in the menu bar / system
@@ -280,11 +327,16 @@ from the Keycloak token on every request; model requests use the synced key → 
   notifications for asks, answers, expiring logins and a nearly used gift; where an OS can't show
   action buttons, clicking the notification opens the popover. A setup wizard on first run (server,
   Keycloak sign-in in the browser, notifications, open at login) can be run again from Settings.
+  The app signs in with `offline_access` (its session survives browser sign-out), sends a device
+  label for the devices list, reads `/api/public/config` (issuer, client ids, API version,
+  features) before sign-in, and accepts only https authorize URLs and loopback redirects with the
+  expected path and `state`. Without an OS secret service (some Linux setups) it keeps tokens in
+  memory and asks to sign in at each start.
   No API keys, no tool setup and no admin screen. Mockup: `mockups/app/`.
 - **Web client: everything else after sign-in.** Sign-in is Keycloak's (D14); the web client has no
   sign-in form and no public page. Routes are real paths: `/` opens `/metrics`. The sidebar has
-  **API access** (base URL, API keys, copy-only tool snippets; D4), **Desktop app** (OS switch,
-  download, "Open in app", every installer) and the metrics tabs (Overview, Cost and tokens,
+  **API access** at `/api-access` (base URL, API keys, copy-only tool snippets; D4), **Desktop app**
+  at `/download` (OS switch, download, "Open in app", every installer, signature check) and the metrics tabs (Overview, Cost and tokens,
   Performance, Reliability, Accounts, People; scope Me / My group, time range). Members see their
   group; admins also get "All groups". There are no admin pages or admin links (D17). The web client
   shows the number of open asks with "Answer in the desktop app". Mockup: `mockups/web/` and
@@ -299,15 +351,17 @@ from the Keycloak token on every request; model requests use the synced key → 
 ### D13. Mockup first, copied 1:1
 Both mockups are approved before implementation. The specs follow them exactly and the live
 clients copy their screens, copy, components and tokens 1:1, except the review-cycle changes
-recorded here (no "Open full metrics", `sk-kc-` keys, open-asks hint). The web client uses real
+recorded here and in `reviews/` (no "Open full metrics", `sk-kc-` keys, open-asks hint,
+`/api-access`, revoke "within a minute", signed-in devices, download signature block). The web client uses real
 paths where the mockup uses hash routes. The UI never names internal tooling.
 
 ### D14. Web and API security
-- **Who authenticates how:** browser = `__Host-` session cookie (HttpOnly, Secure, SameSite=Strict)
-  + CSRF token on state-changing requests; desktop app = Keycloak bearer access token (public PKCE
-  client), no CSRF; `/v1` = API key; public and signature-protected: the app update manifest and
-  update files at stable URLs, `/healthz`. Everything else needs one of these; installers on the
-  Desktop app page need a session and a short-lived signed URL.
+- **Route classes (each route exactly one):** browser `/api/web/*` (`__Host-` cookie, HttpOnly,
+  Secure, SameSite=Strict, + CSRF); desktop `/api/app/*` (Keycloak bearer, `azp` = desktop client);
+  model `/v1/*` (API key); public `/healthz`, `/api/public/config`, update manifest and update files
+  (signed, stable URLs); Keycloak back-channel logout (logout-token check); `/internal/*` (compose
+  network only, 404 from Caddy); installer downloads (signed URL, short expiry). Caddy matchers are
+  segment-exact.
 - **Sign-in is Keycloak's login page with a KeyConnect theme,** served under `/auth` on the same
   domain: `login`, error states, `login-otp`, `login-reset-password`, identity-provider buttons
   (shown only for configured providers), `webauthn-authenticate`. "Keep me signed in" is Keycloak
@@ -315,30 +369,41 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
   passwords or OTP codes; no password grant. Brute-force detection, lockout and password policy are
   Keycloak's. Sign-out ends the Keycloak session (RP-initiated logout).
 - **Sessions:** Authorization Code + PKCE through a backend-for-frontend; tokens stay on the server.
-  Idle timeout 8 h, absolute 30 days, rotating refresh tokens, back-channel logout.
+  A separate `__Host-kc-login` cookie (SameSite=Lax, 10 minutes) carries only the login transaction.
+  Idle timeout 8 h, absolute 30 days, access tokens 5 minutes, rotating refresh tokens refreshed
+  single-flight per session, back-channel logout. Realm values are part of the deployment: SSO idle
+  8 h, SSO max 30 days, remember-me 30 days, "Revoke refresh token" on.
 - **Desktop app:** public PKCE client via the system browser and a loopback redirect; refresh tokens
   in the OS keychain, rotating with reuse detection (a replayed token revokes the session). The web
   client lists signed-in devices with Revoke.
 - **Admin hosts:** `gateway.<domain>` (LiteLLM admin site) and `kcadmin.<domain>` (Keycloak admin
-  console; `/auth/admin` is blocked on the main host). Caddy `forward_auth` to `keyconnect-api`
-  gives each admin host its own host-scoped session that requires `keyconnect-admin`, a second
-  factor and a recent sign-in. LiteLLM management paths (`/key/*`, `/model/*`, `/team/*`, `/user/*`,
+  console via `KC_HOSTNAME_ADMIN`; Keycloak runs at `/auth` on the main host, where Caddy cleans paths
+  and blocks `/auth/admin`). Caddy `forward_auth` (admin hosts only) to
+  `keyconnect-api` gives each admin host its own host-scoped session (client `kc-gate`) that requires
+  `keyconnect-admin`, an `acr` proving a second factor (unenrolled admins must enrol) and a sign-in
+  within 12 h. LiteLLM's UI then signs in with its own SSO against the same Keycloak, silently;
+  its password and master-key logins are blocked at the gate (*spike*). Break-glass: `kc.sh
+  bootstrap-admin` and LiteLLM's UI on an internal port over an SSH tunnel (`docs/deploy.md`). LiteLLM management paths (`/key/*`, `/model/*`, `/team/*`, `/user/*`,
   `/reload/*`, `/config/*`, `/global/*`, `/spend/*` …) are blocked on the main host and allowed on
   the gateway host only with an admin session; `keyconnect-api` uses them on the internal network.
   LiteLLM UI login with a virtual key is off.
 - **Authorization on the server, per request,** from the token or key, never from client input.
-- **Browser hardening:** strict CSP without inline script on responses `keyconnect-api` serves
+- **Browser hardening:** strict CSP (`style-src 'self'`; mockup inline styles become classes) without
+  inline script on responses `keyconnect-api` serves
   (Keycloak sets its own on `/auth`), `frame-ancestors 'none'`, HSTS (preload is the operator's
   choice), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, CORS locked to the
   site origin.
-- **Outbound fetches (SSRF guard):** allowlisted hosts per source or provider definition, HTTPS only,
-  the resolved address must be public, no redirects, 30 s timeout, size cap. Client IP is Caddy's
-  remote address; forwarded headers from clients are ignored.
+- **Outbound fetches (SSRF guard):** external provider and catalog fetches go only to allowlisted
+  hosts over HTTPS, connect to the validated public IP (no rebinding), follow no redirects, 30 s
+  timeout, size cap; internal services and the operator webhook have their own allowlist. Client IP is
+  Caddy's remote address unless the operator sets `trusted_proxies`; signed-in routes rate-limit per
+  user. Caddy logs redact query strings.
 - **Abuse and audit:** rate limits on the KeyConnect API and key endpoints; provider credentials and
   API keys encrypted at rest and never returned after creation (admins can see deployment
   credentials in the LiteLLM admin site, which is why that host needs a second factor); asks are
-  limited (D8); every key action, grant and reconcile correction goes to an append-only
-  `audit_events` table kept 1 year.
+  limited (D8); every key action, gift change, reconcile correction and Keycloak admin event goes to
+  an append-only `audit_events` table kept 1 year (purged by a separate DB role; younger rows can't
+  be deleted). Attribution of LiteLLM-side edits is best effort within 2 minutes.
 
 ### D15. Desktop app: Rust (Tauri 2), thin client, provider logic on the server
 - **Rust core, not a wrapped website.** Tray, notifications, OS keychain, loopback OAuth
@@ -364,9 +429,12 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
 - **Platform limits (spike):** tray click events on Linux, notification action buttons and updates
   for .deb/.rpm differ per OS. Fallbacks: the tray menu on Linux, clicking a notification opens the
   popover, and .deb/.rpm installs show "Update available" with a link to the Desktop app page.
-- **Version compatibility:** API responses carry `X-KeyConnect-API: <major.minor>` and the server
-  reports `minAppVersion`; a newer app works with the same major, else it says the server is older.
-  The app refuses an update older than the installed version.
+- **Version compatibility:** `/api/public/config` reports the API version, feature flags and
+  `minAppVersion`; the app uses only features the server lists, must update below `minAppVersion`
+  (`/api/app/*` answers 426),
+  and shows "Your server and app versions don't match" on a different major. The app refuses an
+  update older than the installed version. The updater endpoint is set at runtime to the connected
+  server (*spike*).
 
 ### D16. Deployment: one Docker Compose stack, installers shipped with each release
 - **Stack on the remote server (Docker Compose, one `.env`, pinned `KEYCONNECT_VERSION`):**
@@ -380,10 +448,11 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
   - `keyconnect-api`: Python (uv, FastAPI). Web client, KPI API, BFF sessions, auth gate, catalog
     job and map serving, provider OAuth, LiteLLM sync and reconcile, events, installers.
   - `keycloak`: `FROM` the official image plus the KeyConnect login theme, pre-built (`kc.sh build`).
-  - `postgres` (separate databases for LiteLLM, KeyConnect, Keycloak), `redis` (LiteLLM routing
-    state, KeyConnect ledger, rate limits).
+  - `postgres` (separate databases for LiteLLM, KeyConnect, Keycloak), `redis` (LiteLLM state, rate
+    limits), `redis-kc` (KeyConnect ledger, no eviction, AOF), `backup` (scheduled encrypted dumps).
   - One-shot jobs: `migrate` (KeyConnect schema only; LiteLLM and Keycloak migrate themselves),
-    `model-map-init` (D3), `installers-init` (copies installers into the `downloads` volume).
+    `model-map-init` (D3), `installers-init` (replaces the version's directory in the `downloads`
+    volume from a minimal image that has `cp`).
 - **Installers are built in CI, never on the server:** macOS .dmg (signed, notarized), Windows .msi
   x64/ARM64 (signed), Linux AppImage/.deb/.rpm for x64 and arm64 (.rpm GPG-signed, detached GPG
   signatures for .deb and AppImage, public key on the Desktop app page). File names are set by the
@@ -392,13 +461,14 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
   digest in a pull request; the conformance suite gates it (D5); a merge leads to a release tag,
   which builds multi-arch images (cosign-signed), installers, `SHA256SUMS`, the signed update
   manifest and the `keyconnect-installers` image. (2) Operator: bumps `KEYCONNECT_VERSION`
-  (Renovate or by hand), then `docker compose pull && docker compose up -d`; images are verified with
-  cosign at deploy.
+  (Renovate or by hand), then runs `ops/upgrade.sh`: verify cosign signatures, take a backup, pull,
+  restart. CI signs each update file; `keyconnect-api` builds the update manifest with its own URLs.
 - **Rollback:** a Postgres backup is taken before every upgrade. KeyConnect migrations are
   expand/contract, so the previous minor version runs on the new schema. CI compares LiteLLM's
   Prisma migrations between digests; if a step is destructive, rollback means restoring the backup.
 - **Operations:** health checks on every service; nightly encrypted Postgres dumps (14 daily + 8
-  weekly kept) with a monthly restore drill in CI; the encryption key and `.env` secrets backed up
+  weekly kept) by the `backup` service, a monthly CI restore drill on a CI-made dump and
+  `ops/restore-check.sh` for operators; the encryption key and `.env` secrets backed up
   separately; operator alerts to a configurable webhook (backup failure, catalog older than 6 h,
   reconcile drift, refresh failures above 20% of accounts, admin-host sign-in failure bursts);
   `uv`, `cargo` and `npm` audits with no high or critical finding before a release; logs to stdout
@@ -412,8 +482,9 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
   to either; admins bookmark them. Both hosts are behind the admin gate (D14).
 - **Where each admin job lives:**
   - *Accounts* are LiteLLM deployments with `model_info` fields `kc_account`, `kc_owner`,
-    `kc_group`, `kc_plan`, `kc_token_expires`, `kc_status`, `kc_models`, `kc_windows` (a snapshot
-    at most every 5 minutes, display only). Health and test connection are LiteLLM's.
+    `kc_group`, `kc_plan`, `kc_token_expires`, `kc_status`, `kc_models`, written only when account
+    state changes. Quota is in the metrics tabs (All groups). Health and test connection are
+    LiteLLM's. LiteLLM stores the deployment key encrypted with its salt key (verified on v1.109.1).
   - *Sharing rules:* Keycloak group attribute `keyconnect.sharing` (JSON: `highestLimit`,
     `defaultLimit`, `biggestGift`, `leftoverMargin`, `askExpiryDays`, `providerHighestLimit`), realm
     defaults in KeyConnect's config (git). Integers in steps of 5; 10 ≤ highest ≤ 100, default ≤
@@ -422,7 +493,9 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
   - *Audit:* KeyConnect's `audit_events` table, Keycloak admin events and the git history.
 - **Reconcile** every 5 minutes and after each change. KeyConnect keeps a desired-state record per
   account. It overwrites only credentials and `kc_*` fields of active accounts. An admin's
-  *disable* pauses the account (shown to the owner). An admin's *delete* marks it "removed by
+  *disable* (`kc_status: paused` in model_info, unless the spike finds a native flag) pauses the
+  account (shown to the owner). A deployment missing after a successful KeyConnect write counts as an
+  admin delete; if more than 20% vanish at once (restore or crash) they are recreated and alerted. An admin's *delete* marks it "removed by
   admin": polling and refresh stop, its gifts end, it leaves every queue, the owner is notified, and
   it returns only when the owner reconnects. Keys deleted in LiteLLM stay revoked (owner notified).
   Keys, teams or deployments created in LiteLLM outside KeyConnect are disabled at the next
@@ -436,8 +509,13 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
 
 - Sharing consumer subscriptions may violate provider ToS → opt-in, private by default; first-party
   OAuth client ids are a ToS risk the operator accepts.
-- Anthropic may require more than the token for subscription use → the harness's job (pi); errors
-  pass through (D1).
+- Anthropic may require more than the token for subscription use → the harness's job (pi, via its
+  KeyConnect extension); errors pass through. Early acceptance spike: pi + Claude Max through
+  KeyConnect, multi-turn thinking + tools. If it fails, Claude subscriptions work only from harnesses
+  that add what Anthropic requires.
+- The official LiteLLM image may ship `litellm-enterprise` under its own licence → we neither import
+  nor enable it; licence review is an open question.
+- KPIs read LiteLLM's spend tables only for a cost cross-check → spend-log contract test per bump.
 - One internal touchpoint (`router.set_custom_routing_strategy`) → conformance test on every bump,
   fail closed, fallback design in D1.
 - models.dev is a community catalog → validation bounds, last good copy, LiteLLM baseline, OpenRouter
@@ -452,8 +530,25 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
 Resolved: one Keycloak group per user (enforced, D11); sign-in order Claude, Gemini, Kimi, the rest;
 configurable domain; Claude identity is the harness's job; no Grafana or Prometheus.
 
-Still open, each a spike task in `tasks.md` with the fallback it can trigger: Rust router core and a
-Python strategy (D1); affinity check order (D1); `/model/update` side effects and replica
-propagation (D1); per-process cost-map reload (D3); LiteLLM free SSO cap (D1); custom key prefix
-(D1); logo settings (D17); empty-200 responses; Tauri platform limits (D15); code-signing
-identities; Artificial Analysis terms for many users; pi dynamic model refresh.
+Still open, each a spike task in `tasks.md` with the fallback it can trigger:
+- Rust router core honours a Python strategy (fallback: per-model deployments + pre-call rejection).
+- Strategy re-invoked on retry with the failed account excluded (fallback: no gateway retry).
+- Which management calls replace the Router; `/model/update` side effects and replica propagation
+  (fallback: batch writes, re-install the strategy).
+- Per-process cost-map reload (fallback: rolling restart of LiteLLM replicas).
+- What pi and Claude Code send as conversation keys (fallback: key + first-message hash).
+- pi's exact request shapes per family under `drop_params: false` (fallback: extend the ignorable list).
+- Hooks that run on the `/v1/messages` passthrough (fallback: route Claude Code through the bridge).
+- How the failure hook tells provider errors from LiteLLM's own (fallback: KeyConnect-only cooldowns
+  set from the success/failure payload status).
+- ChatGPT and Copilot token injection (fallback: OpenAI-compatible deployment or `CustomLLM`).
+- LiteLLM free SSO cap and blocking its password/master-key UI login (fallback: LiteLLM UI only over
+  the SSH tunnel).
+- Custom key prefix `sk-kc-` (fallback: LiteLLM's default prefix).
+- Logo settings on the pinned version (fallback: no branding).
+- Empty-200 answers: an upstream 200 with no output items is turned into an error, never passed as
+  success (verify LiteLLM's behaviour).
+- Tauri: Linux tray clicks, notification actions, runtime updater endpoint, .deb/.rpm updates.
+- pi + Claude Max end to end (see Risks).
+- Code-signing identities; Artificial Analysis terms for many users; `litellm-enterprise` licence;
+  pi dynamic model refresh.

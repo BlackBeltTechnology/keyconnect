@@ -6,7 +6,7 @@ Let owners decide in plain words how much of each account others may use, let pe
 ## ADDED Requirements
 
 ### Requirement: Owner sharing settings per account
-For each own account the owner SHALL be able to set "Let my group use it" (on or off), "Don't let others go over N%" and "Give away what I won't use" (on or off), and save them. Saving SHALL take effect on the next request. Dollar plans show a dollar amount per 7 days instead of N%, and rate-limited and unlimited plans show only the on and off switch. Units, bounds and enforcement are defined in `quota`.
+For each own account the owner SHALL be able to set "Let my group use it" (on or off), "Don't let others go over N%" and "Give away what I won't use" (on or off), and save them. Saving SHALL take effect on the next request. Dollar plans show the limit as dollars per week of the weekly budget and have no "Give away what I won't use", and rate-limited and unlimited plans show only the on and off switch. Units, bounds and enforcement are defined in `quota`.
 
 #### Scenario: Save a limit
 - **WHEN** Ben turns on "Let my group use it", sets the slider to 60% and clicks Save on "Claude Max 20x"
@@ -22,15 +22,23 @@ For each own account the owner SHALL be able to set "Let my group use it" (on or
 - **WHEN** Ben expands an account with plan type `unlimited`
 - **THEN** he sees "Let my group use it" and no limit slider and no gifts
 
+#### Scenario: Dollar plan
+- **WHEN** Ben sets the limit slider of an API key account with a $50 weekly budget to 40%
+- **THEN** the limit shows $20 per week and no "Give away what I won't use" switch is offered
+
 ### Requirement: Live sentence under the limit
-While the owner moves the limit slider, the app SHALL show "Others can use your tokens until N% are used. The other M% stay yours unless you give away what you won't use." where M% is 100% minus N%.
+While the owner moves the limit slider, the app SHALL show "Others can use your tokens until N% are used. You are never stopped." With "Give away what I won't use" on it SHALL add "Near the reset, others may also use what you likely won't." The sentence MUST NOT promise that the rest stays reserved for the owner.
 
 #### Scenario: Slider at 70%
-- **WHEN** the owner moves the slider to 70%
-- **THEN** the sentence reads "Others can use your tokens until 70% are used. The other 30% stay yours unless you give away what you won't use."
+- **WHEN** the owner moves the slider to 70% with leftovers off
+- **THEN** the sentence reads "Others can use your tokens until 70% are used. You are never stopped."
+
+#### Scenario: Leftovers on
+- **WHEN** the owner moves the slider to 70% with "Give away what I won't use" on
+- **THEN** the sentence reads "Others can use your tokens until 70% are used. You are never stopped. Near the reset, others may also use what you likely won't."
 
 ### Requirement: Limit cannot drop below active gifts
-The lowest limit the owner can pick SHALL be the larger of 10% and the sum of the account's active gifts rounded up to a multiple of 5. The server MUST reject a lower limit.
+The lowest limit the owner can pick SHALL be the larger of 10% and the sum of the account's active gifts (on dollar plans as a percent of the weekly budget) rounded up to a multiple of 5. The server MUST reject a lower limit from the owner. System clamps after a lowered group bound are exempt (see `quota`).
 
 #### Scenario: Gifts set the minimum
 - **WHEN** an account gives 15% to Tomás and 20% to Priya
@@ -41,8 +49,16 @@ The lowest limit the owner can pick SHALL be the larger of 10% and the sum of th
 - **WHEN** an account gives 5% to Tomás only
 - **THEN** the limit slider starts at 10%
 
+#### Scenario: Dollar gifts set the minimum
+- **WHEN** an API key account with a $50 weekly budget gives $8 per week to Tomás and $5 per week to Priya
+- **THEN** the gifts are 26% of the budget and the limit slider starts at 30%
+
+#### Scenario: System clamp is exempt
+- **WHEN** a lowered highest limit clamps an account with 35% of gifts to a limit of 30%
+- **THEN** the clamp is applied as defined in `quota` and is not rejected by this rule
+
 ### Requirement: Ask someone for tokens
-A user SHALL be able to ask any member of their own group for a share of one of that member's accounts: 5% to the group's biggest gift (default 50%) in 5% steps, default 20%; for "1 day", "1 week" (default) or "Until stopped"; with an optional message. The owner SHALL be notified.
+A user SHALL be able to ask any member of their own group for a share of one of that member's accounts: 5% to the group's biggest gift (default 50%) in 5% steps, default the smaller of 20% and the biggest gift; on dollar plans the same steps of the weekly budget, shown in dollars per week; for "1 day", "1 week" (default) or "Until stopped"; with an optional message. The owner SHALL be notified.
 
 #### Scenario: Send an ask
 - **WHEN** Ben asks Kenji for 25% of "Gemini Pro" for 1 week
@@ -54,12 +70,21 @@ A user SHALL be able to ask any member of their own group for a share of one of 
 - **WHEN** a client submits an ask for 60% and the biggest gift is 50%
 - **THEN** the server rejects it
 
+#### Scenario: Small biggest gift
+- **WHEN** a group's biggest gift is 10% and Ben opens the ask sheet
+- **THEN** the amount ranges from 5% to 10% and starts at 10%
+
+#### Scenario: Dollar plan ask
+- **WHEN** Ben asks for tokens on an API key account with a $100 weekly budget and a biggest gift of 50%
+- **THEN** the amount is offered from $5 to $50 per week in $5 steps, starting at $20
+- **AND** a submitted ask for $55 per week is rejected
+
 #### Scenario: Account needs sign-in
 - **WHEN** the account's owner needs to sign in again
 - **THEN** the "Ask {name}" button is disabled for that account
 
 ### Requirement: Which asks are accepted
-The server SHALL accept an ask only for an account whose plan type allows gifts, owned by someone other than the asker. It MUST reject a second open ask by the same asker for the same account, a sixth open ask by the same asker, and a repeat of an ask answered "No thanks" less than 24 hours earlier.
+The server SHALL accept an ask only for an active account whose plan type allows gifts, owned by someone other than the asker. It MUST reject an ask to an account that needs login; to an account paused or removed by an admin ("Paused by an admin"); to an account with under 5% room left to give ("Not enough room to ask"); a second open ask by the same asker for the same account; a sixth open ask by the same asker; and a repeat of an ask answered "No thanks" less than 24 hours earlier.
 
 #### Scenario: Self-ask
 - **WHEN** Ben submits an ask for his own "Claude Max 20x"
@@ -68,6 +93,18 @@ The server SHALL accept an ask only for an account whose plan type allows gifts,
 #### Scenario: Unlimited account
 - **WHEN** Priya submits an ask for an account with plan type `unlimited`
 - **THEN** the server rejects it
+
+#### Scenario: Account not active
+- **WHEN** Priya submits an ask for Kenji's account while it needs login
+- **THEN** the server rejects it and Kenji is not notified
+
+#### Scenario: Paused by an admin
+- **WHEN** Priya submits an ask for Kenji's account after an admin paused it
+- **THEN** the server rejects it with "Paused by an admin" and Kenji is not notified
+
+#### Scenario: Not enough room to ask
+- **WHEN** Priya submits an ask for Ben's "Claude Max 20x", which has 4% room left to give
+- **THEN** the server rejects it with "Not enough room to ask"
 
 #### Scenario: Duplicate open ask
 - **WHEN** Priya has a waiting ask for "Claude Max 20x" and submits another for it
@@ -110,13 +147,13 @@ Open asks for an account SHALL close automatically when the account is disconnec
 - **THEN** Ben's ask is closed and answering it is rejected
 
 ### Requirement: Answer an ask
-The owner SHALL answer an ask with "Yes, give N%" or "No thanks". The amount SHALL default to the asked amount, capped by the room left to give: the smaller of the biggest gift and the owner's limit minus gifts already given. The owner MAY lower it before saying yes.
+The owner SHALL answer an ask with "Yes, give N%" or "No thanks". The amount SHALL default to the asked amount, capped by the room left to give: the smaller of the biggest gift and the owner's limit minus gifts already given (on dollar plans both as dollars of the weekly budget). The owner MAY lower it before saying yes.
 
 #### Scenario: Ask card
 - **WHEN** Priya asks Ben for 20% of "Claude Max 20x" for 1 week, the account has limit 60% with 15% already given, and leftovers are off
 - **THEN** Ben sees "Priya asks: can I get 20% of your Claude Max 20x every week?" and "For 1 week"
 - **AND** the slider ranges from 5% to 45% and starts at 20%
-- **AND** the hint reads "Fresh every week. It comes out of the 60% others may use, so your 40% stay yours."
+- **AND** the hint reads "Fresh every week. It comes out of the 60% others may use."
 
 #### Scenario: Say yes
 - **WHEN** Ben clicks "Yes, give 20%"
@@ -189,8 +226,8 @@ A gift SHALL live inside the owner's limit and be reserved against the group's s
 In the final 10% of a window's time, the unused part of a gift that the receiver will not need at their pace (estimator defined in `quota`) SHALL be released to the group's spare tokens. With no pace estimate for the receiver nothing SHALL be released early.
 
 #### Scenario: Release in the final hours
-- **WHEN** a weekly window has 10 hours left (within its final 16.8 hours), Tomás used 5% of his 15% gift, and his pace on the gift is 0.6% per hour (90th percentile 0.4% per hour, margin 0.5)
-- **THEN** 6% stays reserved for Tomás and 4% is released to the group's spare tokens
+- **WHEN** a weekly window has 10 hours left (within its final 16.8 hours), Tomás used 5% of his 15% gift, and his pace on the gift from daily buckets is 14.4% per day (90th percentile 9.6% per day, margin 0.5)
+- **THEN** he needs 6% in the 10 hours left (14.4% times 10/24), so 6% stays reserved for Tomás and 4% of his unused 10% is released to the group's spare tokens
 
 #### Scenario: Too early to release
 - **WHEN** the same window has 20 hours left
@@ -209,7 +246,7 @@ The owner SHALL be able to stop any gift they give at any time; it SHALL end imm
 - **AND** Tomás's next request is not served from that gift
 
 ### Requirement: Your queue
-Each person SHALL have one ordered queue: their own accounts, then gifts in the order they were approved, then the group's spare tokens, always last. A newly connected own account SHALL join right after the last own account; a new gift SHALL join just before the group's spare tokens; an ended gift SHALL leave by itself.
+Each person SHALL have one ordered queue: their own accounts, then gifts in the order they were approved, then the group's spare tokens, always last. A newly connected own account SHALL join right after the last own account; a new gift SHALL join just before the group's spare tokens; an ended gift SHALL leave by itself. A gift on an account that is not active (see `subscription-accounts`) SHALL stay in the queue and be skipped.
 
 #### Scenario: New gift joins the end
 - **WHEN** Kenji says yes to Ben's ask and Ben's queue has 4 items before the group's spare tokens
@@ -222,6 +259,10 @@ Each person SHALL have one ordered queue: their own accounts, then gifts in the 
 #### Scenario: Gift ends
 - **WHEN** Tomás's gift to Ben ends
 - **THEN** it leaves Ben's queue and the app shows "Tomás's gift on Copilot Business ended. It left your queue."
+
+#### Scenario: Paused gift skipped
+- **WHEN** Ben's queue is "GLM Coding Plan", "Copilot Business" (a gift), then the group's spare tokens, and Copilot Business is disabled by an admin
+- **THEN** "Copilot Business" stays number 2 and Ben's requests that GLM Coding Plan cannot serve go to the group's spare tokens
 
 ### Requirement: The queue picks the first item that serves the model
 For a new conversation KeyConnect SHALL use the first queue item that can serve the requested model and has room for the caller (see `quota`). Within the group's spare tokens it SHALL pick the account with the most spare headroom after in-flight reservations, then the fewest pinned conversations. The errors when nothing serves or has room are defined in `gateway-runtime`.
@@ -254,13 +295,17 @@ A person SHALL be able to move any item in their queue up or down, mixing own ac
 - **THEN** the server rejects it
 
 ### Requirement: Group change ends sharing ties
-When a user changes group or is disabled (see `identity`), the system SHALL end every gift the user gives or receives, close the user's open asks and asks to the user's accounts, and clear the user's queue and pins.
+When a user changes group, is disabled, ends up in no group or in two or more groups, or their group is deleted (see `identity`), the system SHALL end every gift the user gives or receives, close the user's open asks and asks to the user's accounts, and clear the user's queue and pins.
 
 #### Scenario: Ana moves group
 - **WHEN** Ana, who gives Tomás 10% and has a waiting ask to Ben, moves from group "platform" to group "data"
 - **THEN** Tomás's gift from Ana ends and leaves his queue
 - **AND** Ana's ask to Ben is closed
 - **AND** Ana's queue holds only her own accounts and the new group's spare tokens
+
+#### Scenario: Added to a second group
+- **WHEN** Priya, who receives 20% from Ben and has a waiting ask to Kenji, is added to a second group
+- **THEN** Priya's gift from Ben ends, her ask to Kenji is closed and her queue is cleared
 
 ### Requirement: Sharing actions are desktop-only
 Asking, answering, giving, stopping a gift and reordering the queue SHALL be available only in the desktop app; the web client only shows the count of open asks (see `web-frontend`).
@@ -279,6 +324,17 @@ The desktop app SHALL notify the owner of a new ask with "Yes, give {pct}%", "Op
 #### Scenario: Said yes
 - **WHEN** Kenji gives Ben 25% of "Gemini Pro" and it joins Ben's queue as number 5
 - **THEN** Ben is notified "Kenji said yes" with "You get 25% of Gemini Pro every day. It's number 5 in your queue."
+
+### Requirement: Notification answers check the room
+When the server finds less than 5% room left to give for an ask, its notification SHALL show "Not enough room left to give" instead of the Yes action. A Yes from a notification SHALL be checked against the room on the server like any approval.
+
+#### Scenario: Room gone before the notification
+- **WHEN** Kenji asks Ben for 10% of an account with limit 50% and 50% already given
+- **THEN** Ben's notification shows "Not enough room left to give", "Open" and "Later" and no Yes action
+
+#### Scenario: Room taken after the notification
+- **WHEN** Ben's notification offers "Yes, give 20%" but another approval leaves 10% room before he clicks it
+- **THEN** the server rejects the Yes and no gift is created
 
 ### Requirement: Gift almost gone notification
 When a gift the user receives reaches 80% used in the account window closest to exhaustion, the desktop app SHALL notify the user once for that window, if "Tokens someone gives you are almost gone" is turned on (off by default).

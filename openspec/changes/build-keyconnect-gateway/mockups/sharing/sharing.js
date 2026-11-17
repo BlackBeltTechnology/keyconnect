@@ -223,7 +223,7 @@ function drawRouting() {
 
 /* ---------------- rolling grants + fallback chain ---------------- */
 const gp = { mode: "reserved", grantBen: 10, grantPriya: 10, own: 8, need: 40, ceiling: 60, ownerBen: 35, ownerPriya: 20, pool: 90 };
-const GMODES = [["reserved", "Reserved grant"], ["inside", "Best effort (inside ceiling)"]];
+const GMODES = [["reserved", "Reserved grant"], ["inside", 'Best effort (inside ceiling) <span class="badge nv1">Not in v1</span>']];
 const GFIELDS = [
   { id: "need", label: "Tomás needs this week", unit: "%", min: 0, max: 100, step: 5 },
   { id: "own", label: "His own account covers", unit: "%", min: 0, max: 40, step: 2 },

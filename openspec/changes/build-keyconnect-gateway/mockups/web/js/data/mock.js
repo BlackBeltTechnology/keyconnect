@@ -134,8 +134,18 @@ export const events = [
 // Share requests waiting for the signed-in user. The web client only shows the count; they are answered in the desktop app.
 export const openAsks = 2;
 
-export const policy = { defaultPublic: 20, minReserve: 25, providerCeilings: [["anthropic", 50], ["openai-codex", 50], ["github-copilot", 40]], defaultUserCap: "$150 / week",
-  guestConcurrency: 2 };
+// Group sharing rules (Keycloak group attribute `keyconnect.sharing`, percents in multiples of 5): highest "stop others
+// at" an owner may pick, the limit a new account starts with, the biggest single gift (% of a window, or of the weekly budget on
+// dollar plans), how long
+// an open ask lives, the leftover safety margin, optional per-provider caps on highestLimit.
+export const policy = { highestLimit: 80, defaultLimit: 60, biggestGift: 50, askExpiryDays: 7, leftoverMargin: 0.5, providerHighestLimit: {} };
+
+// Desktop app sessions for the account menu's "Signed-in devices" (label sent by the app at sign-in, editable).
+export const devices = [
+  { id: "d1", label: "Ben's MacBook Pro", os: "macOS", lastActiveMin: 2, location: "Berlin, DE", ip: "203.0.113.24" },
+  { id: "d2", label: "BUILD-WS-07", os: "Windows", lastActiveMin: 60 * 5, location: "Berlin, DE", ip: "198.51.100.7" },
+  { id: "d3", label: "ben-thinkpad", os: "Linux", lastActiveMin: 1440 * 12, location: "Lisbon, PT", ip: "192.0.2.181" },
+];
 
 // What a member sees: only their own group (tenant).
 export const groupUsers = users.filter((u) => u.group === me.group);

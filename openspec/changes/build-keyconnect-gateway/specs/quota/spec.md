@@ -16,6 +16,17 @@ Every account SHALL have exactly one plan type: `subscription_window`, `subscrip
 - **WHEN** a pay-per-token OpenAI key is connected
 - **THEN** its plan type is `metered`
 
+### Requirement: Sharing features per plan type
+Percent plans (`subscription_window`, `subscription_requests`) SHALL have a limit, the taper, leftovers and gifts. Dollar plans (`metered`, `prepaid`) SHALL have a limit and gifts but no taper and no leftovers. `rate_limited` and `unlimited` plans SHALL have sharing on or off only, with no limit, taper, leftovers or gifts. The server MUST reject a setting the plan type does not have.
+
+#### Scenario: Leftovers on a dollar plan
+- **WHEN** a client turns on "Give away what I won't use" for a `metered` account
+- **THEN** the server rejects it and the stored settings are unchanged
+
+#### Scenario: Limit on an unlimited plan
+- **WHEN** a client submits a limit of 60% for an `unlimited` account
+- **THEN** the server rejects it
+
 ### Requirement: Window plans count percent per window
 For `subscription_window` accounts the limit and gifts SHALL be percent of each provider window, and each window SHALL be gated separately.
 
@@ -24,29 +35,58 @@ For `subscription_window` accounts the limit and gifts SHALL be percent of each 
 - **THEN** its usage for sharing decisions in that window is 46%
 
 ### Requirement: Request plans count percent of the allowance
-For `subscription_requests` accounts (GitHub Copilot) the limit and gifts SHALL be percent of the monthly request allowance, and each request SHALL count with the model's request multiplier.
+For `subscription_requests` accounts (GitHub Copilot) the limit and gifts SHALL be percent of the monthly request allowance, and each request SHALL count with the model's request multiplier. Multipliers SHALL be read from the provider definition, which is versioned data (see `subscription-accounts`).
 
 #### Scenario: Multiplier applied
-- **WHEN** a Copilot account has a 300-request monthly allowance and a request uses a model with multiplier 3
+- **WHEN** a Copilot account has a 300-request monthly allowance and a request uses a model whose multiplier in the provider definition is 3
 - **THEN** the request counts as 1% of the allowance
 
-### Requirement: Dollar plans count dollars per rolling 7 days
-For `metered` and `prepaid` accounts the limit and gifts SHALL be dollars per rolling 7 days at list price. Others SHALL be served only while their spend in the last 7 days plus in-flight reservations plus this request's reservation stays at or below the limit.
+#### Scenario: Multiplier updated with the definition
+- **WHEN** a server update changes that model's multiplier in the Copilot provider definition from 3 to 1
+- **THEN** later requests on that model count as 1 request of the 300, about 0.33% of the allowance
+
+### Requirement: Dollar plans gate total spend against a weekly budget
+For `metered` and `prepaid` accounts the limit SHALL be a percent of the weekly budget in dollars the owner set at connect. Others SHALL be served only while the account's total spend in the rolling 7 days (counted as in the list price rule below), the owner's included, plus in-flight reservations plus this request's reservation stays at or below the limit percent of the budget.
 
 #### Scenario: Under the dollar limit
-- **WHEN** others spent $19.00 on a key with a $20.00 limit in the last 7 days and Priya's reservation is $0.60
-- **THEN** the key may serve Priya's request
+- **WHEN** a key has a $50.00 weekly budget and limit 40% ($20.00), Ben (owner) spent $12.00 and others $7.00 in the last 7 days with nothing in flight, and Priya's reservation is $0.60
+- **THEN** the key may serve Priya's request ($19.60 of $20.00)
 
 #### Scenario: Over the dollar limit
-- **WHEN** others spent $19.50 on the same key in the last 7 days and Priya's reservation is $0.60
-- **THEN** the key does not serve Priya's request
+- **WHEN** the same key's total spend in the last 7 days is $19.50 with nothing in flight and Priya's reservation is $0.60
+- **THEN** the key does not serve Priya's request ($20.10 is above $20.00)
 
-### Requirement: Rate-limited and unlimited plans share by on and off only
-For `rate_limited` and `unlimited` accounts sharing SHALL be on or off only, with no limit and no gifts. Others SHALL get an equal split of the account's parallel-request limit from its provider definition among active people other than the owner.
+#### Scenario: Owner spent the whole limit
+- **WHEN** Ben alone spent $20.00 on the same key in the last 7 days
+- **THEN** the key does not serve Priya's request
+- **AND** Ben's own request is served by it
+
+### Requirement: Dollar gating uses list price in flight
+The gate SHALL count in-flight reservations and requests without a known actual cost at list price. Settled spend SHALL use the actual cost once the provider reports it. Each request's row in the `request_events` table (see `gateway-runtime`) SHALL hold the list-price cost and the actual cost when known.
+
+#### Scenario: Cached input costs less than list
+- **WHEN** a request costs $0.40 at list price and the provider reports an actual cost of $0.25
+- **THEN** the gate counts $0.40 while the request is in flight and $0.25 toward the rolling 7-day spend once the actual cost is known
+- **AND** the request's `request_events` row holds the actual cost $0.25 beside the list price $0.40
+
+#### Scenario: Actual cost not yet known
+- **WHEN** a finished request costs $0.40 at list price and the provider has not reported its actual cost
+- **THEN** the gate counts $0.40 toward the rolling 7-day spend until the actual cost arrives
+
+### Requirement: Rate-limited and unlimited plans share by concurrency
+For `rate_limited` and `unlimited` accounts one slot of the account's parallel-request limit from its provider definition SHALL be held for the owner, and others SHALL get an equal split of the remaining slots among active people other than the owner. A person is active after a request on the account in the last 15 minutes. Each key's limit of 8 parallel requests (see `identity`) applies on top.
 
 #### Scenario: Concurrency split
-- **WHEN** a `rate_limited` account with sharing on allows 6 parallel requests and 3 people other than the owner are active on it
-- **THEN** each of them has at most 2 requests in flight on it
+- **WHEN** a `rate_limited` account with sharing on allows 7 parallel requests and 3 people other than the owner are active on it
+- **THEN** 1 slot is held for the owner and each of the 3 has at most 2 requests in flight on it
+
+#### Scenario: Owner slot held
+- **WHEN** others have 6 requests in flight on that account and Ben (owner) sends a request
+- **THEN** Ben's request is served by the held slot
+
+#### Scenario: Key limit on top
+- **WHEN** an `unlimited` account allows 20 parallel requests, Priya is the only active person other than the owner, and she sends 10 parallel requests with one key
+- **THEN** her split is 19 slots but LiteLLM rejects her 9th and 10th requests with the key's limit of 8
 
 ### Requirement: Window snapshots from headers and usage endpoints
 For each account window the system SHALL keep a snapshot of window, used percent, reset time and source, updated passively from the provider's rate-limit response headers on every successful call and actively from the provider's usage endpoint. The reset time SHALL be shown as "New tokens in {time}".
@@ -63,34 +103,77 @@ For each account window the system SHALL keep a snapshot of window, used percent
 - **WHEN** a Copilot monthly window reports a reset 9 days away
 - **THEN** the account stays at its reported usage until then and shows "New tokens in 9 days"
 
+### Requirement: Stale usage closes the account to others
+A window snapshot older than the smaller of 2 window lengths and 2 hours, or a window with no snapshot yet, SHALL count as unknown. An account with an unknown window MUST NOT serve anyone but its owner, gift receivers included, until a fresh snapshot arrives. The owner SHALL still be served and SHALL see "Usage unknown, shared use paused".
+
+#### Scenario: Stale 5-hour window
+- **WHEN** a shared Claude account's 5-hour snapshot was last updated 2 hours 10 minutes ago (bound: the smaller of 10 hours and 2 hours)
+- **THEN** Priya's request is not served by it and Ben's own request is
+- **AND** Ben's row shows "Usage unknown, shared use paused"
+
+#### Scenario: Monthly window uses the 2-hour bound
+- **WHEN** a shared Copilot account's monthly snapshot was last updated 3 hours ago
+- **THEN** its usage is unknown and others are not served by it
+
+#### Scenario: Short window uses 2 window lengths
+- **WHEN** a provider window lasts 45 minutes and its snapshot was last updated 95 minutes ago
+- **THEN** its usage is unknown (bound: the smaller of 90 minutes and 2 hours)
+
+#### Scenario: New account without a snapshot
+- **WHEN** Ben turns on sharing for a new account that has served no request and has no usage endpoint reading yet
+- **THEN** others are not served by it until its first snapshot arrives
+
+### Requirement: Idle accounts refreshed while others wait
+While another person is waiting for an account (its unknown usage keeps them from being served), KeyConnect SHALL poll the provider usage endpoint for it every 15 minutes. An account without a usage endpoint SHALL stay closed to others until the owner's next request refreshes the snapshot.
+
+#### Scenario: Polling while Priya waits
+- **WHEN** Ben's idle Claude account has a stale 5-hour snapshot and Priya's requests skip it
+- **THEN** KeyConnect reads its usage endpoint every 15 minutes and Priya is served once a fresh snapshot leaves room
+
+#### Scenario: No usage endpoint
+- **WHEN** an idle account whose provider has no usage endpoint has a stale snapshot and Priya is waiting
+- **THEN** it stays closed to Priya until Ben's next request refreshes the snapshot
+
 ### Requirement: Per-request window cost attribution
-For each request the system SHALL estimate its cost in window percent as the request's tokens weighted by model price divided by the account's observed weighted tokens per percent from the last header deltas, and SHALL attribute it to the person and source (see `usage-kpis`).
+For each request the system SHALL estimate its cost in window percent as the request's tokens weighted by model price divided by the account's observed weighted tokens per percent from the last header deltas, at least 0, and SHALL attribute it to the person and source (see `usage-kpis`). With no observed rate yet the estimate SHALL be the default reservation of 0.5%.
 
 #### Scenario: Estimate from observed rate
 - **WHEN** a request uses 40,000 price-weighted tokens and the account's last header deltas show 20,000 price-weighted tokens per percent
 - **THEN** the request is attributed 2% of the window
 
+#### Scenario: No observed rate yet
+- **WHEN** the first request on a newly connected account finishes before any header delta exists
+- **THEN** the request is attributed 0.5% of the window
+
 ### Requirement: Attribution reconciled to provider totals
-Each window the system SHALL reconcile the per-request estimates to the provider's header total and SHALL put the difference in an "outside KeyConnect" bucket shown in the window split.
+Each window the system SHALL reconcile the per-request estimates to the provider's header total and SHALL put the difference in an "outside KeyConnect" bucket shown in the window split. When the estimates exceed the header total they SHALL be scaled down proportionally and the bucket SHALL be 0.
 
 #### Scenario: Use outside KeyConnect
 - **WHEN** a window ends at 72% by the provider's headers and requests through KeyConnect were estimated at 65%
 - **THEN** the window split shows 7% as "outside KeyConnect"
 
+#### Scenario: Estimates above the total
+- **WHEN** a window ends at 60% by the provider's headers, requests through KeyConnect were estimated at 75%, and Priya's estimates sum to 15%
+- **THEN** every estimate is scaled by 0.8, Priya's share becomes 12% and "outside KeyConnect" is 0%
+
 ### Requirement: Owner is never refused by the gate
-Requests from an account's owner MUST NOT be rejected by the sharing gate; the owner can use the account up to 100% of every window. When the account has room for only one more reservation, the owner's request SHALL take it before anyone else's.
+Requests from an account's owner MUST NOT be rejected by the sharing gate; the owner can use the account up to 100% of every window. The owner's requests SHALL reserve like any other. When a window's room (100% minus usage minus in-flight reservations) is less than twice a request's reservation, only the owner's request SHALL take it.
 
 #### Scenario: Owner above the limit
 - **WHEN** Ben's account limit is 60% and the window is at 75%
 - **THEN** Ben's own request is served by that account
 
+#### Scenario: Last room kept for the owner
+- **WHEN** Ben's account is at 99.4% with no reservations and 6 minutes left, leftovers are on with Ben's maximum pace at 1% per hour (others allowed up to 99.9%), and Priya alone sends a request with a 0.5% reservation
+- **THEN** the room of 0.6% is less than 1.0%, so Priya's request goes to the next source in her queue
+
 #### Scenario: Owner goes first for the last room
-- **WHEN** Ben's account is at 99.4% with no reservations, leftovers allow others up to 100%, and Ben and Priya each send a request with a 0.5% reservation at the same moment
+- **WHEN** the same account is in the same state and Ben and Priya each send a request with a 0.5% reservation at the same moment
 - **THEN** Ben's request is served by the account
 - **AND** Priya's request goes to the next source in her queue
 
 ### Requirement: Who the gate may serve
-The gate SHALL serve only requests from the caller's own group (see `identity`). With sharing on it SHALL serve the owner, gift receivers within their gift and others within the limit. With sharing off it SHALL serve only the owner and receivers of active gifts.
+The gate SHALL serve only requests from the caller's own group (see `identity`). With sharing on it SHALL serve the owner, gift receivers within their gift and others within the limit or the leftovers. With sharing off it SHALL serve only the owner and receivers of active gifts.
 
 #### Scenario: Sharing off
 - **WHEN** "GLM Coding Plan" has sharing off and Tomás has an active 10% gift on it
@@ -102,7 +185,7 @@ The gate SHALL serve only requests from the caller's own group (see `identity`).
 - **THEN** the request is not served by the other group's account
 
 ### Requirement: Limit gate for others
-Others SHALL be served by an account from the group's spare tokens only while window usage plus in-flight reservations plus unused gift reservations plus this request's reservation stays at or below the owner's limit ("Don't let others go over N%"). The gate SHALL read total window usage, not per-person usage.
+Others SHALL be served from the limit headroom only while window usage plus all in-flight reservations, the owner's included, plus unused gift reservations plus this request's reservation stays at or below the owner's limit ("Don't let others go over N%"). The gate SHALL read total window usage, not per-person usage.
 
 #### Scenario: Below the limit
 - **WHEN** an account shared with limit 60% is at 30%, with no gifts or reservations, and Priya (not the owner) sends a request with a 0.5% reservation
@@ -113,19 +196,34 @@ Others SHALL be served by an account from the group's spare tokens only while wi
 - **THEN** only the owner's requests are served by it
 
 ### Requirement: In-flight reservations
-Before routing, each request from someone other than the owner SHALL reserve its estimated cost in the shared ledger: the median cost of the caller's last 20 requests on that model, or 0.5% of the window (of the dollar limit for dollar plans) when there is no history. The reservation SHALL be settled with the attributed cost after the response. Overshoot above the allowed level MUST stay at or below 2 percentage points of the window.
+Before routing, every request, the owner's included, SHALL reserve its estimated cost in the shared ledger: the median cost of the caller's last 20 requests on that model, or with no history 0.5% of the window (0.5% of the weekly budget on dollar plans). The reservation SHALL be settled with the attributed cost after the response. Overshoot above the allowed level MUST stay at or below 2 percentage points of the window.
 
 #### Scenario: Default reservation
 - **WHEN** Priya sends her first request on a model
 - **THEN** 0.5% of the window is reserved for it until the response settles
 
+#### Scenario: Owner reserves too
+- **WHEN** Ben sends his first request on a model to his own account
+- **THEN** 0.5% of the window is reserved for it and counts in the gate for others until the response settles
+
 #### Scenario: Twenty parallel requests
-- **WHEN** Priya is the only active person, the account allows others up to 85% through leftovers, it is at 83% with no reservations, and Priya sends 20 parallel requests with 0.5% reservations each
-- **THEN** 4 requests are served by the account and 16 go to the next source in her queue
+- **WHEN** an account with limit 60% and leftovers on has a leftover level of 85%, is at 83% with no gifts or reservations, and Priya, Kenji, Tomás and Ana (none the owner, all active) each send 5 parallel requests with 0.5% reservations
+- **THEN** each person's share of the 2% leftovers is 0.5%, so 4 requests (one per person) are served by the account and 16 go to the next source in each queue
 - **AND** after all responses settle the window is at or below 87%
 
+### Requirement: Reservations expire
+A reservation SHALL be released when its request fails, is cancelled or the client disconnects, and SHALL expire 10 minutes after it was made. A reaper SHALL remove expired reservations from the ledger.
+
+#### Scenario: Failed request
+- **WHEN** a request with a 0.5% reservation fails with a provider 500
+- **THEN** its reservation is released and no longer counts in the gate
+
+#### Scenario: Replica stops mid-request
+- **WHEN** a gateway replica stops while holding a 0.5% reservation and never settles it
+- **THEN** the reaper removes the reservation 10 minutes after it was made
+
 ### Requirement: Taper toward the limit
-For percent plans the group's spare tokens SHALL taper by a fixed rule with no owner control: each person's allowance from the spare tokens SHALL be multiplied by (limit minus window usage) divided by 20, capped between 0 and 1, so it falls linearly from limit minus 20 to zero at the limit. Gift lanes and leftovers SHALL not be tapered.
+For percent plans each person's share of the limit headroom SHALL be multiplied by (limit minus window usage) divided by 20, capped between 0 and 1, a fixed rule with no owner control, so it falls linearly from limit minus 20 to zero at the limit. Gift lanes and the leftovers SHALL not be tapered.
 
 #### Scenario: Halfway through the taper
 - **WHEN** an account has limit 60%, is at 50%, has no gifts or reservations, and 2 people other than the owner are active
@@ -133,35 +231,43 @@ For percent plans the group's spare tokens SHALL taper by a fixed rule with no o
 
 #### Scenario: Below the taper
 - **WHEN** the same account is at 35%
-- **THEN** the multiplier is 1 and each of them may use at most 12.5%
+- **THEN** the multiplier is 1 and each of them may use at most 12.5% (25% split by 2)
 
 #### Scenario: At the limit
-- **WHEN** the same account reaches 60%
+- **WHEN** the same account reaches 60% and leftovers are off
 - **THEN** the multiplier is 0 and neither of them is served from the spare tokens
 
 ### Requirement: Pace estimate
-The owner's maximum pace SHALL be the 90th percentile of the owner's hourly usage rate (percent of the window per hour) over the last 4 completed windows, multiplied by 1 plus the group's leftover margin (default 0.5). With fewer than 2 completed windows the estimate SHALL be unavailable. The same estimator SHALL give a gift receiver's pace from their use of that gift.
+For each window the owner's maximum pace SHALL be the 90th percentile of the owner's usage rate over the last 4 completed windows of that window, sampled in hourly buckets for windows up to 24 hours and daily buckets for longer windows, multiplied by 1 plus the group's leftover margin (default 0.5). With fewer than 2 completed windows the estimate SHALL be unavailable. The same estimator SHALL give a gift receiver's pace from their use of that gift.
 
-#### Scenario: Pace from history
+#### Scenario: Pace from hourly buckets
 - **WHEN** the owner's hourly usage rates over the last 4 completed 5-hour windows have a 90th percentile of 8% per hour and the margin is 0.5
-- **THEN** the owner's maximum pace is 12% per hour
+- **THEN** the owner's maximum pace in the 5-hour window is 12% per hour
+
+#### Scenario: Pace from daily buckets
+- **WHEN** the owner's daily usage rates over the last 4 completed weekly windows have a 90th percentile of 10% per day and the margin is 0.5
+- **THEN** the owner's maximum pace in the weekly window is 15% per day
 
 #### Scenario: Cold start
 - **WHEN** an account has 1 completed window
 - **THEN** the owner's maximum pace is unavailable
 
 ### Requirement: Give away what I won't use
-When the owner turns on "Give away what I won't use" on a percent plan, leftovers SHALL be the window's remaining percent minus the owner's maximum pace times the hours left, and others MAY use the larger of the limit headroom and the leftovers. With no pace estimate the leftovers SHALL be 0. Near the reset this may use the owner's reserve, as the UI states.
+When the owner turns on "Give away what I won't use" on a percent plan, the leftover level SHALL be 100% minus the owner's maximum pace times the time left in the window, and the leftovers SHALL be that level minus window usage, at least 0. Leftovers SHALL not be tapered. With no pace estimate the leftovers SHALL be 0. Near the reset this may use the owner's reserve, as the UI states.
 
 #### Scenario: Near the reset
-- **WHEN** an account with limit 60% and leftovers on is at 65% of its 5-hour window with 1 hour left, and the owner's maximum pace is 15% per hour (90th percentile 10% per hour, margin 0.5)
-- **THEN** leftovers are 20% (35% left minus 15%)
+- **WHEN** an account with limit 60% and leftovers on is at 65% of its 5-hour window with 1 hour left, has no gifts or reservations, the owner's maximum pace is 15% per hour (90th percentile 10% per hour, margin 0.5), and Priya and Kenji are active
+- **THEN** the leftover level is 85% and the leftovers are 20%, so each of them may use 10% while their tapered limit share is 0
 - **AND** others may use the account until it reaches 85% although it is above 60%
 
 #### Scenario: Early in the window
-- **WHEN** the same account is at 30% with 4 hours left
-- **THEN** leftovers are 10% (70% left minus 60%) and the limit headroom of 30% is larger
-- **AND** others may use the account only until 60%
+- **WHEN** the same account is at 30% with 4 hours left and only Priya is active
+- **THEN** the leftover level is 40% and the leftovers are 10%, while her limit share is 30%
+- **AND** Priya may use the larger share, so others may use the account only until 60%
+
+#### Scenario: Weekly window in days
+- **WHEN** an account with only a weekly window, limit 60% and leftovers on is at 60% with 2 days left and the owner's maximum pace is 15% per day
+- **THEN** the leftover level is 70% and others may use the account until it reaches 70%
 
 #### Scenario: No history yet
 - **WHEN** an account with leftovers on and 1 completed window is at 65% with 1 hour left and limit 60%
@@ -176,22 +282,29 @@ For an account with several windows (for example 5-hour and weekly), others SHAL
 - **AND** it shows "38%" left
 
 ### Requirement: Fair split of the group's spare tokens
-Each active person other than the owner SHALL get at most an equal split of an account's spare headroom, recomputed on every routing decision. A person is active when they made a request through the group's spare tokens in the last 15 minutes. Gift receivers using their gift SHALL not count in the split. A request SHALL fit when the person's in-flight reservations plus this one stay within their split.
+Each active person other than the owner SHALL get an equal split of each lane's headroom, recomputed on every routing decision: the lane's level (the limit, or the leftover level) minus window usage minus unused gift reservations. Their allowance SHALL be the larger of their tapered limit share and their leftover share. A person is active after a request through the group's spare tokens in the last 15 minutes; gift receivers using their gift SHALL not count.
 
 #### Scenario: Four active people
-- **WHEN** an account with limit 60% is at 30% with 10% of unused gifts reserved, and 4 people are active on its spare tokens
-- **THEN** the spare headroom is 20% and each of them may use at most 5%
-
-#### Scenario: Split reached
-- **WHEN** in that split Priya has 10 requests in flight with 0.5% reservations each and sends another
-- **THEN** the new request goes to the next source in her queue
+- **WHEN** an account with limit 60% and leftovers off is at 30% with 10% of unused gifts reserved, and 4 people are active on its spare tokens
+- **THEN** the limit headroom is 20%, the taper multiplier is 1 and each of them may use at most 5%
 
 #### Scenario: Inactive person drops out
 - **WHEN** one of the 4 people makes no request through the spare tokens for 15 minutes
 - **THEN** the next routing decision splits the 20% among 3 people
 
+### Requirement: A request fits the person's allowance
+A request from someone other than the owner SHALL be served from the group's spare tokens only when the person's in-flight reservations on that account plus this request's reservation stay within their allowance.
+
+#### Scenario: Allowance reached
+- **WHEN** Priya's allowance on an account is 5% and she has 5 requests in flight with 1% reservations each and sends another with a 1% reservation
+- **THEN** the new request goes to the next source in her queue
+
+#### Scenario: Room in the allowance
+- **WHEN** Priya's allowance is 5% and she has 4 requests in flight with 1% reservations each and sends another with a 1% reservation
+- **THEN** the account may serve it
+
 ### Requirement: Limit bounds
-Owners SHALL only pick a limit between 10% and the group's highest limit (realm default 80%), in 5% steps, and not above the group's highest limit for the account's provider. Bounds come from the group's sharing rules (see `litellm-admin`). The server MUST reject a limit outside the bounds.
+For percent and dollar plans owners SHALL only pick a limit between 10% and the group's highest limit (realm default 80%), in 5% steps, and not above the group's highest limit for the account's provider. Bounds come from the group's sharing rules (see `litellm-admin`). The server MUST reject a limit outside the bounds.
 
 #### Scenario: Limit above the bound
 - **WHEN** an owner submits a limit of 85% and the highest limit is 80%
@@ -206,14 +319,27 @@ Owners SHALL only pick a limit between 10% and the group's highest limit (realm 
 - **THEN** the limit slider for a Claude account ends at 50%
 
 ### Requirement: Lowered bounds clamp stored values
-When an admin lowers a group's highest limit or biggest gift, stored limits and gifts above the new bound SHALL be clamped to it at the next sync and the affected owners SHALL be notified.
+When an admin lowers a group's highest limit or biggest gift, the next sync SHALL first clamp stored limits and gifts to the new bounds; if an account's gifts then exceed its limit, its newest gifts SHALL shrink first, ending at 0. Owners and receivers SHALL be notified and each clamp audited. These system clamps are exempt from the minimum limit rule in `share-requests`.
 
 #### Scenario: Highest limit lowered
-- **WHEN** a group's highest limit is lowered from 80% to 50% and Ben's account has limit 70%
+- **WHEN** a group's highest limit is lowered from 80% to 50% and Ben's account has limit 70% and no gifts
 - **THEN** after the next sync Ben's limit is 50% and Ben is notified
 
+#### Scenario: Newest gift shrinks
+- **WHEN** Ben's account has limit 70% with gifts of 30% to Tomás (approved first) and 25% to Priya (approved later), and the highest limit is lowered from 80% to 50%
+- **THEN** after the next sync the limit is 50%, Priya's gift is 20% and Tomás's stays 30%
+- **AND** Ben and Priya are notified and both clamps are in the audit log
+
+#### Scenario: Newest gift ends
+- **WHEN** the same account and gifts face a highest limit lowered to 30%
+- **THEN** the limit is 30%, Priya's gift shrinks to 0 and ends, and Tomás's stays 30%
+
+#### Scenario: Biggest gift lowered
+- **WHEN** the biggest gift is lowered from 50% to 20% and Tomás has a 30% gift
+- **THEN** after the next sync Tomás's gift is 20% and Tomás and the owner are notified
+
 ### Requirement: New account defaults
-A new account SHALL start with sharing off and its limit set to the group's default limit (realm default 60%), lowered to the provider's highest limit when that is smaller.
+A new account SHALL start with sharing off. On percent and dollar plans its limit SHALL be the group's default limit (realm default 60%), lowered to the provider's highest limit when that is smaller; `rate_limited` and `unlimited` accounts have no limit.
 
 #### Scenario: Default limit
 - **WHEN** Ben connects a Gemini account in a group with no default-limit value
@@ -223,8 +349,12 @@ A new account SHALL start with sharing off and its limit set to the group's defa
 - **WHEN** the group's highest limit for Claude accounts is 50% and Ben connects a Claude account
 - **THEN** it starts with limit 50%
 
+#### Scenario: Unlimited account
+- **WHEN** Ben connects an account with plan type `unlimited`
+- **THEN** it has sharing off and no limit
+
 ### Requirement: Gate decisions use the shared ledger
-Window usage, reservations, gifts and cooldowns used by the gate SHALL be read from the shared Redis ledger defined in `gateway-runtime`, so every gateway replica makes the same decision. When the ledger is unavailable the gate SHALL serve only the caller's own accounts.
+Window usage, reservations, gifts and cooldowns used by the gate SHALL be read from the shared Redis ledger defined in `gateway-runtime`, so every gateway replica makes the same decision. When the ledger is unavailable the gate SHALL serve only the caller's own accounts, using the replica's in-memory copy of the last known state, refreshed every 30 seconds while the ledger was up.
 
 #### Scenario: Two replicas
 - **WHEN** replica 1 reserves 0.5% on an account for Priya and replica 2 routes the next request a moment later
@@ -232,7 +362,7 @@ Window usage, reservations, gifts and cooldowns used by the gate SHALL be read f
 
 #### Scenario: Ledger down
 - **WHEN** Redis is unavailable and Priya sends a request
-- **THEN** only Priya's own accounts may serve it
+- **THEN** only Priya's own accounts may serve it, gated by the replica's last known state
 
 ### Requirement: Unknown model price
 For a routable model with no known price, dollar limits SHALL use the price of the highest-priced sibling model of the same provider family and SHALL mark the cost as an estimate.

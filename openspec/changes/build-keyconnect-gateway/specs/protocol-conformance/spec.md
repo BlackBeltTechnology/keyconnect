@@ -14,12 +14,23 @@ The gateway SHALL forward request content as sent by the client. It MUST NOT add
 - **AND** no system message is added by KeyConnect
 
 ### Requirement: No client impersonation
-KeyConnect MUST NOT add a client identity, system prompt, tool renaming, identifying headers or user agent, and MUST NOT run a client CLI (such as LiteLLM's Claude Code harness) to answer requests. LiteLLM's own Anthropic OAuth beta header is allowed. Whatever a provider requires of a client is the client harness's job (pi).
+KeyConnect MUST NOT add a client identity, system prompt, tool renaming, identifying headers or user agent, and MUST NOT run a client CLI (such as LiteLLM's Claude Code harness) to answer requests. Headers that LiteLLM's own provider implementation adds (the Anthropic OAuth beta header, the ChatGPT backend headers) are allowed. Whatever a provider requires of a client is the client harness's job (pi).
 
 #### Scenario: Claude subscription request
 - **WHEN** a pi request is routed to a Claude Pro/Max account
 - **THEN** the provider request carries no Claude Code system prompt, no renamed tools and no client headers added by KeyConnect
 - **AND** no Claude Code CLI process is started
+
+#### Scenario: ChatGPT subscription request
+- **WHEN** a pi request is routed to a ChatGPT subscription account
+- **THEN** every header beyond pi's request and the token comes from LiteLLM's ChatGPT provider and none from KeyConnect
+
+### Requirement: Claude subscription acceptance test
+An early acceptance test SHALL run pi with its KeyConnect extension against a Claude Max account through KeyConnect, end to end, with multi-turn thinking and tools. If Anthropic rejects it, the documented behaviour MUST be that Claude subscriptions work only from harnesses that add what Anthropic requires, recorded as a risk.
+
+#### Scenario: pi with Claude Max end to end
+- **WHEN** pi with its KeyConnect extension runs a 3-turn thinking plus tool conversation on a Claude Max account through KeyConnect
+- **THEN** every turn is accepted, or the failure and Anthropic's error are recorded in the risk register and the documentation
 
 ### Requirement: Provider rejections passed through
 When a provider rejects a request, the client SHALL receive the provider's error in the LiteLLM error envelope with the provider's HTTP status and message preserved. KeyConnect MUST NOT retry the request in a modified form to avoid the rejection.
@@ -30,11 +41,15 @@ When a provider rejects a request, the client SHALL receive the provider's error
 - **AND** no second request with altered content is sent
 
 ### Requirement: One endpoint, openai-responses for every model
-Every model SHALL be usable through the `openai-responses` dialect at `https://<server>/v1` with the user's API key. This is the registration the API access page shows and recommends for pi, Codex and the OpenAI SDK.
+Every model SHALL be usable through the `openai-responses` dialect at `https://<server>/v1` with the user's API key, unless its family is listed on the API access page as "use chat completions for <family>". A family that fails the `openai-responses` conformance run SHALL be listed that way until it passes. This is the registration the API access page shows and recommends for pi, Codex and the OpenAI SDK.
 
 #### Scenario: Same registration for every family
-- **WHEN** pi is registered with `"api": "openai-responses"` and base URL `https://<server>/v1`
+- **WHEN** pi is registered with `"api": "openai-responses"` and base URL `https://<server>/v1` and no family is listed
 - **THEN** Claude, OpenAI, Gemini, DeepSeek and Kimi models all answer through that one provider entry
+
+#### Scenario: Family fails the openai-responses run
+- **WHEN** the Kimi family fails the `openai-responses` conformance run
+- **THEN** the API access page lists "use chat completions for Kimi" until a later run passes
 
 ### Requirement: Claude thinking signatures survive
 Over `openai-responses`, the gateway SHALL return Claude's signed thinking blocks inside the reasoning item's `encrypted_content` and, when the client replays those items with `store: false`, send them back to Claude unchanged and in their original order.
@@ -65,7 +80,7 @@ The suite SHALL test a Claude conversation that moves between two Claude account
 
 #### Scenario: Claude Code against KeyConnect
 - **WHEN** Claude Code uses `ANTHROPIC_BASE_URL=https://<server>` with a KeyConnect API key and a Claude model
-- **THEN** requests use `/v1/messages` and thinking blocks with signatures round-trip unchanged
+- **THEN** requests use `/v1/messages` and `/v1/messages/count_tokens`, both answer successfully, and thinking blocks with signatures round-trip unchanged
 
 ### Requirement: Chat completions as a documented fallback
 `/v1/chat/completions` SHALL work for every model for tools that support nothing else. For Claude with thinking and tools, when the client does not replay `thinking_blocks`, the documented behaviour is that the provider's error is returned to the client.
@@ -87,11 +102,18 @@ Over `openai-responses`, reasoning returned by non-OpenAI reasoning models SHALL
 - **THEN** each turn is accepted and the previous reasoning is sent on the answering message
 
 ### Requirement: No parameter dropping in LiteLLM
-LiteLLM SHALL run with `drop_params: false` and `modify_params: false`, so it never removes or rewrites a parameter to make a provider accept a request.
+LiteLLM SHALL run with `drop_params: false` and `modify_params: false`, so it never silently removes or rewrites a parameter to make a provider accept a request. A parameter that is unsupported by the target and not on the ignorable-fields allowlist MUST be rejected with HTTP 400.
 
 #### Scenario: Unsupported parameter
-- **WHEN** a client sends a parameter the target provider does not support
-- **THEN** the request is rejected with an error naming the parameter instead of being sent without it
+- **WHEN** a client sends a parameter the target provider does not support and that is not on the allowlist
+- **THEN** the request is rejected with HTTP 400 naming the parameter instead of being sent without it
+
+### Requirement: Ignorable Responses-only fields allowlist
+A checked-in, documented allowlist SHALL name the Responses-only fields that a target can safely ignore (such as `store`, `include` and `prompt_cache_key`). Each listed field SHALL be passed or ignored explicitly per target and logged at debug level. Golden fixtures SHALL replay pi's exact request shapes for every family.
+
+#### Scenario: pi request to Claude
+- **WHEN** pi sends a Responses request with `store: false` and `prompt_cache_key` to a Claude model
+- **THEN** the request is accepted, the fields are handled as the allowlist states and a debug log names them
 
 ### Requirement: Input types validated against a capability table
 The pre-call hook SHALL check every input item and content type against a per-provider capability table owned by keyconnect-plugin, generated from the catalog plus a checked-in table and drift-tested. An unsupported type MUST be rejected with HTTP 400 naming the type, and the request MUST NOT be forwarded with the item removed.
@@ -102,22 +124,41 @@ The pre-call hook SHALL check every input item and content type against a per-pr
 - **AND** nothing is sent to the provider
 
 ### Requirement: Output items never omitted
-The streaming iterator hook SHALL forward output items unchanged. If an output item cannot be represented in the client's dialect, the stream MUST end with a typed error event naming the item type instead of omitting it.
+The streaming iterator hook and the post-call success hook SHALL forward output items unchanged. If an output item cannot be represented in the client's dialect, the response MUST end with the dialect's error naming the item type instead of omitting it: a `response.failed` event or error object for Responses, an `error` event for Messages, and a final `data: {"error": {...}}` chunk for Chat Completions.
 
-#### Scenario: Unrepresentable output item
-- **WHEN** a provider returns an output item that has no form in the client's dialect
-- **THEN** the client's stream ends with an error event whose type names that item
+#### Scenario: Unrepresentable item in a Responses stream
+- **WHEN** a provider returns an output item that has no form in the Responses dialect during a stream
+- **THEN** the client's stream ends with a `response.failed` event naming that item type
 - **AND** no later items are sent as if the response were complete
 
+#### Scenario: Unrepresentable item in a Chat Completions stream
+- **WHEN** the same happens on a `/v1/chat/completions` stream
+- **THEN** the last chunk is `data: {"error": {...}}` naming the item type
+
+#### Scenario: Unrepresentable item without streaming
+- **WHEN** a non-streaming `/v1/messages` response contains an item with no form in the Messages dialect
+- **THEN** the client receives an error object naming the item type instead of a response without it
+
 ### Requirement: Conformance suite gates every release and LiteLLM update
-The suite SHALL run multi-turn thinking plus tool conversations for every model family over `openai-responses`, driven by pi's own clients through the proxy on the pinned LiteLLM version. Recorded-fixture tests SHALL run on every pull request; the live suite SHALL run before every merge of a LiteLLM bump and before every release. Any failure MUST block the merge or release.
+The suite SHALL run multi-turn thinking plus tool conversations for every model family over `openai-responses`, driven by pi's own clients through the proxy on the pinned LiteLLM version. Recorded-fixture tests SHALL run on every pull request; the live suite SHALL run before every merge of a LiteLLM bump and before every release. Any failure MUST block the merge or release, except as defined for listed families below.
 
 #### Scenario: Regression in a LiteLLM update
 - **WHEN** a LiteLLM version bump breaks signature round-trip for Claude
 - **THEN** the conformance suite fails and the update is not merged or released
 
+### Requirement: Listed families gated on chat completions
+For a family listed on the API access page as "use chat completions for <family>", `openai-responses` failures SHALL NOT block a merge or release; its chat completions run MUST pass instead.
+
+#### Scenario: Listed family gated on chat completions
+- **WHEN** the Kimi family is listed as "use chat completions for Kimi" and fails only its `openai-responses` run
+- **THEN** the release is not blocked by that failure and Kimi's chat completions run must pass
+
 ### Requirement: Live suite accounts and flake policy
-The live suite SHALL use dedicated test accounts with a monthly spend cap. A failing live test SHALL be retried twice before it counts as failed. During a provider outage a maintainer may merge with the `provider-outage` label, and the release notes SHALL record it.
+The live suite SHALL use dedicated low-tier subscription accounts and API-key accounts with a monthly spend cap. Its secrets SHALL live only in the protected GitHub environment `conformance-live` with a required reviewer, and Renovate pull requests SHALL run it only after that approval. A failing live test SHALL be retried twice before it counts as failed. During a provider outage a maintainer may merge with the `provider-outage` label, and the release notes SHALL record it.
+
+#### Scenario: Renovate pull request waits for approval
+- **WHEN** Renovate opens a LiteLLM bump pull request
+- **THEN** the live suite does not start and no provider secret is exposed until a reviewer approves the `conformance-live` environment
 
 #### Scenario: Flaky live test
 - **WHEN** a live test fails once and passes on its first retry
@@ -128,7 +169,11 @@ The live suite SHALL use dedicated test accounts with a monthly spend cap. A fai
 - **THEN** the pull request may be merged and the next release notes name the skipped provider
 
 ### Requirement: Routing touchpoint tests
-The suite SHALL check on every LiteLLM bump that `router.set_custom_routing_strategy` still installs the KeyConnect strategy and that the router uses it for every request, including requests with LiteLLM affinity pins.
+The suite SHALL check on every LiteLLM bump that `router.set_custom_routing_strategy` still installs the KeyConnect strategy, that the router uses it for every request, that the strategy re-installs itself after a router rebuild, and, when gateway retry is enabled, that a retry re-invokes the strategy with the failed deployment excluded.
+
+#### Scenario: Retry no longer re-invokes the strategy
+- **WHEN** gateway retry is enabled and a bumped LiteLLM version retries on a deployment without calling the KeyConnect strategy
+- **THEN** the touchpoint test fails and the bump cannot be merged
 
 #### Scenario: Strategy no longer honoured
 - **WHEN** a bumped LiteLLM version routes a request without calling the KeyConnect strategy
@@ -142,11 +187,18 @@ The suite SHALL include a meta-test that enumerates every item and content type 
 - **THEN** the meta-test fails and names the uncovered type
 
 ### Requirement: Output-side drop tests gate releases
-The suite SHALL include output-side tests that check every output item type a provider can return reaches the client or ends the stream with a typed error event. These tests MUST run on every release and LiteLLM bump, not only nightly.
+The suite SHALL include output-side tests, streaming and non-streaming, that check every output item type a provider can return reaches the client or ends the response with the dialect's error. These tests MUST run on every release and LiteLLM bump, not only nightly.
 
 #### Scenario: Output item lost
 - **WHEN** a change makes the proxy omit a provider's output item from the client stream
 - **THEN** the output-side drop test fails and the release is blocked
+
+### Requirement: Spend-log contract test
+The suite SHALL include a contract test that checks LiteLLM's spend log entry for a known request carries the fields KeyConnect's cost cross-check reads (key, model, tokens and cost), and MUST fail the bump when they change.
+
+#### Scenario: Spend log field renamed
+- **WHEN** a bumped LiteLLM version no longer writes the token count field the cross-check reads
+- **THEN** the spend-log contract test fails and the bump cannot be merged
 
 ### Requirement: Golden fixtures from real clients
 The suite SHALL replay golden request and response fixtures recorded from real clients (including pi and Claude Code) and fail when the proxied result differs from the recorded expectation.
@@ -156,7 +208,7 @@ The suite SHALL replay golden request and response fixtures recorded from real c
 - **THEN** the suite fails and shows the differing fields
 
 ### Requirement: Catalog and drift tests
-The suite SHALL test the catalog conversion to LiteLLM's schema, SHALL check that the list served by `/v1/models` equals the cost map registered in LiteLLM on every replica after a model map reload, and SHALL check the capability table against the catalog.
+The suite SHALL test the catalog conversion to LiteLLM's schema and SHALL check the capability table against the catalog. After a model map reload, for a fixed test caller, every model in that caller's `/v1/models` list SHALL have the same context window, max output, prices and reasoning flag as the cost map registered on every LiteLLM replica.
 
 #### Scenario: Exposed metadata drifts
 - **WHEN** `/v1/models` reports a context window different from the one a LiteLLM replica uses for that model

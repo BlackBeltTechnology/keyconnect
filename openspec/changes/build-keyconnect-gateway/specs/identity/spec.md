@@ -1,7 +1,7 @@
 # identity Specification
 
 ## Purpose
-Defines who a KeyConnect user is: human login through Keycloak, the user's group and admin role taken from Keycloak, groups as isolated tenants with admins as the one read-only cross-tenant exception, the mapping of groups, admins and API keys onto LiteLLM teams, internal users and virtual keys, how group changes propagate, and how API keys and other secrets are handled.
+Defines who a KeyConnect user is: human login through Keycloak, the user's group and admin role defined in Keycloak and resolved by KeyConnect from its synced membership store, groups as isolated tenants keyed by Keycloak group id with admins as the one cross-tenant reading exception, the mapping of groups, admins and API keys onto LiteLLM teams, internal users and virtual keys, how group changes propagate, and how API keys and other secrets are handled.
 
 ## ADDED Requirements
 
@@ -17,29 +17,56 @@ KeyConnect SHALL authenticate people only through Keycloak over OIDC. Keycloak S
 - **WHEN** the realm federates GitHub and a user picks "Continue with GitHub" on the Keycloak login page
 - **THEN** the user is signed in to KeyConnect with the identity Keycloak returns
 
-### Requirement: Group and admin role come only from Keycloak
-For web and desktop requests KeyConnect SHALL take a user's identity, group and admin role from the validated Keycloak token, never from request parameters. KeyConnect SHALL store no group membership or role of its own beyond the synced copy used for model requests. The admin role SHALL be the Keycloak `keyconnect-admin` role.
+### Requirement: Group and admin role are resolved from the synced membership store
+Groups and the `keyconnect-admin` role SHALL be defined in Keycloak. On every web, desktop and model request KeyConnect SHALL resolve the caller's group and role from its own synced membership store, updated by the Keycloak event listener and the 5-minute sync, and SHALL NOT take them from token claims or request parameters. The user's identity SHALL come from the validated token or API key.
 
 #### Scenario: Admin role granted in Keycloak
-- **WHEN** a user's token carries the `keyconnect-admin` role
-- **THEN** KeyConnect treats the user as an admin
-- **AND** a user whose token lacks that role is treated as a member
+- **WHEN** an admin gives user Ben the `keyconnect-admin` role in Keycloak and the event reaches keyconnect-api
+- **THEN** KeyConnect treats Ben as an admin on his next request
+- **AND** a user without that role in the membership store is treated as a member
 
 #### Scenario: Group value in the request is ignored
 - **WHEN** a member of "platform" sends a web request whose query names group "data"
-- **THEN** KeyConnect uses the group "platform" from the token
+- **THEN** KeyConnect uses the group "platform" from the membership store
 
-### Requirement: Each user belongs to exactly one group
-Each user SHALL belong to exactly one Keycloak group, which is the user's tenant. A member in no group or in two or more groups SHALL be denied with 403 and the message "Your account needs exactly one group", and SHALL get no accounts, models, sharing or usage data.
+#### Scenario: Stale group claim in a token is ignored
+- **WHEN** Ana is moved from "platform" to "data" while her web session still holds an access token issued before the move
+- **THEN** her next web or desktop API request is served for group "data" and returns no "platform" data
+
+### Requirement: Tenants are keyed by Keycloak group id
+KeyConnect SHALL key each tenant by its Keycloak group id, not its name. Renaming a group SHALL keep its members, accounts, keys, gifts, queue, usage history and LiteLLM team.
+
+#### Scenario: Group renamed
+- **WHEN** an admin renames group "platform" to "core" in Keycloak
+- **THEN** after the event is applied the group shows as "core" with the same members, accounts, keys, gifts and usage history
+
+### Requirement: Each member belongs to exactly one group
+Each member SHALL belong to exactly one Keycloak group, which is the member's tenant. Nested subgroups SHALL NOT be used: membership in a subgroup and its parent counts as two groups. A member in no group or in two or more groups SHALL be denied with 403 and the message "Your account needs exactly one group", and SHALL get no accounts, models, sharing or usage data.
 
 #### Scenario: Member signed in without a group
-- **WHEN** a member who is in no Keycloak group calls `/api/accounts`
+- **WHEN** a member who is in no Keycloak group calls `/api/web/accounts`
 - **THEN** the response is 403 with "Your account needs exactly one group"
 - **AND** no accounts, models, sharing or usage data are returned
 
 #### Scenario: Member in two groups
 - **WHEN** a member who is in groups "platform" and "data" calls any KeyConnect API route
 - **THEN** the response is 403 with "Your account needs exactly one group"
+
+#### Scenario: Member of a subgroup
+- **WHEN** a member is in subgroup "platform/infra" and therefore also in its parent "platform"
+- **THEN** KeyConnect counts two groups and the response is 403 with "Your account needs exactly one group"
+
+### Requirement: A user without exactly one group loses shared state
+When a user ends up in no group or in two or more groups, KeyConnect SHALL suspend the user's API keys, end gifts the user gave and received, close the user's open asks and clear the user's queue and pins. This SHALL apply to members and admins alike.
+
+#### Scenario: User removed from every group
+- **WHEN** an admin removes Ana from her only group "platform"
+- **THEN** Ana's API keys are suspended and model requests with them are rejected with 401
+- **AND** her gifts given and received are ended, her open asks are closed and her queue is cleared
+
+#### Scenario: User added to a second group
+- **WHEN** Ana of "platform" is also added to "data"
+- **THEN** Ana's API keys are suspended and her gifts, asks and queue are ended as for a user in no group
 
 ### Requirement: Groups are isolated tenants
 Inside a group everyone SHALL see everyone: members, accounts, sharing and usage. A member SHALL never see another group's people, accounts or usage, and model requests SHALL only use accounts of the caller's group. There SHALL be no visibility settings and no group-to-group grants. Enforcement on each request is defined in web-security.
@@ -52,8 +79,8 @@ Inside a group everyone SHALL see everyone: members, accounts, sharing and usage
 - **WHEN** a member of "platform" sends a model request with their API key and only group "data" has an account with free room for that model
 - **THEN** the request is not routed to the "data" account
 
-### Requirement: Admins are the read-only cross-tenant exception
-A `keyconnect-admin` user SHALL be able to read all groups: the "All groups" metrics scope and the LiteLLM admin site. An admin's own API keys, routing and sharing SHALL stay inside the admin's own group. An admin with no group SHALL be able to read but SHALL NOT be able to create API keys or send model requests.
+### Requirement: Admins read all groups in KeyConnect
+A `keyconnect-admin` user SHALL be read-only in KeyConnect across groups: the "All groups" metrics scope. In the LiteLLM admin site the admin is `proxy_admin` and can write; drift is reconciled (see litellm-admin). An admin's own API keys, routing and sharing SHALL stay inside the admin's own group.
 
 #### Scenario: Admin sees all groups
 - **WHEN** a user with the `keyconnect-admin` role in group "platform" views usage
@@ -63,33 +90,63 @@ A `keyconnect-admin` user SHALL be able to read all groups: the "All groups" met
 - **WHEN** an admin in group "platform" sends a model request and only group "data" has an account with free room
 - **THEN** the request is not routed to the "data" account
 
-#### Scenario: Admin without a group
-- **WHEN** an admin in no group opens the API access page and tries to create a key
-- **THEN** the admin can read metrics for all groups
-- **AND** key creation is refused with 403 "Your account needs exactly one group"
+#### Scenario: Admin edits in the LiteLLM admin site
+- **WHEN** an admin deletes Ben's key "laptop" of group "data" in the LiteLLM admin site
+- **THEN** LiteLLM accepts the deletion and KeyConnect lists "laptop" as Revoked at the next reconcile
+
+### Requirement: An admin without a group can only read all groups
+An admin in no group SHALL get empty results with the message "You have no group" for usage scopes "me" and "group", SHALL be able to use scope "all", and SHALL NOT be able to create API keys or send model requests.
+
+#### Scenario: Admin without a group reads metrics
+- **WHEN** an admin in no group requests usage with scope "group" and then with scope "all"
+- **THEN** scope "group" returns no data with "You have no group"
+- **AND** scope "all" returns usage for every group
+
+#### Scenario: Admin without a group creates a key
+- **WHEN** an admin in no group tries to create an API key on the API access page
+- **THEN** key creation is refused with 403 "Your account needs exactly one group"
 
 ### Requirement: Groups are mirrored into LiteLLM teams
-KeyConnect SHALL mirror each Keycloak group into exactly one LiteLLM team and keep teams in step with Keycloak. Members SHALL NOT be created as LiteLLM users. Sync timing and repair of edits are defined in litellm-admin.
+KeyConnect SHALL mirror each Keycloak group, by group id, into exactly one LiteLLM team and keep teams in step with Keycloak. Members SHALL NOT be created as LiteLLM users. Sync timing and repair of edits are defined in litellm-admin.
 
 #### Scenario: New group appears as a LiteLLM team
 - **WHEN** an admin creates group "research" in Keycloak and adds member Ana to it
 - **THEN** after the next sync LiteLLM has one team for "research"
 - **AND** LiteLLM has no internal user for Ana
 
+### Requirement: Deleting a group shuts its tenant down
+When a Keycloak group is deleted, KeyConnect SHALL deny its members, suspend their API keys, end gifts and asks on the group's accounts, pause the group's accounts and notify the account owners.
+
+#### Scenario: Group deleted
+- **WHEN** an admin deletes group "research" with members Ana and Ben and Ana's Claude Max account
+- **THEN** Ana and Ben get 403 "Your account needs exactly one group" and their API keys are suspended
+- **AND** Ana's account is paused, its gifts and asks end and Ana is notified
+
 ### Requirement: Only admins are LiteLLM internal users
-Only `keyconnect-admin` users SHALL exist as LiteLLM internal users, with role `proxy_admin`, created and removed by sync. If granting the role would make more than 5 LiteLLM internal users, the sync SHALL refuse the new admin, log it and show the message "LiteLLM allows at most 5 admin users on the free SSO tier".
+Only `keyconnect-admin` users SHALL exist as LiteLLM internal users, with role `proxy_admin`, created and removed by sync. If granting the role would make more than 5 LiteLLM internal users, the sync SHALL create no LiteLLM user for the new admin, log it and show "LiteLLM allows at most 5 admin users on the free SSO tier". That admin SHALL keep the KeyConnect admin role (All groups).
 
 #### Scenario: Admin role removed
 - **WHEN** an admin loses the `keyconnect-admin` role in Keycloak
 - **THEN** after the next sync the matching LiteLLM internal user is removed
 
-#### Scenario: Sixth admin refused
+#### Scenario: Sixth admin refused in LiteLLM
 - **WHEN** 5 admins exist and a sixth user is given the `keyconnect-admin` role
-- **THEN** no LiteLLM internal user is created for the sixth user
-- **AND** the refusal is logged with "LiteLLM allows at most 5 admin users on the free SSO tier"
+- **THEN** no LiteLLM internal user is created for the sixth user and the refusal is logged with "LiteLLM allows at most 5 admin users on the free SSO tier"
+- **AND** the sixth user can still choose "All groups" in the metrics and is told that LiteLLM admin access is full
+
+### Requirement: Keycloak events reach KeyConnect only signed and internally
+The Keycloak event listener SHALL call keyconnect-api at `/internal/keycloak-events` on the internal compose network only, signed with an HMAC over the body using a shared secret. keyconnect-api SHALL reject and log any call without a valid signature. Caddy SHALL answer 404 for `/internal/*`.
+
+#### Scenario: Unsigned event rejected
+- **WHEN** a container on the compose network posts a group-change event to `/internal/keycloak-events` without a signature
+- **THEN** keyconnect-api rejects it, logs the rejection and changes no membership
+
+#### Scenario: Event path not reachable from outside
+- **WHEN** a client on the internet requests `https://<domain>/internal/keycloak-events`
+- **THEN** Caddy answers 404
 
 ### Requirement: Group changes propagate immediately
-On a Keycloak group change or user disable, delivered by the Keycloak event listener webhook to keyconnect-api with the 5-minute sync as backstop, KeyConnect SHALL move the user's API keys to the new team (or revoke them on disable), end gifts given and received, close open asks, clear the user's queue and pins, and move the user's own accounts to the new group.
+On a Keycloak group change or user disable, delivered by the event listener with the 5-minute sync as backstop, KeyConnect SHALL update its membership store, move the user's API keys to the new team (or revoke them on disable), end gifts given and received, close open asks, clear the user's queue and pins, and move the user's own accounts to the new group.
 
 #### Scenario: Member moved to another group
 - **WHEN** an admin moves member Ana from "platform" to "data" in Keycloak
@@ -97,26 +154,26 @@ On a Keycloak group change or user disable, delivered by the Keycloak event list
 
 #### Scenario: Disabled user loses model access
 - **WHEN** an admin disables user Ana in Keycloak
-- **THEN** Ana's API keys are revoked and model requests with them are rejected with 401
+- **THEN** Ana's API keys are revoked and within 60 seconds model requests with them are rejected with 401 on every LiteLLM replica
 
 #### Scenario: Missed event caught by the sync
-- **WHEN** the webhook for a group change is lost
+- **WHEN** the event for a group change is lost
 - **THEN** the change is applied by the next 5-minute sync
 
-### Requirement: Model requests use the synced group mapping
-Group membership for model requests SHALL come from the synced API key to team mapping in LiteLLM, not from a Keycloak token. The mapping SHALL be updated within 10 seconds of a Keycloak event in normal operation and within 5 minutes in the worst case.
+### Requirement: Model requests use the synced group membership
+Group membership for model requests SHALL come from KeyConnect's synced membership store and the matching API key to team mapping in LiteLLM, not from a Keycloak token. Both SHALL be updated within 10 seconds of a Keycloak event in normal operation and within 5 minutes in the worst case.
 
 #### Scenario: Request right after a group move
-- **WHEN** Ana is moved from "platform" to "data" and the webhook is delivered
+- **WHEN** Ana is moved from "platform" to "data" and the event is delivered
 - **THEN** within 10 seconds Ana's model requests are routed only to accounts of "data"
 
 ### Requirement: API keys are LiteLLM team keys bound to one user
-Each KeyConnect API key SHALL be exactly one LiteLLM virtual key of the team of the user's group, carrying `kc_user` metadata that names its owner. KeyConnect SHALL NOT replace LiteLLM key checking with custom authentication, so LiteLLM spend logs and its admin site keep working per key.
+Each KeyConnect API key SHALL be exactly one LiteLLM virtual key of the team of the user's group, carrying `kc_user` metadata that names its owner. KeyConnect SHALL NOT replace LiteLLM key checking with custom authentication, so LiteLLM's admin site keeps working per key.
 
 #### Scenario: Key created in the web client
 - **WHEN** a signed-in member of "platform" creates an API key named "laptop" on the API access page
 - **THEN** one LiteLLM virtual key exists for it in the "platform" team with `kc_user` set to that member
-- **AND** spend for requests made with it appears under that key in LiteLLM
+- **AND** requests made with it appear under that key in the LiteLLM admin site
 
 #### Scenario: Model list follows the key's group
 - **WHEN** a client calls `GET /v1/models` with a user's API key
@@ -134,22 +191,23 @@ KeyConnect SHALL request LiteLLM virtual key values with the prefix `sk-kc-` if 
 - **THEN** the issued key starts with `sk-` and the clients show that prefix
 
 ### Requirement: Every API key has default request limits
-Every API key SHALL be created with LiteLLM key limits of 120 requests per minute and at most 8 parallel requests, enforced by LiteLLM.
+Every API key SHALL be created with LiteLLM key limits of 120 requests per minute and at most 8 parallel requests, enforced by LiteLLM on top of plan concurrency. These rejections SHALL be classed as origin `litellm` and SHALL NOT set a cooldown on any account.
 
 #### Scenario: Requests per minute exceeded
 - **WHEN** a key sends its 121st request within one minute
 - **THEN** LiteLLM rejects that request with 429
+- **AND** no account is put into cooldown
 
 #### Scenario: Parallel requests exceeded
 - **WHEN** a key has 8 requests in flight and sends a ninth
-- **THEN** LiteLLM rejects the ninth request with 429
+- **THEN** LiteLLM rejects the ninth request with 429 before routing
 
 ### Requirement: API key secrets are shown once
 The full API key SHALL be shown to its owner exactly once, at creation, with the advice to copy it now. Afterwards KeyConnect SHALL show only the key's prefix, name, models, last use and status, and SHALL NOT return the full key through any page or API. Keys SHALL be stored only in hashed or encrypted form.
 
 #### Scenario: Key shown once
 - **WHEN** a user creates a key
-- **THEN** the full key starting with `sk-kc-` is shown with "Copy it now, it won't be shown again."
+- **THEN** the full key starting with the issued prefix is shown with "Copy it now, it won't be shown again."
 - **AND** reloading the API access page shows only the key prefix followed by an ellipsis
 
 #### Scenario: No API returns a stored key
@@ -157,19 +215,19 @@ The full API key SHALL be shown to its owner exactly once, at creation, with the
 - **THEN** the response contains the key prefix and metadata but never the full key
 
 ### Requirement: Users can revoke their API keys
-A user SHALL be able to revoke any of their own active API keys. Revoking SHALL delete the key in LiteLLM and invalidate LiteLLM's key cache, so the key stops working within 60 seconds on every LiteLLM replica. The key SHALL remain listed with status "Revoked".
+A user SHALL be able to revoke any of their own active API keys. Revoking SHALL delete the key in LiteLLM, invalidate LiteLLM's key cache and KeyConnect's `/v1/models` key cache, so the key stops working within 60 seconds on every LiteLLM replica. The key SHALL remain listed with status "Revoked".
 
 #### Scenario: Revoked key stops working on every replica
 - **WHEN** a user revokes the key named "laptop" in a stack with 2 LiteLLM replicas
-- **THEN** within 60 seconds model requests with that key are rejected with 401 on both replicas
+- **THEN** within 60 seconds model requests with that key are rejected with 401 on both replicas and `GET /v1/models` with it is rejected with 401
 - **AND** the key list shows "laptop" with status "Revoked" and no Revoke button
 
 ### Requirement: Secrets stay out of images, clients and responses
-Provider credentials and API keys SHALL be encrypted at rest and never returned after creation. Deployment secrets (OIDC client secrets, database passwords, encryption keys, the benchmark key) SHALL come from the environment file or Docker secrets and SHALL NOT be built into images or installers. The desktop app SHALL hold no API keys.
+Provider credentials and API keys SHALL be encrypted at rest in KeyConnect's database and never returned by KeyConnect after creation. Deployment secrets (OIDC client secrets, database passwords, encryption keys, the event-listener HMAC secret, the benchmark key) SHALL come from the environment file or Docker secrets and SHALL NOT be built into images or installers. The desktop app SHALL hold no API keys.
 
 #### Scenario: Image contains no secrets
 - **WHEN** a released KeyConnect image or installer is inspected
-- **THEN** it contains no OIDC client secret, database password, encryption key or API key
+- **THEN** it contains no OIDC client secret, database password, encryption key, HMAC secret or API key
 
 #### Scenario: Provider credential not returned
 - **WHEN** any client lists a user's connected subscription accounts

@@ -8,11 +8,19 @@ import { me, openAsks } from "../data/mock.js";
 import { state, render, toast, themeButton } from "../app.js";
 
 const VERSION = "0.9.0";
+// files: [label, file name, size, updates automatically?]. files[0] is the default download for the OS.
+const AUTO = true, MANUAL = false;
 const PLATFORMS = {
-  mac: { name: "macOS", icon: "brand-apple", req: "macOS 12+, Apple silicon and Intel", files: [["Universal .dmg", `KeyConnect-${VERSION}-universal.dmg`, "14.2 MB"]] },
-  windows: { name: "Windows", icon: "brand-windows", req: "Windows 10 or 11", files: [["x64 .msi", `KeyConnect-${VERSION}-x64.msi`, "9.8 MB"], ["ARM64 .msi", `KeyConnect-${VERSION}-arm64.msi`, "9.6 MB"]] },
-  linux: { name: "Linux", icon: "terminal-2", req: "x64 and ARM64", files: [["AppImage", `KeyConnect-${VERSION}-x86_64.AppImage`, "16.4 MB"], [".deb", `keyconnect_${VERSION}_amd64.deb`, "10.1 MB"], [".rpm", `keyconnect-${VERSION}.x86_64.rpm`, "10.3 MB"]] },
+  mac: { name: "macOS", icon: "brand-apple", req: "macOS 12+, Apple silicon and Intel", files: [["Universal .dmg", `KeyConnect-${VERSION}-universal.dmg`, "14.2 MB", AUTO]] },
+  windows: { name: "Windows", icon: "brand-windows", req: "Windows 10 or 11, x64", files: [["x64 .msi", `KeyConnect-${VERSION}-x64.msi`, "9.8 MB", AUTO], ["ARM64 .msi", `KeyConnect-${VERSION}-arm64.msi`, "9.6 MB", AUTO]] },
+  linux: { name: "Linux", icon: "terminal-2", req: "AppImage for x64. Other formats and ARM64 are listed below.", files: [
+    ["AppImage x64", `KeyConnect-${VERSION}-x86_64.AppImage`, "16.4 MB", AUTO], ["AppImage ARM64", `KeyConnect-${VERSION}-aarch64.AppImage`, "16.1 MB", AUTO],
+    [".deb x64", `keyconnect_${VERSION}_amd64.deb`, "10.1 MB", MANUAL], [".deb ARM64", `keyconnect_${VERSION}_arm64.deb`, "9.9 MB", MANUAL],
+    [".rpm x64", `keyconnect-${VERSION}.x86_64.rpm`, "10.3 MB", MANUAL], [".rpm ARM64", `keyconnect-${VERSION}.aarch64.rpm`, "10.0 MB", MANUAL]] },
 };
+const updateNote = (auto) => (auto ? "Updates itself" : "Shows \"Update available\"; download it here");
+const GPG_FPR = "7A3C 91E2 4B0D 5F68 C1A9  2E47 D803 6B5F 19C4 E2A0";
+const VERIFY_CMD = "gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --check --ignore-missing SHA256SUMS";
 export const detectOS = () => {
   const ua = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || "").toLowerCase();
   return ua.includes("win") ? "windows" : ua.includes("linux") || ua.includes("x11") ? "linux" : "mac";
@@ -83,24 +91,32 @@ function signInCard() {
 /** Web client page: download the desktop app (generic installers, served by this server via signed URLs). */
 export const download = () => {
   const os = state.ui.os || detectOS(); const p = PLATFORMS[os];
-  const all = Object.values(PLATFORMS).flatMap((x) => x.files.map(([label, file, size]) => ({ os: x.name, label, file, size })));
+  const all = Object.values(PLATFORMS).flatMap((x) => x.files.map(([label, file, size, auto]) => ({ os: x.name, label, file, size, auto })));
+  const alt = os === "windows" ? html`<p style="font-size:var(--text-sm)">On an ARM64 PC? <a href="#/download" data-action="download" data-file="${p.files[1][1]}">Download the ARM64 .msi</a></p>`
+    : os === "linux" ? html`<p style="font-size:var(--text-sm)">Need .deb, .rpm or ARM64? <a href="#/download" data-action="dl-all">See all Linux downloads</a></p>` : "";
   return html`${pageHead({ title: "Desktop app", desc: "Runs quietly in the background: notifies you about share requests and expiring logins, with quick actions for your accounts and requests. Tools connect through API access, not the app." })}
   <div class="stack-lg">${asksNote(openAsks)}<div class="grid grid-2">
     ${panel({ title: "Get the desktop app", sub: `Version ${VERSION}`, icon: "download", body: html`<div class="stack-lg">
       ${segmented(Object.entries(PLATFORMS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system")}
       ${button({ label: `Download for ${p.name}`, icon: "download", variant: "primary", action: "download", attrs: `data-file="${p.files[0][1]}" style="height:44px;width:100%"` })}
-      <p class="faint" style="font-size:var(--text-xs);margin-top:calc(-1 * var(--space-3))">${p.req}</p>
+      <p class="faint" style="font-size:var(--text-xs);margin-top:calc(-1 * var(--space-3))">${p.req}</p>${alt}
       <div class="stack" style="gap:var(--space-2)">${button({ label: "Open in app", icon: "external-link", action: "open-app", attrs: 'style="width:100%"' })}
         <p class="faint" style="font-size:var(--text-xs)">Already installed? This opens the app with this server's address. Confirm it there and sign in.</p></div></div>` })}
     ${panel({ title: "Connect to this server", sub: "Only needed if you don't use Open in app", icon: "plug", body: html`<div class="stack-lg">
-      ${kv([["Server", "keyconnect.example.com"], ["Signed in as", `${me.name} · ${me.group}`], ["Updates", "Automatic, from this server"]])}
+      ${kv([["Server", "keyconnect.example.com"], ["Signed in as", `${me.name} · ${me.group}`], ["Updates", "From this server. macOS, Windows and AppImage update automatically; .deb and .rpm show \"Update available\" and you download it here."]])}
       ${copyable("https://keyconnect.example.com")}</div>` })}
   </div>
-  ${panel({ title: "All downloads", sub: "The same installers work for every team.", flush: true, body: table({ caption: "All installers", columns: [
+  ${panel({ id: "all-downloads", title: "All downloads", sub: "The same installers work for every team.", flush: true, body: table({ caption: "All installers", columns: [
     { label: "System", key: "os" }, { label: "Package", key: "label" }, { label: "File", render: (r) => html`<code>${r.file}</code>` },
-    { label: "Size", key: "size", align: "right" },
+    { label: "Size", key: "size", align: "right" }, { label: "Updates", render: (r) => updateNote(r.auto) },
     { label: "", align: "right", render: (r) => button({ label: "Download", icon: "download", size: "sm", action: "download", attrs: `data-file="${r.file}"` }) },
-  ], rows: all }) })}</div>`;
+  ], rows: all }) })}
+  ${panel({ title: "Verify your download", sub: "Optional. macOS and Windows installers are signed and checked by the system; Linux files are covered by a GPG-signed checksum list.", icon: "shield-check", body: html`<div class="stack-lg">
+    <div class="row wrap" style="gap:var(--space-4);font-size:var(--text-sm)"><a href="#/download" data-action="download" data-file="SHA256SUMS">${icon("file-text", "icon-sm")} SHA256SUMS</a>
+      <a href="#/download" data-action="download" data-file="SHA256SUMS.asc">${icon("file-text", "icon-sm")} SHA256SUMS.asc (signature)</a>
+      <a href="#/download" data-action="download" data-file="keyconnect-release.asc">${icon("key", "icon-sm")} Public key</a></div>
+    ${kv([["GPG key fingerprint", html`<code>${GPG_FPR}</code>`]])}
+    <div class="stack" style="gap:var(--space-2)"><span class="faint" style="font-size:var(--text-sm)">In the download folder, after importing the public key:</span>${copyable(VERIFY_CMD, "Copy verify command")}</div></div>` })}</div>`;
 };
 
 /** Mock form flow: password step, then a TOTP step. Real validation happens in Keycloak. */
@@ -125,6 +141,7 @@ export const actions = {
   "login-forgot": () => toast("Reset link sent", "If the address is registered, an email is on its way.", "circle-check"),
   "sign-in": () => { state.ui.login = null; location.hash = "#/metrics"; },
   "dl-os": (el) => { state.ui.os = el.dataset.value; render(); },
+  "dl-all": () => document.getElementById("all-downloads")?.scrollIntoView({ behavior: "smooth" }),
   download: (el) => toast("Download started", el.dataset.file, "download"),
   "open-app": () => toast("Opening KeyConnect", "keyconnect://open?server=https://keyconnect.example.com", "external-link"),
 };

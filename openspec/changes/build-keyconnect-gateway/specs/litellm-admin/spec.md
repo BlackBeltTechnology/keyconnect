@@ -1,7 +1,7 @@
 # litellm-admin Specification
 
 ## Purpose
-Defines administration of KeyConnect: LiteLLM's own admin site is the only admin interface, on its own subdomain, for admins only, unlinked from KeyConnect; the auth gate in front of every host; where each admin job lives; and how KeyConnect reconciles the data it owns in LiteLLM.
+Defines administration of KeyConnect: LiteLLM's own admin site is the only admin interface, on its own subdomain, for admins only, unlinked from KeyConnect; the hosts, route classes and the auth gate in front of the admin hosts; admin sign-in and break-glass access; where each admin job lives; and how KeyConnect reconciles the data it owns in LiteLLM.
 
 ## ADDED Requirements
 
@@ -17,6 +17,13 @@ The web client and the desktop app SHALL have no admin pages or screens and SHAL
 - **WHEN** a user with the `keyconnect-admin` role opens the desktop app
 - **THEN** the app shows no Admin screen and no link to the LiteLLM admin site
 
+### Requirement: Admins are read-only in KeyConnect
+Admins SHALL be read-only in KeyConnect. In the LiteLLM admin site the `proxy_admin` role MAY write, and drift in KeyConnect-owned data SHALL be reconciled. An admin with no group SHALL get empty `me` and `group` metrics scopes with "You have no group", while the `all` scope works.
+
+#### Scenario: Admin without a group
+- **WHEN** an admin with no group opens the metrics tabs
+- **THEN** the `me` and `group` scopes show "You have no group" and the All groups scope shows data
+
 ### Requirement: LiteLLM admin site runs unchanged on its own subdomain
 The admin interface SHALL be LiteLLM's own admin site, unmodified, served at `gateway.<domain>` on the configurable KeyConnect domain. It SHALL show the KeyConnect logo for light and dark and the KeyConnect favicon, set only through LiteLLM's configuration.
 
@@ -25,35 +32,79 @@ The admin interface SHALL be LiteLLM's own admin site, unmodified, served at `ga
 - **THEN** LiteLLM's admin site loads with the KeyConnect logo and favicon
 - **AND** the KeyConnect web client at `https://keyconnect.example.com` is unaffected
 
-### Requirement: Hosts and the auth gate
-The proxy SHALL serve three hosts: `<domain>` (web client, `/api`, `/auth`, `/v1`), `gateway.<domain>` (LiteLLM admin site) and `kcadmin.<domain>` (Keycloak admin console). Every request SHALL pass Caddy `forward_auth` to keyconnect-api `/internal/authz`. Caddy SHALL trust no proxies, so the client IP is Caddy's remote address.
+### Requirement: Three hosts
+The proxy SHALL serve three hosts: `<domain>` (web client, `/api`, `/auth`, `/v1`), `gateway.<domain>` (LiteLLM admin site) and `kcadmin.<domain>` (Keycloak admin console). Caddy path matchers SHALL be segment-exact (for example `/api/*`).
 
 #### Scenario: Keycloak admin console only on its host
 - **WHEN** a browser requests `https://keyconnect.example.com/auth/admin/`
 - **THEN** the proxy blocks it
 - **AND** the Keycloak admin console is reachable only at `https://kcadmin.keyconnect.example.com`
 
+#### Scenario: Segment-exact matcher
+- **WHEN** a client requests `https://keyconnect.example.com/apix/status`
+- **THEN** the request is not handled by the `/api/*` route
+
+### Requirement: Auth gate only on the admin hosts
+Caddy `forward_auth` to keyconnect-api `/internal/authz` SHALL apply only to `gateway.<domain>` and `kcadmin.<domain>`. On `<domain>`, `/v1` MUST NOT pass through keyconnect-api except `GET /v1/models` and `GET /v1/models/{id}`; model requests are authenticated by LiteLLM virtual keys. Route classes for `<domain>` are defined by `web-security`.
+
+#### Scenario: Inference while keyconnect-api is down
+- **WHEN** keyconnect-api is stopped and a client sends `POST /v1/responses` with a valid API key to `<domain>`
+- **THEN** the request reaches LiteLLM without a call to `/internal/authz`
+
+### Requirement: Internal paths not exposed
+Paths under `/internal/*` SHALL be reachable only on the internal compose network. Caddy MUST answer HTTP 404 for `/internal/*` on every public host.
+
+#### Scenario: External call to the authz endpoint
+- **WHEN** a client sends `GET https://keyconnect.example.com/internal/authz` with crafted forwarding headers
+- **THEN** Caddy answers HTTP 404 and keyconnect-api never receives it
+
+### Requirement: Trusted proxies are an operator setting
+Caddy `trusted_proxies` SHALL be an operator setting with default none. With the default, the client IP MUST be Caddy's remote address.
+
 #### Scenario: Spoofed forwarding header
-- **WHEN** a client sends `X-Forwarded-For: 10.0.0.1` from address 203.0.113.7
+- **WHEN** `trusted_proxies` is unset and a client sends `X-Forwarded-For: 10.0.0.1` from address 203.0.113.7
 - **THEN** keyconnect-api treats 203.0.113.7 as the client IP
 
 ### Requirement: Admin hosts need an admin session
-`gateway.<domain>` and `kcadmin.<domain>` SHALL require their own host-scoped OIDC session cookie issued only to a user with the `keyconnect-admin` role, a completed second factor and a recent sign-in (see `web-security`). LiteLLM UI login with a virtual key MUST be disabled.
+The auth gate SHALL authenticate admins on `gateway.<domain>` and `kcadmin.<domain>` through the OIDC client `kc-gate` and issue a host-scoped session only to a user with the `keyconnect-admin` role, an `acr` value proving a second factor, and a sign-in within `max_age` 12 hours (see `web-security`). An admin without MFA SHALL get Keycloak's required action to enrol it.
 
 #### Scenario: Member is refused
 - **WHEN** a member without the `keyconnect-admin` role opens `https://gateway.keyconnect.example.com`
 - **THEN** the auth gate refuses access and no admin site page is shown
 
+#### Scenario: Sign-in older than 12 hours
+- **WHEN** an admin's last Keycloak sign-in was 13 hours ago and they open `https://gateway.keyconnect.example.com`
+- **THEN** the gate sends them to Keycloak to sign in again
+
+#### Scenario: Admin without a second factor
+- **WHEN** a `keyconnect-admin` user with no second factor configured signs in at the gate
+- **THEN** Keycloak asks them to enrol a second factor before the gate issues a session
+
+### Requirement: LiteLLM admin site signs in with its own SSO
+After the gate, LiteLLM's admin site SHALL sign the admin in with its own SSO against the same Keycloak through the OIDC client `litellm-admin`, silently because the Keycloak session exists. LiteLLM UI login with a password, the master key or a virtual key MUST be blocked at the gate.
+
 #### Scenario: Admin signs in with SSO
-- **WHEN** a user with the `keyconnect-admin` role and a second factor opens `https://gateway.keyconnect.example.com`
-- **THEN** they sign in through the same Keycloak login used for KeyConnect
+- **WHEN** a user with the `keyconnect-admin` role and a gate session opens `https://gateway.keyconnect.example.com`
+- **THEN** LiteLLM's SSO completes against Keycloak without asking for credentials again
+
+#### Scenario: Master key login refused
+- **WHEN** someone with a gate session submits the master key to the LiteLLM UI login form
+- **THEN** the gate blocks the login request and LiteLLM never receives it
 
 #### Scenario: Virtual key login refused
 - **WHEN** someone tries to sign in to the LiteLLM admin site with a virtual key
 - **THEN** the sign-in is refused
 
+### Requirement: Break-glass and bootstrap access
+The first Keycloak admin SHALL be created with `kc.sh bootstrap-admin`. For break-glass, the LiteLLM UI SHALL be reachable on an internal port through an SSH tunnel with the master key, never on a public host. Both procedures SHALL be documented in `docs/deploy.md`.
+
+#### Scenario: Keycloak unavailable
+- **WHEN** Keycloak is down and an operator opens an SSH tunnel to the LiteLLM internal port
+- **THEN** the operator can sign in to the LiteLLM UI with the master key through the tunnel
+- **AND** the same internal port is not reachable from any public host
+
 ### Requirement: Management paths blocked on the main host
-LiteLLM management paths (`/key/*`, `/model/*`, `/team/*`, `/user/*`, `/reload/*`, `/config/*`, `/global/*`, `/spend/*` and other non-inference paths) SHALL be blocked on `<domain>` and allowed on `gateway.<domain>` only for an admin session. keyconnect-api SHALL reach LiteLLM management only on the internal compose network.
+On `<domain>` only the `/v1` allowlist defined by `gateway-runtime` SHALL reach LiteLLM; every LiteLLM management path (such as `/key/*`, `/model/*`, `/team/*`, `/user/*`, `/reload/*`, `/config/*`, `/global/*` and `/spend/*`) MUST be blocked there and allowed on `gateway.<domain>` only for an admin session. keyconnect-api SHALL reach LiteLLM management only on the internal compose network.
 
 #### Scenario: Management call on the main host
 - **WHEN** a client sends `POST https://keyconnect.example.com/key/generate` with any credential
@@ -82,24 +133,25 @@ Only `keyconnect-admin` users SHALL exist as LiteLLM internal users, with role `
 - **THEN** the next sync removes that user's LiteLLM internal user
 
 ### Requirement: At most 5 admins
-KeyConnect SHALL stay within LiteLLM's 5 free SSO users. When a 6th user gets the `keyconnect-admin` role, the sync SHALL NOT create a LiteLLM user for them and SHALL show a clear message and log it.
+KeyConnect SHALL stay within LiteLLM's 5 free SSO users. When a 6th user gets the `keyconnect-admin` role, the sync SHALL NOT create a LiteLLM user for them, SHALL log it and SHALL tell them that LiteLLM admin access is full. The 6th admin SHALL keep the KeyConnect admin role, including the All groups metrics scope.
 
 #### Scenario: Sixth admin
 - **WHEN** 5 admins exist and a 6th user is given the `keyconnect-admin` role
-- **THEN** the 6th user cannot sign in to the admin site and sees "KeyConnect supports at most 5 admins"
+- **THEN** the 6th user cannot sign in to the LiteLLM admin site and sees "LiteLLM admin access is full (at most 5 admins)"
 - **AND** the refusal is logged
+- **AND** the 6th user still sees the All groups metrics scope in the web client
 
 ### Requirement: Accounts are LiteLLM deployments with KeyConnect metadata
-Each connected account SHALL be exactly one wildcard LiteLLM deployment written by KeyConnect. Its `model_info` SHALL carry `kc_account`, `kc_owner`, `kc_group`, `kc_plan`, `kc_token_expires`, `kc_status`, `kc_windows` and `kc_models`, written at most every 5 minutes for display (enforcement uses KeyConnect's ledger, see `gateway-runtime`).
+Each connected account SHALL be exactly one wildcard LiteLLM deployment written by KeyConnect. Its `model_info` SHALL carry `kc_account`, `kc_owner`, `kc_group`, `kc_plan`, `kc_token_expires`, `kc_status` and `kc_models`, written only when account state changes and used for display (enforcement uses KeyConnect's ledger, see `gateway-runtime`). Admins see quota in the metrics tabs (All groups), not in model_info.
 
 #### Scenario: Claude Max account connected
 - **WHEN** owner Ana in group "platform" connects a Claude Max subscription
 - **THEN** LiteLLM has one `anthropic/*` deployment for it
-- **AND** its `model_info` shows `kc_owner` Ana, `kc_group` "platform", the plan, the token expiry, the status, the quota windows and the allowed models
+- **AND** its `model_info` shows `kc_owner` Ana, `kc_group` "platform", the plan, the token expiry, the status and the allowed models
 
 #### Scenario: Status change visible to the admin
 - **WHEN** the account's login expires and it needs the owner to sign in again
-- **THEN** the deployment's `kc_status` and `kc_token_expires` in the admin site reflect it within 5 minutes
+- **THEN** KeyConnect writes the new `kc_status` and `kc_token_expires` to the deployment when the state changes
 
 ### Requirement: Desired state per account
 KeyConnect SHALL keep a desired-state record per account with `admin_disabled` and `admin_removed` flags. Reconcile SHALL overwrite only the credentials and `kc_*` fields of active accounts and MUST NOT re-enable or recreate a deployment an admin disabled or deleted.
@@ -109,12 +161,23 @@ KeyConnect SHALL keep a desired-state record per account with `admin_disabled` a
 - **THEN** reconcile leaves the deployment disabled
 
 ### Requirement: Admin disables an account
-When an admin disables an account deployment in the LiteLLM admin site, KeyConnect SHALL set `admin_disabled`, stop routing to the account and show the owner that the account is paused by an admin.
+An admin SHALL disable an account by setting `kc_status: paused` in the deployment's `model_info` in the LiteLLM admin site, unless a spike finds a native LiteLLM disable flag, which is then used instead. KeyConnect SHALL then set `admin_disabled`, stop routing to the account and show the owner that the account is paused by an admin. Reconcile MUST NOT restore `kc_status` on such an account.
 
 #### Scenario: Admin disables an account
-- **WHEN** an admin disables Ana's account deployment in the admin site
+- **WHEN** an admin sets `kc_status: paused` in the `model_info` of Ana's account deployment in the admin site
 - **THEN** KeyConnect stops routing to it and Ana's desktop app shows the account as paused by an admin
 - **AND** the next reconcile does not re-enable it
+
+### Requirement: Admin delete detection
+KeyConnect SHALL detect an admin delete by comparing its desired-state record and its own write log with LiteLLM: a deployment missing after a successful KeyConnect write is an admin delete. When more than 20% of KeyConnect deployments vanish at once (a restore or crash), reconcile SHALL recreate them and raise an operator alert instead of marking them removed.
+
+#### Scenario: One deployment missing
+- **WHEN** 1 of 10 KeyConnect deployments is missing after KeyConnect's last successful write to it
+- **THEN** that account is treated as deleted by an admin
+
+#### Scenario: Mass disappearance
+- **WHEN** 3 of 10 KeyConnect deployments vanish between two reconciles
+- **THEN** reconcile recreates all 3 and raises an operator alert, and no account is marked "removed by admin"
 
 ### Requirement: Admin deletes an account
 When an admin deletes an account deployment, KeyConnect SHALL mark the account "removed by admin": polling and refresh stop, gifts on it end, queue entries for it are removed and the owner is notified. The account SHALL return only when the owner explicitly reconnects it.
@@ -168,11 +231,15 @@ Sharing rule percents SHALL be integers and multiples of 5, with 10 <= highestLi
 - **THEN** the value is rejected and the last valid rules stay in force
 
 ### Requirement: Lowered bounds clamp stored values
-When a sharing rule bound is lowered, stored limits and gifts above it SHALL be clamped to the new bound at the next sync and their owners notified.
+When a sharing rule bound is lowered, at the next sync the stored limit SHALL be clamped first; if the account's gifts then exceed the new limit, the newest gifts SHALL shrink first. Owners and receivers SHALL be notified and the clamp audited. System clamps are exempt from the rule that a limit cannot drop below its gifts.
 
 #### Scenario: Highest limit lowered
 - **WHEN** group "platform" lowers `highestLimit` from 80 to 60 and Ana's limit is 75
 - **THEN** at the next sync Ana's limit becomes 60 and Ana is notified
+
+#### Scenario: Gifts exceed the clamped limit
+- **WHEN** Ana's limit is clamped from 75 to 50 and her account carries an older gift of 30% to Ben and a newer gift of 30% to Cara
+- **THEN** Cara's gift shrinks to 20%, Ben's stays 30%, Ana, Ben and Cara are notified and an audit event records the clamp
 
 ### Requirement: People and groups are managed in Keycloak
 People, groups and roles SHALL be managed only in Keycloak. KeyConnect SHALL offer no screen to add, remove or move people or groups. Their mirroring into LiteLLM is defined in identity.
@@ -197,14 +264,25 @@ Deployment settings (Keycloak connection, model sources, benchmark key, notifica
 - **THEN** the change is a commit to the deployment configuration and its history is in git
 
 ### Requirement: One owner per thing
-Keycloak SHALL own people, groups and sharing rules. KeyConnect SHALL own virtual keys, key limits, teams, account deployments and the model map in LiteLLM. The LiteLLM admin site SHALL own aliases, fallbacks, guardrails, MCP servers and cache, and KeyConnect SHALL never change those.
+Keycloak SHALL own people, groups and sharing rules. KeyConnect SHALL own virtual keys, key limits, teams, account deployments and the model map in LiteLLM. The LiteLLM admin site SHALL own aliases, fallbacks, guardrails, MCP servers and cache, and KeyConnect SHALL change those only as the KeyConnect model group guard requires.
 
 #### Scenario: Admin-made alias is left alone
-- **WHEN** an admin creates a model alias and a fallback in the admin site
+- **WHEN** an admin creates a model alias and a fallback that stay within one provider family in the admin site
 - **THEN** every later reconcile leaves the alias and fallback unchanged
 
+### Requirement: KeyConnect model group guard
+On KeyConnect model groups the reconcile SHALL disable the response cache, content-modifying guardrails and any alias or fallback that crosses provider family, and SHALL log each change and raise an operator alert. Provider family is the provider that bills the account (Anthropic, OpenAI, Google, GitHub Copilot, Moonshot, Z.ai and so on).
+
+#### Scenario: Cross-family fallback
+- **WHEN** an admin adds a fallback from `anthropic/claude-sonnet-4-5` to `openai/gpt-4.1` in the admin site
+- **THEN** the next reconcile disables that fallback, logs it and raises an operator alert
+
+#### Scenario: Response cache enabled
+- **WHEN** an admin turns on the response cache for a KeyConnect model group
+- **THEN** the next reconcile turns it off, logs it and raises an operator alert
+
 ### Requirement: Reconcile every 5 minutes and after each change
-KeyConnect SHALL reconcile the LiteLLM data it owns every 5 minutes and right after each of its own changes. A conflicting edit made in LiteLLM to a KeyConnect-owned field (key limits, credentials, `kc_*` fields) SHALL be put back to KeyConnect's value and recorded as an audit event.
+KeyConnect SHALL reconcile the LiteLLM data it owns every 5 minutes and right after each of its own changes. A conflicting edit made in LiteLLM to a KeyConnect-owned field (key limits, credentials, `kc_*` fields) SHALL be put back to KeyConnect's value and recorded as an audit event, except an admin disable through `kc_status: paused`.
 
 #### Scenario: Edited key limit is put back
 - **WHEN** an admin raises the RPM limit of a KeyConnect-managed virtual key from 120 to 500 in the admin site
@@ -220,12 +298,12 @@ KeyConnect SHALL reconcile the LiteLLM data it owns every 5 minutes and right af
 - **THEN** a reconcile runs right after, without waiting for the 5-minute cycle
 
 ### Requirement: Admin audit sources
-The admin audit trail SHALL consist of Keycloak admin events, the git history of deployment configuration, and KeyConnect's append-only `audit_events` table (see `web-security`). Reconcile events SHALL name the actor from the `gateway.<domain>` auth gate access log when matched, else "unknown admin (LiteLLM admin site)".
+The admin audit trail SHALL consist of Keycloak admin events, the git history of deployment configuration, and KeyConnect's append-only `audit_events` table recording every key action, gift change, reconcile correction and Keycloak admin event (see `web-security`). Reconcile events SHALL name the actor, best effort, from a `gateway.<domain>` auth gate access log entry within 2 minutes of the edit, else "unknown admin (LiteLLM admin site)".
 
 #### Scenario: Tracing a sharing rule change
 - **WHEN** an auditor asks who changed group "platform"'s highest limit
 - **THEN** the Keycloak admin events show the admin, the time and the old and new value
 
 #### Scenario: Unmatched LiteLLM edit
-- **WHEN** reconcile restores a key limit and no admin request in the auth gate access log matches the edit
+- **WHEN** reconcile restores a key limit and no admin request in the auth gate access log falls within 2 minutes of the edit
 - **THEN** the audit event's actor is "unknown admin (LiteLLM admin site)"

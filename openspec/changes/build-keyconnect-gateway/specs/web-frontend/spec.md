@@ -21,7 +21,11 @@ The web client SHALL have no sign-in form and no public page. Every page MUST re
 - **THEN** the page shows "Page not found", "This address does not exist." and a "Go to overview" link
 
 ### Requirement: Real page paths with history routing
-Each web client page SHALL have its own real path served by keyconnect-api using history routing, not hash fragments: `/metrics`, `/metrics/cost`, `/metrics/performance`, `/metrics/reliability`, `/metrics/accounts`, `/metrics/people`, `/api-access` and `/download`. Opening or reloading any of these paths directly MUST return the web client showing that page.
+Each web client page SHALL have its own real path served by keyconnect-api using history routing, not hash fragments: `/metrics`, `/metrics/cost`, `/metrics/performance`, `/metrics/reliability`, `/metrics/accounts`, `/metrics/people`, `/api-access` (the mockup's `#/api`) and `/download`. Opening or reloading any of these paths directly MUST return the web client showing that page. Pages MUST load their assets from root-absolute URLs and call the server only under `/api/web/*`.
+
+#### Scenario: Assets on a nested path
+- **WHEN** a signed-in user opens `/metrics/cost` directly
+- **THEN** every stylesheet and script is requested from a root-absolute path such as `/js/app.js` and none returns 404
 
 #### Scenario: Reload a metrics tab
 - **WHEN** a signed-in user on `/metrics/reliability` reloads the browser
@@ -30,6 +34,13 @@ Each web client page SHALL have its own real path served by keyconnect-api using
 #### Scenario: Navigation changes the path
 - **WHEN** the user clicks "Cost and tokens" in the sidebar
 - **THEN** the address bar shows `/metrics/cost` without a `#` and the browser Back button returns to the previous page
+
+### Requirement: Old API page path redirects
+The web path `/api` SHALL redirect with HTTP 301 to `/api-access`.
+
+#### Scenario: Old API page path
+- **WHEN** a signed-in user opens `/api`
+- **THEN** the response is HTTP 301 to `/api-access`
 
 ### Requirement: Sidebar navigation without admin
 The sidebar SHALL show the KeyConnect brand, API access, Desktop app, a "Metrics" section with Overview, Cost and tokens, Performance, Reliability, Accounts and People, and the user's name with role (Administrator or Member) and a Sign out button. The web client MUST NOT contain admin pages or any link to the LiteLLM admin site, for members and admins alike.
@@ -40,24 +51,28 @@ The sidebar SHALL show the KeyConnect brand, API access, Desktop app, a "Metrics
 
 #### Scenario: Sign out
 - **WHEN** the user clicks Sign out
-- **THEN** the Keycloak session ends and the browser shows Keycloak's login page
+- **THEN** the Keycloak browser session ends and the browser shows Keycloak's login page
+
+#### Scenario: Sign out keeps the desktop app signed in
+- **WHEN** the user clicks Sign out in the web client while the desktop app on "work-laptop" is signed in
+- **THEN** the desktop app stays signed in, because its offline session is independent of the browser session
 
 ### Requirement: Signed-in devices
-The account menu SHALL list the user's signed-in desktop app devices (Keycloak sessions of the desktop client) with device name and last use, each with a Revoke action. Revoking MUST end that Keycloak session so the app must sign in again. Token rotation rules are defined by web-security.
+The account menu SHALL list the user's signed-in desktop app devices (offline sessions of the desktop client) with the device label the app sent at sign-in and last use, each with a Revoke action. Revoking MUST delete that offline session. The app then stops working within 5 minutes (the access token lifetime, web-security) and must sign in again.
 
 #### Scenario: Revoke a laptop
 - **WHEN** the user clicks Revoke next to the device "work-laptop"
-- **THEN** the device leaves the list and the app on "work-laptop" shows the sign-in step on its next server call
+- **THEN** the device leaves the list and within 5 minutes the app on "work-laptop" shows the sign-in step
 
 ### Requirement: Open asks are answered in the desktop app
-Sharing actions (ask, answer, give, stop a gift, reorder the queue) SHALL be available only in the desktop app, and the web client SHALL say so plainly. When the user has open asks waiting for an answer, the web client MUST show their count with the text "Answer in the desktop app".
+Sharing actions (ask, answer, give, stop a gift, reorder the queue) SHALL be available only in the desktop app, and the web client SHALL say so plainly. When the user has open asks waiting for an answer, the web client MUST show their count with the text "Answer in the desktop app", read from keyconnect-api under `/api/web/*` on each page load.
 
 #### Scenario: Two open asks
 - **WHEN** two people are waiting for the signed-in user's answer
 - **THEN** the web client shows the count 2 with "Answer in the desktop app" and offers no Yes or No buttons
 
 ### Requirement: API access page
-The API access page SHALL show the endpoint `https://<server>/v1` with a copy button and recommend registering it as OpenAI Responses (`openai-responses`) for every model, with Claude Code using the Anthropic setting. It SHALL explain that the model list at `/v1/models` is served by KeyConnect, shows provider-prefixed ids such as `anthropic/claude-sonnet-4-5` and follows the group's accounts and new releases within the hour.
+The API access page SHALL show the endpoint `https://<server>/v1` with a copy button and recommend `openai-responses` for every model, with Claude Code using the Anthropic setting. It SHALL explain that `/v1/models` is served by KeyConnect with provider-prefixed ids such as `anthropic/claude-sonnet-4-5`, that a bare id works when exactly one provider has it, and that the list follows the group's accounts and new releases within the hour.
 
 #### Scenario: Copy base URL
 - **WHEN** the user clicks "Copy base URL"
@@ -66,6 +81,17 @@ The API access page SHALL show the endpoint `https://<server>/v1` with a copy bu
 #### Scenario: Model id format explained
 - **WHEN** the user reads the model list section
 - **THEN** it names `GET /v1/models` and shows the example id `anthropic/claude-sonnet-4-5`
+
+#### Scenario: Snippets use prefixed ids
+- **WHEN** the user views any snippet that names a model
+- **THEN** the model id is provider-prefixed, for example `anthropic/claude-sonnet-4-5`
+
+### Requirement: Families listed for chat completions
+The API access page SHALL list each family that fails the `openai-responses` conformance run as "use chat completions for <family>" until it passes (see `protocol-conformance`), and MUST NOT recommend `openai-responses` for it.
+
+#### Scenario: Family listed for chat completions
+- **WHEN** the Kimi family is listed after failing the `openai-responses` conformance run
+- **THEN** the page shows "use chat completions for Kimi"
 
 ### Requirement: Personal API keys
 The API access page SHALL list the user's own API keys with name, key prefix, models, last used, status (Active or Revoked) and a Revoke action for active keys. "New key" MUST show the full key once, starting with `sk-kc-` (or LiteLLM's default `sk-` when the pinned version refuses custom key values, see identity), with "Copy it now, it won't be shown again."; afterwards only the prefix is shown.
@@ -98,11 +124,15 @@ Revoking a key SHALL delete it in LiteLLM and invalidate LiteLLM's key cache so 
 - **THEN** the snippet sets ANTHROPIC_BASE_URL to the server address without `/v1` and ANTHROPIC_AUTH_TOKEN to `$KEYCONNECT_API_KEY`
 
 ### Requirement: Desktop app download page
-The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch, a "Download for <OS>" button with system requirements, and an "All downloads" table listing every installer of the current version (set in release-deployment) with file name, size and Download. Downloads MUST use short-lived signed URLs from this server.
+The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch, a "Download for <OS>" button with system requirements, and an "All downloads" table listing every installer of the current version (set in release-deployment) with file name, size and Download. Installer downloads on this page MUST use short-lived signed URLs from this server.
 
 #### Scenario: Windows visitor
-- **WHEN** a user on Windows x64 opens the Desktop app page
-- **THEN** Windows is preselected and "Download for Windows" downloads the x64 .msi
+- **WHEN** a user on Windows opens the Desktop app page
+- **THEN** Windows is preselected, "Download for Windows" downloads the x64 .msi and a link offers the ARM64 .msi
+
+#### Scenario: Linux visitor
+- **WHEN** a user on Linux opens the Desktop app page
+- **THEN** "Download for Linux" downloads the x86_64 AppImage and the page lists the .deb, .rpm and arm64 files
 
 #### Scenario: Every installer listed
 - **WHEN** the user views "All downloads"
@@ -145,15 +175,29 @@ Every metrics tab SHALL start with the same header: title and description, time 
 - **THEN** the header shows range, Refresh and scope and no "Open full metrics" button
 
 ### Requirement: Metrics tabs content
-The six tabs SHALL render the KPIs from the KPI API (usage-kpis) for the chosen scope and range: Overview (Requests, Tokens, Cost at list price, Time to first token p50, Requests and cost chart, Top models, Top people outside "Me"), Cost and tokens, Performance, Reliability, Accounts (per-account usage bars per window with owner, Gifts and Group labels, Value this month, Status) and People. The tabs are the only metrics interface for members and admins.
-
-#### Scenario: Accounts tab split bar
-- **WHEN** the user opens the Accounts tab
-- **THEN** each subscription window shows a bar with direct labels for the owner, Gifts and Group and the percent used
+The six tabs SHALL render the KPIs from the KPI API (usage-kpis) for the chosen scope and range: Overview (Requests, Tokens, Cost at list price, Time to first token p50, Requests and cost chart, Top models, Top people outside "Me"), Cost and tokens, Performance, Reliability, Accounts (per-account usage bars per window, Value this month, Status) and People. The tabs are the only metrics interface for members and admins.
 
 #### Scenario: People with scope Me
 - **WHEN** the user opens People with scope "Me"
 - **THEN** the page shows "Switch to your group" with a "Show my group" button that switches the scope to My group
+
+### Requirement: Admin without a group in metrics
+For an admin in no group, the scopes "Me" and "My group" SHALL show "You have no group" with no data, and "All groups" MUST work.
+
+#### Scenario: Admin without a group
+- **WHEN** an admin who is in no group selects "Me"
+- **THEN** the tab shows "You have no group" and selecting "All groups" shows every group's KPIs
+
+### Requirement: Accounts tab split and value
+The Accounts tab usage bar SHALL split each window into owner, Gifts, Group and Outside KeyConnect with direct labels. Value this month SHALL be shown beside the subscription fee when the owner set one.
+
+#### Scenario: Accounts tab split bar
+- **WHEN** the user opens the Accounts tab
+- **THEN** each subscription window shows a bar with direct labels for the owner, Gifts, Group and Outside KeyConnect and the percent used
+
+#### Scenario: Use outside KeyConnect
+- **WHEN** a window's provider total is 40% and KeyConnect attributed 32% to the owner, gifts and group
+- **THEN** the Outside KeyConnect segment shows 8%
 
 ### Requirement: Loading, empty and error states
 Each metrics tab SHALL show skeleton panels while loading, an error state with a retry action when loading fails, and, when no requests exist in range, "No requests in this time range" with a "Show last 30 days" button.
@@ -200,7 +244,7 @@ The login theme SHALL show a "Continue with <name>" button only for each identit
 - **THEN** the login page shows only the email and password form
 
 ### Requirement: Keep me signed in is Keycloak remember-me
-"Keep me signed in" SHALL map to Keycloak remember-me, which only lengthens the Keycloak SSO session. It MUST NOT change KeyConnect's own session timeouts (idle 8 hours, absolute 30 days, see web-security).
+"Keep me signed in" SHALL map to Keycloak remember-me, which only lengthens the Keycloak SSO session. It MUST NOT change KeyConnect's own session timeouts (idle 8 hours, absolute 30 days, see web-security). The realm sets remember-me idle and max to 30 days (web-security).
 
 #### Scenario: Remember-me checked
 - **WHEN** the user signs in with "Keep me signed in" checked and then makes no web client request for 8 hours
@@ -223,3 +267,10 @@ Every web client and login theme screen SHALL pass WCAG 2.2 AA in the light, dar
 #### Scenario: Automated audit
 - **WHEN** an axe audit runs on each page in each of the three themes
 - **THEN** it reports no WCAG 2.2 AA violations
+
+### Requirement: Screens not drawn in the mockup
+Content the specs define but the web mockup does not draw, such as the system requirements on the Desktop app page, SHALL follow the spec text and reuse the mockup's existing components and tokens. It is an exception to copying the mockup 1:1.
+
+#### Scenario: System requirements
+- **WHEN** the Desktop app page shows the system requirements under "Download for macOS"
+- **THEN** they use an existing mockup component and theme tokens and no new component is introduced

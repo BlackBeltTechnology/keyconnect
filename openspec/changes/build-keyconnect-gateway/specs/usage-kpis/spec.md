@@ -1,12 +1,12 @@
 # usage-kpis Specification
 
 ## Purpose
-Give every signed-in user usage KPIs for their own requests and their group's requests, and admins KPIs for all groups, through a per-user KPI API in keyconnect-api with visibility enforced on the server. KPI data comes from LiteLLM's spend logs (read-only) and KeyConnect's own ledger. The only place KPIs are shown is the web client's six metrics tabs; there is no separate metrics tool.
+Give every signed-in user usage KPIs for their own requests and their group's requests, and admins KPIs for all groups, through a per-user KPI API in keyconnect-api with visibility enforced on the server. KPI data comes from KeyConnect's own `request_events` table and ledger; LiteLLM's spend logs are used only for a cost cross-check. The only place KPIs are shown is the web client's six metrics tabs; there is no separate metrics tool.
 
 ## ADDED Requirements
 
 ### Requirement: Per-user KPI API
-`keyconnect-api` SHALL expose a KPI API that returns usage KPIs for an authenticated caller. Every request MUST carry a valid session or token; unauthenticated requests MUST get 401 and no data. The caller's identity, group and admin role MUST come from the Keycloak token, never from request parameters.
+`keyconnect-api` SHALL expose a KPI API that returns usage KPIs for an authenticated caller. Every request MUST carry a valid session or token; unauthenticated requests MUST get 401 and no data. The caller's identity MUST come from the validated session or token, and the caller's group and admin role from KeyConnect's synced membership store (see identity), never from request parameters.
 
 #### Scenario: Signed-in member reads own KPIs
 - **WHEN** a signed-in member requests KPIs with scope "me" for the last 24h
@@ -16,16 +16,31 @@ Give every signed-in user usage KPIs for their own requests and their group's re
 - **WHEN** a request without a valid session or token calls the KPI API
 - **THEN** the API responds 401 and returns no usage data
 
+### Requirement: Every request is recorded in request_events
+KeyConnect SHALL record every model request in its own Postgres table `request_events`, written from the LiteLLM hooks through keyconnect-api asynchronously in batches and kept 90 days. Each row SHALL hold person, group at request time, account, source, gift giver, model, tokens, cost or estimate, status class, failover flag, sticky flag, TTFT and latency.
+
+#### Scenario: Failed request recorded
+- **WHEN** a request fails with a provider 429
+- **THEN** `request_events` holds a row for it with status class provider quota and the person, group, account and model
+
+#### Scenario: Rows older than 90 days removed
+- **WHEN** a `request_events` row reaches 91 days of age
+- **THEN** it is deleted
+
 ### Requirement: KPI data sources
-The KPI API SHALL compute KPIs only from LiteLLM's spend logs, read from LiteLLM's Postgres database with a read-only database role, and from KeyConnect's own ledger (window usage, attribution, gifts, cooldowns). The KPI API MUST NOT write to LiteLLM's database.
+The KPI API SHALL compute KPIs only from `request_events` and KeyConnect's ledger (window usage, attribution, gifts, cooldowns). LiteLLM's spend logs SHALL be read only for a cost cross-check, with a read-only database role, behind a spend-log contract test in the conformance suite. The KPI API MUST NOT write to LiteLLM's database.
 
 #### Scenario: Read-only access to LiteLLM data
 - **WHEN** the KPI API's database role attempts an INSERT into LiteLLM's spend log table
 - **THEN** the database rejects it with a permission error
 
-#### Scenario: Spend logs and ledger combined
+#### Scenario: Request table and ledger combined
 - **WHEN** a member requests Accounts KPIs
-- **THEN** request counts come from LiteLLM's spend logs and window usage with its split comes from KeyConnect's ledger
+- **THEN** request counts come from `request_events` and window usage with its split comes from KeyConnect's ledger
+
+#### Scenario: Spend log shape changes on a LiteLLM bump
+- **WHEN** a new LiteLLM version renames a spend log column the cost cross-check reads
+- **THEN** the spend-log contract test fails in the conformance suite and the bump is not merged
 
 ### Requirement: Scope is enforced on the server
 The KPI API SHALL accept the scopes "me", "group" and "all". "me" MUST cover only the caller's own requests and own accounts. "group" MUST cover the caller's group: its accounts and people. "all" and a group filter MUST be honoured only for the `keyconnect-admin` role; a member asking for "all" or naming another group MUST get 403 and no data.
@@ -40,18 +55,35 @@ The KPI API SHALL accept the scopes "me", "group" and "all". "me" MUST cover onl
 
 #### Scenario: Admin filters one group
 - **WHEN** an admin requests scope "all" with group filter "research"
-- **THEN** the API returns KPIs computed only from requests made by members of "research"
+- **THEN** the API returns KPIs computed only from requests recorded with group "research"
+
+#### Scenario: Admin without a group
+- **WHEN** an admin in no group requests scope "me" or "group"
+- **THEN** the API returns no data with the message "You have no group"
+- **AND** scope "all" returns KPIs for every group
+
+### Requirement: Requests count for the group at request time
+Group KPIs SHALL attribute each request to the group recorded in `request_events` when it was made, not to the person's current group.
+
+#### Scenario: Member moved to another group
+- **WHEN** Ana made 50 requests in "platform", was moved to "data" and then made 10 requests
+- **THEN** scope "group" for "data" counts 10 of Ana's requests and scope "group" for "platform" still counts the 50
 
 ### Requirement: Time ranges and buckets
-The KPI API SHALL support the time ranges 1h, 24h, 7d and 30d and return time series with buckets of 1 minute for 1h, 15 minutes for 24h, 1 hour for 7d and 1 day for 30d. An unsupported range MUST be rejected with 400.
+The KPI API SHALL support the time ranges 1h, 24h, 7d and 30d with buckets of 1 minute for 1h, 15 minutes for 24h, 1 hour for 7d and 1 day for 30d. Buckets SHALL be aligned to UTC, and a partial first or last bucket SHALL be marked partial. An unsupported range MUST be rejected with 400.
 
 #### Scenario: Seven day range
-- **WHEN** a user requests the Overview KPIs for range 7d
-- **THEN** the series cover the last 7 days in 168 hourly buckets
+- **WHEN** a user requests the Overview KPIs for range 7d at 14:20 UTC
+- **THEN** the series has 169 hourly buckets starting at 14:00 UTC seven days earlier
+- **AND** the first and the last bucket are marked partial
+
+#### Scenario: Thirty day range uses UTC days
+- **WHEN** a user requests range 30d
+- **THEN** each daily bucket runs from 00:00 to 24:00 UTC
 
 #### Scenario: One hour range
-- **WHEN** a user requests the Overview KPIs for range 1h
-- **THEN** the series cover the last hour in 60 one-minute buckets
+- **WHEN** a user requests the Overview KPIs for range 1h at exactly 09:00 UTC
+- **THEN** the series covers 08:00 to 09:00 UTC in 60 one-minute buckets with none marked partial
 
 #### Scenario: Unsupported range
 - **WHEN** a user requests range 90d
@@ -76,7 +108,7 @@ The API SHALL report cost, input tokens, output tokens, cache read tokens and ca
 - **THEN** the cost KPI counts those tokens at the model's list price per input token
 
 ### Requirement: Unknown model prices are estimates
-Cost for a model without a known price MUST use the price of the highest-priced sibling model of the same provider family and MUST be flagged as an estimate.
+Cost for a model without a known price MUST use the price of the highest-priced sibling model of the same provider family, recorded in `request_events` by the success hook and flagged as an estimate.
 
 #### Scenario: Unknown model price
 - **WHEN** usage includes an Anthropic model with no price in any catalog source and the highest-priced Anthropic model costs $15 per 1M input tokens
@@ -90,15 +122,15 @@ The API SHALL report end-to-end latency p50 and p95, time to first token p50 and
 - **THEN** each model used in that range has a row with first token p50, first token p95, latency p50 and output speed in tok/s
 
 ### Requirement: Reliability KPIs
-The API SHALL report success rate, error count, failover count, sticky routing hit rate (share of requests that kept their account), the number of accounts in cooldown after a provider 429, and errors over time split by class: provider quota (429), KeyConnect no room (`keyconnect_no_room` 429), overloaded and request (4xx).
+The API SHALL report success rate, error count, failover count, sticky routing hit rate (share of requests that kept their account), the number of accounts in cooldown for any cause (provider 429, 5xx or timeout), and errors over time split by class: provider quota (429), KeyConnect no room (`keyconnect_no_room` 429), key limit (LiteLLM key limit 429), overloaded and request (4xx).
 
-#### Scenario: Cooldown count
-- **WHEN** two accounts in scope are paused after a provider 429 until their reset
+#### Scenario: Cooldown count covers every cause
+- **WHEN** one account in scope is in cooldown after a provider 429 and another after a provider 503
 - **THEN** the API reports 2 cooldowns
 
 #### Scenario: KeyConnect 429 counted separately
-- **WHEN** 5 requests in range got a provider 429 and 3 got a KeyConnect `keyconnect_no_room` 429
-- **THEN** the API reports 5 provider quota errors and 3 no room errors as separate classes
+- **WHEN** 5 requests in range got a provider 429, 3 got a KeyConnect `keyconnect_no_room` 429 and 2 got a LiteLLM key limit 429
+- **THEN** the API reports 5 provider quota errors, 3 no room errors and 2 key limit errors as separate classes
 
 ### Requirement: Failover requests count as successes
 A request that failed on one account and succeeded on another before the first byte reached the client SHALL count as a success with a failover flag, and SHALL NOT count as an error.
@@ -108,19 +140,31 @@ A request that failed on one account and succeeded on another before the first b
 - **THEN** the API reports 4 errors and 37 successes flagged as failover
 
 ### Requirement: Account quota KPIs
-For each account in scope the API SHALL return the owner, the plan, every quota window with used percent, the split of that use between owner, gifts, group and outside KeyConnect, and the reset time, or for pay-per-token accounts the budget used and cap for the period. It SHALL also return list-price value used this month beside the subscription fee, and the account status.
+For each account in scope the API SHALL return the owner, plan, status, every quota window with used percent, the split of that use between owner, gifts, group and outside KeyConnect, and the reset time. For dollar-plan accounts it SHALL return spend in the rolling 7 days against the weekly budget. It SHALL return list-price value used this month beside the subscription fee.
 
 #### Scenario: Window split
 - **WHEN** a member requests Accounts KPIs for their Claude Max account whose 5h window is 72% used
 - **THEN** the response shows 72% used for the 5h window, split into owner, gifts, group and outside KeyConnect percentages, with the reset time
 
+#### Scenario: Estimates above the header total
+- **WHEN** a window's header shows 60% used and KeyConnect's per-request estimates add up to 66%
+- **THEN** the estimates are scaled down to 60% in total and outside KeyConnect is 0%
+
+#### Scenario: Usage unknown
+- **WHEN** an account's usage snapshot is older than the freshness bound defined in quota
+- **THEN** the window is reported as unknown with "Usage unknown, shared use paused" instead of a percentage
+
 #### Scenario: Value against the fee
 - **WHEN** a subscription account with a $200 monthly fee served requests worth $612 at list price this month
 - **THEN** the response reports value this month $612 for the $200 fee
 
-#### Scenario: Metered account
-- **WHEN** the account is a pay-per-token key with a $150 budget per rolling 7 days and $90 used
-- **THEN** the response reports $90 of $150 for the last 7 days and marks the value column as metered
+#### Scenario: Fee left empty at connect
+- **WHEN** the owner entered no fee at connect and the provider definition gives $100 for the plan
+- **THEN** the value this month is shown beside the $100 fee
+
+#### Scenario: Dollar-plan account
+- **WHEN** the account is a pay-per-token key with a $150 weekly budget and $90 spent in the rolling 7 days, owner included
+- **THEN** the response reports $90 of $150 for the rolling 7 days and marks the value column as metered
 
 ### Requirement: Accounts in each scope
 Accounts KPIs with scope "me" MUST include only the caller's own accounts. Scope "group" MUST add every account of the caller's group. Scope "all" MUST include every account on the server and is admin only.
@@ -145,7 +189,7 @@ For scope "group" (and "all" for admins) the API SHALL return, per person, reque
 - **THEN** the API returns no person rows and indicates that a group scope is required
 
 ### Requirement: Usage attribution by source
-Every successful request SHALL be attributed to the person who made it and to the source that served it: the person's own account, a gift (with the giver), or the group's spare tokens. KPIs and the "used from others" figure MUST be computed from this attribution. How window percent is estimated per request is defined in quota.
+Every successful request SHALL be attributed in `request_events` to the person who made it and to the source that served it: the person's own account, a gift (with the giver), or the group's spare tokens. KPIs and the "used from others" figure MUST be computed from this attribution. How window percent is estimated per request is defined in quota.
 
 #### Scenario: Request served by a gift
 - **WHEN** a member's request is served from a gift on another member's account
@@ -164,7 +208,7 @@ KPIs SHALL be shown to members and admins only in the web client's six metrics t
 - **THEN** the scope control also offers "All groups"
 
 ### Requirement: Model insight data is fetched daily and cached
-keyconnect-api SHALL fetch Artificial Analysis `GET /api/v2/language/models` once a day with one shared key, cache the result, and serve the cached copy to clients. A failed fetch SHALL keep the last cached copy. The data SHALL be display only and never used for routing, pricing or quota.
+keyconnect-api SHALL fetch Artificial Analysis `GET /api/v2/language/models` once a day with one shared key, cache the result, and serve the cached copy to clients. A failed fetch SHALL keep the last cached copy and SHALL be retried at most once per hour until it succeeds. The data SHALL be display only and never used for routing, pricing or quota.
 
 #### Scenario: Daily fetch
 - **WHEN** 24 hours have passed since the last successful fetch
@@ -173,6 +217,7 @@ keyconnect-api SHALL fetch Artificial Analysis `GET /api/v2/language/models` onc
 #### Scenario: Fetch fails
 - **WHEN** the daily fetch returns HTTP 500
 - **THEN** clients keep receiving the previous cached data
+- **AND** the next attempt is made no sooner than 1 hour later
 
 ### Requirement: Model insight ids are mapped, never guessed
 keyconnect-api SHALL map Artificial Analysis model ids to KeyConnect model ids by an explicit mapping. An Artificial Analysis model without a mapping SHALL be flagged as unmatched and not shown beside any KeyConnect model.

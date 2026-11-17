@@ -45,6 +45,17 @@ The app SHALL contain no compiled server address, domain or group. It MUST get t
 - **WHEN** the user types `keyconnect.example.com` on the Server step
 - **THEN** the app uses `https://keyconnect.example.com` for every server call
 
+### Requirement: Server discovery before sign-in
+Before sign-in the app SHALL read the public `/api/public/config` of the server (Keycloak issuer, client ids, `minAppVersion`, API version and feature flags) and use that issuer and the desktop client id for sign-in. The app MUST use only the features the server lists.
+
+#### Scenario: Config read on connect
+- **WHEN** the user confirms `https://keyconnect.example.com`
+- **THEN** the app requests `https://keyconnect.example.com/api/public/config` without a token and starts sign-in at the issuer it returns
+
+#### Scenario: Feature not listed
+- **WHEN** the app supports a feature flag that the server's config does not list
+- **THEN** the app hides that feature and makes no call for it
+
 ### Requirement: Open in app link needs confirmation
 The app SHALL accept `keyconnect://open?server=<https address>` links and read only the server address from them. On the first use of a server the app MUST show that server's host name and ask the user to confirm before connecting. A link to a non-HTTPS address MUST be refused.
 
@@ -57,18 +68,40 @@ The app SHALL accept `keyconnect://open?server=<https address>` links and read o
 - **THEN** it refuses the link and does not contact that address
 
 ### Requirement: Own sign-in with Keycloak PKCE
-The app SHALL sign in as a public Keycloak client using authorization code with PKCE in the system browser; the app never sees the password. The app MUST call the server API with the Keycloak access token as a bearer token, without cookies or CSRF tokens (web-security).
+The app SHALL sign in as a public Keycloak client using authorization code with PKCE in the system browser, requesting `offline_access`; the app never sees the password. Its offline session is independent of the browser session. The app MUST call `/api/app/*` with the access token as a bearer token, without cookies or CSRF tokens (web-security), and refresh tokens single-flight.
 
 #### Scenario: Browser already signed in
 - **WHEN** the user confirms the server and the system browser already has a Keycloak session for it
 - **THEN** the sign-in completes without asking for a password and the app is signed in as that user
 
 #### Scenario: Bearer token on API calls
-- **WHEN** the signed-in app requests `/api/accounts`
+- **WHEN** the signed-in app requests `/api/app/accounts`
 - **THEN** the request carries `Authorization: Bearer <access token>` and no session cookie
 
+#### Scenario: Browser sign-out
+- **WHEN** the user signs out of the web client in the browser
+- **THEN** the app stays signed in and its next `/api/app/*` call succeeds
+
+#### Scenario: Parallel calls at token expiry
+- **WHEN** the access token expires and the app makes 3 server calls at once
+- **THEN** the app sends exactly 1 refresh request and all 3 calls use the new access token
+
+### Requirement: Device label at sign-in
+At sign-in the app SHALL send a device label, by default the computer name the OS shows to the user, which the user can edit in Settings. The server shows it in the web client's devices list.
+
+#### Scenario: Default label
+- **WHEN** the app signs in on a computer named "work-laptop"
+- **THEN** the web client's devices list shows "work-laptop" for that session
+
+### Requirement: Token storage
+The app SHALL keep its refresh token in the OS keychain and in no file. On Linux without a secret service, the app MUST keep tokens in memory only, ask the user to sign in at each start and show a notice that sign-in cannot be remembered on this computer.
+
+#### Scenario: Linux without secret service
+- **WHEN** the AppImage starts on a Linux desktop with no secret service
+- **THEN** the app shows the notice, asks the user to sign in and writes no token to disk
+
 ### Requirement: Live notifications from the server
-The app SHALL receive server events over SSE at `/api/events` with its bearer token, resume with `Last-Event-ID` after a reconnect and receive undelivered events kept up to 14 days. While SSE is down the app MUST poll `/api/events?since=<last id>` every 60 seconds.
+The app SHALL receive server events over SSE at `/api/app/events` with its bearer token, resume with `Last-Event-ID` after a reconnect and receive undelivered events kept up to 14 days. While SSE is down the app MUST poll `/api/app/events?since=<last id>` every 60 seconds. When the server closes the stream because the session was revoked, the app MUST show the sign-in step.
 
 #### Scenario: Reconnect after sleep
 - **WHEN** the computer wakes after 3 days asleep and the app reconnects with `Last-Event-ID: 41`
@@ -76,7 +109,11 @@ The app SHALL receive server events over SSE at `/api/events` with its bearer to
 
 #### Scenario: SSE blocked
 - **WHEN** the SSE connection fails
-- **THEN** the app calls `/api/events?since=<last id>` every 60 seconds until SSE works again
+- **THEN** the app calls `/api/app/events?since=<last id>` every 60 seconds until SSE works again
+
+#### Scenario: Revoked while streaming
+- **WHEN** the user revokes this device in the web client while the SSE stream is open
+- **THEN** within 5 minutes the server closes the stream and the app shows the sign-in step
 
 ### Requirement: Your accounts
 Accounts SHALL list the user's own accounts, each with name, how it is shared in one line ("Only you use it", "Group can use it up to 60%", "Ana gets 10%"), the percent left, a usage bar labelled You, Your gifts and Group with "Others stop at N%", and "New tokens in <time>". An account whose login expired MUST show a "Sign in again" badge.
@@ -88,6 +125,10 @@ Accounts SHALL list the user's own accounts, each with name, how it is shared in
 #### Scenario: Expired login
 - **WHEN** an own account's login can no longer be refreshed
 - **THEN** its row shows the "Sign in again" badge instead of the sharing line
+
+#### Scenario: Usage unknown
+- **WHEN** an own shared account's usage snapshot is older than the freshness limit (quota)
+- **THEN** its row shows "Usage unknown, shared use paused"
 
 ### Requirement: No accounts yet
 With no own accounts and no gifts received, Accounts SHALL show "No accounts yet. Connect a subscription you pay for, or ask someone in <group> for some of their tokens." with one "Connect account" button.
@@ -166,6 +207,13 @@ An ended gift SHALL leave the queue by itself and the app MUST tell the user.
 - **WHEN** the account owner's login has expired
 - **THEN** the row says "<name> needs to sign in again" and "Ask <name>" is disabled
 
+### Requirement: Dollar plan asks and gifts
+For dollar plan accounts the ask sheet and the answer slider SHALL use dollars per week instead of percent, up to the biggest gift percent of the owner's weekly budget.
+
+#### Scenario: Dollar plan ask
+- **WHEN** the user asks for tokens on an API key account with a $100 weekly budget and a biggest gift of 50%
+- **THEN** the amount is offered in dollars per week from $5 to $50
+
 ### Requirement: Ask limits shown in the app
 The app SHALL disable "Ask <name>" and show the reason when an ask is not allowed (share-requests): an open ask on that account ("Asked for N%"), a "No thanks" on that account less than 24 hours ago, or 5 open asks already.
 
@@ -200,7 +248,7 @@ When the room left under the account's limit is below 5%, the ask card SHALL dis
 - **THEN** the ask card shows "Not enough room left to give" and the Yes button is disabled
 
 ### Requirement: Connect a subscription
-"Connect" SHALL open a sheet to pick a provider. For browser providers the app opens the authorize URL from `keyconnect-api` in the system browser, catches the redirect on the loopback port and posts the full redirect URL to the server; device-code providers show the code; API key providers take a key. `keyconnect-api` runs the flow (subscription-accounts); the app MUST NOT exchange, refresh or keep provider tokens.
+"Connect" SHALL open a sheet to pick a provider. For browser providers the server's start-login response gives the authorize URL, loopback port and path; the app opens the URL in the system browser, catches the redirect on that port and posts the full redirect URL to the server; device-code providers show the code; API key providers take a key. `keyconnect-api` runs the flow (subscription-accounts); the app MUST NOT exchange, refresh or keep provider tokens.
 
 #### Scenario: Connect Claude
 - **WHEN** the user picks Claude
@@ -214,6 +262,28 @@ When the room left under the account's limit is below 5%, the ask card SHALL dis
 - **WHEN** the connection completes
 - **THEN** the message "<provider> connected. Not shared until you choose." appears
 
+### Requirement: Checks on server-provided login data
+The app SHALL open an authorize URL only if it uses https and no custom scheme. The loopback listener MUST bind 127.0.0.1 only and accept only the path and `state` from the start-login response; any other request gets HTTP 404 and is not posted to the server.
+
+#### Scenario: Non-https authorize URL
+- **WHEN** the server's start-login response gives `http://auth.example.com/authorize`
+- **THEN** the app opens no browser and shows that the sign-in could not start
+
+#### Scenario: Wrong state on loopback
+- **WHEN** a request reaches the loopback port with a `state` other than the expected one
+- **THEN** the listener answers HTTP 404 and nothing is posted to the server
+
+### Requirement: Budget and fee at connect
+When connecting a dollar plan account the sheet SHALL ask for a weekly budget in dollars. For every plan it SHALL offer an optional monthly subscription fee prefilled from the provider definition, used only to show value this month beside the fee.
+
+#### Scenario: API key account
+- **WHEN** the user connects an OpenAI API key account
+- **THEN** the sheet asks for a weekly budget and the account is not saved without one
+
+#### Scenario: Fee left empty
+- **WHEN** the user connects a Claude Max account and clears the fee field
+- **THEN** the account connects and the metrics show value this month without a fee
+
 ### Requirement: Loopback port in use
 When the provider's fixed loopback port is taken by another program, the app SHALL show "Port N is in use by another program" and offer device code sign-in where the provider supports it.
 
@@ -226,25 +296,29 @@ The app SHALL send system notifications for: someone asks for tokens (with "Yes,
 
 #### Scenario: Answer from the notification
 - **WHEN** an ask notification shows and the user clicks "Yes, give 10%"
-- **THEN** the gift is created without opening the popover
+- **THEN** the server checks the room and the gift is created without opening the popover
+
+#### Scenario: No room when answering from the notification
+- **WHEN** the user clicks "Yes, give 10%" in a notification and the room left is below 5%
+- **THEN** no gift is created and the notification shows "Not enough room left to give"
 
 #### Scenario: Ask type turned off
 - **WHEN** "Someone asks you for tokens" is off
 - **THEN** new asks appear in the Asks tab but raise no system notification
 
 ### Requirement: Settings without keys or admin
-Settings SHALL show the user's name, email, group (with "You see and share only inside your group") and an admin badge for admins, a link to "API key and tool setup" on the website, Open at login, Notifications, Run setup again, Theme, a link to "Usage metrics", the server address and Sign out. The app MUST NOT show API keys, set up tools, contain an admin screen or link to the LiteLLM admin site.
+Settings SHALL show the user's name, email, group (with "You see and share only inside your group"), the device label, a link to "API key and tool setup" on the website, Open at login, Notifications, Run setup again, Theme, a link to "Usage metrics", the server address and Sign out. The app MUST NOT show API keys, set up tools, contain an admin screen or link to the LiteLLM admin site.
 
 #### Scenario: Admin settings
 - **WHEN** a user with the `keyconnect-admin` role opens Settings
-- **THEN** an admin badge shows and there is no admin screen and no admin site link
+- **THEN** Settings looks the same as for a member, with no role chip, no admin screen and no admin site link
 
 #### Scenario: Sign out
 - **WHEN** the user clicks Sign out
-- **THEN** the app ends its Keycloak session, forgets its tokens and shows the setup wizard
+- **THEN** the app deletes its offline session, forgets its tokens and shows the setup wizard, and the browser session stays signed in
 
 ### Requirement: App self-update
-The app SHALL update itself with the Tauri updater from the server it is connected to on macOS, Windows and AppImage, installing only a manifest whose signature verifies (release-deployment). Installs from .deb or .rpm MUST NOT self-update and SHALL show "Update available, download from the Desktop app page".
+The app SHALL update itself with the Tauri updater from the server it is connected to on macOS, Windows and AppImage, using the update manifest URL of that server set at runtime and installing only an update file whose Tauri signature verifies against the public key built into the app (release-deployment). Installs from .deb or .rpm MUST NOT self-update and SHALL show "Update available, download from the Desktop app page".
 
 #### Scenario: AppImage update
 - **WHEN** the server offers 0.9.1 with a valid signature and the AppImage at 0.9.0 checks for updates
@@ -255,22 +329,26 @@ The app SHALL update itself with the Tauri updater from the server it is connect
 - **THEN** the app shows "Update available, download from the Desktop app page" and installs nothing
 
 ### Requirement: No downgrade through the updater
-The app SHALL refuse an update manifest whose version is lower than the installed version, even when its signature verifies.
+The app SHALL refuse an update whose version is lower than the installed version, even when its update file signature verifies.
 
 #### Scenario: Server rolled back
 - **WHEN** the installed app is 0.9.1 and the server's manifest offers 0.9.0
 - **THEN** the app installs nothing and stays on 0.9.1
 
 ### Requirement: Server API compatibility
-The app SHALL read `X-KeyConnect-API: <major.minor>` from every server response and `minAppVersion` from the server. An app newer than the server MUST keep working when the API major matches; when the major differs it SHALL show "Your server is older than this app". An app older than `minAppVersion` MUST ask to update.
+The app SHALL read the API version and `minAppVersion` from `/api/public/config`. When the API major matches the app's, it MUST keep working and use only the features the server lists. When the major differs it SHALL show "Your server and app versions don't match". An app older than `minAppVersion` MUST show that it must update and make no other server call until it is updated.
 
 #### Scenario: Same major
-- **WHEN** the app speaks API 1.3 and the server answers with `X-KeyConnect-API: 1.2`
-- **THEN** the app works normally
+- **WHEN** the app speaks API 1.3 and the server's config reports API 1.2
+- **THEN** the app works normally and uses only the features in the server's config
 
-#### Scenario: Server major is older
-- **WHEN** the app speaks API 2.0 and the server answers with `X-KeyConnect-API: 1.4`
-- **THEN** the app shows "Your server is older than this app"
+#### Scenario: Major differs
+- **WHEN** the app speaks API 2.0 and the server's config reports API 1.4
+- **THEN** the app shows "Your server and app versions don't match"
+
+#### Scenario: App older than minimum
+- **WHEN** the app is 0.9.0 and the server's config reports `minAppVersion` 0.10.0
+- **THEN** the app shows that it must update and makes no `/api/app/*` call
 
 ### Requirement: Themes follow the system
 The app SHALL default to the System theme: light or dark from the OS, and high contrast when the OS asks for more contrast, following live OS changes. Settings SHALL offer System, Light, Dark and High contrast, remembered on the device. Every screen MUST pass WCAG 2.2 AA in all three themes and use no em dashes in visible text.
@@ -289,3 +367,14 @@ CI SHALL build and sign the app for every platform, run a startup smoke test of 
 #### Scenario: Release checklist
 - **WHEN** a release candidate is built
 - **THEN** CI reports build, signing and startup smoke results per platform and the release is blocked until the per-OS tray and notification checklist is signed off
+
+### Requirement: Screens not drawn in the mockup
+Screens the specs define but the app mockup does not draw SHALL follow the spec text and reuse the mockup's existing components and tokens: the port-busy message, the .deb and .rpm update message, the version mismatch message, and the weekly budget and fee fields at connect. They are exceptions to copying the mockup 1:1.
+
+#### Scenario: Version mismatch screen
+- **WHEN** the app shows "Your server and app versions don't match"
+- **THEN** the message uses an existing mockup component and theme tokens and no new component is introduced
+
+#### Scenario: Budget field at connect
+- **WHEN** the user connects an API key account
+- **THEN** the weekly budget and fee fields use the mockup's existing form field component

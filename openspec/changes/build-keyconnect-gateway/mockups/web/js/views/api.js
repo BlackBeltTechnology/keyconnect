@@ -53,5 +53,5 @@ export const apiAccess = () => {
 export const actions = {
   "api-tool": (el) => { state.ui.tool = el.dataset.value; render(); },
   "api-new-key": () => toast("Key created", "sk-kc-Q4n8… Copy it now, it won't be shown again.", "key"),
-  "api-revoke": (el) => toast("Key revoked", `${el.dataset.name} stops working now.`, "circle-x"),
+  "api-revoke": (el) => toast("Key revoked", `${el.dataset.name} stops working within a minute.`, "circle-x"),
 };

@@ -6,11 +6,11 @@ Defines the single Docker Compose stack KeyConnect runs on, the CI release of si
 ## ADDED Requirements
 
 ### Requirement: One Docker Compose stack
-KeyConnect SHALL deploy as one Docker Compose stack configured by one `.env` with a pinned `KEYCONNECT_VERSION`. Long-running services: `proxy` (Caddy), `litellm` (with the plugin), `keyconnect-api`, `keycloak` (KeyConnect login theme pre-built), `postgres`, `redis`. One-shot jobs: `migrate`, `model-map-init`, `installers-init`. Host and domain SHALL be set in `.env`; nothing ships with a fixed domain.
+KeyConnect SHALL deploy as one Docker Compose stack configured by one `.env` with a pinned `KEYCONNECT_VERSION`. Long-running services: `proxy` (Caddy), `litellm` (with the plugin), `keyconnect-api`, `keycloak` (KeyConnect login theme pre-built), `postgres`, `redis` (LiteLLM), `redis-kc` (KeyConnect ledger), `backup`. One-shot jobs: `migrate`, `model-map-init`, `installers-init`. Host and domain SHALL be set in `.env`; nothing ships with a fixed domain.
 
 #### Scenario: Fresh deployment
 - **WHEN** an operator fills in `.env` and runs `docker compose up -d`
-- **THEN** `proxy`, `litellm`, `keyconnect-api`, `keycloak`, `postgres` and `redis` run healthy at the version set in `KEYCONNECT_VERSION`
+- **THEN** `proxy`, `litellm`, `keyconnect-api`, `keycloak`, `postgres`, `redis`, `redis-kc` and `backup` run healthy at the version set in `KEYCONNECT_VERSION`
 - **AND** `migrate`, `model-map-init` and `installers-init` have exited with code 0
 
 #### Scenario: Operator-chosen domain
@@ -19,7 +19,7 @@ KeyConnect SHALL deploy as one Docker Compose stack configured by one `.env` wit
 
 #### Scenario: No metrics tool in the stack
 - **WHEN** the compose file is inspected
-- **THEN** it defines no service other than the six long-running services and three one-shot jobs listed above
+- **THEN** it defines no service other than the eight long-running services and three one-shot jobs listed above
 
 ### Requirement: Three hosts with TLS
 The proxy SHALL obtain TLS certificates automatically for three hosts: `<domain>` (web client, `/api`, `/auth`, `/v1`), `gateway.<domain>` (LiteLLM admin site, see litellm-admin) and `kcadmin.<domain>` (Keycloak admin console). On `<domain>` the path `/auth/admin` MUST be blocked.
@@ -28,12 +28,31 @@ The proxy SHALL obtain TLS certificates automatically for three hosts: `<domain>
 - **WHEN** a client requests `https://<domain>/auth/admin/master/console/`
 - **THEN** the proxy answers HTTP 404 and the request does not reach Keycloak
 
+#### Scenario: Doubled slash does not bypass the block
+- **WHEN** a client requests `https://<domain>/auth//admin/master/console/`
+- **THEN** the proxy answers HTTP 404 and the request does not reach Keycloak
+
 #### Scenario: Certificates for every host
 - **WHEN** the stack starts with domain `keyconnect.example.com`
 - **THEN** `keyconnect.example.com`, `gateway.keyconnect.example.com` and `kcadmin.keyconnect.example.com` are served over valid TLS
 
+### Requirement: Keycloak hostname topology
+Keycloak SHALL run with `KC_HTTP_RELATIVE_PATH=/auth`, public hostname `<domain>` and admin hostname `kcadmin.<domain>` set through `KC_HOSTNAME_ADMIN`. Caddy SHALL clean each request path (collapse `//`, resolve `..`, reject encoded slashes) before matching routes, and MUST block `/auth/admin` on `<domain>`.
+
+#### Scenario: Keycloak URLs
+- **WHEN** the stack runs with domain `keyconnect.example.com` and realm `keyconnect`
+- **THEN** the issuer is `https://keyconnect.example.com/auth/realms/keyconnect` and the admin console links point at `https://kcadmin.keyconnect.example.com`
+
+#### Scenario: Dot segments do not bypass the block
+- **WHEN** a client requests `https://<domain>/auth/realms/../admin/master/console/`
+- **THEN** the proxy answers HTTP 404 and the request does not reach Keycloak
+
+#### Scenario: Encoded slash does not bypass the block
+- **WHEN** a client requests `https://<domain>/auth%2Fadmin/master/console/`
+- **THEN** the proxy refuses the request and it does not reach Keycloak
+
 ### Requirement: Path routing on the main host
-On `<domain>` the proxy SHALL route exactly `GET /v1/models` and `GET /v1/models/{id}` to keyconnect-api, every other `/v1/*` path to LiteLLM, `/auth` to Keycloak, and `/api` plus every web client path (including `/metrics` and `/metrics/*`) to keyconnect-api.
+On `<domain>` the proxy SHALL route `POST` `/v1/responses`, `/v1/chat/completions`, `/v1/messages` and `/v1/messages/count_tokens` to LiteLLM; `GET /v1/models` and `GET /v1/models/{id}` to keyconnect-api; every other `/v1` path or method to HTTP 404; `/auth/*` to Keycloak; `/internal/*` to HTTP 404; and every other path to keyconnect-api. Matchers MUST be segment-exact (`/api/*`).
 
 #### Scenario: Model list goes to keyconnect-api
 - **WHEN** a client requests `GET https://<domain>/v1/models` and `GET https://<domain>/v1/models/anthropic/claude-sonnet-4-5`
@@ -41,21 +60,33 @@ On `<domain>` the proxy SHALL route exactly `GET /v1/models` and `GET /v1/models
 
 #### Scenario: Inference goes to LiteLLM
 - **WHEN** a client requests `POST https://<domain>/v1/responses`
-- **THEN** it is answered by LiteLLM
+- **THEN** it is answered by LiteLLM without passing through keyconnect-api
+
+#### Scenario: Other v1 path refused
+- **WHEN** a client requests `GET https://<domain>/v1/model/info` or `POST https://<domain>/v1/files`
+- **THEN** the proxy answers HTTP 404 and the request does not reach LiteLLM
+
+#### Scenario: Internal path refused
+- **WHEN** a client requests `POST https://<domain>/internal/keycloak-events`
+- **THEN** the proxy answers HTTP 404 and the request does not reach keyconnect-api
+
+#### Scenario: Segment-exact API matcher
+- **WHEN** a signed-in user requests `https://<domain>/api-access`
+- **THEN** keyconnect-api answers with the web client's API access page, not an `/api/*` API response
 
 #### Scenario: Metrics pages go to keyconnect-api
 - **WHEN** a signed-in user requests `https://<domain>/metrics/cost`
 - **THEN** keyconnect-api answers with the web client
 
 ### Requirement: Management paths blocked on the main host
-The proxy SHALL block LiteLLM management paths (`/key/*`, `/model/*`, `/team/*`, `/user/*`, `/reload/*`, `/config/*`, `/global/*`, `/spend/*` and every other non-inference path) on `<domain>`. keyconnect-api MUST reach LiteLLM management only on the internal compose network.
+LiteLLM management paths (`/key/*`, `/model/*`, `/team/*`, `/user/*`, `/reload/*`, `/config/*`, `/global/*`, `/spend/*` and every other non-inference path) SHALL never reach LiteLLM from `<domain>`. keyconnect-api MUST reach LiteLLM management only on the internal compose network.
 
 #### Scenario: Key management from outside
 - **WHEN** a client requests `POST https://<domain>/key/generate` with a valid API key
-- **THEN** the proxy answers HTTP 404 and the request does not reach LiteLLM
+- **THEN** the answer is HTTP 404 and the request does not reach LiteLLM
 
 ### Requirement: Auth gate on admin hosts
-The proxy SHALL send every request to `gateway.<domain>` and `kcadmin.<domain>` through `forward_auth` to keyconnect-api `/internal/authz`, which allows it only with that host's own OIDC session cookie for a user with the `keyconnect-admin` role, MFA and a recent sign-in. LiteLLM UI login with a virtual key MUST be disabled.
+`forward_auth` to keyconnect-api `/internal/authz` SHALL apply only to `gateway.<domain>` and `kcadmin.<domain>`. The gate allows a request only with that host's session from OIDC client `kc-gate` for a `keyconnect-admin` user whose `acr` proves a second factor, signed in within 12 hours (`max_age`). LiteLLM UI password, virtual key and master key login MUST be blocked at the gate.
 
 #### Scenario: Member opens the gateway host
 - **WHEN** a signed-in member without `keyconnect-admin` opens `https://gateway.<domain>/ui`
@@ -65,6 +96,21 @@ The proxy SHALL send every request to `gateway.<domain>` and `kcadmin.<domain>` 
 - **WHEN** an admin with a valid `gateway.<domain>` session requests `GET https://gateway.<domain>/key/list`
 - **THEN** the request reaches LiteLLM
 
+#### Scenario: LiteLLM UI signs in with SSO
+- **WHEN** an admin passes the gate and opens `https://gateway.<domain>/ui`
+- **THEN** LiteLLM's UI signs in through its own SSO with Keycloak client `litellm-admin` without asking for a password again
+
+#### Scenario: Admin without second factor
+- **WHEN** an admin whose token `acr` shows no second factor requests `https://gateway.<domain>/ui`
+- **THEN** the gate refuses and Keycloak asks the admin to enrol a second factor
+
+### Requirement: Break-glass and first admin
+`docs/deploy.md` SHALL document creating the first admin with `kc.sh bootstrap-admin` and reaching the LiteLLM UI through an SSH tunnel to an internal port with the master key. That internal port MUST NOT be published on any host interface.
+
+#### Scenario: Internal LiteLLM UI port
+- **WHEN** the published ports of the running stack are listed
+- **THEN** only the proxy's ports 80 and 443 are published and the LiteLLM UI port is reachable only from the host through a tunnel
+
 ### Requirement: Master key kept internal
 The LiteLLM master key SHALL be set only in the environment of `litellm` and `keyconnect-api` and MUST never be written to any log.
 
@@ -73,19 +119,23 @@ The LiteLLM master key SHALL be set only in the environment of `litellm` and `ke
 - **THEN** no match is found
 
 ### Requirement: Separate databases
-Postgres SHALL hold separate databases for LiteLLM, KeyConnect and Keycloak, each used only by its own service. keyconnect-api MAY read LiteLLM's spend logs read-only for the KPI API (usage-kpis).
+Postgres SHALL hold separate databases for LiteLLM, KeyConnect and Keycloak, each used only by its own service. KPI data comes from KeyConnect's own `request_events` table; keyconnect-api MAY read LiteLLM's spend logs read-only only for a cost cross-check (usage-kpis).
 
 #### Scenario: Database isolation
 - **WHEN** the stack is running
 - **THEN** LiteLLM, keyconnect-api and Keycloak each connect to their own Postgres database
 - **AND** keyconnect-api's role on the LiteLLM database has only SELECT on the spend log tables
 
-### Requirement: Shared routing state in Redis
-Redis SHALL hold LiteLLM routing state and rate limit counters across replicas, and KeyConnect's live ledger under the `kc:` key namespace (gateway-runtime).
+### Requirement: Separate Redis for the KeyConnect ledger
+`redis` SHALL hold LiteLLM routing state and rate limit counters across replicas. `redis-kc` SHALL hold only KeyConnect's live ledger under `kc:` (gateway-runtime), with `maxmemory-policy noeviction`, AOF on and a named volume. Gifts, queue, cooldowns and limits MUST be rehydrated from Postgres at start; pins and reservations are ephemeral.
 
 #### Scenario: Namespaces
-- **WHEN** the Redis keys of a running stack are listed
-- **THEN** every KeyConnect key starts with `kc:` and no LiteLLM key does
+- **WHEN** the keys of both Redis instances of a running stack are listed
+- **THEN** every key in `redis-kc` starts with `kc:` and no key in `redis` does
+
+#### Scenario: Ledger survives a restart
+- **WHEN** `redis-kc` is restarted with its volume removed while 2 gifts and a 3-item queue exist
+- **THEN** after keyconnect-api rehydrates, both gifts and the queue order are back in `redis-kc`
 
 ### Requirement: Migrations before start
 The one-shot `migrate` job SHALL apply only the KeyConnect database schema and finish successfully before keyconnect-api starts. LiteLLM and Keycloak migrate their own databases at startup.
@@ -99,14 +149,14 @@ The one-shot `migrate` job SHALL apply only the KeyConnect database schema and f
 - **THEN** keyconnect-api does not start on the new version
 
 ### Requirement: Expand and contract migrations
-KeyConnect migrations SHALL be expand and contract, so version N-1 of keyconnect-api runs correctly on schema N. Rollback SHALL be supported for one minor version.
+KeyConnect migrations SHALL be expand and contract: release N only expands, and a contract step ships no earlier than release N+1, so version N-1 of keyconnect-api runs correctly on schema N. Rollback SHALL be supported for one minor version.
 
 #### Scenario: Previous version on new schema
 - **WHEN** keyconnect-api 0.9.0 starts against a database migrated by 0.10.0
 - **THEN** it starts healthy and the conformance smoke suite passes
 
 ### Requirement: Local model cost map
-The `model-map-init` job SHALL extract `model_prices_and_context_window_backup.json` from the pinned LiteLLM image into a volume keyed by the LiteLLM digest. keyconnect-api serves the map with the catalog overlay at `LITELLM_MODEL_COST_MAP_URL` (gateway-runtime). LiteLLM MUST depend on keyconnect-api being healthy and refuse to start if the served map is absent, with no GitHub fallback.
+The `model-map-init` job SHALL extract `model_prices_and_context_window_backup.json` from the pinned LiteLLM image into a volume keyed by the LiteLLM digest. keyconnect-api serves the map with the catalog overlay at `LITELLM_MODEL_COST_MAP_URL` (gateway-runtime). LiteLLM MUST depend on keyconnect-api being healthy and has no GitHub fallback.
 
 #### Scenario: Map missing
 - **WHEN** keyconnect-api serves no model cost map at `LITELLM_MODEL_COST_MAP_URL`
@@ -116,12 +166,26 @@ The `model-map-init` job SHALL extract `model_prices_and_context_window_backup.j
 - **WHEN** the stack is updated to a release with a different LiteLLM digest
 - **THEN** `model-map-init` writes the map into a new volume path for that digest before LiteLLM starts
 
+### Requirement: Refuse to start on another map
+The served map SHALL carry a sentinel entry `kc_map_version`. The plugin MUST assert it at startup and raise if it is missing, so LiteLLM fails to boot rather than run on another map.
+
+#### Scenario: Bundled map instead of the served one
+- **WHEN** LiteLLM starts with a cost map that has no `kc_map_version` entry
+- **THEN** the plugin raises at startup and LiteLLM does not boot
+
+### Requirement: Plugin installed without changing LiteLLM
+The `litellm` image SHALL be the official pinned image plus the plugin installed with `pip install --no-deps` and pinned compatible dependencies. A build check MUST prove by file hashes that LiteLLM's own files are unchanged.
+
+#### Scenario: Plugin pulls a LiteLLM change
+- **WHEN** installing the plugin would replace any file of the LiteLLM package
+- **THEN** the hash check fails and the image is not published
+
 ### Requirement: Versioned release from CI
-On a release tag CI SHALL build multi-arch (amd64 and arm64) images, the desktop installers, a `SHA256SUMS` file and the signed app update manifest, all with the same version, and publish them to the registry. Installers MUST be built in CI, never on the server. File names are set by the release step.
+On a release tag CI SHALL build multi-arch (amd64 and arm64) images, the desktop installers, the update files each with its Tauri `.sig` signature and a `SHA256SUMS` file, all with the same version, and publish them to the registry. CI builds no update manifest; keyconnect-api builds it at runtime. Installers MUST be built in CI, never on the server. File names are set by the release step.
 
 #### Scenario: Tag v0.9.0
 - **WHEN** the tag for version 0.9.0 is pushed
-- **THEN** the registry holds amd64 and arm64 images for 0.9.0, the 0.9.0 installers, `SHA256SUMS` and a signed update manifest for 0.9.0
+- **THEN** the registry holds amd64 and arm64 images for 0.9.0, the 0.9.0 installers, the 0.9.0 update files with their `.sig` files and `SHA256SUMS`
 
 ### Requirement: Installers per platform
 CI SHALL build on native runners: a macOS universal `.dmg`; Windows `.msi` for x64 and ARM64; Linux AppImage, `.deb` and `.rpm` for both x86_64 and arm64. Installers MUST NOT contain a server address, domain or group, so the same files serve every deployment.
@@ -135,11 +199,11 @@ CI SHALL build on native runners: a macOS universal `.dmg`; Windows `.msi` for x
 - **THEN** the files are byte-identical and contain no server address or group
 
 ### Requirement: Signed images
-Every published image SHALL be signed with cosign, and the deploy step MUST verify the signature of every image before starting it.
+Every published image SHALL be signed with cosign, and `ops/upgrade.sh` MUST verify the signature of every image before starting it.
 
 #### Scenario: Unsigned image refused
-- **WHEN** the deploy step pulls a `keyconnect-api` image whose cosign signature does not verify against the KeyConnect signing identity
-- **THEN** the deploy stops and the running version is unchanged
+- **WHEN** `ops/upgrade.sh` pulls a `keyconnect-api` image whose cosign signature does not verify against the KeyConnect signing identity
+- **THEN** the upgrade stops and the running version is unchanged
 
 ### Requirement: Signed installers
 The macOS installer SHALL be signed and notarized, Windows installers signed, `.rpm` files GPG-signed, and `.deb` and AppImage files shipped with detached GPG signatures. Every installer SHALL be listed in `SHA256SUMS`. The GPG public key is shown on the Desktop app page (web-frontend).
@@ -167,14 +231,18 @@ The release workflow SHALL run `uv` audit for Python, `cargo audit` for the desk
 - **THEN** the release workflow fails and nothing is published
 
 ### Requirement: Installers shipped as an image
-The installers SHALL be published as a `keyconnect-installers` scratch image holding only the files. On deploy the `installers-init` job SHALL copy them into the `downloads` volume served by keyconnect-api.
+The release files SHALL be published as a `keyconnect-installers` image based on a minimal image with `cp`, holding the installers, update files with their `.sig` files, detached GPG signatures, `SHA256SUMS` and the GPG public key. On deploy `installers-init` SHALL replace that version's directory in the `downloads` volume with this full set.
 
 #### Scenario: Update brings new installers
 - **WHEN** an operator updates the stack to version 0.9.0
-- **THEN** the `downloads` volume holds the 0.9.0 installers after `installers-init` exits
+- **THEN** the 0.9.0 directory of the `downloads` volume holds exactly the 0.9.0 file set after `installers-init` exits
+
+#### Scenario: Stale file replaced
+- **WHEN** the 0.9.0 directory already holds a file that is not in the 0.9.0 image
+- **THEN** after `installers-init` exits that file is gone
 
 ### Requirement: Installers served only to signed-in users
-keyconnect-api SHALL serve installers on the Desktop app page only to signed-in users, through short-lived signed URLs. Session and URL rules are defined by web-security.
+keyconnect-api SHALL serve installers on the Desktop app page only to signed-in users, through short-lived signed URLs. The same generic bytes are also public as update files (they are not secret); the gate only governs the page's download links. Session and URL rules are defined by web-security.
 
 #### Scenario: Signed-in download
 - **WHEN** a signed-in user downloads the macOS installer
@@ -185,22 +253,30 @@ keyconnect-api SHALL serve installers on the Desktop app page only to signed-in 
 - **THEN** the download is refused
 
 ### Requirement: Public update manifest and artifacts
-keyconnect-api SHALL serve the signed app update manifest and the update artifacts at stable public URLs without authentication, so installed apps update from the server they are connected to. Their protection is the updater signature, which the app verifies (desktop-client).
+keyconnect-api SHALL build the app update manifest at runtime with absolute URLs to its own host and serve it and the signed update files at stable public URLs without authentication. Their protection is the Tauri signature of each update file, which the app verifies against its built-in public key (desktop-client).
 
 #### Scenario: Server updated to a newer version
 - **WHEN** the server is updated from 0.9.0 to 0.9.1 and an app at 0.9.0 checks for updates without a session
-- **THEN** the manifest and the 0.9.1 artifact are served and the app installs 0.9.1 after verifying the signature
+- **THEN** the manifest and the 0.9.1 update file are served and the app installs 0.9.1 after verifying its signature
 
-#### Scenario: Tampered manifest
-- **WHEN** the update manifest signature does not verify
+#### Scenario: Manifest points at its own server
+- **WHEN** an app connected to `keyconnect.example.com` requests the update manifest
+- **THEN** every update file URL in it starts with `https://keyconnect.example.com/`
+
+#### Scenario: Tampered update file
+- **WHEN** an update file's Tauri signature does not verify
 - **THEN** the app does not install the update
 
 ### Requirement: API version and minimum app version
-Every keyconnect-api response SHALL carry `X-KeyConnect-API: <major.minor>`, and the server's version information SHALL include `minAppVersion`. Compatibility handling in the app is defined by desktop-client.
+Every keyconnect-api response SHALL carry `X-KeyConnect-API: <major.minor>`. The public `/api/public/config` SHALL return the Keycloak issuer, client ids, `minAppVersion`, API version and feature flags without authentication. A call to `/api/app/*` from an app older than `minAppVersion` SHALL get HTTP 426 with the update info. Compatibility handling in the app is defined by desktop-client.
 
-#### Scenario: Version information
-- **WHEN** a client requests the server's version information
-- **THEN** the response carries `X-KeyConnect-API` and a body with `minAppVersion`
+#### Scenario: Public config
+- **WHEN** a client without a session requests `GET https://<domain>/api/public/config`
+- **THEN** the response has HTTP 200, carries `X-KeyConnect-API` and a body with issuer, client ids, `minAppVersion`, API version and feature flags
+
+#### Scenario: App below the minimum version
+- **WHEN** an app at 0.9.0 calls `GET /api/app/accounts` and `minAppVersion` is 0.10.0
+- **THEN** the response is HTTP 426 with the update info and no account data
 
 ### Requirement: LiteLLM updates arrive as tested pull requests
 In the project repository Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the new image digest. CI MUST run recorded-fixture conformance and the live conformance suite (protocol-conformance) on that pull request before merge. Merging is followed by a release tag that builds images and installers.
@@ -214,7 +290,11 @@ In the project repository Renovate SHALL track LiteLLM `main-stable` and open a 
 - **THEN** the pull request cannot be merged and the pinned digest is unchanged
 
 ### Requirement: Live conformance test accounts and flakes
-The live conformance suite SHALL use dedicated test provider accounts with a monthly spend cap. A failing live test SHALL be retried twice before it counts as failed. During a provider outage a maintainer MAY merge with the `provider-outage` label, which MUST be recorded in the release notes.
+The live conformance suite SHALL use dedicated low-tier subscription test accounts and API key test accounts with a monthly spend cap. Its secrets SHALL live in the GitHub protected environment `conformance-live` with a required reviewer; Renovate pull requests run it only after that approval. A failing live test SHALL be retried twice before it counts as failed. During a provider outage a maintainer MAY merge with the `provider-outage` label, which MUST be recorded in the release notes.
+
+#### Scenario: Renovate pull request waits for approval
+- **WHEN** Renovate opens a pull request with a new LiteLLM digest
+- **THEN** the live suite does not start and gets no secrets until a reviewer approves the `conformance-live` environment
 
 #### Scenario: Flaky test
 - **WHEN** a live test fails once and passes on the first retry
@@ -225,17 +305,17 @@ The live conformance suite SHALL use dedicated test provider accounts with a mon
 - **THEN** the next release notes name the label and the failing provider
 
 ### Requirement: Operator updates by version bump
-The operator SHALL update by changing `KEYCONNECT_VERSION` (by a Renovate pull request in their deployment repository or by hand) and running `docker compose pull && docker compose up -d`. KeyConnect has no admin updates page.
+The operator SHALL update by changing `KEYCONNECT_VERSION` (by a Renovate pull request in their deployment repository or by hand) and running `ops/upgrade.sh`, the documented upgrade command, which verifies cosign signatures, takes a backup, pulls and restarts. KeyConnect has no admin updates page.
 
 #### Scenario: New version applied
-- **WHEN** `KEYCONNECT_VERSION` is changed to 0.9.1 and `docker compose pull && docker compose up -d` runs
-- **THEN** every service runs the 0.9.1 images
+- **WHEN** `KEYCONNECT_VERSION` is changed to 0.9.1 and `ops/upgrade.sh` runs
+- **THEN** a new backup exists and every service runs the 0.9.1 images
 
 ### Requirement: Rollback guarded by backups
-The stack SHALL take a Postgres backup before every upgrade. CI SHALL compare LiteLLM Prisma migrations between the old and new digest; if any is destructive, the release notes MUST mark rollback as "restore the pre-upgrade backup" instead of a version revert.
+`ops/upgrade.sh` SHALL take a Postgres backup before every upgrade. CI SHALL compare LiteLLM Prisma migrations between the old and new digest; if any is destructive, the release notes MUST mark rollback as "restore the pre-upgrade backup" instead of a version revert.
 
 #### Scenario: Plain rollback
-- **WHEN** 0.9.1 has no destructive LiteLLM migration and the operator sets `KEYCONNECT_VERSION` back to 0.9.0 and runs `docker compose pull && docker compose up -d`
+- **WHEN** 0.9.1 has no destructive LiteLLM migration and the operator sets `KEYCONNECT_VERSION` back to 0.9.0 and runs `ops/upgrade.sh`
 - **THEN** every service runs the 0.9.0 images healthy
 
 #### Scenario: Destructive LiteLLM migration
@@ -256,8 +336,15 @@ Every long-running service SHALL have a health check and SHALL write its logs to
 - **WHEN** a service stops answering its health check
 - **THEN** `docker compose ps` reports it as unhealthy
 
+### Requirement: Proxy access logs redact query strings
+The proxy's access logs SHALL omit query strings, so signed-URL signatures, OAuth codes and `state` values never reach a log.
+
+#### Scenario: Signed download logged
+- **WHEN** a user downloads an installer through `/downloads/0.9.0/app.dmg?sig=abc123&exp=1700000000`
+- **THEN** the proxy access log line shows the path without `sig=abc123`
+
 ### Requirement: Encrypted nightly backups
-The stack SHALL write an encrypted dump of the LiteLLM, KeyConnect and Keycloak databases every night to a mounted backup path, keeping 14 daily and 8 weekly dumps. The encryption key and the `.env` secrets MUST be backed up separately, as documented in the operator guide.
+The `backup` service SHALL write an encrypted dump of the LiteLLM, KeyConnect and Keycloak databases every night to a mounted backup path, keeping 14 daily and 8 weekly dumps. The encryption key and the `.env` secrets MUST be backed up separately, as documented in the operator guide.
 
 #### Scenario: Nightly dump
 - **WHEN** a night passes with the stack running
@@ -275,8 +362,15 @@ A failed backup SHALL raise an operator alert on the configured operator alert w
 - **THEN** the operator webhook receives a backup failure alert that night
 
 ### Requirement: Monthly restore drill
-CI SHALL restore the latest backup into a fresh stack every month and run the startup smoke test against it.
+CI SHALL every month make a dump of a CI stack with the `backup` service, restore it into a fresh stack and run the startup smoke test against it.
 
 #### Scenario: Drill
 - **WHEN** the monthly restore drill runs
-- **THEN** a fresh stack starts from the restored dumps and the smoke test passes, or the drill fails and alerts the maintainers
+- **THEN** a fresh stack starts from the CI-made dump and the smoke test passes, or the drill fails and alerts the maintainers
+
+### Requirement: Operator restore check
+The stack SHALL ship `ops/restore-check.sh`, which restores the operator's latest backup into a throwaway stack, runs the startup smoke test and reports pass or fail.
+
+#### Scenario: Operator checks a backup
+- **WHEN** the operator runs `ops/restore-check.sh` with the backup path and encryption key
+- **THEN** the script reports pass when the throwaway stack starts healthy from the latest dump and removes the throwaway stack

@@ -7,8 +7,8 @@ theme layer on promote). No raw colour or size literals outside the token file.
 Design Read: `native utility app · developers and team admins · calm, small, glanceable · VARIANCE 2 / MOTION 2 / DENSITY 5`
 
 Two surfaces, one token set:
-- **Desktop app** (`mockups/app/`, everyone, where the work happens): one 400 px window (Tauri) plus tray and system notifications. Screens: Sign in, Accounts, Requests, Settings. No admin screen (design D17). Secondary detail opens as a bottom sheet inside the window. Density 5.
-- **Web client** (`mockups/web/`): everything after Keycloak sign-in; no sign-in form, no public page. `/` opens the metrics overview. Sidebar: API access (base URL, keys, copy-only tool snippets), Desktop app (OS switch, download, Open in app, server address, all installers), a Metrics section (Overview, Cost and tokens, Performance, Reliability, Accounts, People). No admin pages or admin links; admins use the LiteLLM admin site at its own URL. Every metrics tab starts with the shared header: scope segmented Me / My group (admins: All groups + group filter), time range, refresh. Sharing quick actions stay in the desktop app; the web client shows only the count of open asks with "Answer in the desktop app" (`asksNote`). Density 7.
+- **Desktop app** (`mockups/app/`, everyone, where the work happens): one 400 px window (Tauri) plus tray and system notifications. Screens: Setup (Server, Sign in, Notifications, Background), Accounts, Asks, Settings. No admin screen and no admin role chip (design D17); the app is the same for members and admins. Linux without a secret service keeps tokens in memory only and asks to sign in at each start, with a notice. Secondary detail opens as a bottom sheet inside the window. Density 5.
+- **Web client** (`mockups/web/`): everything after Keycloak sign-in; no sign-in form, no public page. `/` opens the metrics overview. Paths: `/metrics…`, `/api-access`, `/download`. Sidebar: API access (`/api-access`: base URL, keys, copy-only tool snippets; revoke toast "stops working within a minute"), Desktop app (`/download`: OS switch, default download per OS (macOS universal .dmg; Windows x64 with an ARM64 link; Linux AppImage x64 with every format and ARM64 listed), Open in app, server address, all installers with a per-format update note (macOS, Windows, AppImage update automatically; .deb/.rpm show "Update available" and are downloaded here), a "Verify your download" block with SHA256SUMS, the GPG key fingerprint and one verify command), a Metrics section (`/metrics`, `/metrics/cost`, `/metrics/performance`, `/metrics/reliability`, `/metrics/accounts`, `/metrics/people`: Overview, Cost and tokens, Performance, Reliability, Accounts, People). Account menu (sidebar footer): name, role, Sign out, "Signed-in devices" (modal: device label, last active, location/IP, Revoke per device). No admin pages or admin links; admins use the LiteLLM admin site at its own URL. Metrics are served by keyconnect-api from KeyConnect's own request table; there is no Grafana or Prometheus and no "Open full metrics" link. Every metrics tab starts with the shared header: scope segmented Me / My group (admins: All groups + group filter; an admin with no group sees "You have no group" for Me and My group), time range, refresh. Sharing quick actions stay in the desktop app; the web client shows only the count of open asks with "Answer in the desktop app" (`asksNote`). Density 7.
 - **Keycloak login theme** (`mockups/web/#/keycloak`, served by Keycloak under `/auth`): split screen, brand panel (headline, short description, real app screenshot, animated quota-bar background in owner/grant/group colours, fading out before the text) | sign-in form (labels above fields, inline error summary with focus moved to the first bad field, OTP step, optional GitHub / SSO); stacks on mobile; theme toggle top right.
 
 ## Themes
@@ -29,13 +29,13 @@ Every screen must pass WCAG 2.2 AA (axe) in all three.
 ### Desktop app
 Source: `mockups/app/js/app.js` + `styles/app.css`.
 `Icon` (Tabler sprite) · `Button` (default, primary, ghost; sm; icon-only needs title) · `Badge` (neutral, ok, warn, danger, accent; icon + text) ·
-`AppHead` (mark or back, title, settings) · `Tabs` (Accounts / Requests with count) · `Section` (small muted heading + action) · `Card` / `Row` (logo, title, sub, trailing value or action) ·
+`AppHead` (mark or back, title, settings) · `Tabs` (Accounts / Asks with count) · `Section` (small muted heading + action) · `Card` / `Row` (logo, title, sub, trailing value or action) ·
 `SplitBar` (owner/grant/public segments + its own key) · `MyShareBar` (your use of your share; warn ≥75%, danger ≥90%) · `RangeField` (label, live value, hint) ·
-`Segmented` · `Switch` · `Input` / `Textarea` / `Select` (label above) · `Sheet` (bottom sheet dialog, Esc closes) · `Toast` · `Empty` (one CTA) · `Footer status` (connection + tools set up) ·
-`OsNotification` (system notification content: who, what, Review / Later).
+`Segmented` · `Switch` · `Input` / `Textarea` / `Select` (label above) · `Sheet` (bottom sheet dialog, Esc closes) · `Toast` · `Empty` (one CTA) · `Footer status` (connection + server address) ·
+`OsNotification` (system notification content: who, what, "Yes, give N%" / Open / Later; when less than 5% is left to give it shows "Not enough room left to give" instead of the Yes button).
 
 ### Web frontend
-Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBar` + `quotaKey` (owner/grant/public, reserve marker), `Table`, `Tabs`, `Segmented`, `Field`/`Input`/`Select`/`Toggle`, `Alert`, `EmptyState`/`ErrorState`/`SkeletonPanels`, `KV`, `Copyable`, `PageHead`, `Modal`, `Drawer`, `Steps`, `TimeRange`, `Status`, `PlanBadge`, `Avatar`, `ProviderLogo`; charts `Chart` (uPlot), `Gauge`, `Scatter`, `BarList`.
+Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBar` + `quotaKey` (owner/grant/public, "Others stop here" limit marker), `Table`, `Tabs`, `Segmented`, `Field`/`Input`/`Select`/`Toggle`, `Alert`, `EmptyState`/`ErrorState`/`SkeletonPanels`, `KV`, `Copyable`, `PageHead`, `Modal`, `Drawer`, `Steps`, `TimeRange`, `Status`, `PlanBadge`, `Avatar`, `ProviderLogo`; charts `Chart` (uPlot), `Gauge`, `Scatter`, `BarList`.
 
 ## Invariants
 - Label above every field; never placeholder-as-label (NN/g forms).
@@ -46,14 +46,14 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - No em dashes in visible text.
 - The "All groups" metrics scope renders only for the `keyconnect-admin` role. People, groups and roles are managed in Keycloak, not rebuilt in the app.
 - Groups are isolated tenants. Member-facing screens show only the viewer's group and name it ("Everyone in platform may use", "Other accounts in platform"). The quota segment `public` is labelled "Group". No visibility controls and no group grants anywhere; only admins' "All groups" metrics scope spans groups.
-- Grants can never push an owner below the admin's minimum reserve; the grant slider's max enforces it and the hint states it.
+- Gifts fit inside the owner's limit: the answer slider's max is min(biggest gift, limit minus gifts already given) and the hint states it; under 5% room the Yes button is disabled with "Not enough room left to give". The owner's limit slider runs from max(10, sum of gifts) to the group's highest limit.
 
 ## Plain-language sharing copy
 - Say "tokens", never quota, ceiling, grant, reserve or pool. Fixed phrases: "Don't let others go over N%", "The other M% are always yours", "Give away what I won't use", "Ask {name}", "{name} asks: can I get N% of your {account} every week?", "Yes, give N%" / "No thanks", "{name} gives you N% every week", "Your queue", "{name} said yes … It's number N in your queue", "New tokens in {time}".
 - Every slider has a live sentence under it saying what it means for the user.
 
 ## Admin
-- No admin pages and no links to the LiteLLM admin site from the web client or desktop app (design D17). Admins open it at its own URL.
+- No admin pages and no links to the LiteLLM admin site from the web client or desktop app (design D17). Admins are read-only in KeyConnect: their only extra is the "All groups" metrics scope. They open the LiteLLM admin site at its own URL (`gateway.<domain>`). Group sharing rules (highest limit, default limit, biggest gift, ask expiry) are Keycloak group attributes, not a KeyConnect screen.
 
 ## Theme default
 - Default preference is `system`: `prefers-color-scheme` picks light or dark, `prefers-contrast: more` picks high contrast, and the page follows live OS changes. Choices: System, Light, Dark, High contrast (web: one cycling button whose label names the current and next theme; desktop: Settings segmented control).

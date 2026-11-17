@@ -1,33 +1,43 @@
 # gateway-runtime Specification
 
 ## Purpose
-Defines how KeyConnect runs on unmodified, auto-updated LiteLLM: the extension-point boundary between LiteLLM, the thin keyconnect-plugin and the keyconnect-api service, the single routing locus and its shared state, affinity, failover and cooldown, the live model catalog, and the LiteLLM update pipeline.
+Defines how KeyConnect runs on unmodified, auto-updated LiteLLM: the extension-point boundary between LiteLLM, the thin keyconnect-plugin and the keyconnect-api service, the single routing locus and its shared state, affinity, failover, retry and cooldown, the `/v1` surface, the live model catalog, and the LiteLLM update pipeline.
 
 ## ADDED Requirements
 
 ### Requirement: Unmodified LiteLLM image
-The gateway image SHALL be built `FROM` the official LiteLLM image pinned by digest, adding only the keyconnect-plugin package and configuration. It MUST NOT contain a fork or a source patch. KeyConnect MUST add nothing that imports or enables `litellm-enterprise` and MUST use no licensed LiteLLM feature; the base image may still ship that package.
+The gateway image SHALL be built `FROM` the official LiteLLM image pinned by digest, adding only the keyconnect-plugin package and configuration. It MUST NOT contain a fork or a source patch. KeyConnect MUST NOT import or enable `litellm-enterprise` and MUST use no licensed LiteLLM feature; the official image may ship that package under its own licence, and its licence review is an open question.
 
 #### Scenario: Gateway image contents
 - **WHEN** the gateway image is built for a release
 - **THEN** its base layer is the official LiteLLM image referenced by an immutable digest
 - **AND** the only additions are the keyconnect-plugin package and configuration files
-- **AND** the installed LiteLLM package files are identical to those in the official image
 
 #### Scenario: No enterprise feature enabled
 - **WHEN** the plugin and configuration are scanned in CI
 - **THEN** no module imports `litellm_enterprise` and no configuration key enables a licensed feature
 
+### Requirement: Plugin install leaves LiteLLM unchanged
+The plugin SHALL be installed with `pip install --no-deps`, with its dependencies pinned to versions compatible with the pinned LiteLLM image. A CI hash check MUST prove that every LiteLLM package file and every dependency file in the gateway image is identical to the official image.
+
+#### Scenario: Hash check after install
+- **WHEN** CI compares file hashes of the installed LiteLLM package and its dependencies in the gateway image against the official image
+- **THEN** every hash matches and the build passes
+
+#### Scenario: Plugin would change a dependency
+- **WHEN** a plugin change would upgrade `httpx` inside the gateway image
+- **THEN** the hash check fails and the image is not released
+
 ### Requirement: Public extension points with one documented exception
-The plugin SHALL reach LiteLLM through public extension points: callbacks loaded from `litellm_settings.callbacks` (pre-call, success logging, post-call failure and streaming iterator hooks). The one documented exception is installing the routing strategy with `router.set_custom_routing_strategy`, an internal touchpoint pinned to the LiteLLM digest and covered by a conformance test (see `protocol-conformance`). All other KeyConnect logic SHALL live in keyconnect-api.
+The plugin SHALL reach LiteLLM through public extension points: callbacks loaded from `litellm_settings.callbacks` (pre-call, success logging, post-call success, post-call failure and streaming iterator hooks). The one documented exception is installing the routing strategy with `router.set_custom_routing_strategy`, an internal touchpoint pinned to the LiteLLM digest and covered by a conformance test (see `protocol-conformance`). All other KeyConnect logic SHALL live in keyconnect-api.
 
 #### Scenario: Hooks are active after startup
 - **WHEN** the gateway starts with the KeyConnect configuration
-- **THEN** the KeyConnect pre-call, success logging, failure and streaming iterator hooks run on every proxied request
+- **THEN** the KeyConnect pre-call, success logging, post-call success, failure and streaming iterator hooks run on every proxied request
 - **AND** the router's routing strategy is the KeyConnect strategy
 
 ### Requirement: One routing locus
-The KeyConnect routing strategy SHALL be the only place that selects a deployment. It applies group isolation, the per-account model allow-list, sharing on/off, the owner's limit, gifts, the caller's queue and the fair split (policies defined by `quota` and `share-requests`). The pre-call hook MUST only validate input and reject; it MUST NOT choose accounts.
+The KeyConnect routing strategy SHALL be the only place that selects a deployment. It applies group isolation, the per-account model allow-list, sharing on/off, the owner's limit, gifts, the caller's queue and the fair split (policies defined by `quota` and `share-requests`). The caller's group SHALL come from KeyConnect's synced membership store, not from token claims. The pre-call hook MUST only validate input and reject; it MUST NOT choose accounts.
 
 #### Scenario: Pre-call hook does not route
 - **WHEN** a valid request passes the pre-call hook
@@ -37,43 +47,92 @@ The KeyConnect routing strategy SHALL be the only place that selects a deploymen
 - **WHEN** a caller in group "platform" requests a model served only by an account in group "research"
 - **THEN** the strategy selects no deployment of group "research"
 
-### Requirement: Fail closed without the routing strategy
-The gateway SHALL check that the KeyConnect routing strategy is installed at startup and after every router rebuild. When it is not installed, model requests MUST be rejected with HTTP 503 and a KeyConnect error body instead of falling back to LiteLLM's default routing.
+### Requirement: Routing strategy re-installs itself
+On every model request the strategy SHALL check that it is the router's installed strategy and re-install itself when a router rebuild replaced it. Only when the re-install fails MUST the request be rejected with HTTP 503 and error type `keyconnect_routing_unavailable`; the gateway MUST NOT fall back to LiteLLM's default routing.
 
-#### Scenario: Strategy missing after a router rebuild
-- **WHEN** a router rebuild leaves LiteLLM's default routing strategy active
-- **THEN** the next model request receives HTTP 503 with error type `keyconnect_routing_unavailable`
+#### Scenario: Router rebuilt by a management call
+- **WHEN** a `/model/update` call replaces the Router object and a model request arrives
+- **THEN** the strategy re-installs itself and routes that request
+
+#### Scenario: Re-install fails
+- **WHEN** the router's strategy is not the KeyConnect strategy and re-installing it raises an error
+- **THEN** the request receives HTTP 503 with error type `keyconnect_routing_unavailable`
 - **AND** no deployment is called
 
-### Requirement: Shared live ledger in Redis
-KeyConnect's live ledger (window usage, in-flight reservations, gifts, queue, pins and cooldowns) SHALL live in Redis under the `kc:` key namespace and be changed only with atomic operations. Postgres (KeyConnect database) SHALL be the system of record. A snapshot SHALL be written to `kc_*` model_info at most every 5 minutes for display only and MUST NOT be read for enforcement.
+### Requirement: LiteLLM routing state turned off
+The KeyConnect ledger SHALL be the single source of truth for pins and cooldowns. LiteLLM MUST run with `session_affinity`, `responses_api_deployment_check` and API-key deployment affinity off and `disable_cooldowns: true`. KeyConnect model groups MUST have no LiteLLM fallbacks and no mid-stream fallback. `num_retries` SHALL be 0 unless the gateway retry requirement enables 1.
+
+#### Scenario: Provider 429 cools down only in the ledger
+- **WHEN** a provider answers an account with HTTP 429
+- **THEN** the cooldown is recorded in the KeyConnect ledger and LiteLLM puts no deployment into its own cooldown
+
+#### Scenario: No mid-stream fallback
+- **WHEN** a stream from account A fails after 3 events were sent to the client
+- **THEN** LiteLLM does not continue the stream on another deployment or model
+
+### Requirement: Separate Redis for the ledger
+KeyConnect's live ledger (window usage, in-flight reservations, gifts, queue, pins and cooldowns) SHALL live in a separate Redis instance `redis-kc` under the `kc:` key namespace, configured with `maxmemory-policy noeviction` and AOF on, and be changed only with atomic operations.
 
 #### Scenario: Two replicas see one ledger
 - **WHEN** replica 1 reserves window usage for a request on account A
-- **THEN** replica 2 sees that reservation in Redis before its next routing decision for account A
+- **THEN** replica 2 sees that reservation in `redis-kc` before its next routing decision for account A
 
-#### Scenario: Snapshot is not enforced
-- **WHEN** a `kc_windows` value in model_info is older than the Redis ledger
-- **THEN** routing decisions use the Redis ledger value
+#### Scenario: Ledger instance settings
+- **WHEN** the running `redis-kc` configuration is read
+- **THEN** `maxmemory-policy` is `noeviction` and `appendonly` is `yes`
 
-### Requirement: Fail closed for shared sources
-When Redis or keyconnect-api is unavailable, the routing strategy SHALL serve the caller only from the caller's own accounts using the last known state, MUST NOT route to shared accounts, gifts or other groups, and SHALL log the condition. It MUST never fail open across groups.
+### Requirement: Durable ledger state rehydrated from Postgres
+Gifts, queue, cooldowns and limits SHALL be written to Postgres (KeyConnect database, the system of record) on every change and rehydrated into `redis-kc` at start. Pins and reservations SHALL be ephemeral and MUST NOT be restored.
 
-#### Scenario: Redis down
-- **WHEN** Redis is unreachable and a caller with one own Claude account and a gift requests a Claude model
+#### Scenario: Ledger Redis restarted empty
+- **WHEN** `redis-kc` restarts with no data while account A has 1 active gift and a cooldown ending in 20 minutes
+- **THEN** after rehydration the gift and the cooldown apply again before any shared source is routed
+- **AND** pinned conversations route fresh on their next turn
+
+### Requirement: Reservation lifecycle
+Every request, the owner's included, SHALL reserve its estimated window cost in the ledger before it is routed. A reservation SHALL expire after 10 minutes, MUST be released on failure, cancel or client disconnect, and a reaper SHALL clear leftovers.
+
+#### Scenario: Client disconnects mid-stream
+- **WHEN** a client disconnects 5 seconds into a streamed response
+- **THEN** the request's reservation is released or settled and no longer counts against the account
+
+#### Scenario: Worker crashes
+- **WHEN** a LiteLLM worker crashes while holding a reservation
+- **THEN** the reservation stops counting at most 10 minutes after it was taken
+
+### Requirement: Account metadata written only on state change
+The `kc_*` model_info fields SHALL be written only when account state changes (status, plan, owner, group or allowed models) and never for usage. They are for display and MUST NOT be read for enforcement.
+
+#### Scenario: Usage does not write model_info
+- **WHEN** account A serves 100 requests and its status does not change
+- **THEN** no `/model/update` call is made for account A
+
+#### Scenario: Status change writes model_info
+- **WHEN** account A moves from active to needs login
+- **THEN** one `/model/update` call writes the new `kc_status`
+
+### Requirement: Degraded mode for shared sources
+Each replica SHALL keep an in-memory copy of the ledger refreshed every 30 seconds. When `redis-kc` or keyconnect-api is unavailable, the strategy SHALL serve the caller only from the caller's own accounts using that copy, MUST NOT route to shared accounts, gifts or other groups, and SHALL log the condition. It MUST never fail open across groups.
+
+#### Scenario: Ledger Redis down
+- **WHEN** `redis-kc` is unreachable and a caller with one own Claude account and a gift requests a Claude model
 - **THEN** the request is served only by the caller's own account
 - **AND** a log entry records that shared sources are disabled
 
-### Requirement: Affinity through LiteLLM features
-The gateway SHALL enable LiteLLM's `responses_api_deployment_check` and `session_affinity` and MUST NOT enable API-key deployment affinity. The conversation key SHALL be, in order: `previous_response_id`, then a session id (`x-session-id` header, Responses `prompt_cache_key`, Anthropic `metadata.user_id`), else none and the request is routed fresh. Which account a conversation starts on is defined by `share-requests`.
+#### Scenario: Cooldown kept while Redis is down
+- **WHEN** `redis-kc` is unreachable and the replica's last copy shows the caller's own account in cooldown
+- **THEN** the strategy does not route to that account
+
+### Requirement: Conversation key
+The conversation key SHALL be, in order: `previous_response_id`; the Responses `prompt_cache_key`; the `x-session-id` header; the Anthropic `metadata.user_id`; else a hash of the API key and the first user message. The strategy SHALL keep pins in the KeyConnect ledger. Which account a conversation starts on is defined by `share-requests`.
 
 #### Scenario: Follow-up turn stays on its account
 - **WHEN** a client sends a Responses request with the `previous_response_id` of a turn served by account A and A is still allowed for the caller
 - **THEN** the request is routed to account A
 
-#### Scenario: No conversation key
-- **WHEN** a request carries no `previous_response_id`, no session header, no `prompt_cache_key` and no `metadata.user_id`
-- **THEN** the strategy routes it fresh without any pin
+#### Scenario: No explicit conversation key
+- **WHEN** turn 2 of a conversation carries no `previous_response_id`, `prompt_cache_key`, `x-session-id` or `metadata.user_id`, has the same API key and the same first user message as turn 1, and turn 1 went to account A
+- **THEN** turn 2 is routed to account A
 
 ### Requirement: Pins are scoped and re-validated
 A pin SHALL last 1 hour and be scoped to the caller's API key. The routing strategy SHALL re-validate every pinned deployment and drop the pin when its account's gate closes for the caller, its gift ends, the account cools down, or the caller changes group.
@@ -91,19 +150,27 @@ A pin SHALL last 1 hour and be scoped to the caller's API key. The routing strat
 - **THEN** the request is routed fresh
 
 ### Requirement: Failover keeps signatures valid
-A conversation SHALL move only to another account of the same provider family serving the same model. A retry on another account SHALL happen only before the first byte is sent to the client; after that the client MUST receive the error (as a stream error event when streaming). Thinking signatures MUST NOT be stripped to make a move succeed.
-
-#### Scenario: Failure before the first byte
-- **WHEN** Claude account A returns HTTP 500 before any byte is streamed and Claude account B in the caller's queue serves the same model
-- **THEN** the request is retried on account B
+A conversation SHALL move only to another account of the same provider family serving the same model. Provider family is the provider that bills the account (Anthropic, OpenAI, Google, GitHub Copilot, Moonshot, Z.ai and so on). After the first byte is sent the client MUST receive the error (in the dialect's error shape when streaming). Thinking signatures MUST NOT be stripped to make a move succeed.
 
 #### Scenario: Failure after the first byte
 - **WHEN** account A fails after 3 stream events were sent to the client
-- **THEN** the client receives a stream error event and no retry is made
+- **THEN** the client receives a stream error and no retry is made
 
 #### Scenario: No cross-family move
-- **WHEN** the only other source with room serves the model through a different provider family
+- **WHEN** a Claude conversation's account is in cooldown and the only other source with room serves the model through GitHub Copilot
 - **THEN** the conversation is not moved there
+
+### Requirement: Gateway retry only with strategy re-invocation
+If a spike shows LiteLLM re-invokes the KeyConnect strategy on retry with the failed deployment excluded, `num_retries` SHALL be 1 for a provider 401 after refresh, 429 or 5xx, before the first byte only. Otherwise `num_retries` SHALL be 0: the provider error goes to the client and the next request routes elsewhere because the ledger cooldown is set.
+
+#### Scenario: Retry enabled
+- **WHEN** retry is enabled and Claude account A returns HTTP 500 before any byte is streamed while Claude account B in the caller's queue serves the same model
+- **THEN** the request is retried once on account B
+
+#### Scenario: Retry disabled
+- **WHEN** retry is disabled and Claude account A returns HTTP 500 before any byte is streamed
+- **THEN** the client receives the provider error
+- **AND** the caller's next request is routed to another account because A is in cooldown
 
 ### Requirement: Model-conditional queue errors
 The strategy SHALL use the first queue item that can serve the requested model and has room. If no account in the caller's group serves the model, it SHALL return HTTP 404 `model_not_available_in_group`. If accounts exist but none has room, it SHALL return HTTP 429 with type `keyconnect_no_room` and `Retry-After` set to the earliest reset, in the error format of the request's dialect.
@@ -117,19 +184,23 @@ The strategy SHALL use the first queue item that can serve the requested model a
 - **THEN** the response is HTTP 429 with type `keyconnect_no_room` and `Retry-After: 1200`
 - **AND** the body is a valid error for Responses, Chat Completions or Messages, matching the request's endpoint
 
-### Requirement: KeyConnect 429s do not cool down accounts
-A 429 originated by KeyConnect MUST NOT trigger a provider cooldown on any deployment and SHALL be counted as a separate KPI class (see `usage-kpis`).
+### Requirement: Error origin decides cooldowns
+Every KeyConnect refusal SHALL carry an error `type` starting with `keyconnect_` and the header `x-keyconnect-origin: gateway`. LiteLLM's own key limit rejections SHALL be classified as origin `litellm`. Only an upstream provider response MAY set a ledger cooldown. KeyConnect refusals SHALL be counted as a separate KPI class (see `usage-kpis`).
 
 #### Scenario: No-room rejection
 - **WHEN** KeyConnect returns `keyconnect_no_room` to a caller
-- **THEN** no account enters cooldown and the request is counted in the KeyConnect 429 class
+- **THEN** the response carries `x-keyconnect-origin: gateway`, no account enters cooldown and the request is counted in the KeyConnect refusal class
+
+#### Scenario: Key limit rejection
+- **WHEN** LiteLLM rejects a key's 9th parallel request with HTTP 429
+- **THEN** the failure is classified as origin `litellm` and no account enters cooldown
 
 ### Requirement: Cooldown rules
-After a provider 429 with a reset (header or usage endpoint) the account SHALL cool down until that reset, clamped to 31 days with longer values logged as anomalies. A 429 without a reset SHALL cool down 60 seconds, doubling up to 15 minutes. A 5xx or timeout SHALL back off 30 seconds, doubling up to 5 minutes. Cooldowns live in the Redis ledger.
+After a provider 429 with a reset (header or usage endpoint) the account SHALL cool down until that reset, clamped to 31 days with longer values logged as anomalies. A 429 without a reset SHALL cool down 60 seconds, doubling up to 15 minutes. A 5xx or timeout SHALL back off 30 seconds, doubling up to 5 minutes. Cooldowns live in the KeyConnect ledger.
 
 #### Scenario: 429 with a reset
 - **WHEN** a Claude account returns 429 with a reset 50 minutes away
-- **THEN** the account is not routed to for 50 minutes and the request is retried on the next source with room
+- **THEN** the account is not routed to for 50 minutes and later requests go to the next source with room
 
 #### Scenario: Repeated 429 without a reset
 - **WHEN** an account returns 429 without a reset three times in a row
@@ -140,23 +211,33 @@ After a provider 429 with a reset (header or usage endpoint) the account SHALL c
 - **THEN** its backoffs are 30, 60, 120 and 240 seconds, never above 300 seconds
 
 ### Requirement: Auth failures refresh once
-On a provider 401 or 403 the gateway SHALL ask keyconnect-api to refresh the account's token once and retry before the first byte. Only a refresh rejected with an `invalid_grant`-class error SHALL mark the account "needs login" (see `subscription-accounts`).
+On a provider 401 or 403 the gateway SHALL ask keyconnect-api to refresh the account's token once. The request is retried only when gateway retry is enabled; otherwise the error, including a 401 within 60 seconds after a refresh, goes to the client. Only a refresh rejected with an `invalid_grant`-class error SHALL mark the account "needs login" (see `subscription-accounts`).
 
-#### Scenario: Expired token
-- **WHEN** a provider returns 401 and the refresh succeeds
+#### Scenario: Expired token with retry enabled
+- **WHEN** retry is enabled, a provider returns 401 and the refresh succeeds
 - **THEN** the request is retried once with the new token before any byte is sent to the client
+
+#### Scenario: Expired token with retry disabled
+- **WHEN** retry is disabled, a provider returns 401 and the refresh succeeds
+- **THEN** the client receives the 401 and its next request uses the new token
 
 #### Scenario: Refresh rejected
 - **WHEN** the refresh after a 401 fails with `invalid_grant`
-- **THEN** the account is marked "needs login" and the request moves on as a failure before the first byte
+- **THEN** the account is marked "needs login" and the request fails before the first byte
 
 ### Requirement: Virtual keys instead of custom auth
-API keys SHALL be authenticated by LiteLLM's own virtual keys, so LiteLLM spend logs and the LiteLLM admin site keep working. The gateway MUST NOT replace LiteLLM authentication with a custom auth hook. Key creation and mapping to people are defined by `identity`.
+API keys SHALL be authenticated by LiteLLM's own virtual keys, so the LiteLLM admin site keeps working. The gateway MUST NOT replace LiteLLM authentication with a custom auth hook. Key creation and mapping to people are defined by `identity`.
 
 #### Scenario: Request with a KeyConnect API key
 - **WHEN** a client calls `/v1/responses` with a valid KeyConnect API key
 - **THEN** LiteLLM authenticates it as a virtual key
-- **AND** the request appears in LiteLLM's spend logs under that key
+
+### Requirement: Request events recorded by KeyConnect
+The success and failure hooks SHALL send one event per request to keyconnect-api, asynchronously and batched, which stores it in the `request_events` table defined by `usage-kpis`. LiteLLM spend logs MUST be used only for a cost cross-check.
+
+#### Scenario: Request recorded
+- **WHEN** a request through account A succeeds
+- **THEN** a `request_events` row records the person, the group at request time, account A, the model, tokens and cost
 
 ### Requirement: Key format
 API keys SHALL use LiteLLM's virtual key format. KeyConnect SHALL request the `sk-kc-` prefix when the pinned LiteLLM version accepts custom key values, and otherwise use LiteLLM's default `sk-` prefix.
@@ -166,14 +247,14 @@ API keys SHALL use LiteLLM's virtual key format. KeyConnect SHALL request the `s
 - **THEN** the key starts with `sk-kc-`
 
 ### Requirement: Revocation within 60 seconds on every replica
-Revoking a key SHALL delete it in LiteLLM and invalidate LiteLLM's key cache, so the key stops working within 60 seconds on every LiteLLM replica.
+Revoking a key SHALL delete it in LiteLLM and bust LiteLLM's key cache on every replica, so the key stops working within 60 seconds on every LiteLLM replica.
 
 #### Scenario: Revoked key across replicas
 - **WHEN** a key is revoked while two LiteLLM replicas have it cached
 - **THEN** within 60 seconds requests with that key are rejected with HTTP 401 on both replicas
 
 ### Requirement: Default virtual key limits
-Every KeyConnect virtual key SHALL be created with an RPM limit of 120 and a maximum of 8 parallel requests, enforced by LiteLLM key limits.
+Every KeyConnect virtual key SHALL be created with an RPM limit of 120 and a maximum of 8 parallel requests, enforced by LiteLLM key limits on top of the plan concurrency defined by `quota`.
 
 #### Scenario: Ninth parallel request
 - **WHEN** a key has 8 requests in flight and sends a 9th
@@ -187,22 +268,27 @@ keyconnect-api SHALL create, update and delete LiteLLM deployments, keys and tea
 - **THEN** requests can route to the new account without a LiteLLM restart
 
 ### Requirement: Token propagation to every replica
-After a token refresh keyconnect-api SHALL write only the changed `api_key` through `/model/update` and wait until every LiteLLM replica reports the new credential version, or 30 seconds, before the old token counts as retired. Pins and cooldowns stay in the Redis ledger so a router rebuild does not lose them.
+After a token refresh keyconnect-api SHALL write only the changed `api_key` through `/model/update`; LiteLLM stores it encrypted with its salt key. Because refresh runs at 80% of the access token's lifetime, the old token stays valid at the provider while the new one reaches every replica, and KeyConnect MUST NOT wait for replicas to report a credential version. Pins and cooldowns stay in the KeyConnect ledger so a router rebuild does not lose them.
 
 #### Scenario: Update reaches all replicas
-- **WHEN** keyconnect-api updates a refreshed Claude token and there are two LiteLLM replicas
-- **THEN** it reads the credential version from both replicas and marks the old token retired once both report the new version
+- **WHEN** keyconnect-api writes a refreshed Claude token 6 hours 24 minutes into an 8-hour lifetime and there are two LiteLLM replicas
+- **THEN** a replica that has not yet picked up the new token keeps calling Claude with the old one, which stays valid for the remaining 1 hour 36 minutes
+- **AND** keyconnect-api reads no credential version from either replica
+
+#### Scenario: Key stored encrypted
+- **WHEN** keyconnect-api writes a deployment `api_key` through `/model/new` or `/model/update` on LiteLLM v1.109.1
+- **THEN** LiteLLM's database holds `litellm_params.api_key` encrypted with the salt key, not in plain text
+
+### Requirement: Decrypted key exposure spike
+A spike SHALL check whether the LiteLLM admin site or `/model/info` reveals a deployment's decrypted `api_key`, and record the result in `docs/research/`. Either way the admin hosts stay behind the auth gate with a second factor (see `litellm-admin`).
+
+#### Scenario: Key shown to admins
+- **WHEN** the spike finds that `/model/info` returns the decrypted Claude token to an admin session
+- **THEN** the finding is recorded and only `keyconnect-admin` users with a second factor can reach `/model/info`
 
 #### Scenario: Pins survive the update
 - **WHEN** `/model/update` rebuilds the router for an account with 3 pinned conversations
 - **THEN** the 3 pins and any cooldown on the account still apply afterwards
-
-### Requirement: 401 right after a refresh is retried
-A provider 401 within 60 seconds of a token refresh SHALL be retried once with the new token before the first byte.
-
-#### Scenario: Replica still holds the old token
-- **WHEN** a replica calls the provider with the old token 20 seconds after a refresh and gets 401
-- **THEN** the request is retried once with the new token
 
 ### Requirement: Subscription tokens supplied by keyconnect-api
 Subscription credentials SHALL reach LiteLLM only as deployment keys written by keyconnect-api (provider logins defined by `subscription-accounts`). Claude Pro/Max MUST use LiteLLM's built-in Anthropic provider with the OAuth token. LiteLLM file-based or built-in token refresh and exchange (such as the ChatGPT local auth file or LiteLLM's Copilot token exchange) MUST NOT be used.
@@ -220,18 +306,25 @@ Subscription credentials SHALL reach LiteLLM only as deployment keys written by 
 - **WHEN** a Copilot account is used
 - **THEN** the deployment key is the short-lived Copilot token written by keyconnect-api and LiteLLM performs no Copilot token exchange
 
+### Requirement: ChatGPT and Copilot deployment fallback
+ChatGPT and Copilot accounts SHALL use LiteLLM's `chatgpt/` and `github_copilot/` providers with the token as the deployment `api_key` only if a spike shows those providers accept it without their own authenticators. Otherwise the account MUST be an OpenAI-compatible deployment with the required headers as deployment `extra_headers`, or a `CustomLLM` provider.
+
+#### Scenario: Injected token not accepted
+- **WHEN** the spike shows the `github_copilot/` provider ignores a deployment `api_key` and runs its own authenticator
+- **THEN** Copilot accounts are written as OpenAI-compatible deployments carrying the Copilot token and required headers
+
 ### Requirement: Claude requests carry no added client identity
-For Claude subscription accounts the gateway SHALL only supply the OAuth token. KeyConnect MUST NOT add a client identity, system prompt, tool renaming or headers; LiteLLM's own OAuth beta header is allowed. A provider rejection SHALL be passed to the client unchanged (see `protocol-conformance`).
+For Claude subscription accounts the gateway SHALL only supply the OAuth token. KeyConnect MUST NOT add a client identity, system prompt, tool renaming or headers; headers that LiteLLM's own Anthropic provider adds, such as the OAuth beta header, are allowed. A provider rejection SHALL be passed to the client unchanged (see `protocol-conformance`).
 
 #### Scenario: Request shape on a Claude subscription
 - **WHEN** a pi request is routed to a Claude Max account
-- **THEN** the upstream request differs from pi's request only by the OAuth token and LiteLLM's OAuth beta header
+- **THEN** the upstream request differs from pi's request only by the OAuth token and the headers LiteLLM's Anthropic provider adds
 
 ### Requirement: Custom provider only where LiteLLM lacks one
-A custom LiteLLM provider SHALL be added only for a subscription provider LiteLLM cannot call natively, and it MUST be installed through LiteLLM's public custom provider extension point.
+A custom LiteLLM provider SHALL be added only for a subscription provider LiteLLM cannot call natively with a token written by keyconnect-api, and it MUST be installed through LiteLLM's public custom provider extension point.
 
 #### Scenario: Provider supported by LiteLLM
-- **WHEN** a subscription provider is already supported by a LiteLLM provider
+- **WHEN** a subscription provider is already supported by a LiteLLM provider that accepts the deployment token
 - **THEN** its accounts use that LiteLLM provider and no custom provider is registered for it
 
 ### Requirement: Model map base extracted from the pinned image
@@ -242,25 +335,30 @@ A one-shot `model-map-init` job SHALL extract `model_prices_and_context_window_b
 - **THEN** `model-map-init` writes that digest's bundled map to a new volume path before keyconnect-api serves the map
 
 ### Requirement: LiteLLM starts only with the served map
-LiteLLM SHALL depend on keyconnect-api being healthy and MUST refuse to start when the served model map is absent. LiteLLM MUST NOT pull model data from GitHub.
+The served map SHALL carry a sentinel entry `kc_map_version`. The plugin MUST assert at startup that the loaded map contains it and raise if it is missing, so LiteLLM fails to boot rather than run on another map. LiteLLM MUST NOT pull model data from GitHub. keyconnect-api health MUST NOT depend on LiteLLM.
 
 #### Scenario: Served map absent
-- **WHEN** keyconnect-api returns no model map at `LITELLM_MODEL_COST_MAP_URL`
-- **THEN** LiteLLM does not start and logs that the model map is missing
+- **WHEN** keyconnect-api returns no model map at `LITELLM_MODEL_COST_MAP_URL` and LiteLLM loads its bundled map instead
+- **THEN** the plugin finds no `kc_map_version` entry, raises, and LiteLLM does not start
+- **AND** the log says the served model map is missing
 
 #### Scenario: No GitHub model data
 - **WHEN** the gateway starts or reloads its model map
 - **THEN** no request is made to GitHub for model data
 
+#### Scenario: keyconnect-api healthy without LiteLLM
+- **WHEN** every LiteLLM container is stopped
+- **THEN** keyconnect-api `/healthz` still reports healthy
+
 ### Requirement: Model map reload reaches every replica
-LiteLLM SHALL run one worker per container. After each catalog change keyconnect-api SHALL call `/reload/model_cost_map` on every LiteLLM replica, discovered through compose DNS, and verify that each reports the new map version.
+LiteLLM SHALL run one worker per container. After each catalog change keyconnect-api SHALL call `/reload/model_cost_map` on every LiteLLM replica, discovered through compose DNS, and verify that each reports the new `kc_map_version`.
 
 #### Scenario: Reload reaches every replica
 - **WHEN** the catalog adds a model and there are two LiteLLM replicas
-- **THEN** keyconnect-api reloads both and both report the new map version, context window and price
+- **THEN** keyconnect-api reloads both and both report the new `kc_map_version`, context window and price
 
 #### Scenario: Replica not updated
-- **WHEN** one replica still reports the old map version after the reload
+- **WHEN** one replica still reports the old `kc_map_version` after the reload
 - **THEN** keyconnect-api retries the reload on that replica and logs the failure
 
 ### Requirement: Hourly catalog from models.dev
@@ -271,22 +369,37 @@ keyconnect-api SHALL fetch `https://models.dev/api.json` hourly. OpenRouter's mo
 - **THEN** its metadata is taken from OpenRouter
 
 ### Requirement: Catalog download validation
-A catalog download SHALL be rejected when it exceeds 50 MB, takes longer than 30 seconds, redirects off-host, is not valid JSON or fails the expected schema. The whole copy SHALL be rejected when more than 10% of known models disappear or more than 25% of entries change price or context.
+A catalog download SHALL be rejected when it exceeds 50 MB, takes longer than 30 seconds, redirects off-host, is not valid JSON or fails the expected schema. Compared with the last accepted models.dev copy, the whole copy SHALL be rejected when more than 10% of its models disappear or more than 25% of entries change price or context.
 
 #### Scenario: Invalid catalog download
 - **WHEN** the hourly models.dev download is not valid JSON
 - **THEN** the served model map stays at the last good copy and the failure is logged
 
 #### Scenario: Mass disappearance
-- **WHEN** a download is missing 12% of previously known models
+- **WHEN** a download is missing 12% of the models in the last accepted models.dev copy
 - **THEN** the download is rejected and the last good copy is kept
 
+### Requirement: Catalog first run and operator override
+With no accepted copy yet, a download SHALL be accepted when it is schema-valid and lists at least 1000 models. An operator MAY set `catalog.acceptNext: true` in configuration committed through git to accept the next download despite the change thresholds; the flag SHALL be used once and logged.
+
+#### Scenario: First run
+- **WHEN** a new deployment downloads a schema-valid catalog with 3200 models
+- **THEN** the copy is accepted as the baseline
+
+#### Scenario: Operator accepts a large change
+- **WHEN** `catalog.acceptNext` is true and the next download changes 30% of prices
+- **THEN** the download is accepted, the acceptance is logged and later downloads use the normal thresholds
+
 ### Requirement: Catalog field bounds
-Each catalog field SHALL be checked against bounds: price above 0 and below 1000 USD per million tokens, context window and max output at most 10,000,000 tokens. A field that fails keeps its last good value. A price or context change above 50% for an existing model SHALL be applied and logged as a catalog event.
+Each catalog field SHALL be checked against bounds: price at least 0 (0 means free) and below 1000 USD per million tokens, context window and max output at most 10,000,000 tokens. A field that fails keeps its last good value. A price or context change above 50% for an existing model SHALL be applied and logged as a catalog event.
 
 #### Scenario: Out-of-range price
 - **WHEN** a download lists an input price of 5000 USD per million tokens for a known model
 - **THEN** that model keeps its last good input price and the rest of the download is applied
+
+#### Scenario: Free model
+- **WHEN** a download lists a new model with an input price of 0
+- **THEN** the model is served with an input price of 0
 
 #### Scenario: Large price change
 - **WHEN** a model's input price changes from 3 to 6 USD per million tokens
@@ -308,7 +421,7 @@ The served map SHALL convert models.dev data to LiteLLM's schema (per-million pr
 - **THEN** the base price is updated, the tiers are unchanged and a review log entry is written
 
 ### Requirement: New models usable within the hour
-Each account SHALL stay one wildcard deployment per provider (for example `anthropic/*`), so a new model id routes without a LiteLLM release. A routable model missing from every source SHALL still work, priced at the highest-priced sibling of the same provider family and marked as an estimate.
+Each account SHALL stay one wildcard deployment per provider (for example `anthropic/*`), so a new model id routes without a LiteLLM release. A routable model missing from every source SHALL still work; the success hook SHALL record its cost in `request_events` at the price of the highest-priced sibling of the same provider family, marked as an estimate, without relying on LiteLLM spend.
 
 #### Scenario: Newly released model
 - **WHEN** a provider releases a model and models.dev lists it
@@ -317,7 +430,7 @@ Each account SHALL stay one wildcard deployment per provider (for example `anthr
 #### Scenario: Unknown model
 - **WHEN** a user calls a model id the account can use but no catalog source lists
 - **THEN** the request succeeds
-- **AND** its price is the highest-priced sibling in the same provider family, marked estimate, and its context window is reported as unknown
+- **AND** its `request_events` row carries the highest-priced sibling's price marked estimate, and its context window is reported as unknown
 
 ### Requirement: Per-account model allow-list
 keyconnect-api SHALL ask each provider's model list with the account's own token hourly, jittered, using ETags where supported. The allowed model ids SHALL be stored in KeyConnect state and in the deployment's `kc_models` model_info, and the routing strategy SHALL route only allowed models to the account.
@@ -326,24 +439,54 @@ keyconnect-api SHALL ask each provider's model list with the account's own token
 - **WHEN** an account's provider model list no longer includes a model
 - **THEN** after the next hourly check that account is no longer used for that model
 
+### Requirement: Main-host /v1 allowlist
+On the main host the proxy SHALL send exactly `POST /v1/responses`, `POST /v1/chat/completions`, `POST /v1/messages` and `POST /v1/messages/count_tokens` to LiteLLM, and `GET /v1/models` and `GET /v1/models/{id}` to keyconnect-api. Every other `/v1` path and method MUST answer HTTP 404. `count_tokens` MUST take no reservation.
+
+#### Scenario: Out-of-scope endpoint
+- **WHEN** a client sends `POST https://keyconnect.example.com/v1/files` with a valid API key
+- **THEN** the response is HTTP 404 and LiteLLM never receives it
+
+#### Scenario: Token counting
+- **WHEN** Claude Code sends `POST /v1/messages/count_tokens`
+- **THEN** LiteLLM answers it and no window reservation is made
+
 ### Requirement: Per-user model list served by keyconnect-api
-The proxy SHALL route exactly `GET /v1/models` and `GET /v1/models/{id}` to keyconnect-api; every other `/v1/*` path goes to LiteLLM. keyconnect-api SHALL validate the API key through LiteLLM `/key/info`, cached 60 seconds, and list provider-prefixed ids the caller's group can reach with context window, max output, prices, reasoning support and input types from the served catalog.
+keyconnect-api SHALL validate the API key through LiteLLM `/key/info`, cached 15 seconds and busted on revoke and group move, and list provider-prefixed ids the caller's group can reach with context window, max output, prices, reasoning support and input types from the served catalog. It SHALL answer in Anthropic list shape when the request carries `anthropic-version`, else in OpenAI shape.
 
 #### Scenario: Model list follows the caller's accounts
 - **WHEN** a user calls `GET /v1/models` with their API key
 - **THEN** the response lists only models reachable through accounts their group can use, such as `anthropic/claude-sonnet-4-5`
 - **AND** each entry includes context window, max output, prices, reasoning support and input types
 
-#### Scenario: Invalid key
-- **WHEN** `GET /v1/models` is called with a revoked API key
+#### Scenario: Revoked key
+- **WHEN** `GET /v1/models` is called right after the key was revoked
 - **THEN** the response is HTTP 401
 
+#### Scenario: Anthropic client
+- **WHEN** `GET /v1/models` carries the header `anthropic-version: 2023-06-01`
+- **THEN** the response is in Anthropic's model list shape
+
+### Requirement: Bare model ids
+KeyConnect SHALL own an alias set generated from the catalog: a bare model id maps to its provider-prefixed id when exactly one provider family has it. An ambiguous bare id MUST get HTTP 404 listing the prefixed candidates.
+
+#### Scenario: Unique bare id
+- **WHEN** Claude Code requests model `claude-sonnet-4-5` and only Anthropic lists it
+- **THEN** the request is routed as `anthropic/claude-sonnet-4-5`
+
+#### Scenario: Ambiguous bare id
+- **WHEN** a client requests `gpt-4.1` and both OpenAI and GitHub Copilot list it
+- **THEN** the response is HTTP 404 naming `openai/gpt-4.1` and `github_copilot/gpt-4.1`
+
 ### Requirement: Outbound fetch guard
-Every outbound fetch by keyconnect-api SHALL go only to hosts allowlisted in its source or provider definition, over HTTPS, to a resolved public address (no private, link-local, loopback or ULA address), without following redirects, with a 30-second timeout and a size cap.
+Every external provider and catalog fetch by keyconnect-api SHALL go only to hosts allowlisted in its source or provider definition, over HTTPS, to a validated public address (no private, link-local, loopback or ULA address) that the connection then uses, without following redirects, with a 30-second timeout and a size cap. Internal services (LiteLLM, Keycloak, Redis) and the operator webhook SHALL use a separate allowlist.
 
 #### Scenario: Host resolves to a private address
 - **WHEN** an allowlisted provider host resolves to `10.0.0.5`
 - **THEN** the fetch is refused and logged
+
+#### Scenario: DNS rebinding
+- **WHEN** a provider host resolves to a public address during validation and to `127.0.0.1` on a second lookup
+- **THEN** the connection goes to the validated public address
 
 #### Scenario: Redirect
 - **WHEN** a catalog source answers with HTTP 302
@@ -357,7 +500,7 @@ No log of any KeyConnect component or LiteLLM SHALL contain prompts, completions
 - **THEN** none of the markers, tokens or the master key appear
 
 ### Requirement: LiteLLM update pipeline
-Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the new digest. CI MUST run the recorded-fixture and live conformance suites defined by `protocol-conformance` on it; a failure blocks the merge. A merge leads to a release tag that builds images and installers. Operators bump `KEYCONNECT_VERSION` by Renovate or by hand.
+Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the new digest. CI MUST run the recorded-fixture suite on it and the live suite once a reviewer approves the `conformance-live` environment (see `protocol-conformance`); a failure blocks the merge. A merge leads to a release tag that builds images and installers. Operators bump `KEYCONNECT_VERSION` by Renovate or by hand.
 
 #### Scenario: New LiteLLM release passes
 - **WHEN** LiteLLM publishes a new `main-stable` image and both conformance suites pass on it

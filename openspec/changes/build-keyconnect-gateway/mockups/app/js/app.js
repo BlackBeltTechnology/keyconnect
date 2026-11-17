@@ -9,7 +9,7 @@ const mqLight = matchMedia("(prefers-color-scheme: light)"), mqMore = matchMedia
 const resolveTheme = (pref) => (pref === "system" ? (mqMore.matches ? "contrast" : mqLight.matches ? "light" : "dark") : pref);
 
 const state = {
-  screen: "accounts", signin: "idle", step: 0, trayMenu: true, role: "admin", empty: false, osNote: true,
+  screen: "accounts", signin: "idle", step: 0, trayMenu: true, empty: false, osNote: true, lowRoom: false,
   theme: localStorage.getItem("kc-app-theme-pref") || "system",
   open: {}, sheet: null, toast: null, draft: {},
   accounts: structuredClone(D.accounts), incoming: structuredClone(D.incoming), outgoing: structuredClone(D.outgoing),
@@ -26,7 +26,9 @@ const mine = (a) => a.owner === D.me.id;
 const binding = (a) => a.windows.reduce((m, w) => (w.used > m.used ? w : m), a.windows[0]);
 const free = (a) => 100 - binding(a).used;
 const given = (a) => a.share.gives.reduce((s, g) => s + g.pct, 0);
-const room = (a) => Math.max(0, Math.min(state.policy.maxGift, a.share.limit - given(a)));
+// Room the owner can still give (server-checked, E40). Mockup control "Room to give" forces it under 5%.
+const room = (a) => (state.lowRoom ? 3 : Math.max(0, Math.min(state.policy.maxGift, a.share.limit - given(a))));
+const NO_ROOM = "Not enough room left to give";
 const grantee = (to) => D.users[to].name;
 const myLeft = (a) => Math.max(0, Math.min(a.myShare.pct - a.myShare.used, free(a)));
 const EVERY = { "5-hour": "every 5 hours", Weekly: "every week", Month: "every month", Daily: "every day" };
@@ -167,10 +169,12 @@ function incomingCard(r) {
     <div class="row" style="padding:0;align-items:flex-start"><span class="avatar" aria-hidden="true">${D.initials(r.from)}</span>
       <span class="grow"><span class="title" style="display:block;white-space:normal">${D.first(r.from)} asks: can I get ${r.pct}% of your ${a.name} ${ev}?</span><span class="sub">${r.duration === "Until stopped" ? "Until you stop it" : `For ${r.duration}`} · ${r.ago}</span></span></div>
     ${r.note ? html`<p class="note">"${r.note}"</p>` : ""}
-    <div class="field"><div class="kv"><label for="g-${r.id}">Give ${D.first(r.from)}</label><span class="mid-pct" data-out="g-${r.id}">${d.pct}%</span></div>
+    ${max < 5 ? html`<p class="hint">Less than 5% is left to give: your gifts already fill the ${a.share.limit}% others may use.</p>`
+      : html`<div class="field"><div class="kv"><label for="g-${r.id}">Give ${D.first(r.from)}</label><span class="mid-pct" data-out="g-${r.id}">${d.pct}%</span></div>
       <input type="range" id="g-${r.id}" min="5" max="${max}" step="5" value="${d.pct}" data-bind="grant" data-arg="${r.id}">
-      <p class="hint">Fresh ${ev}. It comes out of the ${a.share.limit}% others may use, so your ${100 - a.share.limit}% stay yours.</p></div>
-    <div class="actions">${btn({ label: "No thanks", kind: "sm", action: "decline", arg: r.id })}<button type="button" class="btn primary sm" data-action="grant" data-arg="${r.id}" data-out="gb-${r.id}">Yes, give ${d.pct}%</button></div>
+      <p class="hint">Fresh ${ev}. It comes out of the ${a.share.limit}% others may use, so your ${100 - a.share.limit}% stay yours.</p></div>`}
+    <div class="actions">${btn({ label: "No thanks", kind: "sm", action: "decline", arg: r.id })}${max < 5 ? btn({ label: NO_ROOM, kind: "sm", action: "grant", arg: r.id, disabled: true })
+      : html`<button type="button" class="btn primary sm" data-action="grant" data-arg="${r.id}" data-out="gb-${r.id}">Yes, give ${d.pct}%</button>`}</div>
   </div>`;
 }
 
@@ -192,9 +196,9 @@ function settingsScreen() {
   const theme = (t, l) => html`<button type="button" aria-pressed="${state.theme === t}" data-action="theme" data-arg="${t}">${l}</button>`;
   return html`
     <div class="card"><div class="row"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title" style="display:block">${D.me.name}</span><span class="sub">${D.me.email}</span></span></div>
-      <div style="padding:0 var(--space-3) var(--space-3)" class="chips"><span class="badge">${D.me.group}</span>${state.role === "admin" ? html`<span class="badge accent">admin</span>` : ""}<span class="hint" style="margin-left:var(--space-1)">You see and share only inside your group</span></div></div>
+      <div style="padding:0 var(--space-3) var(--space-3)" class="chips"><span class="badge">${D.me.group}</span><span class="hint" style="margin-left:var(--space-1)">You see and share only inside your group</span></div></div>
     <div class="section"><div class="card">
-      <div class="row"><span class="grow"><span class="title" style="display:block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><a class="btn sm" href="../web/#/api" target="_blank" rel="noopener">${icon("external-link")}Open</a></div></div></div>
+      <div class="row"><span class="grow"><span class="title" style="display:block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><a class="btn sm" href="../web/#/api-access" target="_blank" rel="noopener">${icon("external-link")}Open</a></div></div></div>
     <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
       <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" ${state.prefs.launchAtLogin ? "checked" : ""} data-action="pref" data-arg="launchAtLogin"></label>
       <label class="row"><span class="grow">Notifications</span><input type="checkbox" class="switch" ${state.prefs.notify ? "checked" : ""} data-action="pref" data-arg="notify"></label>
@@ -259,7 +263,8 @@ function osNote() {
   if (!state.osNote || !r || state.screen === "setup" || !state.prefs.notify || !state.prefs.nRequests) return "";
   return html`<div class="os-note" role="status"><span class="mark">K</span><div class="grow"><strong style="display:block">KeyConnect</strong>
     <span class="muted">${D.first(r.from)} wants tokens: can ${D.first(r.from) === "Kenji" || D.first(r.from) === "Tomás" ? "he" : "she"} get ${r.pct}% of your ${acc(r.account).name} ${every(acc(r.account))}?</span>
-    <div class="actions" style="justify-content:flex-start;margin-top:var(--space-2)">${btn({ label: `Yes, give ${Math.min(r.pct, room(acc(r.account)))}%`, kind: "primary sm", action: "grant", arg: r.id })}${btn({ label: "Open", kind: "sm", action: "review" })}${btn({ label: "Later", kind: "ghost sm", action: "note-off" })}</div></div></div>`;
+    ${room(acc(r.account)) < 5 ? html`<span class="muted" style="display:block;margin-top:var(--space-2)">${NO_ROOM}.</span>` : ""}
+    <div class="actions" style="justify-content:flex-start;margin-top:var(--space-2)">${room(acc(r.account)) < 5 ? "" : btn({ label: `Yes, give ${Math.min(r.pct, room(acc(r.account)))}%`, kind: "primary sm", action: "grant", arg: r.id })}${btn({ label: "Open", kind: "sm", action: "review" })}${btn({ label: "Later", kind: "ghost sm", action: "note-off" })}</div></div></div>`;
 }
 
 function yesNote() {
@@ -290,7 +295,7 @@ function mockBar() {
   const sel = (id, label, opts, val) => html`<label><span class="sr-only">${label}</span><select data-mock="${id}" aria-label="${label}">${opts.map(([v, l]) => html`<option value="${v}" ${v === val ? "selected" : ""}>${l}</option>`)}</select></label>`;
   return html`<div class="mock-bar"><b>Mockup</b>
     ${sel("screen", "Screen", [["setup", "Setup wizard"], ["accounts", "Accounts"], ["requests", "Asks"], ["settings", "Settings"]], state.screen)}
-    ${sel("role", "Role", [["user", "Member"], ["admin", "Admin"]], state.role)}
+    ${sel("lowRoom", "Room to give", [["0", "Room to give"], ["1", "Room under 5%"]], state.lowRoom ? "1" : "0")}
     ${sel("empty", "Data", [["0", "With data"], ["1", "New user"]], state.empty ? "1" : "0")}
     ${sel("theme", "Theme", [["system", "System theme"], ["light", "Light"], ["dark", "Dark"], ["contrast", "High contrast"]], state.theme)}
     ${sel("trayMenu", "Tray menu", [["1", "Tray menu on"], ["0", "Tray menu off"]], state.trayMenu ? "1" : "0")}
@@ -367,7 +372,7 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const m = e.target.dataset.mock; if (!m) return;
   const v = e.target.value;
-  if (m === "screen") { state.screen = v; state.sheet = null; state.step = 0; state.signin = "idle"; } else if (m === "role") { state.role = v; }
+  if (m === "screen") { state.screen = v; state.sheet = null; state.step = 0; state.signin = "idle"; } else if (m === "lowRoom") { state.lowRoom = v === "1"; state.draft = {}; }
   else if (m === "empty") state.empty = v === "1"; else if (m === "theme") actions.theme(v); else if (m === "osNote") state.osNote = v === "1"; else if (m === "trayMenu") state.trayMenu = v === "1";
   render();
 });

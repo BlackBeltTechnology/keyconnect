@@ -1,8 +1,8 @@
 // KeyConnect web mockup: hash router, app state, shell, event delegation.
 import { html, toString } from "./lib/html.js";
 import { mountCharts, destroyCharts } from "./lib/charts.js";
-import { icon, button, avatar, skeletonPanels, errorState } from "./components/ui.js";
-import { me, openAsks } from "./data/mock.js";
+import { icon, button, avatar, skeletonPanels, errorState, modal, table } from "./components/ui.js";
+import { me, openAsks, devices } from "./data/mock.js";
 import * as user from "./views/user.js";
 import * as acct from "./views/accounts.js";
 import * as metrics from "./views/metrics.js";
@@ -23,7 +23,8 @@ const ROUTES = [
   ["/", null, { redirect: "/metrics" }],
   ["/keycloak", welcome.login, { bare: true, public: true, title: "Sign in" }],
   ["/download", welcome.download, { title: "Desktop app" }],
-  ["/api", api.apiAccess, { title: "API access" }],
+  ["/api", null, { redirect: "/api-access" }], // old mockup path
+  ["/api-access", api.apiAccess, { title: "API access" }],
   ["/metrics", metrics.overview, { title: "Overview", section: "Metrics" }],
   ["/metrics/cost", metrics.cost, { title: "Cost and tokens", section: "Metrics" }],
   ["/metrics/performance", metrics.performance, { title: "Performance", section: "Metrics" }],
@@ -62,12 +63,13 @@ function shell(meta, body) {
   <div class="shell" data-nav="${state.nav}">
     <nav class="sidebar" aria-label="Main">
       <a class="brand" href="#/"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
-      ${navLink(["/api", "API access", "key"])}${navLink(["/download", "Desktop app", "device-desktop"])}
+      ${navLink(["/api-access", "API access", "key"])}${navLink(["/download", "Desktop app", "device-desktop"])}
       <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
       <div class="sidebar-foot stack" style="gap:var(--space-2)">
         <div class="row" style="padding:var(--space-2)">${avatar(me.name)}<div class="grow" style="font-size:var(--text-sm)"><div>${me.name}</div>
           <div class="faint" style="font-size:var(--text-xs)">${state.role === "admin" ? "Administrator" : "Member"} · Keycloak</div></div>
           ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", action: "sign-out" })}</div>
+        ${button({ label: "Signed-in devices", icon: "device-desktop", variant: "ghost", size: "sm", action: "devices" })}
       </div>
     </nav>
     <div class="main">
@@ -133,7 +135,20 @@ export const toast = (title, body, ic) => {
   setTimeout(() => { state.toasts = state.toasts.filter((x) => x !== t); render(); }, 5000);
 };
 
+/** Account menu: desktop app sessions (Keycloak offline sessions of the desktop client). Revoke ends one. */
+const ago = (m) => (m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`);
+const devicesModal = () => modal({ title: "Signed-in devices", wide: true, body: html`<div class="stack">
+  <p class="muted" style="font-size:var(--text-sm)">Desktop apps signed in to your account. Revoke one you don't recognise or no longer use; it must sign in again.</p>
+  ${table({ caption: "Signed-in devices", columns: [
+    { label: "Device", render: (d) => html`<div class="cell-main"><span>${d.label}</span><small>${d.os}</small></div>` },
+    { label: "Last active", render: (d) => ago(d.lastActiveMin) },
+    { label: "Location", render: (d) => html`${d.location} <code>${d.ip}</code>` },
+    { label: "", align: "right", render: (d) => button({ label: "Revoke", size: "sm", variant: "ghost", action: "device-revoke", attrs: `data-id="${d.id}"` }) },
+  ], rows: devices, empty: html`<div class="empty"><h3>No signed-in devices</h3><p>Sign in from the desktop app to see it here.</p><a class="btn" href="#/download">Get the desktop app</a></div>` })}</div>` });
+
 const ACTIONS = {
+  devices: () => openOverlay(devicesModal),
+  "device-revoke": (el) => { const i = devices.findIndex((d) => d.id === el.dataset.id); const [d] = devices.splice(i, 1); toast("Device signed out", `${d.label} stops working within a minute and must sign in again.`, "circle-x"); },
   "toggle-nav": () => { state.nav = state.nav === "open" ? "closed" : "open"; render(); },
   "cycle-theme": () => { state.theme = THEME_ORDER[(THEME_ORDER.indexOf(state.theme) + 1) % THEME_ORDER.length]; localStorage.setItem("kc-theme-pref", state.theme); render(); },
   "close-overlay": closeOverlay,

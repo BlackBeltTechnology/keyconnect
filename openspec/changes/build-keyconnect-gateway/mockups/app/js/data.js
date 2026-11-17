@@ -65,6 +65,4 @@ export const outgoing = [
   { id: "o3", to: "u-priya", account: "a8", pct: 10, status: "declined", ago: "2 days ago", reason: "Need all of it for a launch this week." },
 ];
 
-export const groupCount = 3; // tenants on this server (admin view)
-
 export const server = { url: "keyconnect.example.com", endpoint: "https://keyconnect.example.com/v1", key: "sk-kc-7Hq2mV9xR4tLwP0e", gateway: "1.74.3", update: "1.75.0", conformance: "48 of 48 passed", catalog: "Updated 12 min ago from models.dev", models: 412 };
