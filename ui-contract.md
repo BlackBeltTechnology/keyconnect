@@ -53,4 +53,4 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - Every slider has a live sentence under it saying what it means for the user.
 
 ## Gateway console links
-- Links into the gateway console (LiteLLM admin site) use `gwLink`: new tab, external icon, screen-reader text "(gateway console, opens in a new tab)". Admins only. Never name the vendor in copy.
+- One "Gateway console" link in the top bar for admins (new tab, external icon, screen-reader text "(opens in a new tab)"); the only other link is Routing's "Edit in gateway console". Never name the vendor in copy.

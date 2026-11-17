@@ -286,9 +286,3 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
   .lg-shot { display: none; }
   .lg-form { padding: var(--space-8) var(--space-6); }
 }
-
-/* gateway console launcher */
-.gw-card { display: grid; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); text-decoration: none; font-size: var(--text-sm); }
-.gw-card:hover { border-color: var(--accent); } .gw-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.gw-shot { margin: 0; } .gw-shot img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
-.note-box { display: grid; gap: var(--space-1); padding: var(--space-3); border-left: 2px solid var(--warn); background: var(--surface-2); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: var(--text-sm); }

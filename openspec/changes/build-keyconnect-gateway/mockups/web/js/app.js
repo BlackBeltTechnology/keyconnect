@@ -1,7 +1,7 @@
 // KeyConnect web mockup: hash router, app state, shell, event delegation.
 import { html, toString } from "./lib/html.js";
 import { mountCharts, destroyCharts } from "./lib/charts.js";
-import { icon, button, avatar, skeletonPanels, errorState } from "./components/ui.js";
+import { icon, button, avatar, skeletonPanels, errorState, GATEWAY } from "./components/ui.js";
 import { me, events, accounts } from "./data/mock.js";
 import * as user from "./views/user.js";
 import * as acct from "./views/accounts.js";
@@ -37,7 +37,6 @@ const ROUTES = [
   ["/admin/updates", admin.updatesView, { title: "Gateway updates", admin: true }],
   ["/admin/audit", admin.auditView, { title: "Audit log", admin: true }],
   ["/admin/settings", admin.settingsView, { title: "System settings", admin: true }],
-  ["/admin/gateway", admin.gatewayView, { title: "Gateway console", admin: true }],
 ];
 
 const NAV_USER = [
@@ -47,7 +46,7 @@ const NAV_USER = [
 const NAV_ADMIN = [
   ["/admin", "Overview", "gauge"], ["/admin/users", "Groups and users", "users"], ["/admin/accounts", "All accounts", "database"],
   ["/admin/policies", "Sharing and limits", "scale"], ["/admin/catalog", "Model catalog", "layers-intersect"], ["/admin/routing", "Routing", "route"],
-  ["/admin/updates", "Gateway updates", "arrow-up-circle"], ["/admin/audit", "Audit log", "history"], ["/admin/settings", "System settings", "settings"], ["/admin/gateway", "Gateway console", "server"],
+  ["/admin/updates", "Gateway updates", "arrow-up-circle"], ["/admin/audit", "Audit log", "history"], ["/admin/settings", "System settings", "settings"],
 ];
 
 function match(path) {
@@ -89,6 +88,7 @@ function shell(meta, body) {
         <button type="button" class="btn btn-ghost btn-icon menu-btn" data-action="toggle-nav" aria-label="Open navigation">${icon("menu-2")}</button>
         <div class="crumbs">${crumbs}</div>
         <div class="demo-bar">
+          ${state.role === "admin" ? html`<a class="btn btn-ghost btn-sm" href="${GATEWAY}" target="_blank" rel="noopener">${icon("server", "icon-sm")}<span>Gateway console</span>${icon("external-link", "icon-sm")}<span class="sr-only"> (opens in a new tab)</span></a>` : ""}
           ${button({ icon: state.theme === "light" ? "moon" : "sun", variant: "ghost", title: "Switch theme", action: "cycle-theme" })}
         </div>
       </header>

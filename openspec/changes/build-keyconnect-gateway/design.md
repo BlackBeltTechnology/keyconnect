@@ -258,25 +258,21 @@ tooling: the metrics view is "metrics", not the vendor name.
   path, secrets from `.env` or Docker secrets (never in images), logs to stdout.
 
 ### D17. Two admin consoles, one owner per thing
-- **KeyConnect admin console** (web client, approved mockup) is where admins work: groups and
-  users, all accounts, sharing and limits, model list, routing, gateway updates, audit log,
-  settings. It shows everything KeyConnect-specific that LiteLLM doesn't know about.
-- **Gateway console** = LiteLLM's own admin site (MIT, shipped in the official image), served at
-  `/gateway/` on the same domain, for request-level detail and gateway features we don't rebuild:
-  request logs, spend detail, models and endpoints health, aliases and fallbacks, guardrails,
-  MCP servers, playground, response cache. Opens in a new tab, keeps its own look; the UI calls it
-  "gateway console" (D13).
-- **Access:** Keycloak single sign-on (generic OIDC) limited to the `keyconnect-admin` role, also
-  enforced by the proxy before the page loads. Members never see it. LiteLLM's free tier allows 5
-  SSO users, so admins stay at 5 or fewer without a licence (D1 unchanged).
-- **One owner per thing:** people and groups (Keycloak), API keys, limits, budgets, sharing,
-  accounts and the model list (KeyConnect) are written into LiteLLM by KeyConnect and reconciled
-  every 5 minutes and after every change; edits made in the gateway console to these are put back
-  and logged. Aliases and fallbacks, guardrails, MCP servers and cache are owned by the gateway
-  console; KeyConnect only reads them.
-- **Deep links where needed:** the admin console links straight to the matching gateway page
-  (Reliability → request logs, account Usage → request logs, Routing aliases → models and
-  endpoints, overview and settings → home), always marked as external.
+- **KeyConnect admin console** (web client) is where admins work: everything KeyConnect-specific.
+- **Gateway console** = LiteLLM's own admin site, unchanged, on its own subdomain
+  (`gateway.<domain>`): request logs, spend detail, models and endpoints, aliases and fallbacks,
+  guardrails, MCP servers, playground, cache. A subdomain avoids path rewriting of LiteLLM's UI
+  and keeps its cookies apart from ours. No iframe (two nested navigations, frame and cookie
+  problems).
+- **One small link:** admins see "Gateway console ↗" in the web client's top bar; it opens in a
+  new tab. No launcher page, no copies of its pages. Members never see the link or the site.
+- **Access:** Keycloak single sign-on limited to the `keyconnect-admin` role, also enforced by the
+  proxy. LiteLLM's free tier allows 5 SSO users, so admins stay at 5 or fewer (D1 unchanged).
+- **One owner per thing:** people and groups (Keycloak), API keys, limits, sharing, accounts and
+  the model list (KeyConnect) are written into LiteLLM and reconciled every 5 minutes and after
+  every change; edits to them in the gateway console are put back and logged. Aliases,
+  fallbacks, guardrails, MCP servers and cache belong to the gateway console; KeyConnect only
+  reads them (Routing shows aliases read-only with an edit link). Status lives in System settings.
 
 ## Risks / Trade-offs
 

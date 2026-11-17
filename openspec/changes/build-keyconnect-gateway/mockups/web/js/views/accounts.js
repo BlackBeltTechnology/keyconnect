@@ -126,7 +126,7 @@ function guestsTab(a) {
 
 function usageTab(a) {
   const x = timeAxis(96, 900);
-  return html`${state.role === "admin" ? html`<div class="row-between" style="margin-bottom:var(--space-4)"><span class="muted" style="font-size:var(--text-sm)">Need single requests? The gateway console has every request on this account.</span>${gwLink("logs/", "Request logs")}</div>` : ""}<div class="grid grid-2">
+  return html`<div class="grid grid-2">
     ${panel({ title: "Window usage", sub: "Percent used, by who", body: chart({ kind: "stacked", x, fmt: (v) => `${v.toFixed(0)}%`, series: [{ label: "Owner", color: "var(--quota-owner)", data: series(96, 0, 0.35, 0.4, 0, 0.6) }, { label: "Gifts", color: "var(--quota-grant)", data: series(96, 0, 0.1, 0.15) }, { label: "Group", color: "var(--quota-public)", data: series(96, 0, 0.08, 0.12) }].map((s) => ({ ...s, data: s.data.map((v, i) => +(v * (i / 4)).toFixed(2)) })) }) })}
     ${panel({ title: "Requests by model", body: chart({ kind: "bars", x: x.filter((_, i) => i % 4 === 0), fmt: (v) => v.toFixed(0), series: [{ label: a.provider === "anthropic" ? "claude-sonnet-5-5" : "main model", data: series(24, 0, 20, 14, 0, 30) }, { label: "other", data: series(24, 0, 6, 6) }] }) })}
   </div>`;
