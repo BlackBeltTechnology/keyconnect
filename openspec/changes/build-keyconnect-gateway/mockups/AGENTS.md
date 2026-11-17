@@ -15,4 +15,4 @@ Two approved UIs, same tokens and themes (design D12). `app/` is the background 
 | `sharing/index.html` | Interactive explainer (not a product screen): one-window simulator, policy cards, rolling grants + fallback chain, routing comparison, recommendation. Loads `../app/styles/tokens.css`. |
 | `sharing/sharing.css` | Explainer layout, chart, gate strip, routing grid. Tokens only. |
 | `sharing/sharing.js` | `simulate()` one window (`N` steps): policies `static`, `ceiling` (taper), `surplus` (forecast usual/busy/max pace × time left × margin), `both` = max; `PRESETS`; `grants()` rolling grants (reserved vs best effort, inside ceiling, surplus near reset) + fallback chain own → grants → pool; `route()` round robin vs sticky (pinned-load-aware headroom), cache cost model. |
-| `web/` | Web frontend: Metrics and API access for everyone; no admin pages. No admin pages or links (design D17). Files listed in `web/AGENTS.md`. |
+| `web/` | Web frontend: Metrics and API access for everyone. No admin pages or admin links (design D17). Files listed in `web/AGENTS.md`. |

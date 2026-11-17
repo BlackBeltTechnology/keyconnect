@@ -57,10 +57,11 @@ LiteLLM admin site).
   admins also see all groups (D12, D14). No admin pages (D17).
 - **LiteLLM admin site.** LiteLLM's own admin site on its own subdomain is the only admin interface;
   KeyConnect has no admin pages (accounts are LiteLLM deployments, sharing rules are Keycloak group
-  attributes, updates are pull requests). Not linked from KeyConnect; admins open its own URL. Keycloak SSO for the admin role only (within LiteLLM's 5 free
-  seats). One owner per thing: Keycloak owns people, groups and sharing rules; KeyConnect owns keys,
-  limits, accounts and models in LiteLLM and puts back edits made there; aliases, fallbacks, guardrails, MCP servers and cache belong to the gateway
-  console (D17).
+  attributes, updates are pull requests). Not linked from KeyConnect; admins open its own URL.
+  Keycloak SSO for the admin role only (within LiteLLM's 5 free seats). One owner per thing:
+  Keycloak owns people, groups and sharing rules; KeyConnect owns keys, limits, accounts and models
+  in LiteLLM and puts back edits made there; aliases, fallbacks, guardrails, MCP servers and cache
+  belong to the LiteLLM admin site (D17).
 - **Small background desktop app.** Rust (Tauri 2) tray app with system notifications and a
   popover of quick actions in plain words: tokens left, the limit slider, ask for tokens, "Yes,
   give 10%" / "No thanks", the queue, connect a subscription; rerunnable setup wizard. No API keys
@@ -98,7 +99,7 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `web-frontend`: web client after Keycloak sign-in: API access page, desktop app download page, six metrics tabs scoped to me / my group (admins: all groups; no admin pages or admin links); plus the Keycloak login theme.
 - `web-security`: Keycloak OIDC + PKCE, BFF session cookies, MFA/step-up, one-time app hand-off, per-request authorization, browser hardening, rate limits, audit.
 - `release-deployment`: Docker Compose stack, CI-built signed images and installers per version, installer serving and app self-update, health checks and backups.
-- `gateway-console`: LiteLLM admin site on its own subdomain, admin-only SSO, ownership split and reconciliation with KeyConnect.
+- `litellm-admin`: LiteLLM admin site as the only admin interface, on its own subdomain, admin-only SSO, unlinked from KeyConnect; ownership split and reconciliation with KeyConnect; accounts as deployments with KeyConnect metadata; sharing rules as Keycloak group attributes.
 
 ### Modified Capabilities
 - (none: greenfield project)
