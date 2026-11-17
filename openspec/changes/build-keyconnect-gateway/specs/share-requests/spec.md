@@ -56,6 +56,11 @@ An unanswered ask SHALL expire after the group's ask expiry (default 7 days) and
 - **WHEN** an ask has been waiting for 7 days with the default expiry
 - **THEN** it disappears from the owner's "People asking you"
 - **AND** answering it is rejected
+- **AND** the asker sees it marked "No answer" and may ask again
+
+#### Scenario: No thanks has no reason
+- **WHEN** the owner answers "No thanks"
+- **THEN** the asker is told "No thanks" with no reason field, and may ask again
 
 ### Requirement: Answer an ask
 The owner SHALL answer an ask with "Yes, give N%" or "No thanks". The amount SHALL default to the asked percentage, capped by what the owner can still give: the smaller of the biggest gift and the owner's limit minus gifts already given. The owner MAY lower it before saying yes.
@@ -149,11 +154,15 @@ The desktop app SHALL notify the owner of a new ask with "Yes, give N%", "Open" 
 - **THEN** Ben is notified "Kenji said yes" with "You get 25% of Gemini Pro every day. It's number 5 in your queue."
 
 ### Requirement: Gift almost gone notification
-When a gift the user receives is nearly used in the current window, the desktop app SHALL notify the user, if "Tokens someone gives you are almost gone" is turned on (off by default).
+When a gift the user receives reaches 80% used in the current window, the desktop app SHALL notify the user once per window, if "Tokens someone gives you are almost gone" is turned on (off by default).
 
 #### Scenario: Off by default
 - **WHEN** a new user's gift is nearly used
 - **THEN** no notification is shown until they turn the setting on
+
+#### Scenario: Threshold reached once
+- **WHEN** the setting is on and a 10% gift reaches 8% used in this window
+- **THEN** one notification is shown, and none again until the next window
 
 ### Requirement: Gifts are audited
 Every ask answer, gift creation, gift change and gift stop SHALL be written to the audit log with who, what, before and after.
