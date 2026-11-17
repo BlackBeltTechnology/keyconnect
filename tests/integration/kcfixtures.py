@@ -10,12 +10,12 @@ import uuid
 import httpx
 import pytest
 import redis
-from kcstack import COMPOSE, FAKE, FAKE_INTERNAL, LITELLM, ROOT
+from kcstack import COMPOSE, FAKE, FAKE_INTERNAL, LITELLM, REDIS_KC_PORT, ROOT
 
 
 def _env() -> dict[str, str]:
     env = {}
-    for line in (ROOT / "ops/.env").read_text().splitlines():
+    for line in (ROOT / os.environ.get("KC_ENV_FILE", "ops/.env")).read_text().splitlines():
         if "=" in line and not line.startswith("#"):
             k, v = line.split("=", 1)
             env[k] = v
@@ -64,7 +64,7 @@ class Clock:
     KEY = "kc:test:clock_offset_ms"
 
     def __init__(self):
-        self.r = redis.Redis(host="127.0.0.1", port=16379)
+        self.r = redis.Redis(host="127.0.0.1", port=REDIS_KC_PORT)
 
     def advance(self, seconds: float):
         self.r.incrby(self.KEY, int(seconds * 1000))

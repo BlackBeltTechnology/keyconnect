@@ -8,8 +8,9 @@ Docker Compose stack and operator scripts (design D16).
 | `backup/Dockerfile` | `postgres:18-alpine` + `age`; entry `backup.sh`. |
 | `backup/backup.sh` | Nightly `pg_dump -Fc` of litellm/keyconnect/keycloak, encrypted to `BACKUP_AGE_RECIPIENT`; `backup.sh now` dumps once. Retention/alerts: release-deployment group. |
 | `caddy/Caddyfile` | Dev proxy, HTTP only. GET `/v1/models*` → api; POST responses/chat/messages/count_tokens → litellm; other `/v1/*` 404; `/auth/admin*` 404; `/auth/*` → keycloak; rest → api. |
-| `compose.test.yaml` | Test overlay: `fake-provider` (19000), `KEYCONNECT_TEST_CLOCK=1`, internal ports on 127.0.0.1 (litellm 14000, api 18000, redis-kc 16379, keycloak 18081), profile `replicas` adds `litellm-b` (14001). |
+| `compose.test.yaml` | Test overlay: `fake-provider` (19000), `KEYCONNECT_TEST_CLOCK=1`, internal ports on 127.0.0.1, overridable by `KC_PORT_*` (litellm 14000, api 18000, redis-kc 16379, keycloak 18081), profile `replicas` adds `litellm-b` (14001). |
 | `compose.yaml` | Dev stack (D16): proxy, litellm, keyconnect-api, keycloak, postgres (3 DBs), redis, redis-kc (noeviction, AOF), backup, one-shots migrate/model-map-init/installers-init. Only proxy published (127.0.0.1:`KEYCONNECT_HTTP_PORT`, default 8480). Images pinned by digest. |
+| `test-stack.sh` | Side-by-side test stacks: `test-stack.sh env N` prints exports (project `keyconnect-sN`, ports +10·N); `test-stack.sh N <compose args>`. |
 | `dev-env.sh` | Writes `ops/.env` (random dev secrets, `KEYCONNECT_DOMAIN=localhost`) and `ops/.backup-identity.txt` if absent. |
 | `keycloak/Dockerfile` | Keycloak by digest, `kc.sh build` (postgres, health, `/auth` path), `start --optimized`. Theme + SPI added later. |
 | `litellm/Dockerfile` | `FROM` LiteLLM 1.109.1 digest + `keyconnect-plugin` wheel via `uv pip install --no-deps`; one worker; config `/app/keyconnect-config.yaml`. |

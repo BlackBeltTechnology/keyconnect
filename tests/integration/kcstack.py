@@ -15,9 +15,15 @@ COMPOSE = [
     "--profile",
     "replicas",
 ]
-PROXY = os.environ.get("KC_BASE_URL", "http://localhost:8480")
-LITELLM = {"a": "http://127.0.0.1:14000", "b": "http://127.0.0.1:14001"}
-FAKE = "http://127.0.0.1:19000"
+_E = os.environ.get
+PROXY = _E("KC_BASE_URL", f"http://localhost:{_E('KEYCONNECT_HTTP_PORT', '8480')}")
+LITELLM = {
+    "a": f"http://127.0.0.1:{_E('KC_PORT_LITELLM_A', '14000')}",
+    "b": f"http://127.0.0.1:{_E('KC_PORT_LITELLM_B', '14001')}",
+}
+FAKE = f"http://127.0.0.1:{_E('KC_PORT_FAKE', '19000')}"
+REDIS_KC_PORT = int(_E("KC_PORT_REDIS_KC", "16379"))
+KEYCLOAK_ADMIN = f"http://127.0.0.1:{_E('KC_PORT_KEYCLOAK', '18081')}/auth"
 FAKE_INTERNAL = "http://fake-provider:9000/v1"
 
 
