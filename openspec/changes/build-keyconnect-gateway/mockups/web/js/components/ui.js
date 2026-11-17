@@ -13,6 +13,11 @@ export const button = ({ label, icon: ic, variant = "", size = "", action, href,
   return html`<button type="${type}" class="${c}" ${action ? html`data-action="${action}"` : ""} ${disabled ? "disabled" : ""}${aria} title="${title || ""}" ${html([attrs])}>${inner}</button>`;
 };
 
+/** Link into the gateway console (LiteLLM's own admin site under /gateway/ on this domain, admins only).
+ *  Always a new tab, always marked as external. The mockup points at a local LiteLLM when served from localhost. */
+export const GATEWAY = /^(localhost|127\.)/.test(location.hostname) ? "http://localhost:4055/ui/" : "https://keyconnect.example.com/gateway/";
+export const gwLink = (path, label, { size = "sm", variant = "" } = {}) => html`<a class="${cls("btn", variant && `btn-${variant}`, size && `btn-${size}`)}" href="${GATEWAY}${path}" target="_blank" rel="noopener">${label ? html`<span>${label}</span>` : ""}${icon("external-link", "icon-sm")}<span class="sr-only"> (gateway console, opens in a new tab)</span></a>`;
+
 export const badge = (text, tone = "", ic) => html`<span class="${cls("badge", tone && `badge-${tone}`)}">${ic ? icon(ic) : ""}${text}</span>`;
 
 const STATUS = {

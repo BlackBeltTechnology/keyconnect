@@ -257,6 +257,27 @@ tooling: the metrics view is "metrics", not the vendor name.
 - **Operations:** health checks on every service, nightly Postgres dumps to a mounted backup
   path, secrets from `.env` or Docker secrets (never in images), logs to stdout.
 
+### D17. Two admin consoles, one owner per thing
+- **KeyConnect admin console** (web client, approved mockup) is where admins work: groups and
+  users, all accounts, sharing and limits, model list, routing, gateway updates, audit log,
+  settings. It shows everything KeyConnect-specific that LiteLLM doesn't know about.
+- **Gateway console** = LiteLLM's own admin site (MIT, shipped in the official image), served at
+  `/gateway/` on the same domain, for request-level detail and gateway features we don't rebuild:
+  request logs, spend detail, models and endpoints health, aliases and fallbacks, guardrails,
+  MCP servers, playground, response cache. Opens in a new tab, keeps its own look; the UI calls it
+  "gateway console" (D13).
+- **Access:** Keycloak single sign-on (generic OIDC) limited to the `keyconnect-admin` role, also
+  enforced by the proxy before the page loads. Members never see it. LiteLLM's free tier allows 5
+  SSO users, so admins stay at 5 or fewer without a licence (D1 unchanged).
+- **One owner per thing:** people and groups (Keycloak), API keys, limits, budgets, sharing,
+  accounts and the model list (KeyConnect) are written into LiteLLM by KeyConnect and reconciled
+  every 5 minutes and after every change; edits made in the gateway console to these are put back
+  and logged. Aliases and fallbacks, guardrails, MCP servers and cache are owned by the gateway
+  console; KeyConnect only reads them.
+- **Deep links where needed:** the admin console links straight to the matching gateway page
+  (Reliability → request logs, account Usage → request logs, Routing aliases → models and
+  endpoints, overview and settings → home), always marked as external.
+
 ## Risks / Trade-offs
 
 - Sharing consumer subscriptions may violate provider ToS → opt-in, private by default.
@@ -274,7 +295,8 @@ tooling: the metrics view is "metrics", not the vendor name.
   who operates the server and which host and domain to use (#13), provider order after Claude (#14).
 - Code-signing identities: Apple Developer ID (notarization) and a Windows signing certificate or
   Azure Trusted Signing.
-- Does LiteLLM keep critical state in its own database, or do keys/usage live only in ours?
+- LiteLLM keeps keys, teams, budgets and spend logs in its own Postgres database (needed by the
+  gateway console); KeyConnect is the source of truth and reconciles them (D17).
 - Artificial Analysis terms for caching and showing data to many users.
 - Verify: wildcard deployments + runtime `register_model`; `custom_auth` and callbacks without
   LiteLLM's DB; pi dynamic refresh for a custom provider.

@@ -37,6 +37,7 @@ const ROUTES = [
   ["/admin/updates", admin.updatesView, { title: "Gateway updates", admin: true }],
   ["/admin/audit", admin.auditView, { title: "Audit log", admin: true }],
   ["/admin/settings", admin.settingsView, { title: "System settings", admin: true }],
+  ["/admin/gateway", admin.gatewayView, { title: "Gateway console", admin: true }],
 ];
 
 const NAV_USER = [
@@ -46,7 +47,7 @@ const NAV_USER = [
 const NAV_ADMIN = [
   ["/admin", "Overview", "gauge"], ["/admin/users", "Groups and users", "users"], ["/admin/accounts", "All accounts", "database"],
   ["/admin/policies", "Sharing and limits", "scale"], ["/admin/catalog", "Model catalog", "layers-intersect"], ["/admin/routing", "Routing", "route"],
-  ["/admin/updates", "Gateway updates", "arrow-up-circle"], ["/admin/audit", "Audit log", "history"], ["/admin/settings", "System settings", "settings"],
+  ["/admin/updates", "Gateway updates", "arrow-up-circle"], ["/admin/audit", "Audit log", "history"], ["/admin/settings", "System settings", "settings"], ["/admin/gateway", "Gateway console", "server"],
 ];
 
 function match(path) {

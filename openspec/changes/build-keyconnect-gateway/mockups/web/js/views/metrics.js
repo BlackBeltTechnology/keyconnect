@@ -3,7 +3,7 @@
 import { html } from "../lib/html.js";
 import { chart, barList } from "../lib/charts.js";
 import * as f from "../lib/format.js";
-import { alert, button, panel, statPanel, table, segmented, select, pageHead, timeRange, emptyState, providerLogo, avatar, status } from "../components/ui.js";
+import { alert, button, panel, statPanel, table, segmented, select, pageHead, timeRange, emptyState, providerLogo, avatar, status, gwLink } from "../components/ui.js";
 import { me, users, accounts, groups, groupOf, providers, series, timeAxis } from "../data/mock.js";
 import { state, render } from "../app.js";
 import { splitBar } from "./accounts.js";
@@ -122,7 +122,7 @@ export function reliability({ empty: isEmpty }) {
       ${statPanel({ label: "Cooldowns", value: "2", sub: "Accounts paused after a 429" })}
     </div>
     <div class="grid grid-2">
-      ${panel({ title: "Errors by class", sub: "Failed over before reaching you: 37 of 41", body: chart({ kind: "stacked", x, fmt: (v) => v.toFixed(0), series: [
+      ${panel({ title: "Errors by class", sub: "Failed over before reaching you: 37 of 41", actions: state.role === "admin" ? gwLink("logs/", "Request logs") : "", body: chart({ kind: "stacked", x, fmt: (v) => v.toFixed(0), series: [
         { label: "quota (429)", data: series(n, 0, 0.4 * k, 0.8 * k) }, { label: "overloaded", data: series(n, 0, 0.2 * k, 0.4 * k) }, { label: "request (4xx)", data: series(n, 0, 0.1 * k, 0.2 * k) }] }) })}
       ${panel({ title: "Sticky routing", sub: "Share of requests that kept their account", body: chart({ kind: "area", x, fmt: (v) => `${v.toFixed(0)}%`, series: [{ label: "hit rate", data: series(n, 0, 93, 4) }] }) })}
     </div>

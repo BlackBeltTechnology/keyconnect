@@ -3,7 +3,7 @@ import { html, raw } from "../lib/html.js";
 import { chart, gauge, barList } from "../lib/charts.js";
 import * as f from "../lib/format.js";
 import { icon, button, badge, panel, statPanel, quotaBar, usageTone, table, tabs, segmented, field, input, select, toggle, alert, emptyState,
-  kv, pageHead, modal, drawer, status, planBadge, providerLogo, avatar } from "../components/ui.js";
+  kv, pageHead, modal, drawer, status, planBadge, providerLogo, avatar, gwLink, GATEWAY } from "../components/ui.js";
 import { users as USERS, groups, accounts, providers, userById, catalog, updates, audit, routing, policy, series, timeAxis } from "../data/mock.js";
 import { state, render, openOverlay, closeOverlay, toast } from "../app.js";
 
@@ -31,7 +31,8 @@ export function overview() {
       ${panel({ title: "Pool utilisation by provider", sub: "Current 5-hour windows", body: html`<div class="stack">${[["Anthropic", 46], ["ChatGPT (Codex)", 18], ["GitHub Copilot", 71], ["Gemini CLI", 33], ["Kimi Coding", 9]].map(([n, v]) => quotaBar({ label: n, right: `${v}%`, segments: [{ pct: v, kind: usageTone(v) }] }))}</div>` })}
       ${panel({ title: "Data sources", flush: true, actions: button({ label: "Catalog", size: "sm", variant: "ghost", href: "#/admin/catalog" }), body: html`<ul class="list">${catalog.sources.map((s) => html`<li><div class="grow"><div style="font-size:var(--text-sm)">${s.name}</div><div class="faint" style="font-size:var(--text-xs)">${s.role} · ${f.ago(s.lastMin)}</div></div>${status(s.status)}</li>`)}</ul>` })}
       ${panel({ title: "Gateway", body: kv([["LiteLLM", `${updates.running.version} (unmodified image)`], ["Image digest", html`<span class="mono">${updates.running.digest}</span>`], ["Running since", updates.running.since], ["Plugin hooks", html`${badge("4 of 4 loaded", "ok")}`],
-        ["Catalog in LiteLLM", "1,873 models, registered 12m ago"], ["Keycloak", html`${badge("connected", "ok")}`]]) })}
+        ["Catalog in LiteLLM", "1,873 models, registered 12m ago"], ["Keycloak", html`${badge("connected", "ok")}`]]),
+        foot: html`<div class="row-between"><a href="#/admin/gateway">About the gateway console</a>${gwLink("logs/", "Request logs")}</div>` })}
     </div>
   </div>`;
 }
@@ -155,10 +156,47 @@ export function routingView() {
         { label: "Ends in", render: (c) => (c.untilMin < 1 ? "under a minute" : f.duration(c.untilMin)) }, { label: "Reason", render: (c) => html`<span class="muted">${c.reason}</span>` },
         { label: "", align: "right", render: () => button({ label: "Clear", size: "sm", variant: "ghost" }) }], rows: routing.cooldowns }) })}
     </div>
-    ${panel({ title: "Model aliases and fallbacks", sub: "Stored in LiteLLM's router config", flush: true, actions: button({ label: "Add alias", icon: "plus", size: "sm" }), body: table({ caption: "Aliases", columns: [
+    ${panel({ title: "Model aliases and fallbacks", sub: "Managed in the gateway console. Shown here read-only.", flush: true, actions: gwLink("models-and-endpoints/", "Edit in gateway console"), body: table({ caption: "Aliases", columns: [
       { label: "Alias", render: (r) => html`<span class="mono">${r.alias}</span>` }, { label: "Tried in order", render: (r) => html`<span class="row wrap">${r.targets.map((t, i) => html`${i ? icon("chevron-right", "icon-sm faint") : ""}<span class="mono" style="font-size:var(--text-xs)">${t}</span>`)}</span>` },
-      { label: "", align: "right", render: () => button({ label: "Edit", size: "sm", variant: "ghost" }) }], rows: routing.aliases }) })}
+      ], rows: routing.aliases }) })}
     ${panel({ title: "Error handling", body: kv([["auth (401, 403)", "refresh once, then mark needs re-login and notify the owner"], ["quota (429, 402)", "cool down this account and model until the provider's reset time"], ["overloaded (529, 503)", "15 s cooldown, fail over"], ["other 5xx, network", "10 s cooldown, fail over"], ["request (400, 404, 413, 422)", "no cooldown, no failover; returned to the client as is"]]) })}
+  </div>`;
+}
+
+/* ---------------- gateway console (LiteLLM admin site) ---------------- */
+const GW_AREAS = [
+  ["logs/", "Request logs", "activity", "Every request with status, cost, latency, model and key. Live tail and filters."],
+  ["usage/", "Spend and usage", "chart-bar", "Spend per key, team and model, down to single days."],
+  ["models-and-endpoints/", "Models and endpoints", "server", "Deployments, health checks, aliases and fallbacks."],
+  ["guardrails/", "Guardrails", "shield-check", "Content checks before and after a model call."],
+  ["mcp-servers/", "MCP servers", "plug", "Tool servers that models may call through the gateway."],
+  ["playground/", "Playground", "player-play", "Try a model or key straight from the browser."],
+  ["caching/", "Response cache", "database", "Cache settings and hit rate."],
+];
+const OWNERS = [
+  ["People and groups", "Keycloak", "Shown there read-only"], ["API keys", "KeyConnect (API access)", "Changes made there are put back"],
+  ["Limits, budgets and sharing", "KeyConnect", "Changes made there are put back"], ["Accounts and the model list", "KeyConnect", "Registered there by KeyConnect"],
+  ["Aliases and fallbacks", "Gateway console", "KeyConnect only reads them"], ["Guardrails, MCP servers, cache", "Gateway console", "KeyConnect doesn't touch them"],
+  ["Request logs and spend detail", "Gateway console", "KeyConnect metrics show the summaries"],
+];
+export function gatewayView() {
+  return html`${pageHead({ title: "Gateway console", desc: "The gateway's own admin site, for request-level detail and gateway features. It opens in a new tab on this domain, signed in with your Keycloak account. Admins only; members never see it.",
+    actions: gwLink("home/", "Open gateway console", { size: "", variant: "primary" }) })}
+  <div class="stack">
+    <div class="grid grid-3">${GW_AREAS.map(([path, title, ic, desc]) => html`<a class="gw-card" href="${GATEWAY}${path}" target="_blank" rel="noopener">
+      <span class="row" style="gap:var(--space-2)">${icon(ic)}<strong>${title}</strong>${icon("external-link", "icon-sm faint")}</span><span class="muted">${desc}</span><span class="sr-only">(gateway console, opens in a new tab)</span></a>`)}</div>
+    <div class="grid grid-3">
+      ${panel({ title: "Who manages what", sub: "One owner per thing, so the two consoles never fight", span: "span-2", flush: true, body: table({ caption: "Who manages what", columns: [
+        { label: "What", key: 0, render: (r) => r[0] }, { label: "Managed in", render: (r) => r[1] === "Gateway console" ? badge("Gateway console", "info") : badge(r[1], "outline") }, { label: "In the other place", render: (r) => html`<span class="muted">${r[2]}</span>` }], rows: OWNERS }) })}
+      ${panel({ title: "Sync", body: html`<div class="stack">${kv([["Last sync", "2 min ago"], ["Put back (24 h)", "1 change"], ["Next sync", "every 5 min and after every change here"]])}
+        <div class="note-box"><strong>Yesterday 16:40</strong><span class="muted">Budget of key "CI evaluation runner" was changed to $50 in the gateway console. Put back to $20 / week, the value set in KeyConnect.</span></div></div>`,
+        foot: html`<div class="row" style="justify-content:flex-end">${button({ label: "Sync now", icon: "refresh", size: "sm", action: "adm-sync" })}</div>` })}
+    </div>
+    <div class="grid grid-3">
+      ${panel({ title: "What opens", sub: "Its own pages and look, not KeyConnect's", span: "span-2", body: html`<figure class="gw-shot"><img src="assets/gateway-console.png" width="1080" height="300" alt="Gateway console request logs page: a table of requests with time, status, cost, duration, model and tokens."></figure>` })}
+      ${panel({ title: "Access", body: html`<div class="stack">${kv([["Role", html`<span class="mono">keyconnect-admin</span>`], ["Admins now", "3"], ["Free sign-in seats", "5"]])}
+        ${alert({ tone: "info", body: "A sixth admin would need a paid gateway licence. Keep the admin role small; everyone else uses this web client." })}</div>` })}
+    </div>
   </div>`;
 }
 
@@ -202,6 +240,8 @@ export function settingsView() {
       foot: html`<div class="row-between">${badge("Connected", "ok", "circle-check")}${button({ label: "Test connection", size: "sm" })}</div>` })}
     ${panel({ title: "Metrics", body: html`<div class="stack">${field({ id: "gf-url", label: "Metrics URL", control: input({ id: "gf-url", value: "https://keyconnect.example.com/metrics", mono: true }) })}
       ${kv([["Login", "Keycloak (same realm)"], ["User dashboards", "KeyConnect KPI API only, scoped per user"], ["Admin dashboards", "Prometheus + KPI API"]])}</div>`, foot: html`<div class="row-between">${badge("Provisioned", "ok", "circle-check")}${button({ label: "Re-provision dashboards", size: "sm" })}</div>` })}
+    ${panel({ title: "Gateway console", body: html`<div class="stack">${kv([["Address", html`<span class="mono">/gateway/</span> on this domain`], ["Sign-in", "Keycloak single sign-on"], ["Who can open it", html`Role <span class="mono">keyconnect-admin</span>, checked by the proxy before the page loads`], ["Seats", "3 of 5 free sign-in seats used"]])}</div>`,
+      foot: html`<div class="row-between"><a href="#/admin/gateway">Who manages what</a>${gwLink("home/", "Open")}</div>` })}
     ${panel({ title: "Artificial Analysis", body: html`<div class="stack">${field({ id: "aa-key", label: "API key", hint: "Free tier, 100 requests a day. KeyConnect uses one per day.", control: input({ id: "aa-key", value: "aa_••••••••••3f1c", mono: true }) })}${toggle({ id: "aa-on", label: "Show benchmarks to users", checked: true })}</div>` })}
     ${panel({ title: "Notifications", body: html`<div class="stack">${toggle({ id: "nt-admin", label: "Notify admins when a gateway update is blocked", checked: true })}${toggle({ id: "nt-src", label: "Notify admins when a data source fails twice", checked: true })}
       ${toggle({ id: "nt-reauth", label: "Copy re-login alerts to admins after 24 h", checked: true })}</div>` })}
@@ -209,6 +249,7 @@ export function settingsView() {
 }
 
 export const actions = {
+  "adm-sync": () => toast("Synced", "Nothing to put back.", "circle-check"),
   "adm-users-tab": (el) => { state.ui.admUsersTab = el.dataset.value; render(); },
   "adm-user-limit": (el) => openOverlay(() => userLimit(el.dataset.id)),
   "adm-saved": () => { closeOverlay(); toast("Saved", "Recorded in the audit log.", "circle-check"); },

@@ -51,3 +51,6 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 ## Plain-language sharing copy
 - Say "tokens", never quota, ceiling, grant, reserve or pool. Fixed phrases: "Don't let others go over N%", "The other M% are always yours", "Give away what I won't use", "Ask {name}", "{name} asks: can I get N% of your {account} every week?", "Yes, give N%" / "No thanks", "{name} gives you N% every week", "Your queue", "{name} said yes … It's number N in your queue", "New tokens in {time}".
 - Every slider has a live sentence under it saying what it means for the user.
+
+## Gateway console links
+- Links into the gateway console (LiteLLM admin site) use `gwLink`: new tab, external icon, screen-reader text "(gateway console, opens in a new tab)". Admins only. Never name the vendor in copy.
