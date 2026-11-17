@@ -36,7 +36,7 @@ LiteLLM admin site).
   `encrypted_content`, so signatures survive. A conformance suite driven by pi's own clients
   (multi-turn thinking + tools) gates every release (D2, D5).
 - **Subscription accounts.** OAuth login for the subscription providers LiteLLM lacks (Claude
-  Pro/Max first, then 9router's others). The server runs the flow and stores the tokens; the
+  Pro/Max, then Google AI Pro, Kimi Coding, then 9router's others). The server runs the flow and stores the tokens; the
   desktop app only opens the browser and catches the redirect. Rotation-safe refresh, keep-alive
   refresh so unused tokens do not expire, and a re-auth notification when one does (D6, D15).
 - **Quota.** Real window usage (5h / weekly / monthly) from response headers and provider usage

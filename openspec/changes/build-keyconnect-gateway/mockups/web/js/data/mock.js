@@ -129,8 +129,6 @@ export const events = [
   { id: "e3", min: 47, kind: "quota", tone: "warn", icon: "gauge", title: "ChatGPT Pro weekly window at 71%", body: "Your public share is 25%. Guests will be routed elsewhere after 75%." },
   { id: "e4", min: 95, kind: "reauth", tone: "danger", icon: "alert-triangle", title: "Claude Pro (Kenji Watanabe) needs re-login", body: "Refresh rejected with invalid_grant. Shared capacity from this account is paused." },
   { id: "e5", min: 180, kind: "refresh", tone: "ok", icon: "refresh", title: "Claude Max 20x token refreshed", body: "Keep-alive refresh succeeded. Next refresh in 4h 12m." },
-  { id: "e6", min: 1440 + 30, kind: "key", tone: "info", icon: "key", title: "Key \"Claude Code workstation\" rotated", body: "The desktop app updated ~/.claude/settings.json automatically." },
-  { id: "e7", min: 1440 * 2, kind: "update", tone: "ok", icon: "arrow-up-circle", title: "Gateway updated to LiteLLM 1.111.0", body: "All 1,284 conformance checks passed. Previous image kept for rollback." },
 ];
 
 export const catalog = {

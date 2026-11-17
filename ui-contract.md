@@ -7,7 +7,7 @@ theme layer on promote). No raw colour or size literals outside the token file.
 Design Read: `native utility app · developers and team admins · calm, small, glanceable · VARIANCE 2 / MOTION 2 / DENSITY 5`
 
 Two surfaces, one token set:
-- **Desktop app** (`mockups/app/`, everyone, where the work happens): one 400 px window (Tauri) plus tray and system notifications. Screens: Sign in, Accounts, Requests, Settings, Admin (role-gated). Secondary detail opens as a bottom sheet inside the window. Density 5.
+- **Desktop app** (`mockups/app/`, everyone, where the work happens): one 400 px window (Tauri) plus tray and system notifications. Screens: Sign in, Accounts, Requests, Settings. No admin screen (design D17). Secondary detail opens as a bottom sheet inside the window. Density 5.
 - **Web client** (`mockups/web/`): everything after Keycloak sign-in; no sign-in form, no public page. `/` opens the metrics overview. Sidebar: API access (base URL, keys, copy-only tool snippets), Desktop app (OS switch, download, Open in app, server address, all installers), a Metrics section (Overview, Cost and tokens, Performance, Reliability, Accounts, People) and, no admin pages or admin links; admins use the LiteLLM admin site at its own URL. Every metrics tab starts with the shared header: scope segmented Me / My group (admins: All groups + group filter), time range, Open full metrics. Sharing quick actions stay in the desktop app. Density 7.
 - **Keycloak login theme** (`mockups/web/#/keycloak`, served by Keycloak under `/auth`): split screen, brand panel (headline, short description, real app screenshot, animated quota-bar background in owner/grant/group colours, fading out before the text) | sign-in form (labels above fields, inline error summary with focus moved to the first bad field, OTP step, optional GitHub / SSO); stacks on mobile; theme toggle top right.
 
@@ -45,7 +45,7 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - Quota split from the theme palette: owner `--quota-owner` = `--viz-1` (brand amber), named grants `--quota-grant` = `--viz-2` (teal), public `--quota-public` (warm stone neutral). No green beside blue, no off-theme hues. Every split bar carries its own direct-labelled key (`quotaKey`); no detached legends. 2px `--surface` gap between segments. Plan badges are neutral.
 - No em dashes in visible text; no product names of internal tooling in the UI (metrics view is "metrics", not the vendor name).
 - The Admin entry renders only for the Keycloak admin role. People, groups and roles are managed in Keycloak, not rebuilt in the app.
-- Groups are isolated tenants. Member-facing screens show only the viewer's group and name it ("Everyone in platform may use", "Other accounts in platform"). The quota segment `public` is labelled "Group". No visibility controls and no group grants anywhere; only the admin console lists groups.
+- Groups are isolated tenants. Member-facing screens show only the viewer's group and name it ("Everyone in platform may use", "Other accounts in platform"). The quota segment `public` is labelled "Group". No visibility controls and no group grants anywhere; only admins' "All groups" metrics scope spans groups.
 - Grants can never push an owner below the admin's minimum reserve; the grant slider's max enforces it and the hint states it.
 
 ## Plain-language sharing copy

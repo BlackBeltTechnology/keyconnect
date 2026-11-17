@@ -108,8 +108,9 @@ conversion tests, drift test (exposed metadata = LiteLLM's registered metadata),
 direct-vs-proxy parity.
 
 ### D6. Subscription accounts
-OAuth login for every subscription provider 9router supports (Claude Pro/Max first), run on
-the desktop, pushed to the server, encrypted at rest. Provider definitions (endpoints, client
+OAuth login for every subscription provider 9router supports (order: Claude Pro/Max, Google AI
+Pro (Gemini), Kimi Coding, then the rest), run by `keyconnect-api` (the desktop app only opens
+the browser and catches the redirect, D15), tokens encrypted at rest. Provider definitions (endpoints, client
 ids, headers, quota endpoint) are versioned data with a contract test each. Rotation-safe
 single-flight refresh (re-read before refresh, adopt newer token). Adaptive keep-alive refresh
 per token (e.g. at ~80% of lifetime plus a per-provider minimum interval, jittered) so unused
@@ -141,7 +142,8 @@ period.
   accounts, then gifts in the order they were approved. When someone says yes, the gift is appended
   to the end; when a gift ends (its duration runs out or the owner stops it) it is removed by
   itself. The person can move any item up or down. The group's spare tokens are always last.
-  KeyConnect uses the first item with room; usage on an account counts against the gift first,
+  KeyConnect uses the first item with room (inside the group's spare tokens, the account with the
+  most room); usage on an account counts against the gift first,
   then the group pool. A "said yes" notification tells the person the gift's place in the queue.
 - **Fair use of the pool:** each active person gets at most an equal split of the live headroom.
 - **Routing:** sticky per conversation (prompt cache); a new conversation goes to the source with
@@ -167,12 +169,13 @@ Keycloak is the default identity provider and ships in the compose stack; it can
 GitHub/Google or a company directory. Users, their group and the admin role come from the
 Keycloak token; KeyConnect stores no membership of its own.
 
-A group is a tenant. Each user belongs to exactly one group (assumed; confirm). Inside a group
+A group is a tenant. Each user belongs to exactly one group (confirmed). Inside a group
 everyone sees everyone: members, accounts, sharing and usage. Members can ask anyone in their
 group for a share and grant shares only to people in their group. Nothing crosses groups: users
 never see other groups' people, accounts or usage, and routing only uses accounts of the
 caller's group. The server enforces this on every API, the KPI API and metrics. Admins (Keycloak
-admin role) see all groups in the web console and set rules that apply to every group. There are
+admin role) see all groups in the web client's metrics; sharing rules are Keycloak group
+attributes with realm defaults (D17). There are
 no visibility settings and no group-to-group grants. Metrics use the same Keycloak realm with
 the group as the tenant boundary.
 
@@ -186,7 +189,7 @@ the group as the tenant boundary.
   System notifications for asks (with "Yes, give 10%" / Open), answers, expiring logins and a
   nearly used share. A setup wizard on first run (server, Keycloak sign-in in the browser,
   notifications, open at login) can be run again from Settings. The app has no API keys and no
-  tool setup: tools talk to the server API directly (D4). Admins get a short Admin screen.
+  tool setup: tools talk to the server API directly (D4). No admin screen (D17).
   Mockup: `mockups/app/`.
 - **Web client: everything after sign-in.** Sign-in is Keycloak's (D14); the web client itself has
   no sign-in form and no public page. After Keycloak login, `/` opens the metrics overview. The
@@ -268,7 +271,7 @@ tooling: the metrics view is "metrics", not the vendor name.
     `keyconnect-api`; `/auth` to Keycloak; `/metrics` to Grafana behind the auth proxy.
   - `litellm`: `FROM` the official LiteLLM image by digest plus only the `keyconnect-plugin`
     package and config (no source changes, D1).
-  - `keyconnect-api`: Python (uv, FastAPI). KPI and admin API, BFF sessions, catalog job, provider
+  - `keyconnect-api`: Python (uv, FastAPI). KPI API, BFF sessions, LiteLLM sync and reconcile (D17), catalog job, provider
     OAuth (D15), and serves the built web frontend and the installers.
   - `keycloak`: `FROM` the official image plus the KeyConnect login theme, pre-built (`kc.sh build`).
   - `postgres` (separate databases for LiteLLM, KeyConnect, Keycloak), `redis` (LiteLLM routing
@@ -286,8 +289,8 @@ tooling: the metrics view is "metrics", not the vendor name.
   installers into the `downloads` volume. `keyconnect-api` serves them through short-lived signed
   URLs (D14) and serves the app's update manifest, so installed apps update from their own server.
   The app and server versions match, and the server returns the minimum app version it accepts.
-  Images and installers are signed (cosign / OS code signing). The admin "Gateway updates" page
-  shows the running version and the latest release, and gives the commands for updating.
+  Images and installers are signed (cosign / OS code signing). A new version arrives as a pull
+  request from the daily scan (Renovate), merged only after CI passes; rollback is a revert (D17).
 - **Operations:** health checks on every service, nightly Postgres dumps to a mounted backup
   path, secrets from `.env` or Docker secrets (never in images), logs to stdout.
 
@@ -302,11 +305,14 @@ tooling: the metrics view is "metrics", not the vendor name.
   - *Accounts* are LiteLLM deployments. `keyconnect-api` writes each one with
     `model_info` fields `kc_account`, `kc_owner`, `kc_group`, `kc_plan`, `kc_token_expires`,
     `kc_status`, `kc_windows`; LiteLLM shows them on the deployment's detail and raw JSON
-    (verified on v1.109.1). Health, test connection, disable and delete are LiteLLM's.
+    (verified on v1.109.1). Health, test connection, disable and delete are LiteLLM's; KeyConnect
+    respects an admin's disable or delete (never re-enables or recreates) and puts back only edits
+    to the credentials and `kc_*` fields.
     Sign-in reminders and quota cooldowns are automatic; owners act in the desktop app.
   - *People and groups:* Keycloak, synced into LiteLLM teams and users.
-  - *Sharing rules* (highest limit, biggest gift, leftovers margin, ask expiry): Keycloak group
-    attributes, with realm defaults; read by `keyconnect-api` at each sync.
+  - *Sharing rules* (highest limit, default limit for new accounts, biggest gift, leftovers
+    margin, ask expiry, lower limits per provider): Keycloak group attributes, with realm
+    defaults; read by `keyconnect-api` at each sync.
   - *Gateway updates:* the daily scan opens a pull request; CI runs the conformance suite; a person
     merges, and rollback is a revert.
   - *Settings* (Keycloak, model sources, benchmark key, notifications): deployment config and
@@ -331,12 +337,17 @@ tooling: the metrics view is "metrics", not the vendor name.
 
 ## Open Questions
 
-- Exact semantics of a scoped group (see D11), sticky routing via LiteLLM `session_affinity` (#4),
-  empty-200 check (#6), outbound proxy per account (#8), SSRF guard / trusted client IP (#9),
-  who operates the server and which host and domain to use (#13), provider order after Claude (#14).
+Resolved:
+- One Keycloak group per user (D11).
+- Subscription sign-in order: Claude Pro/Max, then Google AI Pro (Gemini), then Kimi Coding, then
+  the rest of 9router's list (D6).
+- Host and domain: configurable, `keyconnect.example.com` placeholders until the operator decides.
+- Sticky routing: LiteLLM's built-in deployment affinity (verified on v1.109.1,
+  `docs/research/litellm-extension-points.md`); we add only the account-choice strategy.
+
+Still open (tracked as verify tasks, none changes what gets built):
+- Empty-200 check (#6), outbound proxy per account (#8), SSRF guard / trusted client IP (#9).
 - Code-signing identities: Apple Developer ID (notarization) and a Windows signing certificate or
   Azure Trusted Signing.
-- LiteLLM keeps keys, teams, budgets and spend logs in its own Postgres database (needed by the
-  LiteLLM admin site); KeyConnect is the source of truth and reconciles them (D17).
 - Artificial Analysis terms for caching and showing data to many users.
 - Verify: wildcard deployments with the served model map; pi dynamic refresh for a custom provider.
