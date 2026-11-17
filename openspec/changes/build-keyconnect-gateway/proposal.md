@@ -29,12 +29,11 @@ gateway console).
   Renovate → test gate → deploy/rollback pipeline keeps LiteLLM current (design D1).
 - **Live model catalog.** models.dev is fetched hourly, validated and registered into LiteLLM at
   runtime; accounts are wildcard deployments, so a new model routes and is costed within the hour
-  without a LiteLLM release. `/v1/models` lists every model the user can use, with its native
-  `api` (D3).
+  without a LiteLLM release. `/v1/models` lists every model the user can use (D3).
 - **Protocol conformance.** Pass-through only: no prompt rewriting, no client impersonation
-  (Claude Code quirks belong in the harness). Each model family is reached in its native dialect
-  (Claude → `anthropic-messages`, OpenAI/Codex → `openai-responses`, others →
-  `openai-completions`) so signatures survive. A conformance suite driven by pi's own clients
+  (Claude Code quirks belong in the harness). Users register KeyConnect as `openai-responses`
+  for every model: LiteLLM's Responses bridge carries Claude's signed thinking through
+  `encrypted_content`, so signatures survive. A conformance suite driven by pi's own clients
   (multi-turn thinking + tools) gates every release (D2, D5).
 - **Subscription accounts.** OAuth login for the subscription providers LiteLLM lacks (Claude
   Pro/Max first, then 9router's others). The server runs the flow and stores the tokens; the

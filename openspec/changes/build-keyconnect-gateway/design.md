@@ -29,13 +29,22 @@ Official LiteLLM image, no fork, no `litellm-enterprise`. A thin `keyconnect-plu
 logic lives in `keyconnect-api`. LiteLLM *code* updates ship only as CI-tested images applied by
 the admin; they are rare because model data no longer depends on them (D3).
 
-### D2. Pass-through messaging, native dialect per model family
-The proxy never rewrites prompts or imitates a client. Claude goes through `/v1/messages`
-(`anthropic-messages`), OpenAI/Codex through `/v1/responses` (`openai-responses`), everything
-else through `/chat/completions` (`openai-completions`). Reason: LiteLLM's `/chat/completions`
-returns Claude signatures only in `thinking_blocks`, which pi's `openai-completions` client
-ignores. Claude subscription tokens therefore only work for clients that send Claude Code's
-format themselves; that is the harness's job.
+### D2. Pass-through messaging; users register `openai-responses`
+The proxy never rewrites prompts or imitates a client. Users register KeyConnect as
+**`openai-responses`** at `https://<server>/v1`, for every model. Reason, verified in LiteLLM
+v1.109.1 source and pi-ai: LiteLLM's Responses bridge encodes Claude's signed `thinking_blocks`
+into the reasoning item's `encrypted_content` and decodes them back in the original order on the
+next turn (`litellm/responses/litellm_completion_transformation/reasoning_items.py`,
+`transformation.py`); pi's `openai-responses` client sends `store: false` with
+`include: ["reasoning.encrypted_content"]` and replays those items. So Claude's signatures survive,
+OpenAI models are native, and the bridge carries reasoning for the others (it merges reasoning
+onto the answering message, as DeepSeek and Kimi expect). By contrast `openai-completions` loses
+Claude's signatures (pi ignores `thinking_blocks`), and registering everything as
+`anthropic-messages` would translate every non-Claude model.
+Exceptions: tools that speak only Anthropic (Claude Code) use `/v1/messages`, which is native for
+Claude; tools that speak only chat completions still work but Claude forgets its thinking between
+turns. The conformance suite (D5) runs multi-turn thinking + tools for every model family over
+`openai-responses` on the pinned LiteLLM version, so a regression blocks the update.
 
 ### D3. Model catalog: models.dev hourly, registered into LiteLLM at runtime
 - **Source:** `https://models.dev/api.json` (keyless; limits, prices, reasoning and effort levels,
@@ -57,15 +66,15 @@ format themselves; that is the harness's job.
 - No GitHub downloads, no LiteLLM setup at runtime.
 
 ### D4. Tools connect like any other provider
-KeyConnect is one endpoint (`https://<server>/v1`) that speaks the OpenAI and Anthropic formats,
-used with the user's own API key. Every tool adds it the normal way as a custom provider or
-base-URL override: pi `models.json`, Claude Code `ANTHROPIC_BASE_URL`, Codex `config.toml`,
-OpenCode, SDKs. KeyConnect never finds, writes or updates tool config files (where each tool keeps
-its config changes between versions, and silent edits are risky). The web client's **API access** page
-shows the base URL, the user's API keys and copy-only snippets per tool.
-max output, prices, reasoning, input types and native `api` per model) so tools that read it
-stay current. Optional later: a small pi extension that refreshes pi's model list live from that
-endpoint; not required.
+KeyConnect is one endpoint (`https://<server>/v1`) used with the user's own API key. Every tool adds
+it the normal way as a custom provider: `openai-responses` where the tool supports it (pi, Codex,
+OpenAI SDK), Anthropic base URL for Claude Code, chat completions only as a fallback (D2).
+KeyConnect never finds, writes or updates tool config files (where each tool keeps its config
+changes between versions, and silent edits are risky). The web client's **API access** page shows
+the base URL, the user's API keys and copy-only snippets per tool. The server exposes the per-user
+model list (`/v1/models`, with context window, max output, prices, reasoning and input types) so
+tools that read it stay current. Optional later: a small pi extension that refreshes pi's model
+list live from that endpoint; not required.
 
 ### D5. Conformance suite gates every release
 Exhaustive dialect types (nothing dropped silently: convert, passthrough, documented downgrade
