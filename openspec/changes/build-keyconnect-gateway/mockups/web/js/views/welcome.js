@@ -5,7 +5,7 @@
 import { html } from "../lib/html.js";
 import { icon, button, segmented, field, input, panel, pageHead, table, copyable, kv } from "../components/ui.js";
 import { me } from "../data/mock.js";
-import { state, render, toast } from "../app.js";
+import { state, render, toast, themeButton } from "../app.js";
 
 const VERSION = "0.9.0";
 const PLATFORMS = {
@@ -43,7 +43,7 @@ export const login = () => html`<div class="lg">
     <figure class="lg-shot" aria-hidden="true"><img class="only-dark" src="assets/app-dark.png" width="400" height="680" alt=""><img class="only-light" src="assets/app-light.png" width="400" height="680" alt=""></figure>
   </section>
   <main id="main" class="lg-form">
-    <div class="lg-tools">${button({ icon: state.theme === "light" ? "moon" : "sun", variant: "ghost", title: { dark: "Switch to light theme", light: "Switch to high contrast theme", contrast: "Switch to dark theme" }[state.theme] || "Switch theme", action: "cycle-theme" })}</div>
+    <div class="lg-tools">${themeButton()}</div>
     ${signInCard()}
     <p class="lg-foot faint">KeyConnect 0.9.0 · Self-hosted</p>
   </main>

@@ -4,9 +4,13 @@
 import { html, toString, cls } from "./html.js";
 import * as D from "./data.js";
 
+/* Theme preference: "system" (default) follows the OS light/dark setting (and "more contrast" → high contrast). */
+const mqLight = matchMedia("(prefers-color-scheme: light)"), mqMore = matchMedia("(prefers-contrast: more)");
+const resolveTheme = (pref) => (pref === "system" ? (mqMore.matches ? "contrast" : mqLight.matches ? "light" : "dark") : pref);
+
 const state = {
   screen: "accounts", signin: "idle", step: 0, trayMenu: true, role: "admin", empty: false, osNote: true,
-  theme: localStorage.getItem("kc-app-theme") || "dark",
+  theme: localStorage.getItem("kc-app-theme-pref") || "system",
   open: {}, sheet: null, toast: null, draft: {},
   accounts: structuredClone(D.accounts), incoming: structuredClone(D.incoming), outgoing: structuredClone(D.outgoing),
   policy: { ...D.policy }, chain: [...D.chain], fresh: null,
@@ -195,7 +199,7 @@ function settingsScreen() {
       <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" ${state.prefs.launchAtLogin ? "checked" : ""} data-action="pref" data-arg="launchAtLogin"></label>
       <label class="row"><span class="grow">Notifications</span><input type="checkbox" class="switch" ${state.prefs.notify ? "checked" : ""} data-action="pref" data-arg="notify"></label>
       <button class="row row-btn" data-action="rerun"><span class="grow"><span class="title" style="display:block">Run setup again</span><span class="sub">Server, sign-in, notifications, open at login</span></span>${icon("chevron-right")}</button>
-      <div class="row"><span class="grow" id="theme-l">Theme</span><div class="seg" role="group" aria-labelledby="theme-l" style="width:210px">${theme("dark", "Dark")}${theme("light", "Light")}${theme("contrast", "High contrast")}</div></div>
+      <div class="row"><span class="grow" id="theme-l">Theme</span><div class="seg" role="group" aria-labelledby="theme-l" style="width:260px">${theme("system", "System")}${theme("light", "Light")}${theme("dark", "Dark")}${theme("contrast", "High contrast")}</div></div>
     </div></div>
     <div class="section"><div class="card">
       <div class="row"><span class="grow"><span class="title" style="display:block">Usage metrics</span><span class="sub">Your and your group's requests, tokens and costs, in the browser</span></span><a class="btn sm" href="../web/#/metrics" target="_blank" rel="noopener">${icon("external-link")}Open</a></div>
@@ -308,7 +312,7 @@ function mockBar() {
     ${sel("screen", "Screen", [["setup", "Setup wizard"], ["accounts", "Accounts"], ["requests", "Asks"], ["settings", "Settings"], ["admin", "Admin"]], state.screen)}
     ${sel("role", "Role", [["user", "Member"], ["admin", "Admin"]], state.role)}
     ${sel("empty", "Data", [["0", "With data"], ["1", "New user"]], state.empty ? "1" : "0")}
-    ${sel("theme", "Theme", [["dark", "Dark"], ["light", "Light"], ["contrast", "High contrast"]], state.theme)}
+    ${sel("theme", "Theme", [["system", "System theme"], ["light", "Light"], ["dark", "Dark"], ["contrast", "High contrast"]], state.theme)}
     ${sel("trayMenu", "Tray menu", [["1", "Tray menu on"], ["0", "Tray menu off"]], state.trayMenu ? "1" : "0")}
     ${sel("osNote", "Notification", [["1", "Notification on"], ["0", "Notification off"]], state.osNote ? "1" : "0")}</div>`;
 }
@@ -316,7 +320,7 @@ function mockBar() {
 let toastTimer;
 function render() {
   const scroll = document.getElementById("body")?.scrollTop || 0;
-  document.documentElement.dataset.theme = state.theme;
+  document.documentElement.dataset.theme = resolveTheme(state.theme);
   const tray = state.screen !== "setup";
   document.getElementById("root").innerHTML = toString(html`<div class="menubar" aria-hidden="true"><span class="grow"></span><span class="tray-icon ${tray ? "on" : ""}">K${state.incoming.length ? html`<i></i>` : ""}</span><span>Wed 14:32</span></div>
   <div class="stage ${tray ? "tray" : ""}">${windowView()}<div class="stage-side">${osNote()}${osNote() ? html`<p class="hint">System notification when someone asks you for tokens. Answer right there.</p>` : ""}${yesNote()}${a_try()}${trayMenu()}${trayMenu() ? html`<p class="hint">Right-click on the tray icon: quick actions without opening the popover.</p>` : ""}</div></div>${mockBar()}`);
@@ -357,7 +361,7 @@ const actions = {
   grant: (id) => { const r = state.incoming.find((x) => x.id === id); const a = acc(r.account); const pct = state.draft[id]?.pct ?? Math.min(r.pct, room(a)); if (state.osNote && r === state.incoming[0]) state.osNote = false;
     a.share.gives.push({ to: r.from, pct }); state.incoming = state.incoming.filter((x) => x !== r); return `${D.first(r.from)} now gets ${pct}% of ${a.name} ${every(a)}`; },
   decline: (id) => { const r = state.incoming.find((x) => x.id === id); state.incoming = state.incoming.filter((x) => x !== r); return `Told ${D.first(r.from)} no, nicely`; },
-  theme: (t) => { state.theme = t; localStorage.setItem("kc-app-theme", t); },
+  theme: (t) => { state.theme = t; localStorage.setItem("kc-app-theme-pref", t); },
   pref: (k) => { state.prefs[k] = !state.prefs[k]; },
   review: () => { state.screen = "requests"; state.osNote = false; },
   "note-off": () => { state.osNote = false; },
@@ -389,6 +393,7 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.sheet) { state.sheet = null; render(); } });
 
+[mqLight, mqMore].forEach((m) => m.addEventListener("change", () => { if (state.theme === "system") render(); }));
 fetch("vendor/icons.svg").then((r) => r.text()).then((svg) => {
   const d = document.createElement("div"); d.style.display = "none"; d.innerHTML = svg; document.body.prepend(d); render();
 });

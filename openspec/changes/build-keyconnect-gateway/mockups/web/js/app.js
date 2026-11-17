@@ -10,8 +10,12 @@ import * as welcome from "./views/welcome.js";
 import * as admin from "./views/admin.js";
 import * as api from "./views/api.js";
 
+/* Theme preference: "system" (default) follows the OS light/dark setting (and "more contrast" → high contrast). */
+const mqLight = matchMedia("(prefers-color-scheme: light)"), mqMore = matchMedia("(prefers-contrast: more)");
+export const resolveTheme = (pref) => (pref === "system" ? (mqMore.matches ? "contrast" : mqLight.matches ? "light" : "dark") : pref);
+
 export const state = {
-  theme: localStorage.getItem("kc-theme") || "dark",
+  theme: localStorage.getItem("kc-theme-pref") || "system",
   role: localStorage.getItem("kc-role") || "admin",
   demo: "normal", range: "24h", nav: "closed", overlay: null, toasts: [], ui: {},
 };
@@ -89,7 +93,7 @@ function shell(meta, body) {
         <div class="crumbs">${crumbs}</div>
         <div class="demo-bar">
           ${state.role === "admin" ? html`<a class="btn btn-ghost btn-sm" href="${GATEWAY}" target="_blank" rel="noopener">${icon("server", "icon-sm")}<span>Gateway console</span>${icon("external-link", "icon-sm")}<span class="sr-only"> (opens in a new tab)</span></a>` : ""}
-          ${button({ icon: state.theme === "light" ? "moon" : "sun", variant: "ghost", title: "Switch theme", action: "cycle-theme" })}
+          ${themeButton()}
         </div>
       </header>
       <main id="main" class="content" tabindex="-1">${body}</main>
@@ -97,6 +101,17 @@ function shell(meta, body) {
   </div>
   ${demoPanel()}`;
 }
+
+const THEME_ORDER = ["system", "light", "dark", "contrast"];
+const THEME_NAME = { system: "System", light: "Light", dark: "Dark", contrast: "High contrast" };
+const THEME_ICON = { system: "device-desktop", light: "sun", dark: "moon", contrast: "palette" };
+/** One button cycles System → Light → Dark → High contrast. Its label says the current and the next theme. */
+export function themeButton() {
+  const next = THEME_ORDER[(THEME_ORDER.indexOf(state.theme) + 1) % THEME_ORDER.length];
+  const now = state.theme === "system" ? `System (${THEME_NAME[resolveTheme("system")].toLowerCase()})` : THEME_NAME[state.theme];
+  return button({ icon: THEME_ICON[state.theme], variant: "ghost", title: `Theme: ${now}. Switch to ${THEME_NAME[next].toLowerCase()}`, action: "cycle-theme" });
+}
+[mqLight, mqMore].forEach((m) => m.addEventListener("change", () => { if (state.theme === "system") render(); }));
 
 function demoPanel(front) {
   return html`<div class="mock-panel" aria-label="Mockup controls (not part of the product)"><strong class="faint">Mockup</strong>
@@ -117,7 +132,7 @@ function renderBody(m) {
 
 export function render() {
   destroyCharts();
-  document.documentElement.dataset.theme = state.theme;
+  document.documentElement.dataset.theme = resolveTheme(state.theme);
   const m = match(path());
   if (m.meta.redirect) { location.replace("#" + m.meta.redirect); return; }
   document.title = `${m.meta.title} · KeyConnect`;
@@ -139,7 +154,7 @@ export const toast = (title, body, ic) => {
 
 const ACTIONS = {
   "toggle-nav": () => { state.nav = state.nav === "open" ? "closed" : "open"; render(); },
-  "cycle-theme": () => { const order = ["dark", "light", "contrast"]; state.theme = order[(order.indexOf(state.theme) + 1) % 3]; localStorage.setItem("kc-theme", state.theme); render(); },
+  "cycle-theme": () => { state.theme = THEME_ORDER[(THEME_ORDER.indexOf(state.theme) + 1) % THEME_ORDER.length]; localStorage.setItem("kc-theme-pref", state.theme); render(); },
   "close-overlay": closeOverlay,
   range: (el) => { state.range = el.dataset.value; render(); },
   copy: (el) => { navigator.clipboard?.writeText(el.dataset.copy); toast("Copied to clipboard"); },

@@ -8,13 +8,17 @@ import { state, render, toast } from "../app.js";
 const BASE = "https://keyconnect.example.com/v1";
 const ago = (m) => (m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`);
 const TOOLS = {
-  pi: { name: "pi", where: "~/.pi/agent/models.json (model ids from /v1/models)", code: `{
+  pi: { name: "pi", where: "~/.pi/agent/models.json (each model in its own native format; ids from /v1/models)", code: `{
   "providers": {
     "keyconnect": {
       "baseUrl": "${BASE}",
       "apiKey": "$KEYCONNECT_API_KEY",
-      "api": "anthropic-messages",
-      "models": [{ "id": "claude-sonnet-5-5" }]
+      "api": "openai-completions",
+      "models": [
+        { "id": "claude-sonnet-5-5", "api": "anthropic-messages", "baseUrl": "${BASE.replace("/v1", "")}" },
+        { "id": "gpt-6.1-sol", "api": "openai-responses" },
+        { "id": "glm-5.3" }
+      ]
     }
   }
 }` },
@@ -34,7 +38,7 @@ export const apiAccess = () => {
     actions: button({ label: "New key", icon: "plus", variant: "primary", action: "api-new-key" }) })}
   <div class="stack-lg">
     ${panel({ title: "Endpoint", icon: "plug", body: html`<div class="stack">${copyable(BASE, "Copy base URL")}
-      <p class="faint" style="font-size:var(--text-sm)">The model list at <code>/v1/models</code> follows your group's accounts and new releases within the hour, so tools that read it stay current on their own.</p></div>` })}
+      <p class="faint" style="font-size:var(--text-sm)">Each model family uses its own native format on the same server: Claude through <code>/v1/messages</code>, OpenAI through <code>/v1/responses</code>, the rest through <code>/v1/chat/completions</code>. Nothing is translated, so thinking and tool calls survive. The model list at <code>/v1/models</code> follows your group's accounts and new releases within the hour, so tools that read it stay current on their own.</p></div>` })}
     ${panel({ title: "Your API keys", sub: "Shown once when created. Revoke a key you no longer use.", icon: "key", flush: true, body: table({ caption: "Your API keys", columns: [
       { label: "Name", key: "name" }, { label: "Key", render: (k) => html`<code>${k.prefix}…</code>` }, { label: "Models", key: "scope" },
       { label: "Last used", render: (k) => ago(k.lastUsedMin) },

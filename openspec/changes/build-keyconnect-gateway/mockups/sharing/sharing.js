@@ -8,10 +8,13 @@ const y = (p) => Y0 - Math.min(105, p) * YS;
 const x = (t) => (t / (N - 1)) * W;
 
 /* ---------------- theme ---------------- */
-const THEMES = ["dark", "light", "contrast"];
-let theme = localStorage.getItem("kc-share-theme") || "dark";
-const applyTheme = () => { document.documentElement.dataset.theme = theme; $("#theme").textContent = `Theme: ${theme === "contrast" ? "high contrast" : theme}`; };
-$("#theme").addEventListener("click", () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; localStorage.setItem("kc-share-theme", theme); applyTheme(); });
+const THEMES = ["system", "light", "dark", "contrast"];
+const mqLight = matchMedia("(prefers-color-scheme: light)"), mqMore = matchMedia("(prefers-contrast: more)");
+const resolve = (t) => (t === "system" ? (mqMore.matches ? "contrast" : mqLight.matches ? "light" : "dark") : t);
+let theme = localStorage.getItem("kc-share-theme-pref") || "system";
+const applyTheme = () => { document.documentElement.dataset.theme = resolve(theme); $("#theme").textContent = `Theme: ${theme === "contrast" ? "high contrast" : theme === "system" ? `system (${resolve("system") === "contrast" ? "high contrast" : resolve("system")})` : theme}`; };
+$("#theme").addEventListener("click", () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]; localStorage.setItem("kc-share-theme-pref", theme); applyTheme(); });
+[mqLight, mqMore].forEach((m) => m.addEventListener("change", () => { if (theme === "system") applyTheme(); }));
 applyTheme();
 
 /* ---------------- window simulation ---------------- */
