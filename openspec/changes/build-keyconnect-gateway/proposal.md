@@ -55,8 +55,9 @@ gateway console).
   theme (`mockups/web/#/keycloak`): API access (base URL, keys, copy-only tool snippets),
   desktop app download (every installer, Open in app), six metrics tabs scoped to me or my group;
   admins also see all groups and get the admin console (`mockups/web`) (D12, D14).
-- **Gateway console.** LiteLLM's own admin site on its own subdomain, one top-bar link for
-  admins, Keycloak SSO for the admin role only (within LiteLLM's 5 free seats). One owner per
+- **Gateway console.** LiteLLM's own admin site on its own subdomain is the admins' main console
+  (traffic, logs, models, guardrails); ours keeps 5 admin pages (accounts, sharing rules, updates,
+  audit log, settings). One top-bar link for admins, Keycloak SSO for the admin role only (within LiteLLM's 5 free seats). One owner per
   thing: KeyConnect owns people, keys, limits, sharing, accounts and models and puts back edits
   made there; aliases, fallbacks, guardrails, MCP servers and cache belong to the gateway
   console (D17).

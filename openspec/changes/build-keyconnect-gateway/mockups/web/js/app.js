@@ -31,16 +31,13 @@ const ROUTES = [
   ["/metrics/reliability", metrics.reliability, { title: "Reliability", section: "Metrics" }],
   ["/metrics/accounts", metrics.accountsView, { title: "Accounts", section: "Metrics" }],
   ["/metrics/people", metrics.people, { title: "People", section: "Metrics" }],
-  ["/accounts/:id", acct.detail, { title: "Account", admin: true, parent: ["All accounts", "#/admin/accounts"] }],
-  ["/admin", admin.overview, { title: "Admin overview", admin: true }],
-  ["/admin/users", admin.users, { title: "Groups and users", admin: true }],
-  ["/admin/accounts", admin.accountsView, { title: "All accounts", admin: true }],
-  ["/admin/policies", admin.policies, { title: "Sharing and limits", admin: true }],
-  ["/admin/catalog", admin.catalogView, { title: "Model catalog", admin: true }],
-  ["/admin/routing", admin.routingView, { title: "Routing", admin: true }],
+  ["/accounts/:id", acct.detail, { title: "Account", admin: true, parent: ["Accounts", "#/admin/accounts"] }],
+  ["/admin", null, { redirect: "/admin/accounts" }],
+  ["/admin/accounts", admin.accountsView, { title: "Accounts", admin: true }],
+  ["/admin/policies", admin.policies, { title: "Sharing rules", admin: true }],
   ["/admin/updates", admin.updatesView, { title: "Gateway updates", admin: true }],
   ["/admin/audit", admin.auditView, { title: "Audit log", admin: true }],
-  ["/admin/settings", admin.settingsView, { title: "System settings", admin: true }],
+  ["/admin/settings", admin.settingsView, { title: "Settings", admin: true }],
 ];
 
 const NAV_USER = [
@@ -48,9 +45,8 @@ const NAV_USER = [
   ["/metrics/reliability", "Reliability", "shield-check"], ["/metrics/accounts", "Accounts", "gauge"], ["/metrics/people", "People", "users"],
 ];
 const NAV_ADMIN = [
-  ["/admin", "Overview", "gauge"], ["/admin/users", "Groups and users", "users"], ["/admin/accounts", "All accounts", "database"],
-  ["/admin/policies", "Sharing and limits", "scale"], ["/admin/catalog", "Model catalog", "layers-intersect"], ["/admin/routing", "Routing", "route"],
-  ["/admin/updates", "Gateway updates", "arrow-up-circle"], ["/admin/audit", "Audit log", "history"], ["/admin/settings", "System settings", "settings"],
+  ["/admin/accounts", "Accounts", "database"], ["/admin/policies", "Sharing rules", "scale"],
+  ["/admin/updates", "Gateway updates", "arrow-up-circle"], ["/admin/audit", "Audit log", "history"], ["/admin/settings", "Settings", "settings"],
 ];
 
 function match(path) {

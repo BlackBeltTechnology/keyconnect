@@ -194,8 +194,8 @@ the group as the tenant boundary.
   installer: macOS .dmg, Windows .msi x64/ARM64, Linux AppImage/.deb/.rpm), the metrics tabs
   (Overview, Cost and tokens, Performance, Reliability, Accounts, People; shared header with scope
   Me / My group, time range, "Open full metrics"; the metrics tool is never named) and, for
-  admins, the admin console (overview, groups and users, all accounts with detail, sharing and
-  limits, model catalog, routing, gateway updates, audit log, system settings). Members only see
+  admins, a small admin section (accounts with detail, sharing rules, gateway updates, audit log,
+  settings); everything else admins need is in the gateway console (D17). Members only see
   their own group; admins also get "All groups". Sharing quick actions and notifications live in the desktop app. Mockup: `mockups/web/` (web client) and `mockups/web/#/keycloak`
   (Keycloak login theme).
 - **One installer for every team.** No server address, domain or group is compiled into the app.
@@ -292,22 +292,24 @@ tooling: the metrics view is "metrics", not the vendor name.
 - **Operations:** health checks on every service, nightly Postgres dumps to a mounted backup
   path, secrets from `.env` or Docker secrets (never in images), logs to stdout.
 
-### D17. Two admin consoles, one owner per thing
-- **KeyConnect admin console** (web client) is where admins work: everything KeyConnect-specific.
+### D17. Admins work in the gateway console; ours keeps only what it can't show
 - **Gateway console** = LiteLLM's own admin site, unchanged, on its own subdomain
-  (`gateway.<domain>`): request logs, spend detail, models and endpoints, aliases and fallbacks,
-  guardrails, MCP servers, playground, cache. A subdomain avoids path rewriting of LiteLLM's UI
-  and keeps its cookies apart from ours. No iframe (two nested navigations, frame and cookie
-  problems).
-- **One small link:** admins see "Gateway console ↗" in the web client's top bar; it opens in a
-  new tab. No launcher page, no copies of its pages. Members never see the link or the site.
-- **Access:** Keycloak single sign-on limited to the `keyconnect-admin` role, also enforced by the
-  proxy. LiteLLM's free tier allows 5 SSO users, so admins stay at 5 or fewer (D1 unchanged).
-- **One owner per thing:** people and groups (Keycloak), API keys, limits, sharing, accounts and
-  the model list (KeyConnect) are written into LiteLLM and reconciled every 5 minutes and after
-  every change; edits to them in the gateway console are put back and logged. Aliases,
-  fallbacks, guardrails, MCP servers and cache belong to the gateway console; KeyConnect only
-  reads them (Routing shows aliases read-only with an edit link). Status lives in System settings.
+  (`gateway.<domain>`), our logo and favicon via `UI_LOGO_PATH` / `UI_LOGO_PATH_DARK` /
+  `LITELLM_FAVICON_URL`. It is the admin home for traffic and troubleshooting: requests, spend and
+  usage, request logs, models and endpoints with health, aliases and fallbacks, guardrails, MCP
+  servers, playground, cache, and the synced teams, users and keys (read-only by agreement).
+- **KeyConnect admin** (web client, 5 pages) keeps only what LiteLLM can't represent without
+  changing its code: **Accounts** (subscription health, sign in again, quota windows, owner,
+  per-account sharing), **Sharing rules**, **Gateway updates** (CI gate, rollback), **Audit log**
+  (LiteLLM's is licence-gated), **Settings** (Keycloak, gateway console sync, model sources,
+  benchmarks, notifications). Removed from ours: overview, groups and users, routing, model catalog.
+- **Navigation:** one "Gateway console ↗" link in our top bar (admins only), new tab. No iframe.
+- **Access:** Keycloak SSO for the `keyconnect-admin` role only, also enforced by the proxy;
+  within LiteLLM's 5 free SSO users. Members never see it.
+- **One owner per thing:** people and groups (Keycloak); API keys, limits, sharing, accounts and the
+  model map (KeyConnect, written into LiteLLM, reconciled every 5 minutes and after each change,
+  edits made there put back and logged); aliases, fallbacks, guardrails, MCP servers and cache
+  (gateway console; KeyConnect only reads them).
 
 ## Risks / Trade-offs
 
