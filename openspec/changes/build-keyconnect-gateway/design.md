@@ -229,8 +229,8 @@ tooling: the metrics view is "metrics", not the vendor name.
   tokens stay on the server; the browser holds only a `__Host-` session cookie (HttpOnly, Secure,
   SameSite=Strict). No tokens in localStorage or URLs. Short access tokens, rotating refresh
   tokens, idle and absolute session timeouts, back-channel logout from Keycloak.
-- **Second factor and step-up.** MFA is configurable in Keycloak (WebAuthn/TOTP); admin actions
-  require a recent authentication (`max_age`/`acr` step-up).
+- **Second factor and step-up.** MFA is configurable in Keycloak (WebAuthn/TOTP); the LiteLLM admin
+  site's Keycloak client requires a second factor and a recent authentication (`max_age`).
 - **Desktop app.** Signs in as a public OIDC client with PKCE via the system browser and a
   loopback redirect. "Open in app" uses a single-use, 60-second code bound to the user and
   exchanged over TLS; no tokens in the `keyconnect://` link. Refresh tokens live in the OS keychain.

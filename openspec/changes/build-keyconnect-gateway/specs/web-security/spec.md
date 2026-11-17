@@ -64,16 +64,16 @@ Access tokens SHALL be short-lived and refresh tokens SHALL rotate on use. Sessi
 - **WHEN** a session has been idle longer than the configured idle timeout
 - **THEN** the next request is treated as unauthenticated
 
-### Requirement: Second factor and step-up for admin actions
-MFA with WebAuthn or TOTP SHALL be configurable in Keycloak and shown on the themed login page. Any admin-only action served by KeyConnect SHALL require a recent authentication, requested from Keycloak with `max_age` or `acr` step-up.
+### Requirement: Second factor and step-up for admin sign-in
+MFA with WebAuthn or TOTP SHALL be configurable in Keycloak and shown on the themed login page. KeyConnect has no admin actions (see `litellm-admin`); the Keycloak client of the LiteLLM admin site SHALL require a second factor and a recent authentication (`max_age`), so an admin session never rides on an old member login.
 
 #### Scenario: Two-step verification
 - **WHEN** a user with TOTP enabled enters a correct password
 - **THEN** the login page asks for the 6-digit verification code before signing in
 
 #### Scenario: Stale admin authentication
-- **WHEN** an admin whose last authentication is older than the step-up limit attempts an admin-only action
-- **THEN** KeyConnect sends the admin back to Keycloak to authenticate again before the action runs
+- **WHEN** an admin whose last authentication is older than the step-up limit opens the LiteLLM admin site
+- **THEN** Keycloak asks for the password and second factor again before the admin site opens
 
 ### Requirement: Desktop app signs in as a public client in the system browser
 The desktop app SHALL sign in as a public OIDC client with PKCE through the system browser and a loopback redirect. The app SHALL never see the user's password. Its refresh tokens SHALL be stored only in the OS keychain.
