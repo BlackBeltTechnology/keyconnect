@@ -168,7 +168,9 @@ the group as the tenant boundary.
 - **One installer for every team.** No server address, domain or group is compiled into the app.
   "Open in app" hands it a one-time code (D14); otherwise the user types the server address once.
   Everything else (group, accounts, models, policies) comes from the API.
-- Both use the same tokens, three themes and quota colours (`ui-contract.md`). People, groups
+- Both use the same tokens, three themes and quota colours (`ui-contract.md`). The default theme
+  is the system setting (light or dark; "more contrast" picks high contrast); users can choose
+  light, dark or high contrast, remembered per device. People, groups
   and roles stay in Keycloak.
 
 ### D13. Mockup first, copied 1:1

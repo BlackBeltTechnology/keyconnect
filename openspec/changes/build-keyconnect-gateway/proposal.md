@@ -20,46 +20,64 @@ signatures, every feature proven by tests**.
 Provider protocols and adapters (`/chat/completions`, `/v1/messages` native passthrough,
 `/v1/responses`), virtual keys (hashed, budgets, RPM/TPM, expiry), users/teams, deployments,
 fallbacks, cooldowns, retries, session affinity, ChatGPT/Codex and Copilot OAuth, spend logs,
-price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin UI.
+price map with scheduled reload, Prometheus metrics, Grafana dashboards, admin UI (used as the
+gateway console).
 
 ### We add (small, tested)
 - **Runtime + auto-update.** Official LiteLLM image, never forked; our code only through public
   extension points (thin `keyconnect-plugin`) plus a small `keyconnect-api` service. A
-  Renovate → test gate → deploy/rollback pipeline keeps LiteLLM current.
+  Renovate → test gate → deploy/rollback pipeline keeps LiteLLM current (design D1).
 - **Live model catalog.** models.dev is fetched hourly, validated and registered into LiteLLM at
   runtime; accounts are wildcard deployments, so a new model routes and is costed within the hour
-  without a LiteLLM release. Tools add KeyConnect as a normal custom provider (base URL +
-  key); `/v1/models` lists every model the user can use, always current.
+  without a LiteLLM release. `/v1/models` lists every model the user can use, with its native
+  `api` (D3).
 - **Protocol conformance.** Pass-through only: no prompt rewriting, no client impersonation
   (Claude Code quirks belong in the harness). Each model family is reached in its native dialect
   (Claude → `anthropic-messages`, OpenAI/Codex → `openai-responses`, others →
   `openai-completions`) so signatures survive. A conformance suite driven by pi's own clients
-  (multi-turn thinking + tools) gates every release.
+  (multi-turn thinking + tools) gates every release (D2, D5).
 - **Subscription accounts.** OAuth login for the subscription providers LiteLLM lacks (Claude
-  Pro/Max first, then 9router's others), done on the desktop and pushed to the server.
-  Rotation-safe refresh, keep-alive refresh so unused tokens do not expire, and a re-auth
-  notification when one does.
-- **Quota.** Read real window usage (5h / weekly / monthly) from response headers and provider
-  usage endpoints. Owners share a percentage of an account publicly or with named users; admins
-  set per-user and global limits. Enforced in one LiteLLM pre-call hook.
+  Pro/Max first, then 9router's others). The server runs the flow and stores the tokens; the
+  desktop app only opens the browser and catches the redirect. Rotation-safe refresh, keep-alive
+  refresh so unused tokens do not expire, and a re-auth notification when one does (D6, D15).
+- **Quota.** Real window usage (5h / weekly / monthly) from response headers and provider usage
+  endpoints, enforced in one LiteLLM pre-call hook (D7).
+- **Sharing in plain words.** Per account a limit ("don't let others go over 60%"), optional
+  "give away what I won't use" before the reset, asks answered with rolling gifts ("yes, 10%
+  every week"), and a per-person queue: own accounts, then gifts in approval order (a new gift
+  joins the end, an ended gift leaves, the user can reorder), then the group's spare tokens.
+  Sticky routing per conversation. Admins set bounds, not slices (D8). Interactive explainer:
+  `mockups/sharing/`.
 - **Identity and groups.** Keycloak (default, bundled) for human login; each user's group and the
   admin role come from Keycloak. Groups are isolated tenants: members see and share only inside
-  their own group; admins see all groups.
-- **Usage KPIs.** Per-user KPI API and per-user Grafana (each user sees only their own data and
-  the accounts they own or can use).
+  their own group; admins see all groups (D11).
+- **Usage KPIs.** Per-user KPI API and per-user metrics, scoped to the caller's group (D10).
 - **Web client.** Everything after sign-in, which is Keycloak's own login page with a KeyConnect
-  theme: the desktop app download (every installer, Open in app), six metrics tabs scoped to me or
-  my group; admins also see all groups and get the admin console (`mockups/web`). One generic
-  installer; the app gets its server and group from the API.
-- **Small background desktop app.** Rust (Tauri 2) tray app with system notifications and a popover
-  of quick actions in plain words: tokens left, "don't let others go over 60%", ask for tokens,
-  "yes, give 10%" / "no thanks", fallback order, connect a subscription; rerunnable setup wizard. No API keys or tool setup in the app. Mockup in `mockups/app`;
-  specs follow it exactly. Admins also get a quick Admin screen here.
-- **Sharing in plain words.** Per account a limit ("don't let others go over 60%"), optional
-  "give away what I won't use" before the reset, rolling gifts on request ("yes, 10% every week"),
-  and a per-person fallback order (own → gifts → group's spare tokens). Design D8.
-- **Tool integration through the server API.** Tools add KeyConnect as a custom provider (base URL
-  + API key from the web client's API access page). KeyConnect never writes tool config files.
+  theme (`mockups/web/#/keycloak`): API access (base URL, keys, copy-only tool snippets),
+  desktop app download (every installer, Open in app), six metrics tabs scoped to me or my group;
+  admins also see all groups and get the admin console (`mockups/web`) (D12, D14).
+- **Gateway console.** LiteLLM's own admin site on its own subdomain, one top-bar link for
+  admins, Keycloak SSO for the admin role only (within LiteLLM's 5 free seats). One owner per
+  thing: KeyConnect owns people, keys, limits, sharing, accounts and models and puts back edits
+  made there; aliases, fallbacks, guardrails, MCP servers and cache belong to the gateway
+  console (D17).
+- **Small background desktop app.** Rust (Tauri 2) tray app with system notifications and a
+  popover of quick actions in plain words: tokens left, the limit slider, ask for tokens, "Yes,
+  give 10%" / "No thanks", the queue, connect a subscription; rerunnable setup wizard. No API keys
+  or tool setup in the app; tools use the server API (D4, D12, D15). Mockup: `mockups/app`.
+- **Tool integration through the server API.** Tools add KeyConnect as a custom provider. KeyConnect
+  never finds, writes or updates tool config files (D4).
+- **Themes.** Web client, Keycloak theme and desktop app follow the system light/dark setting by
+  default (system "more contrast" → high contrast); users can pick light, dark or high contrast.
+- **Deployment and release.** One Docker Compose stack on the remote server (Caddy, LiteLLM +
+  plugin, keyconnect-api, Keycloak + theme, Postgres, Redis, Prometheus, Grafana). CI builds
+  signed multi-arch images and signed installers for every version; the installers ship as an
+  image the server serves to signed-in users, and installed apps update from their own server
+  (D16).
+
+### Mockups
+All three are approved and are the source of truth for the specs (D13): `mockups/web/` (web client,
+admin console, Keycloak theme), `mockups/app/` (desktop app), `mockups/sharing/` (sharing explainer).
 
 ### Not included
 Client cloaking, Claude Code bypass, prompt rewriting, web scrapers, MITM, tunnels, MCP bridge,
@@ -76,9 +94,11 @@ i18n, non-chat modalities, smart/fusion routing, importing local CLI logins. Adv
 - `share-requests`: ask someone for tokens, rolling gifts (yes / no thanks / stop), limit per account, leftovers before reset, fallback order, ask expiry, notifications.
 - `identity`: OIDC login for humans, mapping to LiteLLM users and virtual keys, secret handling.
 - `usage-kpis`: per-user KPI API scoped to the caller's group, per-user metrics, admin dashboards across groups.
-- `desktop-client`: the small native app (sign in, accounts, share requests and grants, endpoint and key, quick admin screen).
-- `web-frontend`: web client after Keycloak sign-in: desktop app download page, six metrics tabs scoped to me / my group (admins: all groups), admin console; plus the Keycloak login theme.
+- `desktop-client`: background tray app (setup wizard, accounts, limit slider, asks and gifts, queue, notifications, quick admin screen); no keys or tool setup.
+- `web-frontend`: web client after Keycloak sign-in: API access page, desktop app download page, six metrics tabs scoped to me / my group (admins: all groups), admin console; plus the Keycloak login theme.
 - `web-security`: Keycloak OIDC + PKCE, BFF session cookies, MFA/step-up, one-time app hand-off, per-request authorization, browser hardening, rate limits, audit.
+- `release-deployment`: Docker Compose stack, CI-built signed images and installers per version, installer serving and app self-update, health checks and backups.
+- `gateway-console`: LiteLLM admin site on its own subdomain, admin-only SSO, ownership split and reconciliation with KeyConnect.
 
 ### Modified Capabilities
 - (none: greenfield project)

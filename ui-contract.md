@@ -54,3 +54,6 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 
 ## Gateway console links
 - One "Gateway console" link in the top bar for admins (new tab, external icon, screen-reader text "(opens in a new tab)"); the only other link is Routing's "Edit in gateway console". Never name the vendor in copy.
+
+## Theme default
+- Default preference is `system`: `prefers-color-scheme` picks light or dark, `prefers-contrast: more` picks high contrast, and the page follows live OS changes. Choices: System, Light, Dark, High contrast (web: one cycling button whose label names the current and next theme; desktop: Settings segmented control).
