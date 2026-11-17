@@ -24,10 +24,32 @@ rejected 9router features listed in `proposal.md`.
 ## Decisions
 
 ### D1. LiteLLM unmodified, reached only through public extension points
-Official LiteLLM image, no fork, no `litellm-enterprise`. A thin `keyconnect-plugin` uses
-`CustomLLM`, callbacks, the pre-call hook, the routing strategy and `register_model`. All other
-logic lives in `keyconnect-api`. LiteLLM *code* updates ship only as CI-tested images applied by
-the admin; they are rare because model data no longer depends on them (D3).
+Official LiteLLM image by digest, no fork, no source patch, no `litellm-enterprise`. Our image is
+`FROM` it plus the `keyconnect-plugin` wheel and config; everything else lives in
+`keyconnect-api`. LiteLLM code updates ship only as CI-tested images applied by the admin.
+Verified against the v1.109.1 source (`docs/research/litellm-extension-points.md`):
+- **Hooks** (`CustomLogger`, loaded from `litellm_settings.callbacks`): `async_pre_call_hook`
+  enforces group isolation, the account's limit, gifts and the queue; `async_log_success_event`
+  attributes usage (owner, gift, pool) and reads quota from the `llm_provider-*` response headers;
+  `async_post_call_failure_hook` turns 429s into cooldowns until the provider's reset and auth
+  failures into "sign in again".
+- **Routing:** LiteLLM's built-in deployment affinity (session id, user key, Responses
+  `previous_response_id`) gives sticky routing. Choosing among accounts by headroom is a
+  `CustomRoutingStrategyBase`, which the proxy config can't name, so the plugin installs it with
+  `router.set_custom_routing_strategy` at startup.
+- **Accounts are deployments** created and updated by `keyconnect-api` through `/model/new`,
+  `/model/update` and `/model/delete` (stored in LiteLLM's database, no restart), one wildcard
+  deployment per account.
+- **Claude subscriptions need no custom provider:** LiteLLM already accepts Anthropic OAuth
+  tokens (`sk-ant-oat…`) and sets the OAuth beta header. `keyconnect-api` signs in and refreshes,
+  then writes the fresh token into the deployment. `CustomLLM` is kept for providers LiteLLM lacks.
+- **Not used:** LiteLLM's `claude_code` harness (runs the Claude Code CLI, i.e. client
+  impersonation) and file-based token stores such as the ChatGPT authenticator's local auth file
+  (they refresh on their own, which races with our single-flight refresh); tokens come from
+  `keyconnect-api` instead.
+- **Keys and groups:** LiteLLM virtual keys (one per KeyConnect API key) and one team per group,
+  created by `keyconnect-api`; both free. Not `custom_auth`, so spend logs and the gateway console
+  keep working.
 
 ### D2. Pass-through messaging; users register `openai-responses`
 The proxy never rewrites prompts or imitates a client. Users register KeyConnect as
@@ -55,8 +77,10 @@ turns. The conformance suite (D5) runs multi-turn thinking + tools for every mod
   models it may use (hourly, jittered, ETag where supported).
 - **Pipeline:** `keyconnect-api` fetches hourly → validates (valid JSON, expected schema, no mass
   disappearance) → keeps last good copy on failure → converts to LiteLLM's schema (per-million →
-  per-token prices, limits, capability flags, provider id mapping) → the plugin calls
-  `register_model`. Merge rule: add new models, update fields models.dev knows, never delete
+  per-token prices, limits, capability flags, provider id mapping) → serves it as LiteLLM's model
+  map (`LITELLM_MODEL_COST_MAP_URL`) and triggers `/reload/model_cost_map`, so every worker
+  reloads it (no per-worker `register_model`). The served map starts from the map bundled in the pinned image (LiteLLM's
+  backup, never GitHub `main`) and overlays models.dev. Merge rule: add new models, update fields models.dev knows, never delete
   LiteLLM-only details (long-context tiers, 1h cache price).
 - **Routing at runtime:** each account is a wildcard deployment (`anthropic/*`, `openai/*`, …), so a
   new model id routes immediately; once registered, LiteLLM uses its metadata for the
@@ -292,8 +316,8 @@ tooling: the metrics view is "metrics", not the vendor name.
   conformance tests record what is accepted.
 - models.dev is a community catalog → validation, last-good copy, LiteLLM baseline, OpenRouter
   fallback.
-- `register_model` may only reach one worker process → verify; alternative is serving a
-  converted map URL to LiteLLM's own reload.
+- Model map reload across workers → served map URL + `/reload/model_cost_map` (D3); verify the
+  reload reaches every worker in the conformance suite.
 
 ## Open Questions
 
@@ -305,5 +329,4 @@ tooling: the metrics view is "metrics", not the vendor name.
 - LiteLLM keeps keys, teams, budgets and spend logs in its own Postgres database (needed by the
   gateway console); KeyConnect is the source of truth and reconciles them (D17).
 - Artificial Analysis terms for caching and showing data to many users.
-- Verify: wildcard deployments + runtime `register_model`; `custom_auth` and callbacks without
-  LiteLLM's DB; pi dynamic refresh for a custom provider.
+- Verify: wildcard deployments with the served model map; pi dynamic refresh for a custom provider.

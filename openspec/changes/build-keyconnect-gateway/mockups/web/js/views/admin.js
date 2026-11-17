@@ -30,8 +30,8 @@ export function overview() {
     <div class="grid grid-3">
       ${panel({ title: "Pool utilisation by provider", sub: "Current 5-hour windows", body: html`<div class="stack">${[["Anthropic", 46], ["ChatGPT (Codex)", 18], ["GitHub Copilot", 71], ["Gemini CLI", 33], ["Kimi Coding", 9]].map(([n, v]) => quotaBar({ label: n, right: `${v}%`, segments: [{ pct: v, kind: usageTone(v) }] }))}</div>` })}
       ${panel({ title: "Data sources", flush: true, actions: button({ label: "Catalog", size: "sm", variant: "ghost", href: "#/admin/catalog" }), body: html`<ul class="list">${catalog.sources.map((s) => html`<li><div class="grow"><div style="font-size:var(--text-sm)">${s.name}</div><div class="faint" style="font-size:var(--text-xs)">${s.role} · ${f.ago(s.lastMin)}</div></div>${status(s.status)}</li>`)}</ul>` })}
-      ${panel({ title: "Gateway", body: kv([["LiteLLM", `${updates.running.version} (unmodified image)`], ["Image digest", html`<span class="mono">${updates.running.digest}</span>`], ["Running since", updates.running.since], ["Plugin hooks", html`${badge("4 of 4 loaded", "ok")}`],
-        ["Catalog in LiteLLM", "1,873 models, registered 12m ago"], ["Keycloak", html`${badge("connected", "ok")}`]]),
+      ${panel({ title: "Gateway", body: kv([["LiteLLM", `${updates.running.version} (unmodified image)`], ["Image digest", html`<span class="mono">${updates.running.digest}</span>`], ["Running since", updates.running.since], ["Plugin", html`keyconnect-plugin 0.9.0 ${badge("4 of 4 hooks loaded", "ok")}`],
+        ["Model map", "1,873 models, reloaded by all workers 12m ago"], ["Keycloak", html`${badge("connected", "ok")}`]]),
 })}
     </div>
   </div>`;
@@ -117,7 +117,7 @@ export function policies() {
 
 /* ---------------- model catalog ---------------- */
 export function catalogView() {
-  return html`${pageHead({ title: "Model catalog", desc: "Model metadata is fetched hourly, checked, and registered into LiteLLM while it runs. New models route right away; no gateway update is needed.",
+  return html`${pageHead({ title: "Model catalog", desc: "Model metadata is fetched hourly, checked, and handed to the gateway as its model map; every gateway worker reloads it within minutes. New models route right away; no gateway update is needed.",
     actions: button({ label: "Scan now", icon: "refresh", variant: "primary", action: "adm-scan" }) })}
   <div class="stack">
     ${panel({ title: "Sources", flush: true, body: table({ caption: "Catalog sources", columns: [
@@ -132,7 +132,7 @@ export function catalogView() {
           { label: "Model", render: (u) => html`<span class="mono" style="font-size:var(--text-xs)">${u.model}</span>` }, { label: "First seen", render: (u) => f.ago(u.firstSeenMin) },
           { label: "Requests", align: "right", render: (u) => html`<span class="num">${u.requests}</span>` }, { label: "", align: "right", render: () => button({ label: "Add manually", size: "sm" }) }], rows: catalog.unknown }) })}
         ${panel({ title: "Fetch rules", body: kv([["Interval", "hourly, with jitter; Artificial Analysis daily"], ["Validation", "valid JSON, expected schema, no mass removal (> 5%)"], ["On failure", "keep last good copy, notify admins"],
-          ["Merge", "add and update fields; never delete LiteLLM-only details"], ["Price used for billing", "the registered value, same as displayed"]]) })}
+          ["Merge", "add and update fields; never delete LiteLLM-only details"], ["Price used for billing", "the value in the model map, same as displayed"]]) })}
       </div>
     </div>
     ${panel({ title: "Artificial Analysis mapping", sub: "Benchmark ids matched to catalog models. Unmatched ones are flagged, never guessed.", flush: true, body: table({ caption: "AA mapping", columns: [

@@ -1,0 +1,49 @@
+# LiteLLM extension points (verified)
+
+Checked against the installed source of the official image `ghcr.io/berriai/litellm:main-stable`,
+LiteLLM **v1.109.1** (image built 2026-11-12). Paths are relative to the `litellm` package.
+Re-check on every LiteLLM bump; the conformance suite covers the behaviour.
+
+## How KeyConnect builds on it
+- **Image:** `FROM ghcr.io/berriai/litellm@<digest>` + `pip install keyconnect-plugin` + `config.yaml`.
+  No source patch, no `litellm-enterprise`.
+- **Hooks:** `integrations/custom_logger.py` `CustomLogger`: `async_pre_call_hook` (:417),
+  `async_post_call_failure_hook` (:474), `async_post_call_success_hook` (:495),
+  `async_post_call_streaming_iterator_hook` (:526), `async_log_success_event` (:190). Loaded via
+  `litellm_settings.callbacks: <module>.<instance>` (`proxy/proxy_server.py` `get_instance_fn`).
+- **Routing strategy:** `types/router.py:1151` `CustomRoutingStrategyBase`
+  (`async_get_available_deployment`, `get_available_deployment`); installed with
+  `Router.set_custom_routing_strategy`. The proxy config has no key for it, so the plugin installs
+  it at startup.
+- **Sticky routing:** `router_utils/pre_call_checks/deployment_affinity_check.py`, unified
+  deployment affinity: user-key, Responses `previous_response_id` and session-id affinity with TTL;
+  cache key hashes the user key so clients can't steer each other's pins.
+- **Accounts as deployments:** `proxy/management_endpoints/model_management_endpoints.py`
+  `/model/new` (:3021), `/model/update` (:3248), `/model/delete` (:2841), stored in the DB with
+  `STORE_MODEL_IN_DB=True`.
+- **Claude subscription tokens:** `llms/anthropic/common_utils.py` `is_anthropic_oauth_key` (:483)
+  and `optionally_handle_anthropic_oauth` (:520) accept `sk-ant-oat…` tokens and add the OAuth beta
+  header. So a Claude Pro/Max account is a normal `anthropic/*` deployment whose key
+  `keyconnect-api` keeps fresh.
+- **Model map:** `__init__.py:411` `model_cost_map_url` = env `LITELLM_MODEL_COST_MAP_URL`,
+  **default GitHub `main`**. Reload: `POST /reload/model_cost_map` (admin), schedule:
+  `/schedule/model_cost_map_reload`. KeyConnect points the URL at `keyconnect-api`, which serves
+  the image's bundled map overlaid with models.dev; this replaces per-worker `register_model`
+  (`utils.py:4221`) and stops silent model-data pulls from GitHub.
+- **Provider headers:** raw provider headers come back as `llm_provider-*`
+  (`litellm_core_utils/core_helpers.py:666`), used for quota windows.
+- **Responses bridge keeps Claude signatures:** `responses/litellm_completion_transformation/`
+  `reasoning_items.py` (`encode_thinking_blocks` / `decode_thinking_blocks`) and
+  `transformation.py` (~:1735) carry signed `thinking_blocks` in `encrypted_content` and restore
+  their order. Basis of design D2.
+
+## Not used, and why
+- `llms/claude_code/harness/`: runs the `claude` CLI per turn. That is client impersonation; it is
+  against D2.
+- `llms/chatgpt/authenticator.py`: reads and refreshes a local auth file
+  (`CHATGPT_TOKEN_DIR`). Its own refresh would race with KeyConnect's single-flight refresh, so
+  ChatGPT tokens come from `keyconnect-api`.
+- `custom_auth` / `enterprise_custom_auth` (`proxy/auth/user_api_key_auth.py:192`): virtual keys
+  are kept instead, so spend logs, budgets and the gateway console work.
+- Organizations, team admins, audit logs, JWT auth, SSO beyond 5 users: licence-gated (see
+  `litellm.md` §1.4).
