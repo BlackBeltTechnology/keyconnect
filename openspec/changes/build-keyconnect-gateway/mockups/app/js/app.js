@@ -9,7 +9,7 @@ const state = {
   theme: localStorage.getItem("kc-app-theme") || "dark",
   open: {}, sheet: null, toast: null, draft: {},
   accounts: structuredClone(D.accounts), incoming: structuredClone(D.incoming), outgoing: structuredClone(D.outgoing),
-  policy: { ...D.policy }, chain: [...D.chain],
+  policy: { ...D.policy }, chain: [...D.chain], fresh: null,
   prefs: { launchAtLogin: true, notify: true, nRequests: true, nAnswers: true, nLogin: true, nQuota: false },
 };
 
@@ -135,12 +135,14 @@ function otherRow(a) {
 }
 
 function chainCard() {
-  const label = (id) => { if (id === "pool") return ["Group's spare tokens", "Shared accounts in " + D.me.group]; const a = acc(id);
-    return mine(a) ? [a.name, "Your account"] : [a.name, `${D.first(a.owner)} gives you ${a.myShare.pct}%`]; };
-  return html`<div class="section"><div class="section-head"><h2>Where your tokens come from</h2></div>
-    <div class="card chain"><p class="hint" style="padding:var(--space-3) var(--space-3) 0">When one runs out, KeyConnect uses the next one. Your tools don't notice.</p>
-      <ol>${state.chain.map((id, i) => { const [t, sub] = label(id); return html`<li><span class="n">${i + 1}</span><span class="grow"><span class="title" style="display:block">${t}</span><span class="sub">${sub}</span></span>
-        ${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${t} down`, disabled: i === state.chain.length - 1 })}${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${t} up`, disabled: i === 0 })}</li>`; })}</ol></div></div>`;
+  const row = (id, i) => { const a = acc(id); const gift = !mine(a); const n = state.chain.length;
+    const sub = gift ? `${D.first(a.owner)} gives you ${a.myShare.pct}% ${every(a)} · ${a.myShare.ends ? `ends ${a.myShare.ends}` : "until stopped"}` : `Your account · ${free(a)}% left`;
+    return html`<li class="${state.fresh === id ? "fresh" : ""}"><span class="n">${i + 1}</span><span class="logo" aria-hidden="true">${a.short}</span><span class="grow"><span class="title" style="display:block">${a.name}${state.fresh === id ? html` <span class="badge accent">New</span>` : ""}</span><span class="sub">${sub}</span></span>
+      ${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${a.name} up`, disabled: i === 0 })}${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${a.name} down`, disabled: i === n - 1 })}</li>`; };
+  return html`<div class="section"><div class="section-head"><h2>Your queue</h2></div>
+    <div class="card chain"><p class="hint" style="padding:var(--space-3) var(--space-3) 0">KeyConnect uses number 1 first. When it runs out, it moves to the next. When someone says yes, their gift joins the end; when a gift ends, it leaves by itself.</p>
+      <ol aria-label="Your queue">${state.chain.map(row)}
+        <li class="last"><span class="n">${state.chain.length + 1}</span><span class="logo" aria-hidden="true">${icon("users")}</span><span class="grow"><span class="title" style="display:block">Group's spare tokens</span><span class="sub">Always last · shared accounts in ${D.me.group}</span></span></li></ol></div></div>`;
 }
 
 function accountsScreen() {
@@ -276,6 +278,19 @@ function osNote() {
     <div class="actions" style="justify-content:flex-start;margin-top:var(--space-2)">${btn({ label: `Yes, give ${Math.min(r.pct, room(acc(r.account)))}%`, kind: "primary sm", action: "grant", arg: r.id })}${btn({ label: "Open", kind: "sm", action: "review" })}${btn({ label: "Later", kind: "ghost sm", action: "note-off" })}</div></div></div>`;
 }
 
+function yesNote() {
+  const o = state.outgoing.find((x) => x.id === state.yesNote); if (!o) return "";
+  const a = acc(o.account); const pos = state.chain.indexOf(a.id) + 1;
+  return html`<div class="os-note" role="status"><span class="mark">K</span><div class="grow"><strong style="display:block">${D.first(o.to)} said yes</strong>
+    <span class="muted">You get ${o.granted}% of ${a.name} ${every(a)}. It's number ${pos} in your queue.</span>
+    <div class="actions" style="justify-content:flex-start;margin-top:var(--space-2)">${btn({ label: "Show queue", kind: "sm", action: "yes-off" })}${btn({ label: "OK", kind: "ghost sm", action: "yes-off" })}</div></div></div>`;
+}
+
+function a_try() {
+  if (state.screen === "setup") return "";
+  return html`<div class="try"><span class="faint">Mockup: try the queue</span><div class="row" style="padding:0;gap:var(--space-2)">${btn({ label: "Kenji says yes", ic: "circle-check", kind: "sm", action: "sim-yes" })}${btn({ label: "A gift ends", ic: "hourglass", kind: "sm", action: "sim-end" })}</div></div>`;
+}
+
 function trayMenu() {
   if (!state.trayMenu || state.screen === "setup") return "";
   const n = state.incoming.length;
@@ -304,7 +319,7 @@ function render() {
   document.documentElement.dataset.theme = state.theme;
   const tray = state.screen !== "setup";
   document.getElementById("root").innerHTML = toString(html`<div class="menubar" aria-hidden="true"><span class="grow"></span><span class="tray-icon ${tray ? "on" : ""}">K${state.incoming.length ? html`<i></i>` : ""}</span><span>Wed 14:32</span></div>
-  <div class="stage ${tray ? "tray" : ""}">${windowView()}<div class="stage-side">${osNote()}${osNote() ? html`<p class="hint">System notification when someone asks you for tokens. Answer right there.</p>` : ""}${trayMenu()}${trayMenu() ? html`<p class="hint">Right-click on the tray icon: quick actions without opening the popover.</p>` : ""}</div></div>${mockBar()}`);
+  <div class="stage ${tray ? "tray" : ""}">${windowView()}<div class="stage-side">${osNote()}${osNote() ? html`<p class="hint">System notification when someone asks you for tokens. Answer right there.</p>` : ""}${yesNote()}${a_try()}${trayMenu()}${trayMenu() ? html`<p class="hint">Right-click on the tray icon: quick actions without opening the popover.</p>` : ""}</div></div>${mockBar()}`);
   const b = document.getElementById("body"); if (b) b.scrollTop = scroll;
 }
 const toast = (msg) => { state.toast = msg; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { state.toast = null; render(); }, 2600); };
@@ -330,6 +345,13 @@ const actions = {
   "save-share": (id) => { const a = acc(id); const d = state.draft[id]; Object.assign(a.share, { open: d.open, limit: d.limit, spare: d.spare }); state.open[id] = false;
     return a.share.open ? `Saved. Others stop at ${a.share.limit}% of ${a.name}.` : `Saved. Only you use ${a.name}.`; },
   revoke: (arg) => { const [id, i] = arg.split(":"); const a = acc(id); const g = a.share.gives.splice(+i, 1)[0]; return `${D.first(g.to)} no longer gets tokens from ${a.name}`; },
+  "sim-yes": () => { const o = state.outgoing.find((x) => x.status === "pending"); if (!o) return "No asks waiting. Ask someone first.";
+    const a = acc(o.account); o.status = "granted"; o.granted = o.pct; o.ago = "Just now"; a.myShare = { pct: o.pct, used: 0, ends: "in 7 days" };
+    state.chain.push(a.id); state.fresh = a.id; state.screen = "accounts"; state.sheet = null; state.yesNote = o.id; return null; },
+  "sim-end": () => { const id = state.chain.find((x) => !mine(acc(x)) && acc(x).myShare?.ends) || state.chain.find((x) => !mine(acc(x))); if (!id) return "No gifts in your queue.";
+    const a = acc(id); state.chain = state.chain.filter((x) => x !== id); const who = D.first(a.owner); delete a.myShare; if (state.fresh === id) state.fresh = null;
+    return `${who}'s gift on ${a.name} ended. It left your queue.`; },
+  "yes-off": () => { state.yesNote = null; },
   "chain-up": (i) => { i = +i; const c = state.chain; [c[i - 1], c[i]] = [c[i], c[i - 1]]; },
   "chain-down": (i) => { i = +i; const c = state.chain; [c[i + 1], c[i]] = [c[i], c[i + 1]]; },
   grant: (id) => { const r = state.incoming.find((x) => x.id === id); const a = acc(r.account); const pct = state.draft[id]?.pct ?? Math.min(r.pct, room(a)); if (state.osNote && r === state.incoming[0]) state.osNote = false;

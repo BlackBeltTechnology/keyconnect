@@ -49,5 +49,5 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - Grants can never push an owner below the admin's minimum reserve; the grant slider's max enforces it and the hint states it.
 
 ## Plain-language sharing copy
-- Say "tokens", never quota, ceiling, grant, reserve or pool. Fixed phrases: "Don't let others go over N%", "The other M% are always yours", "Give away what I won't use", "Ask {name}", "{name} asks: can I get N% of your {account} every week?", "Yes, give N%" / "No thanks", "{name} gives you N% every week", "Where your tokens come from", "New tokens in {time}".
+- Say "tokens", never quota, ceiling, grant, reserve or pool. Fixed phrases: "Don't let others go over N%", "The other M% are always yours", "Give away what I won't use", "Ask {name}", "{name} asks: can I get N% of your {account} every week?", "Yes, give N%" / "No thanks", "{name} gives you N% every week", "Your queue", "{name} said yes … It's number N in your queue", "New tokens in {time}".
 - Every slider has a live sentence under it saying what it means for the user.

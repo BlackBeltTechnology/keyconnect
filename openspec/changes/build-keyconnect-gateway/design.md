@@ -104,9 +104,12 @@ period.
   every window (renews at each reset), for a day, a week or until stopped. It lives inside the
   owner's limit, is reserved against the group pool, still yields to the owner, and whatever the
   person can't use before the reset is released to everyone.
-- **"When mine run out, use the next one."** Each person has a fallback order: own accounts, then
-  gifts (most left first), then the group's spare tokens. Built automatically, reorderable in the
-  desktop app. Usage on an account counts against the gift first, then the group pool.
+- **"When mine run out, use the next one." The queue.** Each person has one ordered queue: their own
+  accounts, then gifts in the order they were approved. When someone says yes, the gift is appended
+  to the end; when a gift ends (its duration runs out or the owner stops it) it is removed by
+  itself. The person can move any item up or down. The group's spare tokens are always last.
+  KeyConnect uses the first item with room; usage on an account counts against the gift first,
+  then the group pool. A "said yes" notification tells the person the gift's place in the queue.
 - **Fair use of the pool:** each active person gets at most an equal split of the live headroom.
 - **Routing:** sticky per conversation (prompt cache); a new conversation goes to the source with
   the most room after the conversations already pinned there; it moves only when that source's
