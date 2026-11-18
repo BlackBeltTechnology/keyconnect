@@ -1,0 +1,16 @@
+# identity (WP-sync)
+
+Membership store, Keycloak admin client, 5-minute sync, event handling, redis-kc mirror (specs identity,
+litellm-admin). Group and role are always read from here, never from token claims.
+
+| File | Purpose |
+|---|---|
+| `__init__.py` | Package marker. |
+| `groups.py` | `derive_state(paths)` -> (`one`/`none`/`many`, group id); a subgroup also counts its parents. |
+| `rules.py` | `keyconnect.sharing` validation: `DEFAULTS` (realm defaults), `parse(raw, last_valid)` -> `Parsed(rules, error)`; any invalid value keeps the last valid rules. |
+| `signature.py` | `sign`/`verify` HMAC-SHA256 `X-KeyConnect-Signature: sha256=<hex>`, constant-time. |
+| `keycloak.py` | `KeycloakAdmin` (client credentials `kc-sync`, read-only): `groups()` -> `GroupSnap`, `user_ids()`, `user(id)` -> `UserSnap` (enabled, admin via effective realm roles, direct group paths) or None; `KeycloakUnavailable`. |
+| `store.py` | `resolve(user_id)` (frozen) -> `Resolved`; `apply_group`, `apply_rules`, `mark_groups_deleted`, `apply_user` -> `Transition`; `sessions()`/`configure()` process session factory. |
+| `mirror.py` | redis-kc durable keys `kc:user:*`, `kc:group:*:members`, `kc:group:*:rules` in MULTI/EXEC + `INCR kc:mirror:version` + `kc:chan:membership`; `rehydrate` sets `kc:mirror:ready`. |
+| `tenancy.py` | Effects outside identity: frozen `sharing.end_ties` / `sharing.notify.emit` (skipped while absent); own accounts `pause_owned`/`resume_owned`/`move_owned` on the row (`paused_by=keyconnect`). |
+| `sync.py` | `Sync(kc, litellm, redis, sessions, on_admin_change)`: `user(id)` re-read + effects (keys move/block/unblock/revoke, ties, accounts, audit) then mirror + pub/sub; `groups()` (rules, alerts, teams, deletions); `full()`; `run_forever(300 s)`. |

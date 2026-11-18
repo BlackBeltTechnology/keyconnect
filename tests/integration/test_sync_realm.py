@@ -83,10 +83,17 @@ def test_password_grant_refused(stack, kc, client_id):
     }
     user = "realm-test-ana"
     if not kc.get("/users", params={"username": user, "exact": "true"}).json():
-        kc.post("/users", json={
-            "username": user, "enabled": True, "email": "ana@realm-test.invalid", "firstName": "Ana",
-            "lastName": "Test", "credentials": [{"type": "password", "value": "pw-Realm-1", "temporary": False}],
-        }).raise_for_status()
+        kc.post(
+            "/users",
+            json={
+                "username": user,
+                "enabled": True,
+                "email": "ana@realm-test.invalid",
+                "firstName": "Ana",
+                "lastName": "Test",
+                "credentials": [{"type": "password", "value": "pw-Realm-1", "temporary": False}],
+            },
+        ).raise_for_status()
     data = {"grant_type": "password", "client_id": client_id, "username": user, "password": "pw-Realm-1"}
     if client_id in secrets:
         data["client_secret"] = secrets[client_id]

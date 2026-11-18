@@ -12,6 +12,9 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `app.py` | `create_app(web_dist=None)`: installs the error handler, mounts `routes.ROUTERS`, then the built web client (`KEYCONNECT_WEB_DIST`, default `/web`) if `index.html` exists. |
 | `auth.py` | `Principal` (user, group, group_state, is_admin, kind) + `require_group()`; deps `web_principal`, `web_csrf`, `app_principal`; aliases `WebUser`, `AppUser`. 501 stubs (WP-websec). |
 | `errors.py` | `KeyConnectError(status, Code, message, headers)`, `Code` (`keyconnect_*`), envelope (OpenAI or Anthropic shape), `x-keyconnect-origin: gateway`, `ERROR_RESPONSES` for OpenAPI. |
+| `audit.py` | `record(session, *, actor, action, source, object_type, object_id, group_id, before, after)` (frozen): adds one `audit_events` row in the caller's transaction (WP-sync). |
+| `identity/` | Membership store, Keycloak client, sync, mirror (WP-sync); see `identity/AGENTS.md`. |
+| `litellm_admin/` | LiteLLM client, teams, keys, seats, reconcile (WP-sync); see `litellm_admin/AGENTS.md`. |
 | `jobs.py` | `python -m keyconnect_api.jobs {migrate|model-map-init}`; migrate = `alembic upgrade head` on `KEYCONNECT_DATABASE_URL` (1 if unset); model-map-init still a no-op. |
 | `keyauth.py` | `api_key_principal` / `ApiKeyUser` for keyconnect-api's `/v1` routes (501 stub, WP-gateway). |
 | `openapi.py` | `render(app)`, `OUT`; `main()` writes `server/api/openapi.json`. |
@@ -46,3 +49,4 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `tests/unit/test_db.py` | Required tables, secrets as blobs/hashes, URL drivers, migrate job wiring. |
 | `tests/unit/test_migrations.py` | Docker Postgres 18 round trip: upgrade = models, audit append-only, downgrade, upgrade. Skips without Docker. |
 | `tests/unit/test_routes.py` | Every spec'd endpoint exists in one route class, stubs 501 with envelope, Anthropic error shape, `/api` redirect, committed openapi.json current. |
+| `tests/unit/sync/` | WP-sync L1 tests (identity, litellm_admin); see its `AGENTS.md`. |

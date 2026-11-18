@@ -1,0 +1,189 @@
+"""Keycloak -> KeyConnect membership sync (identity, litellm-admin).
+
+`user(id)` re-reads one user from the Keycloak admin API and applies it (event path: a replayed or
+out-of-order event is harmless because only the current state is read). `full()` is the 5-minute
+backstop: groups (rules, renames, deletions), then every known and Keycloak user. Each user change
+runs its effects in the same transaction (keys, sharing ties, own accounts, audit), then the redis-kc
+mirror is written and caches/sessions are told.
+"""
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import redis.asyncio as aioredis
+from keyconnect_plugin.events import Channel, publish_payload
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from .. import audit
+from ..db.models import Group, OperatorAlert, User
+from ..litellm_admin import keys as api_keys
+from ..litellm_admin.client import LiteLLM
+from ..litellm_admin.teams import ensure_team
+from . import mirror, store, tenancy
+from .keycloak import KeycloakAdmin, KeycloakUnavailable
+
+log = logging.getLogger("keyconnect.identity")
+INTERVAL_S = 300
+
+
+@dataclass
+class Report:
+    users: int = 0
+    changed: list[str] = field(default_factory=list)
+    groups_deleted: list[str] = field(default_factory=list)
+    rule_errors: dict[str, str] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+
+
+def _state(t: store.Transition, new: bool) -> dict[str, Any]:
+    if new:
+        return {"group_state": t.new_state, "group_id": t.new_group, "enabled": t.new_enabled, "admin": t.new_admin}
+    return {"group_state": t.old_state, "group_id": t.old_group, "enabled": t.old_enabled, "admin": t.old_admin}
+
+
+async def alert(session: AsyncSession, incident: str, detail: dict[str, Any]) -> None:
+    """Open an operator alert unless one is open for the incident (sender: WP-websec)."""
+    q = select(OperatorAlert).where(OperatorAlert.incident == incident, OperatorAlert.resolved_at.is_(None))
+    if (await session.execute(q)).scalar_one_or_none() is None:
+        session.add(OperatorAlert(incident=incident, detail=detail))
+
+
+class Sync:
+    def __init__(
+        self,
+        kc: KeycloakAdmin,
+        ll: LiteLLM,
+        redis: aioredis.Redis,
+        sessions: async_sessionmaker[AsyncSession],
+        on_admin_change: Callable[[], Awaitable[None]] | None = None,
+    ):
+        self.kc, self.ll, self.redis, self.sessions = kc, ll, redis, sessions
+        self.on_admin_change = on_admin_change
+        self._lock = asyncio.Lock()
+
+    async def effects(self, session: AsyncSession, t: store.Transition, source: str) -> None:
+        if not t.changed:
+            return
+        if t.active:
+            group = await session.get(Group, t.new_group)
+            assert group is not None
+            team_id = await ensure_team(session, self.ll, group)
+            await api_keys.move_user(session, self.ll, self.redis, t.user_id, group.id, team_id)
+            if t.was_active and t.old_group != t.new_group:
+                await tenancy.end_ties(session, t.user_id, "group_change")
+                await tenancy.move_owned(session, t.user_id, group.id)
+            elif not t.was_active:
+                await tenancy.resume_owned(session, t.user_id, group.id)
+        else:
+            if t.old_enabled and not t.new_enabled:
+                await api_keys.revoke_user(session, self.ll, self.redis, t.user_id)
+            else:
+                await api_keys.suspend_user(session, self.ll, self.redis, t.user_id)
+            if t.was_active:
+                await tenancy.end_ties(session, t.user_id, "group_change")
+                await tenancy.pause_owned(session, t.user_id)
+        audit.record(
+            session,
+            actor="keycloak",
+            action="membership.change",
+            source=source,
+            object_type="user",
+            object_id=t.user_id,
+            group_id=t.new_group or t.old_group,
+            before=None if t.created else _state(t, False),
+            after=_state(t, True),
+        )
+
+    async def _after_commit(self, session: AsyncSession, t: store.Transition) -> None:
+        u = await session.get(User, t.user_id)
+        assert u is not None
+        await mirror.write_user(self.redis, u, t.old_group)
+        if t.group_changed or t.old_enabled != t.new_enabled or t.old_admin != t.new_admin:
+            await self.redis.publish(Channel.SESSIONS, publish_payload(user_id=t.user_id, reason="membership"))
+            await api_keys.bust(self.redis, user_id=t.user_id)
+
+    async def user(self, user_id: str, source: str = "keycloak") -> store.Transition:
+        """Re-read one user from Keycloak and apply it (events, first sign-in)."""
+        snap = await self.kc.user(user_id)
+        async with self._lock, self.sessions() as session:
+            t = await store.apply_user(session, user_id, snap)
+            await self.effects(session, t, source)
+            await session.commit()
+            await self._after_commit(session, t)
+        if t.old_admin != t.new_admin and self.on_admin_change:
+            await self.on_admin_change()
+        return t
+
+    async def groups(self, report: Report | None = None) -> Report:
+        report = report or Report()
+        snaps = await self.kc.groups()
+        teams = await self.ll.list_teams()
+        async with self._lock, self.sessions() as session:
+            changed_rules: dict[str, dict[str, Any]] = {}
+            for g in snaps:
+                row, _ = await store.apply_group(session, g)
+                parsed = await store.apply_rules(session, g.id, g.sharing_raw)
+                changed_rules[g.id] = parsed.rules
+                if parsed.error:
+                    report.rule_errors[g.id] = parsed.error
+                    log.error("group %s: invalid keyconnect.sharing kept last valid: %s", g.id, parsed.error)
+                    await alert(session, f"sharing_rules_invalid:{g.id}", {"group_id": g.id, "error": parsed.error})
+                if g.parent_id is None:
+                    await ensure_team(session, self.ll, row, teams)
+            report.groups_deleted = await store.mark_groups_deleted(session, {g.id for g in snaps})
+            for gid in report.groups_deleted:
+                audit.record(
+                    session,
+                    actor="keycloak",
+                    action="group.delete",
+                    source="sync",
+                    object_type="group",
+                    object_id=gid,
+                    group_id=gid,
+                )
+            await session.commit()
+        for gid, rules in changed_rules.items():
+            await mirror.write_rules(self.redis, gid, rules)
+        for gid in report.groups_deleted:
+            await mirror.drop_group(self.redis, gid)
+        return report
+
+    async def full(self) -> Report:
+        report = await self.groups()
+        async with self.sessions() as session:
+            known = set((await session.execute(select(User.id))).scalars())
+        ids = known | set(await self.kc.user_ids())
+        hook, self.on_admin_change = self.on_admin_change, None
+        try:
+            for uid in sorted(ids):
+                try:
+                    t = await self.user(uid, source="sync")
+                except KeycloakUnavailable:
+                    raise
+                except Exception as e:  # one bad user must not stop the backstop for everyone else
+                    log.exception("sync of user %s failed", uid)
+                    report.errors.append(f"{uid}: {e}")
+                    continue
+                report.users += 1
+                if t.changed:
+                    report.changed.append(uid)
+        finally:
+            self.on_admin_change = hook
+        if hook:
+            await hook()  # seats are re-checked on every full sync
+        return report
+
+    async def run_forever(self, interval_s: float = INTERVAL_S) -> None:
+        while True:
+            try:
+                report = await self.full()
+                log.info("membership sync: %d users, %d changed", report.users, len(report.changed))
+            except KeycloakUnavailable as e:
+                log.warning("membership sync skipped, Keycloak unavailable: %s", e)
+            except Exception:
+                log.exception("membership sync failed")
+            await asyncio.sleep(interval_s)

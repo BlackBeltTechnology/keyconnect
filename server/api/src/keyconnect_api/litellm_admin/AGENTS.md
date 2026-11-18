@@ -1,0 +1,11 @@
+# litellm_admin (WP-sync)
+
+LiteLLM management API use (spec litellm-admin, identity): teams, member keys, admin seats, reconcile.
+Only public management endpoints, never LiteLLM's database (spike 2.12).
+
+| File | Purpose |
+|---|---|
+| `__init__.py` | Package marker. |
+| `client.py` | `LiteLLM(base_url, master_key)`: reads (`key_info`, `list_keys`, `list_teams`, `list_users`) and logged writes (`write` -> one `litellm_write_log` row, field hashes, no secrets); `key_hash`, `LiteLLMError`. |
+| `teams.py` | `ensure_team(session, ll, group, teams=None)`: one team per group id (`metadata.kc_group_id`, alias = name), found again before creating. |
+| `keys.py` | `create` (`sk-kc-` value checked free, verified after, rpm 120, parallel 8, `kc_user`), `revoke` (idempotent, unchanged on LiteLLM failure), `suspend_user`, `move_user` (team move + unblock), `revoke_user`, `bust` (`kc:chan:keycache`). |
