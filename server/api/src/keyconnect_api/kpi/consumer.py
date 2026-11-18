@@ -78,15 +78,26 @@ return 0
 Entry = tuple[str, dict[str, str]]
 
 
+def _uuid(v: str | None) -> uuid.UUID | None:
+    """Account and gift ids are UUIDs; a malformed one is recorded as unknown rather than dropping the event."""
+    if not v:
+        return None
+    try:
+        return uuid.UUID(v)
+    except ValueError:
+        log.warning("request event with a non-UUID id %r recorded without it", v)
+        return None
+
+
 def to_row(ev: RequestEvent) -> dict[str, Any]:
     return {
         "request_id": ev.request_id,
         "ts": datetime.fromtimestamp(ev.ts_ms / 1000, UTC),
         "user_id": ev.user_id,
         "group_id": ev.group_id,
-        "account_id": uuid.UUID(ev.account_id) if ev.account_id else None,
+        "account_id": _uuid(ev.account_id),
         "source": ev.source.value,
-        "gift_id": uuid.UUID(ev.gift_id) if ev.gift_id else None,
+        "gift_id": _uuid(ev.gift_id),
         "gift_giver_id": ev.gift_giver_id,
         "model": ev.model,
         "provider_family": ev.provider_family,
