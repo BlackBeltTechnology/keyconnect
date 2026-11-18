@@ -6,12 +6,15 @@ import json
 from kcstack import PROXY
 
 
-def test_pi_openai_responses_text_round_trip(fake, fake_deployment, master_key, pi_client, recorded):
-    fake.set(fake_deployment, sse=recorded("openai-responses-text.json", fake_deployment))
+def test_pi_openai_responses_text_round_trip(kc, fake, pi_client, recorded):
+    # a KeyConnect key (the master key has no kc_user: the plugin refuses it with 403)
+    ben = kc.user("ben", "platform")
+    aid = kc.account("A", kc.id("ana"), "platform")
+    fake.set(aid, sse=recorded("openai-responses-text.json", aid))
     context = {"systemPrompt": "Be brief.", "messages": [{"role": "user", "content": "Say hello.", "timestamp": 0}]}
 
     message = pi_client(
-        api="openai-responses", baseUrl=f"{PROXY}/v1", apiKey=master_key, modelId=fake_deployment, context=context
+        api="openai-responses", baseUrl=f"{PROXY}/v1", apiKey=kc.key(ben), modelId=kc.model, context=context
     )
 
     assert message["stopReason"] == "stop", message

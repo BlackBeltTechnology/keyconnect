@@ -153,6 +153,8 @@ def _item(t: str, **kw) -> dict:
 
 
 # One sample per Responses input item type of the dialect schema (schema coverage meta-test, 4.22).
+# Tool-call item ids carry OpenAI's own prefixes (fc_, ctc_, tsc_): LiteLLM strips a foreign-prefixed id on
+# openai/azure (the provider would refuse it), see docs/build-log/WP-gateway.md run 7.
 NATIVE_SHAPES: dict[str, dict] = {
     "message": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]},
     "item_reference": {"type": "item_reference", "id": "msg_1"},
@@ -175,9 +177,9 @@ NATIVE_SHAPES: dict[str, dict] = {
     "mcp_approval_response": {"type": "mcp_approval_response", "approval_request_id": "a1", "approve": True},
     "image_generation_call": _item("image_generation_call", status="completed", result=None),
     "code_interpreter_call": _item("code_interpreter_call", code="1", container_id="k", status="completed"),
-    "custom_tool_call": _item("custom_tool_call", call_id="c6", name="t", input="x"),
+    "custom_tool_call": {"type": "custom_tool_call", "id": "ctc_1", "call_id": "c6", "name": "t", "input": "x"},
     "custom_tool_call_output": {"type": "custom_tool_call_output", "call_id": "c6", "output": "ok"},
-    "tool_search_call": _item("tool_search_call", call_id="c7", arguments={}),
+    "tool_search_call": {"type": "tool_search_call", "id": "tsc_1", "call_id": "c7", "arguments": {}},
     "tool_search_output": _item("tool_search_output", call_id="c7", tools=[]),
     "additional_tools": _item("additional_tools", tools=[]),
     "compaction": _item("compaction", encrypted_content="enc"),
