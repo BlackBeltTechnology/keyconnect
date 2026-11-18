@@ -23,9 +23,25 @@ def config(**env: str) -> dict:
     env_file.write_text("\n".join(lines) + "\n")
     try:
         out = subprocess.run(
-            ["docker", "compose", "--project-directory", str(OPS), "--env-file", str(env_file),
-             "-f", str(OPS / "compose.yaml"), "-f", str(OPS / "compose.prod.yaml"), "config", "--format", "json"],
-            check=True, capture_output=True, text=True, timeout=60,
+            [
+                "docker",
+                "compose",
+                "--project-directory",
+                str(OPS),
+                "--env-file",
+                str(env_file),
+                "-f",
+                str(OPS / "compose.yaml"),
+                "-f",
+                str(OPS / "compose.prod.yaml"),
+                "config",
+                "--format",
+                "json",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
         ).stdout
     finally:
         env_file.unlink()
@@ -69,9 +85,9 @@ def test_no_fixed_domain():
     rendered = json.dumps(config(KEYCONNECT_DOMAIN="kc.operator.test")["services"])
     assert "example.com" not in rendered
     hosts = set(re.findall(r"https?://([a-z0-9.-]+)", rendered))
-    services = LONG | ONE_SHOT
+    allowed = LONG | ONE_SHOT | {"127.0.0.1", "kc.operator.test"}
     for host in hosts:
-        assert host in services or host == "127.0.0.1" or host == "kc.operator.test" or host.endswith(".kc.operator.test"), host
+        assert host in allowed or host.endswith(".kc.operator.test"), host
     assert {"kc.operator.test", "gateway.kc.operator.test", "kcadmin.kc.operator.test"} <= hosts
     for f in [*OPS.glob("compose*.yaml"), OPS / "caddy/Caddyfile", *OPS.glob("*/Dockerfile")]:
         if "spike" in f.name:

@@ -45,7 +45,8 @@ def test_120_days_leave_14_daily_and_8_weekly(tmp_path):
 
 
 def test_weekly_is_first_successful_dump_of_the_iso_week(tmp_path):
-    # Week 10 of 2026: Mon 2 Mar failed (one file only), Tue 3 Mar succeeded. 20 later nights push both out of the dailies.
+    # Week 10 of 2026: Mon 2 Mar failed (one file only), Tue 3 Mar succeeded; 20 later nights push both out of
+    # the dailies.
     _dump(tmp_path, dt.datetime(2026, 3, 2, 2, 0), dbs=("litellm",))
     tue = dt.datetime(2026, 3, 3, 2, 0)
     _dump(tmp_path, tue)
