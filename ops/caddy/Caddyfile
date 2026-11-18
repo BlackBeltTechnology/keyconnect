@@ -38,6 +38,13 @@
 }
 
 (guards) {
+	# Path cleaning (release-deployment): `//` collapses before routing and in what is forwarded; literal `.`/`..`
+	# segments are refused (404) so no upstream ever sees one.
+	uri path_regexp /{2,} /
+	@dot_segment expression `{http.request.orig_uri}.matches('^[^?]*/[.][.]?(/|[?]|$)')`
+	handle @dot_segment {
+		respond 404
+	}
 	@encoded_slash expression `{http.request.orig_uri}.matches('^[^?]*%2[fF]') && !{http.request.orig_uri}.startsWith('/v1/models/')`
 	handle @encoded_slash {
 		respond 400
