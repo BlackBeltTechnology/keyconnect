@@ -1,4 +1,51 @@
 # WP-websec build log
+## Run 3 — state at hand-off
+Ticked this run (tests pass, L2 green on slot 4 built from a clean worktree of HEAD): 10.50, 5.5, 5.15, 5.75, 5.71,
+5.72, 10.48, 3.57 (8). Full `uv run pytest server` 843 passed.
+Tests added: L2 `test_websec_attribution.py` (1), `test_websec_litellm_sso.py` (7), `test_websec_logs.py` (1),
+`test_websec_gate.py` +1 (E3006); L1 `test_websec_gate.py` (step-up + seat-refusal log), plugin `test_logscrub.py` (4).
+### Built (run 3)
+- LiteLLM admin site SSO (`ops/compose.yaml` litellm env, append-only): `PROXY_BASE_URL` = `http://gateway.<domain>:<port>`,
+  `GENERIC_*` for client `litellm-admin` (authorize URL browser-facing, token/userinfo on `keycloak:8080`),
+  `GENERIC_USER_ID_ATTRIBUTE=sub` (seats use the Keycloak subject). Silent after the gate sign-in (Keycloak session).
+  Production TLS: WP-release must switch these `http://...:port` values with its scheme work.
+- Branding: `ops/brand/{logo-light.png,logo-dark.png,favicon.ico}` mounted at `/brand` (`UI_LOGO_PATH*`,
+  `LITELLM_FAVICON_URL`). PLACEHOLDERS (solid PNGs, desktop icon); replace with the real artwork, same names.
+- `/internal/authz` logs seat refusals (`admin <id> refused on <host>: LiteLLM admin seats are full`).
+- Gate callback: `acr` < 2 -> one step-up round back to Keycloak (`acr_values=mfa`, txn field `step`), a second
+  miss -> 403 (no loop).
+- `keyconnect_plugin/logscrub.py` (parent-approved, WP-gateway's package): log record factory redacts provider
+  error text (`<Name>Exception - ...`, `Error code: NNN - ...` up to the next blank line) in messages and `exc_text`.
+  A record factory instead of per-logger/handler filters: covers every logger and later handlers, never drops.
+- `ops/litellm/config.yaml` (parent-approved): `general_settings.disable_auto_add_proxy_admin_to_teams: true`.
+### Decisions (run 3)
+- `disable_env_credential_login` NOT set (parent suggested it): it refuses the master-key `/login` inside LiteLLM,
+  which breaks the spec's break-glass scenario (X129, SSH tunnel + master key). The gate blocks it publicly.
+- E1013 "delete delayed 30 s": LiteLLM (both replicas) paused while admin 2 loses the role; admin 6 refused during
+  the pause, admitted after unpause + sync. E3006 L2: the reachable real-stack acr=1 case is a level-1 web session;
+  Keycloak asks the second factor without a password form. acr 3 / WebAuthn are L1 (acr strings).
+- 3.57 phase B uses the master key: the KcWorld key gets blocked by the api's reconcile while the throwaway starts.
+### Findings / requests (run 3)
+- WP-sync: on the pinned LiteLLM a master-key UI `/login` (break-glass) CREATES `default_user_id` (proxy_admin),
+  which then holds one of the 5 seats (and LiteLLM's SSO cap). `sync_seats` should delete `default_user_id`
+  (spike 2.11 saw no row on 1.109.1). My tests drop it themselves.
+- WP-gateway: review `logscrub.py` + the 2 lines in `hooks.py`, and the config.yaml line. NOTE: commit `fabe621`
+  swept WP-gateway's then-uncommitted `hooks.py` edits (capabilities) into HEAD; `c22638a` restored HEAD's
+  hooks.py to the committed base + my 2 lines only (index-only commit; your working-tree edits untouched).
+- WP-release: dev downloads dir is empty and `KEYCONNECT_DOWNLOAD_URL_SECRET` blank, so 10.13/10.14/10.47 cannot run
+  L2; need fixture installers + update files (+ `.sig`) for the dev version and a dev secret.
+- Shared image tags (`keyconnect/litellm:dev`, `keyconnect/api:dev`) are overwritten by other builders' builds: verify
+  the container content after `up --build` (one run picked up a foreign image). Tests that `up` from the main checkout
+  recreate services with bind mounts (path differs from the worktree) — harmless, volumes persist.
+- Slot 4 Postgres was at WP-kpi's uncommitted `0003`; reset with `down -v` this run.
+- One unexplained 4-failure run of `test_websec_litellm_sso.py` (passed 3x after); watch for flakiness.
+### Next (in order)
+1. 10.72 still blocked on WP-sync (admin actor from `authDetails.userId`).
+2. 10.13 / 10.14 / 10.47 once WP-release provides dev installers + secret (behaviour is in `routes/releases.py`:
+   origin from settings, HMAC over `version/file:expires`, test-clock expiry).
+3. 10.54 / 10.55 (`/api/app/events` re-check within 5 min; exists now in `routes/app/events.py`), 10.56 (needs 3
+   api replicas in a test overlay), 10.59 / 10.60 / 5.60 / 5.61 L3, then umbrellas 10.1 / 10.2 / 10.3.
+
 
 ## Run 2 — state at hand-off
 
