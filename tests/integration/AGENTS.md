@@ -11,6 +11,7 @@ L2: pytest against the compose dev stack (`ops/compose.yaml`) with fake provider
 | `test_gateway_retry.py` | WP-gateway: deployment id of another group (3.12), retry only for 429/5xx (3.22), one reservation after failover (7.64), error origins (3.24). |
 | `test_gateway_degraded.py` | WP-gateway: one redis-kc outage; shared sources off, no_room Retry-After from own, copied cooldowns, unknown caller 503 (3.17, 3.71, 3.75, 7.60, 3.24b). |
 | `test_gateway_api_down.py` | WP-gateway: routing with keyconnect-api paused/stopped (7.61; restarts the api). |
+| `test_gateway_model_info.py` | WP-gateway: `/model/info` on `gateway.` reaches LiteLLM only for a 2FA admin; member session or key alone stop at the gate; no clear deployment key (3.88). |
 | `test_gateway_pins.py` | WP-gateway: pin dropped on group change (3.20), pinned family closed -> no_room (3.70). |
 | `test_gateway_concurrency.py` | WP-gateway: rate_limited slots per person (7.12), active set shared across replicas (7.41), 200-request bursts over 2 replicas never exceed the limit (7.52). |
 | `test_gateway_faults.py` | WP-gateway: throwaway LiteLLM with faults: strategy install fails (3.79), hooks import fails (3.80), slow ledger (3.94), hook calls per streamed request (3.11), LiteLLM routing state off (3.13). |
