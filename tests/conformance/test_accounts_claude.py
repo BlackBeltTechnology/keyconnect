@@ -13,7 +13,6 @@ import subprocess
 import uuid
 
 import httpx
-import pytest
 from kcstack import LITELLM, wait_until
 
 FAKE_ROOT = "http://fake-provider:9000"
@@ -77,7 +76,11 @@ class PlainLiteLLM:
         cfg = {
             "model_list": [{"model_name": "plain", "litellm_params": params}],
             "litellm_settings": {"drop_params": False, "modify_params": False, "num_retries": 0},
-            "general_settings": {"master_key": "os.environ/LITELLM_MASTER_KEY"},
+            # the gateway's header forwarding (D1), so only the plugin differs
+            "general_settings": {
+                "master_key": "os.environ/LITELLM_MASTER_KEY",
+                "forward_client_headers_to_llm_api": True,
+            },
         }
         (tmp_path / "config.yaml").write_text(json.dumps(cfg))  # JSON is YAML
         with socket.socket() as s:
@@ -138,7 +141,6 @@ def test_6_34_claude_login_adds_nothing(kc, fake):
     assert "claude-cli" not in h.get("user-agent", "") and "claude-code" not in h.get("user-agent", "")
 
 
-@pytest.mark.xfail(strict=True, reason="LiteLLM does not forward client headers (no forward_client_headers_to_llm_api)")
 def test_6_34_client_headers_reach_the_provider(kc, fake):
     _, _, h = _send(kc, fake)
     assert h.get("x-pi-session") == "abc"
