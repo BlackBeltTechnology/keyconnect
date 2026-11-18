@@ -2,6 +2,7 @@
 the served map on every LiteLLM replica; replica 2 failing its reload is retried. Runs inside the slot's
 keyconnect-api container with the real code (`fake_provider/catalog_probe.py`: the HTTP transport answers 500 to
 replica 2's reload, everything else reaches the real replicas; the live map is restored afterwards).
+Also "Catalog first run and operator override" (3.68 / E1009).
 """
 
 import itertools
@@ -49,3 +50,15 @@ def test_x154_reload_500_every_time_retries_3_times_10_s_apart_then_alerts_and_n
     assert out["next_lagging"] == [] and out["next_versions"] == [out["new"]] * 2, out  # the next run reloads it
     assert not out["next_drift_open"], out
     assert out["restored"], out
+
+
+def test_e1009_first_run_999_models_rejected_base_map_served_alert_then_1000_accepted(stack):
+    # 3.68: a new deployment (no accepted copy; the probe runs in a rolled-back transaction)
+    out = probe("first_run")
+    assert out["new_999"] is None, out
+    a = out["after_999"]
+    assert not a["accepted"] and "1000" in (a["reason"] or "") and a["alert"]["first_run"], out  # operator alert
+    assert out["base_map_version"] and out["base_map_models"], out  # base map with kc_map_version served
+    assert out["new_1000"], out
+    b = out["after_1000"]
+    assert b["accepted"] and b["count"] == 1000 and b["alert"] is None, out  # the baseline; alert resolved

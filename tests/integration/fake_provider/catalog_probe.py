@@ -122,5 +122,72 @@ async def main(case: str) -> dict:
     return out
 
 
+def models_dev(n: int) -> bytes:
+    models = {
+        f"m{i}": {"id": f"m{i}", "cost": {"input": 1.0, "output": 2.0}, "limit": {"context": 1000, "output": 100}}
+        for i in range(n)
+    }
+    return json.dumps({"probe": {"id": "probe", "models": models}}).encode()
+
+
+async def first_run() -> dict:
+    """3.68 (E1009): a new deployment (no accepted copy) whose first models.dev download lists 999 models, then
+    1000 an hour later. Runs in one outer transaction that is rolled back: the slot's real catalog stays as it was."""
+    from keyconnect_api import settings
+    from keyconnect_api.catalog import runtime
+    from keyconnect_api.db import async_url
+    from keyconnect_api.db.models import CatalogVersion, OperatorAlert
+    from keyconnect_plugin import servedmap
+    from sqlalchemy import select, update
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    cfg = settings.load()
+    engine = create_async_engine(async_url(cfg.require("database_url")))
+    out: dict = {}
+    async with engine.connect() as conn:
+        outer = await conn.begin()
+        sessions = async_sessionmaker(bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False)
+        async with sessions() as s, s.begin():  # a new deployment: no accepted copy, no open alert
+            await s.execute(update(CatalogVersion).values(accepted=False))
+            await s.execute(update(OperatorAlert).values(resolved_at=runtime.datetime.now(runtime.UTC)))
+        body = {"n": 999}
+
+        async def fetch(url: str, policy):
+            if "models.dev" in url:
+                return httpx.Response(200, content=models_dev(body["n"]))
+            return httpx.Response(200, json={"data": []})
+
+        async def state() -> dict:
+            async with sessions() as s:
+                q = select(CatalogVersion).where(CatalogVersion.source == "models.dev")
+                last = await s.scalar(q.order_by(CatalogVersion.id.desc()).limit(1))
+                alert = await s.scalar(
+                    select(OperatorAlert).where(
+                        OperatorAlert.incident == "catalog_stale", OperatorAlert.resolved_at.is_(None)
+                    )
+                )
+            return {
+                "accepted": last.accepted,
+                "count": last.model_count,
+                "reason": last.reject_reason,
+                "alert": None if alert is None else alert.detail,
+            }
+
+        out["new_999"] = await runtime.run_once(sessions, cfg.model_map_dir, cfg.config_file, fetch)
+        out["after_999"] = await state()
+        # what LiteLLM is served meanwhile: the base map with a kc_map_version (the plugin's boot check passes)
+        _, base = runtime.load_base(cfg.model_map_dir)
+        payload, version, _ = runtime.build(base, {}, {})
+        out["base_map_version"] = servedmap.check(payload) == version
+        out["base_map_models"] = len(payload) - 1 == len(base)
+        body["n"] = 1000
+        out["new_1000"] = await runtime.run_once(sessions, cfg.model_map_dir, cfg.config_file, fetch)
+        out["after_1000"] = await state()
+        await outer.rollback()
+    await engine.dispose()
+    return out
+
+
 if __name__ == "__main__":
-    print(json.dumps(asyncio.run(main(sys.argv[1]))))
+    case = sys.argv[1]
+    print(json.dumps(asyncio.run(first_run() if case == "first_run" else main(case))))
