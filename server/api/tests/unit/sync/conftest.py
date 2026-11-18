@@ -174,7 +174,7 @@ class FakeLiteLLM:
             return httpx.Response(200, json={"guardrails": list(self.guardrails.values())})
         if path.startswith("/guardrails/") and request.method == "PATCH":
             g = self.guardrails[path.rsplit("/", 1)[1]]
-            g["litellm_params"]["default_on"] = body["default_on"]
+            g["litellm_params"].update(body.get("litellm_params") or {})
             return httpx.Response(200, json=g)
         if path == "/user/list":
             return httpx.Response(200, json={"users": list(self.users.values())})

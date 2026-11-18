@@ -117,6 +117,7 @@ async def guard(session: AsyncSession, ll: LiteLLM) -> list[str]:
         params = g.get("litellm_params") or {}
         if params.get("default_on") and _masks(params):
             gid = str(g["guardrail_id"])
-            await ll.write(session, "guardrail", gid, "guard", f"/guardrails/{gid}", {"default_on": False}, "PATCH")
+            off = {"litellm_params": {"default_on": False}}
+            await ll.write(session, "guardrail", gid, "guard", f"/guardrails/{gid}", off, "PATCH")
             changes.append(await _changed(session, "guardrail", gid, g.get("guardrail_name"), "default_on: false"))
     return changes
