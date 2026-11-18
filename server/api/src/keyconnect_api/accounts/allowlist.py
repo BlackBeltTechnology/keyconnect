@@ -1,0 +1,136 @@
+"""Per-account model allow-list (gateway-runtime "Per-account model allow-list", D3).
+
+The provider's model list is asked with the account's own token at connect time and then hourly (jittered per
+account, ETag / If-None-Match where the provider sends one). Ids are prefixed with the definition's model prefix;
+a dated id (`claude-sonnet-4-5-20250929`) also allows its alias (`claude-sonnet-4-5`). A provider without a list
+endpoint (`models` absent: key-paste providers, Copilot, Gemini) allows every served-catalog model of its prefix.
+Only a changed list writes: `accounts.models`, `kc:acct:*:models` (what the strategy enforces) and one
+`/model/update` of `kc_models` (display only). A failed check keeps the last list.
+"""
+
+import hashlib
+import logging
+import re
+import uuid
+from datetime import timedelta
+from typing import Any
+
+import httpx
+from sqlalchemy import or_, select
+
+from ..catalog import served
+from ..db.models import Account, AccountCredential
+from ..litellm_admin.client import LiteLLMError
+from . import definitions, deployments, oauth, store
+from .definitions import Definition
+from .service import Deps
+
+log = logging.getLogger(__name__)
+EVERY_S = 3600
+JITTER_S = 600
+_DATED = re.compile(r"-\d{8}$")
+
+
+def parse(fmt: str, prefix: str, body: dict[str, Any]) -> list[str]:
+    if fmt == "google":
+        raw = [str(m.get("name", "")).removeprefix("models/") for m in body.get("models") or [] if isinstance(m, dict)]
+    else:
+        raw = [str(m.get("id", "")) for m in body.get("data") or [] if isinstance(m, dict)]
+    ids = {i for i in raw if i} | {_DATED.sub("", i) for i in raw if i}
+    return sorted(f"{prefix}/{i}" for i in ids)
+
+
+def catalog(prefix: str) -> list[str]:
+    """Every served-catalog model of this provider prefix (LiteLLM keys are mostly bare ids)."""
+    out = set()
+    for k, v in served._map.items():  # read-only view of the live map (no public iterator in catalog.served)
+        if not isinstance(v, dict) or v.get("mode") not in (None, "chat", "responses"):
+            continue
+        if k.startswith(f"{prefix}/"):
+            out.add(k)
+        elif v.get("litellm_provider") == prefix and "/" not in k:
+            out.add(f"{prefix}/{k}")
+    return sorted(out)
+
+
+async def fetch(deps: Deps, d: Definition, token: str, etag: str | None) -> tuple[list[str] | None, str | None]:
+    """`(None, etag)` = unchanged. Raises `oauth.ProviderError` on failure."""
+    if d.models is None:
+        return catalog(d.deployment.model_prefix), None
+    body, new_etag = await deps.provider.models(d, token, etag)
+    if body is None:
+        return None, etag
+    ids = parse(d.models.format, d.deployment.model_prefix, body)
+    if not ids:
+        raise oauth.ProviderError("retry", "model list without models")
+    return ids, new_etag
+
+
+async def initial(deps: Deps, d: Definition, token: str) -> tuple[list[str], str | None]:
+    """At connect: the provider's list, else the catalog's models of the prefix until the hourly check."""
+    try:
+        ids, etag = await fetch(deps, d, token, None)
+    except oauth.ProviderError as e:
+        log.info("model list of new %s account failed: %s", d.id, e)
+        return catalog(d.deployment.model_prefix), None
+    return ids or [], etag
+
+
+def _token(secret: dict[str, Any]) -> str:
+    return str(secret.get("access") or secret.get("api_key") or "")
+
+
+async def check(deps: Deps, account_id: uuid.UUID) -> bool:
+    """One hourly check; True when the allow-list changed."""
+    now = deps.now_dt()
+    async with deps.sessions() as s:
+        a = await s.get(Account, account_id)
+        cred = await s.get(AccountCredential, account_id)
+        d = await definitions.active(s, a.provider_id) if a else None
+    if a is None or cred is None or d is None:
+        return False
+    try:
+        ids, etag = await fetch(deps, d, _token(deps.ring.open_json(cred.ciphertext, cred.key_id)), a.models_etag)
+    except oauth.ProviderError as e:
+        log.info("model list of %s failed: %s", account_id, e)
+        ids, etag = None, a.models_etag
+    changed = ids is not None and sorted(ids) != sorted(a.models or [])
+    try:
+        async with deps.sessions() as s, s.begin():
+            a = await store.load(s, account_id, lock=True)
+            if a is None:
+                return False
+            a.models_checked_at, a.models_etag = now, etag
+            if changed and ids is not None:
+                a.models = ids
+                if a.deployment_id:
+                    body = deployments.state_body(a.deployment_id, {"kc_models": sorted(ids)})
+                    await deployments.update(s, deps.litellm, a.deployment_id, body)
+    except (LiteLLMError, httpx.HTTPError) as e:  # nothing changed; retried at the next check
+        log.warning("kc_models write for %s failed: %s", account_id, e)
+        async with deps.sessions() as s, s.begin():
+            if (row := await s.get(Account, account_id)) is not None:
+                row.models_checked_at = now
+        return False
+    if changed:
+        await store.mirror(deps.redis, a, cred)
+    return changed
+
+
+def _jitter_s(account_id: uuid.UUID) -> int:
+    return int(hashlib.sha256(account_id.bytes).hexdigest(), 16) % JITTER_S
+
+
+async def check_due(deps: Deps) -> list[uuid.UUID]:
+    """Checks every connected account whose last check is older than an hour plus its jitter."""
+    now = deps.now_dt()
+    async with deps.sessions() as s:
+        q = select(Account.id, Account.models_checked_at).where(
+            Account.status.notin_(store.GONE),
+            or_(Account.models_checked_at.is_(None), Account.models_checked_at <= now - timedelta(seconds=EVERY_S)),
+        )
+        rows = (await s.execute(q)).all()
+    due = [aid for aid, at in rows if at is None or at <= now - timedelta(seconds=EVERY_S + _jitter_s(aid))]
+    for aid in due:
+        await check(deps, aid)
+    return due

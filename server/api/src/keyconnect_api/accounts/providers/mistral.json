@@ -8,5 +8,11 @@
   "deployment": {
     "modelPrefix": "mistral",
     "litellmModel": "mistral/*"
-  }
+  },
+  "models": {
+    "url": "https://api.mistral.ai/v1/models"
+  },
+  "unverified": [
+    "models.url"
+  ]
 }

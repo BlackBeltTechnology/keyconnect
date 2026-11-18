@@ -16,7 +16,7 @@ from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
 
 from ..db.models import Account, AccountCredential, PendingRefresh, User
-from . import definitions, disconnect, quota, refresh, schedule, store
+from . import allowlist, definitions, disconnect, quota, refresh, schedule, store
 from . import service as service_mod
 from .service import Deps
 
@@ -90,6 +90,7 @@ async def tick(deps: Deps) -> None:
     await refresh.push_unsynced_due(deps)
     await disconnect.retry_due(deps)
     await quota.poll_due(deps)
+    await allowlist.check_due(deps)
     last = float(_state.get("expiry_checked", 0.0))  # type: ignore[arg-type]
     if deps.now() - last >= EXPIRY_CHECK_S:
         _state["expiry_checked"] = deps.now()

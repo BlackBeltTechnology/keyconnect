@@ -100,6 +100,15 @@ class Quota(_M):
     usage_format: Literal["anthropic", "wham", "copilot"] | None = None  # body shape of `usage_url`
 
 
+class Models(_M):
+    """The provider's model list (gateway-runtime "Per-account model allow-list"), asked with the account's token."""
+
+    url: str
+    headers: dict[str, str] = {}
+    auth: Literal["bearer", "x-api-key"] = "bearer"
+    format: Literal["data", "google"] = "data"  # `data[].id` (Anthropic, OpenAI-style) | `models[].name`
+
+
 class Definition(_M):
     id: str = Field(pattern=r"^[a-z0-9_]+$")
     version: int = Field(ge=1)
@@ -117,6 +126,7 @@ class Definition(_M):
     refresh: Refresh = Refresh()
     deployment: Deployment
     quota: Quota = Quota()
+    models: Models | None = None  # None: every served-catalog model with the deployment's prefix
     unverified: list[str] = []  # fields not yet checked against the real provider
 
     @property

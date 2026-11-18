@@ -7,6 +7,7 @@ Routes by path shape, not host, so one instance stands in for every provider: L1
 """
 
 import base64
+import hashlib
 import json
 import secrets
 import time
@@ -52,6 +53,7 @@ class FakeOAuth:
         self.copilot_expires_in = 1800
         self.rotate = True
         self.access_prefix = "sk-ant-oat01-"
+        self.models = ["claude-sonnet-4-5-20250929", "claude-opus-4-1-20250805", "claude-haiku-4-5-20251001"]
 
     # ------------------------------------------------------------ test control
     def approve(self, authorize_url: str, account: str = "acct-1") -> str:
@@ -155,7 +157,7 @@ class FakeOAuth:
             fake.script(b["kind"], *[(a[0], a[1]) for a in b["answers"]])
             if "delay_s" in b:
                 fake.delay_s[b["kind"]] = b["delay_s"]
-            for k in ("expires_in", "rotate", "access_prefix"):
+            for k in ("expires_in", "rotate", "access_prefix", "models"):
                 if k in b:
                     setattr(fake, k, b[k])
             return {}
@@ -232,7 +234,7 @@ class FakeOAuth:
             return JSONResponse(pair)
 
         @app.get("/{path:path}")
-        async def get(path: str, request: Request) -> JSONResponse:
+        async def get(path: str, request: Request) -> Response:
             auth = request.headers.get("authorization", "").split(" ", 1)[-1]
             if path.endswith("copilot_internal/v2/token"):
                 await _record(request, "exchange")
@@ -257,6 +259,16 @@ class FakeOAuth:
                 if r := _scripted("usage"):
                     return r
                 return JSONResponse({"error": "no usage scripted"}, status_code=404)
+            if path.endswith("models"):  # provider model list (allow-lists), ETag over the list
+                await _record(request, "models")
+                if r := _scripted("models"):
+                    return r
+                if auth not in fake.access_tokens and request.headers.get("x-api-key") is None:
+                    return JSONResponse({"error": "unauthorized"}, status_code=401)
+                etag = '"' + hashlib.sha256(",".join(fake.models).encode()).hexdigest()[:16] + '"'
+                if request.headers.get("if-none-match") == etag:
+                    return Response(status_code=304, headers={"ETag": etag})
+                return JSONResponse({"data": [{"id": m, "type": "model"} for m in fake.models]}, headers={"ETag": etag})
             await _record(request, "userinfo")
             if r := _scripted("userinfo"):
                 return r

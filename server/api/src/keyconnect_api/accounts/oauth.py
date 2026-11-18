@@ -164,6 +164,12 @@ class ProviderClient:
     async def _send(
         self, method: str, url: str, *, form: dict | None = None, js: dict | None = None, headers: dict | None = None
     ) -> tuple[int, dict[str, Any]]:
+        status, body, _ = await self._send_h(method, url, form=form, js=js, headers=headers)
+        return status, body
+
+    async def _send_h(
+        self, method: str, url: str, *, form: dict | None = None, js: dict | None = None, headers: dict | None = None
+    ) -> tuple[int, dict[str, Any], httpx.Headers]:
         h = {"Accept": "application/json", **(headers or {})}
         try:
             async with self.http.stream(method, url, data=form, json=js, headers=h, timeout=TIMEOUT_S) as r:
@@ -172,14 +178,14 @@ class ProviderClient:
                     buf += chunk
                     if len(buf) > MAX_BYTES:
                         raise ProviderError("retry", "answer too large", r.status_code)
-                status = r.status_code
+                status, rh = r.status_code, r.headers
         except httpx.HTTPError as e:
             raise ProviderError("retry", type(e).__name__) from e
         try:
             body = json.loads(buf) if buf else {}
         except ValueError:
             body = {}
-        return status, body if isinstance(body, dict) else {"_": body}
+        return status, body if isinstance(body, dict) else {"_": body}, rh
 
     async def _token_call(self, d: Definition, url: str, fields: dict[str, str], fmt: str) -> TokenSet:
         status, body = await self._send(
@@ -281,6 +287,20 @@ class ProviderClient:
         if status >= 400:
             raise ProviderError("retry", f"usage {status}", status)
         return b
+
+    async def models(self, d: Definition, token: str, etag: str | None) -> tuple[dict[str, Any] | None, str | None]:
+        """The provider's model list; `(None, etag)` when unchanged (304)."""
+        m = d.models
+        assert m is not None
+        h = {**m.headers, **({"x-api-key": token} if m.auth == "x-api-key" else {"Authorization": f"Bearer {token}"})}
+        if etag:
+            h["If-None-Match"] = etag
+        status, b, rh = await self._send_h("GET", m.url, headers=h)
+        if status == 304:
+            return None, etag
+        if status >= 400:
+            raise ProviderError("retry", f"models {status}", status)
+        return b, rh.get("etag")
 
     async def account_id(self, d: Definition, t: TokenSet) -> str:
         idn = d.identity

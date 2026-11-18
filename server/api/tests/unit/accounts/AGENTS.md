@@ -14,4 +14,5 @@ L1 tests for accounts. Postgres via Docker (skipped without it), fakeredis, fake
 | `test_accounts_disconnect.py` | Disconnect: ties end via `sharing.account_gone` (events, redis gift gone), delete before credentials, backoff 30/60/120 s, owner only. |
 | `test_accounts_routes.py` | `/api/app/providers|accounts|logins` and `/api/web/accounts` over ASGI with the principal overridden: no token in bodies, reopen URL, group scope, 403 without group. |
 | `test_accounts_runner.py` | Runner: 80% in use vs idle, keep-alive and disabled-owner cutoff, startup pending-pair recovery, expired while failing, usage poll on tick. |
+| `test_accounts_allowlist.py` | Allow-list: parse/aliases, connect-time list (routable at once, `kc_models`), hourly check writes only on change (304 = none), failure keeps the list, catalog fallback (no list endpoint, failed list at connect). |
 | `test_accounts_quota.py` | Usage formats (Claude, ChatGPT wham, Copilot monthly), malformed bodies, record to DB + `kc:win:*`, poll failure keeps snapshot, 15-min polling of shared unknown-usage accounts, freshness bound, mirror `quota_headers`. |

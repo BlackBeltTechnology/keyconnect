@@ -9,5 +9,15 @@
   "deployment": {
     "modelPrefix": "anthropic",
     "litellmModel": "anthropic/*"
-  }
+  },
+  "models": {
+    "url": "https://api.anthropic.com/v1/models?limit=1000",
+    "headers": {
+      "anthropic-version": "2023-06-01"
+    },
+    "auth": "x-api-key"
+  },
+  "unverified": [
+    "models.url"
+  ]
 }

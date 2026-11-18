@@ -43,9 +43,17 @@
     },
     "usageFormat": "anthropic"
   },
+  "models": {
+    "url": "https://api.anthropic.com/v1/models?limit=1000",
+    "headers": {
+      "anthropic-beta": "oauth-2025-04-20",
+      "anthropic-version": "2023-06-01"
+    }
+  },
   "unverified": [
     "refresh.refreshTokenLifetimeS",
     "quota.usageUrl",
-    "quota.usageFormat"
+    "quota.usageFormat",
+    "models.url"
   ]
 }

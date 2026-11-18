@@ -9,5 +9,11 @@
   "deployment": {
     "modelPrefix": "deepseek",
     "litellmModel": "deepseek/*"
-  }
+  },
+  "models": {
+    "url": "https://api.deepseek.com/models"
+  },
+  "unverified": [
+    "models.url"
+  ]
 }

@@ -26,7 +26,7 @@ from ..db.models import Account, AccountCredential, PendingLogin, User
 from ..errors import Code, KeyConnectError
 from ..identity import tenancy
 from ..litellm_admin.client import LiteLLMError
-from . import definitions, deployments, oauth, schedule, store
+from . import allowlist, definitions, deployments, oauth, schedule, store
 from .definitions import Definition
 from .service import Deps
 
@@ -435,6 +435,7 @@ async def create_account(
     now = deps.now()
     aid = uuid.uuid4()
     dep_id = deployments.deployment_id(str(aid))
+    models, etag = await allowlist.initial(deps, d, deploy_key)  # routable at once, no restart (6.13)
     acc = Account(
         id=aid,
         owner_id=owner_id,
@@ -447,7 +448,9 @@ async def create_account(
         provider_account_id=provider_account_id,
         status="active",
         deployment_id=dep_id,
-        models=[],
+        models=models,
+        models_etag=etag,
+        models_checked_at=_dt(now),
         weekly_budget_usd=budget,
         subscription_fee_usd=fee_usd,
         sharing_enabled=False,
@@ -476,7 +479,7 @@ async def create_account(
         group=group_id,
         plan=d.plan,
         status="active",
-        models=[],
+        models=models,
         token_expires_ms=store.ms(cred.access_expires_at),
     )
     await deployments.create(session, deps.litellm, dep_id, deployments.new_body(d, deploy_key, info, api_base))

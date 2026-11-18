@@ -9,5 +9,11 @@
   "deployment": {
     "modelPrefix": "openai",
     "litellmModel": "openai/*"
-  }
+  },
+  "models": {
+    "url": "https://api.openai.com/v1/models"
+  },
+  "unverified": [
+    "models.url"
+  ]
 }

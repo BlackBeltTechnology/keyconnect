@@ -7,6 +7,7 @@ deployment writes, redis-kc mirror (specs subscription-accounts, quota; D6).
 |---|---|
 | `__init__.py` | Package marker. |
 | `providers/*.json` | One versioned definition per v1 provider (camelCase; `unverified` lists fields not checked live). |
+| `allowlist.py` | Per-account model allow-list: `parse` (prefixed ids + aliases of dated ids), `catalog(prefix)` fallback for providers without a list (served map), `initial` at connect (routable at once), `check` (ETag; writes `models`, `kc:acct:*:models`, one `/model/update` of `kc_models` only on change; failure keeps the list), `check_due` (hourly + per-account jitter, runner tick). |
 | `definitions.py` | `Definition` model, `shipped()`, `sync_to_db`, `active(session, id)` (highest active DB version, else shipped; memoises `quota.headers`), `quota_headers(id)` (sync, for the mirror), `offered()`, `V1_*` closed list. |
 | `crypto.py` | `KeyRing` AES-256-GCM `seal/open(_json)`, `from_settings`, `new_key_spec`. |
 | `oauth.py` | PKCE, state hash, `authorize_url`, `check_redirect` (loopback rules), `classify`, `ProviderClient` (code exchange, refresh, device start/poll, Copilot exchange, `account_id`); 30 s, 5 MB cap. |

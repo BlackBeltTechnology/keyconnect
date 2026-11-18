@@ -9,5 +9,11 @@
   "deployment": {
     "modelPrefix": "openrouter",
     "litellmModel": "openrouter/*"
-  }
+  },
+  "models": {
+    "url": "https://openrouter.ai/api/v1/models"
+  },
+  "unverified": [
+    "models.url"
+  ]
 }
