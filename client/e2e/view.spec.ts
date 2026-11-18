@@ -1,0 +1,216 @@
+// L3 tests of the bundled desktop view against a fake /api/app/* (tasks 12.4, 12.15, 12.17, 12.34, 12.40, 12.44,
+// 12.57, 12.58, 12.60, 12.63, 12.69). Shell events are pushed with `kcBridge.emit`, shell commands land in `kcCalls`.
+import { test, expect, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+const person = (name: string) => ({ user_id: `u-${name.split(" ")[0].toLowerCase()}`, name });
+const win = (used: number) => ({ window: "week", used_pct: used, reset_at: new Date(Date.now() + 3 * 3600e3).toISOString(), known: true });
+const own = (id: string, label: string, o: Record<string, unknown> = {}) => ({
+  id, label, provider: "anthropic", plan: "subscription_window", status: "active", paused_by: null, windows: [win(35)], left_pct: 65,
+  sharing_enabled: false, limit_pct: 60, leftovers_enabled: false, limit_min_pct: 10, limit_max_pct: 80, weekly_budget_usd: null, gifts_given: [], ...o,
+});
+const giftTo = (name: string, amount: string) => ({ gift_id: `g-${name}`, receiver: person(name), amount, unit: "pct", window_label: "week", ends_at: null });
+const ask = (id: string, name: string, amount = "10") => ({
+  ask_id: id, account_id: "a2", account_label: "Claude Max", asker: person(name), owner: person("Ben Miller"), amount, unit: "pct",
+  duration: "1w", window_label: "week", message: null, status: "open", created_at: new Date(Date.now() - 600e3).toISOString(), max_give: "50", room_ok: true,
+});
+
+type Fx = { me: any; accounts: any[]; gifts: any; queue: any; askable: any[]; asks: any; writes: string[]; fail?: Record<string, number> };
+function fixtures(): Fx {
+  return {
+    me: { user_id: "u-ben", name: "Ben Miller", email: "ben@example.com", group: { id: "g1", name: "platform" }, group_state: "member",
+      notifications: { asks: true, answers: true, login_expiry: true, gift_almost_gone: false } },
+    accounts: [own("a1", "GLM Coding Plan"), own("a2", "Claude Max", { sharing_enabled: true }), own("a3", "ChatGPT Pro", { gifts_given: [giftTo("Ana Silva", "10")] })],
+    gifts: { received: [], given: [] }, queue: { items: [{ kind: "own", account_id: "a1" }, { kind: "spare" }] }, askable: [],
+    asks: { incoming: [], outgoing: [] }, writes: [],
+  };
+}
+
+async function open(page: Page, fx: Fx, status: Record<string, unknown> = {}) {
+  await page.addInitScript((s) => { (globalThis as any).kcStatus = s; }, status);
+  await page.route("**/api/app/**", async (route) => {
+    const req = route.request(); const path = new URL(req.url()).pathname; const m = req.method();
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (m !== "GET") fx.writes.push(`${m} ${path}`);
+    const fail = fx.fail?.[`${m} ${path}`];
+    if (fail) return json({ error: { type: "keyconnect_internal", message: "Something went wrong", code: fail } }, fail);
+    if (m === "GET") {
+      const map: Record<string, unknown> = { "/api/app/me": fx.me, "/api/app/accounts": fx.accounts, "/api/app/gifts": fx.gifts, "/api/app/queue": fx.queue,
+        "/api/app/group/accounts": fx.askable, "/api/app/asks": fx.asks, "/api/app/providers": [] };
+      return json(map[path] ?? {});
+    }
+    const answer = path.match(/^\/api\/app\/asks\/(.+)\/answer$/);
+    if (answer) {
+      const a = fx.asks.incoming.find((x: any) => x.ask_id === answer[1]);
+      fx.asks.incoming = fx.asks.incoming.filter((x: any) => x !== a);
+      return json({ ask: { ...a, status: "yes" }, gift: null });
+    }
+    return json(JSON.parse(req.postData() || "null"));
+  });
+  await page.goto("/index.html");
+  await expect(page.locator(".window")).toBeVisible();
+}
+const emit = (page: Page, name: string, payload: unknown = null) => page.evaluate(([n, p]) => (globalThis as any).kcBridge.emit(n, p), [name, payload] as const);
+const onlyDark = (name: string) => test.skip(name !== "dark", "theme-independent");
+
+test("12.4 asks count 0, 2, 1 and connected footer", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); await open(page, fx);
+  const tab = page.getByRole("tab", { name: /Asks/ });
+  await expect(tab.locator(".count")).toHaveCount(0);
+  await expect(page.getByTestId("footer")).toHaveText("Connected · keyconnect.example.com");
+  fx.asks.incoming = [ask("r1", "Priya Raman"), ask("r2", "Kenji Watanabe")];
+  await emit(page, "kc://refresh");
+  await expect(tab.locator(".count")).toHaveText("2");
+  await tab.click();
+  await page.getByRole("button", { name: /^Yes, give/ }).first().click();
+  await expect(tab.locator(".count")).toHaveText("1");
+});
+
+test("12.15 sharing lines of own accounts", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await open(page, fixtures());
+  await expect(page.getByText("Only you use it", { exact: true })).toBeVisible();
+  await expect(page.getByText("Group can use it up to 60%", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ana gets 10%", { exact: true })).toBeVisible();
+});
+
+test("12.17 no accounts yet only with no own accounts and no gifts", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const empty = "No accounts yet. Connect a subscription you pay for, or ask someone in platform for some of their tokens.";
+  const gift = { gift_id: "g1", account_id: "x", account_label: "Copilot", giver: person("Tomás Herrera"), receiver: person("Ben Miller"), amount: "10", unit: "pct",
+    window_label: "month", status: "active", left_pct: 8, used_pct: 2, reset_at: null, ends_at: null };
+  for (const [accounts, received, shown] of [[[], [], true], [[], [gift], false], [[own("a1", "Claude Max")], [], false]] as const) {
+    const fx = fixtures(); fx.accounts = [...accounts]; fx.gifts = { received: [...received], given: [] };
+    await open(page, fx);
+    await expect(page.getByText(empty)).toHaveCount(shown ? 1 : 0);
+    await expect(page.getByRole("button", { name: "Connect account" })).toHaveCount(shown ? 1 : 0);
+  }
+});
+
+test("12.34 settings without keys or admin", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const texts: string[] = [];
+  for (const me of [{ name: "Ben Miller", email: "ben@example.com" }, { name: "Ada Okafor", email: "ada@example.com" }]) {
+    const fx = fixtures(); fx.me = { ...fx.me, ...me };
+    await open(page, fx);
+    await page.getByRole("button", { name: "Settings" }).click();
+    const text = await page.locator(".window").innerText();
+    expect(text).not.toContain("sk-");
+    expect(text).not.toMatch(/gateway\.|kcadmin\.|admin/i);
+    texts.push(text.replace(me.name, "").replace(me.email, "").replace(/\b[A-Z]{2}\b/, ""));
+    await page.getByRole("row", { name: /API key and tool setup/ }).or(page.locator(".row", { hasText: "API key and tool setup" })).getByRole("button", { name: "Open" }).click();
+    await page.locator(".row", { hasText: "Usage metrics" }).getByRole("button", { name: "Open" }).click();
+    const calls = await page.evaluate(() => (globalThis as any).kcCalls.filter((c: any) => c.cmd === "open_page").map((c: any) => c.args.page));
+    expect(calls).toEqual(["api-access", "metrics"]);
+  }
+  expect(texts[0]).toBe(texts[1]);
+});
+
+test("12.40 footer follows the connection state", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await open(page, fixtures());
+  const base = await page.evaluate(() => (globalThis as any).kcCalls.length);
+  expect(base).toBeGreaterThan(0);
+  for (const [footer, text] of [["connected", "Connected · keyconnect.example.com"], ["reconnecting", "Reconnecting · keyconnect.example.com"],
+    ["offline", "Offline · keyconnect.example.com"]]) {
+    await emit(page, "kc://status", { setup: false, server: "https://keyconnect.example.com", host: "keyconnect.example.com", footer, footer_text: text, notices: [] });
+    await expect(page.getByTestId("footer")).toHaveText(text);
+  }
+  // No session: the app shows the setup wizard (sign-in step); the footer model reads "Signed out" (Rust L1 test).
+  await emit(page, "kc://status", { setup: true, server: "https://keyconnect.example.com", host: "keyconnect.example.com", footer: "signed_out", footer_text: "Signed out", notices: [] });
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+});
+
+test("12.44 ended gift leaves the sharing line", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); fx.accounts = [own("a2", "Claude Max", { sharing_enabled: true, gifts_given: [giftTo("Ana Silva", "10")] })];
+  await open(page, fx);
+  await expect(page.getByText("Group can use it up to 60%, Ana gets 10%", { exact: true })).toBeVisible();
+  fx.accounts[0].gifts_given = [];
+  await emit(page, "kc://event", { id: 7, type: "gift.ended", data: { gift_id: "g-Ana Silva", reason: "expired" } });
+  await expect(page.getByText("Group can use it up to 60%", { exact: true })).toBeVisible();
+});
+
+test("12.57 declining an Open in app link contacts nothing", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const hosts = new Set<string>();
+  page.on("request", (r) => hosts.add(new URL(r.url()).host));
+  await open(page, fixtures(), { setup: true, server: null, pending_link: { kind: "confirm", host: "keyconnect.example.com", text: "Connect to keyconnect.example.com?" } });
+  await expect(page.getByRole("heading", { name: "Connect to keyconnect.example.com?" })).toBeVisible();
+  await page.getByRole("button", { name: "No" }).click();
+  await emit(page, "kc://status", { setup: true, server: null, pending_link: null, footer: "signed_out", footer_text: "Signed out", notices: [] });
+  await expect(page.getByRole("heading", { name: "Connect to your server" })).toBeVisible();
+  const calls = await page.evaluate(() => (globalThis as any).kcCalls.filter((c: any) => c.cmd === "answer_link"));
+  expect(calls).toEqual([{ cmd: "answer_link", args: { yes: false } }]);
+  expect([...hosts]).toEqual(["127.0.0.1:4798"]);
+});
+
+test("12.58 unsaved sharing edits are dropped when the popover closes", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); await open(page, fx);
+  await page.getByRole("button", { name: /Claude Max/ }).click();
+  const slider = page.getByRole("slider", { name: "Don't let others go over" });
+  await slider.fill("70");
+  await expect(page.getByText("Others can use your tokens until 70% are used. The other 30% stay yours unless you give away what you won't use.")).toBeVisible();
+  await page.locator('[data-bind="spare"]').check();
+  await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: false, configurable: true }); });
+  await page.getByRole("button", { name: /Claude Max/ }).click();
+  await expect(page.getByRole("slider", { name: "Don't let others go over" })).toHaveValue("60");
+  await expect(page.locator('[data-bind="spare"]')).not.toBeChecked();
+  expect(fx.writes).toEqual([]);
+});
+
+test("12.60 answer from the notification updates the open popover", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); fx.asks.incoming = [ask("r1", "Ana Silva"), ask("r2", "Kenji Watanabe")];
+  await open(page, fx);
+  await page.getByRole("tab", { name: /Asks/ }).click();
+  await expect(page.getByText("Ana asks: can I get 10% of your Claude Max every week?")).toBeVisible();
+  // The Rust notification handler answered on the server, then asks the view to reload.
+  fx.asks.incoming = fx.asks.incoming.filter((a: any) => a.ask_id !== "r1");
+  fx.accounts[1].gifts_given = [giftTo("Ana Silva", "10")];
+  await emit(page, "kc://event", { id: 9, type: "gift.started", data: {} });
+  await expect(page.getByText("Ana asks: can I get 10% of your Claude Max every week?")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: /Asks/ }).locator(".count")).toHaveText("1");
+  await page.getByRole("tab", { name: "Accounts" }).click();
+  await page.getByRole("button", { name: /Claude Max/ }).click();
+  await expect(page.getByText("Ana Silva · 10% every week")).toBeVisible();
+});
+
+test("12.69 failed save shows no saved message", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); fx.fail = { "PUT /api/app/accounts/a2/sharing": 500 };
+  await open(page, fx);
+  await page.getByRole("button", { name: /Claude Max/ }).click();
+  await page.getByRole("slider", { name: "Don't let others go over" }).fill("70");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Something went wrong" })).toBeVisible();
+  await expect(page.getByText(/Saved\. Others stop at/)).toHaveCount(0);
+});
+
+test("12.63 every screen passes axe and has no em dash", async ({ page }) => {
+  const fx = fixtures();
+  fx.asks = { incoming: [ask("r1", "Ana Silva")], outgoing: [{ ...ask("o1", "Ben Miller", "20"), owner: person("Kenji Watanabe"), account_label: "Gemini Pro" }] };
+  fx.askable = [{ account_id: "k1", label: "Gemini Pro", owner: person("Kenji Watanabe"), unit: "pct", window_label: "day", max_amount: "50", can_ask: true, reason: null }];
+  const check = async (what: string) => {
+    const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(r.violations.map((v) => `${what}: ${v.id} ${v.nodes.map((n) => n.target).join(",")}`)).toEqual([]);
+    expect(await page.locator("body").innerText()).not.toContain("\u2014");
+  };
+  await open(page, fx);
+  await page.getByRole("button", { name: /Claude Max/ }).click();
+  await check("accounts");
+  await page.getByRole("button", { name: "Ask Kenji" }).click();
+  await check("ask sheet");
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: /Asks/ }).click();
+  await check("asks");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await check("settings");
+  for (const step of [0, 1]) {
+    await emit(page, "kc://status", { setup: true, server: step ? "https://keyconnect.example.com" : null, footer: "signed_out", footer_text: "Signed out", notices: [], pending_link: null });
+    await check(`wizard ${step}`);
+  }
+});

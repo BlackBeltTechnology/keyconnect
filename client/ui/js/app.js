@@ -1,0 +1,503 @@
+// KeyConnect desktop app view, ported 1:1 from mockups/app/js/app.js (design D13, D15). The webview is the popover;
+// tray menu and system notifications are native (Rust). Data comes from `/api/app/*` through bridge.js; the mockup's
+// fixtures, mockup bar, simulated tray menu and notifications are gone.
+import { html, toString, cls } from "./html.js";
+import { on, call, api } from "./bridge.js";
+
+const mqLight = matchMedia("(prefers-color-scheme: light)"), mqMore = matchMedia("(prefers-contrast: more)");
+const resolveTheme = (pref) => (pref === "system" ? (mqMore.matches ? "contrast" : mqLight.matches ? "light" : "dark") : pref);
+
+const NO_ROOM = "Not enough room left to give";
+const FIVE_ASKS = "You have 5 open asks. Wait for an answer first.";
+const state = {
+  status: null, screen: "accounts", step: 0, signin: "idle", setupError: "", open: {}, sheet: null, toast: null, draft: {},
+  me: null, accounts: [], gifts: { received: [], given: [] }, queue: [], askable: [], asks: { incoming: [], outgoing: [] },
+  providers: [], theme: localStorage.getItem("kc-app-theme-pref") || "system",
+  prefs: { asks: true, answers: true, login_expiry: true, gift_almost_gone: false },
+};
+
+/* ---------- helpers ---------- */
+const icon = (n) => html`<svg class="icon" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const btn = ({ label, ic, kind = "", action, arg = "", title, disabled }) =>
+  html`<button type="button" class="${cls("btn", kind, !label && "icon-only")}" data-action="${action}" data-arg="${arg}" ${title ? html`title="${title}" aria-label="${title}"` : ""} ${disabled ? "disabled" : ""}>${ic ? icon(ic) : ""}${label || ""}</button>`;
+const first = (name) => String(name || "").split(" ")[0];
+const initials = (name) => String(name || "").split(" ").map((p) => p[0]).join("").slice(0, 2);
+const short = (label) => String(label || "").split(/\s+/).map((p) => p[0]).join("").slice(0, 2);
+const group = () => state.me?.group?.name || "your group";
+const num = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
+const floor5 = (v) => Math.floor((v + 1e-9) / 5) * 5;
+const amt = (amount, unit) => (unit === "usd" ? `$${num(amount)}` : `${num(amount)}%`);
+const every = (window) => (window ? `every ${window}` : "every reset");
+const binding = (a) => (a.windows || []).reduce((m, w) => ((w.used_pct ?? -1) > (m?.used_pct ?? -1) ? w : m), null);
+const shareable = (a) => !["rate_limited", "unlimited"].includes(a.plan);
+const giftSum = (a) => (a.gifts_given || []).reduce((s, g) => s + (num(g.amount) || 0), 0);
+const usageUnknown = (a) => a.sharing_enabled && (a.windows || []).some((w) => !w.known);
+function inTime(iso) {
+  if (!iso) return "";
+  const m = Math.max(0, Math.round((new Date(iso) - Date.now()) / 60000));
+  if (m < 60) return `${m} min`;
+  if (m < 24 * 60) return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+  const d = Math.round(m / 1440);
+  return `${d} ${d === 1 ? "day" : "days"}`;
+}
+function ago(iso) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+  if (m < 1) return "Just now";
+  if (m < 60) return `${m} min ago`;
+  if (m < 1440) return `${Math.floor(m / 60)} h ago`;
+  const d = Math.floor(m / 1440);
+  return d === 1 ? "Yesterday" : `${d} days ago`;
+}
+const DUR = { "1d": "1 day", "1w": "1 week", until_stopped: "Until stopped" };
+const sharingLine = (a) => {
+  if (!a.sharing_enabled && !(a.gifts_given || []).length) return "Only you use it";
+  return [a.sharing_enabled ? `Group can use it up to ${a.limit_pct}%` : "", ...(a.gifts_given || []).map((g) => `${first(g.receiver.name)} gets ${amt(g.amount, g.unit)}`)]
+    .filter(Boolean).join(", ");
+};
+const limitBounds = (a) => ({ min: a.limit_min_pct ?? Math.max(10, Math.ceil((giftSum(a) - 1e-9) / 5) * 5), max: a.limit_max_pct ?? 80 });
+const say = (v) => `Others can use your tokens until ${v}% are used. The other ${100 - v}% stay yours unless you give away what you won't use.`;
+const openAsks = () => state.asks.outgoing.filter((o) => o.status === "open");
+
+/** Usage of a window: split by who used it when the server sends it, else one bar; dynamic widths set after render. */
+const split = (a, w) => {
+  if (!w) return "";
+  const used = Math.round(w.used_pct ?? 0);
+  const items = w.owner_pct !== undefined
+    ? [["owner", "You", w.owner_pct], ["grant", "Your gifts", w.gifts_pct], ["public", "Group", w.group_pct]].filter((i) => i[2] > 0)
+    : [["owner", "Used", used]].filter((i) => i[2] > 0);
+  const stop = a.sharing_enabled || (a.gifts_given || []).length ? a.limit_pct : null;
+  return html`<div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${used}" aria-label="${a.label}: ${used}% of this ${w.window} window used${stop ? `, others stop at ${stop}%` : ""}">
+      ${items.map(([k, , p]) => html`<i class="${k}" data-w="${p}"></i>`)}${stop ? html`<span class="stop" data-l="${stop}" title="Others stop here"></span>` : ""}</div>
+    ${items.length ? html`<div class="key">${items.map(([k, l, p]) => html`<span><i class="${k}"></i>${l} <b>${Math.round(p)}%</b></span>`)}${stop ? html`<span><i class="stop-key"></i>Others stop at <b>${stop}%</b></span>` : ""}</div>` : ""}`;
+};
+const giftStyle = (used, gift) => (used * 100 >= 90 * gift - 1e-9 ? "danger" : used * 100 >= 75 * gift - 1e-9 ? "warn" : "mine");
+const myBar = (g) => {
+  const gift = num(g.amount) || 1; const used = g.used_pct ?? 0;
+  return html`<div class="bar" role="meter" aria-valuemin="0" aria-valuemax="${gift}" aria-valuenow="${used}" aria-label="Your tokens from ${g.account_label}">
+    <i class="${giftStyle(used, gift)}" data-w="${Math.min(100, (used / gift) * 100)}"></i></div>`;
+};
+
+/* ---------- screens ---------- */
+const STEPS = ["Server", "Sign in", "Notifications", "Background"];
+const PREFS = [["asks", "Someone asks you for tokens", "Say yes or no right in the notification"], ["answers", "Someone answers your ask"], ["login_expiry", "A login is about to expire", "One click to sign in again"], ["gift_almost_gone", "Tokens someone gives you are almost gone"]];
+const sw = (k, label, sub, action = "pref") => html`<label class="row u-py2"><span class="grow"><span class="u-block">${label}</span>${sub ? html`<span class="sub">${sub}</span>` : ""}</span><input type="checkbox" class="switch" ${(k === "autostart" ? state.status?.autostart : state.prefs[k]) ? "checked" : ""} data-action="${action}" data-arg="${k}"></label>`;
+function setup() {
+  const st = state.step; const waiting = state.signin === "waiting"; const link = state.status?.pending_link;
+  const err = state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : "";
+  const body = [
+    () => link ? html`<h1>${link.text}</h1><p class="muted">KeyConnect connects only after you confirm.</p>
+        <div class="actions">${btn({ label: "No", kind: "ghost", action: "link", arg: "no" })}${btn({ label: "Connect", kind: "primary", action: "link", arg: "yes" })}</div>`
+      : html`<h1>Connect to your server</h1><p class="muted">Easiest: on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>
+      <label class="field"><span class="label">Or enter the server address</span><input class="input" id="server-addr" placeholder="https://keyconnect.example.com" aria-label="Server address" autocomplete="url"></label>${err}`,
+    () => waiting ? html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Your company sign-in (Keycloak) opened in the browser.</p>`
+      : html`<h1>Sign in</h1><p class="muted">Opens your company sign-in (Keycloak) in the browser. The app never sees your password.</p>${err}`,
+    () => html`<h1>What should notify you?</h1><div class="card u-px3">${PREFS.map(([k, l, s]) => sw(k, l, s))}</div>`,
+    () => html`<h1>Runs in the background</h1><p class="muted">KeyConnect lives in the menu bar (system tray on Windows and Linux). Click the icon for quick actions. Tools connect through <b>API access</b> on the website, not through this app.</p>
+      <div class="card u-px3">${sw("autostart", "Open at login", "", "autostart")}</div>`,
+  ][st]();
+  const next = st === 0 && link ? null : st === 1 ? (waiting ? null : btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin" })) : btn({ label: st === 3 ? "Done" : "Continue", kind: "primary", action: "step", arg: st + 1 });
+  return html`<div class="setup">
+    <ol class="steps" aria-label="Setup steps">${STEPS.map((x, i) => html`<li class="${i < st ? "done" : i === st ? "now" : ""}" ${i === st ? html`aria-current="step"` : ""}><span>${i < st ? icon("check") : i + 1}</span>${x}</li>`)}</ol>
+    <div class="setup-body">${body}</div>
+    <div class="actions">${st > 0 && !waiting ? btn({ label: "Back", kind: "ghost", action: "step", arg: st - 1 }) : waiting ? btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" }) : html`<span></span>`}${next || ""}</div>
+  </div>`;
+}
+
+function head(title, back) {
+  return html`<div class="app-head">
+    ${back ? btn({ ic: "chevron-left", kind: "ghost", action: "go", arg: back, title: "Back" }) : html`<span class="mark">K</span>`}
+    <h1>${title}</h1>
+    ${back ? "" : btn({ ic: "settings", kind: "ghost", action: "go", arg: "settings", title: "Settings" })}
+  </div>`;
+}
+
+function tabs() {
+  const n = state.asks.incoming.filter((r) => r.status === "open").length;
+  return html`<div class="tabs" role="tablist" aria-label="Sections">
+    <button class="tab" role="tab" aria-selected="${state.screen === "accounts"}" data-action="go" data-arg="accounts">Accounts</button>
+    <button class="tab" role="tab" aria-selected="${state.screen === "requests"}" data-action="go" data-arg="requests">Asks${n ? html`<span class="count" aria-label="${n} waiting">${n}</span>` : ""}</button>
+  </div>`;
+}
+
+function ownRow(a) {
+  const open = state.open[a.id]; const w = binding(a); const b = limitBounds(a);
+  const d = state.draft[a.id] || (state.draft[a.id] = { open: a.sharing_enabled, limit: a.limit_pct ?? b.max, spare: a.leftovers_enabled });
+  const gives = a.gifts_given || [];
+  const sub = a.status === "needs_login" ? html`<span class="badge danger">${icon("alert-triangle")}Sign in again</span>`
+    : a.paused_by === "admin" ? html`<span class="badge danger">${icon("alert-triangle")}Paused by an admin</span>`
+    : usageUnknown(a) ? html`<span class="sub">Usage unknown, shared use paused</span>` : html`<span class="sub">${sharingLine(a)}</span>`;
+  return html`<div class="card">
+    <button class="row row-btn" data-action="toggle" data-arg="${a.id}" aria-expanded="${!!open}">
+      <span class="logo" aria-hidden="true">${short(a.label)}</span>
+      <span class="grow"><span class="title u-block">${a.label}</span>${sub}</span>
+      <span class="free"><b>${a.left_pct === null ? "?" : `${Math.round(a.left_pct)}%`}</b><span class="sub">left</span></span>
+    </button>
+    <div class="u-pad-bar">${split(a, w)}${w?.reset_at ? html`<p class="hint u-mt2px">New tokens in ${inTime(w.reset_at)}</p>` : ""}</div>
+    ${open ? html`<div class="expand">
+      <label class="kv u-center"><span class="u-text">Let my group use it</span><input type="checkbox" class="switch" ${d.open ? "checked" : ""} data-bind="open" data-arg="${a.id}"></label>
+      ${!shareable(a) ? "" : d.open || gives.length ? html`<div class="field">
+        <div class="kv"><label for="lim-${a.id}">Don't let others go over</label><span class="mid-pct" data-out="lim-${a.id}">${d.limit}%</span></div>
+        <input type="range" id="lim-${a.id}" min="${b.min}" max="${b.max}" step="5" value="${d.limit}" data-bind="limit" data-arg="${a.id}">
+        <p class="say" data-out="say-${a.id}">${say(d.limit)}</p></div>
+      <label class="kv u-start u-gap3"><span><span class="u-text u-block">Give away what I won't use</span><span class="hint">Just before new tokens arrive, others can use what's left over. You couldn't use it anyway.</span></span><input type="checkbox" class="switch" ${d.spare ? "checked" : ""} data-bind="spare" data-arg="${a.id}"></label>` : html`<p class="hint">Only you can use it. Turn this on to let people in ${group()} use some of your tokens.</p>`}
+      ${shareable(a) && gives.length ? html`<div class="field"><span class="label">You give</span>
+        ${gives.map((g) => html`<div class="kv u-center"><span class="u-text">${g.receiver.name} · ${amt(g.amount, g.unit)} ${every(g.window_label)}</span>${btn({ label: "Stop", kind: "ghost sm", action: "revoke", arg: `${a.id}:${g.gift_id}` })}</div>`)}</div>` : ""}
+      <div class="actions">${btn({ label: "Disconnect", kind: "ghost sm danger-text", action: "disconnect", arg: a.id })}${btn({ label: "Save", kind: "primary sm", action: "save-share", arg: a.id })}</div>
+    </div>` : ""}
+  </div>`;
+}
+
+function sharedRow(g) {
+  const askable = state.askable.find((x) => x.account_id === g.account_id);
+  return html`<div class="card"><div class="row u-pb0">
+      <span class="logo" aria-hidden="true">${short(g.account_label)}</span>
+      <span class="grow"><span class="title u-block">${g.account_label}</span><span class="sub">${first(g.giver.name)} gives you ${amt(g.amount, g.unit)} ${every(g.window_label)}</span></span>
+      <span class="free"><b>${g.left_pct === null ? "?" : `${Math.round(g.left_pct)}%`}</b><span class="sub">left for you</span></span></div>
+    <div class="u-pad-bar">${myBar(g)}
+      <div class="kv u-xs u-center"><span>You used ${amt(g.used_pct ?? 0, g.unit)}${g.reset_at ? ` · new tokens in ${inTime(g.reset_at)}` : ""}</span>${askable ? btn({ label: "Ask for more", kind: "ghost sm", action: "request", arg: g.account_id }) : ""}</div></div>
+  </div>`;
+}
+
+function otherRow(x) {
+  const pend = state.asks.outgoing.find((o) => o.account_id === x.account_id && o.status === "open");
+  const who = first(x.owner.name); const full = openAsks().length >= 5;
+  const reason = full ? FIVE_ASKS : x.can_ask ? "" : x.reason || "";
+  return html`<div class="card"><div class="row">
+    <span class="logo" aria-hidden="true">${short(x.label)}</span>
+    <span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${x.owner.name}${reason ? ` · ${reason}` : ""}</span></span>
+    ${pend ? html`<span class="badge accent">${icon("hourglass")}Asked for ${amt(pend.amount, pend.unit)}</span>`
+      : btn({ label: `Ask ${who}`, kind: "sm", action: "request", arg: x.account_id, disabled: !x.can_ask || full })}
+  </div></div>`;
+}
+
+function chainCard() {
+  const items = state.queue.filter((q) => q.kind !== "spare"); const n = items.length;
+  const row = (q, i) => {
+    const own = q.kind === "own"; const a = own ? state.accounts.find((x) => x.id === q.account_id) : null;
+    const g = own ? null : state.gifts.received.find((x) => x.gift_id === q.gift_id);
+    const name = own ? a?.label : g?.account_label;
+    const sub = own ? `Your account · ${a?.left_pct === null || !a ? "?" : Math.round(a.left_pct)}% left`
+      : g ? `${first(g.giver.name)} gives you ${amt(g.amount, g.unit)} ${every(g.window_label)} · ${g.ends_at ? `ends in ${inTime(g.ends_at)}` : "until stopped"}` : "";
+    return html`<li class="${q.new ? "fresh" : ""}"><span class="n">${i + 1}</span><span class="logo" aria-hidden="true">${short(name)}</span><span class="grow"><span class="title u-block">${name}${q.new ? html` <span class="badge accent">New</span>` : ""}</span><span class="sub">${sub}</span></span>
+      ${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${name} up`, disabled: i === 0 })}${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${name} down`, disabled: i === n - 1 })}</li>`;
+  };
+  return html`<div class="section"><div class="section-head"><h2>Your queue</h2></div>
+    <div class="card chain"><p class="hint u-pad-hint">KeyConnect uses number 1 first. When it runs out, it moves to the next. When someone says yes, their gift joins the end; when a gift ends, it leaves by itself.</p>
+      <ol aria-label="Your queue">${items.map(row)}
+        <li class="last"><span class="n">${n + 1}</span><span class="logo" aria-hidden="true">${icon("users")}</span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">Always last · shared accounts in ${group()}</span></span></li></ol></div></div>`;
+}
+
+function notices() {
+  const s = state.status || {};
+  const list = [...(s.must_update ? ["KeyConnect must be updated before it can talk to your server. The update installs by itself, or download it from the Desktop app page."] : []), ...(s.notices || [])];
+  return list.map((n) => html`<div class="card notice" role="status">${icon("alert-triangle")}<span class="grow">${n}</span>${s.must_update && list[0] === n ? "" : btn({ ic: "x", kind: "ghost sm", action: "dismiss", arg: n, title: "Dismiss" })}</div>`);
+}
+
+function accountsScreen() {
+  if (!state.accounts.length && !state.gifts.received.length) return html`${notices()}<div class="empty">${icon("plug")}<p>No accounts yet. Connect a subscription you pay for, or ask someone in ${group()} for some of their tokens.</p>${btn({ label: "Connect account", ic: "plus", kind: "primary", action: "connect" })}</div>`;
+  return html`${notices()}
+    <div class="section"><div class="section-head"><h2>Your accounts</h2>${btn({ label: "Connect", ic: "plus", kind: "ghost sm", action: "connect" })}</div>${state.accounts.map(ownRow)}</div>
+    ${state.gifts.received.length ? html`<div class="section"><div class="section-head"><h2>People give you</h2></div>${state.gifts.received.map(sharedRow)}</div>` : ""}
+    ${chainCard()}
+    <div class="section"><div class="section-head"><h2>Ask someone in ${group()}</h2></div>${state.askable.map(otherRow)}</div>`;
+}
+
+function incomingCard(r) {
+  const max = r.room_ok === false ? 0 : floor5(num(r.max_give) ?? num(r.amount));
+  const unit = r.unit === "usd" ? "$" : "%"; const fmt = (v) => (unit === "$" ? `$${v}` : `${v}%`);
+  const d = state.draft[r.ask_id] || (state.draft[r.ask_id] = { amount: Math.min(floor5(num(r.amount)), max) });
+  return html`<div class="card u-askcard">
+    <div class="row u-p0 u-start"><span class="avatar" aria-hidden="true">${initials(r.asker.name)}</span>
+      <span class="grow"><span class="title u-block u-wrap">${first(r.asker.name)} asks: can I get ${amt(r.amount, r.unit)} of your ${r.account_label} ${every(r.window_label)}?</span><span class="sub">${r.duration === "until_stopped" ? "Until you stop it" : `For ${DUR[r.duration]}`} · ${ago(r.created_at)}</span></span></div>
+    ${r.message ? html`<p class="note">"${r.message}"</p>` : ""}
+    ${max < 5 ? html`<p class="hint">Less than 5% is left to give: your gifts already fill what others may use.</p>`
+      : html`<div class="field"><div class="kv"><label for="g-${r.ask_id}">Give ${first(r.asker.name)}</label><span class="mid-pct" data-out="g-${r.ask_id}">${fmt(d.amount)}</span></div>
+      <input type="range" id="g-${r.ask_id}" min="5" max="${max}" step="5" value="${d.amount}" data-bind="grant" data-arg="${r.ask_id}" data-unit="${unit}">
+      <p class="hint">Fresh ${every(r.window_label)}. It comes out of what others may use, so the rest stays yours.</p></div>`}
+    <div class="actions">${btn({ label: "No thanks", kind: "sm", action: "decline", arg: r.ask_id })}${max < 5 ? btn({ label: NO_ROOM, kind: "sm", action: "grant", arg: r.ask_id, disabled: true })
+      : html`<button type="button" class="btn primary sm" data-action="grant" data-arg="${r.ask_id}" data-out="gb-${r.ask_id}">Yes, give ${fmt(d.amount)}</button>`}</div>
+  </div>`;
+}
+
+function requestsScreen() {
+  const st = { open: ["accent", "hourglass", "Waiting"], yes: ["ok", "circle-check", "Said yes"], no: ["", "circle-x", "Said no"], expired: ["", "circle-x", "Expired"], closed: ["", "circle-x", "Closed"] };
+  const incoming = state.asks.incoming.filter((r) => r.status === "open");
+  return html`${notices()}
+    <div class="section"><div class="section-head"><h2>People asking you</h2></div>
+      ${incoming.length ? incoming.map(incomingCard) : html`<div class="card empty u-p4">${icon("circle-check")}<p>Nobody is asking right now.</p></div>`}</div>
+    <div class="section"><div class="section-head"><h2>You asked</h2></div>
+      ${state.asks.outgoing.length ? state.asks.outgoing.map((o) => { const [tone, ic, label] = st[o.status] || st.closed;
+        return html`<div class="card"><div class="row u-start"><span class="logo" aria-hidden="true">${short(o.account_label)}</span>
+          <span class="grow"><span class="title u-block">${o.account_label}</span><span class="sub">You asked ${first(o.owner.name)} for ${amt(o.amount, o.unit)} ${every(o.window_label)} · ${ago(o.created_at)}</span>
+            ${o.message ? html`<p class="sub u-mt1">"${o.message}"</p>` : ""}</span>
+          <span class="badge ${tone}">${icon(ic)}${label}</span></div></div>`; })
+        : html`<p class="hint">You haven't asked anyone yet.</p>`}</div>`;
+}
+
+function settingsScreen() {
+  const theme = (t, l) => html`<button type="button" aria-pressed="${state.theme === t}" data-action="theme" data-arg="${t}">${l}</button>`;
+  const me = state.me || {}; const s = state.status || {};
+  return html`
+    <div class="card"><div class="row"><span class="avatar" aria-hidden="true">${initials(me.name)}</span><span class="grow"><span class="title u-block">${me.name || ""}</span><span class="sub">${me.email || ""}</span></span></div>
+      <div class="u-pad-bar chips"><span class="badge">${group()}</span><span class="hint u-ml1">You see and share only inside your group</span></div></div>
+    <div class="section"><div class="card">
+      <div class="row"><span class="grow"><span class="title u-block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><button type="button" class="btn sm" data-action="page" data-arg="api-access">${icon("external-link")}Open</button></div></div></div>
+    <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
+      <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" ${s.autostart ? "checked" : ""} data-action="autostart"></label>
+      <div class="u-px3">${PREFS.map(([k, l, sub]) => sw(k, l, sub, "pref-save"))}</div>
+      <label class="row field"><span class="grow"><span class="title u-block">Device name</span><span class="sub">Shown in your devices list on the website from the next sign-in</span></span><input class="input u-w260" id="device-label" maxlength="64" placeholder="${s.os_name || ""}" value="${s.device_label || ""}" aria-label="Device name"></label>
+      <button class="row row-btn" data-action="rerun"><span class="grow"><span class="title u-block">Run setup again</span><span class="sub">Server, sign-in, notifications, open at login</span></span>${icon("chevron-right")}</button>
+      <div class="row"><span class="grow" id="theme-l">Theme</span><div class="seg u-w260" role="group" aria-labelledby="theme-l">${theme("system", "System")}${theme("light", "Light")}${theme("dark", "Dark")}${theme("contrast", "High contrast")}</div></div>
+    </div></div>
+    <div class="section"><div class="card">
+      <div class="row"><span class="grow"><span class="title u-block">Usage metrics</span><span class="sub">Your and your group's requests, tokens and costs, in the browser</span></span><button type="button" class="btn sm" data-action="page" data-arg="metrics">${icon("external-link")}Open</button></div>
+    </div></div>
+    <div class="section actions u-between"><span class="hint">${s.host || ""}</span>${btn({ label: "Sign out", ic: "logout", kind: "sm", action: "signout" })}</div>`;
+}
+
+/* ---------- sheets ---------- */
+function sheet() {
+  const s = state.sheet; if (!s) return "";
+  let body;
+  if (s.type === "request") {
+    const x = state.askable.find((y) => y.account_id === s.account); const who = first(x.owner.name);
+    const usd = x.unit === "usd"; const fmt = (v) => (usd ? `$${v}` : `${v}%`); const per = usd ? "every week" : every(x.window_label);
+    body = html`<div class="sheet-head"><h2 id="sheet-t">Ask ${who} for tokens</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
+      <div class="row card"><span class="logo" aria-hidden="true">${short(x.label)}</span><span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${x.owner.name}</span></span></div>
+      <div class="field"><div class="kv u-baseline"><label for="rq-pct">How much ${per}?</label><span class="big-pct" data-out="rq-pct">${fmt(s.amount)}</span></div>
+        <input type="range" id="rq-pct" min="5" max="${Math.max(5, floor5(num(x.max_amount)))}" step="5" value="${s.amount}" data-bind="req" data-unit="${usd ? "$" : "%"}"></div>
+      <div class="field"><span class="label" id="dur-l">For how long?</span><div class="seg" role="group" aria-labelledby="dur-l">${Object.entries(DUR).map(([k, l]) => html`<button type="button" aria-pressed="${s.duration === k}" data-action="duration" data-arg="${k}">${l}</button>`)}</div></div>
+      <label class="field"><span class="label">Message for ${who} (optional)</span><textarea class="input" placeholder="What do you need it for?" maxlength="200" data-bind="note">${s.note}</textarea></label>
+      <p class="hint">If ${who} says yes, you get this much fresh ${per}. When it runs out, KeyConnect uses your next source.</p>
+      <div class="actions">${btn({ label: "Cancel", kind: "ghost", action: "close" })}${btn({ label: "Send", kind: "primary", action: "send-request", disabled: s.note.length > 200 })}</div>`;
+  } else if (s.type === "connect") {
+    const p = state.providers.find((x) => x.id === s.provider);
+    const back = btn({ label: "Back", kind: "ghost", action: "pick", arg: "" });
+    const money = p ? html`${p.needs_weekly_budget ? html`<label class="field"><span class="label">Weekly budget in dollars</span><input class="input" id="budget" inputmode="numeric" placeholder="100" value="${s.budget ?? ""}"></label>` : ""}
+      <label class="field"><span class="label">Monthly fee in dollars (optional)</span><input class="input" id="fee" inputmode="decimal" value="${s.fee ?? p.default_fee_usd ?? ""}"></label>` : "";
+    const err = s.error ? html`<p class="hint error" role="alert">${s.error}</p>` : "";
+    body = html`<div class="sheet-head"><h2 id="sheet-t">${p ? `Connect ${p.name}` : "Connect an account"}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
+      ${!p ? html`<p class="hint">Pick the subscription or API you own. You decide later how much others may use.</p>
+          <div class="provider-pick">${state.providers.map((x) => html`<button type="button" data-action="pick" data-arg="${x.id}"><span class="logo" aria-hidden="true">${short(x.name)}</span>${x.name}</button>`)}</div>`
+        : s.phase === "browser" ? html`<div class="empty u-p3"><div class="spinner" role="status" aria-label="Waiting"></div><p>Sign in to ${p.name} in the browser window that just opened. KeyConnect stores the login on the server, never on this computer.</p></div>${err}<div class="actions">${back}</div>`
+        : s.phase === "device" ? html`<p class="hint">Open ${s.device.verification_uri} and enter this code:</p><div class="code" aria-label="Device code">${s.device.user_code}</div>${err}
+          <div class="actions">${back}${btn({ label: "Copy and open", ic: "copy", action: "device-open" })}</div>`
+        : p.login === "api_key" ? html`<label class="field"><span class="label">API key</span><input class="input" id="api-key" type="password" placeholder="sk-..." autocomplete="off"></label>${money}
+          <p class="hint">For pay-per-token keys you share a dollar amount per week instead of a percentage.</p>${err}
+          <div class="actions">${back}${btn({ label: "Connect", kind: "primary", action: "connect-go" })}</div>`
+        : html`${money}<p class="hint">KeyConnect stores the login on the server, never on this computer.</p>${err}<div class="actions">${back}${btn({ label: "Continue", kind: "primary", action: "connect-go" })}</div>`}`;
+  }
+  return html`<div class="scrim" data-action="close"></div><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-t">${body}</div>`;
+}
+
+/* ---------- shell ---------- */
+function windowView() {
+  const s = state.status || {};
+  if (state.screen === "setup") return html`<div class="window app" role="application" aria-label="KeyConnect setup">${setup()}</div>`;
+  const main = { accounts: accountsScreen, requests: requestsScreen, settings: settingsScreen }[state.screen]();
+  const title = { settings: "Settings" }[state.screen];
+  const back = { settings: "accounts" }[state.screen];
+  return html`<div class="window popover app" role="application" aria-label="KeyConnect">
+    ${head(title || "KeyConnect", back)}${title ? "" : tabs()}
+    <main class="body" id="body">${main}</main>
+    <div class="foot ${s.footer || ""}"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis" data-testid="footer">${s.footer_text || ""}</span></div>
+    ${sheet()}
+    ${state.toast ? html`<div class="toast" role="status">${icon("circle-check")}${state.toast}</div>` : ""}
+  </div>`;
+}
+
+let toastTimer;
+function render() {
+  const scroll = document.getElementById("body")?.scrollTop || 0;
+  document.documentElement.dataset.theme = resolveTheme(state.theme);
+  const root = document.getElementById("root");
+  root.innerHTML = toString(windowView());
+  // Dynamic sizes through CSSOM (allowed by the CSP, unlike inline style attributes).
+  root.querySelectorAll("[data-w]").forEach((el) => { el.style.width = `${el.dataset.w}%`; });
+  root.querySelectorAll("[data-l]").forEach((el) => { el.style.left = `${el.dataset.l}%`; });
+  const b = document.getElementById("body"); if (b) b.scrollTop = scroll;
+}
+const toast = (msg) => { state.toast = msg; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { state.toast = null; render(); }, 2600); };
+const errMsg = (e) => (e?.type === "keyconnect_no_room" ? NO_ROOM : e?.message || "That did not work. Try again.");
+
+/* ---------- data ---------- */
+async function load() {
+  const get = (path, key, map = (x) => x) => api("GET", path).then((v) => { state[key] = map(v); }).catch(() => {});
+  await Promise.all([
+    get("/api/app/me", "me", (m) => { state.prefs = { ...state.prefs, ...m.notifications }; return m; }),
+    get("/api/app/accounts", "accounts"), get("/api/app/gifts", "gifts"), get("/api/app/queue", "queue", (q) => q.items),
+    get("/api/app/group/accounts", "askable"), get("/api/app/asks", "asks"), get("/api/app/providers", "providers"),
+  ]);
+  render();
+}
+
+async function applyStatus(s) {
+  const was = state.status;
+  state.status = s;
+  if (s.setup && state.screen !== "setup") { state.screen = "setup"; state.step = s.pending_link || !s.server ? 0 : was ? 1 : 0; }
+  render();
+}
+
+/* ---------- events ---------- */
+const moveQueue = async (i, j) => {
+  const items = state.queue.filter((q) => q.kind !== "spare"); const spare = state.queue.filter((q) => q.kind === "spare");
+  if (j < 0 || j >= items.length) return;
+  [items[i], items[j]] = [items[j], items[i]];
+  const prev = state.queue; state.queue = [...items, ...spare]; render();
+  try { state.queue = (await api("PUT", "/api/app/queue", { items: state.queue })).items; } catch (e) { state.queue = prev; return errMsg(e); }
+};
+const dollars = (v, { whole } = {}) => {
+  const t = String(v ?? "").trim().replace(/^\$/, "").replace(/,/g, "");
+  if (t === "") return null;
+  if (!/^\d+(\.\d{1,2})?$/.test(t) || (whole && !/^\d+$/.test(t))) return NaN;
+  return Number(t);
+};
+async function pollDevice(loginId, interval) {
+  for (;;) {
+    await new Promise((r) => setTimeout(r, Math.max(2, interval) * 1000));
+    if (state.sheet?.loginId !== loginId) return;
+    let st; try { st = await api("GET", `/api/app/logins/${loginId}`); } catch { continue; }
+    if (st.status === "pending") continue;
+    if (st.status === "done") { const p = state.providers.find((x) => x.id === state.sheet.provider); state.sheet = null; await load(); return toast(`${p.name} connected. Not shared until you choose.`); }
+    state.sheet.error = st.status === "expired" ? "The code expired, start again" : st.status === "denied" ? "Sign-in was denied" : st.message || "Sign-in did not finish";
+    return render();
+  }
+}
+
+const actions = {
+  go: (s) => { if (s === "connect") return actions.connect(); if (s === "signin") { state.screen = "setup"; state.step = 1; return; } state.screen = s; state.sheet = null; },
+  toggle: (id) => { state.open[id] = !state.open[id]; delete state.draft[id]; },
+  link: async (yes) => { await call("answer_link", { yes: yes === "yes" }); state.step = yes === "yes" ? 1 : 0; },
+  step: async (n) => {
+    n = +n; state.setupError = "";
+    if (state.step === 0 && n === 1) {
+      const address = document.getElementById("server-addr")?.value || "";
+      try { await call("check_server", { address }); } catch (e) { state.setupError = String(e?.message || e); return; }
+    }
+    if (state.step === 2 && n === 3) { try { await api("PUT", "/api/app/me/notifications", state.prefs); } catch { /* kept locally; Settings retries */ } }
+    if (n > 3) { await call("finish_setup"); state.screen = "accounts"; state.step = 0; await load(); return "Setup done. KeyConnect is in the menu bar."; }
+    state.step = n;
+  },
+  signin: async () => {
+    state.signin = "waiting"; state.setupError = ""; render();
+    try { await call("sign_in"); if (state.signin === "waiting") { state.signin = "idle"; state.step = 2; await load(); } }
+    catch (e) { if (state.signin === "waiting") { state.signin = "idle"; state.setupError = String(e?.message || e); } }
+  },
+  "signin-cancel": async () => { state.signin = "idle"; await call("sign_in_cancel"); },
+  rerun: async () => { await call("rerun_setup"); state.screen = "setup"; state.step = 0; },
+  signout: async () => { await call("sign_out"); state.screen = "setup"; state.step = 0; },
+  request: (id) => { const x = state.askable.find((y) => y.account_id === id); if (!x) return; state.sheet = { type: "request", account: id, amount: Math.min(20, Math.max(5, floor5(num(x.max_amount)))), duration: "1w", note: "" }; },
+  duration: (x) => { state.sheet.duration = x; },
+  "send-request": async () => {
+    const s = state.sheet; const x = state.askable.find((y) => y.account_id === s.account);
+    try { await api("POST", "/api/app/asks", { account_id: s.account, amount: s.amount, duration: s.duration, message: s.note || null }); }
+    catch (e) { return errMsg(e); }
+    state.sheet = null; await load(); return `Sent. ${first(x.owner.name)} gets a notification.`;
+  },
+  connect: () => { state.sheet = { type: "connect", provider: "" }; },
+  pick: (id) => { state.sheet = { type: "connect", provider: id }; },
+  "connect-go": async () => {
+    const s = state.sheet; const p = state.providers.find((x) => x.id === s.provider);
+    const budget = dollars(document.getElementById("budget")?.value, { whole: true }); const fee = dollars(document.getElementById("fee")?.value);
+    s.budget = document.getElementById("budget")?.value; s.fee = document.getElementById("fee")?.value;
+    if (p.needs_weekly_budget && !(Number.isInteger(budget) && budget >= 1 && budget <= 100000)) { s.error = "Enter a weekly budget in whole dollars from $1 to $100,000"; return; }
+    if (Number.isNaN(fee) || (fee !== null && fee < 0)) { s.error = "Enter a fee of $0 or more, or leave it empty"; return; }
+    s.error = "";
+    const money = { ...(p.needs_weekly_budget ? { weekly_budget_usd: budget } : {}), fee_usd: fee };
+    try {
+      if (p.login === "api_key") {
+        await api("POST", "/api/app/accounts", { provider_id: p.id, api_key: document.getElementById("api-key")?.value || "", ...money });
+      } else {
+        s.phase = p.login; render();
+        const r = await call("connect_login", { body: { provider_id: p.id, ...money } });
+        if (r?.kind === "device") { Object.assign(s, { phase: "device", device: r.device, loginId: r.login_id }); pollDevice(r.login_id, r.device.interval_s); return; }
+        if (r?.status && r.status !== "done") { s.error = r.message || "Sign-in did not finish"; return; }
+      }
+    } catch (e) { s.phase = ""; s.error = errMsg(e); return; }
+    state.sheet = null; await load(); return `${p.name} connected. Not shared until you choose.`;
+  },
+  "device-open": () => { navigator.clipboard?.writeText(state.sheet.device.user_code).catch(() => {}); call("open_page", { page: "device", url: state.sheet.device.verification_uri }); return "Code copied"; },
+  close: () => { if (state.sheet?.loginId) api("DELETE", `/api/app/logins/${state.sheet.loginId}`).catch(() => {}); state.sheet = null; },
+  "save-share": async (id) => {
+    const a = state.accounts.find((x) => x.id === id); const d = state.draft[id];
+    try { await api("PUT", `/api/app/accounts/${id}/sharing`, { sharing_enabled: d.open, limit_pct: shareable(a) ? d.limit : null, leftovers_enabled: !!d.spare }); }
+    catch (e) { return errMsg(e); }
+    state.open[id] = false; delete state.draft[id]; await load();
+    return d.open ? `Saved. Others stop at ${d.limit}% of ${a.label}.` : `Saved. Only you use ${a.label}.`;
+  },
+  revoke: async (arg) => {
+    const [id, giftId] = arg.split(":"); const a = state.accounts.find((x) => x.id === id); const g = a.gifts_given.find((x) => x.gift_id === giftId);
+    try { await api("DELETE", `/api/app/gifts/${giftId}`); } catch (e) { return errMsg(e); }
+    await load(); return `${first(g.receiver.name)} no longer gets tokens from ${a.label}`;
+  },
+  disconnect: async (id) => {
+    const a = state.accounts.find((x) => x.id === id);
+    try { await api("DELETE", `/api/app/accounts/${id}`); } catch (e) { return errMsg(e); }
+    await load(); return `${a.label} disconnected`;
+  },
+  "chain-up": (i) => moveQueue(+i, +i - 1),
+  "chain-down": (i) => moveQueue(+i, +i + 1),
+  grant: async (id) => {
+    const r = state.asks.incoming.find((x) => x.ask_id === id); const amount = state.draft[id]?.amount;
+    try { await api("POST", `/api/app/asks/${id}/answer`, { answer: "yes", amount }); } catch (e) { return errMsg(e); }
+    state.asks.incoming = state.asks.incoming.filter((x) => x !== r); load();
+    return `${first(r.asker.name)} now gets ${amt(amount, r.unit)} of ${r.account_label} ${every(r.window_label)}`;
+  },
+  decline: async (id) => {
+    const r = state.asks.incoming.find((x) => x.ask_id === id);
+    try { await api("POST", `/api/app/asks/${id}/answer`, { answer: "no" }); } catch (e) { return errMsg(e); }
+    state.asks.incoming = state.asks.incoming.filter((x) => x !== r); load();
+    return `Told ${first(r.asker.name)} no, nicely`;
+  },
+  theme: (t) => { state.theme = t; localStorage.setItem("kc-app-theme-pref", t); call("set_theme", { theme: t }); },
+  pref: (k) => { state.prefs[k] = !state.prefs[k]; },
+  "pref-save": async (k) => { state.prefs[k] = !state.prefs[k]; try { state.prefs = await api("PUT", "/api/app/me/notifications", state.prefs); } catch (e) { state.prefs[k] = !state.prefs[k]; return errMsg(e); } },
+  autostart: async () => { const on = !state.status.autostart; await call("set_autostart", { on }); state.status = { ...state.status, autostart: on }; },
+  page: (p) => { call("open_page", { page: p }); },
+  dismiss: (n) => { call("dismiss_notice", { text: n }); },
+};
+
+document.addEventListener("click", async (e) => {
+  const el = e.target.closest("[data-action]"); if (!el || el.disabled || el.tagName === "INPUT") return;
+  const fn = actions[el.dataset.action]; if (!fn) return;
+  const msg = await fn(el.dataset.arg); msg ? toast(msg) : render();
+});
+document.addEventListener("change", async (e) => {
+  const el = e.target;
+  if (el.tagName === "INPUT" && el.type === "checkbox" && el.dataset.action) { const msg = await actions[el.dataset.action](el.dataset.arg); msg ? toast(msg) : render(); }
+  if (el.id === "device-label") { try { await call("set_device_label", { label: el.value }); toast("Saved. Used from the next sign-in."); } catch (err) { toast(String(err?.message || err)); } }
+});
+document.addEventListener("input", (e) => {
+  const el = e.target; const b = el.dataset.bind; if (!b) return;
+  const v = el.type === "range" ? +el.value : el.value;
+  const out = (k, t) => document.querySelectorAll(`[data-out="${k}"]`).forEach((n) => { n.textContent = t; });
+  const fmt = (x) => (el.dataset.unit === "$" ? `$${x}` : `${x}%`);
+  if (b === "limit") { state.draft[el.dataset.arg].limit = v; out(`lim-${el.dataset.arg}`, `${v}%`); out(`say-${el.dataset.arg}`, say(v)); }
+  if (b === "open" || b === "spare") { state.draft[el.dataset.arg][b] = el.checked; if (b === "open") render(); }
+  if (b === "grant") { state.draft[el.dataset.arg].amount = v; out(`g-${el.dataset.arg}`, fmt(v)); out(`gb-${el.dataset.arg}`, `Yes, give ${fmt(v)}`); }
+  if (b === "req") { state.sheet.amount = v; out("rq-pct", fmt(v)); }
+  if (b === "note") { state.sheet.note = v; }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.sheet) { actions.close(); render(); } });
+// Closing the popover drops unsaved sharing edits (changes apply only on Save).
+document.addEventListener("visibilitychange", () => { if (document.hidden) { state.draft = {}; state.open = {}; state.sheet = null; render(); } });
+
+on("kc://status", applyStatus);
+on("kc://refresh", load);
+on("kc://go", (s) => { if (actions.go(s) !== undefined) return; render(); });
+on("kc://event", async (ev) => {
+  if (ev.type === "gift.ended") {
+    const g = state.gifts.received.find((x) => x.gift_id === ev.data.gift_id);
+    if (g) { await load(); return toast(`${first(g.giver.name)}'s gift on ${g.account_label} ended. It left your queue.`); }
+  }
+  load();
+});
+
+[mqLight, mqMore].forEach((m) => m.addEventListener("change", () => { if (state.theme === "system") render(); }));
+fetch("vendor/icons.svg").then((r) => r.text()).then(async (svg) => {
+  const d = document.createElement("div"); d.hidden = true; d.innerHTML = svg; document.body.prepend(d);
+  const s = await call("status");
+  if (s.theme && s.theme !== "system" && !localStorage.getItem("kc-app-theme-pref")) state.theme = s.theme;
+  state.status = s;
+  if (s.setup) { state.screen = "setup"; state.step = s.server && !s.pending_link ? 1 : 0; render(); } else await load();
+});

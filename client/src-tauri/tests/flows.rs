@@ -180,9 +180,11 @@ async fn refresh_token_never_written_to_files() {
     for (store, remembered) in [(Arc::new(MemoryStore::default()) as Arc<dyn SecretStore>, true), (Arc::new(NoKeychain), false)] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        let mut s = settings::Settings::default();
-        s.server = Some("https://keyconnect.example.com".into());
-        s.used_servers.push("https://keyconnect.example.com".into());
+        let s = settings::Settings {
+            server: Some("https://keyconnect.example.com".into()),
+            used_servers: vec!["https://keyconnect.example.com".into()],
+            ..Default::default()
+        };
         s.save(&path).unwrap();
         let tokens = Tokens::new(Oidc::new("https://keyconnect.example.com/auth/realms/k", "kc-desktop"), store.clone(), "https://keyconnect.example.com");
         tokens.signed_in(TokenResponse { access_token: "at".into(), expires_in: 300, refresh_token: Some(secret.into()) }).await;

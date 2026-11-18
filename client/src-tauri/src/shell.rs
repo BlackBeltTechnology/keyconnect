@@ -242,9 +242,7 @@ async fn attach(app: &AppHandle, conn: Conn) {
     };
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let task = tauri::async_runtime::spawn(events::run(api.clone(), last_id, events::Timing::default(), tx));
-    let task = match task {
-        tauri::async_runtime::JoinHandle::Tokio(t) => t,
-    };
+    let tauri::async_runtime::JoinHandle::Tokio(task) = task;
     shell.lock().await.events_task = Some(task);
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -585,9 +583,17 @@ fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
     if on { l.enable() } else { l.disable() }.map_err(|e| e.to_string())
 }
 
+/// Web client pages (`metrics`, `api-access`) or a provider's device-code page (https only).
 #[tauri::command]
-fn open_page(app: AppHandle, page: String) {
-    open_web(&app, &page);
+fn open_page(app: AppHandle, page: String, url: Option<String>) {
+    match (page.as_str(), url) {
+        ("device", Some(u)) => {
+            if let Ok(u) = login::check_authorize_url(&u) {
+                let _ = app.opener().open_url(u.as_str(), None::<&str>);
+            }
+        }
+        _ => open_web(&app, &page),
+    }
 }
 
 #[tauri::command]

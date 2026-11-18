@@ -177,8 +177,9 @@ fn gen_op(path: &str, method: &str, op: &Value) -> String {
     let auth = path.starts_with("/api/app/");
     let body_arg = if body.is_some() { "Some(body)" } else { "None::<&()>" };
     let summary = op.get("summary").and_then(Value::as_str).unwrap_or("");
+    let path_expr = if fmt_path.contains('{') { format!("&format!(\"{fmt_path}\")") } else { format!("\"{fmt_path}\"") };
     format!(
-        "    /// `{m} {path}` {summary}\n    pub async fn {name}(&self{args}) -> Result<{ret}, ApiError> {{\n        #[allow(unused_mut)] let mut q: Vec<(&str, String)> = Vec::new(); {query}\n        self.call(reqwest::Method::{m}, &format!(\"{fmt_path}\"), &q, {body_arg}, {auth}).await\n    }}\n",
+        "    /// `{m} {path}` {summary}\n    pub async fn {name}(&self{args}) -> Result<{ret}, ApiError> {{\n        #[allow(unused_mut)] let mut q: Vec<(&str, String)> = Vec::new(); {query}\n        self.call(reqwest::Method::{m}, {path_expr}, &q, {body_arg}, {auth}).await\n    }}\n",
         m = method.to_uppercase()
     )
 }

@@ -1,0 +1,34 @@
+/* Desktop port of mockups/app (app.css and tokens.css are 1:1 copies). The webview is the popover itself, and the
+   mockup's inline styles are classes here because the CSP allows no inline style (style-src 'self'). Tokens only. */
+html, body, #root { height: 100%; }
+body { overflow: hidden; background: var(--surface); }
+.window.app { width: 100%; height: 100vh; border: 0; border-radius: 0; box-shadow: none; overflow: hidden; }
+.window.app::before { display: none; }
+.foot.reconnecting .dot { background: var(--warn); }
+.foot.offline .dot, .foot.signed_out .dot { background: var(--danger); }
+.notice { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-3); margin-bottom: var(--space-3); }
+.error { color: var(--danger); }
+
+.u-block { display: block; }
+.u-text { color: var(--text); }
+.u-center { align-items: center; }
+.u-start { align-items: flex-start; }
+.u-baseline { align-items: baseline; }
+.u-gap3 { gap: var(--space-3); }
+.u-wrap { white-space: normal; }
+.u-xs { font-size: var(--text-xs); }
+.u-py2 { padding: var(--space-2) 0; }
+.u-px3 { padding: 0 var(--space-3); }
+.u-pad-bar { padding: 0 var(--space-3) var(--space-3); }
+.u-pad-hint { padding: var(--space-3) var(--space-3) 0; }
+.u-pb0 { padding-bottom: 0; }
+.u-p0 { padding: 0; }
+.u-p3 { padding: var(--space-3); }
+.u-p4 { padding: var(--space-4); }
+.u-askcard { padding: var(--space-3); display: grid; gap: var(--space-3); }
+.u-mt2px { margin-top: 2px; }
+.u-mt1 { margin-top: var(--space-1); }
+.u-ml1 { margin-left: var(--space-1); }
+.u-w260 { width: 260px; }
+.u-between { justify-content: space-between; }
+.u-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
