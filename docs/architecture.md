@@ -72,6 +72,7 @@ All api paths are under `server/api/src/keyconnect_api/`. Tests live beside thei
 | `tests/integration/kcfixtures.py`, `kcstack.py`, `conftest.py` | WP-gateway | Append fixtures; never change an existing fixture's behaviour. |
 | `.github/workflows/ci.yml` | WP-release | Append steps for your area. |
 | `openspec/changes/build-keyconnect-gateway/tasks.md` | each WP for its own ids | Tick only your ids. |
+| `server/api/src/keyconnect_api/services.py` | shared hook (WP-sync wrote it) | Background services started by the app lifespan: append one `register(name, start, stop)` line in `_register_all()`; skipped without `KEYCONNECT_DATABASE_URL`. |
 
 Cross-WP functions frozen now (owner implements first, others call them; until then callers mock them):
 - `keyconnect_api.audit.record(session, *, actor, action, source, object_type=None, object_id=None,

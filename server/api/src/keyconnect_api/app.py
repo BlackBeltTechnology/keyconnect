@@ -6,12 +6,12 @@ import pathlib
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, errors
+from . import __version__, errors, services
 from .routes import ROUTERS
 
 
 def create_app(web_dist: str | None = None) -> FastAPI:
-    app = FastAPI(title="keyconnect-api", version=__version__)
+    app = FastAPI(title="keyconnect-api", version=__version__, lifespan=services.lifespan)
     errors.install(app)
     for router in ROUTERS:
         app.include_router(router)

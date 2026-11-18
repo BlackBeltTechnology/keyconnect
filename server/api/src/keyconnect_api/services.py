@@ -1,0 +1,50 @@
+"""Background services run by the app lifespan (shared hook, docs/architecture.md section 3).
+
+A WP registers `register(name, start, stop)` at import of `SERVICES` below; `start` runs at startup in
+registration order, `stop` in reverse at shutdown. Skipped entirely when KEYCONNECT_DATABASE_URL is
+unset (unit tests, OpenAPI export).
+"""
+
+import logging
+import os
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+log = logging.getLogger("keyconnect.services")
+Hook = Callable[[], Awaitable[None]]
+_registry: list[tuple[str, Hook, Hook]] = []
+
+
+def register(name: str, start: Hook, stop: Hook) -> None:
+    if all(n != name for n, _, _ in _registry):
+        _registry.append((name, start, stop))
+
+
+def _register_all() -> None:
+    """One line per WP service (append-only)."""
+    from .identity import service as identity  # WP-sync
+
+    register("identity", identity.start, identity.stop)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    if not os.environ.get("KEYCONNECT_DATABASE_URL"):
+        yield
+        return
+    _register_all()
+    started: list[tuple[str, Hook]] = []
+    try:
+        for name, start, stop in _registry:
+            await start()
+            started.append((name, stop))
+            log.info("service %s started", name)
+        yield
+    finally:
+        for name, stop in reversed(started):
+            try:
+                await stop()
+            except Exception:
+                log.exception("service %s did not stop cleanly", name)
