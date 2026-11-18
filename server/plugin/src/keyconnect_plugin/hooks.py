@@ -25,7 +25,6 @@ from litellm.router import CustomRoutingStrategyBase
 
 from keyconnect_plugin import (
     aliases,
-    capabilities,
     convkey,
     failure,
     guard,
@@ -203,7 +202,6 @@ class KeyConnectHandler(CustomLogger):
             data["model"] = bare_to_prefixed(str(data["model"]), _families())
         key_hash = str(getattr(user_api_key_dict, "api_key", None) or getattr(user_api_key_dict, "token", ""))
         conv = await self._conversation(data, key_hash)
-        _check_input(data)
         cid = str(data.get("litellm_call_id") or "")
         self._prune()
         self.ctx[cid] = Ctx(
@@ -600,34 +598,6 @@ def _weighted(model: str, usage: dict[str, int], cost_usd: float) -> float:
     if cost_usd > 0 and price > 0:
         return cost_usd / price
     return float(usage["input"] + usage["output"] + usage["cache_read"])
-
-
-def _check_input(data: dict[str, Any]) -> None:
-    """No silent drops: input types against the capability table (400 naming the type), then the ignorable-fields
-    allowlist (after the conversation key read `prompt_cache_key`)."""
-    family, dialect = _family_of(str(data.get("model") or "")), dialect_of(data)
-    if family is None:
-        return
-    try:
-        capabilities.check(data, dialect, family)
-    except capabilities.Unsupported as e:
-        raise failure.refusal(400, "keyconnect_bad_request", str(e)) from None
-    capabilities.apply_ignorable(data, dialect, family)
-
-
-def _family_of(model: str) -> str | None:
-    """Capability family: the model prefix when the table knows it, else the LiteLLM provider of the model group's
-    deployments (`anthropic/...`, `chatgpt/...`); None when neither is known."""
-    prefix = model.split("/", 1)[0] if "/" in model else ""
-    if prefix in capabilities.CONTENT:
-        return prefix
-    router = _router()
-    deps = list(router.registry().deployments(model) or []) if router is not None and model else []
-    for d in deps:
-        provider = str((d.get("litellm_params") or {}).get("model") or "").split("/", 1)[0]
-        if provider in capabilities.LITELLM_FAMILY:
-            return capabilities.LITELLM_FAMILY[provider]
-    return None
 
 
 def _families() -> set[str] | None:
