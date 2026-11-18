@@ -107,6 +107,10 @@ class Ledger:
         args = [request_id, now_ms, _num(cost_pct), _num(cost_usd), _num(weighted_tokens), _num(list_usd)]
         return bool(await self._run("kc_settle", ks, args))
 
+    async def actual_cost(self, request_id: str, account_id: str, gift_id: str | None, usd: float) -> bool:
+        ks = [keys.spend(account_id=account_id), keys.gift_spend(gift_id=gift_id or NO_GIFT)]
+        return bool(await self._run("kc_actual_cost", ks, [request_id, _num(usd)]))
+
     async def reap(self, now_ms: int, limit: int = 500) -> int:
         return int(await self._run("kc_reap", [keys.reservation_expiry()], [now_ms, limit]))
 

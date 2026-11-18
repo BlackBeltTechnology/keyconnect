@@ -29,6 +29,7 @@ class Snapshot:
     pin_account: str | None = None
     history_weighted: tuple[float, ...] = ()  # caller's last 20 requests on the model
     history_usd: tuple[float, ...] = ()
+    model: str = ""  # requested model (request plans count its multiplier)
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,9 @@ def estimate(a: q.Account, snap: Snapshot) -> float:
         return q.estimate_usd(list(snap.history_usd), a.weekly_budget_usd)
     if a.unit == "slot":
         return 1.0
+    req = a.request_pct(snap.model)
+    if req is not None:
+        return req[0]
     rate = min(a.windows, key=lambda w: w.length_s).rate if a.windows else None
     return q.estimate_pct(list(snap.history_weighted), rate)
 

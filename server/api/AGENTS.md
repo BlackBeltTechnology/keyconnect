@@ -64,6 +64,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `tests/unit/test_gateway_models.py` | WP-gateway: keyauth (401/403, cache 15 s, bust by key or user, deleted keys) and `/v1/models*` (reachable list, Anthropic shape, slash/bare/ambiguous ids). |
 | `tests/unit/websec/` | WP-websec L1 tests (BFF, desktop bearer, public, headers); see its `AGENTS.md`. |
 | `tests/unit/test_gateway_outbound.py` | WP-gateway: outbound guard (private/link-local/loopback/ULA refused with 0 connections, http and unlisted hosts, pinned IP + SNI, redirect, TLS failure, size cap, gzip). |
+| `tests/unit/test_gateway_attribution.py` | WP-gateway: attribution reconcile scenarios (E245, spec 72/65 and 60/75) against `kpi.ledger.split`. |
 | `tests/unit/test_gateway_catalog_runtime.py` | WP-gateway: catalog runtime with Docker Postgres (size cap, time limit, first run, last good copy, mass disappearance, acceptNext once, digest rebuild, replica reload/retry/alert). |
 | `tests/unit/test_gateway_catalog.py` | WP-gateway: catalog rules E148-E156 (normalise, schema, first run, thresholds, accept-next, bounds, big change, merge). |
 | `tests/unit/sync/` | WP-sync L1 tests (identity, litellm_admin); see its `AGENTS.md`. |

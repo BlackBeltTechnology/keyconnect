@@ -23,7 +23,17 @@ from typing import Any
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.router import CustomRoutingStrategyBase
 
-from keyconnect_plugin import convkey, failure, guard, quota, quota_headers, routing, servedmap, state, thinking_guard
+from keyconnect_plugin import (
+    convkey,
+    failure,
+    guard,
+    quota,
+    quota_headers,
+    routing,
+    servedmap,
+    state,
+    thinking_guard,
+)
 from keyconnect_plugin.events import (
     REQUEST_STREAM,
     SIGNAL_STREAM,
@@ -346,6 +356,19 @@ class KeyConnectHandler(CustomLogger):
         await self._signal(Signal(SignalKind.REFRESH, account_id, now, reason=reason))
         return True
 
+    async def actual_cost(
+        self, account_id: str, request_id: str, usd: float, gift_id: str | None = None, now: int | None = None
+    ) -> bool:
+        """The provider reported a settled request's actual cost: it replaces the list price in the rolling spend
+        (quota "Dollar gating uses list price in flight"); an `actual_cost` signal lets keyconnect-api update the
+        request's `request_events` row. False when nothing changed (no settled spend, or
+        already this cost)."""
+        if not await self.ledger.actual_cost(request_id, account_id, gift_id, usd):
+            return False
+        ts = now if now is not None else await self.now_ms()
+        await self._signal(Signal(SignalKind.ACTUAL_COST, account_id, ts, request_id=request_id, cost_actual_usd=usd))
+        return True
+
     async def _signal(self, s: Signal) -> None:
         await self.r.xadd(SIGNAL_STREAM, s.to_fields(), minid=s.ts_ms - STREAM_RETENTION_MS, approximate=True)
 
@@ -508,20 +531,29 @@ class KeyConnectHandler(CustomLogger):
         a = choice.account
         usage = _usage(resp)
         cost = float(kwargs.get("response_cost") or 0.0)
+        actual = _actual_cost(resp)
         weighted = _weighted(ctx.model, usage, cost)
         rate = min(a.windows, key=lambda w: w.length_s).rate if a.windows else None
         pct = quota.attribute_pct(weighted, rate) if a.unit == "pct" else None
+        req = a.request_pct(ctx.model)
+        if req is not None:  # request plans: the model's multiplier of the allowance, not tokens
+            pct = req[0]
+            ev["window_estimate"] = req[1]
+            if req[1]:
+                log.warning("keyconnect: no request multiplier for model %s, counted at the highest", ctx.model)
         ev.update(
             input_tokens=usage["input"],
             output_tokens=usage["output"],
             cache_read_tokens=usage["cache_read"],
             cost_list_usd=cost,
+            cost_actual_usd=actual,
             window_pct=pct,
         )
         if ctx.degraded:
             return ev
+        spent = cost if actual is None else actual  # list price until the provider reports the actual cost
         await self.ledger.settle(
-            ctx.call_id, a.account_id, ctx.user_id, ctx.model, choice.gift_id, now, pct or 0.0, cost, weighted, cost
+            ctx.call_id, a.account_id, ctx.user_id, ctx.model, choice.gift_id, now, pct or 0.0, spent, weighted, cost
         )
         if pct:
             field_name = "own" if choice.lane == "own" else choice.lane if choice.gift_id else f"spare:{ctx.user_id}"
@@ -561,6 +593,12 @@ def _weighted(model: str, usage: dict[str, int], cost_usd: float) -> float:
     if cost_usd > 0 and price > 0:
         return cost_usd / price
     return float(usage["input"] + usage["output"] + usage["cache_read"])
+
+
+def _actual_cost(resp: Any) -> float | None:
+    """The provider's actual cost when the answer reports it (`usage.cost`, e.g. OpenRouter), else None."""
+    v = _get(_get(resp, "usage"), "cost")
+    return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None
 
 
 def _usage(resp: Any) -> dict[str, int]:

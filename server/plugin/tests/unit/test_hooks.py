@@ -379,3 +379,30 @@ async def test_reserve_race_past_the_limit_decides_again_and_refuses(gw, monkeyp
         await call(gw)
     assert ei.value.type == "keyconnect_no_room"
     assert "req-1" not in await gw.r.hgetall(keys.account_reservations(account_id="A"))
+
+
+async def test_e239_actual_cost_replaces_the_list_price_in_the_rolling_spend(gw, seed):
+    # 7.11 (E239): settled at list $0.40, actual $0.25 arrives later -> spend $0.25 (replaced), event list + actual
+    await call(gw)
+    resp = {"id": "resp_1", "output": [{"type": "message", "content": [{"type": "output_text", "text": "hi"}]}]}
+    await gw.h.async_log_success_event({"litellm_call_id": "req-1", "response_cost": 0.40}, resp, None, None)
+    assert await gw.r.zrange(keys.spend(account_id="A"), 0, -1) == ["req-1|0.4"]
+    await gw.h.actual_cost("A", "req-1", 0.25, now=seed.NOW + 60_000)
+    await gw.h.actual_cost("A", "req-1", 0.25, now=seed.NOW + 60_000)  # idempotent
+    spend = await gw.r.zrange(keys.spend(account_id="A"), 0, -1, withscores=True)
+    assert spend == [("req-1|0.25", seed.NOW)]  # same settle time: the 7-day window does not move
+    (ev,) = await events(gw.r)
+    assert ev.cost_list_usd == 0.40 and ev.cost_actual_usd is None
+    sigs = [s for s in await events(gw.r, SIGNAL_STREAM) if s.kind == "actual_cost"]
+    assert [(s.request_id, s.cost_actual_usd) for s in sigs] == [("req-1", 0.25)]
+
+
+async def test_actual_cost_reported_in_the_response_is_settled_directly(gw):
+    # list $0.40, provider reports usage.cost $0.25 in the answer (OpenRouter): spend $0.25, event list + actual
+    await call(gw)
+    resp = {"id": "resp_1", "output": [{"type": "message", "content": [{"type": "output_text", "text": "hi"}]}]}
+    resp["usage"] = {"input_tokens": 10, "output_tokens": 5, "cost": 0.25}
+    await gw.h.async_log_success_event({"litellm_call_id": "req-1", "response_cost": 0.40}, resp, None, None)
+    assert await gw.r.zrange(keys.spend(account_id="A"), 0, -1) == ["req-1|0.25"]
+    (ev,) = await events(gw.r)
+    assert (ev.cost_list_usd, ev.cost_actual_usd) == (0.40, 0.25)

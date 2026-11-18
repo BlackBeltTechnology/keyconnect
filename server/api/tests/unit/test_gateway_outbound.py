@@ -116,3 +116,25 @@ def test_gzip_body_returned_decoded():
         lambda req: httpx.Response(200, headers={"content-encoding": "gzip"}, content=gzip.compress(b'{"a":1}')),
     )
     assert fetch(net, "https://models.dev/a").json() == {"a": 1}
+
+
+def test_e394_five_internal_addresses_five_refusals_no_connection(caplog):
+    """10.37 (#E394): 169.254.169.254, 127.0.0.1, ::1, fd00::1, ::ffff:10.0.0.5 -> 0 connections, 5 refusal lines."""
+    addrs = ["169.254.169.254", "127.0.0.1", "::1", "fd00::1", "::ffff:10.0.0.5"]
+    net = Net({"models.dev": []})
+    with caplog.at_level(logging.WARNING, "keyconnect.outbound"):
+        for a in addrs:
+            net.addrs["models.dev"] = [a]
+            with pytest.raises(outbound.OutboundRefused):
+                fetch(net, "https://models.dev/api.json")
+    assert net.seen == []
+    assert len([r for r in caplog.records if "refused" in r.getMessage()]) == 5
+
+
+def test_e397_provider_host_on_the_litellm_container_ip_refused(caplog):
+    """10.40 (#E397): an external fetch whose host resolves to the LiteLLM container (Docker network) is refused:
+    the internal allowlist is not applied to external fetches."""
+    net = Net({"api.example.com": ["172.18.0.7"]})
+    with caplog.at_level(logging.WARNING, "keyconnect.outbound"), pytest.raises(outbound.OutboundRefused):
+        fetch(net, "https://api.example.com/v1/usage")
+    assert net.seen == [] and "api.example.com" in caplog.text

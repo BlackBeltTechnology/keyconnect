@@ -123,6 +123,7 @@ class RequestEvent(_Flat):
     cost_actual_usd: float | None = None
     cost_estimate: bool = False  # sibling-price estimate (unknown model price)
     window_pct: float | None = None  # attributed window percent (quota attribution)
+    window_estimate: bool = False  # window_pct is an estimate (request plan model without a multiplier)
     failover: bool = False
     sticky: bool = False  # a pinned turn that kept its account
     pinned: bool = False  # the turn carried a pin (kept or moved): sticky hit rate denominator (WP-kpi)
@@ -135,6 +136,7 @@ class SignalKind(StrEnum):
     REFRESH = "refresh"  # provider 401 or expired token seen; api refreshes in the background
     EMPTY_OUTPUT = "empty_output"  # output guard fired (counted, not a cooldown)
     WINDOW = "window"  # window snapshot from response headers applied in redis-kc; api persists it
+    ACTUAL_COST = "actual_cost"  # provider's actual cost after settle replaced the list price; api updates the row
 
 
 @dataclass(frozen=True)
@@ -151,6 +153,7 @@ class Signal(_Flat):
     used_pct: float | None = None
     reset_ms: int | None = None
     length_s: int | None = None
+    cost_actual_usd: float | None = None  # ACTUAL_COST: request_id's actual cost
 
 
 class Channel(StrEnum):

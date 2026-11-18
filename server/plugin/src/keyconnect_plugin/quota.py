@@ -95,6 +95,15 @@ class Account:
     active: dict[str, int] = field(default_factory=dict)  # spare-lane user -> last request ms
     inflight: dict[str, int] = field(default_factory=dict)  # user -> open requests
     pins: int = 0
+    request_allowance: float = 0.0  # subscription_requests: monthly request allowance
+    multipliers: dict[str, float] = field(default_factory=dict)  # provider definition: bare model id -> multiplier
+
+    def request_pct(self, model: str) -> tuple[float, bool] | None:
+        """Request plans: (percent of the allowance one request on `model` counts, estimate); None otherwise."""
+        if self.plan != "subscription_requests" or self.request_allowance <= 0:
+            return None
+        m, est = request_multiplier(model, self.multipliers)
+        return request_plan_pct(m, self.request_allowance), est
 
     @property
     def unit(self) -> str:
@@ -129,6 +138,15 @@ def attribute_pct(weighted_tokens: float, rate: float | None) -> float:
 
 def request_plan_pct(multiplier: float, allowance: float) -> float:
     return multiplier / allowance * 100.0
+
+
+def request_multiplier(model: str, multipliers: dict[str, float]) -> tuple[float, bool]:
+    """(multiplier, estimate): the definition's multiplier for the model (prefixed or bare id); a model it does not
+    list counts at the definition's highest multiplier, marked as an estimate (1 when the definition lists none)."""
+    for m in (model, model.split("/", 1)[-1]):
+        if m in multipliers:
+            return multipliers[m], False
+    return max(multipliers.values(), default=1.0), True
 
 
 def taper(limit_pct: float, used_pct: float) -> float:

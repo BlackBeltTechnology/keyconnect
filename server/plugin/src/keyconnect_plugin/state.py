@@ -5,6 +5,7 @@ or a command over 500 ms raises `LedgerUnavailable` and the strategy routes from
 """
 
 import asyncio
+import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -68,6 +69,8 @@ def parse_account(account_id: str, h: dict[str, str], models: set[str], **extra:
         token_expires_ms=_i(h, "token_expires_ms"),
         refresh_failures=_i(h, "refresh_failures"),
         refresh_first_fail_ms=_i(h, "refresh_first_fail_ms"),
+        request_allowance=_f(h, "request_allowance"),
+        multipliers={k: float(v) for k, v in json.loads(h.get("multipliers") or "{}").items()},
         **extra,
     )
 
@@ -208,7 +211,7 @@ async def _load(
         wt, _, lu = entry.partition("|")
         weighted.append(float(wt or 0))
         usd.append(float(lu or 0))
-    return Snapshot(uid, gid, accounts, tuple(queue), pin_account, tuple(weighted), tuple(usd))
+    return Snapshot(uid, gid, accounts, tuple(queue), pin_account, tuple(weighted), tuple(usd), model)
 
 
 @dataclass

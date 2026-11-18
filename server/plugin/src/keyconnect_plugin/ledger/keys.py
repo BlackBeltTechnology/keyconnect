@@ -128,7 +128,9 @@ account = _spec(
     True,
     "owner, group, provider, family, plan, status (active|needs_login|refresh_failing|paused|admin_disabled|removed), "
     "deployment_id, token_expires_ms, sharing 0|1, limit_pct, leftovers 0|1, weekly_budget_usd, parallel_limit, "
-    "quota_headers (provider definition `quota.headers`, e.g. anthropic_unified|codex; absent = none).",
+    "quota_headers (provider definition `quota.headers`, e.g. anthropic_unified|codex; absent = none), "
+    "request_allowance (subscription_requests: monthly requests), multipliers (JSON bare model id -> request "
+    "multiplier, provider definition `quota.multipliers`).",
 )
 account_models = _spec(
     "account_models",
@@ -500,6 +502,12 @@ OPS: dict[str, OpSpec] = {
         ("request_id", "now_ms", "cost_pct", "cost_usd", "weighted_tokens", "list_usd"),
         "1 settled | 0 unknown (runs once per litellm_call_id)",
         "hooks (success)",
+    ),
+    "kc_actual_cost": OpSpec(
+        ("spend", "gift_spend"),
+        ("request_id", "usd"),
+        "1 replaced | 0 unchanged (no settled spend, or same cost); the actual cost replaces the list price",
+        "hooks (actual cost reported after settle)",
     ),
     "kc_release": OpSpec(
         ("reservation", "account_reservations", "reservation_expiry", "inflight"),
