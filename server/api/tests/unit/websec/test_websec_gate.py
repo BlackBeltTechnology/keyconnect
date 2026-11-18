@@ -54,7 +54,16 @@ async def test_gate_login_requests_second_factor_and_recent_sign_in(ws, client):
 
 @pytest.mark.parametrize(
     "admin,acr,age_h,status",
-    [(True, "mfa", 11 + 59 / 60, 302), (True, "mfa", 12 + 1 / 60, 401), (True, "1", 1, 403), (False, "mfa", 1, 403)],
+    [
+        (True, "mfa", 11 + 59 / 60, 302),
+        (True, "mfa", 12 + 1 / 60, 401),
+        (True, "1", 1, 403),
+        (True, "pwd", 1, 403),
+        (True, "2", 1, 302),
+        (True, "3", 1, 302),
+        (True, None, 1, 403),
+        (False, "mfa", 1, 403),
+    ],
 )
 async def test_admin_hosts_need_an_admin_session(ws, client, keycloak, db, admin, acr, age_h, status):
     """E198 (5.10) / E375 (10.18) / E3006 (10.48): role, second factor, last sign-in within 12 h."""

@@ -221,7 +221,7 @@ async def gate_callback(
     )
     if txn.get("host") != host:
         raise unauthenticated("Sign-in expired, please try again")
-    if claims.get("acr") != gate.GATE_ACR:
+    if not gate.second_factor(claims.get("acr")):
         raise forbidden("Admin sites need two-step verification")
     if time.time() - float(claims.get("auth_time") or 0) > gate.MAX_AUTH_AGE_S:
         raise unauthenticated("Please sign in again")

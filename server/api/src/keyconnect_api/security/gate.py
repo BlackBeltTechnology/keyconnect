@@ -12,7 +12,8 @@ from fastapi import Request
 
 from ..settings import Settings
 
-GATE_ACR = "mfa"  # realm `acr.loa.map` level that proves a second factor
+GATE_ACR = "mfa"  # requested `acr_values`; realm `acr.loa.map` = {"pwd": 1, "mfa": 2}
+LOA = {"pwd": 1, "mfa": 2}
 MAX_AUTH_AGE_S = 12 * 3600
 LITELLM_LOGIN_PATHS = re.compile(
     r"^/(login|v2/login|v3/login[^/]*|fallback/login|onboarding|sso/cli|sso/debug|sso/saml)(/|$)"
@@ -29,6 +30,13 @@ def admin_origin(s: Settings, host: str) -> str:
     if s.http_port:
         return f"http://{host}:{s.http_port}"
     return f"https://{host}"
+
+
+def second_factor(acr: object) -> bool:
+    """`acr` proves a second factor: level 2 or more (`mfa`, `2`, `3`)."""
+    a = str(acr or "")
+    level = LOA.get(a, int(a) if a.isdigit() else 0)
+    return level >= 2
 
 
 def request_admin_host(s: Settings, request: Request) -> str | None:
