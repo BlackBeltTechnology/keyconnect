@@ -7,6 +7,7 @@ import type { Page, APIRequestContext, Route } from "@playwright/test";
 import { createMock } from "../../server/web/src/api/mock.js";
 
 const ORIGIN = new URL(process.env.KC_BASE_URL ?? "http://localhost:8480").origin;
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'";
 export type Overrides = Record<string, unknown>;
 export const PAGES = ["/metrics", "/metrics/cost", "/metrics/performance", "/metrics/reliability", "/metrics/accounts", "/metrics/people", "/api-access", "/download"];
 
@@ -26,10 +27,10 @@ export async function mockApi(page: Page, overrides: Overrides = {}) {
       return route.fulfill({ status, contentType: "application/json", body: status === 204 ? "" : JSON.stringify(body) });
     }
     if (req.resourceType() === "document" && !/^\/(api|auth|downloads|updates)\//.test(url.pathname)) {
-      const real = await route.fetch();
-      if (real.status() !== 404) return route.fulfill({ response: real });
-      const index = await route.fetch({ url: `${url.origin}/` });
-      return route.fulfill({ response: index });
+      let res = await route.fetch();
+      if (res.status() === 404) res = await route.fetch({ url: `${url.origin}/` });
+      // the web-security CSP (until keyconnect-api sends it): no inline script, no inline style
+      return route.fulfill({ response: res, headers: { ...res.headers(), "content-security-policy": CSP } });
     }
     return route.fallback();
   }

@@ -28,9 +28,11 @@ test.describe("signed out", () => {
 });
 
 test.describe("signed in", () => {
-  test("E436 every page passes axe with clean copy; F402 history paths", async ({ page }) => {
+  test("E436 every page passes axe with clean copy under the strict CSP", async ({ page }) => {
     test.slow();
     await mockApi(page);
+    const violations: string[] = [];
+    page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) violations.push(m.text()); });
     for (const p of PAGES) {
       await page.goto(p);
       await expect(page.locator("main h1")).toBeVisible();
@@ -38,6 +40,7 @@ test.describe("signed in", () => {
       await expectAccessible(page);
       await expectCleanCopy(page);
     }
+    expect(violations).toEqual([]);
   });
 
   test("E404 every call goes to /api/web/, assets are root-absolute, no 404", async ({ page }) => {
