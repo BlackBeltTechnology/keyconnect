@@ -29,7 +29,7 @@ def admin_host(s: Settings, raw_host: str | None) -> str | None:
 def admin_origin(s: Settings, host: str) -> str:
     if s.http_port:
         return f"http://{host}:{s.http_port}"
-    return f"https://{host}"
+    return s.https_origin(host)
 
 
 def second_factor(acr: object) -> bool:

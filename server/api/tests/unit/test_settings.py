@@ -1,6 +1,7 @@
 import pathlib
 
 import pytest
+from keyconnect_api.security import gate
 from keyconnect_api.settings import VARS, MissingSetting, load
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
@@ -18,6 +19,17 @@ def test_operator_domain_needs_no_rebuild():
 
 def test_dev_port_uses_plain_http():
     assert load({"KEYCONNECT_DOMAIN": "localhost", "KEYCONNECT_HTTP_PORT": "8480"}).origin == "http://localhost:8480"
+
+
+def test_public_https_port_other_than_443_is_in_every_origin():
+    """Local staging on https://kc.localhost:8443; 443 (the default) keeps the bare origin."""
+    s = load({"KEYCONNECT_DOMAIN": "kc.localhost", "KEYCONNECT_HTTPS_PORT": "8443"})
+    assert s.origin == "https://kc.localhost:8443"
+    assert s.https_origin("gateway.kc.localhost") == "https://gateway.kc.localhost:8443"
+    assert load({"KEYCONNECT_HTTPS_PORT": "443"}).origin == "https://keyconnect.example.com"
+    # admin-host gate redirects (security/gate.py) follow the same port
+    assert gate.admin_origin(s, "kcadmin.kc.localhost") == "https://kcadmin.kc.localhost:8443"
+    assert gate.admin_origin(load({}), "gateway.keyconnect.example.com") == "https://gateway.keyconnect.example.com"
 
 
 def test_defaults_and_overrides():
