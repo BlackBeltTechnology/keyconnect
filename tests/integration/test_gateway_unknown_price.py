@@ -1,4 +1,5 @@
-"""L2 (quota "Unknown model price": 7.44, 7.50): a routable model with no price in the served map is costed at the
+"""L2 (quota "Unknown model price": 7.44, 7.50; gateway-runtime "New models usable within the hour": 3.51):
+a routable model with no price in the served map is costed at the
 highest-priced sibling of its provider family (else the highest price of any family), marked as an estimate, and
 counted in the dollar limit of a `metered` account; the request is served. Expected prices are read from the served
 map as LiteLLM loads it (a fresh interpreter in the LiteLLM container fetches `LITELLM_MODEL_COST_MAP_URL`).
@@ -9,7 +10,7 @@ import subprocess
 
 import httpx
 from kcfixtures import FAKE_INTERNAL
-from kcstack import COMPOSE, LITELLM, ROOT, wait_until
+from kcstack import COMPOSE, LITELLM, PROXY, ROOT, wait_until
 from keyconnect_plugin.events import REQUEST_STREAM
 
 TOP = """
@@ -79,15 +80,21 @@ def check_cost(ev: dict, price: dict) -> None:
     assert ev["cost_estimate"] == "1", ev
 
 
-def test_e272_new_anthropic_model_costed_at_the_highest_priced_sibling(kc, fake):
+def test_e272_e157_new_anthropic_model_costed_at_the_highest_priced_sibling(kc, fake):
     # 7.44: `anthropic/claude-new-x` is in no catalog; the Anthropic sibling with the highest price (Opus: $75/1M out)
+    # 3.51 (E157): usable at once, cost at the highest Anthropic input price ($15/1M, not an OpenAI model's),
+    # `/v1/models` context window unknown
     kc.model = f"anthropic/claude-new-x-{kc.tag}"
     ben = kc.user("ben", "platform")
     aid = metered(kc, "A", "anthropic/claude-new-x", "anthropic")
-    r = ask(kc, kc.key(ben))
+    key = kc.key(ben)
+    r = ask(kc, key)
     assert r.status_code == 200, r.text
     price = top_price("anthropic")
-    assert price["out"] >= 75e-6, price  # the scenario's $75/1M sibling (or a pricier one) is the reference
+    assert price["out"] >= 75e-6 and price["in"] >= 15e-6, price  # the scenario's sibling (or a pricier one)
+    assert price["in"] < top_price("")["in"], price  # a pricier model of another family is not used
+    m = httpx.get(f"{PROXY}/v1/models/{kc.model}", headers={"Authorization": f"Bearer {key}"}, timeout=10)
+    assert m.status_code == 200 and m.json()["context_window"] is None, m.text
     ev = event_for(kc, ben)
     assert ev["account_id"] == aid, ev
     check_cost(ev, price)
