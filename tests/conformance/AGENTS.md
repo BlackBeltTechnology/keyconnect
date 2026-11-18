@@ -18,3 +18,5 @@ Conformance: pi's own clients through the proxy, recorded fixtures by default, l
 | `test_spend_log_contract.py` | Spend-log contract (4.25, E190): installed LiteLLM Prisma `LiteLLM_SpendLogs` keeps the cross-check fields (key, model, tokens, spend, startTime); a renamed field is named. No stack. |
 | `golden.py` | `diff` (field paths, `<path>: item order`), `check_replay`, `parity(request_id, direct, proxy)` (item types in order + signature presence; text ignored). |
 | `test_golden_compare.py` | Golden replay diff lists `usage.output_tokens` and item order (4.26); parity ignores text, flags missing signature and reordered reasoning (4.28). No stack. |
+| `release_gate.py` | `blockers(results, listed)`: listed families gated on their chat run, others on `openai-responses`; CLI exits 1 when blocked (for the release workflow). |
+| `test_release_gate.py` | Listed/unlisted Kimi gate cases (4.20, E185) and the CLI exit code. No stack. |
