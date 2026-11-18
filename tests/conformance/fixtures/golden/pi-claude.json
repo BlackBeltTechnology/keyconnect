@@ -1,0 +1,70 @@
+{
+ "client": "pi",
+ "message": {
+  "api": "openai-responses",
+  "content": [
+   {
+    "arguments": {},
+    "id": "call_1|fc_call_1",
+    "name": "lookup",
+    "type": "toolCall"
+   }
+  ],
+  "model": "kc-model-TAG",
+  "provider": "keyconnect",
+  "rawStopReason": "completed",
+  "role": "assistant",
+  "stopReason": "toolUse",
+  "usage": {
+   "cacheRead": 0,
+   "cacheWrite": 0,
+   "cost": {
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "totalFromProvider": false
+   },
+   "input": 5,
+   "output": 9,
+   "reasoning": 0,
+   "totalTokens": 14
+  }
+ },
+ "path": "/v1/messages",
+ "pi_ai": "1.5.2",
+ "upstream": {
+  "max_tokens": 128000,
+  "messages": [
+   {
+    "content": [
+     {
+      "text": "Look it up.",
+      "type": "text"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "C-TAG",
+  "stream": true,
+  "system": [
+   {
+    "text": "Be brief.",
+    "type": "text"
+   }
+  ],
+  "tools": [
+   {
+    "description": "Look a thing up.",
+    "input_schema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "lookup",
+    "type": "custom"
+   }
+  ]
+ }
+}

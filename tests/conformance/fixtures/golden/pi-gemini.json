@@ -1,0 +1,73 @@
+{
+ "client": "pi",
+ "message": {
+  "api": "openai-responses",
+  "content": [
+   {
+    "thinking": "thinking",
+    "thinkingSignature": "{\"id\":\"rs_UUID\",\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"thinking\"}],\"encrypted_content\":\"[{\\\"type\\\":\\\"thinking\\\",\\\"thinking\\\":\\\"thinking\\\",\\\"signature\\\":\\\"SIG-G-TAG\\\"}]\"}",
+    "type": "thinking"
+   },
+   {
+    "text": "fake answer",
+    "textSignature": "{\"v\":1,\"id\":\"msg_UUID\"}",
+    "type": "text"
+   }
+  ],
+  "model": "kc-model-TAG",
+  "provider": "keyconnect",
+  "rawStopReason": "completed",
+  "role": "assistant",
+  "stopReason": "stop",
+  "usage": {
+   "cacheRead": 0,
+   "cacheWrite": 0,
+   "cost": {
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "totalFromProvider": false
+   },
+   "input": 10,
+   "output": 5,
+   "reasoning": 1,
+   "totalTokens": 15
+  }
+ },
+ "path": "/v1internal:streamGenerateContent",
+ "pi_ai": "1.5.2",
+ "upstream": {
+  "model": "G-TAG",
+  "project": "proj-kc",
+  "request": {
+   "contents": [
+    {
+     "parts": [
+      {
+       "text": "Be brief."
+      },
+      {
+       "text": "Look it up."
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "tools": [
+    {
+     "function_declarations": [
+      {
+       "description": "Look a thing up.",
+       "name": "lookup",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
