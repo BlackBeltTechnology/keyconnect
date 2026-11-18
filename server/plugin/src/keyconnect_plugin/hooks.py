@@ -384,8 +384,10 @@ class KeyConnectHandler(CustomLogger):
             await self.ledger.pin(ctx.key_hash, ctx.conv, a.account_id, ctx.model, now)
             if choice.lane == routing.SPARE:
                 k = keys.active(account_id=a.account_id)
-                await self.r.zadd(k, {ctx.user_id: now})
-                await self.r.zremrangebyscore(k, "-inf", now - quota.ACTIVE_MS)
+                p = self.r.pipeline(transaction=False)
+                p.zadd(k, {ctx.user_id: now})
+                p.zremrangebyscore(k, "-inf", now - quota.ACTIVE_MS)
+                await p.execute()
         except LedgerUnavailable:
             log.warning("keyconnect: reservation not written (redis-kc unavailable)")
             return

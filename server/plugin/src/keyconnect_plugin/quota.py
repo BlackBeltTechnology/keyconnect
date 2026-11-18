@@ -62,7 +62,7 @@ class Gift:
     ends_ms: int = 0  # 0 = until stopped
     approved_ms: int = 0
     used_pct: dict[str, float] = field(default_factory=dict)  # window -> percent used through the gift
-    spend_7d: float = 0.0  # dollar gifts: receiver spend through it
+    spend_7d: float = 0.0  # dollar gifts: receiver spend through it (read for dollar plans only)
     pace: dict[str, float] = field(default_factory=dict)  # window -> receiver's pace on the gift, percent/hour
 
     def live(self, now_ms: int) -> bool:
@@ -91,7 +91,7 @@ class Account:
     windows: tuple[Window, ...] = ()
     holds: tuple[Hold, ...] = ()
     gifts: tuple[Gift, ...] = ()
-    spend_7d: float = 0.0
+    spend_7d: float = 0.0  # rolling 7-day USD spend (read for dollar plans only)
     active: dict[str, int] = field(default_factory=dict)  # spare-lane user -> last request ms
     inflight: dict[str, int] = field(default_factory=dict)  # user -> open requests
     pins: int = 0

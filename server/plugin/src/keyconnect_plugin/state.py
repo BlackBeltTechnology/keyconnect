@@ -1,6 +1,6 @@
 """Read the routing view from redis-kc (`load`) and keep the replica's in-memory copy (`Copy`, degraded mode).
 
-Only the strategy's hot path calls `load`; it pipelines its reads (about 4 round trips). Every redis error
+Only the strategy's hot path calls `load`: one round trip (Lua `kc_view`, routing latency budget). Every redis error
 or a command over 500 ms raises `LedgerUnavailable` and the strategy routes from the copy instead.
 """
 
@@ -17,6 +17,7 @@ import redis.exceptions
 from keyconnect_plugin import quota as q
 from keyconnect_plugin.ledger import keys
 from keyconnect_plugin.ledger.client import LedgerUnavailable
+from keyconnect_plugin.ledger.ops import source
 from keyconnect_plugin.routing import Snapshot
 
 log = logging.getLogger("keyconnect.state")
@@ -100,87 +101,51 @@ async def load(
         raise LedgerUnavailable(type(e).__name__) from e
 
 
+def _hash(flat: list[str]) -> dict[str, str]:
+    return dict(zip(flat[::2], flat[1::2], strict=True))
+
+
+_VIEW: dict[str, Any] = {}  # one Script object (sha computed once), called with each client
+
+
+def _view_script(r: redis.asyncio.Redis) -> Any:
+    if "kc_view" not in _VIEW:
+        _VIEW["kc_view"] = r.register_script(source("kc_view"))
+    return _VIEW["kc_view"]
+
+
 async def _load(
     r: redis.asyncio.Redis, caller: Caller, model: str, deployments: set[str], key_hash: str, conv: str, now_ms: int
 ) -> Snapshot:
     uid, gid = caller.user_id, caller.group_id
-    p = r.pipeline(transaction=False)
-    p.smembers(keys.group_accounts(group_id=gid))
-    p.lrange(keys.queue(user_id=uid), 0, -1)
-    p.hget(keys.pin(key_hash=key_hash, conv_hash=conv), "account_id")
-    p.lrange(keys.cost_history(user_id=uid, model=model), 0, 19)
-    ids, queue, pin_account, hist = await p.execute()
-    ids = sorted(ids)
-
-    p = r.pipeline(transaction=False)
-    for a in ids:
-        p.hgetall(keys.account(account_id=a))
-    heads = dict(zip(ids, await p.execute(), strict=True))
-    ids = [a for a in ids if heads[a].get("deployment_id") in deployments]
-
-    p = r.pipeline(transaction=False)
-    for a in ids:
-        p.smembers(keys.account_models(account_id=a))
-        p.smembers(keys.account_windows(account_id=a))
-        p.hgetall(keys.cooldown(account_id=a))
-        p.hgetall(keys.account_reservations(account_id=a))
-        p.hgetall(keys.inflight(account_id=a))
-        p.zrangebyscore(keys.active(account_id=a), now_ms - q.ACTIVE_MS, "+inf", withscores=True)
-        p.zcount(keys.account_pins(account_id=a), now_ms, "+inf")
-        p.smembers(keys.account_gifts(account_id=a))
-        p.zrangebyscore(keys.spend(account_id=a), now_ms - q.WEEK_MS + 1, "+inf")
-    res = await p.execute()
-    per = {a: res[i * 9 : (i + 1) * 9] for i, a in enumerate(ids)}
-
-    p = r.pipeline(transaction=False)
-    plan: list[tuple[str, str, str]] = []  # (account, kind, name)
-    for a, (_, wins, *_rest, gifts, _spend) in per.items():
-        for w in sorted(wins):
-            p.hgetall(keys.window(account_id=a, window=w))
-            p.hget(keys.tokens_per_pct(account_id=a, window=w), "rate")
-            plan += [(a, "win", w), (a, "rate", w)]
-        for g in sorted(gifts):
-            p.hgetall(keys.gift(gift_id=g))
-            p.zrangebyscore(keys.gift_spend(gift_id=g), now_ms - q.WEEK_MS + 1, "+inf")
-            plan += [(a, "gift", g), (a, "giftspend", g)]
-    res2 = await p.execute()
-    got: dict[tuple[str, str, str], Any] = dict(zip(plan, res2, strict=True))
-
-    # gift use per window lives in the attribution hash of the window's current reset
-    p = r.pipeline(transaction=False)
-    attr_plan: list[tuple[str, str, str]] = []
-    for a, kind, w in plan:
-        if kind == "win" and got[(a, kind, w)]:
-            reset = got[(a, kind, w)].get("reset_ms", "0")
-            p.hgetall(keys.attribution(account_id=a, window=w, reset_ms=reset))
-            attr_plan.append((a, "attr", w))
-    attrs = dict(zip(attr_plan, await p.execute(), strict=True)) if attr_plan else {}
-
+    ks = [
+        keys.group_accounts(group_id=gid),
+        keys.queue(user_id=uid),
+        keys.pin(key_hash=key_hash, conv_hash=conv),
+        keys.cost_history(user_id=uid, model=model),
+    ]
+    args = [now_ms, q.ACTIVE_MS, q.WEEK_MS, ",".join(sorted(q.DOLLAR_PLANS)), *sorted(deployments)]
+    queue, pin_account, hist, rows = await _view_script(r)(keys=ks, args=args, client=r)
     accounts: dict[str, q.Account] = {}
-    for a, (models, wins, cool, resv, infl, act, pins, gifts, spend) in per.items():
+    for a, head, models, cool, resv, infl, act, pins, spend, wins, gifts in rows:
         windows = []
-        for w in sorted(wins):
-            wh = got[(a, "win", w)]
-            if not wh:
-                continue
-            rate = got[(a, "rate", w)]
+        attrs: dict[str, dict[str, str]] = {}
+        for name, wh, rate, attr in wins:
+            w = _hash(wh)
+            attrs[name] = _hash(attr)
             windows.append(
                 q.Window(
-                    w,
-                    _f(wh, "used_pct"),
-                    _i(wh, "reset_ms"),
-                    _i(wh, "observed_ms"),
-                    _i(wh, "length_s"),
+                    name,
+                    _f(w, "used_pct"),
+                    _i(w, "reset_ms"),
+                    _i(w, "observed_ms"),
+                    _i(w, "length_s"),
                     rate=float(rate) if rate else None,
                 )
             )
         gift_list = []
-        for g in sorted(gifts):
-            gh = got[(a, "gift", g)]
-            if not gh:
-                continue
-            used = {w.name: _f(attrs.get((a, "attr", w.name)) or {}, f"gift:{g}") for w in windows}
-            gspend = sum(float(m.rsplit("|", 1)[1]) for m in got[(a, "giftspend", g)])
+        for g, gh_flat, gspend in gifts:
+            gh = _hash(gh_flat)
             gift_list.append(
                 q.Gift(
                     g,
@@ -189,21 +154,21 @@ async def _load(
                     gh.get("status", "active"),
                     _i(gh, "ends_ms"),
                     _i(gh, "approved_ms"),
-                    used_pct=used,
-                    spend_7d=gspend,
+                    used_pct={w.name: _f(attrs[w.name], f"gift:{g}") for w in windows},
+                    spend_7d=float(gspend),
                 )
             )
         accounts[a] = parse_account(
             a,
-            heads[a],
-            models,
-            cooldown_until_ms=_i(cool, "until_ms"),
+            _hash(head),
+            set(models),
+            cooldown_until_ms=_i(_hash(cool), "until_ms"),
             windows=tuple(windows),
-            holds=parse_holds(resv, now_ms),
+            holds=parse_holds(_hash(resv), now_ms),
             gifts=tuple(gift_list),
-            spend_7d=sum(float(m.rsplit("|", 1)[1]) for m in spend),
-            active={u: int(s) for u, s in act},
-            inflight={u: int(n) for u, n in infl.items()},
+            spend_7d=float(spend),
+            active={u: int(float(s)) for u, s in zip(act[::2], act[1::2], strict=True)},
+            inflight={u: int(n) for u, n in _hash(infl).items()},
             pins=int(pins),
         )
     weighted, usd = [], []

@@ -542,6 +542,14 @@ OPS: dict[str, OpSpec] = {
     "kc_cooldown_clear": OpSpec(("cooldown",), ("now_ms",), "1 if a streak was reset", "hooks (success)"),
     "kc_pin": OpSpec(("pin", "account_pins"), ("account_id", "model", "now_ms", "ttl_ms"), "1 set", "strategy"),
     "kc_unpin": OpSpec(("pin", "account_pins"), (), "1 removed | 0 none", "strategy"),
+    "kc_view": OpSpec(
+        ("group_accounts", "queue", "pin", "cost_history"),
+        ("now_ms", "active_ms", "week_ms", "dollar_plans", "deployment_ids..."),
+        "read only: the routing view (queue, pinned account, cost history, every group account on a candidate "
+        "deployment with its windows, gifts, holds, active set, pins and, for dollar plans, 7-day spend) in one "
+        "round trip",
+        "strategy (state.load)",
+    ),
     "kc_mirror_apply": OpSpec(
         ("mirror_version",),
         ("json_ops",),
