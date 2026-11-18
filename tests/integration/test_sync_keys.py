@@ -8,12 +8,14 @@ secret is then used against both LiteLLM replicas directly.
 import hashlib
 import json
 import subprocess
+import time
 
 import httpx
 import pytest
 import redis
 from kcstack import COMPOSE, LITELLM, REDIS_KC_PORT, ROOT, wait_until
-from test_sync_events import admin_client, full_sync, mirror_group, new_group, new_user
+from keyconnect_api.identity.signature import HEADER, sign
+from test_sync_events import API, admin_client, full_sync, mirror_group, new_group, new_user
 
 
 @pytest.fixture(scope="module")
@@ -196,3 +198,64 @@ def test_group_rename_keeps_one_team(kc, litellm_admin):
     full_sync()
     after = teams()
     assert [t["team_id"] for t in after] == [before[0]["team_id"]] and after[0]["team_alias"] == new_name
+
+
+RESOLVE = """
+import asyncio, sys
+from keyconnect_api.identity import store
+r = asyncio.run(store.resolve(sys.argv[1]))
+print(r.group_id if r else None)
+"""
+
+
+def _team_of(litellm_admin, gid: str) -> str:
+    teams = litellm_admin["a"].get("/team/list").json()
+    return next(t["team_id"] for t in teams if (t.get("metadata") or {}).get("kc_group_id") == gid)
+
+
+def _event(stack, uid: str, gid: str) -> None:
+    body = json.dumps(
+        {"type": "group_membership", "realm": "keyconnect", "time_ms": 1, "user_id": uid, "group_id": gid}
+    )
+    sig = sign(stack["KEYCONNECT_EVENTS_HMAC_SECRET"].encode(), body.encode())
+    r = httpx.post(
+        f"{API}/internal/keycloak-events", content=body, headers={"Content-Type": "application/json", HEADER: sig}
+    )
+    assert r.status_code == 202
+
+
+def test_out_of_order_events_end_in_the_last_group(stack, kc, rkc, litellm_admin):
+    """X303 (5.96): A->B->C with the B->C event before A->B -> Ana in C (Postgres, redis-kc), key in team C."""
+    a, b, c = new_group(kc, "a"), new_group(kc, "b"), new_group(kc, "c")
+    full_sync()
+    uid = _member(kc, rkc, "ana", a)
+    secret = route("create", uid, "laptop")["body"]["secret"]
+    kc.delete(f"/users/{uid}/groups/{a}").raise_for_status()
+    kc.put(f"/users/{uid}/groups/{b}").raise_for_status()
+    kc.delete(f"/users/{uid}/groups/{b}").raise_for_status()
+    kc.put(f"/users/{uid}/groups/{c}").raise_for_status()
+    _event(stack, uid, c)  # replayed late deliveries, newest first
+    _event(stack, uid, b)
+    assert wait_until(lambda: mirror_group(rkc, uid) == ("one", c), timeout=10)
+    time.sleep(2)
+    assert mirror_group(rkc, uid) == ("one", c)
+    full_sync()
+    assert _py(RESOLVE, uid) == c and mirror_group(rkc, uid) == ("one", c)
+    info = litellm_admin["a"].get("/key/info", params={"key": secret}).json()["info"]
+    assert info["team_id"] == _team_of(litellm_admin, c) and not info.get("blocked")
+
+
+def test_dropped_group_delete_event_applied_by_backstop(kc, rkc):
+    """X304 (5.97): api down while "research" is deleted -> after restart members 403, keys 401 (< 5 min)."""
+    gid = new_group(kc, "research")
+    full_sync()
+    uid = _member(kc, rkc, "cid", gid)
+    secret = route("create", uid, "laptop")["body"]["secret"]
+    subprocess.run([*COMPOSE, "stop", "keyconnect-api"], cwd=ROOT, check=True, capture_output=True)
+    try:
+        kc.delete(f"/groups/{gid}").raise_for_status()  # the listener's call finds no api
+    finally:
+        subprocess.run([*COMPOSE, "up", "-d", "--wait", "keyconnect-api"], cwd=ROOT, check=True, capture_output=True)
+    assert wait_until(lambda: mirror_group(rkc, uid)[0] == "none", timeout=300)
+    assert route("create", uid, "again") == {"status": 403, "code": "keyconnect_group_required"}
+    assert wait_until(lambda: models_status(secret, "a") == 401 and models_status(secret, "b") == 401, timeout=70)

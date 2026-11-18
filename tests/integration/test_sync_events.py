@@ -26,23 +26,38 @@ def kc(stack) -> httpx.Client:
     return admin_client(stack)
 
 
+class _AdminAuth(httpx.Auth):
+    """Bootstrap-admin password grant; a fresh token on each 401 (master access tokens last 60 s)."""
+
+    def __init__(self, stack):
+        self.stack, self.token = stack, ""
+
+    def _fetch(self) -> str:
+        tok = httpx.post(
+            f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
+            data={
+                "grant_type": "password",
+                "client_id": "admin-cli",
+                "username": self.stack.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin"),
+                "password": self.stack["KC_BOOTSTRAP_ADMIN_PASSWORD"],
+            },
+        )
+        tok.raise_for_status()
+        return tok.json()["access_token"]
+
+    def auth_flow(self, request):
+        self.token = self.token or self._fetch()
+        request.headers["Authorization"] = f"Bearer {self.token}"
+        response = yield request
+        if response.status_code == 401:
+            self.token = self._fetch()
+            request.headers["Authorization"] = f"Bearer {self.token}"
+            yield request
+
+
 def admin_client(stack) -> httpx.Client:
     """Keycloak admin REST client for the `keyconnect` realm (bootstrap admin)."""
-    tok = httpx.post(
-        f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
-        data={
-            "grant_type": "password",
-            "client_id": "admin-cli",
-            "username": stack.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin"),
-            "password": stack["KC_BOOTSTRAP_ADMIN_PASSWORD"],
-        },
-    )
-    tok.raise_for_status()
-    return httpx.Client(
-        base_url=f"{KEYCLOAK_ADMIN}/admin/realms/{REALM}",
-        headers={"Authorization": f"Bearer {tok.json()['access_token']}"},
-        timeout=15,
-    )
+    return httpx.Client(base_url=f"{KEYCLOAK_ADMIN}/admin/realms/{REALM}", auth=_AdminAuth(stack), timeout=15)
 
 
 @pytest.fixture(scope="module")
