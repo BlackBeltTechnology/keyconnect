@@ -1,0 +1,33 @@
+/* KeyConnect login theme only: what the mockup does with inline styles or JS, done in CSS so the page
+   needs no inline script or style (CSP-ready). Shared look lives in tokens/base/components.css, copied 1:1
+   from mockups/web. */
+.q-owner { fill: var(--quota-owner); } .q-grant { fill: var(--quota-grant); } .q-public { fill: var(--quota-public); }
+.lg-head { gap: var(--space-2); }
+.lg-submit { height: 44px; width: 100%; }
+.lg-wide { width: 100%; }
+.lg-small { font-size: var(--text-sm); }
+.lg-xs { font-size: var(--text-xs); }
+.lg-check { gap: var(--space-2); font-size: var(--text-sm); }
+.lg-idps { gap: var(--space-2); }
+.lg-idps a.btn { text-decoration: none; }
+[hidden] { display: none !important; }
+/* stacked layout: keep the animated bars inside the brand panel (components.css makes it position: static) */
+@media (max-width: 900px) { .lg-brand { position: relative; } }
+/* Keycloak pages this theme does not override render with these generic hooks (theme.properties). */
+.kc-group { margin-bottom: var(--space-4); }
+.kc-radio-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.lg-bg > g:nth-child(1) .kc-bar { animation-duration: 9.7s; animation-delay: -6.56s; }
+.lg-bg > g:nth-child(2) .kc-bar { animation-duration: 10.2s; animation-delay: -6.16s; }
+.lg-bg > g:nth-child(3) .kc-bar { animation-duration: 7.3s; animation-delay: -6.28s; }
+.lg-bg > g:nth-child(4) .kc-bar { animation-duration: 9.6s; animation-delay: -1.11s; }
+.lg-bg > g:nth-child(5) .kc-bar { animation-duration: 11.5s; animation-delay: -8.21s; }
+.lg-bg > g:nth-child(6) .kc-bar { animation-duration: 8.5s; animation-delay: -1.37s; }
+.lg-bg > g:nth-child(7) .kc-bar { animation-duration: 11.4s; animation-delay: -6.56s; }
+.lg-bg > g:nth-child(8) .kc-bar { animation-duration: 8.0s; animation-delay: -3.79s; }
+.lg-bg > g:nth-child(9) .kc-bar { animation-duration: 11.6s; animation-delay: -5.98s; }
+.lg-bg > g:nth-child(10) .kc-bar { animation-duration: 9.1s; animation-delay: -3.28s; }
+.lg-bg > g:nth-child(11) .kc-bar { animation-duration: 9.3s; animation-delay: -8.16s; }
+.lg-bg > g:nth-child(12) .kc-bar { animation-duration: 10.4s; animation-delay: -4.54s; }
+.lg-bg > g:nth-child(13) .kc-bar { animation-duration: 8.8s; animation-delay: -5.28s; }
+.lg-bg > g:nth-child(14) .kc-bar { animation-duration: 11.1s; animation-delay: -1.00s; }
+
