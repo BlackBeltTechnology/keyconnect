@@ -11,10 +11,15 @@ export class ApiError extends Error {
 let csrf = null;
 export const setCsrf = (token) => { csrf = token; };
 
-/** Full-page redirect to Keycloak's login page through the BFF; returns here afterwards. */
-export const signIn = () => browser.go(`/api/web/auth/login?return_to=${encodeURIComponent(location.pathname + location.search)}`);
+/** Full-page redirect to Keycloak's login page through the BFF; returns here afterwards. Once per page load:
+ * parallel 401s (me + the page's data) must not start a second navigation that aborts the first. */
+export const signIn = () => {
+  if (browser.leaving) return;
+  browser.leaving = true;
+  browser.go(`/api/web/auth/login?return_to=${encodeURIComponent(location.pathname + location.search)}`);
+};
 /** Full-page navigation (indirection so tests can observe it; jsdom cannot navigate). */
-export const browser = { go: (url) => location.assign(url) };
+export const browser = { leaving: false, go: (url) => location.assign(url) };
 
 export async function request(method, path, { params, body, signal } = {}) {
   const qs = params ? new URLSearchParams(Object.entries(params).filter(([, v]) => v != null)).toString() : "";

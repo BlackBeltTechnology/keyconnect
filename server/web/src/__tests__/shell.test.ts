@@ -6,13 +6,21 @@ import { open, text, click, byText, settle } from "./harness";
 import { setMedia } from "./setup";
 
 afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+const unauth = () => ({ status: 401, body: { error: { type: "keyconnect_unauthenticated" } } });
 
 test("no session: /api/web/me 401 sends the browser to sign in and renders no data", async () => {
   const go = vi.spyOn(browser, "go").mockImplementation(() => {});
-  await open("/metrics/people", { me: () => ({ status: 401, body: { error: { type: "keyconnect_unauthenticated" } } }) });
+  await open("/metrics/people", { me: unauth });
   expect(go).toHaveBeenCalledWith("/api/web/auth/login?return_to=%2Fmetrics%2Fpeople");
   expect(document.getElementById("app")?.innerHTML).toBe("");
   expect(text()).not.toMatch(/Ana|platform|\d/);
+});
+
+test("parallel 401s (me and the page's KPI call) start one sign-in navigation, never a second that aborts it", async () => {
+  const go = vi.spyOn(browser, "go").mockImplementation(() => {});
+  await open("/metrics", { me: unauth, overview: unauth });
+  await settle();
+  expect(go).toHaveBeenCalledTimes(1);
 });
 
 test("unknown path shows Page not found with Go to overview", async () => {

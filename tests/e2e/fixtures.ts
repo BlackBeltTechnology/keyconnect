@@ -1,18 +1,46 @@
-// Shared L3 fixtures. `signedIn` gives a page whose browser context has signed in through the Keycloak
-// login page. Until the web BFF exists (web-security group) it signs in to the Keycloak account console;
-// then it switches to /api/web/auth/login and keeps the same shape. `expectAccessible` runs axe.
+// Shared L3 fixtures. `signedIn` gives a page whose browser context has a real web session: it signs in through
+// `/api/web/auth/login` and the KeyConnect login page (user ana of global-setup.ts) and ends on /metrics.
+// `signInAs` does the same for any page. `expectAccessible` runs axe.
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page } from "@playwright/test";
-import { REALM, USER } from "./global-setup";
+import { connect } from "node:net";
+import { USER } from "./global-setup";
+
+/** All sign-ins share one client IP here; clear web-security's 10-per-minute sign-in limit (redis-kc, test port). */
+export function resetSigninLimit(): Promise<void> {
+  const script = "for _, k in ipairs(redis.call('KEYS', ARGV[1])) do redis.call('DEL', k) end return 0";
+  const args = ["EVAL", script, "0", "kc:api:rate:signin:*"];
+  const cmd = `*${args.length}\r\n${args.map((a) => `$${Buffer.byteLength(a)}\r\n${a}\r\n`).join("")}`;
+  return new Promise((resolve, reject) => {
+    const s = connect(Number(process.env.KC_PORT_REDIS_KC ?? 16379), "127.0.0.1", () => s.write(cmd));
+    s.once("data", (d) => { s.end(); d.toString().startsWith(":") ? resolve() : reject(new Error(`redis: ${d}`)); });
+    s.once("error", reject);
+  });
+}
+
+export async function signInAs(page: Page, user: { username: string; password: string } = USER, path = "/metrics") {
+  await resetSigninLimit();
+  await page.goto(path);
+  // the web client sends a signed-out browser through /api/web/auth/login to the Keycloak login page
+  await page.locator("#username").fill(user.username);
+  await page.locator("#password").fill(user.password);
+  await page.locator("#kc-login").click();
+  await page.waitForURL((u) => u.pathname === path);
+  await expect(page.locator("main h1")).toBeVisible();
+}
 
 export const test = base.extend<{ signedIn: Page }>({
+  // Parallel projects sign in from one IP: every `/api/web/auth/login` first clears the sign-in limit, so
+  // web-security's limit (tested in tests/integration) never decides an L3 run.
+  context: async ({ context }, use) => {
+    await context.route(/\/api\/web\/auth\/login(\?|$)/, async (route) => {
+      await resetSigninLimit();
+      await route.continue();
+    });
+    await use(context);
+  },
   signedIn: async ({ page }, use) => {
-    await page.goto(`/auth/realms/${REALM}/account`);
-    // Keycloak's stable form ids (#username, #password, #kc-login); the KeyConnect theme keeps them.
-    await page.locator("#username").fill(USER.username);
-    await page.locator("#password").fill(USER.password);
-    await page.locator("#kc-login").click();
-    await page.waitForURL(new RegExp(`/auth/realms/${REALM}/account`));
+    await signInAs(page);
     await use(page);
   },
 });

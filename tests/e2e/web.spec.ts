@@ -1,7 +1,7 @@
-// Web client L3 (spec web-frontend), once per theme project. /api/web/* comes from the real stack where the route
-// exists and from the shared mock where it still answers 501 (web-api.ts).
-import { expect, expectAccessible, test } from "./fixtures";
-import { isStub, mockApi, PAGES } from "./web-api";
+// Web client L3 (spec web-frontend), once per theme project. "signed out" tests use the real BFF session
+// (fixtures.ts); the others answer /api/web/* from the shared mock (web-api.ts).
+import { expect, expectAccessible, resetSigninLimit, signInAs, test } from "./fixtures";
+import { mockApi, PAGES } from "./web-api";
 import type { Page } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -22,9 +22,9 @@ async function expectCleanCopy(page: Page) {
 }
 
 test.describe("signed out", () => {
-  test("E401 every page ends on Keycloak's login page and shows no data", async ({ page, request }) => {
-    test.skip(await isStub(request, "/api/web/me"), "needs the BFF session routes (WP-websec)");
+  test("E401 every page ends on Keycloak's login page and shows no data", async ({ page }) => {
     for (const p of ["/download", "/api-access", "/metrics/people", "/metrics/nothing-here", "/"]) {
+      await resetSigninLimit();
       await page.goto(p);
       await page.waitForURL(/\/auth\/realms\/[^/]+\/protocol\/openid-connect\/auth/);
       const body = await page.locator("body").innerText();
@@ -63,22 +63,23 @@ test.describe("signed out", () => {
     expect(await transforms()).toEqual(before);
   });
 
-  test("F403 sign out in one tab: Refresh in the other gets 401 and lands on login; Back shows no KPI data", async ({ context, request }) => {
-    test.skip(await isStub(request, "/api/web/me"), "needs the BFF session routes and a session fixture (WP-websec)");
-    // Signs in through the realm's login page (user seeded by the BFF session fixture once it exists).
+  test("F403 sign out in one tab: Refresh in the other gets 401 and lands on login; Back shows no KPI data", async ({ context }) => {
     const [a, b] = [await context.newPage(), await context.newPage()];
-    for (const t of [a, b]) {
-      await t.goto("/metrics");
-      await expect(t.locator("main h1")).toBeVisible();
-    }
+    await signInAs(a); // one session cookie for the whole context
+    await b.goto("/metrics");
+    await expect(b.locator("main h1")).toBeVisible();
+    const kpi = (await a.locator("main").innerText()).match(/\d[\d,.]*\d/g) ?? [];
+    const loggedOut = a.waitForResponse((r) => r.url().endsWith("/api/web/auth/logout"));
     await a.getByRole("button", { name: "Sign out" }).click();
+    expect((await loggedOut).status()).toBe(200);
     const unauth = b.waitForResponse((r) => r.url().includes("/api/web/") && r.status() === 401);
     await b.getByRole("button", { name: "Refresh" }).click();
     await unauth;
     await b.waitForURL(/\/auth\/realms\/[^/]+\/protocol\/openid-connect\/auth/);
     await a.goBack();
+    await a.waitForLoadState();
     const body = await a.locator("body").innerText();
-    for (const n of KPI_MOCK_NUMBERS) expect(body).not.toContain(n);
+    for (const n of [...KPI_MOCK_NUMBERS, ...kpi.filter((n) => n.length > 2)]) expect(body).not.toContain(n);
   });
 });
 

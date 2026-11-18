@@ -1,10 +1,12 @@
 // Shared L1 harness: a fresh document, the mock keyconnect-api behind fetch, then boot the router at `path`.
+import { browser } from "../api/client.js";
 import { installFetchMock } from "../api/mock.js";
 import { boot, state } from "../app.js";
 
 export async function open(path: string, overrides: Record<string, unknown> = {}) {
   document.body.innerHTML = '<div id="app"></div><div id="overlay-root"></div><div id="toast-root"></div>';
   const mock = installFetchMock(overrides);
+  browser.leaving = false; // a fresh page load
   Object.assign(state, { me: null, ui: {}, range: "24h", toasts: [], overlay: null, nav: "closed" });
   history.replaceState(null, "", path);
   await boot();

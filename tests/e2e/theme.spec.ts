@@ -4,7 +4,7 @@
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Page, Request } from "@playwright/test";
-import { expect, expectAccessible, test } from "./fixtures";
+import { expect, expectAccessible, resetSigninLimit, test } from "./fixtures";
 
 const KC = process.env.KC_KEYCLOAK_ADMIN_URL ?? "http://127.0.0.1:18081/auth";
 const REALM = "kc-theme";
@@ -41,10 +41,10 @@ async function ensureRealm(api: Awaited<ReturnType<typeof admin>>, realm: string
   }
 }
 
-async function recreateUser(api: Awaited<ReturnType<typeof admin>>, username: string, extra: Record<string, unknown> = {}) {
-  const found = await (await api("GET", `/${REALM}/users?exact=true&username=${encodeURIComponent(username)}`)).json();
-  for (const u of found) await api("DELETE", `/${REALM}/users/${u.id}`);
-  const res = await api("POST", `/${REALM}/users`, {
+async function recreateUser(api: Awaited<ReturnType<typeof admin>>, username: string, extra: Record<string, unknown> = {}, realm = REALM) {
+  const found = await (await api("GET", `/${realm}/users?exact=true&username=${encodeURIComponent(username)}`)).json();
+  for (const u of found) await api("DELETE", `/${realm}/users/${u.id}`);
+  const res = await api("POST", `/${realm}/users`, {
     username, email: `${username}@example.com`, firstName: "Theme", lastName: "Test", enabled: true, emailVerified: true,
     ...extra, credentials: [{ type: "password", value: PASSWORD, temporary: false }, ...((extra.credentials as unknown[]) ?? [])],
   });
@@ -67,6 +67,9 @@ const loginUrl = (realm: string) =>
     code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", redirect_uri: `${process.env.KC_BASE_URL ?? "http://localhost:8480"}/auth/realms/${realm}/account/`,
   });
 
+// The web client's sign-in (web BFF, `keyconnect` realm, KeyConnect theme).
+const webLogin = "/api/web/auth/login?return_to=%2Fmetrics";
+
 async function signIn(page: Page, username: string, password: string) {
   await page.getByLabel("Email").fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
@@ -82,7 +85,7 @@ test.beforeAll(async ({}, info) => {
   await recreateUser(api, user("otp-admin", info.project.name), {
     credentials: [{ type: "otp", userLabel: "Phone", secretData: JSON.stringify({ value: OTP_SECRET }), credentialData: JSON.stringify({ subType: "totp", digits: 6, period: 30, algorithm: "HmacSHA1", counter: 0 }) }],
   });
-  await recreateUser(api, user("canary", info.project.name), { requiredActions: ["UPDATE_PASSWORD"] });
+  await recreateUser(api, user("canary", info.project.name), { requiredActions: ["UPDATE_PASSWORD"] }, "keyconnect");
   await ensureRealm(api, "kc-theme-idp-none");
   await ensureRealm(api, "kc-theme-idp-github", [{ alias: "github", providerId: "github", enabled: true }]);
   await ensureRealm(api, "kc-theme-idp-both", [{ alias: "github", providerId: "github", enabled: true }, { alias: "google", providerId: "google", enabled: true }]);
@@ -208,17 +211,21 @@ test("passwords go only to Keycloak under /auth during sign-in and password rese
   const context = await browser.newContext();
   context.on("request", (r) => seen.push(r));
   const page = await context.newPage();
-  await page.goto(loginUrl(REALM));
+  // the real path: the web BFF starts the login in the keyconnect realm and ends in the web client
+  const inWebClient = (u: URL) => u.pathname === "/metrics";
+  await resetSigninLimit();
+  await page.goto(webLogin);
   await signIn(page, user("canary", info.project.name), PASSWORD);
   await page.getByLabel("New Password").fill(CANARY);
   await page.getByLabel("Confirm password").fill(CANARY);
   await page.getByRole("button", { name: /submit/i }).click();
-  await page.waitForURL(new RegExp(`/auth/realms/${REALM}/account`));
+  await page.waitForURL(inWebClient);
   const again = await (await browser.newContext()).newPage();
   again.context().on("request", (r) => seen.push(r));
-  await again.goto(loginUrl(REALM));
+  await resetSigninLimit();
+  await again.goto(webLogin);
   await signIn(again, user("canary", info.project.name), CANARY);
-  await again.waitForURL(new RegExp(`/auth/realms/${REALM}/account`));
+  await again.waitForURL(inWebClient);
 
   const carrying = seen.filter((r) => `${r.url()} ${r.postData() ?? ""}`.includes(encodeURIComponent(CANARY)) || `${r.url()} ${r.postData() ?? ""}`.includes(CANARY));
   expect(carrying.length).toBeGreaterThanOrEqual(2);

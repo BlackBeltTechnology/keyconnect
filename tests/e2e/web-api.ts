@@ -1,9 +1,9 @@
-// Web client L3 support: the real stack where a route exists, route interception where it does not.
-// - `/api/web/*` (not the sign-in routes): the real response is used unless keyconnect-api answers 501 (wave-0
-//   stub); then the shared mock (server/web/src/api/mock.js, the same fixtures vitest uses) answers.
-// - Page paths (`/metrics/cost`, ...): until keyconnect-api serves index.html for them (history routing), a 404
-//   document is replaced by the web client's index.html.
-import type { Page, APIRequestContext, Route } from "@playwright/test";
+// Web client L3 support: UI behaviour on fixed data. Pages, assets and sign-in come from the real stack;
+// `mockApi` answers every other `/api/web/*` call from the shared mock (server/web/src/api/mock.js, the same
+// fixtures vitest uses), so these tests need no session. Tests about the real session (sign-in gate, sign-out)
+// use `signedIn` / `signInAs` from fixtures.ts and no `mockApi`.
+// - Page paths: a 404 document would be replaced by the web client's index.html (keyconnect-api serves it now).
+import type { Page, Route } from "@playwright/test";
 import { createMock } from "../../server/web/src/api/mock.js";
 
 const ORIGIN = new URL(process.env.KC_BASE_URL ?? "http://localhost:8480").origin;
@@ -21,8 +21,6 @@ export async function mockApi(page: Page, overrides: Overrides = {}) {
     if (url.origin !== ORIGIN) return route.fallback();
     const isApi = url.pathname.startsWith("/api/web/") && !/^\/api\/web\/auth\/(login|callback|gate\/)/.test(url.pathname);
     if (isApi) {
-      const real = await route.fetch();
-      if (real.status() !== 501) return route.fulfill({ response: real });
       const { status, body } = await mock.handle(req.method(), url.pathname + url.search, req.postData() ? JSON.parse(req.postData()!) : undefined);
       return route.fulfill({ status, contentType: "application/json", body: status === 204 ? "" : JSON.stringify(body) });
     }
@@ -35,9 +33,4 @@ export async function mockApi(page: Page, overrides: Overrides = {}) {
     return route.fallback();
   }
   return mock;
-}
-
-/** True while keyconnect-api still answers `path` with the 501 stub (tests needing the real route skip). */
-export async function isStub(request: APIRequestContext, path: string) {
-  return (await request.get(path, { maxRedirects: 0 })).status() === 501;
 }
