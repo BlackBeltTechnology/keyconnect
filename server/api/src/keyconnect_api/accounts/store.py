@@ -7,6 +7,7 @@ itself (3.28) from `refresh_failures`, `refresh_first_fail_ms` and `token_expire
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 import redis.asyncio
 from keyconnect_plugin.ledger import keys
@@ -80,11 +81,24 @@ async def default_limit(
 ) -> int | None:
     """New account limit: the group default, lowered to the provider's highest limit (quota "New account
     defaults"); concurrency and unlimited plans have no limit (7.40)."""
-    if plan in ("rate_limited", "unlimited"):
+    if plan in NO_LIMIT_PLANS:
         return None
-    row = await session.get(GroupSharingRules, group_id) if group_id else None
-    rules = {**sharing_rules.DEFAULTS, **(row.rules if row and row.valid else {})}
+    rules = await group_rules(session, group_id)
     limit = int(rules["defaultLimit"])
+    bound = provider_highest(rules, provider_id, family)
+    return min(limit, bound) if bound is not None else limit
+
+
+NO_LIMIT_PLANS = ("rate_limited", "unlimited")
+
+
+async def group_rules(session: AsyncSession, group_id: str | None) -> dict[str, Any]:
+    """The group's valid sharing rules over the realm defaults."""
+    row = await session.get(GroupSharingRules, group_id) if group_id else None
+    return {**sharing_rules.DEFAULTS, **(row.rules if row and row.valid else {})}
+
+
+def provider_highest(rules: dict[str, Any], provider_id: str, family: str) -> int | None:
     phl = rules.get("providerHighestLimit") or {}
     bound = phl.get(provider_id, phl.get(family))  # keyed by provider id or billing family
-    return min(limit, int(bound)) if bound is not None else limit
+    return None if bound is None else int(bound)

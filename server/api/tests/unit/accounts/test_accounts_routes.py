@@ -1,0 +1,135 @@
+"""L1: `/api/app/providers|accounts|logins` and `/api/web/accounts` on the wired accounts `Deps`; the
+principal is overridden (sessions and bearer checks are WP-websec's)."""
+
+from datetime import timedelta
+
+import httpx
+import pytest
+from keyconnect_api.accounts import service
+from keyconnect_api.app import create_app
+from keyconnect_api.auth import Principal, app_principal, web_csrf, web_principal
+from keyconnect_api.db.models import Gift, QuotaSnapshot
+
+
+@pytest.fixture
+async def api(deps):
+    service.set_deps(deps)
+    app = create_app()
+    who = {"p": Principal("ben", "g-platform", "one", False, "app")}
+    app.dependency_overrides[app_principal] = lambda: who["p"]
+    app.dependency_overrides[web_principal] = lambda: who["p"]
+    app.dependency_overrides[web_csrf] = lambda: None
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kc") as c:
+        c.who = who  # type: ignore[attr-defined]
+        yield c
+    service.set_deps(None)
+
+
+def _no_secret(r: httpx.Response, *secrets: str) -> None:
+    for s in (*secrets, "sk-ant-oat"):
+        assert s not in r.text
+
+
+async def test_providers_closed_list(api):
+    r = await api.get("/api/app/providers")
+    assert r.status_code == 200
+    by_id = {p["id"]: p for p in r.json()}
+    assert by_id["claude"]["login"] == "browser" and by_id["claude"]["plan"] == "subscription_window"
+    assert by_id["deepseek"]["needs_weekly_budget"] is True and by_id["claude"]["needs_weekly_budget"] is False
+    assert "qwen" not in by_id
+
+
+async def test_browser_login_round_trip_and_account_list(api, fake_oauth, deps):
+    r = await api.post("/api/app/logins", json={"provider_id": "claude"})
+    assert r.status_code == 201
+    st = r.json()
+    assert st["kind"] == "browser" and st["authorize_url"].startswith("https://") and st["device"] is None
+    s = await api.get(f"/api/app/logins/{st['login_id']}")
+    assert s.json()["status"] == "pending" and s.json()["authorize_url"] == st["authorize_url"]  # Reopen browser
+    url = fake_oauth.approve(st["authorize_url"], "acct-1")
+    r = await api.post(f"/api/app/logins/{st['login_id']}/redirect", json={"redirect_url": url})
+    assert r.status_code == 200 and r.json()["status"] == "done"
+    aid = r.json()["account_id"]
+    tokens = [*fake_oauth.access_tokens, *fake_oauth.refresh_tokens]
+    assert tokens
+    for path in ("/api/app/accounts", "/api/web/accounts", f"/api/web/accounts/{aid}"):
+        got = await api.get(path)
+        assert got.status_code == 200
+        _no_secret(got, *tokens)
+    own = (await api.get("/api/app/accounts")).json()
+    assert [a["id"] for a in own] == [aid]
+    a = own[0]
+    assert a["status"] == "active" and a["provider"] == "claude" and a["windows"] == [] and a["left_pct"] is None
+    assert a["limit_pct"] == 50 and a["limit_min_pct"] == 10 and a["limit_max_pct"] == 80
+
+
+async def test_cancel_and_foreign_login(api):
+    st = (await api.post("/api/app/logins", json={"provider_id": "claude"})).json()
+    api.who["p"] = Principal("priya", "g-platform", "one", False, "app")
+    assert (await api.get(f"/api/app/logins/{st['login_id']}")).status_code == 404
+    assert (await api.delete(f"/api/app/logins/{st['login_id']}")).status_code == 404
+    api.who["p"] = Principal("ben", "g-platform", "one", False, "app")
+    assert (await api.delete(f"/api/app/logins/{st['login_id']}")).status_code == 204
+    assert (await api.get(f"/api/app/logins/{st['login_id']}")).json()["status"] == "cancelled"
+
+
+async def test_device_login_start(api):
+    r = await api.post("/api/app/logins", json={"provider_id": "copilot"})
+    assert r.status_code == 201
+    st = r.json()
+    assert st["kind"] == "device" and st["authorize_url"] is None
+    assert st["device"]["user_code"] and st["device"]["verification_uri"].startswith("https://")
+    await api.delete(f"/api/app/logins/{st['login_id']}")
+
+
+async def test_api_key_account_windows_gifts_and_disconnect(api, deps):
+    r = await api.post(
+        "/api/app/accounts", json={"provider_id": "deepseek", "api_key": "sk-secret-1", "weekly_budget_usd": 40}
+    )
+    assert r.status_code == 201
+    _no_secret(r, "sk-secret-1")
+    a = r.json()
+    assert a["plan"] == "metered" and a["weekly_budget_usd"] == 40
+    zr = await api.post("/api/app/accounts", json={"provider_id": "zai_glm", "api_key": "zai-1"})
+    zid = zr.json()["id"]
+    async with deps.sessions() as s, s.begin():
+        s.add(
+            QuotaSnapshot(
+                account_id=zid,
+                window="5h",
+                used_pct=30.0,
+                reset_at=deps.now_dt() + timedelta(hours=2),
+                source="header",
+                observed_at=deps.now_dt(),
+            )
+        )
+        s.add(
+            QuotaSnapshot(
+                account_id=zid, window="7d", used_pct=60.0, reset_at=None, source="header", observed_at=deps.now_dt()
+            )
+        )
+        s.add(Gift(group_id="g-platform", account_id=zid, giver_id="ben", receiver_id="priya", amount=12, unit="pct"))
+    own = {x["id"]: x for x in (await api.get("/api/app/accounts")).json()}
+    z = own[zid]
+    assert {w["window"]: w["used_pct"] for w in z["windows"]} == {"5h": 30.0, "7d": 60.0}
+    assert z["left_pct"] == 40.0 and z["limit_min_pct"] == 15
+    assert z["gifts_given"][0]["receiver"] == {"user_id": "priya", "name": "Priya"}
+    web = (await api.get("/api/web/accounts")).json()
+    assert {x["id"] for x in web} == {a["id"], zid} and web[0]["owner"]["user_id"] == "ben"
+
+    assert (await api.delete(f"/api/app/accounts/{zid}")).status_code == 204
+    assert {x["id"] for x in (await api.get("/api/app/accounts")).json()} == {a["id"]}
+    assert (await api.get(f"/api/web/accounts/{zid}")).status_code == 404
+
+
+async def test_web_group_scope(api, deps):
+    r = await api.post("/api/app/accounts", json={"provider_id": "zai_glm", "api_key": "zai-1"})
+    aid = r.json()["id"]
+    api.who["p"] = Principal("ana", "g-data", "one", False, "web")
+    assert (await api.get("/api/web/accounts")).json() == []
+    g = await api.get(f"/api/web/accounts/{aid}")
+    assert g.status_code == 404 and "zai" not in g.text
+    api.who["p"] = Principal("nobody", None, "none", False, "web")
+    assert (await api.get("/api/web/accounts")).status_code == 403
+    assert (await api.get("/api/app/accounts")).status_code == 200  # own accounts need no group
+    assert (await api.post("/api/app/logins", json={"provider_id": "claude"})).status_code == 403

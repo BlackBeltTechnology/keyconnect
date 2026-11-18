@@ -12,8 +12,10 @@ deployment writes, redis-kc mirror (specs subscription-accounts, quota; D6).
 | `oauth.py` | PKCE, state hash, `authorize_url`, `check_redirect` (loopback rules), `classify`, `ProviderClient` (code exchange, refresh, device start/poll, Copilot exchange, `account_id`); 30 s, 5 MB cap. |
 | `deployments.py` | Wildcard deployment bodies (`new_body`, `token_body`, `state_body`, `model_info`) and logged `/model/new|update|delete`. |
 | `service.py` | `Deps` (sessions, redis, LiteLLM, provider client, key ring, clock, refresh slots); `get()`/`set_deps()`. |
-| `store.py` | `mirror` to `kc:acct:*` / group set / `kc:deploy:*` (skips `token_expires_ms` while the deployment is unsynced), `load`, `default_limit`. |
+| `store.py` | `group_rules`, `provider_highest`, `mirror` to `kc:acct:*` / group set / `kc:deploy:*` (skips `token_expires_ms` while the deployment is unsynced), `load`, `default_limit`. |
 | `logins.py` | `start`, `status` (reopen URL), `cancel`, `finish_redirect`, device `poll_once`/`run_device_login`/`spawn_device_poller`, `complete` (duplicate check, re-login), `create_account`, `connect_api_key`, `validate_money`. |
 | `schedule.py` | Pure timing rules: 80% due, keep-alive interval + jitter, backoff, refresh failing, expiring soon, disabled-owner keep-alive. |
 | `refresh.py` | `refresh_account` (row lock 10 s, re-read, pending pair, error classes, push token), `evaluate_failing`, `check_expiry`, frozen `request_refresh`. |
 | `credentials.py` | Frozen `credential_for(account_id)` -> `Credential` for keyconnect-api's own provider calls (count_tokens). |
+| `disconnect.py` | `disconnect` (unroutable at once, gifts end, asks close, queue items go, audit), `/model/delete` then credentials; failed delete retried 30 s doubling to 15 min (`retry_due`, state on the credential row), `pending`. |
+| `views.py` | Read models for the routes: `own` (windows, left %, limit bounds, gifts given) and `group` (group scope); never touches credentials. |

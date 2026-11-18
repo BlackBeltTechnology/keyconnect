@@ -5,8 +5,9 @@ import uuid
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from ...accounts import service, views
 from ...auth import WebUser
-from ...errors import not_implemented
+from ...errors import Code, KeyConnectError
 from ..common import AccountStatus, Person, Plan, Window
 
 router = APIRouter()
@@ -26,12 +27,19 @@ class AccountSummary(BaseModel):
 
 
 @router.get("/api/web/accounts")
-def accounts(who: WebUser) -> list[AccountSummary]:
+async def accounts(who: WebUser) -> list[AccountSummary]:
     """The caller's group only (403 without exactly one group)."""
-    raise not_implemented()
+    group_id = who.require_group()
+    async with service.get().sessions() as s:
+        return [AccountSummary.model_validate(a) for a in await views.group(s, group_id)]
 
 
 @router.get("/api/web/accounts/{account_id}")
-def account(account_id: uuid.UUID, who: WebUser) -> AccountSummary:
+async def account(account_id: uuid.UUID, who: WebUser) -> AccountSummary:
     """404 for an account outside the caller's group (no field of it in the body)."""
-    raise not_implemented()
+    group_id = who.require_group()
+    async with service.get().sessions() as s:
+        found = await views.group(s, group_id, account_id)
+    if not found:
+        raise KeyConnectError(404, Code.NOT_FOUND, "Account not found")
+    return AccountSummary.model_validate(found[0])

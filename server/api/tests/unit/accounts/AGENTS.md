@@ -11,3 +11,5 @@ L1 tests for accounts. Postgres via Docker (skipped without it), fakeredis, fake
 | `test_accounts_logins.py` | Logins: closed list, TTL, 3 pending, PKCE, reopen, loopback, duplicates + 429, parallel replay, budgets/fees, mirror, defaults, device code. |
 | `test_accounts_refresh.py` | Refresh: single flight, lock timeout drop, burst, pending pair, error classes, Copilot exchange, definition v2, failing state, notices, unsynced deployment. |
 | `test_accounts_credentials.py` | `credential_for`. |
+| `test_accounts_disconnect.py` | Disconnect: ties end, delete before credentials, backoff 30/60/120 s, owner only. |
+| `test_accounts_routes.py` | `/api/app/providers|accounts|logins` and `/api/web/accounts` over ASGI with the principal overridden: no token in bodies, reopen URL, group scope, 403 without group. |

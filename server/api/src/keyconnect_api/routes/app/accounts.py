@@ -13,8 +13,9 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from ...accounts import definitions, logins, service, views
+from ...accounts import disconnect as disconnect_mod
 from ...auth import AppUser
-from ...errors import not_implemented
 from ..common import AccountStatus, Person, Plan, StrictBody, Unit, Window
 
 router = APIRouter()
@@ -85,6 +86,7 @@ class LoginStatus(BaseModel):
     status: Literal["pending", "done", "expired", "denied", "failed", "cancelled"]
     account_id: uuid.UUID | None
     message: str | None  # e.g. "This account can't be connected here"
+    authorize_url: str | None = None  # pending browser login: the same URL again ("Reopen browser")
 
 
 class LoginRedirect(StrictBody):
@@ -98,43 +100,83 @@ class ApiKeyAccount(StrictBody):
     fee_usd: Decimal | None = Field(default=None, ge=0)
 
 
+def _started(s: logins.Started) -> LoginStarted:
+    device = None
+    if s.kind == "device":
+        assert s.verification_uri and s.user_code and s.interval_s is not None and s.expires_in_s is not None
+        device = DeviceCode(
+            verification_uri=s.verification_uri,
+            user_code=s.user_code,
+            interval_s=s.interval_s,
+            expires_in_s=s.expires_in_s,
+        )
+    return LoginStarted(
+        login_id=s.login_id,
+        kind="device" if s.kind == "device" else "browser",
+        authorize_url=s.authorize_url,
+        loopback_port=s.loopback_port,
+        redirect_path=s.redirect_path,
+        device=device,
+    )
+
+
+def _status(s: logins.Status) -> LoginStatus:
+    return LoginStatus.model_validate(s, from_attributes=True)
+
+
 @router.get("/api/app/providers")
-def providers(who: AppUser) -> list[Provider]:
-    raise not_implemented()
+async def providers(who: AppUser) -> list[Provider]:
+    async with service.get().sessions() as s:
+        out = []
+        for shipped in definitions.offered():
+            d = await definitions.active(s, shipped.id) or shipped
+            out.append(Provider.model_validate(d, from_attributes=True))
+    return out
 
 
 @router.get("/api/app/accounts")
-def accounts(who: AppUser) -> list[OwnAccount]:
-    raise not_implemented()
+async def accounts(who: AppUser) -> list[OwnAccount]:
+    async with service.get().sessions() as s:
+        return [OwnAccount.model_validate(a) for a in await views.own(s, who.user_id)]
 
 
 @router.post("/api/app/accounts", status_code=201)
-def add_api_key_account(body: ApiKeyAccount, who: AppUser) -> OwnAccount:
-    raise not_implemented()
+async def add_api_key_account(body: ApiKeyAccount, who: AppUser) -> OwnAccount:
+    deps = service.get()
+    a = await logins.connect_api_key(
+        deps, who.user_id, who.require_group(), body.provider_id, body.api_key, body.weekly_budget_usd, body.fee_usd
+    )
+    async with deps.sessions() as s:
+        return next(OwnAccount.model_validate(x) for x in await views.own(s, who.user_id) if x["id"] == a.id)
 
 
 @router.delete("/api/app/accounts/{account_id}", status_code=204)
-def disconnect(account_id: uuid.UUID, who: AppUser) -> None:
+async def disconnect(account_id: uuid.UUID, who: AppUser) -> None:
     """Unroutable at once; gifts end, queues and open asks close; then LiteLLM delete, then credentials."""
-    raise not_implemented()
+    await disconnect_mod.disconnect(service.get(), who.user_id, account_id)
 
 
 @router.post("/api/app/logins", status_code=201)
-def start_login(body: LoginStart, who: AppUser) -> LoginStarted:
+async def start_login(body: LoginStart, who: AppUser) -> LoginStarted:
     """At most 3 pending logins per user; state bound to user and login, single use, 10 minutes."""
-    raise not_implemented()
+    deps = service.get()
+    st = await logins.start(deps, who.user_id, who.require_group(), body.provider_id, body.account_id, body.fee_usd)
+    if st.kind == "device":
+        logins.spawn_device_poller(deps, st.login_id)
+    return _started(st)
 
 
 @router.get("/api/app/logins/{login_id}")
-def login_status(login_id: uuid.UUID, who: AppUser) -> LoginStatus:
-    raise not_implemented()
+async def login_status(login_id: uuid.UUID, who: AppUser) -> LoginStatus:
+    """A pending browser login carries its identical authorize URL again ("Reopen browser")."""
+    return _status(await logins.status(service.get(), who.user_id, login_id))
 
 
 @router.post("/api/app/logins/{login_id}/redirect")
-def finish_login(login_id: uuid.UUID, body: LoginRedirect, who: AppUser) -> LoginStatus:
-    raise not_implemented()
+async def finish_login(login_id: uuid.UUID, body: LoginRedirect, who: AppUser) -> LoginStatus:
+    return _status(await logins.finish_redirect(service.get(), who.user_id, login_id, body.redirect_url))
 
 
 @router.delete("/api/app/logins/{login_id}", status_code=204)
-def cancel_login(login_id: uuid.UUID, who: AppUser) -> None:
-    raise not_implemented()
+async def cancel_login(login_id: uuid.UUID, who: AppUser) -> None:
+    await logins.cancel(service.get(), who.user_id, login_id)

@@ -1642,6 +1642,17 @@
             ],
             "title": "Account Id"
           },
+          "authorize_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorize Url"
+          },
           "login_id": {
             "format": "uuid",
             "title": "Login Id",
@@ -3826,6 +3837,7 @@
         ]
       },
       "get": {
+        "description": "A pending browser login carries its identical authorize URL again (\"Reopen browser\").",
         "operationId": "login_status_api_app_logins__login_id__get",
         "parameters": [
           {
@@ -4514,6 +4526,7 @@
     },
     "/api/web/auth/gate/callback": {
       "get": {
+        "description": "Issues the host-scoped gate session to an admin with a second factor and a sign-in within 12 h.",
         "operationId": "gate_callback_api_web_auth_gate_callback_get",
         "parameters": [
           {
@@ -5767,6 +5780,7 @@
     },
     "/internal/model-cost-map.json": {
       "get": {
+        "description": "`LITELLM_MODEL_COST_MAP_URL`: the live served map (with `kc_map_version`); 503 before one exists.",
         "operationId": "model_cost_map_internal_model_cost_map_json_get",
         "responses": {
           "200": {

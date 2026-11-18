@@ -1,0 +1,130 @@
+"""Read models for the account routes: own accounts (desktop) and group accounts (web). Never touches
+credentials; the bodies carry no token field at all (6.15)."""
+
+import math
+import uuid
+from collections import defaultdict
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..db.models import Account, AccountCredential, Gift, QuotaSnapshot, User
+from . import store
+
+WINDOW_LABEL = {"5h": "every 5 hours", "1d": "every day", "7d": "every week", "1mo": "every month"}
+WINDOW_ORDER = list(WINDOW_LABEL)
+
+
+def _iso(t: Any) -> str | None:
+    return t.isoformat() if t else None
+
+
+def api_status(a: Account) -> str:
+    return "removed" if a.status == "disconnected" else a.status  # disconnect still deleting the deployment
+
+
+async def _people(session: AsyncSession, ids: set[str]) -> dict[str, dict[str, str]]:
+    if not ids:
+        return {}
+    rows = (await session.execute(select(User.id, User.display_name, User.username).where(User.id.in_(ids)))).all()
+    return {uid: {"user_id": uid, "name": name or username} for uid, name, username in rows}
+
+
+async def _windows(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, list[dict[str, Any]]]:
+    out: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
+    if ids:
+        rows = (await session.execute(select(QuotaSnapshot).where(QuotaSnapshot.account_id.in_(ids)))).scalars()
+        for q in rows:
+            out[q.account_id].append(
+                {"window": q.window, "used_pct": q.used_pct, "reset_at": _iso(q.reset_at), "known": True}
+            )
+    for ws in out.values():
+        ws.sort(key=lambda w: WINDOW_ORDER.index(w["window"]) if w["window"] in WINDOW_ORDER else 99)
+    return out
+
+
+async def _listed(session: AsyncSession, *where: Any) -> list[Account]:
+    """Accounts not gone; a disconnected account stays listed until its deployment delete succeeded."""
+    q = (
+        select(Account)
+        .outerjoin(AccountCredential)
+        .where(*where, (Account.status != "disconnected") | AccountCredential.account_id.is_not(None))
+        .order_by(Account.connected_at, Account.id)
+    )
+    return list((await session.execute(q)).scalars())
+
+
+def _base(a: Account, windows: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "id": a.id,
+        "label": a.label,
+        "provider": a.provider_id,
+        "family": a.family,
+        "plan": a.plan,
+        "status": api_status(a),
+        "sharing_enabled": a.sharing_enabled,
+        "limit_pct": a.limit_pct,
+        "windows": windows,
+    }
+
+
+async def own(session: AsyncSession, user_id: str) -> list[dict[str, Any]]:
+    accounts = await _listed(session, Account.owner_id == user_id)
+    ids = [a.id for a in accounts]
+    wins = await _windows(session, ids)
+    gifts: dict[uuid.UUID, list[Gift]] = defaultdict(list)
+    if ids:
+        q = select(Gift).where(Gift.account_id.in_(ids), Gift.status != "ended").order_by(Gift.approved_at)
+        for g in (await session.execute(q)).scalars():
+            gifts[g.account_id].append(g)
+    people = await _people(session, {g.receiver_id for gs in gifts.values() for g in gs})
+    rules: dict[str | None, dict[str, Any]] = {}
+    out = []
+    for a in accounts:
+        if a.group_id not in rules:
+            rules[a.group_id] = await store.group_rules(session, a.group_id)
+        ws = wins.get(a.id, [])
+        known = [w["used_pct"] for w in ws if w["used_pct"] is not None]
+        lo = hi = None
+        if a.plan not in store.NO_LIMIT_PLANS:
+            given = sum((g.amount for g in gifts[a.id] if g.unit == "pct"), Decimal(0))
+            lo = max(10, 5 * math.ceil(given / 5))
+            r = rules[a.group_id]
+            phl = store.provider_highest(r, a.provider_id, a.family)
+            hi = int(r["highestLimit"]) if phl is None else min(int(r["highestLimit"]), phl)
+        shortest = WINDOW_LABEL.get(ws[0]["window"], "every week") if ws else "every week"
+        out.append(
+            {
+                **_base(a, ws),
+                "paused_by": a.paused_by if a.status == "paused" else None,
+                "left_pct": 100 - max(known) if known else None,
+                "leftovers_enabled": a.leftovers_enabled,
+                "limit_min_pct": lo,
+                "limit_max_pct": hi,
+                "weekly_budget_usd": a.weekly_budget_usd,
+                "gifts_given": [
+                    {
+                        "gift_id": g.id,
+                        "receiver": people[g.receiver_id],
+                        "amount": g.amount,
+                        "unit": g.unit,
+                        "window_label": "every week" if g.unit == "usd" else shortest,
+                        "ends_at": _iso(g.ends_at),
+                    }
+                    for g in gifts[a.id]
+                ],
+            }
+        )
+    return out
+
+
+async def group(session: AsyncSession, group_id: str, account_id: uuid.UUID | None = None) -> list[dict[str, Any]]:
+    where = [Account.group_id == group_id]
+    if account_id is not None:
+        where.append(Account.id == account_id)
+    accounts = await _listed(session, *where)
+    wins = await _windows(session, [a.id for a in accounts])
+    people = await _people(session, {a.owner_id for a in accounts})
+    return [{**_base(a, wins.get(a.id, [])), "owner": people[a.owner_id]} for a in accounts]
