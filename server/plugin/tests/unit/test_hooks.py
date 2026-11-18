@@ -24,7 +24,9 @@ class StubRouter:
         self.installs = 0
 
     def registry(self):
-        return SimpleNamespace(deployments=lambda model: self.deployments_)
+        return SimpleNamespace(
+            deployments=lambda model: self.deployments_, names=lambda: [d["model_name"] for d in self.deployments_]
+        )
 
     def set_custom_routing_strategy(self, strategy):
         if self.fail_install:
@@ -406,3 +408,43 @@ async def test_actual_cost_reported_in_the_response_is_settled_directly(gw):
     assert await gw.r.zrange(keys.spend(account_id="A"), 0, -1) == ["req-1|0.25"]
     (ev,) = await events(gw.r)
     assert (ev.cost_list_usd, ev.cost_actual_usd) == (0.40, 0.25)
+
+
+@pytest.fixture
+def catalog(monkeypatch):
+    served = {
+        "gpt-4.1": {"litellm_provider": "openai"},  # LiteLLM's bare key: not an alias source
+        "openai/gpt-4.1": {"litellm_provider": "openai"},
+        "github-copilot/claude-sonnet-4": {"litellm_provider": "github-copilot"},
+        "anthropic/claude-sonnet-4": {"litellm_provider": "anthropic"},
+    }
+    monkeypatch.setattr(litellm, "model_cost", served)
+    return served
+
+
+async def test_e163_bare_id_listed_by_one_provider_routes_prefixed(gw, catalog, seed):
+    # 3.55 (E163): gpt-4.1 only under openai in the catalog, the group also has a Copilot account -> openai/gpt-4.1
+    gw.router.deployments_ += [dep("dep-O", "openai/*"), dep("dep-CP", "github-copilot/*")]
+    await seed.account(gw.r, "CP", "ben", "platform", ["github-copilot/gpt-4.1"], family="github-copilot")
+    data = {**request(), "model": "gpt-4.1"}
+    out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert out["model"] == "openai/gpt-4.1"
+    assert gw.h.ctx["req-1"].model == "openai/gpt-4.1"
+
+
+async def test_ambiguous_bare_id_is_404_naming_the_candidates(gw, catalog):
+    gw.router.deployments_.append(dep("dep-CP", "github-copilot/*"))
+    data = {**request(), "model": "claude-sonnet-4"}
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert (ei.value.code, ei.value.type) == ("404", "keyconnect_model_ambiguous")
+    assert "anthropic/claude-sonnet-4" in ei.value.message and "github-copilot/claude-sonnet-4" in ei.value.message
+
+
+async def test_prefixed_unknown_and_unserved_family_ids_unchanged(gw, catalog):
+    # claude-sonnet-4 is also listed by github-copilot, but no Copilot deployment exists: not ambiguous
+    data = {**request(), "model": "claude-sonnet-4"}
+    assert (await gw.h.async_pre_call_hook(key(), None, data, "aresponses"))["model"] == "anthropic/claude-sonnet-4"
+    for model in (CLAUDE, "no-such-model"):
+        data = {**request(), "model": model}
+        assert (await gw.h.async_pre_call_hook(key(), None, data, "aresponses"))["model"] == model

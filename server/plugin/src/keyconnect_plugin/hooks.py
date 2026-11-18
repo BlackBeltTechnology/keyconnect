@@ -24,6 +24,7 @@ from litellm.integrations.custom_logger import CustomLogger
 from litellm.router import CustomRoutingStrategyBase
 
 from keyconnect_plugin import (
+    aliases,
     convkey,
     failure,
     guard,
@@ -195,6 +196,8 @@ class KeyConnectHandler(CustomLogger):
         user_id = meta.get("kc_user") if isinstance(meta, dict) else None
         if not user_id:
             raise failure.refusal(403, "keyconnect_forbidden", "This key does not belong to a KeyConnect user")
+        if data.get("model") and "/" not in str(data["model"]):
+            data["model"] = bare_to_prefixed(str(data["model"]), _families())
         key_hash = str(getattr(user_api_key_dict, "api_key", None) or getattr(user_api_key_dict, "token", ""))
         conv = await self._conversation(data, key_hash)
         cid = str(data.get("litellm_call_id") or "")
@@ -593,6 +596,33 @@ def _weighted(model: str, usage: dict[str, int], cost_usd: float) -> float:
     if cost_usd > 0 and price > 0:
         return cost_usd / price
     return float(usage["input"] + usage["output"] + usage["cache_read"])
+
+
+def _families() -> set[str] | None:
+    """Provider families KeyConnect serves: the prefixes of the router's model groups (`anthropic/*`, ...)."""
+    router = _router()
+    if router is None:
+        return None
+    return {n.split("/", 1)[0] for n in router.registry().names() if "/" in n}
+
+
+def bare_to_prefixed(model: str, families: set[str] | None = None) -> str:
+    """Bare model ids (gateway-runtime): the alias set is the served catalog's provider-prefixed ids of the
+    provider families KeyConnect serves (all when `families` is None); a bare id one family lists is routed
+    prefixed, an ambiguous one is a 404 naming the candidates, an unknown one is left unchanged."""
+    if "/" in model:
+        return model
+    import litellm
+
+    known = (k for k in litellm.model_cost if "/" in k and (families is None or k.split("/", 1)[0] in families))
+    found = aliases.resolve(model, known)
+    if isinstance(found, str):
+        return found
+    if len(found) > 1:
+        raise failure.refusal(
+            404, "keyconnect_model_ambiguous", f"Several providers have {model}; use one of: {', '.join(found)}"
+        )
+    return model
 
 
 def _actual_cost(resp: Any) -> float | None:
