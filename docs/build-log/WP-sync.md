@@ -3,7 +3,21 @@
 ## Done (ticked)
 
 5.1, 5.2, 5.12, 5.16, 5.35, 5.36, 5.83, 5.101 (run 1); 5.19, 5.41, 5.42, 5.46, 5.47, 5.74, 5.85, 5.87-5.89,
-5.92, 5.93, 5.96, 5.97, 5.100 (run 2); 5.14, 5.86, 5.76-5.80, 5.82 (run 3).
+5.92, 5.93, 5.96, 5.97, 5.100 (run 2); 5.14, 5.86, 5.76-5.80, 5.82 (run 3); 5.17, 5.18, 5.20, 5.22-5.24,
+5.26-5.33, 5.43-5.45, 5.49, 5.50, 5.81, 5.84, 5.95 (run 4).
+
+## Run 4 state (Docker paused by the user: host disk full, Docker FS read-only)
+
+- Stopped mid-way through an L2 regression run of all `test_sync_*` modules: Keycloak admin calls began to time
+  out (that was the disk, not code). Every module listed above passed individually earlier in the run. Re-run
+  `tests/integration/test_sync_*.py` on a fresh slot once Docker is back (`ops/test-stack.sh 1 down -v` first).
+- Slot 1 was left UP (the user forbade Docker commands); bring it down when Docker works again.
+- `uv run pytest server -q` NOT run at the end of this run: the sync L1 tests start a throwaway postgres
+  container (`docker run`), which was forbidden. L1 of `server/api/tests/unit/sync` passed (90) before the pause.
+- 10.72 (WP-websec request) DONE in commit 61910e5: the SPI adds `actor_id` (admin event `authDetails.userId`)
+  to admin-event bodies; `/internal/keycloak-events` passes it to `Sync.user/groups/group_members_resync(actor=)`;
+  `membership.change` / `group.delete` audit rows get that admin's user id as actor (source `keycloak`), else
+  `keycloak`. Verified on slot 1: a master-admin move audited with the admin's id. WP-websec can write its L2 + tick.
 
 ## Implemented, tasks not ticked yet (behaviour exists, L2 test still to write)
 
@@ -15,7 +29,16 @@
   for 5.4: cache/guardrail/fallback checks and the model group guard (5.90/5.91).
 - Admin seats `litellm_admin/seats.py` (L1 halves of 5.32, 5.33, 5.74, 5.75 pass).
 
-## Next, in order
+## Next, in order (run 5)
+
+0. Remaining open group-5 tasks: 5.3/5.4 (umbrella: tick once 5.90/5.91 land), 5.6, 5.8, 5.13, 5.21 (xfail:
+   WP-accounts must add `who.require_group()` to `GET /api/app/accounts`; request filed here), 5.25 and 5.39
+   (fallback modes: `/key/block` and team move work on the pinned LiteLLM, spike 2.12; ask parent whether to
+   tick as moot or test with a fault proxy), 5.34 (Keycloak admin API as a composite-only admin: needs a token
+   from the admin console client), 5.37, 5.38 (2 api replicas: reuse `test_sharing_api.api2`), 5.40, 5.48,
+   5.51-5.57 (perf), 5.58-5.67 (L3), 5.90, 5.91, 5.94, 5.98, 5.99; extras 3.29, 3.31-3.35, 3.85-3.87.
+
+Older list (runs 1-3, partly done above):
 
 1. `routes/web/keys.py` is DONE (list/create/revoke + `/api/web/access`, holds `Sync.lock`, reconcile after each
    change, LiteLLM failure -> 503 `keyconnect_unavailable`, audit `key.create`/`key.revoke`). Once WP-websec's
@@ -94,6 +117,20 @@
   note is resolved.
 - The test stack gives `litellm-b` the compose alias `litellm` (WP-gateway): the api's `LITELLM_URL` reaches
   either replica, so L2 tests stop both replicas for "LiteLLM down" and wait for both to show admin edits.
+
+- Run 4: `tenancy.pause_owned` emits per-account `account.changed` (state) plus ONE `accounts.paused`
+  {account_ids, reason, text} notification per owner per transaction (dedupe key per session batch). New
+  `AppEventType.ACCOUNTS_PAUSED` (additive, contract test updated; parent decision). WP-desktop: show it.
+- Run 4: `Sync.effects` emits `membership.changed` {group_id, group_state} when a known user's group or state
+  changes (not for newly created users); replays emit nothing (unchanged transition).
+- Run 4: E312 expects `model_not_available_in_group`; the frozen error type is `keyconnect_model_not_available`
+  (test asserts the frozen code).
+- Run 4: E139 "1 active gift" but "in the queues of Ben, Cara and Dan": tested with one gift each (3 gifts).
+- Run 4: `sharing.queue.clear` keeps a no-group user's OWN accounts in the queue (WP-sharing); 5.23 uses gifts
+  only (the scenario names no own accounts). WP-sharing: `_current_sources` own accounts filter only
+  `disconnected`, so an admin-REMOVED account stays in its owner's queue.
+- Run 4: the RECONCILE script in `test_sync_deployments.py` calls `sharing.hooks.drain()` so after-commit
+  mirror writes finish before the `compose exec` process exits.
 
 ## Mocks / soft dependencies to replace
 
