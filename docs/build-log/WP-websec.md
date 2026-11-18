@@ -1,5 +1,67 @@
 # WP-websec build log
 
+## Run 2 — state at hand-off
+
+Ticked this run (all with passing tests, L2 green on slot 4 at `e8d7e1f`): 10.49, 10.74, 10.75, 10.76, 10.80, 10.81,
+10.10, 10.22, 10.27, 10.63, 10.64, 10.65, 5.68, 10.35, 10.42, 10.43, 10.46, 10.41, 10.70, 5.9, 10.71, 10.73, 5.73,
+10.53 (24).
+
+Tests added: L1 `test_websec_alerts.py` (14), `test_websec_clientip.py` (5); L2 `tests/integration/test_websec_`
+`{alerts,stack,outage,keys,clientip,audit,masterkey,perf}.py` (21). The alert tests need the overlay
+`tests/integration/websec_compose.yaml` (webhook capture `websec-hook`, alerts every 2 s); start slot 4 with
+`docker compose -f ops/compose.yaml -f ops/compose.test.yaml -f tests/integration/websec_compose.yaml --profile replicas up -d --wait --build`
+(after `eval "$(ops/test-stack.sh env 4)"`, from a clean worktree of HEAD + `ops/.env`).
+
+### Built (run 2)
+- `security/alerts.py`: the only `operator_alerts` sender (service `alerts`, redis lock, `KEYCONNECT_ALERT_INTERVAL_S`
+  default 60): evaluates `catalog_stale` (> 6 h since the last accepted models.dev download; never accepted = WP-gateway's
+  first-run alert), `refresh_failure_rate` (> 20% of non-disconnected accounts in `refresh_failing`),
+  `gate_login_errors` (`login_error()`: >= 10 kc-gate `LOGIN_ERROR` within a sliding 5 min, redis zset by event time;
+  resolved when the last 5 min of KeyConnect time hold < 10). Posts JSON `{incident,status,title,detail,opened_at,
+  resolved_at}`; 1 + 3 retries (1, 2, 4 s), then that state counts as sent. Incidents of other WPs are sent as-is.
+- `security/ratelimit.ClientIP` middleware (outermost): `X-Forwarded-For` (last hop) only from the `proxy` container;
+  rewrites the ASGI client so uvicorn's access log and the limits use it. Caddy sends `X-Forwarded-For {client_ip}`
+  to keyconnect-api (`(to_api)` snippet), so `KEYCONNECT_TRUSTED_PROXIES` decides the client IP.
+- Caddy access log also drops `Location` (Keycloak's redirect carried the authorization code) and `Referer`.
+- Audit retention: backup job `purge` (runs at container start and nightly): creates `keyconnect_audit_purge`
+  (NOLOGIN), revokes UPDATE/DELETE/TRUNCATE on `audit_events` from `keyconnect`, deletes rows > 1 year as the purge role.
+
+### Edits in other WPs' files (parent-approved, own commits — owners please review)
+- WP-sync `routes/keycloak_events.py`: `login_error` -> `alerts.login_error(client_id, time_ms)` (commit `abab766`).
+- WP-release `ops/backup/backup.sh`: failure opens / success resolves `backup_failure` row; `purge` step (above).
+- WP-release `ops/api/Dockerfile`: uvicorn `--no-proxy-headers` (was `--proxy-headers --forwarded-allow-ips "*"`).
+- `services.py` (shared hook): `register("alerts", ...)`; settings `alert_interval_s` + architecture 4.5 row.
+
+### Decisions (run 2)
+- No migration for the audit role: WP-kpi had an uncommitted `0003` in flight; the REVOKE lives in the backup job's
+  idempotent `purge`. Optionally move it into a WP-websec migration later (`REVOKE ... FROM CURRENT_USER`).
+- Burst windows use Keycloak event times (`time_ms`); 10 events spanning 4:59 alert, 5:01 do not.
+- 10.22: checked on the deployment compose file (only `proxy` publishes, container ports ⊆ {80, 443}); the dev file
+  publishes `127.0.0.1:$KEYCONNECT_HTTP_PORT:80` only. Production 443 is WP-release's TLS work.
+- 10.73 ticked on WP-sync's `test_sync_admin::test_restore_attributes_the_admin_within_two_minutes` (same scenario).
+- Unknown `Host` on the dev Caddy answers an empty 200 (Caddy default); harmless but noted (tests must send a known Host).
+
+### Next (in order)
+1. 10.50 (several candidate admins -> unknown admin): parent relayed the `attribute()` fix to WP-sync; once it lands,
+   add an L2 case (Ben t-1:00 + Ana t+0:30 -> unknown; Ben t-1:59 + Ana t-2:01 -> Ben) reusing `test_sync_admin`
+   helpers (`_edit_then_log`, `RECONCILE`, `AUDIT`) and tick.
+2. 10.72 needs WP-sync: audit actor = the Keycloak admin (SPI must forward the admin event's `authDetails.userId`;
+   sync records `actor="keycloak"` today). Request filed in this log.
+3. 5.5 LiteLLM admin SSO (litellm-admin client generic SSO env on litellm, admin seats, branding), then 5.15, 5.60,
+   5.61, 5.71, 5.72, 5.74, 5.75, 10.22-adjacent 5.x.
+4. 10.48 (acr=1 -> send to the second-factor step instead of 403), 10.54/10.55 (event-stream re-check: device revoke /
+   moves within 5 min; WP-sharing's `/api/app/events`), 10.56 (single-flight refresh across api replicas — only one
+   keyconnect-api replica in the test stack today), 10.13/10.14/10.47 (downloads, with WP-release), 10.59/10.60 L3,
+   10.1/10.2 umbrellas.
+5. 3.57 (gateway-runtime log scan with a marker prompt and fake-provider 400 echo): reuse `test_websec_keys` log grep.
+
+### Requests to other WPs (run 2)
+- WP-sync: `attribute()` "exactly one admin" (relayed by parent); 10.72 admin actor; review the keycloak_events line.
+- WP-release: review backup.sh (alerts + purge) and the Dockerfile CMD; consider `CREATE ROLE keyconnect_audit_purge`
+  in `init-databases.sh` too.
+- Other L2 suites that sign in many times: the per-IP sign-in limit is 10/min; clear `kc:api:rate:signin:*`
+  (`test_websec_bff.reset_signin_limit`) as WP-web does.
+
 ## Run 1 — state at hand-off
 
 Ticked this run (all with passing tests): 5.7, 5.10, 5.11, 5.69, 5.70, 10.5, 10.6, 10.7, 10.8, 10.9, 10.11, 10.12,
