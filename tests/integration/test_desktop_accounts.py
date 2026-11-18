@@ -1,0 +1,263 @@
+"""WP-desktop L2: the signed-in app (`l2_driver`) against WP-accounts' and WP-websec's routes: who may call
+`/api/app/*`, the device label in the web devices list, provider connect through the app (fake OAuth overlay,
+skipped without it), API-key budget and fee values, device code states (tasks 12.10, 12.11, 12.28, 12.31,
+12.42, 12.48, 12.50).
+
+People are Keycloak users in a fresh group (WP-sharing's `people`); the app signs in through the browser.
+"""
+
+import base64
+import hashlib
+import json
+import secrets
+import uuid
+from decimal import Decimal
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+import httpx
+import pytest
+from desktop_kit import CaptureProxy, Driver, build_driver, sign_in
+from kcstack import PROXY, wait_until
+from test_accounts_logins import _py as api_py
+from test_accounts_logins import fo  # noqa: F401  (fixture)
+from test_sharing_api import Person, people
+from test_sync_events import admin_client, new_group
+from test_websec_bff import ISSUER, Browser
+
+APP = {"X-KeyConnect-App": "1.0.0"}
+
+ACCOUNTS = """
+import asyncio, json, sys
+from sqlalchemy import select
+from keyconnect_api.db.models import Account
+from keyconnect_api.identity import store
+async def main():
+    async with store.sessions()() as s:
+        rows = (await s.execute(select(Account).where(Account.owner_id == sys.argv[1]))).scalars()
+        print(json.dumps([{"id": str(a.id), "provider": a.provider_id, "status": a.status,
+            "budget": a.weekly_budget_usd,
+            "fee": None if a.subscription_fee_usd is None else str(a.subscription_fee_usd)} for a in rows]))
+asyncio.run(main())
+"""
+
+
+def stored_accounts(uid: str) -> list[dict]:
+    return json.loads(api_py(ACCOUNTS, uid))
+
+
+@pytest.fixture(scope="module")
+def kc(stack) -> httpx.Client:
+    build_driver()
+    return admin_client(stack)
+
+
+@pytest.fixture(scope="module")
+def gid(kc) -> str:
+    return new_group(kc, "desk")
+
+
+@pytest.fixture
+def person(kc, gid) -> Person:
+    return people(kc, gid, "Ana")[0]
+
+
+@pytest.fixture
+def server():
+    s = CaptureProxy()
+    yield s
+    s.down()
+
+
+@pytest.fixture
+def app(person, server):
+    d = Driver()
+    assert sign_in(d, server, (person.id, person.username, person.password))["answer"] == {"ok": True}
+    yield d
+    d.close()
+
+
+def web_token(p: Person, secret: str) -> str:
+    """A kc-web access token (Authorization Code with the BFF's client secret)."""
+    b = Browser()
+    redirect = f"{PROXY}/api/web/auth/callback"
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    q = {
+        "response_type": "code",
+        "client_id": "kc-web",
+        "redirect_uri": redirect,
+        "scope": "openid",
+        "state": "s1",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    done = b.keycloak_login(b.get(f"{ISSUER}/protocol/openid-connect/auth?{urlencode(q)}"), p.username, p.password)
+    code = parse_qs(urlsplit(done.headers["location"]).query)["code"][0]
+    tok = httpx.post(
+        f"{ISSUER}/protocol/openid-connect/token",
+        data={
+            "grant_type": "authorization_code",
+            "client_id": "kc-web",
+            "client_secret": secret,
+            "code": code,
+            "redirect_uri": redirect,
+            "code_verifier": verifier,
+        },
+    )
+    tok.raise_for_status()
+    return tok.json()["access_token"]
+
+
+def device_labels(p: Person) -> list[str]:
+    b = Browser()
+    b.sign_in(p.username, p.password)
+    r = b.get("/api/web/devices")
+    assert r.status_code == 200, r.text
+    return [d["label"] for d in r.json()]
+
+
+def test_only_the_desktop_bearer_reaches_app_routes(stack, person, app):
+    """12.10 (E445): web session cookie -> 401; kc-web token (wrong azp) refused; the app's bearer -> 200."""
+    b = Browser()
+    b.sign_in(person.username, person.password)
+    assert b.get("/api/app/accounts", headers=APP).status_code == 401
+    web = web_token(person, stack["KEYCLOAK_WEB_CLIENT_SECRET"])
+    r = httpx.get(f"{PROXY}/api/app/accounts", headers={**APP, "Authorization": f"Bearer {web}"})
+    assert r.status_code == 401, r.text
+    assert app.send("call", method="GET", path="/api/app/accounts") == {"ok": True, "body": []}
+
+
+def test_device_label_from_the_os_name(person, server):
+    """12.11 (E446): OS name `Ana's MacBook Pro ☕` -> the web devices list shows exactly that."""
+    d = Driver()
+    try:
+        assert sign_in_as(d, server, person, os_name="Ana's MacBook Pro ☕") == {"ok": True}
+        assert device_labels(person) == ["Ana's MacBook Pro ☕"]
+    finally:
+        d.close()
+
+
+def sign_in_as(d: Driver, server: CaptureProxy, p: Person, **label) -> dict:
+    from desktop_kit import DESKTOP_CLIENT, browser_login
+
+    d.start("sign_in", server=server.origin, issuer=server.issuer, client_id=DESKTOP_CLIENT, **label)
+    browser_login(d.event()["url"], p.username, p.password)
+    return d.answer()
+
+
+def test_device_label_setting_lengths(person, server):
+    """12.42 (E4003): OS name "work-laptop"; Settings label of 0, 1, 64 chars shown after the next sign-in (0 ->
+    the OS name); 65 chars not accepted (app check and server); the list keeps the old label until sign-in."""
+    d = Driver()
+    try:
+        old = None
+        for setting in ("", "x", "L" * 64):
+            assert d.send("label_ok", label=setting) == {"ok": True}
+            if old is not None:  # saved, not signed in again yet
+                assert device_labels(person) == [old]
+                assert d.send("sign_out", retry_ms=200)["ok"] is True
+            assert sign_in_as(d, server, person, os_name="work-laptop", setting=setting) == {"ok": True}
+            old = setting or "work-laptop"
+            assert wait_until(lambda want=old: device_labels(person) == [want], timeout=15), device_labels(person)
+        assert d.send("label_ok", label="L" * 65) == {"ok": False}
+        r = d.send("call", method="PUT", path="/api/app/device", body={"label": "L" * 65, "app_version": "0.0.0"})
+        assert r["error"] == "http" and r["status"] in (400, 422), r
+        assert device_labels(person) == ["L" * 64]
+    finally:
+        d.close()
+
+
+@pytest.mark.parametrize(
+    "budget,saved",
+    [(None, False), (0, False), (-5, False), (1, True), (12.5, False), (100_000, True), (100_001, False)],
+)
+def test_api_key_weekly_budget_values(app, person, budget, saved):
+    """12.48 (E4009) budgets: only $1 and $100,000 are saved."""
+    body = {"provider_id": "deepseek", "api_key": f"sk-{uuid.uuid4().hex}", "weekly_budget_usd": budget}
+    r = app.send("call", method="POST", path="/api/app/accounts", body=body)
+    assert ("ok" in r) is saved, r
+    rows = stored_accounts(person.id)
+    assert [a["budget"] for a in rows] == ([budget] if saved else [])
+    if not saved:
+        assert r["error"] == "http" and r["status"] in (400, 422), r
+
+
+@pytest.mark.parametrize("fee,stored", [(None, None), (0, "0.00"), (19.99, "19.99"), (-1, "refused")])
+def test_api_key_fee_values(app, person, fee, stored):
+    """12.48 (E4009) fees: empty stored null (not 0), $0 and $19.99 stored, -$1 refused."""
+    body = {"provider_id": "deepseek", "api_key": f"sk-{uuid.uuid4().hex}", "weekly_budget_usd": 1, "fee_usd": fee}
+    r = app.send("call", method="POST", path="/api/app/accounts", body=body)
+    rows = stored_accounts(person.id)
+    if stored == "refused":
+        assert r["error"] == "http" and r["status"] in (400, 422) and rows == [], r
+    else:
+        assert r["ok"] is True, r
+        assert [a["fee"] for a in rows] == [stored]
+        if stored is not None:
+            assert Decimal(rows[0]["fee"]) == Decimal(str(fee))
+
+
+def connect(app: Driver, fo, body: dict) -> dict:  # noqa: F811
+    """The app's Connect: start, the browser approves at the fake provider, its redirect hits the app's
+    loopback listener; returns the app's answer."""
+    app.start("provider_login", body=body)
+    url = app.event()["url"]
+    approved = fo.post("/_control/approve", json={"authorize_url": url, "account": f"acct-{uuid.uuid4().hex[:6]}"})
+    assert httpx.get(approved.json()["redirect_url"], timeout=30).status_code == 200
+    return app.answer(timeout=60)
+
+
+def test_connect_sends_only_the_redirect_and_keeps_no_tokens(app, server, person, fo):  # noqa: F811
+    """12.28 (E468): the app posts the redirect URL only to keyconnect-api, makes 0 provider token calls, and its
+    files and keychain hold no `sk-ant-oat` or refresh token. 12.31 (E472): the cleared fee is stored null."""
+    fo.post("/_control/reset")
+    done = connect(app, fo, {"provider_id": "claude", "fee_usd": None})
+    assert done["ok"] is True and done["body"]["status"] == "done", done
+    tokens = [*fo.get("/_control/tokens").json()["access"], *fo.get("/_control/tokens").json()["refresh"]]
+    assert tokens
+    posted = [r for r in server.requests if r["path"].endswith("/redirect")]
+    assert len(posted) == 1 and posted[0]["path"].startswith("/api/app/logins/")
+    assert "code=" in json.loads(posted[0]["body"])["redirect_url"]
+    assert not [r for r in server.requests if "/oauth/token" in r["path"] or "fake-oauth" in r["path"]]
+    assert len([c for c in fo.get("/_control/calls").json() if c["kind"] == "code"]) == 1  # the server's exchange
+    # The app's whole observable output and outbound traffic: no provider token.
+    seen = json.dumps(server.requests) + json.dumps(done)
+    assert "sk-ant-oat" not in seen and not [t for t in tokens if t in seen]
+    keychain = app.send("stored")
+    assert keychain == {"refresh": True}  # only the KeyConnect refresh token, under the server's key
+    (row,) = stored_accounts(person.id)
+    assert row["fee"] is None and row["provider"] == "claude"
+    listed = app.send("call", method="GET", path="/api/app/accounts")["body"]
+    assert "fee" not in json.dumps(listed)  # no "value vs fee" data for the Accounts tab
+
+
+def test_device_code_states(app, fo, clock):  # noqa: F811
+    """12.50 (E4011): expiry -> "The code expired, start again"; deny -> "Sign-in was denied"; with 2 pending logins
+    the device code login is the 3rd and a 4th start is refused."""
+    fo.post("/_control/reset")
+
+    def start() -> dict:
+        r = app.send("provider_login", body={"provider_id": "copilot"})
+        assert r.get("ok") is True and r["body"]["kind"] == "device", r
+        return r["body"]
+
+    def status(st: dict) -> dict:
+        return app.send("call", method="GET", path=f"/api/app/logins/{st['login_id']}")["body"]
+
+    denied = start()
+    fo.post("/_control/device", json={"user_code": denied["device"]["user_code"], "answers": ["access_denied"]})
+    assert wait_until(lambda: status(denied)["status"] == "denied", timeout=40, interval=1)
+    assert status(denied)["message"] == "Sign-in was denied"
+
+    for _ in range(2):  # two browser logins left pending
+        assert app.send("call", method="POST", path="/api/app/logins", body={"provider_id": "claude"})["ok"]
+    third = start()
+    fo.post(
+        "/_control/device",
+        json={"user_code": third["device"]["user_code"], "answers": ["authorization_pending"] * 1000},
+    )
+    fourth = app.send("call", method="POST", path="/api/app/logins", body={"provider_id": "copilot"})
+    assert fourth["error"] == "http" and fourth["status"] in (409, 429), fourth
+    clock.advance(901)
+    assert wait_until(lambda: status(third)["status"] == "expired", timeout=40, interval=1)
+    assert status(third)["message"] == "The code expired, start again"

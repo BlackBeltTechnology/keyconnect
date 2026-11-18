@@ -3,10 +3,13 @@
 //! one JSON line per answer on stdout; `{"event": ...}` lines report progress (authorize URL, late revoke).
 //!
 //! Commands: `discover {server}`, `sign_in {server, issuer, client_id, label}` (answers when done), `cancel`
-//! (aborts a pending sign-in), `provider_login {body}` (answers when done), `access`, `call {method, path}`,
-//! `stored`, `sign_out {retry_ms}`.
+//! (aborts a pending sign-in), `provider_login {body}` (answers when done), `access`, `call {method, path, body}`,
+//! `stored`, `sign_out {retry_ms}`, `events {last_id, silence_ms, poll_ms, tick_ms}` (runs `events::run`; each
+//! output is an `{"event": "sse", ...}` line), `events_stop`, `label_ok {label}` (Settings check). `sign_in` takes `label`, or `os_name` and `setting`.
 
 use keyconnect_desktop::api::{Api, ApiError, PublicConfig};
+use keyconnect_desktop::device;
+use keyconnect_desktop::events::{self, Out, Timing};
 use keyconnect_desktop::login::{self, ProviderLoginError};
 use keyconnect_desktop::session::{self, Connected};
 use keyconnect_desktop::tokens::{MemoryStore, SecretStore};
@@ -31,11 +34,20 @@ fn api_error(e: &ApiError) -> Value {
     }
 }
 
+/// The label the app sends: `label` as is, or the Settings value (`setting`) over the OS name (`os_name`).
+fn label(c: &Value) -> String {
+    match c["os_name"].as_str() {
+        Some(os) => device::effective_label(c["setting"].as_str(), os),
+        None => c["label"].as_str().unwrap_or_default().into(),
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let store = Arc::new(MemoryStore::default());
     let conn: Arc<Mutex<Option<Connected>>> = Arc::default();
     let mut signin: Option<JoinHandle<()>> = None;
+    let mut stream: Vec<JoinHandle<()>> = vec![];
     let mut server = String::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
@@ -61,7 +73,7 @@ async fn main() {
                     Ok(())
                 };
                 let (store, conn, server, label): (Arc<dyn SecretStore>, _, _, _) =
-                    (store.clone(), conn.clone(), server.clone(), s("label"));
+                    (store.clone(), conn.clone(), server.clone(), label(&c));
                 // Runs beside the command loop so `cancel` can abort it like the wizard's Cancel button.
                 signin = Some(tokio::spawn(async move {
                     out(
@@ -118,11 +130,49 @@ async fn main() {
                     .as_ref()
                     .map(|c| c.api.clone())
                     .unwrap_or_else(|| Arc::new(Api::new(&server, None)));
-                out(match api.proxy(&s("method"), &s("path"), None).await {
+                let body = Some(c["body"].clone()).filter(|b| !b.is_null());
+                out(match api.proxy(&s("method"), &s("path"), body).await {
                     Ok(v) => json!({"ok": true, "body": v}),
                     Err(e) => api_error(&e),
                 })
             }
+            "events" => {
+                let Some(api) = conn.lock().await.as_ref().map(|c| c.api.clone()) else {
+                    out(json!({"error": "signed_out"}));
+                    continue;
+                };
+                let ms = |k: &str, d: u64| Duration::from_millis(c[k].as_u64().unwrap_or(d));
+                let t = Timing {
+                    silence: ms("silence_ms", 90_000),
+                    poll: ms("poll_ms", 60_000),
+                    tick: ms("tick_ms", 1_000),
+                };
+                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+                let run = tokio::spawn(events::run(api, c["last_id"].as_i64().unwrap_or(0), t, tx));
+                let fwd = tokio::spawn(async move {
+                    while let Some(o) = rx.recv().await {
+                        out(match o {
+                            Out::Event(e) => {
+                                json!({"event": "sse", "kind": "event", "id": e.id, "type": e.type_, "data": e.data})
+                            }
+                            Out::Footer(f) => {
+                                json!({"event": "sse", "kind": "footer", "footer": f})
+                            }
+                            Out::Resync => json!({"event": "sse", "kind": "resync"}),
+                            Out::SignedOut => json!({"event": "sse", "kind": "signed_out"}),
+                            Out::MustUpdate => json!({"event": "sse", "kind": "must_update"}),
+                        })
+                    }
+                });
+                stream.drain(..).for_each(|t| t.abort());
+                stream = vec![run, fwd];
+                out(json!({"ok": true}))
+            }
+            "events_stop" => {
+                stream.drain(..).for_each(|t| t.abort());
+                out(json!({"ok": true}))
+            }
+            "label_ok" => out(json!({"ok": device::validate_label(&s("label")).is_ok()})),
             "stored" => out(json!({"refresh": store.get(&server).ok().flatten().is_some()})),
             "sign_out" => {
                 let every = Duration::from_millis(c["retry_ms"].as_u64().unwrap_or(1000));

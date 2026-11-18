@@ -204,13 +204,16 @@ enum Stop {
 
 /// Handle one event; `Err` ends the loop.
 fn handle(link: &mut Link, ev: EventOut, tx: &UnboundedSender<Out>) -> Result<(), Stop> {
+    // `resync` carries the server's latest id, which may equal the app's last id: always reload.
+    if ev.type_ == "resync" {
+        link.accept(ev.id);
+        let _ = tx.send(Out::Resync);
+        return Ok(());
+    }
     if !link.accept(ev.id) {
         return Ok(());
     }
     match ev.type_.as_str() {
-        "resync" => {
-            let _ = tx.send(Out::Resync);
-        }
         "session.revoked" => return Err(Stop::SignedOut),
         _ => {
             let _ = tx.send(Out::Event(ev));

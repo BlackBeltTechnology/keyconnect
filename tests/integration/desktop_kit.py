@@ -7,8 +7,10 @@ import html
 import json
 import queue
 import re
+import socket
 import subprocess
 import threading
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -64,7 +66,9 @@ class CaptureProxy:
     """Plays the app's server on 127.0.0.1:<port>: forwards everything to the stack's Caddy and records each
     request (method, path, headers, form, body). `down()` closes the port (unreachable), `up()` reopens it.
     `short_tokens` rewrites token responses to `expires_in: 1` so every app call refreshes. `stubs[(method, path)]`
-    answers a route itself with `(status, json)` (routes another WP has not landed yet)."""
+    answers a route itself with `(status, json)`. The event stream (`GET /api/app/events` without `since`) is
+    relayed chunk by chunk: `sse_block` answers it 503, `sse_mute(s)` drops its bytes for `s` seconds (then
+    sends one heartbeat comment), `sse_kill()` closes the open streams. Each request records its time `t`."""
 
     def __init__(self, target: str = PROXY):
         self.target = target.rstrip("/")
@@ -72,8 +76,41 @@ class CaptureProxy:
         self.short_tokens = False
         self.stubs: dict[tuple[str, str], tuple[int, object]] = {}
         self.port = 0
+        self.sse_block = False
+        self._mute_until = 0.0
+        self._streams: set = set()
         self._srv: ThreadingHTTPServer | None = None
         self.up()
+
+    def polls(self) -> list[dict]:
+        """The app's `/api/app/events?since=` calls."""
+        return [r for r in self.requests if r["path"].startswith("/api/app/events?since=")]
+
+    def streams(self) -> list[dict]:
+        """The app's event stream requests."""
+        return [r for r in self.requests if r["method"] == "GET" and r["path"] == "/api/app/events"]
+
+    def sse_mute(self, seconds: float) -> None:
+        self._mute_until = time.monotonic() + seconds
+
+        def beat():
+            time.sleep(seconds)
+            for h in list(self._streams):
+                try:
+                    h.wfile.write(b":\n\n")
+                    h.wfile.flush()
+                except OSError:
+                    pass
+
+        threading.Thread(target=beat, daemon=True).start()
+
+    def sse_kill(self) -> None:
+        for h in list(self._streams):
+            try:
+                h.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        self._streams.clear()
 
     @property
     def origin(self) -> str:
@@ -110,6 +147,7 @@ class CaptureProxy:
                         "headers": dict(self.headers),
                         "form": form,
                         "body": body.decode(errors="replace"),
+                        "t": time.monotonic(),
                     }
                 )
                 stub = owner.stubs.get((self.command, self.path.split("?")[0]))
@@ -123,6 +161,8 @@ class CaptureProxy:
                     return
                 skip = {"host", "content-length", "connection", "accept-encoding"}
                 headers = {k: v for k, v in self.headers.items() if k.lower() not in skip}
+                if self.command == "GET" and self.path == "/api/app/events":
+                    return self._stream(headers)
                 r = httpx.request(self.command, owner.target + self.path, headers=headers, content=body, timeout=30)
                 data = r.content
                 if owner.short_tokens and self.path.endswith("/openid-connect/token") and r.status_code == 200:
@@ -134,6 +174,32 @@ class CaptureProxy:
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
+
+            def _stream(self, headers):
+                if owner.sse_block:
+                    self.send_response(503)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                timeout = httpx.Timeout(30, read=None)
+                with httpx.stream("GET", owner.target + self.path, headers=headers, timeout=timeout) as r:
+                    self.send_response(r.status_code)
+                    for k, v in r.headers.items():
+                        if k.lower() not in {"content-length", "transfer-encoding", "connection"}:
+                            self.send_header(k, v)
+                    self.end_headers()
+                    owner._streams.add(self)
+                    try:
+                        for chunk in r.iter_raw():
+                            if self not in owner._streams:
+                                break
+                            if time.monotonic() >= owner._mute_until:
+                                self.wfile.write(chunk)
+                                self.wfile.flush()
+                    except OSError:
+                        pass
+                    finally:
+                        owner._streams.discard(self)
 
             do_GET = do_POST = do_PUT = do_DELETE = _forward
 
