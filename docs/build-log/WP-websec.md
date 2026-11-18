@@ -1,4 +1,33 @@
 # WP-websec build log
+## Run 6 — state at hand-off
+Ticked this run: 5.60, 5.61, 10.1, 10.2, 10.72 (5). Commits `621a00f`, `ccae7b9`, `d99e257`, `be5839e`.
+Green on slot 4 (clean worktree `/tmp/kc-wt-WP-websec` at `388a0ea`+): L2 `tests/integration/test_websec_*.py`
+70 passed / 6 skipped (69 + new X323), L3 `websec.spec.ts` 11 passed / 4 skipped (gateway tests run in light only).
+No server code changed this run (tests only), so the full `uv run pytest server` was not re-run.
+### Fixes (tests only)
+- F105: going to `/ui/` first races the LiteLLM UI's own client-side redirect to `/ui/login` (aborts any goto);
+  the gate sign-in now starts at `/sso/key/generate` (gate -> Keycloak -> LiteLLM SSO -> `/ui/?login=success`).
+  LiteLLM's header is not a `nav`: the logo is `img[src*="get_image"]:visible`. Dark mode is next-themes with a
+  `dark` class from LiteLLM's own toggle (localStorage `theme`, default light), not `prefers-color-scheme` alone:
+  the test sets both (decision: spec input "prefers-color-scheme" cannot drive an unchanged LiteLLM). Favicon: the
+  page has the static Next icon first and `/get_favicon` last (the last wins) -> check `.last()`. The web client has
+  no icon link at all: "unchanged" = no `get_favicon` link / `get_image` img.
+- Suite order: `test_websec_outage` restarts Postgres; Keycloak's pool then 500s the next master token -> the
+  outage test now waits for a working master password grant. `test_websec_attribution` clears all `gateway.%`
+  gate rows (the window query takes any gateway row; L3 gate sign-ins minutes earlier joined the window).
+- 10.72 (X323) in `test_websec_audit.py`: user creation sends no SPI event, so Ben is made known by `full_sync()`
+  first; the group add then yields exactly one `membership.change` row, actor = bootstrap admin's master user id
+  (Keycloak `authDetails.userId`, WP-sync `61910e5`), source keycloak, group None -> data.
+### Observed, not ours
+- After a redis-kc restart keyconnect-api logs `redis ConnectionError ... Connection lost` once per pooled
+  connection (mirror write, notify publish, kpi lock); recovers on reconnect. An event hitting it is dropped to the
+  5-minute sync (WP-sync `_apply` logs it).
+- Slot images: `keyconnect/api:s4` was untagged and `litellm:s4` rebuilt by something outside this run mid-run;
+  a rebuild from the worktree fixed it. Check `docker images | grep :s4` if `--no-build` compose ups fail.
+### Next
+1. 10.3: tick only after WP-gateway's SSRF tests 10.38, 10.39, 10.52, 10.82 are ticked (log-scrub half done).
+2. Nothing else open for WP-websec (10.62 is WP-theme's manual check).
+
 ## Run 5 — state at hand-off (Docker paused by the user mid-run: host disk full, L1 only)
 Ticked this run: none. 10.57 was ticked by WP-desktop (`674b1b5`, their loop); nothing left for it.
 L1 green: api unit websec/security/authz/web_auth (128) + `tests/unit/websec` + plugin logscrub (132).
