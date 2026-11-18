@@ -519,3 +519,54 @@ the script in this log's "How to check ticks" note below).
 ### Known failures (not WP-gateway)
 - `uv run pytest server -q`: 875 collected, exit 0. `ruff format --check`: api `db/models.py`, `settings.py`, `tests/unit/test_db.py`, `tests/unit/test_migrations.py`.
 - macOS has no `timeout` binary (a `timeout N cmd` wrapper exits 127 silently).
+
+## Run 10 (slot 1)
+
+### Done
+- Ticked: 3.88 (`test_gateway_model_info.py`: no Caddy change needed, see below).
+- For WP-kpi (their ids, not ticked by me):
+  - 9.5: request events carry `gift_giver_id` (account owner, gift rows only) and `pinned` (the turn carried a
+    pin, kept or moved; `sticky` = kept).
+  - 9.15/9.16/9.37: `hooks.estimate_cost`: a model the served map does not price (no entry or no
+    `input_cost_per_token`; $0 is a price) is costed at the HIGHEST-priced sibling of its family (by input
+    price; output and cache-read prices of that sibling), or the highest across all families when the family has
+    none; `cost_list_usd` = estimate, `cost_estimate=true`, and the ledger spend uses it. Note: the relay said
+    "cheapest", but spec usage-kpis "Unknown model prices are estimates", design D3 and tasks 9.16/9.37 all say
+    highest ($15 not $3 in E348) - built per spec.
+- For WP-accounts (their ids):
+  - 6.23/6.3: a provider 401 whose gateway retry finds no other account now reaches the client as the provider's
+    401 (refresh still asked once per 60 s). `test_accounts_reauth.py::test_6_23_401_reaches_the_client` XPASSes
+    (strict) on slot 1: remove its xfail and the `REJECTED = (401, 429)` workaround. Separately,
+    `test_6_23_refresh_once_per_60_s_on_401s` fails on slot 1: the plugin's `refresh` signal is in the stream and
+    acked by the api at t, but fake-oauth logs the refresh ~33 s later (test waits 20 s) - WP-accounts' refresh path.
+  - 6.34/6.4: `general_settings.forward_client_headers_to_llm_api: true` (LiteLLM forwards the client's `x-*`
+    and `anthropic-beta`; `anthropic-version` it forwards natively); the plugin drops `X-Forwarded-For/Proto/Host`
+    and `X-Real-IP` (Caddy's, not the client's). `tests/conformance/test_accounts_claude.py`: xfail removed,
+    `PlainLiteLLM` mirrors the forwarding setting so 3.39 still compares only the plugin. All 3 pass on slot 1.
+- For WP-gateway-conformance ("For WP-gateway main"): 1. Code Assist groups get `allowed_openai_params` =
+  Gemini's own list (`gemini_code_assist.openai_params`), so `reasoning_effort` -> `thinkingConfig`; 3. Codex
+  `client_metadata` is moved into `extra_body` (forwarded unchanged). Both xfails removed in
+  `test_ignorable_log.py` / `test_client_replay.py` (and `expected.pop("client_metadata")` dropped); all pass.
+  2. (4.19 output items) still open - next.
+- For WP-sync (parent decisions):
+  - 5.4 (KeyConnect half): the pre-call hook sets `cache: {"no-cache": true, "no-store": true}` on every request
+    (client values kept otherwise). L2 `test_gateway_cache.py`: a cloned replica with `cache: true` (local) answers
+    two identical requests from the provider both times. WP-sync can tick 5.4 once its reconcile cache alert lands.
+  - 5.37: new redis-kc key `pin_response_group` (`kc:pinrespgrp:{response_id}` -> group at answer time, 1 h,
+    additive). A `previous_response_id` answered in another group -> 409 `keyconnect_conversation_moved` ("This
+    conversation started in another group. Start a new conversation."), gateway origin, no cooldown.
+    `test_sync_scope.py::test_group_move_drops_the_pin_and_next_turn_goes_to_the_new_group` passes on slot 1.
+- `kcfixtures.KcWorld.key` adds `metadata.kc_key_id`: WP-sync's reconcile blocked KcWorld keys as foreign (every
+  5 min and at api start), which broke L2/conformance runs at random (e.g. `test_ignorable_log` debug replica).
+
+### 3.88 / Caddy
+No route request for WP-websec: `gateway.<domain>` already sends every path through `forward_auth
+/internal/authz` (admin + second factor) and the main host 404s `/model/*`. The L2 shows (a) a 2FA admin reaches
+LiteLLM (200, deployment key not in clear), (b) a member session and (c) a key alone (even the master key) get the
+gate's sign-in redirect.
+
+### Next, in order
+1. 4.19 output items never omitted (conformance `test_output_items.py`): iterator hook ends a stream with the
+   dialect's error naming an item type with no form in the client's dialect (Messages: `event: error`, no
+   `message_stop`), plus Responses/Chat/non-streamed cases.
+2. Run 9 "Next" items 2-5 (perf on a quiet host, catalog L2s, 3.95, 3.16/3.67).
