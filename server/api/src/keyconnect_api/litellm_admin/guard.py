@@ -1,7 +1,8 @@
 """KeyConnect model group guard (litellm-admin), run by every reconcile.
 
-KeyConnect's model groups are the `<family>/*` wildcards; a model name's family is its provider prefix
-(`keyconnect_plugin.capabilities`), unknown for bare names. On those groups the guard disables:
+KeyConnect's model groups are the `<family>/*` wildcards; a model name's family is its provider prefix (LiteLLM
+provider names folded onto KeyConnect families, as `keyconnect_plugin.capabilities` does; that module needs the
+`openai` SDK, which the api image lacks), unknown for bare names. On those groups the guard disables:
 - an alias in `router_settings.model_group_alias` whose name and target have known, different families
   (removed from the map; a bare alias onto a KeyConnect group is only logged at info),
 - fallback targets of another family than their source (`router_settings.fallbacks`; an entry left empty goes),
@@ -15,7 +16,6 @@ The response cache is not checked here (see docs/build-log/WP-sync.md).
 import logging
 from typing import Any
 
-from keyconnect_plugin import capabilities
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
@@ -25,13 +25,20 @@ from .reconcile import _alert
 log = logging.getLogger("keyconnect.litellm_admin")
 
 
+FOLD = {
+    "chatgpt": "openai",
+    "gemini": "google",
+    "kc_gemini_code_assist": "google",
+    "github_copilot": "github-copilot",
+    "moonshot": "moonshotai",
+}
+
+
 def family(model: str) -> str | None:
     if "/" not in model:
         return None
     prefix = model.split("/", 1)[0]
-    if prefix in capabilities.CONTENT:
-        return prefix
-    return capabilities.CATALOG_FAMILY.get(prefix) or capabilities.LITELLM_FAMILY.get(prefix)
+    return FOLD.get(prefix, prefix)
 
 
 def _crosses(src: str, target: str) -> bool:
