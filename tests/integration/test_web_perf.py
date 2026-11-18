@@ -8,8 +8,8 @@ import uuid
 
 import httpx
 import pytest
-from kcstack import LITELLM
-from test_web_session import _kpi, _psql, admin, groups, make_user, signed_in  # noqa: F401  (fixtures)
+from kcstack import LITELLM, PROXY
+from test_web_session import _kpi, _psql, admin, desktop_token, groups, make_user, signed_in  # noqa: F401  (fixtures)
 
 
 def test_p401_revoked_key_refused_on_both_replicas_within_60s(groups, make_user):  # noqa: F811
@@ -50,6 +50,38 @@ def test_p401_revoked_key_refused_on_both_replicas_within_60s(groups, make_user)
         assert first_401 <= 60, (replica, first_401)
         assert [s for t, s in after if t > 60 and s != 401] == [], replica
         assert [s for t, s in after if t > first_401 and s == 200] == [], replica
+
+
+def test_p402_device_revoke_closes_the_app_stream_within_5_min(groups, make_user):  # noqa: F811
+    """11.33 (P402): desktop app with SSE open; the owner revokes the device in the web client; the stream ends
+    with `session.revoked` <= 5 min later and no `/api/app/*` call succeeds after that (6 min window)."""
+    user = make_user(groups["platform"])
+    app = {"Authorization": f"Bearer {desktop_token(user)}", "X-KeyConnect-App": "1.0.0"}
+    reg = httpx.put(f"{PROXY}/api/app/device", headers=app, json={"label": "laptop", "app_version": "1.0.0"})
+    assert reg.status_code == 200, reg.text
+    seen: list[str] = []
+    ended: list[float] = []
+
+    def listen() -> None:
+        with httpx.stream("GET", f"{PROXY}/api/app/events", headers=app, timeout=httpx.Timeout(10, read=360)) as r:
+            assert r.status_code == 200
+            for line in r.iter_lines():
+                seen.append(line)
+        ended.append(time.monotonic())
+
+    t = threading.Thread(target=listen, daemon=True)
+    t.start()
+    time.sleep(2)
+    b = signed_in(user)
+    clicked = time.monotonic()
+    r = b.request("DELETE", f"/api/web/devices/{reg.json()['device_id']}", headers={"X-CSRF-Token": b.csrf()})
+    assert r.status_code == 204, r.text
+    t.join(timeout=300 + 30)
+    assert ended and ended[0] - clicked <= 300, "stream still open 5 min after revoke"
+    assert "event: session.revoked" in seen, seen[-5:]
+    for _ in range(5):
+        assert httpx.get(f"{PROXY}/api/app/me", headers=app).status_code == 401
+        time.sleep(1)
 
 
 @pytest.mark.xfail(
