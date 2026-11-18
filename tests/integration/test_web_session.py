@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 import redis
-from kcstack import COMPOSE, PROXY, REDIS_KC_PORT
+from kcstack import COMPOSE, KEYCLOAK_ADMIN, PROXY, REDIS_KC_PORT
 from test_websec_bff import Browser, admin, desktop_token  # noqa: F401  (admin is a fixture)
 
 KPI_TABS = ("overview", "cost", "performance", "reliability", "accounts")
@@ -27,13 +27,31 @@ def groups(admin) -> dict[str, str]:  # noqa: F811
     return out
 
 
-@pytest.fixture(scope="module")
-def make_user(admin):  # noqa: F811
-    role = admin.get("/roles/keyconnect-admin").json()
+def fresh_admin(stack) -> httpx.Client:
+    """Admin REST client with a new token (master-realm tokens live 60 s; long tests outlive the module's)."""
+    tok = httpx.post(
+        f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
+        data={
+            "grant_type": "password",
+            "client_id": "admin-cli",
+            "username": stack.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin"),
+            "password": stack["KC_BOOTSTRAP_ADMIN_PASSWORD"],
+        },
+    )
+    tok.raise_for_status()
+    return httpx.Client(
+        base_url=f"{KEYCLOAK_ADMIN}/admin/realms/keyconnect",
+        headers={"Authorization": f"Bearer {tok.json()['access_token']}"},
+        timeout=15,
+    )
 
+
+@pytest.fixture(scope="module")
+def make_user(stack):
     def make(*group_ids: str, is_admin: bool = False) -> dict:
+        kc_admin = fresh_admin(stack)
         name, password = f"web-{uuid.uuid4().hex[:8]}", uuid.uuid4().hex
-        r = admin.post(
+        r = kc_admin.post(
             "/users",
             json={
                 "username": name,
@@ -48,9 +66,10 @@ def make_user(admin):  # noqa: F811
         r.raise_for_status()
         uid = r.headers["Location"].rsplit("/", 1)[1]
         for g in group_ids:
-            admin.put(f"/users/{uid}/groups/{g}").raise_for_status()
+            kc_admin.put(f"/users/{uid}/groups/{g}").raise_for_status()
         if is_admin:
-            admin.post(f"/users/{uid}/role-mappings/realm", json=[role]).raise_for_status()
+            role = kc_admin.get("/roles/keyconnect-admin").json()
+            kc_admin.post(f"/users/{uid}/role-mappings/realm", json=[role]).raise_for_status()
         return {"id": uid, "username": name, "password": password}
 
     return make
