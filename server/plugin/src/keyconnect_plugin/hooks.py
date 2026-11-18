@@ -23,7 +23,7 @@ from typing import Any
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.router import CustomRoutingStrategyBase
 
-from keyconnect_plugin import convkey, failure, guard, quota, routing, servedmap, state
+from keyconnect_plugin import convkey, failure, guard, quota, routing, servedmap, state, thinking_guard
 from keyconnect_plugin.events import (
     REQUEST_STREAM,
     SIGNAL_STREAM,
@@ -41,6 +41,7 @@ from keyconnect_plugin.ledger.client import LedgerUnavailable
 from keyconnect_plugin.ledger.ops import HEARTBEAT_EVERY_S, Ledger
 
 log = logging.getLogger("keyconnect")
+thinking_guard.install()  # D2: no stripped-thinking retry inside LiteLLM's /v1/messages handler (4.10)
 CTX_MAX_AGE_S = 3600
 REFRESH_ASK_TTL_S = 60
 
