@@ -34,3 +34,7 @@ def wait_until(predicate, timeout: float = 30, interval: float = 0.5):
             return True
         time.sleep(interval)
     return False
+
+
+# Image tag of the stack under test (`ops/test-stack.sh env N` exports sN; plain compose builds `dev`).
+IMAGE_TAG = _E("KC_IMAGE_TAG", "dev")

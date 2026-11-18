@@ -5,7 +5,7 @@
 #     --profile replicas up -d --wait --build
 services:
   fake-oauth:
-    image: keyconnect/api:dev
+    image: keyconnect/api:${KC_IMAGE_TAG:-dev}
     user: "0:0"  # writes the certs into the fresh named volume (root-owned)
     command: ["/venv/bin/python", "/fake/fake_oauth.py", "/certs", "fake-oauth", "9443"]
     environment: { PYTHONPATH: "/fake" }
@@ -20,7 +20,7 @@ services:
 
   # transparent proxy in front of LiteLLM's management API that fails chosen paths on demand
   litellm-fault:
-    image: keyconnect/api:dev
+    image: keyconnect/api:${KC_IMAGE_TAG:-dev}
     command: ["/venv/bin/python", "/fake/fault_litellm.py", "http://litellm:4000", "4000"]
     volumes:
       - ../tests/integration:/fake:ro

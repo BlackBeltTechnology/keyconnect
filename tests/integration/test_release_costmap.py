@@ -10,7 +10,7 @@ from collections.abc import Iterator
 
 import pytest
 import yaml
-from kcstack import COMPOSE, ROOT
+from kcstack import COMPOSE, IMAGE_TAG, ROOT
 
 CAPTURE = """
 import socket, threading
@@ -36,7 +36,7 @@ def inspect(cid: str) -> dict:
 def egress() -> Iterator[tuple[str, str]]:
     """(capture container id, overlay file that points GitHub at it from litellm)."""
     net = next(iter(inspect(run(*COMPOSE, "ps", "-q", "proxy").stdout.strip())["NetworkSettings"]["Networks"]))
-    cid = run("docker", "run", "-d", "--network", net, "keyconnect/api:dev", "/venv/bin/python", "-c", CAPTURE)
+    cid = run("docker", "run", "-d", "--network", net, f"keyconnect/api:{IMAGE_TAG}", "/venv/bin/python", "-c", CAPTURE)
     cid = cid.stdout.strip()
     ip = inspect(cid)["NetworkSettings"]["Networks"][net]["IPAddress"]
     with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:

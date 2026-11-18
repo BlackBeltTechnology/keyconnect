@@ -5,7 +5,7 @@
 #     --profile replicas up -d --wait --build
 services:
   websec-hook:
-    image: keyconnect/api:dev
+    image: keyconnect/api:${KC_IMAGE_TAG:-dev}
     command: ["/venv/bin/python", "/fake/websec_hook.py", "9100"]
     volumes:
       - ../tests/integration:/fake:ro

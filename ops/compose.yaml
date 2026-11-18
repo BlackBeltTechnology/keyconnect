@@ -29,7 +29,7 @@ services:
   litellm:
     <<: *restart
     build: { context: .., dockerfile: ops/litellm/Dockerfile }
-    image: keyconnect/litellm:dev
+    image: keyconnect/litellm:${KC_IMAGE_TAG:-dev}
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}
       LITELLM_DATABASE_URL: postgresql://litellm:${PG_PASSWORD_LITELLM:?}@postgres:5432/litellm
@@ -69,7 +69,7 @@ services:
   keyconnect-api:
     <<: *restart
     build: { context: .., dockerfile: ops/api/Dockerfile }
-    image: keyconnect/api:dev
+    image: keyconnect/api:${KC_IMAGE_TAG:-dev}
     environment:
       KEYCONNECT_DOMAIN: ${KEYCONNECT_DOMAIN:-keyconnect.example.com}
       KEYCONNECT_HTTP_PORT: ${KEYCONNECT_HTTP_PORT:-}
@@ -101,7 +101,7 @@ services:
   keycloak:
     <<: *restart
     build: { context: .., dockerfile: ops/keycloak/Dockerfile }
-    image: keyconnect/keycloak:dev
+    image: keyconnect/keycloak:${KC_IMAGE_TAG:-dev}
     environment:
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: keycloak
@@ -170,7 +170,7 @@ services:
   backup:
     <<: *restart
     build: { context: .., dockerfile: ops/backup/Dockerfile }
-    image: keyconnect/backup:dev
+    image: keyconnect/backup:${KC_IMAGE_TAG:-dev}
     environment:
       PGPASSWORD: ${PG_PASSWORD_ROOT:?}
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?}
@@ -186,7 +186,7 @@ services:
       retries: 10
 
   migrate:
-    image: keyconnect/api:dev
+    image: keyconnect/api:${KC_IMAGE_TAG:-dev}
     command: ["/venv/bin/python", "-m", "keyconnect_api.jobs", "migrate"]
     environment:
       KEYCONNECT_DATABASE_URL: postgresql://keyconnect:${PG_PASSWORD_KEYCONNECT:?}@postgres:5432/keyconnect
@@ -196,7 +196,7 @@ services:
 
   model-map-init:
     # WP-gateway (approved by WP-release): the pinned LiteLLM image's bundled map, keyed by its digest
-    image: keyconnect/litellm:dev
+    image: keyconnect/litellm:${KC_IMAGE_TAG:-dev}
     entrypoint: ["/app/.venv/bin/python", "-m", "keyconnect_plugin.servedmap", "/model-map"]
     command: []
     volumes:

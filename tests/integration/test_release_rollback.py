@@ -9,7 +9,7 @@ import time
 import uuid
 
 import pytest
-from kcstack import COMPOSE
+from kcstack import COMPOSE, IMAGE_TAG
 
 PROJECT = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")
 MSG = "rollback beyond one minor; restore the backup"
@@ -58,7 +58,7 @@ def _run(version: str, *cmd: str, detach: bool = False) -> subprocess.CompletedP
         "-e",
         f"KEYCONNECT_VERSION={version}",
         *(["-d"] if detach else ["--rm"]),
-        "keyconnect/api:dev",
+        f"keyconnect/api:{IMAGE_TAG}",
         *cmd,
     ]
     return subprocess.run(args, capture_output=True, text=True, timeout=180, check=False)

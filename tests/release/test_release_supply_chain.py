@@ -2,6 +2,7 @@
 (3.10, 13.31). The hash test builds fixture images; it runs when the official and dev litellm images are present
 locally (CI: after the image build step), else it is skipped."""
 
+import os
 import re
 import subprocess
 import sys
@@ -12,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / ".github/scripts"
 OFFICIAL = re.search(r"ARG LITELLM_IMAGE=(\S+)", (ROOT / "ops/litellm/Dockerfile").read_text())[1]  # type: ignore[index]
-BUILT = "keyconnect/litellm:dev"
+BUILT = f"keyconnect/litellm:{os.environ.get('KC_IMAGE_TAG', 'dev')}"
 
 
 def scan(path: Path) -> subprocess.CompletedProcess[str]:

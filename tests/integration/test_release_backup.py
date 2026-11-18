@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from kcstack import COMPOSE, ROOT
+from kcstack import COMPOSE, IMAGE_TAG, ROOT
 
 PROJECT = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")
 IDENTITY = ROOT / "ops/.backup-identity.txt"
@@ -73,7 +73,7 @@ def test_postgres_unreachable_posts_one_alert(stack):
         net,
         "-v",
         f"{ROOT / 'tests/integration'}:/fake:ro",
-        "keyconnect/api:dev",
+        f"keyconnect/api:{IMAGE_TAG}",
         "/venv/bin/python",
         "/fake/websec_hook.py",
         "9100",
@@ -93,7 +93,7 @@ def test_postgres_unreachable_posts_one_alert(stack):
             "PGCONNECT_TIMEOUT=2",
             "-e",
             f"KEYCONNECT_ALERT_WEBHOOK_URL=http://{hook}:9100/hook?token=t",
-            "keyconnect/backup:dev",
+            f"keyconnect/backup:{IMAGE_TAG}",
             "now",
             check=False,
             timeout=120,
@@ -135,7 +135,7 @@ def test_restore_check_wrong_key_fails_and_leaves_production(dump, tmp_path):
     _, host = dump
     before = _running()
     wrong = tmp_path / "wrong.txt"
-    gen = run("docker", "run", "--rm", "--entrypoint", "age-keygen", "keyconnect/backup:dev")
+    gen = run("docker", "run", "--rm", "--entrypoint", "age-keygen", f"keyconnect/backup:{IMAGE_TAG}")
     wrong.write_text(gen.stdout)
     r = _restore_check(host, str(wrong))
     assert r.returncode != 0 and "restore-check: FAIL" in r.stderr, r.stderr[-800:]
