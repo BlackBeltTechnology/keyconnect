@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from .. import settings
 from ..errors import ERROR_RESPONSES, Code, KeyConnectError
 from ..identity import service, signature
+from ..security import alerts
 
 router = APIRouter(tags=["internal"], responses=ERROR_RESPONSES)
 log = logging.getLogger("keyconnect.identity")
@@ -47,6 +48,8 @@ async def _apply(event: KeycloakEvent) -> None:
     try:
         if event.type in USER_EVENTS and event.user_id:
             await sync.user(event.user_id)
+        elif event.type == "login_error":  # WP-websec (kc-gate burst alert)
+            await alerts.login_error(event.client_id, event.time_ms)
         elif event.type in ("group_changed", "group_deleted"):
             await sync.groups()
             if event.type == "group_deleted" and event.group_id:
