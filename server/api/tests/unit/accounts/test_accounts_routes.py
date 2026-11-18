@@ -99,6 +99,27 @@ async def test_device_code_fallback_for_a_busy_loopback_port(api):
         await api.delete(f"/api/app/logins/{login['login_id']}")
 
 
+async def test_snapshot_older_than_2_h_reads_unknown(api, deps, clock):
+    """12.16 server half: "Usage unknown, shared use paused" once a window snapshot is older than 2 h."""
+    zid = (await api.post("/api/app/accounts", json={"provider_id": "zai_glm", "api_key": "zai-2"})).json()["id"]
+    async with deps.sessions() as s, s.begin():
+        for window, age_s in (("5h", 2 * 3600 + 60), ("7d", 3600)):
+            s.add(
+                QuotaSnapshot(
+                    account_id=zid,
+                    window=window,
+                    used_pct=20.0,
+                    reset_at=None,
+                    source="header",
+                    observed_at=deps.now_dt() - timedelta(seconds=age_s),
+                )
+            )
+    for path in ("/api/app/accounts", f"/api/web/accounts/{zid}"):
+        body = (await api.get(path)).json()
+        acct = next(x for x in body if x["id"] == zid) if isinstance(body, list) else body
+        assert {w["window"]: w["known"] for w in acct["windows"]} == {"5h": False, "7d": True}, path
+
+
 async def test_api_key_account_windows_gifts_and_disconnect(api, deps):
     r = await api.post(
         "/api/app/accounts", json={"provider_id": "deepseek", "api_key": "sk-secret-1", "weekly_budget_usd": 40}

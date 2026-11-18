@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Account, AccountCredential, Gift, QuotaSnapshot, User
-from . import store
+from . import quota, service, store
 
 WINDOW_LABEL = {"5h": "every 5 hours", "1d": "every day", "7d": "every week", "1mo": "every month"}
 WINDOW_ORDER = list(WINDOW_LABEL)
@@ -33,12 +33,15 @@ async def _people(session: AsyncSession, ids: set[str]) -> dict[str, dict[str, s
 
 
 async def _windows(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, list[dict[str, Any]]]:
+    """Snapshots per account; one older than min(2 window lengths, 2 h) reads `known: false` ("Usage unknown")."""
     out: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
     if ids:
+        now = service.get().now()
         rows = (await session.execute(select(QuotaSnapshot).where(QuotaSnapshot.account_id.in_(ids)))).scalars()
         for q in rows:
+            known = not quota.stale(q.window, q.observed_at.timestamp(), now)
             out[q.account_id].append(
-                {"window": q.window, "used_pct": q.used_pct, "reset_at": _iso(q.reset_at), "known": True}
+                {"window": q.window, "used_pct": q.used_pct, "reset_at": _iso(q.reset_at), "known": known}
             )
     for ws in out.values():
         ws.sort(key=lambda w: WINDOW_ORDER.index(w["window"]) if w["window"] in WINDOW_ORDER else 99)
