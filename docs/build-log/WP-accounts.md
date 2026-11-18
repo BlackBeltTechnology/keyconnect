@@ -1,5 +1,53 @@
 # WP-accounts build log
 
+## Run 4 (slot 5)
+
+### Ticked this run
+7.1, 7.4, 7.13, 7.58, 6.13, 6.38, 6.45, 6.54. L1 accounts 138 tests (new `test_accounts_allowlist.py` 6); new L2
+modules `test_accounts_quota.py` (4), `test_accounts_identity.py` (2), `test_accounts_routing.py` (1), plus 6.38 in
+`test_accounts_disconnect.py`; all 30 accounts L2 tests green on slot 5. `uv run pytest server` 796 green.
+
+### Built this run
+- **WP-sharing 8.41 served:** `disconnect.disconnect` sets the status under the row lock, then calls
+  `sharing.account_gone(s, account_id)` (inline gift/ask/queue SQL removed). Gift end reason is now
+  `account_removed` (the frozen `gift.ended` enum); asks close with `account_disconnected`. 8.41 now XPASSes
+  (strict) on slot 5: **WP-sharing must drop the xfail marker and tick 8.41.** The unit `deps` fixture also wires
+  sharing's service deps and drains its after-commit hooks.
+- **Per-account model allow-lists** (parent-approved; were missing, so every real account 404'd in the strategy):
+  `accounts/allowlist.py`. Definition field `models {url, headers, auth bearer|x-api-key, format data|google}`
+  for claude, anthropic_api, openai_api, deepseek, mistral, openrouter (`models.url` in `unverified`); others
+  (copilot, gemini, kimi, chatgpt, zai_glm) use every served-catalog model of the prefix (choice (a)). Asked at
+  connect (`create_account`, failure = catalog fallback), then hourly + per-account jitter (runner tick), ETag;
+  writes `accounts.models`, `kc:acct:*:models`, one `/model/update` of `kc_models` only on change. Dated ids
+  (`claude-sonnet-4-5-20250929`) also allow their alias. Reads `catalog.served._map` (no public iterator;
+  WP-gateway may add one). `ProviderClient._send_h` returns headers.
+- fake_oauth: model list for any GET path ending in `models` (ETag/304, `models` settable via `/_control/script`,
+  kind `models`). The fake_provider route the parent allowed was not needed (`POINT_AT_FAKE` sends https URLs to
+  fake-oauth).
+- **Reconnect after an admin removal = new account** (G26): on login completion an own `removed` row with that
+  provider identity becomes `disconnected` (credentials dropped) and a new account is created; someone else's
+  `removed` account still answers the generic duplicate.
+- L2 admin delete must wait for both LiteLLM replicas to drop the deployment (`test_sync_deployments.settled`)
+  before the reconcile pass, else the api's `litellm` name may hit the replica that still lists it.
+
+### For other WPs
+- WP-gateway: header snapshots are in redis (`kc:win`) only; persisting them to `quota_snapshots` and 6.23/6.40/6.46
+  still wait for the signal-stream consumer (`gateway/**`) calling `accounts.quota.record` / `refresh.request_refresh`.
+- WP-sharing: queue normalization keeps the owner's own item for a `removed` account (skipped, per spec), only the
+  receiver's gift item goes; `accounts/views.py` still labels gifts with the shortest window (their note).
+
+### Next, in order
+1. 6.23, 6.40, 6.46 once WP-gateway's signal consumer exists (refresh requests from 401s).
+2. 6.50 (admin disable + pinned gift turn + ask "Paused by an admin"), 6.27 (gift resumes after re-login), 6.29
+   (disabled owner re-enabled), 6.26 (group move; WP-sync re-mirror, see WP-sharing's 8.24 note). Reuse
+   `test_accounts_routing.keys` (LiteLLM key with `kc_user`) and `test_accounts_identity.priya`.
+3. 3.37, 3.39, 6.34 (gateway conformance with Claude); tick 6.2 / 6.3 / 6.4 when their L2 tests are all green.
+4. 6.11, 6.58 cargo tests (WP-desktop `client/**`): ask the parent. 6.41 (L3), 6.42 (manual).
+
+### Known failures (not ours)
+- `ruff format --check` flags 5 files of other WPs (db/__init__.py, db/models.py, settings.py, test_db.py,
+  test_migrations.py).
+
 ## Run 3 (slot 5)
 
 ### Ticked this run
