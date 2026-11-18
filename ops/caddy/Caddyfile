@@ -1,10 +1,10 @@
-# Dev Caddyfile: plain HTTP on :80 (published on 127.0.0.1:$KEYCONNECT_HTTP_PORT). Production TLS config: release-deployment group.
+# Dev: plain HTTP on :80 (published on 127.0.0.1:$KEYCONNECT_HTTP_PORT). Production (compose.prod.yaml): KEYCONNECT_SCHEME=https,
+# KEYCONNECT_HTTP_PORT=443 -> automatic TLS for all three hosts on :443 (80 redirects). No auto_https switch needed.
 # Route classes (web-security): segment-exact matchers; `/internal/*` is 404 on every host; encoded slashes only in
 # `/v1/models/{id}`; admin hosts behind forward_auth (keyconnect-api /internal/authz, fail closed).
 # Client IP: the TCP peer unless the operator lists `KEYCONNECT_TRUSTED_PROXIES` (CIDRs); Caddy replaces any
 # client-sent X-Forwarded-For otherwise. Access logs drop query strings and credential headers.
 {
-	auto_https off
 	admin off
 	servers {
 		trusted_proxies static {$KEYCONNECT_TRUSTED_PROXIES:192.0.2.255/32}
@@ -47,7 +47,7 @@
 	}
 }
 
-http://{$KEYCONNECT_DOMAIN}, http://{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT} {
+{$KEYCONNECT_SCHEME:http}://{$KEYCONNECT_DOMAIN}, {$KEYCONNECT_SCHEME:http}://{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT} {
 	import access_log
 	import guards
 
@@ -117,10 +117,10 @@ http://{$KEYCONNECT_DOMAIN}, http://{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT}
 	}
 }
 
-http://gateway.{$KEYCONNECT_DOMAIN}, http://gateway.{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT} {
+{$KEYCONNECT_SCHEME:http}://gateway.{$KEYCONNECT_DOMAIN}, {$KEYCONNECT_SCHEME:http}://gateway.{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT} {
 	import admin_host litellm:4000
 }
 
-http://kcadmin.{$KEYCONNECT_DOMAIN}, http://kcadmin.{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT} {
+{$KEYCONNECT_SCHEME:http}://kcadmin.{$KEYCONNECT_DOMAIN}, {$KEYCONNECT_SCHEME:http}://kcadmin.{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT} {
 	import admin_host keycloak:8080
 }
