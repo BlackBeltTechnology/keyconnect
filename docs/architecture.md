@@ -50,7 +50,7 @@ Task ids: a WP owns its primary group ranges minus the listed exceptions, plus t
 | WP-kpi | 2 | 9.1-9.51; consumer half of 3.5 (ticks 3.5, 3.30, 3.84 once both halves land) | api `kpi/**` (request-stream consumer, queries, buckets, Artificial Analysis fetch and id map, 90-day purge), `routes/kpi.py`; `tests/integration/test_kpi_*.py` |
 | WP-websec | 2 | 10.1-10.82 except WP-gateway, WP-theme and WP-desktop ids; extras 3.57, 5.5, 5.7-5.11, 5.15, 5.60, 5.61, 5.68-5.73, 5.75 | api `app.py`, `errors.py`, `auth.py`, `security/**` (sessions, OIDC, CSRF, bearer check, 426 check, rate limits, headers middleware, log scrubbing, operator alerts), `routes/__init__.py`, `routes/common.py`, `routes/public.py`, `routes/web_auth.py`, `routes/internal_authz.py`, `routes/web/__init__.py`, `routes/web/me.py`, `routes/app/__init__.py`, `routes/app/session.py`; `ops/caddy/**`; `tests/integration/test_websec_*.py` |
 | WP-desktop | 2 | 12.1-12.75; extras 10.30, 10.31, 10.68 | `client/**` |
-| WP-release | 3 | 13.1-13.52, 14.1-14.2; extras 3.9, 3.10, 3.58, 3.59, 3.69, 3.93 | api `__init__.py`, `settings.py`, `openapi.py`, `db/__init__.py`, `db/migrate.py`, `routes/releases.py`; `ops/compose*.yaml` (except spikes), `ops/api/**`, `ops/backup/**`, `ops/postgres/**`, `ops/dev-env.sh`, `ops/test-stack.sh`, `ops/upgrade.sh`, `ops/restore-check.sh`; `.github/**`; `README.md`, `docs/deploy.md`, this file |
+| WP-release | 3 | 13.1-13.52, 14.1-14.2; extras 3.9, 3.10, 3.58, 3.59, 3.69, 3.93 | api `__init__.py`, `settings.py`, `openapi.py`, `db/__init__.py`, `db/migrate.py`, `routes/releases.py`; `ops/compose*.yaml` (except spikes), `ops/api/**`, `ops/backup/**`, `ops/postgres/**`, `ops/dev-env.sh`, `ops/test-stack.sh`, `ops/upgrade.sh`, `ops/restore-check.sh`, `ops/.env.example`; `.github/**`; `tests/release/**`; `README.md`, `docs/deploy.md`, this file |
 
 All api paths are under `server/api/src/keyconnect_api/`. Tests live beside their code
 (`server/*/tests/unit/test_<area>_*.py`) and in `tests/integration/test_<wp>_*.py`.
@@ -228,6 +228,7 @@ Public extension points (D1): `CustomLogger` hooks from `litellm_settings.callba
 | `request_kwargs["_retry_skipped_deployment_ids"]` and `should_retry` statuses | `router_python_core.py:9481-9495`, `utils.py:8246` | same (2.2) | `test_2_2_retry.py::test_litellm_skip_list_by_status` |
 | `/model/update` pop + re-add of one deployment; config-change pub/sub propagation | `router_python_core.py:11991-12045`, `config_sync_pubsub.py` | token refresh, `coordination_redis` set explicitly (2.3) | `test_2_3_router_rebuild.py::test_model_management_calls_keep_router_and_strategy` |
 | Exception attributes `failed_deployment_id`, `litellm_response_headers` | router and exception mapping | failure origin rule (2.9) | `tests/spikes/protocol` (2.9) |
+| `BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error` (patched at hooks import, `thinking_guard.py`) | `llms/base_llm/anthropic_messages/transformation.py:192` | no stripped-thinking resend on "Invalid signature in thinking" (D2) | `server/plugin/tests/unit/test_thinking_guard.py`, `tests/conformance/test_passthrough.py` (4.10) |
 
 Reconcile alerts on any `router_settings.routing_strategy` and any `api_base` change (2.3, 2.13).
 
