@@ -56,7 +56,8 @@ Stack: slot 5, built from a clean worktree `/tmp/kc-wt-WP-gateway-conf`.
   requests**: the deployment model `openai/kimi-k2.6` has no cost-map entry (`moonshot/kimi-k2.6` and
   `moonshotai/kimi-k2.6` do), so LiteLLM raises `UnsupportedParamsError ... lacks supports_reasoning` (400) for
   every request with `reasoning` (pi always sends it for a reasoning model, `effort: none` at thinking off).
-  Verified fix: the deployment's `model_info.base_model: "moonshot/<id>"` (or `supports_reasoning: true`). Same
+  Verified fix: the deployment's `model_info.supports_reasoning: true` (from the catalog's flag);
+  `model_info.base_model` does NOT help (LiteLLM's check reads the deployment model's own entry). Same
   check needed for GLM (`anthropic/glm-*` at Z.ai -> `zai/glm-*`) and Copilot. `test_families.kimi_family` uses
   the fixed shape.
 

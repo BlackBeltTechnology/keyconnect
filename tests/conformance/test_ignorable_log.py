@@ -70,6 +70,8 @@ def test_include_and_prompt_cache_key_logged_only_at_debug(kc, fake):
         )
         since = time.time()
         send(replica.url, key, kc.model)
+        # the log line can trail the response on a loaded host: wait for it (bounded) before judging
+        wait_until(lambda: log_lines(replica.logs(since)), timeout=15, interval=1)
         lines = log_lines(replica.logs(since))
     finally:
         replica.stop()

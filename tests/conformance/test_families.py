@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 import httpx
 import pytest
-from kcstack import LITELLM, PROXY
+from kcstack import LITELLM, PROXY, wait_until
 from streams import chat_sse, claude_answer, claude_sse, responses_sse, responses_text
 from test_passthrough import FAKE_ROOT, claude
 
@@ -66,19 +66,27 @@ def kimi_reasoning(n: int) -> dict:
 KIMI = "kimi-k2.6"
 
 
+def reasoning_on(replica: str, kc, dep: str) -> bool:
+    """The replica routes the deployment with its model_info (replicas sync deployments from the database)."""
+    r = httpx.get(f"{replica}/model/info", headers=dict(kc.admin.headers), params={"litellm_model_id": dep}, timeout=10)
+    data = (r.json().get("data") or []) if r.status_code == 200 else []
+    return any((d.get("model_info") or {}).get("supports_reasoning") is True for d in data)
+
+
 def kimi_family(kc, fake) -> tuple[str, list[dict] | None]:
     """Kimi For Coding as the provider definition deploys it (accounts/providers/kimi.json): `openai/<id>` at Kimi's
-    OpenAI-compatible base, so Responses goes upstream natively. The deployment's `model_info.base_model` names the
-    catalog entry (`moonshot/<id>`): without it LiteLLM finds no `supports_reasoning` for `openai/<id>` and refuses
-    every pi request of a reasoning model (see the build log, "For WP-accounts")."""
+    OpenAI-compatible base, so Responses goes upstream natively. The deployment's `model_info.supports_reasoning`
+    carries the catalog's flag: without it LiteLLM finds no `supports_reasoning` for `openai/<id>` and refuses every
+    pi request of a reasoning model (`base_model` does not help; see the build log, "For WP-accounts")."""
     params = {"model": f"openai/{KIMI}", "api_base": f"{FAKE_ROOT}/v1", "api_key": "fake"}
     aid = kc.account("K", kc.id("ana"), "platform", litellm_params=params, provider="kimi", family="moonshot")
     dep = f"dep-{aid}"
     kc.admin.post("/model/delete", json={"id": dep}).raise_for_status()
-    info = {"id": dep, "base_model": f"moonshot/{KIMI}"}
+    info = {"id": dep, "supports_reasoning": True}
     kc.admin.post(
         "/model/new", json={"model_name": kc.model, "litellm_params": params, "model_info": info}
     ).raise_for_status()
+    assert wait_until(lambda: all(reasoning_on(r, kc, dep) for r in LITELLM.values()), timeout=60, interval=1)
     call = {"type": "function_call", "id": "fc_1", "call_id": CALL[0], "name": CALL[1], "arguments": "{}"}
     return KIMI, responses_sse(KIMI, [kimi_reasoning(0), call])
 
