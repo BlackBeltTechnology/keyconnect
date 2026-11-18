@@ -263,3 +263,32 @@ def test_hooks_run_once_per_request_on_every_path(kc, fake, faulty):
         want = {**dict.fromkeys(hooks, 1), "async_post_call_success_hook": 0}
         assert {h: calls.count(h) for h in hooks} == want, (path, calls)
     assert st["router"]["custom_strategy"] == "KeyConnectStrategy", st["router"]
+
+
+def test_x115_litellm_serves_nothing_until_it_loads_the_served_map(kc, fake, faulty):
+    # 3.89: keyconnect-api answers the map URL only after 60 s (fake provider holds it). LiteLLM's 5 s fetch gives up,
+    # its bundled map has no kc_map_version, the plugin refuses to boot: 0 requests served. A restart after the
+    # 60 s loads the served map and serves. No host name of GitHub is ever resolved.
+    ben = kc.user("ben", "platform")
+    kc.account("A", kc.id("ana"), "platform")
+    key = kc.key(ben)
+    until = time.time() + 60
+    env = (f"LITELLM_MODEL_COST_MAP_URL=http://fake-provider:9000/_map/{until}", "KC_NET_LOG=1")
+    early = faulty(*env)
+    served = 0
+    while early.running() and time.time() < until + 400:
+        try:
+            served += send(early.url, "/v1/chat/completions", key, kc.model).status_code == 200
+        except httpx.HTTPError:
+            pass
+        time.sleep(2)
+    assert not early.running() and served == 0, early.logs()[-3000:]
+    assert "served model map" in early.logs().lower(), early.logs()[-3000:]
+    time.sleep(max(0.0, until - time.time()))
+    late = faulty(*env)  # the restart policy's next start
+    assert late.wait_ready(), late.logs()[-3000:]
+    m = httpx.get(f"{late.url}/public/litellm_model_cost_map", timeout=30).json()
+    assert m.get("kc_map_version", {}).get("kc_version"), list(m)[:5]
+    assert send(late.url, "/v1/chat/completions", key, kc.model).status_code == 200
+    hosts = {ln.split()[1] for f in (early, late) for ln in f.logs().splitlines() if ln.startswith("KC_NET ")}
+    assert "fake-provider" in hosts and not any("github" in h for h in hosts), hosts

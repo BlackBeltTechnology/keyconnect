@@ -11,6 +11,7 @@ import json
 import time
 import uuid
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -40,6 +41,15 @@ def reset():
 @app.get("/_requests")
 def requests_log():
     return LOG
+
+
+@app.get("/_map/{until}")
+async def delayed_map(until: float):
+    """The served model map, held until epoch second `until` (a keyconnect-api slow at stack start, 3.89)."""
+    await asyncio.sleep(max(0.0, until - time.time()))
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.get("http://keyconnect-api:8000/internal/model-cost-map.json")
+    return JSONResponse(r.json(), r.status_code)
 
 
 def _rule_for(model: str) -> dict | None:

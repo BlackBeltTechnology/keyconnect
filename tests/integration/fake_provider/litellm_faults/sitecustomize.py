@@ -9,6 +9,7 @@ Mounted read-only and put on PYTHONPATH, so Python imports it at startup:
 - `KC_PROBE=1`: counts the plugin's hook calls per `litellm_call_id` and, whenever `/tmp/kc-probe-req` appears,
   writes the router's state (routing/cooldown/retry attributes, cooldown list) and the counts to
   `/tmp/kc-probe.json` (3.11, 3.13); read it with `docker exec`.
+- `KC_NET_LOG=1`: every host name resolved is printed to stderr as `KC_NET <host>` (no GitHub fetch, 3.89).
 """
 
 import importlib.abc
@@ -24,6 +25,17 @@ if os.environ.get("KC_FAULT_IMPORT") == "1":
             return None
 
     sys.meta_path.insert(0, _Boom())
+
+if os.environ.get("KC_NET_LOG") == "1":
+    import socket
+
+    _getaddrinfo = socket.getaddrinfo
+
+    def _logged(host, *a, **kw):
+        print(f"KC_NET {host}", file=sys.stderr, flush=True)
+        return _getaddrinfo(host, *a, **kw)
+
+    socket.getaddrinfo = _logged
 
 _proxy = os.environ.get("KC_FAULT_REDIS_PROXY")
 if _proxy:
