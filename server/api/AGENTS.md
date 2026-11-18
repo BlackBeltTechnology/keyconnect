@@ -15,6 +15,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `audit.py` | `record(session, *, actor, action, source, object_type, object_id, group_id, before, after)` (frozen): adds one `audit_events` row in the caller's transaction (WP-sync). |
 | `identity/` | Membership store, Keycloak client, sync, mirror (WP-sync); see `identity/AGENTS.md`. |
 | `sharing/` | Asks, gifts, queue, sharing settings, bound clamps, app events outbox, sweeper (WP-sharing); see `sharing/AGENTS.md`. |
+| `kpi/` | Request-stream consumer, KPI queries and buckets, ledger reads, Artificial Analysis insight, 90-day purge (WP-kpi); see `kpi/AGENTS.md`. |
 | `litellm_admin/` | LiteLLM client, teams, keys, seats, reconcile (WP-sync); see `litellm_admin/AGENTS.md`. |
 | `jobs.py` | `python -m keyconnect_api.jobs {migrate|model-map-init}`; migrate = `alembic upgrade head` on `KEYCONNECT_DATABASE_URL` (1 if unset); model-map-init still a no-op. |
 | `keyauth.py` | `api_key_principal` / `ApiKeyUser` for keyconnect-api's `/v1` routes: Bearer or `x-api-key`, LiteLLM `/key/info` cached 15 s (deleted/blocked/expired = 401), owner `kc_user`, group from redis-kc `kc:user:*`; `on_bust` + `start`/`stop` listener on `Channel.KEY_CACHE`; `redis_kc()`, `configure`/`set_clock` for tests (WP-gateway). |
