@@ -3,14 +3,18 @@
 injected by the `litellm-fault` proxy of `accounts_compose.yaml`; the api's own runner (5 s tick) retries
 on the test clock. Gifts, asks and queue rows are seeded straight into Postgres.
 
-Tasks 6.30, 6.49, 6.51.
+Admin removal (deployment deleted in LiteLLM, then the sync's reconcile pass) ends gifts; a reconnect starts new.
+
+Tasks 6.30, 6.38, 6.49, 6.51.
 """
 
 import json
+import uuid
 
 from kcstack import wait_until
-from test_accounts_logins import _py, admin, ben, fo, group  # noqa: F401  (fixtures)
+from test_accounts_logins import _login, _py, admin, ben, fo, group  # noqa: F401  (fixtures)
 from test_accounts_refresh import _calls, _claude, _refresh, _state, fault  # noqa: F401  (fixture)
+from test_sync_deployments import settled
 from test_websec_bff import user  # noqa: F401  (fixture)
 
 # Tomás gets 15% as a gift, Priya has an open ask; the account sits in Ben's and Priya's queues and
@@ -59,7 +63,8 @@ async def main():
         dep = (await s.get(Account, aid)).deployment_id
         log = (await s.execute(select(LitellmWriteLog.op, LitellmWriteLog.ok).where(
             LitellmWriteLog.object_id == dep).order_by(LitellmWriteLog.id))).all()
-    print(json.dumps({"gift": [g.status, g.end_reason], "ask": [k.status, k.close_reason], "queue": q,
+        gq = await s.scalar(select(func.count()).select_from(QueueItem).where(QueueItem.gift_id == gid))
+    print(json.dumps({"gift": [g.status, g.end_reason], "ask": [k.status, k.close_reason], "queue": q, "gift_queue": gq,
                       "log": [list(r) for r in log]}))
 asyncio.run(main())
 """
@@ -130,3 +135,41 @@ def test_6_51_delete_retries_back_off_ties_end_at_once(ben, fo, fault, clock):
     assert [c["status"] for c in _deletes(fault)[n:]] == [500, 500, 500, 200]
     assert wait_until(lambda: _state(aid)["ciphertext"] is None, timeout=10, interval=1)
     assert len(_calls(fo, "refresh")) == refreshes
+
+
+RECONCILE = """
+import asyncio
+from keyconnect_api.identity import service
+asyncio.run(service.get().reconcile())
+"""
+
+GIFTS = """
+import asyncio, sys, uuid, json
+from sqlalchemy import select, func
+from keyconnect_api.db.models import Account, Gift
+from keyconnect_api.identity import store
+async def main():
+    async with store.sessions()() as s:
+        a = await s.get(Account, uuid.UUID(sys.argv[1]))
+        n = await s.scalar(select(func.count()).select_from(Gift).where(Gift.account_id == a.id))
+    print(json.dumps({"status": a.status, "gifts": n}))
+asyncio.run(main())
+"""
+
+
+def test_6_38_admin_removal_ends_gifts_reconnect_starts_new(ben, fo, litellm_admin):
+    pid = f"acct-{uuid.uuid4().hex[:6]}"
+    _, done = _login(ben, fo, pid)
+    aid = done.json()["account_id"]
+    seed = json.loads(_py(SEED, aid))
+    dep = _state(aid)["deployment_id"]
+    litellm_admin["a"].post("/model/delete", json={"id": dep}).raise_for_status()  # the admin, in LiteLLM
+    settled(litellm_admin, lambda m: dep not in m)  # both replicas dropped it (they sync from the DB)
+    _py(RECONCILE)  # the sync's 5-minute pass
+    assert json.loads(_py(GIFTS, aid))["status"] == "removed"
+    t = _ties(aid, seed)
+    assert t["gift"] == ["ended", "account_removed"] and t["gift_queue"] == 0  # ended (not paused), left the queue
+    _, again = _login(ben, fo, pid)
+    assert again.json()["status"] == "done", again.text
+    new = again.json()["account_id"]
+    assert new != aid and json.loads(_py(GIFTS, new)) == {"status": "active", "gifts": 0}
