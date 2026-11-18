@@ -1,5 +1,56 @@
 # WP-accounts build log
 
+## Run 2 (slot 5)
+
+### Ticked this run
+6.8, 6.9, 6.12, 6.15, 6.35, 6.43, 6.44, 6.52 (L2, `tests/integration/test_accounts_logins.py`, 9 tests green on slot 5).
+L1 now 118 tests in `server/api/tests/unit/accounts/` (all green).
+
+### Built this run
+- Routes: `routes/app/accounts.py` (providers, own accounts, API-key add, disconnect, logins start/status/redirect/
+  cancel; device poller spawned on start; `LoginStatus.authorize_url` added for "Reopen browser") and
+  `routes/web/accounts.py` (group scope, 404 outside); read models in `accounts/views.py`. openapi regenerated.
+- `accounts/disconnect.py`: unroutable at once (status `disconnected` + mirror), gifts ended / asks closed /
+  queue rows deleted directly on WP-sharing's tables (no sharing function exists yet), `/model/delete` then
+  credentials; failed delete retried 30 s doubling to 15 min (state on the credential row:
+  `refresh_failures` + `next_refresh_at`). Listed as status "removed" until the delete succeeded.
+- `accounts/runner.py` registered in `services.py` (`accounts`): definitions to DB, pending-pair recovery at
+  start, 5 s tick (due refreshes: 80% when used via `kc:active` max score or `last_used_at`, keep-alive when
+  idle, disabled-owner 30-day cutoff, backoff after failures; expired-while-failing -> refresh_failing; unsynced
+  token write retries; disconnect retries; hourly expiry check).
+- `refresh.push_unsynced(_due)` (6.57 logic): failed `/model/update` retried 30/60/... s; mirror keeps the old
+  `token_expires_ms` and `refresh_failures=1` (so only "expired while failing" applies, never 3-fails/15-min);
+  DB status refresh_failing once the held token expired; success = one update with `api_key` + expiry.
+- L2 harness: `tests/integration/accounts_compose.yaml` overlay (fake-oauth over TLS, api trusts it via
+  `SSL_CERT_FILE`); start slot 5 with
+  `eval "$(ops/test-stack.sh env 5)"; docker compose -f ops/compose.yaml -f ops/compose.test.yaml -f tests/integration/accounts_compose.yaml --profile replicas up -d --wait --build`
+  then `KC_STACK_UP=1 uv run pytest tests/integration/test_accounts_logins.py`. Users come from websec's
+  Keycloak fixtures + `desktop_token`; `full_sync()` if the SPI event is slow. `POINT_AT_FAKE` (in the test
+  module) inserts a higher-version definition per provider pointing every https URL at `https://fake-oauth:9443`
+  (Claude api_base -> `http://fake-provider:9000`). DB reads/seeding via `compose exec keyconnect-api python`.
+
+### Next, in order
+1. More L2 in new modules (reuse fixtures from `test_accounts_logins.py`): disconnect 6.30/6.49/6.51 (seed gift/ask/
+   queue rows via exec; LiteLLM 500 needs a way to fail `/model/delete`: e.g. make the deployment id unknown or
+   ask WP-gateway for a fault hook; test clock drives `next_refresh_at`, runner ticks every 5 s real time);
+   refresh 6.19, 6.20, 6.23, 6.31, 6.32, 6.33, 6.39, 6.40, 6.46-6.48, 6.56, 6.57 (fake `/_control/script` kinds
+   `refresh`, `token`; `delay_s`); 6.13 routable via gateway (`kc` world + fake-provider); 6.26, 6.27, 6.29, 6.38,
+   6.50 need WP-sharing/identity flows; 6.54 needs the dup limiter on the test clock (redis TTL is real time).
+2. Quota 7.1 (header parsers `anthropic_unified`/`codex`, usage fetchers, `kc:win:*` + `quota_snapshots`,
+   freshness, idle polling) then 7.4, 7.13, 7.58. Check with WP-gateway where response headers are parsed.
+3. Tick 6.2 / 6.3 / 6.4 once their remaining L2 tests pass; 3.37, 3.39, 6.34 (gateway conformance with Claude).
+4. 6.11, 6.58 are cargo tests (WP-desktop's `client/**`): ask the parent.
+
+### Decisions taken in run 2
+- Disconnect ends ties itself on `gifts`/`asks`/`queue_items` (reason `account_disconnected`); WP-sharing may
+  replace it with a sharing function and must re-mirror its redis queues (the strategy already skips the account
+  since `kc:acct:*` is gone).
+- A disconnected account whose deployment delete has not succeeded is listed with status `removed`.
+- Own accounts list needs no group; starting a login or adding an API-key account needs exactly one group.
+- `limit_min_pct` = max(10, active pct gifts rounded up to 5); `limit_max_pct` = min(group highestLimit,
+  providerHighestLimit); both null for rate_limited/unlimited plans. Windows come from `quota_snapshots`;
+  gift `window_label` = shortest known window ("every week" for USD or none known).
+
 ## Run 1 (slot 5, stack never started: all work so far is L1)
 
 ### Done (ticked in tasks.md)
@@ -80,4 +131,5 @@
 - Operator alerts are only `Deps.alerts` + an error log; wire to WP-websec's operator alerts.
 
 ### Known failures
-- None in `uv run pytest server`. Slot 5 stack not started this run.
+- Run 2: `server/api/tests/unit/test_routes.py` stub-501 cases for `/api/web/auth/gate/*` and `/internal/authz`
+  fail (WP-websec in flight); mypy errors in untracked `catalog/runtime.py` (WP-gateway in flight). Not ours.
