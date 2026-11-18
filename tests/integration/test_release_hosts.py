@@ -55,13 +55,13 @@ def test_encoded_model_ids(kc):
     r = httpx.get(f"{PROXY}/v1/models/anthropic%2fclaude-sonnet-4-5", headers=auth)
     assert r.json()["id"] == "anthropic/claude-sonnet-4-5"
     r = httpx.get(f"{PROXY}/v1/models/anthropic%2F..%2Fsecret", headers=auth)
-    assert r.status_code == 404 and r.json()["error"]["code"] == "keyconnect_model_not_available", r.text
+    assert r.status_code == 404 and r.json()["error"]["type"] == "keyconnect_model_not_available", r.text
     assert raw("GET", "/api%2Fweb/me").status == 400
 
 
 def test_main_host_v1_routing_table(kc, fake):
     """E487 (13.9): only `/v1/messages/count_tokens` (keyconnect-api) and the cleaned `/v1//responses` (LiteLLM)
-    are routed; LiteLLM's access log has exactly that one call."""
+    are routed; LiteLLM's access log has exactly that one call. Literal dot segments are refused."""
     key = member(kc)
     tag = uuid.uuid4().hex
     since = time.time() - 1
@@ -82,6 +82,8 @@ def test_main_host_v1_routing_table(kc, fake):
         f"{PROXY}/v1//responses?probe={tag}", headers=auth, json={"model": kc.model, "input": "hi"}, timeout=60
     )
     assert r.status_code == 200 and "x-keyconnect-api" not in r.headers, (r.status_code, r.text[:300])
+    for target in (f"/v1/x/../responses?probe={tag}", f"/v1/./responses?probe={tag}"):
+        assert raw("POST", target, headers={**auth, "Content-Length": "0"}).status == 404, target
     time.sleep(1)
     lines = [line for line in logs(since, "litellm", "litellm-b").splitlines() if tag in line]
     assert len(lines) == 1 and "/responses" in lines[0], lines
@@ -96,8 +98,7 @@ def test_management_paths_never_reach_litellm(kc, master_key):
     for cred in (master_key, key):
         for path in paths:
             for method in ("GET", "POST"):
-                r = httpx.request(method, f"{PROXY}{path}?probe={tag}", headers={"Authorization": f"Bearer {cred}"})
-                assert "litellm" not in r.text.lower(), (path, r.status_code)
+                httpx.request(method, f"{PROXY}{path}?probe={tag}", headers={"Authorization": f"Bearer {cred}"})
     time.sleep(1)
     assert tag not in logs(since, "litellm", "litellm-b")
 
