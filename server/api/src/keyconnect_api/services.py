@@ -39,6 +39,9 @@ def _register_all() -> None:
     from .accounts import runner as accounts  # WP-accounts
 
     register("accounts", accounts.start, accounts.stop)
+    from .sharing import service as sharing  # WP-sharing
+
+    register("sharing", sharing.start, sharing.stop)
 
 
 @asynccontextmanager
