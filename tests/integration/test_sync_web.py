@@ -1,5 +1,5 @@
 """L2: web and desktop routes resolve group and role from the synced membership store (identity).
-WP-sync, tasks 5.17, 5.18, 5.20, 5.21, 5.26.
+WP-sync, tasks 5.6, 5.17, 5.18, 5.20, 5.21, 5.26.
 
 People are Keycloak users (`test_sharing_api.Person`: kc-desktop bearer); web calls use a real BFF session
 (`test_websec_bff.Browser.sign_in`) through Caddy. KPI rows are seeded in `request_events` (`test_kpi_api.seed`).
@@ -14,11 +14,12 @@ import redis
 from kcstack import REDIS_KC_PORT, wait_until
 from test_kpi_api import seed
 from test_kpi_stream import sql
-from test_sharing_api import Person, account, people
+from test_sharing_api import Person, account, people, state
 from test_sync_admin import _admin_role
 from test_sync_events import admin_client, full_sync, mirror_group, new_group
 from test_sync_keys import _team_of
 from test_sync_tenancy import facts, key
+from test_web_session import reset_signin_limit
 from test_websec_bff import Browser
 
 NEEDS_GROUP = "Your account needs exactly one group"
@@ -145,3 +146,37 @@ def test_account_of_another_group_is_not_readable(kca):
         assert r.status_code in (403, 404), r.text
         body = json.dumps(r.json()) if r.headers.get("content-type", "").startswith("application/json") else r.text
         assert a_data not in body and "Data Claude" not in body and dan.id not in body
+
+
+def test_admin_is_read_only_on_web_routes(kca):
+    """E194 (5.6): an admin session cookie cannot revoke Ben's key or change Ben's limit via `/api/web/*`;
+    the key stays active and the limit unchanged."""
+    gid = new_group(kca, "web-platform")
+    full_sync()
+    ben, adm = people(kca, gid, "Ben", "Admin")
+    role = _admin_role(kca)
+    kca.post(f"/users/{adm.id}/role-mappings/realm", json=[role]).raise_for_status()
+    try:
+        acct = account(ben)
+        r = ben.req("PUT", f"/api/app/accounts/{acct}/sharing", json={"sharing_enabled": True, "limit_pct": 40})
+        assert r.status_code == 200, r.text
+        limit = state(acct)["limit_pct"]
+        reset_signin_limit()
+        bb = web(ben)
+        created = bb.post("/api/web/keys", json={"name": "laptop"}, headers={"X-CSRF-Token": bb.csrf()})
+        assert created.status_code == 201, created.text
+        kid = created.json()["id"]
+        reset_signin_limit()
+        a = web(adm)
+        h = {"X-CSRF-Token": a.csrf()}
+        tries = [
+            a.request("DELETE", f"/api/web/keys/{kid}", headers=h),
+            a.request("PUT", f"/api/web/accounts/{acct}/sharing", headers=h, json={"limit_pct": 80}),
+            a.request("PUT", f"/api/web/accounts/{acct}", headers=h, json={"limit_pct": 80}),
+        ]
+        assert all(not 200 <= r.status_code < 300 for r in tries), [r.status_code for r in tries]
+        (row,) = [k for k in bb.get("/api/web/keys").json() if k["id"] == kid]
+        assert row["status"] == "active", row
+        assert state(acct)["limit_pct"] == limit
+    finally:
+        kca.request("DELETE", f"/users/{adm.id}/role-mappings/realm", json=[role]).raise_for_status()

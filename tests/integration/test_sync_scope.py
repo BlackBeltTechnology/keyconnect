@@ -1,17 +1,22 @@
-"""L2: tenant and admin scope on the real stack (identity). WP-sync, tasks 5.27-5.30.
+"""L2: tenant and admin scope on the real stack (identity). WP-sync, tasks 5.27-5.30, 5.38, 5.40.
 
 People are Keycloak users (`test_sharing_api.Person`); keys come from the key route handler in the api container
 (`test_sync_tenancy.key`). A routable account is WP-gateway's KcWorld account (fake provider) moved into a real
 synced group.
 """
 
+import os
+import time
+
 import httpx
 import pytest
 import redis
 from kcstack import LITELLM, REDIS_KC_PORT, wait_until
+from test_gateway_models import API_B
 from test_sharing_api import account, people
 from test_sync_admin import _admin_role
 from test_sync_events import admin_client, full_sync, mirror_group, new_group
+from test_sync_keys import _team_of
 from test_sync_tenancy import facts, key, responses
 from test_websec_bff import Browser
 
@@ -79,7 +84,8 @@ def test_admin_cannot_ask_for_another_groups_account(kca, rkc):
         r = adm.ask(a_data)
         assert r.status_code in (403, 404), r.text
         f = facts(users=[adm.id, dan.id])
-        assert f["asks"] == {} and f["events"][dan.id] == {}
+        ask_events = {t: n for t, n in f["events"][dan.id].items() if t != "membership.changed"}  # Dan joined "data"
+        assert f["asks"] == {} and ask_events == {}
     finally:
         kca.request("DELETE", f"/users/{adm.id}/role-mappings/realm", json=[role]).raise_for_status()
 
@@ -149,3 +155,59 @@ def test_admin_in_two_groups_reads_all_only(kca, rkc):
         assert r.status_code == 403 and r.json()["error"]["message"] == NEEDS_GROUP, r.text
     finally:
         kca.request("DELETE", f"/users/{adm.id}/role-mappings/realm", json=[role]).raise_for_status()
+
+
+def test_stale_litellm_team_does_not_route_to_that_group(kca, kc, fake, routable, litellm_admin):
+    """E325 (5.40): Ana's key sits in LiteLLM team "data" (stale), redis-kc says "platform" -> the "data" account
+    gets 0 calls; the request is served by "platform" (or refused), never by "data"."""
+    platform, data = new_group(kca, "scope-platform"), new_group(kca, "scope-data")
+    full_sync()
+    ana = people(kca, platform, "Ana")[0]
+    dan = people(kca, data, "Dan")[0]
+    d = routable("D", dan.id, data)
+    p = routable("P", ana.id, platform)
+    secret = key(ana)
+    litellm_admin["a"].post("/key/update", json={"key": secret, "team_id": _team_of(litellm_admin, data)})
+    assert wait_until(lambda: litellm_admin["a"].get("/key/info", params={"key": secret}).json()["info"]["team_id"]
+                      == _team_of(litellm_admin, data), timeout=5)  # fmt: skip
+    r = responses(secret, kc.model)
+    upstream = [q["body"].get("model") for q in fake.requests()]
+    assert d not in upstream, upstream
+    if r.status_code == 200:
+        assert upstream and set(upstream) == {p}, upstream
+    else:
+        assert r.status_code in (404, 429) and r.json()["error"]["type"].startswith("keyconnect_"), r.text
+
+
+def test_group_move_busts_model_list_on_both_api_replicas(kca, kc, rkc):
+    """E323 (5.38): Ana's key cached on both keyconnect-api replicas listing "platform" models; move to "data";
+    `GET /v1/models` 2 s after the event on each replica lists only "data"-servable models (not the 15 s TTL)."""
+    platform, data = new_group(kca, "scope-platform"), new_group(kca, "scope-data")
+    full_sync()
+    ana = people(kca, platform, "Ana")[0]
+    dan = people(kca, data, "Dan")[0]
+    m_p, m_d = "anthropic/claude-sonnet-4-5", "openai/gpt-4.1"
+    added = []
+    for name, owner, gid, model in (("P", dan.id, platform, m_p), ("D", dan.id, data, m_d)):
+        aid = kc.account(name, owner, "unused", models=[model])
+        rkc.hset(f"kc:acct:{aid}", "group", gid)
+        rkc.sadd(f"kc:group:{gid}:accounts", aid)
+        added.append((gid, aid))
+    secret = key(ana)
+    apis = (f"http://127.0.0.1:{os.environ.get('KC_PORT_API', '18000')}", API_B)
+
+    def listed(base: str) -> list[str]:
+        r = httpx.get(f"{base}/v1/models", headers={"Authorization": f"Bearer {secret}"}, timeout=10)
+        assert r.status_code == 200, r.text
+        return [m["id"] for m in r.json()["data"]]
+
+    try:
+        assert all(listed(b) == [m_p] for b in apis)  # cached on both replicas
+        kca.delete(f"/users/{ana.id}/groups/{platform}").raise_for_status()
+        kca.put(f"/users/{ana.id}/groups/{data}").raise_for_status()
+        assert wait_until(lambda: mirror_group(rkc, ana.id) == ("one", data), timeout=10)
+        time.sleep(2)
+        assert [listed(b) for b in apis] == [[m_d], [m_d]]
+    finally:
+        for gid, aid in added:
+            rkc.srem(f"kc:group:{gid}:accounts", aid)

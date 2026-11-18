@@ -1,5 +1,5 @@
 """L2: default request limits of every personal API key (identity "Every API key has default request limits":
-`rpm_limit` 120, `max_parallel_requests` 8) enforced by LiteLLM. WP-sync, tasks 5.43, 5.44.
+`rpm_limit` 120, `max_parallel_requests` 8) enforced by LiteLLM. WP-sync, tasks 5.43 (and 3.34), 5.44.
 
 The key comes from the key route handler (`test_sync_tenancy.key`); the account is a KcWorld account on the
 fake provider in the member's real group (`test_sync_scope.routable`).
@@ -46,7 +46,7 @@ def member(kca, kc, routable):  # noqa: F811
 
 
 def test_default_rpm_120_is_litellms_429(member, kc, rkc):
-    """E328 (5.43): 120 requests within 50 s pass; the 121st at 55 s is LiteLLM's 429; the 122nd at 61 s
+    """E328 (5.43) / E138 (3.34): 120 requests within 50 s pass; the 121st at 55 s is LiteLLM's 429; the 122nd at 61 s
     passes; 0 ledger cooldowns."""
     secret, aid = member
     t0 = time.monotonic()
