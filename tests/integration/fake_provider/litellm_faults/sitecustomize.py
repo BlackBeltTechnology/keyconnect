@@ -123,7 +123,7 @@ if os.environ.get("KC_PROBE") == "1":
             "litellm.disable_cooldowns": repr(litellm.disable_cooldowns),
         }
         # set_custom_routing_strategy binds the strategy's methods (wrapped) on the router: name their owner
-        fn = r.__dict__.get("_core_async_get_available_deployment")
+        fn = vars(getattr(r, "_core", r)).get("_core_async_get_available_deployment")
         cells = [c.cell_contents for c in (getattr(fn, "__closure__", None) or ())]
         for cand in (fn, getattr(fn, "__wrapped__", None), *cells):
             if hasattr(cand, "__self__"):
