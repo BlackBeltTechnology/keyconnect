@@ -9,7 +9,10 @@ Re-check on every LiteLLM bump; the conformance suite covers the behaviour.
   No source patch, no `litellm-enterprise`.
 - **Hooks:** `integrations/custom_logger.py` `CustomLogger`: `async_pre_call_hook` (:417),
   `async_post_call_failure_hook` (:474), `async_post_call_success_hook` (:495),
-  `async_post_call_streaming_iterator_hook` (:526), `async_log_success_event` (:190). Loaded via
+  `async_post_call_streaming_iterator_hook` (:526), `async_log_success_event` (:190), and the deployment-level
+  `async_post_call_success_deployment_hook` (:297), `async_post_call_failure_deployment_hook` (:307),
+  `async_post_call_streaming_deployment_hook` (:355) (raw upstream answers and events: unrepresentable items,
+  provider failures) and `log_post_api_call` (:145) (raw provider answer or stream parser). Loaded via
   `litellm_settings.callbacks: <module>.<instance>` (`proxy/proxy_server.py` `get_instance_fn`).
 - **Routing strategy:** `types/router.py:1151` `CustomRoutingStrategyBase`
   (`async_get_available_deployment`, `get_available_deployment`); installed with

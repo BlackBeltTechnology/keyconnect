@@ -33,6 +33,12 @@ keyconnect-api ──SSE /api/app/events (app_events outbox)──> desktop app
   a mirror written by keyconnect-api on every change and rehydrated at start; pins and reservations are
   ephemeral. LiteLLM's own Postgres and Redis are LiteLLM's; KeyConnect writes them only through LiteLLM's
   management API and reads only the spend tables (read-only role, cost cross-check).
+- **Sizing (gateway).** One LiteLLM worker per container (D16); scale by replicas. Measured by
+  `tests/integration/test_gateway_perf.py::test_added_latency_under_load` (P110/P207, instant fake provider, dev
+  host: Docker Desktop on macOS): a replica serves about 79 rps without the plugin and 72 rps with it (plugin
+  capacity cost about 9%, 1.9 ms CPU per request; `route()` p50 about 1.7 ms). Replicas needed =
+  peak rps / (0.7 x measured plugin-on capacity per replica); at that 70% utilization KeyConnect adds no measurable
+  p95/p99 latency (within 10 / 25 ms). Re-measure on the production host: capacity is host-bound.
 
 ## 2. Work packages and ownership
 

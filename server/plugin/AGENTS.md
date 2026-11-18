@@ -37,6 +37,7 @@ Contract rules: `docs/architecture.md`.
 | `tests/unit/test_ledger_ops.py` | Lua ops: reservations, cooldown rules, tokens per percent, pins, mirror batch. |
 | `tests/unit/test_quota_gate.py` | Gate maths scenarios (group 7) and refresh failing (3.28). |
 | `tests/unit/test_quota_gift_release.py` | Unused gift released near the reset (share-requests; E287/E288 maths). |
+| `tests/unit/test_extension_points_doc.py` | 3.8: every overridden hook in docs/research/litellm-extension-points.md, every internal touchpoint in docs/architecture.md section 5. |
 | `tests/unit/test_state_view.py` | `state.load` is one EVALSHA and reads every field of the view (windows, rates, gifts, attribution, holds, spend). |
 | `tests/unit/test_routing.py` | Routing over redis-kc: group isolation, allow-list, queue, pins, family failover, degraded, hold slack. |
 | `tests/unit/test_failure_guard.py` | Failure classification, anomaly log, output guard detection, unrepresentable items. |
