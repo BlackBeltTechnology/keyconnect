@@ -716,7 +716,7 @@ Implementation tasks first in each group, then one test task per `automated` sce
 
 ## 13. Release and deployment
 
-- [ ] 13.1 Write the production compose file and Caddy config for `<domain>`, `gateway.<domain>`, `kcadmin.<domain>`; verify a staging deploy.
+- [x] 13.1 Write the production compose file and Caddy config for `<domain>`, `gateway.<domain>`, `kcadmin.<domain>`; verify a staging deploy.
 - [ ] 13.2 Write the release workflow (multi-arch images with cosign, installers for macOS, Windows x64/ARM64, Linux x64/arm64 with GPG signatures, update-file signatures, `keyconnect-installers` image); verify a tag build.
 - [x] 13.3 Write `ops/upgrade.sh`, `ops/restore-check.sh`, the `backup` service and operator alerts; verify their tests below.
 - [ ] 13.4 Write `README.md` and `docs/deploy.md` (install, upgrade, break-glass, bootstrap admin); verify a clean install following them.
