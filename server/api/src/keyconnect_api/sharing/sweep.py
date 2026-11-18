@@ -17,6 +17,7 @@ async def tick() -> dict[str, int]:
             "asks_expired": await asks.expire_due(s, now),
             "gifts_ended": await gifts.expire_due(s, now),
             "events_purged": await notify.purge(s, now),
+            "almost_gone": await gifts.check_almost_gone(s, now),
         }
         await s.commit()
     return out

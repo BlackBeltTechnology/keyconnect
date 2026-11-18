@@ -10,12 +10,13 @@ from decimal import Decimal
 from typing import Any
 
 from keyconnect_plugin.events import AppEventType
+from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
-from ..db.models import Account, Ask, Gift
-from . import mirror, notify, queue, rules, store
+from ..db.models import Account, Ask, Gift, User
+from . import mirror, notify, queue, rules, service, store
 
 
 def snapshot(g: Gift) -> dict[str, Any]:
@@ -33,7 +34,7 @@ def snapshot(g: Gift) -> dict[str, Any]:
 async def create(
     session: AsyncSession, a: Account, ask: Ask, amount: Decimal, now: datetime, actor: str, source: str
 ) -> Gift:
-    secs = rules.DURATION_S[ask.duration]
+    secs = rules.DURATION_S[rules.duration_api(ask.duration)]
     g = Gift(
         id=uuid.uuid4(),
         group_id=a.group_id,
@@ -140,6 +141,40 @@ async def stop(session: AsyncSession, gift_id: uuid.UUID, user_id: str, now: dat
         return None
     await end(session, g, "stopped", now, actor=user_id, source="app", notify_giver=False)
     return g
+
+
+async def check_almost_gone(session: AsyncSession, now: datetime) -> int:
+    """Percent gifts whose receiver turned "Tokens someone gives you are almost gone" on: notify once per
+    window reset when the gift is 80% used in the window closest to exhaustion (redis-kc attribution)."""
+    r = service.get().redis
+    q = (
+        select(Gift, User.notification_prefs)
+        .join(User, User.id == Gift.receiver_id)
+        .where(Gift.status == "active", Gift.unit == "pct")
+        .with_for_update(of=Gift, skip_locked=True)
+    )
+    n = 0
+    for g, prefs in list((await session.execute(q)).all()):
+        if not (prefs or {}).get("gift_almost_gone", False):
+            continue
+        aid = str(g.account_id)
+        used: dict[str, tuple[float, int]] = {}
+        for raw in await r.smembers(keys.account_windows(account_id=aid)):
+            w = raw.decode() if isinstance(raw, bytes) else str(raw)
+            reset = int(await r.hget(keys.window(account_id=aid, window=w), "reset_ms") or 0)
+            val = await r.hget(keys.attribution(account_id=aid, window=w, reset_ms=str(reset)), f"gift:{g.id}")
+            used[w] = (float(val or 0), reset)
+        hit = rules.almost_gone(float(g.amount), used, g.almost_gone_notified or {})
+        if hit is None:
+            continue
+        w, reset = hit
+        g.almost_gone_notified = {**(g.almost_gone_notified or {}), w: reset}
+        payload = {"gift_id": str(g.id), "account_id": aid, "window": w, "used_pct": used[w][0]}
+        await notify.emit(
+            session, g.receiver_id, AppEventType.GIFT_ALMOST_GONE, payload, dedupe_key=f"almost:{g.id}:{w}:{reset}"
+        )
+        n += 1
+    return n
 
 
 async def expire_due(session: AsyncSession, now: datetime) -> int:

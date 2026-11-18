@@ -126,15 +126,15 @@ async def create(
         owner_id=a.owner_id,
         amount=amount,
         unit=rules.unit(a.plan),
-        duration=duration,
+        duration=rules.duration_db(duration),
         message=text,
         status="open",
         expires_at=now + timedelta(days=int(r["askExpiryDays"])),
         created_at=now,
     )
-    session.add(ask)
     try:
         async with session.begin_nested():
+            session.add(ask)
             await session.flush()
     except IntegrityError:
         raise Refused(409, "You already asked for this account") from None
@@ -147,13 +147,9 @@ async def received_payload(session: AsyncSession, ask: Ask, a: Account, r: dict[
     step of room: "Not enough room left to give" instead of the Yes action."""
     room_left = await store.room(session, a, r)
     ok = rules.room_ok(room_left, a.plan, a.weekly_budget_usd)
-    give = min(ask.amount, rules.max_give(room_left, a.plan, a.weekly_budget_usd))
     asker = await store.name(session, ask.asker_id)
     label = await store.label(session, a)
-    actions = (
-        [{"id": "yes", "label": f"Yes, give {rules.fmt_amount(give, ask.unit)}", "amount": str(give)}] if ok else []
-    )
-    actions += [{"id": "open", "label": "Open"}, {"id": "later", "label": "Later"}]
+    actions = rules.ask_actions(ask.amount, room_left, a.plan, a.weekly_budget_usd)
     return {
         "ask_id": str(ask.id),
         "asker": {"user_id": ask.asker_id, "name": asker},
@@ -161,7 +157,7 @@ async def received_payload(session: AsyncSession, ask: Ask, a: Account, r: dict[
         "account_label": a.label,
         "amount": str(ask.amount),
         "unit": ask.unit,
-        "duration": ask.duration,
+        "duration": rules.duration_api(ask.duration),
         "window_label": label,
         "room_ok": ok,
         "max_give": str(rules.max_give(room_left, a.plan, a.weekly_budget_usd)),
@@ -210,8 +206,8 @@ async def answer(
         raise Refused(409, blocked)
     r = await store.group_rules(session, group_id)
     give = ask.amount if amount is None else amount
-    if not rules.is_step(give, rules.step(a.plan, a.weekly_budget_usd)):
-        raise Refused(400, "Pick an amount in steps of 5%")
+    if not rules.is_step(give, rules.step(a.plan, a.weekly_budget_usd)) or give > ask.amount:
+        raise Refused(400, "Pick an amount in steps of 5%, at most the asked amount")
     room_left = await store.room(session, a, r)
     if give > rules.max_give(room_left, a.plan, a.weekly_budget_usd):
         raise Refused(409, NO_ROOM_TO_GIVE)

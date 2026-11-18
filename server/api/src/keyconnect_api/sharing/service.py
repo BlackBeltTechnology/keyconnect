@@ -64,6 +64,14 @@ def get() -> Deps:
     return d  # type: ignore[no-any-return]
 
 
+def now_dt() -> datetime:
+    """The sharing clock (test clock in tests); wall clock when sharing is not wired (other WPs' tests)."""
+    try:
+        return get().now_dt()
+    except Exception:
+        return datetime.now(UTC)
+
+
 def set_deps(d: Deps | None) -> None:
     if d is None:
         _state.pop("deps", None)

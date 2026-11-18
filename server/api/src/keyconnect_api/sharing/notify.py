@@ -26,7 +26,13 @@ async def emit(
 ) -> int | None:
     stmt = (
         insert(AppEventRow)
-        .values(user_id=user_id, type=AppEventType(type).value, payload=payload, dedupe_key=dedupe_key)
+        .values(
+            user_id=user_id,
+            type=AppEventType(type).value,
+            payload=payload,
+            dedupe_key=dedupe_key,
+            created_at=service.now_dt(),
+        )
         .on_conflict_do_nothing(index_elements=[AppEventRow.dedupe_key])
         .returning(AppEventRow.id)
     )

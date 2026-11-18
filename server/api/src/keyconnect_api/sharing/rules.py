@@ -18,6 +18,19 @@ MAX_MESSAGE = 200
 MAX_OPEN_ASKS = 5
 NO_REPEAT_AFTER_NO_S = 24 * 3600
 DURATION_S = {"1d": 86400, "1w": 7 * 86400, "until_stopped": None}
+# `asks.duration` is varchar(8): "until_stopped" is stored as "until"
+_DB_DURATION = {"until_stopped": "until"}
+_API_DURATION = {v: k for k, v in _DB_DURATION.items()}
+
+
+def duration_db(api_value: str) -> str:
+    return _DB_DURATION.get(api_value, api_value)
+
+
+def duration_api(db_value: str) -> str:
+    return _API_DURATION.get(db_value, db_value)
+
+
 WINDOW_LABEL = {"5h": "every 5 hours", "1d": "every day", "7d": "every week", "1mo": "every month"}
 WINDOW_ORDER = list(WINDOW_LABEL)  # shortest first
 CENT = Decimal("0.01")
@@ -121,6 +134,16 @@ def room_ok(room_left: Decimal, plan: str, weekly_budget_usd: int | None) -> boo
     return st > 0 and room_left >= st
 
 
+def ask_actions(asked: Decimal, room_left: Decimal, plan: str, weekly_budget_usd: int | None) -> list[dict[str, str]]:
+    """Owner notification actions: "Yes, give N" (asked amount capped by the room, rounded down to the step),
+    "Open", "Later"; with under one step of room no Yes action (the card says "Not enough room left to give")."""
+    out = []
+    if room_ok(room_left, plan, weekly_budget_usd):
+        give = min(asked, max_give(room_left, plan, weekly_budget_usd))
+        out.append({"id": "yes", "label": f"Yes, give {fmt_amount(give, unit(plan))}", "amount": str(give)})
+    return [*out, {"id": "open", "label": "Open"}, {"id": "later", "label": "Later"}]
+
+
 def clean_message(raw: str | None) -> str | None:
     """Plain text: line breaks become spaces, other control characters are dropped; > 200 chars refused."""
     if raw is None:
@@ -147,6 +170,21 @@ def fmt_amount(amount: Decimal, unit_: str) -> str:
         a = amount.quantize(CENT)
         return f"${a:.0f}" if a == a.to_integral_value() else f"${a:.2f}"
     return f"{amount.normalize():f}%"
+
+
+# ------------------------------------------------------------------ gift almost gone
+ALMOST_GONE = 0.8
+
+
+def almost_gone(amount: float, used: dict[str, tuple[float, int]], notified: dict[str, int]) -> tuple[str, int] | None:
+    """(window, reset_ms) to notify once: the gift reached 80% used in the window closest to exhaustion
+    (`used`: window -> (percent used through the gift, reset_ms)), not yet notified for that reset."""
+    if not used or amount <= 0:
+        return None
+    w, (u, reset) = max(used.items(), key=lambda kv: kv[1][0])
+    if u + 1e-9 >= ALMOST_GONE * amount and notified.get(w) != reset:
+        return w, reset
+    return None
 
 
 # ------------------------------------------------------------------ bound clamps (quota)

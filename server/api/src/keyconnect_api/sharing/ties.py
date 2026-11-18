@@ -5,7 +5,6 @@ Both run inside the caller's transaction; notifications and the redis-kc mirror 
 """
 
 import uuid
-from datetime import UTC, datetime
 
 from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
@@ -15,17 +14,10 @@ from ..db.models import Account, ApiKey, Gift
 from . import asks, gifts, hooks, queue, service
 
 
-def _now() -> datetime:
-    try:
-        return service.get().now_dt()
-    except Exception:
-        return datetime.now(UTC)
-
-
 async def end_ties(session: AsyncSession, user_id: str, reason: str) -> None:
     """Group change, disabled user, no group or several, group deleted: every gift the user gives or
     receives ends, the user's asks and asks to the user's accounts close, the queue and pins are cleared."""
-    now = _now()
+    now = service.now_dt()
     q = (
         select(Gift)
         .where(Gift.status != "ended", (Gift.giver_id == user_id) | (Gift.receiver_id == user_id))
@@ -62,7 +54,7 @@ async def account_gone(session: AsyncSession, account_id: uuid.UUID, reason: str
     """Disconnect / removal (call with the account row locked and its new status set): gifts end, open asks
     close, the owner's queue drops it. Approvals lock
     the same row, so a yes racing a disconnect either fails or its gift ends here."""
-    now = _now()
+    now = service.now_dt()
     q = select(Gift).where(Gift.account_id == account_id, Gift.status != "ended").with_for_update()
     for g in list((await session.execute(q)).scalars()):
         await gifts.end(session, g, reason, now, actor="system", source="accounts")

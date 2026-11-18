@@ -65,7 +65,7 @@ async def ask_out(
         "owner": people[ask.owner_id],
         "amount": ask.amount,
         "unit": ask.unit,
-        "duration": ask.duration,
+        "duration": rules.duration_api(ask.duration),
         "window_label": await store.label(session, a),
         "message": ask.message,
         "status": status,

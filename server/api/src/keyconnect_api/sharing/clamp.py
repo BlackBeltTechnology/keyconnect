@@ -2,8 +2,6 @@
 a group's new valid rules: `apply_bounds(session, group_id)` clamps every account of the group in the
 caller's transaction. Each change is audited and notified; system clamps ignore the owner's minimum."""
 
-from datetime import UTC, datetime
-
 from keyconnect_plugin.events import AppEventType
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,10 +15,7 @@ SOURCE = "sync:sharing_rules"
 
 async def apply_bounds(session: AsyncSession, group_id: str) -> int:
     """Returns the number of changes (limits and gifts)."""
-    try:
-        now = service.get().now_dt()
-    except Exception:
-        now = datetime.now(UTC)
+    now = service.now_dt()
     r = await store.group_rules(session, group_id)
     q = (
         select(Account)
