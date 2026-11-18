@@ -582,3 +582,47 @@ async def test_capability_family_from_the_deployment_provider_for_alias_groups(g
     assert hooks._family_of("google/gemini-2.5-pro") == "google"
     gw.router.deployments_ = []
     assert hooks._family_of("kc-model-y") is None
+
+
+async def settle(gw, cid="req-1", cost=0.42, usage=None):
+    resp = {
+        "id": f"resp_{cid}",
+        "output": [{"type": "message", "content": [{"type": "output_text", "text": "hi"}]}],
+        "usage": usage or {"input_tokens": 10, "output_tokens": 5},
+    }
+    await gw.h.async_log_success_event({"litellm_call_id": cid, "response_cost": cost}, resp, None, None)
+
+
+async def other_conversation(gw, cid):
+    data = {**request(cid), "input": [{"role": "user", "content": f"another conversation {cid}"}]}
+    await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    await gw.h.route(CLAUDE, {"litellm_call_id": cid})
+
+
+async def test_e337_gift_event_names_the_giver_and_others_not(gw, seed):
+    # 9.5 (E337): the request event carries `gift_giver_id` (the account owner) on a gift row only
+    await gw.r.sadd(keys.account_gifts(account_id="A"), "g1")
+    await gw.r.hset(keys.gift(gift_id="g1"), mapping={"receiver": "priya", "amount": "50", "status": "active"})
+    await seed.user(gw.r, "priya", "platform", queue=["gift:g1"])
+    await call(gw, "req-g")
+    await settle(gw, "req-g")
+    await seed.user(gw.r, "priya", "platform", queue=["spare"])
+    await other_conversation(gw, "req-s")
+    await settle(gw, "req-s")
+    gift, spare = await events(gw.r)
+    assert (gift.source, gift.gift_id, gift.gift_giver_id, gift.group_id) == ("gift", "g1", "ben", "platform")
+    assert (spare.source, spare.gift_giver_id, spare.group_id) == ("spare", None, "platform")
+
+
+async def test_pinned_turn_is_flagged_kept_or_moved(gw, seed):
+    # 9.5: `pinned` = the turn carried a pin (sticky hit-rate denominator), `sticky` = it kept its account
+    data = request("req-p")
+    await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    await gw.h.ledger.pin("hashed-key", gw.h.ctx["req-p"].conv, "A", CLAUDE, seed.NOW)
+    await gw.h.route(CLAUDE, {"litellm_call_id": "req-p"})
+    await settle(gw, "req-p")
+    await other_conversation(gw, "req-n")  # no pin on this conversation key
+    await settle(gw, "req-n")
+    kept, fresh = await events(gw.r)
+    assert (kept.pinned, kept.sticky) == (True, True)
+    assert (fresh.pinned, fresh.sticky) == (False, False)

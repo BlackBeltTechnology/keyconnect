@@ -82,6 +82,7 @@ class Ctx:
     first_byte: float | None = None
     no_retry: BaseException | None = None  # provider answer that must reach the client unretried (3.22)
     deadline: asyncio.TimerHandle | None = None  # stream total limit before the first chunk
+    pinned: bool = False  # the turn carried a pin (kept or moved)
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -304,6 +305,7 @@ class KeyConnectHandler(CustomLogger):
         assert caller is not None
         ctx.group_id = caller.group_id
         snap = await state.load(self.r, caller, model, deployments, ctx.key_hash, ctx.conv, now)
+        ctx.pinned = ctx.pinned or snap.pin_account is not None
         decision = routing.decide(snap, model, deployments, now, excluded=excluded)
         if decision.drop_pin and snap.pin_account and decision.choice is not None:
             await self.ledger.unpin(ctx.key_hash, ctx.conv, snap.pin_account)
@@ -588,6 +590,8 @@ class KeyConnectHandler(CustomLogger):
             provider_family=c.account.family if c else None,
             source=c.source if c else Source.NONE,
             gift_id=c.gift_id if c else None,
+            gift_giver_id=c.account.owner if c and c.gift_id else None,
+            pinned=ctx.pinned,
             streamed=ctx.streamed,
             failover=ctx.failover,
             sticky=bool(c and c.sticky),
