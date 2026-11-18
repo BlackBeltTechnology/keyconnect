@@ -1,5 +1,5 @@
 """WP-desktop L2: the app's sign-in, refresh and sign-out flows against the stack's Keycloak
-(tasks 10.30, 12.9, 12.56, 12.66, 12.67, 12.75).
+(tasks 10.30, 12.9, 12.56, 12.62, 12.66, 12.67, 12.75).
 
 The app runs as `l2_driver` (its Rust `session`/`tokens` code without the window). Its server is a capturing
 proxy in front of the stack (`desktop_kit.CaptureProxy`), so the test sees every request the app makes and can
@@ -25,6 +25,7 @@ from desktop_kit import (
     sign_in,
 )
 from kcstack import PROXY, wait_until
+from test_websec_bff import Browser  # WP-websec's scripted browser for the BFF sign-in
 
 
 @pytest.fixture(scope="module")
@@ -106,6 +107,21 @@ def test_cancel_then_late_redirect_gets_404(keycloak, app, server):
     assert server.tokens_sent() == []
     assert app.send("stored") == {"refresh": False}
     assert keycloak.offline_sessions(user[0]) == []
+
+
+def test_app_sign_out_keeps_the_web_session(keycloak, app, server):
+    """12.62 (F417): app and browser signed in; Sign out in the app ends the device's offline session and its
+    stored token; the browser's web session still answers `/api/web/me`."""
+    user = keycloak.user()
+    web = Browser()
+    web.sign_in(user[1], user[2])
+    assert web.get("/api/web/me").status_code == 200
+    assert sign_in(app, server, user)["answer"] == {"ok": True}
+    assert len(keycloak.offline_sessions(user[0])) == 1
+    assert app.send("sign_out") == {"ok": True, "retrying": False}
+    assert keycloak.offline_sessions(user[0]) == []
+    assert app.send("stored") == {"refresh": False}
+    assert web.get("/api/web/me").status_code == 200
 
 
 def test_replayed_refresh_token_signs_out(keycloak, app, server):
