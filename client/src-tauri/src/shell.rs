@@ -6,7 +6,7 @@ use crate::events::{self, Footer, Out};
 use crate::session::{self, ConnectError, SignInError};
 use crate::settings::Settings;
 use crate::tokens::{self, Keychain, SecretStore, Tokens};
-use crate::{address, config, deeplink, device, login, loopback, notify, oidc, tray, updates};
+use crate::{address, config, deeplink, device, login, notify, oidc, tray, updates};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -694,8 +694,7 @@ async fn api(
         .map_err(|e| err_text(&e))
 }
 
-/// Connect a provider account: the server runs the OAuth flow; the app only opens the authorize URL, catches the
-/// redirect on the provider's loopback port and posts the full redirect URL back.
+/// Connect a provider account (`login::provider_login`); errors become `{message}` for the view.
 #[tauri::command]
 async fn connect_login(
     app: AppHandle,
@@ -709,53 +708,23 @@ async fn connect_login(
         .as_ref()
         .map(|c| c.api.clone())
         .ok_or(json!({"status": 401}))?;
-    let started: crate::api::LoginStarted = serde_json::from_value(
-        api.proxy("POST", "/api/app/logins", Some(body))
-            .await
-            .map_err(|e| err_text(&e))?,
-    )
-    .map_err(|e| json!({"message": e.to_string()}))?;
-    if started.kind != "browser" {
-        return serde_json::to_value(&started).map_err(|e| json!({"message": e.to_string()}));
-    }
-    let url = started
-        .authorize_url
-        .as_deref()
-        .map(login::check_authorize_url);
-    let (Some(Ok(url)), Some(port), Some(path)) =
-        (url, started.loopback_port, started.redirect_path.clone())
-    else {
-        let _ = api.cancel_login(&started.login_id).await;
-        return Err(json!({"message": login::COULD_NOT_START}));
+    let open = |url: &str| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| e.to_string())
     };
-    let lb = match loopback::bind(port as u16).await {
-        Ok(lb) => lb,
-        Err(busy) => {
-            let _ = api.cancel_login(&started.login_id).await;
-            return Err(json!({"message": busy.to_string(), "port_busy": true}));
-        }
-    };
-    let state = url
-        .query_pairs()
-        .find(|(k, _)| k == "state")
-        .map(|(_, v)| v.into_owned())
-        .unwrap_or_default();
-    app.opener()
-        .open_url(url.as_str(), None::<&str>)
-        .map_err(|_| json!({"message": login::COULD_NOT_START}))?;
-    let redirect = tokio::time::timeout(Duration::from_secs(600), lb.wait(path, state))
+    login::provider_login(&api, body, open)
         .await
-        .map_err(|_| json!({"message": "Sign-in timed out, start again"}))?;
-    let status = api
-        .finish_login(
-            &started.login_id,
-            &crate::api::LoginRedirect {
-                redirect_url: redirect,
-            },
-        )
-        .await
-        .map_err(|e| err_text(&e))?;
-    serde_json::to_value(status).map_err(|e| json!({"message": e.to_string()}))
+        .map_err(|e| match e {
+            login::ProviderLoginError::Api(e) => err_text(&e),
+            login::ProviderLoginError::CouldNotStart => json!({"message": login::COULD_NOT_START}),
+            login::ProviderLoginError::PortBusy(busy) => {
+                json!({"message": busy.to_string(), "port_busy": true})
+            }
+            login::ProviderLoginError::TimedOut => {
+                json!({"message": "Sign-in timed out, start again"})
+            }
+        })
 }
 
 #[tauri::command]

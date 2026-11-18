@@ -62,13 +62,15 @@ class Driver:
 
 class CaptureProxy:
     """Plays the app's server on 127.0.0.1:<port>: forwards everything to the stack's Caddy and records each
-    request (method, path, headers, form). `down()` closes the port (unreachable), `up()` reopens it.
-    `short_tokens` rewrites token responses to `expires_in: 1` so every app call refreshes."""
+    request (method, path, headers, form, body). `down()` closes the port (unreachable), `up()` reopens it.
+    `short_tokens` rewrites token responses to `expires_in: 1` so every app call refreshes. `stubs[(method, path)]`
+    answers a route itself with `(status, json)` (routes another WP has not landed yet)."""
 
     def __init__(self, target: str = PROXY):
         self.target = target.rstrip("/")
         self.requests: list[dict] = []
         self.short_tokens = False
+        self.stubs: dict[tuple[str, str], tuple[int, object]] = {}
         self.port = 0
         self._srv: ThreadingHTTPServer | None = None
         self.up()
@@ -102,8 +104,23 @@ class CaptureProxy:
                     else {}
                 )
                 owner.requests.append(
-                    {"method": self.command, "path": self.path, "headers": dict(self.headers), "form": form}
+                    {
+                        "method": self.command,
+                        "path": self.path,
+                        "headers": dict(self.headers),
+                        "form": form,
+                        "body": body.decode(errors="replace"),
+                    }
                 )
+                stub = owner.stubs.get((self.command, self.path.split("?")[0]))
+                if stub:
+                    out = json.dumps(stub[1]).encode()
+                    self.send_response(stub[0])
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(out)))
+                    self.end_headers()
+                    self.wfile.write(out)
+                    return
                 skip = {"host", "content-length", "connection", "accept-encoding"}
                 headers = {k: v for k, v in self.headers.items() if k.lower() not in skip}
                 r = httpx.request(self.command, owner.target + self.path, headers=headers, content=body, timeout=30)

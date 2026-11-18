@@ -3,9 +3,11 @@
 //! one JSON line per answer on stdout; `{"event": ...}` lines report progress (authorize URL, late revoke).
 //!
 //! Commands: `discover {server}`, `sign_in {server, issuer, client_id, label}` (answers when done), `cancel`
-//! (aborts a pending sign-in), `access`, `call {method, path}`, `stored`, `sign_out {retry_ms}`.
+//! (aborts a pending sign-in), `provider_login {body}` (answers when done), `access`, `call {method, path}`,
+//! `stored`, `sign_out {retry_ms}`.
 
 use keyconnect_desktop::api::{Api, ApiError, PublicConfig};
+use keyconnect_desktop::login::{self, ProviderLoginError};
 use keyconnect_desktop::session::{self, Connected};
 use keyconnect_desktop::tokens::{MemoryStore, SecretStore};
 use serde_json::{json, Value};
@@ -72,6 +74,28 @@ async fn main() {
                         },
                     )
                 }));
+            }
+            "provider_login" => {
+                let Some(api) = conn.lock().await.as_ref().map(|c| c.api.clone()) else {
+                    out(json!({"error": "signed_out"}));
+                    continue;
+                };
+                let body = c["body"].clone();
+                // Waits for the redirect beside the command loop; answers when the login ends.
+                tokio::spawn(async move {
+                    let open = |url: &str| {
+                        out(json!({"event": "authorize", "url": url}));
+                        Ok(())
+                    };
+                    out(match login::provider_login(&api, body, open).await {
+                        Ok(v) => json!({"ok": true, "body": v}),
+                        Err(ProviderLoginError::PortBusy(p)) => {
+                            json!({"error": "port_busy", "message": p.to_string()})
+                        }
+                        Err(ProviderLoginError::Api(e)) => api_error(&e),
+                        Err(e) => json!({"error": format!("{e:?}")}),
+                    })
+                });
             }
             "cancel" => {
                 if let Some(t) = signin.take() {

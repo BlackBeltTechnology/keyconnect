@@ -25,7 +25,7 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 | `src-tauri/src/deeplink.rs` | `keyconnect://open?server=` parsing (server only) and confirm / connect / switch decision. |
 | `src-tauri/src/device.rs` | Device label rules (1..64 chars, empty falls back to the OS name). |
 | `src-tauri/src/events.rs` | SSE parser, connection state machine (90 s silence, 60 s polling, dedupe by id, footer text), `run` driver. |
-| `src-tauri/src/login.rs` | Provider authorize URL check (https only). |
+| `src-tauri/src/login.rs` | Provider login: authorize URL check (https only), `provider_login` (start, loopback on the provider port, post the redirect, cancel on port busy). |
 | `src-tauri/src/loopback.rs` | Loopback redirect listener on 127.0.0.1 + ::1 (path + state or 404; port busy message; `late_404()` keeps answering 404 for 2 min after a cancelled Keycloak sign-in). |
 | `src-tauri/src/notify.rs` | Event type to notification kind and per-type switches. |
 | `src-tauri/src/oidc.rs` | Keycloak PKCE (S256, `offline_access`), code exchange, refresh, revoke; public client. |
