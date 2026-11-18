@@ -12,6 +12,7 @@ services:
     environment:
       KEYCONNECT_DOMAIN: ${KEYCONNECT_DOMAIN:-keyconnect.example.com}
       KEYCONNECT_HTTP_PORT: ${KEYCONNECT_HTTP_PORT:-8480}
+      KEYCONNECT_TRUSTED_PROXIES: ${KEYCONNECT_TRUSTED_PROXIES:-}  # WP-websec: operator CIDRs, default none
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
     ports:
