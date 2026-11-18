@@ -4,9 +4,6 @@ import { fixtures, giftTo, onlyDark, openDesktop, own } from "./sharing-desktop"
 
 test("8.32 F201 live sentence under the limit follows the slider and leftovers, never promises a reserve", async ({ page }, info) => {
   onlyDark(info);
-  // Fails until WP-desktop's `say()` in client/ui/js/app.js uses the spec copy (share-requests "Live sentence under the
-  // limit"); today it reads "The other N% stay yours unless ..." and ignores the leftovers switch.
-  test.fail();
   const fx = fixtures(); fx.accounts = [own("a1", "Claude Max")];
   await openDesktop(page, fx);
   await page.getByRole("button", { name: /Claude Max/ }).click();

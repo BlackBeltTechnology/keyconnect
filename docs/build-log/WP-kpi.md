@@ -99,3 +99,15 @@ Run 3: 9.7, 9.27, 9.48, 9.49, 9.50, 9.39-9.45.
   (0003 changed before release; only slot 2 had it).
 - L1 kpi tests start their own Postgres + Redis containers (`kc-kpi-*`, about 1-2 min); the Redis fixture now
   waits for PING (a fresh container refused the first command).
+
+## Run 4
+No task closed: every open 9.x task is still blocked on WP-gateway (checked at HEAD ee1615b).
+- 9.5: `hooks._event` (`server/plugin/src/keyconnect_plugin/hooks.py`) still never sets `gift_giver_id` (nor
+  `pinned`); the strict xfail in `tests/integration/test_kpi_stream.py::test_sources_own_gift_and_spare` stays.
+- 9.16, 9.37: no sibling / all-family pricing exists anywhere (`cost_estimate` is declared in `events.py` but never
+  set); the success hook must price unknown models (spec usage-kpis "Unknown model prices are estimates").
+- 9.15: cost is LiteLLM's `response_cost` from WP-gateway's served map (`catalog/rules.py` writes
+  `input_cost_per_token` / `cache_read_input_token_cost`); the KPI side only sums `cost_list_usd`. Kept as a
+  gateway pricing test, as in run 3.
+- 9.1: tick once the four above pass.
+No manual-only tasks in group 9.

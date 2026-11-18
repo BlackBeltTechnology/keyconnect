@@ -93,3 +93,12 @@ Ticked: 11.16, 11.17, 11.22, 11.34, 11.41. Group 11 is complete except 11.40 (ma
 - No WP-websec/WP-kpi/WP-sync/WP-release route had landed (all `/api/web/*`, KPI and release routes still 501), so
   every remaining 11.x task is blocked on another WP except 11.40 (manual, for a human reviewer). Resume when
   `git log -- server/api/src/keyconnect_api/auth.py server/api/src/keyconnect_api/routes` shows their work.
+
+## Run 5
+No open automatable 11.x task: group 11 is complete except 11.40 (manual-only). Nothing changed in `server/web`.
+
+### Human checklist (manual-only)
+- [ ] 11.40 (#F409) web-frontend "Screens not drawn in the mockup": compare with `mockups/web` the system
+  requirements, Outside KeyConnect segment, chat completions list, verify commands, devices list, "You have no
+  group", model insight and Updates line. Pass: they reuse mockup components and tokens, no new look. Known
+  difference to judge: the GPG fingerprint is shown as served (40 hex, ungrouped); the mockup groups it.

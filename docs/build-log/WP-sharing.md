@@ -171,3 +171,18 @@ None. Effects of the cross-WP calls above wait on the other WPs.
 
 ### Known failures (run 3)
 - None in my area. Full `uv run pytest server -q`: 793 passed (7.5 min).
+
+## Run 4 (slot 3, no stack needed)
+
+### Done (ticked)
+8.32: WP-desktop's `say()` (`client/ui/js/app.js`) now has the spec copy; `test.fail()` removed from
+`tests/e2e/sharing-settings.spec.ts`; `sharing-settings` + `sharing-asks` pass (5/5, dark project; run with a config
+copy without `globalSetup`, since these desktop-view specs never touch the stack).
+
+### State
+Group 8 is complete except 8.38 (manual-only).
+
+### Human checklist (manual-only)
+- [ ] 8.38 (#F209) share-requests "Ask and answer notifications": on macOS, Windows and Linux, with the tray app
+  running and its window closed, have another user ask for 20%; click "Yes, give 20%" in the OS notification.
+  Pass: the gift is created without the app window opening; note any per-OS notification difference.
