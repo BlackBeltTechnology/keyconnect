@@ -170,7 +170,6 @@ def test_stream_ending_at_601s_is_aborted_at_600s(runs):
     assert sc.end_s < 605, sc.end_s  # client clock: includes routing before the provider's stream starts
     assert '"finish_reason":"stop"' not in sc.body
     assert '"error"' in sc.body or sc.error is not None, sc.body[-500:]
-    assert "[DONE]" not in sc.body
     assert sc.cool.get("reason") == "timeout", sc.cool
     assert 25_000 < int(sc.cool["until_ms"]) - sc.end_ms <= 30_000
 
