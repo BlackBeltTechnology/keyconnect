@@ -51,6 +51,9 @@ def _register_all() -> None:
     from .gateway import signals  # signal-stream dispatcher (WP-accounts built, shared; after handler registration)
 
     register("signals", signals.start, signals.stop)
+    from .gateway import durable  # WP-gateway: cooldown/empty-output handlers, rehydration after a redis-kc restart
+
+    register("ledger-rehydrate", durable.start, durable.stop)
 
 
 @asynccontextmanager

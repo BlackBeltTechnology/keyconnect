@@ -26,6 +26,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `catalog/runtime.py` | Catalog runtime (WP-gateway): `download` (guarded fetch, JSON/schema -> `Rejected`), `run_once` (models.dev validate/bounds, acceptNext once, OpenRouter gaps, merge on the digest's base, live `served_maps` row), `ensure_live`, `sync_live`, `reload_replicas`/`reconcile` (3 retries 10 s, `reconcile_drift`), service `catalog` (hourly under a redis-kc lock, MAP_VERSION listener). |
 | `gateway/__init__.py` | Gateway-side services package marker. |
 | `gateway/signals.py` | Signal-stream dispatcher (shared; built by WP-accounts): `register(kind, handler)`, `Dispatcher` (XREADGROUP `keyconnect-api`, ack after the handler succeeds, failed entries retried on the next pending scan, kinds without a handler stay pending, malformed/newer known kinds logged + acked), `start`/`stop` in `services.py`. |
+| `gateway/durable.py` | Durable ledger state (WP-gateway): signal handlers `cooldown` (upsert/delete `cooldowns`, older signal ignored) and `empty_output` (`EMPTY_OUTPUT` counter); `rehydrate_cooldowns` (running rows -> `kc:cool:*`, live keys kept), `rehydrate_all` (cooldowns, `kc:acct` via `accounts.store.mirror`, sharing `remirror_all`, identity `mirror.rehydrate` last = `kc:mirror:ready`), `watch_step` (every 2 s: ready gone = redis-kc came back empty), service `ledger-rehydrate`. |
 | `openapi.py` | `render(app)`, `OUT`; `main()` writes `server/api/openapi.json`. |
 | `services.py` | Shared hook: `register(name, start, stop)`, `lifespan` for `create_app` runs registered background services (identity sync, key-cache bust listener); skipped without `KEYCONNECT_DATABASE_URL`. |
 | `settings.py` | `Settings` dataclass, one field per env var (env name, default, doc; secrets no default, hidden from repr); `load(env)`, `require(name)` -> `MissingSetting`, `VARS`; `origin`, `admin_hosts`. |
@@ -58,6 +59,8 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `routes/keycloak_events.py` | `POST /internal/keycloak-events` (`KeycloakEvent`): HMAC check first (401 `keyconnect_invalid_signature` + log), then 202 and a background re-read via `identity.service` (user events -> `Sync.user`, group events -> `groups()` + member resync) (WP-sync). |
 | `security/` | WP-websec: OIDC, BFF sessions, app version, headers; see its `AGENTS.md`. |
 | `routes/internal_authz.py` | `GET /internal/authz` forward_auth for the admin hosts: gate session (host-scoped), role and seat re-check (seat refusals logged), blocked LiteLLM logins, `gate_access_log`, `X-KeyConnect-User` (WP-websec). |
+| `tests/unit/gateway/conftest.py` | WP-gateway L1 fixtures: throwaway Postgres (docker, session) migrated to head, `sessions` per test. |
+| `tests/unit/gateway/test_gateway_durable.py` | L1 cooldown persistence from signals, empty-output count, cooldown rehydration, rehydrate-all on an empty redis-kc (gate state before `kc:mirror:ready`). |
 | `tests/unit/test_smoke.py` | L1 exemplar: healthz, job usage error, static web mount. |
 | `tests/unit/test_release_backup.py` | L1 backup retention: runs `ops/backup/backup.sh prune` on a temp dir (13.24). |
 | `tests/unit/test_release_routes.py` | L1 releases routes over a temp downloads dir, fakeredis test clock, overridden web principal. |
