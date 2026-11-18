@@ -1,0 +1,169 @@
+"""Catalog rules, pure (gateway-runtime: hourly catalog, download validation, field bounds, merge rule).
+
+`normalise` turns models.dev `api.json` into `Entry`s keyed by provider-prefixed id (prices USD per million
+tokens); `validate` accepts or rejects a whole download against the last accepted copy; `apply_bounds`
+keeps the last good value of each out-of-bounds field and reports big changes; `merge` overlays the entries
+on the LiteLLM base map (per-token prices), models.dev winning, OpenRouter filling gaps only.
+"""
+
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+FIRST_RUN_MIN = 1000
+MAX_GONE = 0.10
+MAX_CHANGED = 0.25
+PRICE_MAX = 1000.0  # USD per million tokens, exclusive
+TOKENS_MAX = 10_000_000
+BIG_CHANGE = 0.50
+PRICE_FIELDS = ("input", "output", "cache_read")
+TOKEN_FIELDS = ("context", "max_output")
+INPUT_FLAGS = {"image": "supports_vision", "pdf": "supports_pdf_input", "audio": "supports_audio_input"}
+
+
+class Invalid(ValueError):
+    """The download fails the expected schema."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    input: float | None = None  # USD per million tokens
+    output: float | None = None
+    context: int | None = None
+    max_output: int | None = None
+    cache_read: float | None = None
+    reasoning: bool = False
+    inputs: tuple[str, ...] = ("text",)
+
+
+@dataclass(frozen=True)
+class Event:
+    """One `catalog_events` row: big_change | field_rejected | tiers_kept."""
+
+    model_id: str
+    field: str
+    kind: str
+    old: Any = None
+    new: Any = None
+
+
+@dataclass(frozen=True)
+class Verdict:
+    accepted: bool
+    reason: str = ""
+    used_accept_next: bool = False
+    events: list[Event] = field(default_factory=list)
+
+
+def _num(v: Any) -> float | None:
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, int | float):
+        raise Invalid(f"not a number: {v!r}")
+    return float(v)
+
+
+def normalise(raw: Any) -> dict[str, Entry]:
+    if not isinstance(raw, dict) or not raw:
+        raise Invalid("top level is not a non-empty object")
+    out: dict[str, Entry] = {}
+    for prov, p in raw.items():
+        models = p.get("models") if isinstance(p, dict) else None
+        if not isinstance(models, dict):
+            raise Invalid(f"provider {prov}: models is not an object")
+        for mid, m in models.items():
+            if not isinstance(m, dict):
+                raise Invalid(f"{prov}/{mid}: not an object")
+            cost, limit = m.get("cost") or {}, m.get("limit") or {}
+            mods = (m.get("modalities") or {}).get("input") or ["text"]
+            if not isinstance(cost, dict) or not isinstance(limit, dict) or not isinstance(mods, list):
+                raise Invalid(f"{prov}/{mid}: bad cost, limit or modalities")
+            ctx, mo = _num(limit.get("context")), _num(limit.get("output"))
+            out[f"{prov}/{mid}"] = Entry(
+                input=_num(cost.get("input")),
+                output=_num(cost.get("output")),
+                context=int(ctx) if ctx is not None else None,
+                max_output=int(mo) if mo is not None else None,
+                cache_read=_num(cost.get("cache_read")),
+                reasoning=bool(m.get("reasoning")),
+                inputs=tuple(str(x) for x in mods),
+            )
+    return out
+
+
+def _changed(a: Entry, b: Entry) -> bool:
+    return (a.input, a.output, a.context) != (b.input, b.output, b.context)
+
+
+def validate(new: dict[str, Entry], last: dict[str, Entry] | None, accept_next: bool = False) -> Verdict:
+    """Whole-copy check against the last accepted models.dev copy (None = first run)."""
+    if last is None:
+        if len(new) < FIRST_RUN_MIN:
+            return Verdict(False, f"first run lists {len(new)} models, needs {FIRST_RUN_MIN}")
+        return Verdict(True)
+    gone = sum(1 for k in last if k not in new) / len(last)
+    changed = sum(1 for k, e in last.items() if k in new and _changed(e, new[k])) / len(last)
+    if gone > MAX_GONE or changed > MAX_CHANGED:
+        why = f"{gone:.1%} of models gone, {changed:.1%} changed"
+        return Verdict(True, why, used_accept_next=True) if accept_next else Verdict(False, why)
+    return Verdict(True)
+
+
+def _in_bounds(name: str, v: float | int | None) -> bool:
+    if v is None:
+        return True
+    if name in PRICE_FIELDS:
+        return 0 <= v < PRICE_MAX
+    return 0 < v <= TOKENS_MAX
+
+
+def apply_bounds(new: dict[str, Entry], last: dict[str, Entry]) -> tuple[dict[str, Entry], list[Event]]:
+    out: dict[str, Entry] = {}
+    events: list[Event] = []
+    for k, e in new.items():
+        prev = last.get(k)
+        fix: dict[str, Any] = {}
+        for name in (*PRICE_FIELDS, *TOKEN_FIELDS):
+            v, old = getattr(e, name), getattr(prev, name) if prev else None
+            if not _in_bounds(name, v):
+                fix[name] = old
+                events.append(Event(k, name, "field_rejected", old, v))
+            elif old and v is not None and name in ("input", "output", "context") and abs(v - old) / old > BIG_CHANGE:
+                events.append(Event(k, name, "big_change", old, v))
+        out[k] = replace(e, **fix) if fix else e
+    return out, events
+
+
+def _per_tok(v: float | None) -> float | None:
+    return v / 1_000_000 if v is not None else None
+
+
+def merge(
+    base: dict[str, dict[str, Any]], primary: dict[str, Entry], gaps: dict[str, Entry]
+) -> tuple[dict[str, dict[str, Any]], list[Event]]:
+    """Served map = LiteLLM base map overlaid with models.dev (`primary`), OpenRouter (`gaps`) only for ids
+    models.dev lacks. LiteLLM-only fields (tiers, cache prices) are kept."""
+    served = {k: dict(v) for k, v in base.items()}
+    events: list[Event] = []
+    for k, e in [*primary.items(), *((k, e) for k, e in gaps.items() if k not in primary)]:
+        prov, _, bare = k.partition("/")
+        cur = served.get(k) or served.get(bare) or {}
+        row = {**cur, "litellm_provider": cur.get("litellm_provider", prov)}
+        tiers = [f for f in cur if "_above_" in f]
+        for src, dst in (
+            (_per_tok(e.input), "input_cost_per_token"),
+            (_per_tok(e.output), "output_cost_per_token"),
+            (e.context, "max_input_tokens"),
+            (e.max_output, "max_output_tokens"),
+        ):
+            if src is not None:
+                if dst.endswith("cost_per_token") and tiers and cur.get(dst) not in (None, src):
+                    events.append(Event(k, dst, "tiers_kept", cur.get(dst), src))
+                row[dst] = src
+        if e.cache_read is not None and "cache_read_input_token_cost" not in cur:
+            row["cache_read_input_token_cost"] = _per_tok(e.cache_read)
+        row["supports_reasoning"] = e.reasoning
+        for kind, flag in INPUT_FLAGS.items():
+            row[flag] = kind in e.inputs
+        row.setdefault("mode", "chat")
+        served[k] = row
+    return served, events
