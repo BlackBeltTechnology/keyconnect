@@ -1,6 +1,7 @@
 """Conformance fixtures: reuse the L2 stack fixtures and add a driver for pi's own client."""
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -40,3 +41,19 @@ def pi_client():
         return json.loads(out.stdout)
 
     return run
+
+
+@pytest.fixture
+def live_secret():
+    """live_secret(name) -> a dedicated live account's secret from the `conformance-live` environment. Skips unless
+    KC_CONFORMANCE_LIVE=1 (live tests never run in recorded CI); fails when the live run lacks the secret."""
+
+    def get(name: str) -> str:
+        if os.environ.get("KC_CONFORMANCE_LIVE") != "1":
+            pytest.skip("live conformance only (KC_CONFORMANCE_LIVE=1)")
+        value = os.environ.get(name)
+        if not value:
+            pytest.fail(f"{name} is not set in the conformance-live environment")
+        return value
+
+    return get

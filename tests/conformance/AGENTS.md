@@ -4,7 +4,7 @@ Conformance: pi's own clients through the proxy, recorded fixtures by default, l
 
 | File | Purpose |
 |---|---|
-| `conftest.py` | Re-exports `kcfixtures`; puts this directory on `sys.path` (shared modules); `recorded(name, model)` loads `fixtures/<name>`; `pi_client(**payload)` runs `pi_client.mjs`. |
+| `conftest.py` | Re-exports `kcfixtures`; puts this directory on `sys.path` (shared modules); `recorded(name, model)` loads `fixtures/<name>`; `pi_client(**payload)` runs `pi_client.mjs`; `live_secret(name)` skips unless `KC_CONFORMANCE_LIVE=1`, fails if the live secret is missing. |
 | `fixtures/openai-responses-text.json` | Seed Responses SSE stream (text). `MODEL` placeholder. Replaced by live recording in protocol-conformance group. |
 | `package.json` | Pins `@earendil-works/pi-ai` 1.5.2 (pi's own client). |
 | `pi_client.mjs` | Runs pi-ai `complete()` for one model/context from stdin; prints the AssistantMessage JSON. |
@@ -22,6 +22,7 @@ Conformance: pi's own clients through the proxy, recorded fixtures by default, l
 | `test_client_replay.py` | Golden replay of recorded client requests (4.2): Claude Code turns 1-2 reach Claude unchanged (thinking signature, context_management, metadata) with their anthropic-beta flags; Codex turns 1-2 reach OpenAI unchanged bar `client_metadata` (strict xfail: LiteLLM drops it silently). |
 | `replica.py` | `Replica(env, files)`: throwaway clone of the slot's LiteLLM container (same image id, env, binds, network; `docker run --rm`), env overrides + read-only file mounts; `ready`, `logs(since)`, `stop`. |
 | `test_catalog_drift.py` | Catalog drift (4.27, E192): fixed caller's `/v1/models` (context, max output, prices, reasoning) vs each replica's `/public/litellm_model_cost_map`: none on a/b; a `Replica` on an older map copy (one price) is named with the model and `input_cost_per_token`. |
+| `test_live_claude.py` | Live only (4.6, E171): pi through KeyConnect on a Claude Max account (`KC_LIVE_CLAUDE_OAT`), 3 thinking + tool turns, turn 3 with 2 parallel calls; a refusal fails with Anthropic's error (risk register). |
 | `schema_coverage.py` | `outcomes()` per schema item type and target class, `gaps(schema, declared, tested)`. |
 | `test_schema_coverage.py` | Meta-test (4.22, E187): fixture case names untested + undeclared types; every SDK Responses item type has an outcome and a test. No stack. |
 | `test_key_contract.py` | Key block/unblock on replica A effective on replica B within 60 s (4.24). |
