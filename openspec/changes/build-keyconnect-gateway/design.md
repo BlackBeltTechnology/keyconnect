@@ -564,7 +564,9 @@ where they differ.
 - **Accounts and admin (2.10–2.13):** ChatGPT deployments need `custom_llm_provider: chatgpt` (LiteLLM adds
   its Codex system prompt). Copilot uses the fallback, an `openai/` deployment with the Copilot headers and
   the token in `api_key`. Tokens never go in `extra_headers`. The SSO cap counts every LiteLLM user row,
-  so `disable_auto_add_proxy_admin_to_teams: true` and `disable_env_credential_login: true` are set and
+  so `disable_auto_add_proxy_admin_to_teams: true` is set (`disable_env_credential_login` stays off so the
+  break-glass master-key login inside the compose network works; the admin gate blocks password and master-key
+  logins on `gateway.<domain>`) and
   KeyConnect never calls `/user/new` or `/team/member_add`. The `sk-kc-` prefix, `/key/block` and team
   moves work and reach both replicas in under 0.2 s; key values are checked for collisions because
   LiteLLM silently keeps an existing key. Branding variables work with PNG/ICO; reconcile alerts on any

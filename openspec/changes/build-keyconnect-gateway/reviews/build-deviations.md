@@ -25,7 +25,7 @@ tasks are not reused; other tasks keep their numbers.
 | Item | Source |
 |---|---|
 | `keyconnect-admin` composite uses `manage-users` (Keycloak has no `manage-groups` role); specs identity, litellm-admin, release-deployment still name `manage-groups` | WP-sync.md:82-83 |
-| `disable_env_credential_login` NOT set (keeps the break-glass master-key login); design Spike results still says it is set | WP-websec.md:119-120 |
+| `disable_env_credential_login` NOT set (keeps the break-glass master-key login); approved by the parent, design Spike results updated | WP-websec.md:119-120 |
 | count_tokens serves `anthropic/*` only; redis-kc down = 503 | WP-gateway.md:236-239 |
 | 6.19 run 1 uses a 4 s provider delay (lock also covers `/model/update`) instead of 9.9 s | WP-accounts.md:228-230 |
 | Gift window label: views use the shortest window, spec says the longest | WP-sharing.md:32-33; WP-accounts.md:169 |
