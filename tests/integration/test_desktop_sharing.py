@@ -1,5 +1,6 @@
 """WP-desktop L2: the signed-in app (`l2_driver`) against WP-sharing's routes: ask limits and messages, answers
-racing for the room, the queue (tasks 12.24, 12.45, 12.46, 12.59, 12.70, 12.71, 12.72).
+racing for the room, the queue, asking again after "No thanks" (tasks 12.24, 12.25, 12.45, 12.46, 12.59, 12.70,
+12.71, 12.72).
 
 People are Keycloak users in a fresh group (WP-sharing's `people`); the person under test uses the app (signed in
 through the browser), the others call the API with their own kc-desktop bearer. Accounts are WP-sharing's `accounts`
@@ -207,3 +208,23 @@ def test_queue_moves(keycloak, apps, litellm_admin, fake):
         assert wait_until(lambda: served_by(fake, key, world.model, kenji_acct), timeout=30)
     finally:
         world.close()
+
+
+def test_said_no_a_day_ago(keycloak, apps, clock):
+    """12.25 (E464): Kenji said "No thanks" at T; at T+23h59m the list keeps "Ask Kenji" disabled with the reason
+    (the view disables the button when `can_ask` is false and shows `reason`); at T+24h00m it is enabled again."""
+    ana, kenji = people(keycloak, new_group(keycloak, "dsk"), "Ana", "Kenji")
+    acct = account(kenji, label="Claude Max")
+    app = apps(ana)
+    asked = ask(app, acct)
+    assert kenji.answer(asked["body"]["ask_id"], "no").status_code == 200
+
+    def row() -> tuple[bool, str | None]:
+        (r,) = [x for x in call(app, "GET", "/api/app/group/accounts")["body"] if x["account_id"] == acct]
+        return r["can_ask"], r["reason"]
+
+    clock.advance(23 * 3600 + 59 * 60)
+    assert row() == (False, "They said no less than a day ago")
+    clock.advance(60)
+    assert row() == (True, None)
+    assert ask(app, acct).get("ok") is True
