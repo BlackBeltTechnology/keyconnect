@@ -23,6 +23,8 @@
 				request>headers>X-Api-Key delete
 				request>headers>X-Csrf-Token delete
 				resp_headers>Set-Cookie delete
+				resp_headers>Location delete
+				request>headers>Referer delete
 			}
 		}
 	}
