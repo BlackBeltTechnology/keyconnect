@@ -63,6 +63,7 @@ class Ctx:
     empty: bool = False
     heartbeat: asyncio.Task | None = None
     first_byte: float | None = None
+    no_retry: BaseException | None = None  # provider answer that must reach the client unretried (3.22)
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -216,6 +217,8 @@ class KeyConnectHandler(CustomLogger):
         candidates = list(router.registry().deployments(model) or []) if router is not None else []
         excluded = previous_deployments(request_kwargs)
         by_id = {_deployment_id(d): d for d in candidates}
+        if excluded and ctx.no_retry is not None:
+            raise ctx.no_retry  # LiteLLM retries 401/403 on any multi-deployment group; spec: 401, 429, 5xx only
         ctx.failover = ctx.failover or bool(excluded)
         ctx.model = model
         now = await self.now_ms()
@@ -313,6 +316,10 @@ class KeyConnectHandler(CustomLogger):
         f = failure.classify(exception, now, dep)
         if f.origin is not Origin.PROVIDER or not dep:
             return
+        if not failure.retryable(f):
+            ctx = self.ctx.get(str(request_data.get("litellm_call_id") or ""))
+            if ctx is not None:
+                ctx.no_retry = exception
         account_id = await self.r.get(keys.deployment_account(deployment_id=str(dep)))
         if not account_id:
             return

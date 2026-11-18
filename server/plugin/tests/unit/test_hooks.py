@@ -243,6 +243,38 @@ async def test_retry_excludes_failed_deployment_and_moves_the_hold(gw, seed):
     assert list(await gw.r.hgetall(keys.account_reservations(account_id="B"))) == ["req-1"]
 
 
+@pytest.mark.parametrize("status", [400, 403, 404, 413, 422])
+async def test_no_retry_after_a_non_retryable_provider_answer(gw, seed, status):
+    # 3.22 (E108): only 401, 429, 5xx and timeouts are retried; the strategy re-raises the provider's error
+    await seed.account(gw.r, "B", "kenji", "platform", [CLAUDE], windows=(("5h", 50.0),))
+    gw.router.deployments_.append(dep("dep-B"))
+    await call(gw)
+    e = litellm.APIError(status_code=status, message="nope", llm_provider="anthropic", model="m")
+    e.litellm_response_headers = {}
+    await gw.h.async_post_call_failure_deployment_hook(
+        {"litellm_call_id": "req-1", "metadata": {"model_info": {"id": "dep-A"}}}, e, "x"
+    )
+    retry = {"litellm_call_id": "req-1", "metadata": {"previous_models": [{"deployment_id": "dep-A"}]}}
+    with pytest.raises(litellm.APIError) as got:
+        await gw.h.route(CLAUDE, retry)
+    assert got.value is e
+    assert await gw.r.hlen(keys.account_reservations(account_id="B")) == 0
+
+
+@pytest.mark.parametrize("status", [401, 408, 429, 500, 502, 503, 504])
+async def test_retry_after_a_retryable_provider_answer(gw, seed, status):
+    await seed.account(gw.r, "B", "kenji", "platform", [CLAUDE], windows=(("5h", 50.0),))
+    gw.router.deployments_.append(dep("dep-B"))
+    await call(gw)
+    e = litellm.APIError(status_code=status, message="nope", llm_provider="anthropic", model="m")
+    e.litellm_response_headers = {}
+    await gw.h.async_post_call_failure_deployment_hook(
+        {"litellm_call_id": "req-1", "metadata": {"model_info": {"id": "dep-A"}}}, e, "x"
+    )
+    retry = {"litellm_call_id": "req-1", "metadata": {"previous_models": [{"deployment_id": "dep-A"}]}}
+    assert (await gw.h.route(CLAUDE, retry))["model_info"]["id"] == "dep-B"
+
+
 async def test_degraded_when_ledger_unavailable(gw, seed, monkeypatch, caplog):
     await seed.account(gw.r, "OWN", "priya", "platform", [CLAUDE], windows=(("5h", 90.0),))
     gw.router.deployments_.append(dep("dep-OWN"))

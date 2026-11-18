@@ -222,6 +222,31 @@ class KcWorld:
         )
         return aid
 
+    def gift(self, name: str, account_id: str, giver: str, receiver: str, amount: float = 20.0) -> str:
+        """A live gift of `amount` percent on `account_id` (WP-sharing writes these in production)."""
+        gid = self.id(name)
+        self._hset(
+            f"kc:gift:{gid}",
+            {
+                "account_id": account_id,
+                "giver": giver,
+                "receiver": receiver,
+                "amount": amount,
+                "unit": "pct",
+                "status": "active",
+                "ends_ms": 0,
+                "approved_ms": self.now_ms(),
+            },
+        )
+        self._sadd(f"kc:acct:{account_id}:gifts", gid)
+        return gid
+
+    def cool(self, account_id: str, seconds: float) -> int:
+        """Puts the account in a ledger cooldown for `seconds`; returns until_ms."""
+        until = self.now_ms() + int(seconds * 1000)
+        self._hset(f"kc:cool:{account_id}", {"until_ms": until, "reason": "429", "reset_ms": until})
+        return until
+
     def close(self) -> None:
         for dep in self._deployments:
             self.admin.post("/model/delete", json={"id": dep})

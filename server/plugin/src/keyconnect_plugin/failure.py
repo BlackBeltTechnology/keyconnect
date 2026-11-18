@@ -112,6 +112,12 @@ def classify(e: BaseException, now_ms: int | None = None, deployment_id: str | N
     return Failure(Origin.PROVIDER, StatusClass.REQUEST_ERROR, status, etype or name)
 
 
+def retryable(f: Failure) -> bool:
+    """Gateway retry only for a provider 401 (refresh asked), 429, 5xx or timeout (gateway-runtime retry rule)."""
+    status = f.http_status
+    return f.origin is Origin.PROVIDER and (status in (401, 408, 429) or status >= 500 or bool(f.cooldown))
+
+
 def check_reset(account_id: str, reset_ms: int, now_ms: int) -> None:
     """Log resets beyond the 31-day clamp as anomalies (the Lua op clamps)."""
     if reset_ms - now_ms > MAX_COOLDOWN_MS:
