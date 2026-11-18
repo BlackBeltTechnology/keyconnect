@@ -124,14 +124,18 @@ def test_added_latency_under_load(kc, fake):
     async def worker(c: httpx.AsyncClient, key: str, n: int, stop: float, lat: list[float] | None, codes) -> None:
         while time.monotonic() < stop:
             t = time.perf_counter()
-            r = await c.post(
-                "/v1/chat/completions",
-                headers={"Authorization": f"Bearer {key}"},
-                json={"model": kc.model, "messages": [{"role": "user", "content": f"{n} {uuid.uuid4().hex}"}]},
-            )
+            try:
+                r = await c.post(
+                    "/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {key}"},
+                    json={"model": kc.model, "messages": [{"role": "user", "content": f"{n} {uuid.uuid4().hex}"}]},
+                )
+                code = r.status_code
+            except httpx.TransportError as e:
+                code = type(e).__name__
             if lat is not None:
                 lat.append((time.perf_counter() - t) * 1000)
-                codes[r.status_code] += 1
+                codes[code] += 1
 
     async def unblock(stop: float) -> None:
         while time.monotonic() < stop:  # WP-sync's reconcile blocks KcWorld keys every 5 minutes

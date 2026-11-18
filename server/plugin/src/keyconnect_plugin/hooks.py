@@ -787,24 +787,70 @@ def _weighted(model: str, usage: dict[str, int], cost_usd: float) -> float:
     return float(usage["input"] + usage["output"] + usage["cache_read"])
 
 
+def _priced(info: Any) -> bool:
+    return isinstance(info, dict) and isinstance(info.get("input_cost_per_token"), int | float)
+
+
+@dataclass
+class _MapIndex:
+    """What the per-request paths need from the served map, built once per loaded map (routing latency budget: a
+    scan of the ~15k entries per request was the plugin's largest CPU cost). Rebuilt when LiteLLM replaces the map
+    (reload) or its size changes (`register_model` adding a key); a price edited in place on another entry counts
+    from the next rebuild."""
+
+    served: Any = None
+    size: int = -1
+    prefixed: dict[str, list[str]] = field(default_factory=dict)  # bare id -> provider-prefixed keys
+    top: dict[str, dict[str, Any]] = field(default_factory=dict)  # litellm_provider -> highest input price entry
+    top_any: dict[str, Any] | None = None
+
+
+_INDEX = _MapIndex()
+
+
+def _map_index() -> _MapIndex:
+    import litellm
+
+    served = litellm.model_cost
+    if _INDEX.served is not served or _INDEX.size != len(served):
+        prefixed: dict[str, list[str]] = {}
+        top: dict[str, dict[str, Any]] = {}
+        top_any: dict[str, Any] | None = None
+        for k, v in served.items():
+            if "/" in k:
+                prefixed.setdefault(k.split("/", 1)[1], []).append(k)
+            if not _priced(v):
+                continue
+            price = float(v["input_cost_per_token"])
+            fam = v.get("litellm_provider")
+            if fam not in top or price > float(top[fam]["input_cost_per_token"]):
+                top[fam] = v
+            if top_any is None or price > float(top_any["input_cost_per_token"]):
+                top_any = v
+        _INDEX.served, _INDEX.size, _INDEX.prefixed, _INDEX.top, _INDEX.top_any = (
+            served,
+            len(served),
+            prefixed,
+            top,
+            top_any,
+        )
+    return _INDEX
+
+
 def estimate_cost(model: str, usage: dict[str, int]) -> float | None:
     """Unknown model price (usage-kpis, D3): None when the served map prices the model ($0 = free is a price), else
     the cost at the highest-priced sibling of the same provider family, or the highest price of any family when the
     family has no priced model (a safe over-count, flagged estimate)."""
     import litellm
 
-    def priced(info: Any) -> bool:
-        return isinstance(info, dict) and isinstance(info.get("input_cost_per_token"), int | float)
-
     bare = model.split("/", 1)[-1]
-    if priced(litellm.model_cost.get(model)) or priced(litellm.model_cost.get(bare)):
+    if _priced(litellm.model_cost.get(model)) or _priced(litellm.model_cost.get(bare)):
         return None
     family = model.split("/", 1)[0] if "/" in model else ""
-    entries = [v for v in litellm.model_cost.values() if priced(v)]
-    siblings = [v for v in entries if family and v.get("litellm_provider") == family] or entries
-    if not siblings:
+    index = _map_index()
+    top = (index.top.get(family) if family else None) or index.top_any
+    if top is None:
         return None
-    top = max(siblings, key=lambda v: float(v["input_cost_per_token"]))
     p_in = float(top["input_cost_per_token"])
     p_out = float(top.get("output_cost_per_token") or 0.0)
     p_cache = float(top.get("cache_read_input_token_cost") or p_in)
@@ -880,9 +926,7 @@ def bare_to_prefixed(model: str, families: set[str] | None = None) -> str:
     prefixed, an ambiguous one is a 404 naming the candidates, an unknown one is left unchanged."""
     if "/" in model:
         return model
-    import litellm
-
-    known = (k for k in litellm.model_cost if "/" in k and (families is None or k.split("/", 1)[0] in families))
+    known = [k for k in _map_index().prefixed.get(model, ()) if families is None or k.split("/", 1)[0] in families]
     found = aliases.resolve(model, known)
     if isinstance(found, str):
         return found

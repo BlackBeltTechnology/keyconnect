@@ -914,3 +914,38 @@ async def test_messages_client_on_gemini_with_an_unmapped_part_is_refused(gw):
     with pytest.raises(Exception) as ei:
         await gw.h.async_post_call_success_hook(data, key(), {"type": "message", "content": [{"type": "text"}]})
     assert "codeExecutionResult" in ei.value.message
+
+
+class _CountingMap(dict):
+    scans = 0
+
+    def items(self):
+        type(self).scans += 1
+        return super().items()
+
+    def __iter__(self):
+        type(self).scans += 1
+        return super().__iter__()
+
+    def values(self):
+        type(self).scans += 1
+        return super().values()
+
+
+def test_served_map_scanned_once_per_map(monkeypatch, priced):
+    # routing latency budget (3.77 / 7.56): the unknown-price estimate and bare-id aliases index the served map once
+    # per loaded map, not per request (a ~15k-entry scan per request was the plugin's largest CPU cost)
+    served = _CountingMap({**priced, "anthropic/claude-x": {"litellm_provider": "anthropic"}})
+    monkeypatch.setattr(litellm, "model_cost", served)
+    usage = {"input": 1_000_000, "output": 0, "cache_read": 0}
+    for _ in range(3):
+        assert hooks.estimate_cost("anthropic/claude-new-9", usage) == pytest.approx(15.0)
+        assert hooks.bare_to_prefixed("claude-x", {"anthropic"}) == "anthropic/claude-x"
+    assert _CountingMap.scans <= 1
+    reloaded = {**priced, "anthropic/claude-opus-9": {"litellm_provider": "anthropic", "input_cost_per_token": 30e-6}}
+    monkeypatch.setattr(litellm, "model_cost", reloaded)  # a reload replaces the map: the next call sees it
+    assert hooks.estimate_cost("anthropic/claude-new-9", usage) == pytest.approx(30.0)
+    assert hooks.bare_to_prefixed("claude-opus-9") == "anthropic/claude-opus-9"
+    reloaded["openai/claude-opus-9"] = {"litellm_provider": "openai"}  # registered in place: length changes
+    with pytest.raises(Exception, match="Several providers"):
+        hooks.bare_to_prefixed("claude-opus-9")
