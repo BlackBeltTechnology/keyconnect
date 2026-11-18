@@ -309,3 +309,52 @@ project = 403).
 ### Known failures (not WP-gateway)
 - `ruff format --check`: api `db/__init__.py` and 4 other files of other WPs. `uv run pytest server`: 764 pass.
 - `test_gateway_models.py::test_model_list_p95_under_100ms_with_warm_cache` misses under host load (3.78 note).
+
+## Run 6 (slot 1)
+
+### Done (ticked in tasks.md)
+7.52 (1). Served WP-sharing's request for 8.17/8.18 (their task lines, not ticked here).
+
+### Built
+- Unused gift released near the reset (share-requests, for WP-sharing 8.17/8.18): `quota.gift_release(unused,
+  pace_per_hour, hours_left, length_s)`: in the final 10% of the window (`hours_left <= 0.1 x length`), the unused
+  gift minus pace x hours left is released; no pace estimate -> 0. `Gift.pace` (window -> receiver's pace on the
+  gift, **percent per hour**; daily-bucket paces / 24). `unused_gifts` (the reservation against the spare tokens:
+  spare allowance, spare gate, headroom) subtracts the release on percent plans; dollar gifts unchanged.
+  Decision: the receiver's own gift lane (`gift_left`, `gift_may`) is NOT reduced by the release (spec says only
+  "released to the spare tokens"; G17: an unused gift keeps serving). L1: `test_quota_gift_release.py` (E287,
+  E288 maths and the 3 spec scenarios). **For WP-sharing:** write/tick 8.17/8.18 against `q.gift_release` /
+  `q.unused_gifts` (or point the ticks at `server/plugin/tests/unit/test_quota_gift_release.py`).
+- **Gap: `Gift.pace` is never filled yet.** Nobody writes `kc:pace:{account}:{window}:{subject}` buckets (keys.py
+  says hooks) and `state.load` does not read them; owner `Window.owner_pace` (leftovers lane) is unfed too. Needs:
+  hooks write per-bucket usage on settle (hourly buckets for windows <= 24 h, daily otherwise) and state groups
+  them into completed windows -> `quota.pace` -> `/24` for daily. Problem to solve first: the zset member is
+  `bucket_start_ms` only, so window boundaries (Claude 5 h windows start at first use) are not recoverable;
+  additive option: member `<reset_ms>:<bucket_start_ms>`.
+- Atomic check-and-reserve (7.52): `routing.hold_slack(choice, caller, now)` = how much other people's holds may
+  grow between the decision's read and its reserve while the same gate still passes (bisection with a synthetic
+  hold of user `RACE_HOLDER` in the chosen lane; None for own lane, slot plans, owner pins). `kc_reserve` takes
+  `base_held` (holds in the decision's view) and `slack` (< 0 = no check); it sums live holds (expires > now)
+  and returns -1 when they grew more than slack; `Ledger.reserve` raises `RoomTaken`; `route()` decides again
+  (up to `RACE_TRIES` = 8), then 429 `keyconnect_no_room`. keys.OPS `kc_reserve` ARGV extended (additive).
+  Known limit: per-person allowance is not re-checked atomically (one person's parallel burst can exceed their
+  fair share; the account total is protected).
+- L2 `test_parallel_reservations_never_exceed_the_limit` (7.52): 20 runs x 200 requests over 2 replicas; served
+  per run stays at 20 (= 10% / 0.5%). The fake provider does not move the window, so answers take 20 s and the
+  test asserts the burst reached the provider within that. Each run uses new conversation texts (repeated texts
+  are pinned conversations, which by design only need the last room). Keys are unblocked before each run
+  (WP-sync reconcile flake, see run 5).
+
+### Next, in order
+1. 3.13: LiteLLM has no HTTP endpoint for the cooldown list and the KeyConnect strategy reads candidates from the
+   registry (LiteLLM cooldown filtering never shows in routing). Plan: a `litellm_faults/sitecustomize.py` option
+   that keeps the Router instance and dumps `cooldown_handlers.get_cooldown_deployments` + router settings
+   (`optional_pre_call_checks`, `num_retries`, fallbacks, `disable_cooldowns`) to a file read via `docker exec`;
+   the config half can be asserted from `ops/litellm/config.yaml` (session_affinity / responses_api_deployment_check
+   are absent = off). 3.11 (hook-invocation log through the same sitecustomize).
+2. The pace pipeline above (unblocks leftovers live, gift release end to end).
+3. Run 5 "Next" items 2-3 unchanged.
+
+### Known failures (not WP-gateway)
+- `ruff format --check`: api `db/__init__.py`, `db/models.py`, `settings.py`, `tests/unit/test_db.py`,
+  `tests/unit/test_migrations.py`. `uv run pytest server`: 795 pass.
