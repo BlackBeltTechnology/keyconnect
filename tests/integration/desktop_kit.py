@@ -67,8 +67,9 @@ class CaptureProxy:
     request (method, path, headers, form, body). `down()` closes the port (unreachable), `up()` reopens it.
     `short_tokens` rewrites token responses to `expires_in: 1` so every app call refreshes. `stubs[(method, path)]`
     answers a route itself with `(status, json)`. The event stream (`GET /api/app/events` without `since`) is
-    relayed chunk by chunk: `sse_block` answers it 503, `sse_mute(s)` drops its bytes for `s` seconds (then
-    sends one heartbeat comment), `sse_kill()` closes the open streams. Each request records its time `t`."""
+    relayed chunk by chunk: `sse_block` answers it 503, `sse_mute(s)` sends one heartbeat comment, drops the stream's
+    bytes for `s` seconds, then sends another; `sse_kill()` closes the open streams; `heartbeats` counts the
+    server's heartbeat comments relayed. Each request records its time `t`."""
 
     def __init__(self, target: str = PROXY):
         self.target = target.rstrip("/")
@@ -77,6 +78,7 @@ class CaptureProxy:
         self.stubs: dict[tuple[str, str], tuple[int, object]] = {}
         self.port = 0
         self.sse_block = False
+        self.heartbeats = 0
         self._mute_until = 0.0
         self._streams: set = set()
         self._srv: ThreadingHTTPServer | None = None
@@ -90,19 +92,23 @@ class CaptureProxy:
         """The app's event stream requests."""
         return [r for r in self.requests if r["method"] == "GET" and r["path"] == "/api/app/events"]
 
+    def _beat(self) -> None:
+        for h in list(self._streams):
+            try:
+                h.wfile.write(b":\n\n")
+                h.wfile.flush()
+            except OSError:
+                pass
+
     def sse_mute(self, seconds: float) -> None:
+        self._beat()
         self._mute_until = time.monotonic() + seconds
 
-        def beat():
+        def later():
             time.sleep(seconds)
-            for h in list(self._streams):
-                try:
-                    h.wfile.write(b":\n\n")
-                    h.wfile.flush()
-                except OSError:
-                    pass
+            self._beat()
 
-        threading.Thread(target=beat, daemon=True).start()
+        threading.Thread(target=later, daemon=True).start()
 
     def sse_kill(self) -> None:
         for h in list(self._streams):
@@ -194,6 +200,7 @@ class CaptureProxy:
                             if self not in owner._streams:
                                 break
                             if time.monotonic() >= owner._mute_until:
+                                owner.heartbeats += sum(1 for x in chunk.split(b"\n") if x.startswith(b":"))
                                 self.wfile.write(chunk)
                                 self.wfile.flush()
                     except OSError:

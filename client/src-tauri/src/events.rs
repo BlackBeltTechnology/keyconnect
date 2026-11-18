@@ -200,6 +200,8 @@ pub enum Out {
 enum Stop {
     SignedOut,
     MustUpdate,
+    /// The server closed the stream (`session.revoked`): a revoked device, or a group or role change.
+    Closed,
 }
 
 /// Handle one event; `Err` ends the loop.
@@ -214,7 +216,7 @@ fn handle(link: &mut Link, ev: EventOut, tx: &UnboundedSender<Out>) -> Result<()
         return Ok(());
     }
     match ev.type_.as_str() {
-        "session.revoked" => return Err(Stop::SignedOut),
+        "session.revoked" => return Err(Stop::Closed),
         _ => {
             let _ = tx.send(Out::Event(ev));
         }
@@ -290,20 +292,47 @@ async fn poll(api: &Api, link: &mut Link, tx: &UnboundedSender<Out>) -> Result<(
     }
 }
 
+/// After the server closed the stream: signed out only when the session is gone; a group or role change keeps
+/// the session, so the app reloads its state and reconnects.
+async fn after_close(api: &Api, tx: &UnboundedSender<Out>) -> Result<(), Stop> {
+    match api.me().await {
+        Err(ApiError::SignedOut) => Err(Stop::SignedOut),
+        Err(ApiError::MustUpdate) => Err(Stop::MustUpdate),
+        _ => {
+            let _ = tx.send(Out::Resync);
+            Ok(())
+        }
+    }
+}
+
 /// Runs until signed out or must-update; abort the task to stop it (sign-out, server switch).
 pub async fn run(api: Arc<Api>, last_id: i64, t: Timing, tx: UnboundedSender<Out>) {
     let http = crate::api::http_client(None);
     let mut link = Link::new(last_id, t);
     let stop = 'outer: loop {
-        if let Err(s) = stream(&api, &http, &mut link, &tx).await {
-            break s;
+        match stream(&api, &http, &mut link, &tx).await {
+            Err(Stop::Closed) => match after_close(&api, &tx).await {
+                Ok(()) => {
+                    link.on_lost(Instant::now());
+                    continue;
+                }
+                Err(s) => break s,
+            },
+            Err(s) => break s,
+            Ok(()) => {}
         }
         let _ = tx.send(Out::Footer(link.footer()));
         loop {
             let due = link.due(Instant::now());
             if due.poll {
-                if let Err(s) = poll(&api, &mut link, &tx).await {
-                    break 'outer s;
+                match poll(&api, &mut link, &tx).await {
+                    Err(Stop::Closed) => {
+                        if let Err(s) = after_close(&api, &tx).await {
+                            break 'outer s;
+                        }
+                    }
+                    Err(s) => break 'outer s,
+                    Ok(()) => {}
                 }
                 let _ = tx.send(Out::Footer(link.footer()));
             }
@@ -315,7 +344,7 @@ pub async fn run(api: Arc<Api>, last_id: i64, t: Timing, tx: UnboundedSender<Out
     };
     link.signed_out();
     let _ = tx.send(match stop {
-        Stop::SignedOut => Out::SignedOut,
         Stop::MustUpdate => Out::MustUpdate,
+        Stop::SignedOut | Stop::Closed => Out::SignedOut,
     });
 }

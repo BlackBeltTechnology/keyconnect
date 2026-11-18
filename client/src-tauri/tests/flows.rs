@@ -273,6 +273,118 @@ async fn stream_then_poll_then_resume_processes_each_event_once() {
     assert_eq!(ids, [50, 51, 52, 53, 54]);
 }
 
+async fn run_against(
+    server: &wiremock::MockServer,
+    last_id: i64,
+) -> (
+    tokio::task::JoinHandle<()>,
+    tokio::sync::mpsc::UnboundedReceiver<Out>,
+) {
+    let tokens = std::sync::Arc::new(keyconnect_desktop::tokens::Tokens::new(
+        keyconnect_desktop::oidc::Oidc::new("https://unused/auth/realms/k", "kc-desktop"),
+        std::sync::Arc::new(keyconnect_desktop::tokens::MemoryStore::default()),
+        "k",
+    ));
+    tokens
+        .signed_in(keyconnect_desktop::oidc::TokenResponse {
+            access_token: "at".into(),
+            expires_in: 300,
+            refresh_token: Some("rt".into()),
+        })
+        .await;
+    let api = std::sync::Arc::new(keyconnect_desktop::api::Api::new(
+        &server.uri(),
+        Some(tokens),
+    ));
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let timing = Timing {
+        silence: Duration::from_millis(300),
+        poll: Duration::from_millis(100),
+        tick: Duration::from_millis(20),
+    };
+    (tokio::spawn(events::run(api, last_id, timing, tx)), rx)
+}
+
+async fn next_kinds(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Out>, n: usize) -> Vec<String> {
+    let mut out = vec![];
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while out.len() < n && Instant::now() < deadline {
+        match tokio::time::timeout(Duration::from_millis(200), rx.recv()).await {
+            Ok(Some(Out::Footer(_))) | Err(_) => {}
+            Ok(Some(o)) => out.push(
+                format!("{o:?}")
+                    .split(['(', ' '])
+                    .next()
+                    .unwrap_or_default()
+                    .to_string(),
+            ),
+            Ok(None) => break,
+        }
+    }
+    out
+}
+
+// 12.14 (#E449) client half: the server closes the stream with `session.revoked` after a group move; the app's
+// session still works, so it reloads its state and reconnects instead of signing out. A revoked device signs out.
+#[tokio::test]
+async fn stream_closed_by_the_server_signs_out_only_when_the_session_is_gone() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    for (me, want) in [(200, ["Resync", "Event"]), (401, ["SignedOut", ""])] {
+        let server = MockServer::start().await;
+        let sse = |body: &str| {
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string(body.to_string())
+        };
+        Mock::given(method("GET"))
+            .and(path("/api/app/events"))
+            .respond_with(sse("id: 8\nevent: session.revoked\ndata: {}\n\n"))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/app/events"))
+            .respond_with(sse("id: 9\nevent: ask.received\ndata: {}\n\n"))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/app/me"))
+            .respond_with(ResponseTemplate::new(me).set_body_json(serde_json::json!({})))
+            .mount(&server)
+            .await;
+        let (task, mut rx) = run_against(&server, 7).await;
+        let want: Vec<String> = want
+            .iter()
+            .filter(|w| !w.is_empty())
+            .map(|w| w.to_string())
+            .collect();
+        assert_eq!(next_kinds(&mut rx, want.len()).await, want, "me {me}");
+        task.abort();
+    }
+}
+
+// 12.74 (#X446) client half: `resync` carries the server's latest id, which may equal the app's last id; the app
+// still reloads.
+#[tokio::test]
+async fn resync_at_the_last_id_still_reloads() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/app/events"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string("id: 41\nevent: resync\ndata: {}\n\n"),
+        )
+        .mount(&server)
+        .await;
+    let (task, mut rx) = run_against(&server, 41).await;
+    assert_eq!(next_kinds(&mut rx, 1).await, ["Resync"]);
+    task.abort();
+}
+
 // 12.12 (#E447) / 10.68 (#X319): the refresh token is in the keychain or in memory, never in app files.
 #[tokio::test]
 async fn refresh_token_never_written_to_files() {

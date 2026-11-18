@@ -1,4 +1,4 @@
-// L3 tests of the bundled desktop view against a fake /api/app/* (tasks 12.4, 12.15, 12.17, 12.24, 12.34, 12.40, 12.44,
+// L3 tests of the bundled desktop view against a fake /api/app/* (tasks 12.4, 12.15, 12.17, 12.21, 12.24, 12.34, 12.40, 12.44,
 // 12.56, 12.57, 12.58, 12.60, 12.63, 12.69). Shell events are pushed with `kcBridge.emit`, shell commands land in `kcCalls`.
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -104,6 +104,26 @@ test("12.24 five open asks disable every Ask button until one is answered", asyn
   await emit(page, "kc://refresh");
   for (const b of buttons) await expect(b).toBeEnabled();
   await expect(page.getByText("You have 5 open asks", { exact: false })).toHaveCount(0);
+});
+
+test("12.21 a gift that ended while away is announced once and leaves the queue", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  const gift = { gift_id: "g1", account_id: "x1", account_label: "Claude Max", giver: person("Ana Silva"), receiver: person("Ben Miller"),
+    amount: "10", unit: "pct", window_label: "week", status: "active", left_pct: 80, used_pct: 20, reset_at: null, ends_at: null };
+  fx.gifts.received = [gift];
+  fx.queue = { items: [{ kind: "own", account_id: "a1" }, { kind: "gift", gift_id: "g1" }, { kind: "spare" }] };
+  await open(page, fx);
+  await expect(page.getByText("Ana gives you 10%", { exact: false }).first()).toBeVisible();
+  fx.gifts.received = []; fx.queue = { items: [{ kind: "own", account_id: "a1" }, { kind: "spare" }] };
+  const msg = page.getByText("Ana's gift on Claude Max ended. It left your queue.");
+  await emit(page, "kc://event", { id: 9, type: "gift.ended", data: { gift_id: "g1", reason: "expired" } });
+  await expect(msg).toBeVisible();
+  await expect(page.getByText("Ana gives you 10%", { exact: false })).toHaveCount(0);
+  await expect(msg).toHaveCount(0, { timeout: 5000 });
+  await emit(page, "kc://event", { id: 10, type: "gift.ended", data: { gift_id: "g1", reason: "expired" } });
+  await page.waitForTimeout(300);
+  await expect(msg).toHaveCount(0);
 });
 
 test("12.34 settings without keys or admin", async ({ page }, info) => {
