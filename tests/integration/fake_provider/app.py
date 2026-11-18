@@ -180,3 +180,38 @@ async def responses(request: Request):
 @app.post("/v1/messages")
 async def messages(request: Request):
     return await _apply(request, "anthropic")
+
+
+# Google Code Assist (`kc_gemini_code_assist`): body {"model", "project", "request"}, answers wrapped in
+# {"response": ...}. The thought part carries `thoughtSignature` "SIG-<model>" so tests can follow it.
+def _gemini(model: str, *parts: dict, finish: str | None = "STOP") -> dict:
+    cand: dict = {"content": {"role": "model", "parts": list(parts)}, "index": 0}
+    if finish:
+        cand["finishReason"] = finish
+    usage = {"promptTokenCount": 10, "candidatesTokenCount": 5, "totalTokenCount": 15}
+    return {"response": {"candidates": [cand], "usageMetadata": usage, "modelVersion": model}}
+
+
+@app.post("/v1internal:loadCodeAssist")
+async def code_assist_load(request: Request):
+    LOG.append({"path": request.url.path, "headers": dict(request.headers), "body": await request.json()})
+    return {"cloudaicompanionProject": "fake-project"}
+
+
+@app.post("/v1internal:generateContent")
+@app.post("/v1internal:streamGenerateContent")
+async def code_assist(request: Request):
+    body = await request.json()
+    LOG.append({"path": request.url.path, "headers": dict(request.headers), "body": body, "at": time.time()})
+    model = body.get("model", "")
+    rule = _rule_for(model) or {}
+    status = rule.get("status", 200)
+    if status != 200:
+        return JSONResponse(rule.get("body") or {"error": {"code": status, "message": f"fake {status}"}}, status)
+    thought = {"text": "thinking", "thought": True, "thoughtSignature": f"SIG-{model}"}
+    text = rule.get("text", "fake answer")
+    if request.url.path.endswith(":streamGenerateContent"):
+        events = [_gemini(model, thought, finish=None), _gemini(model, {"text": text})]
+        sse = "".join(f"data: {json.dumps(e)}\r\n\r\n" for e in events)
+        return StreamingResponse(iter([sse]), media_type="text/event-stream")
+    return _gemini(model, thought, {"text": text})

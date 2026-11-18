@@ -11,6 +11,9 @@ litellm_settings:
   disable_cooldowns: true
   json_logs: true
   callbacks: keyconnect_plugin.hooks.proxy_handler_instance
+  custom_provider_map:  # Google AI Pro through the Code Assist API (LiteLLM has no provider for it)
+    - provider: kc_gemini_code_assist
+      custom_handler: keyconnect_plugin.gemini_code_assist.handler
 
 router_settings:
   num_retries: 1

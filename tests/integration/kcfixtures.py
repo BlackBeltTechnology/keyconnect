@@ -155,14 +155,26 @@ class KcWorld:
         return r.json()["key"]
 
     def account(
-        self, name: str, owner: str, group: str, *, models: list[str] | None = None, used_pct: float = 10.0, **fields
+        self,
+        name: str,
+        owner: str,
+        group: str,
+        *,
+        models: list[str] | None = None,
+        used_pct: float = 10.0,
+        litellm_params: dict | None = None,
+        **fields,
     ) -> str:
+        """`litellm_params` replaces the fake OpenAI deployment (`{aid}` in its `model` is the account id)."""
         aid, gid, dep = self.id(name), self.id(group), f"dep-{self.id(name)}"
+        params = {"model": f"openai/{aid}", "api_base": FAKE_INTERNAL, "api_key": "fake"}
+        if litellm_params:
+            params = {**litellm_params, "model": litellm_params["model"].format(aid=aid)}
         r = self.admin.post(
             "/model/new",
             json={
                 "model_name": self.model,
-                "litellm_params": {"model": f"openai/{aid}", "api_base": FAKE_INTERNAL, "api_key": "fake"},
+                "litellm_params": params,
                 "model_info": {"id": dep},
             },
         )
