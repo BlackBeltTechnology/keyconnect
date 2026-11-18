@@ -97,7 +97,7 @@ def test_unrepresentable_item_ends_a_chat_stream_with_an_error_chunk(kc, fake):
 
 
 UPLOAD = {"type": "container_upload", "file_id": "file_1"}
-ANTHROPIC = {"model": "anthropic/{aid}", "api_base": FAKE_INTERNAL, "api_key": "fake"}
+ANTHROPIC = {"model": "anthropic/{aid}", "api_base": FAKE_INTERNAL.removesuffix("/v1"), "api_key": "fake"}
 
 
 def _claude_account(kc):
