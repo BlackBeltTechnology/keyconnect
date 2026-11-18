@@ -84,3 +84,17 @@ def test_desktop_verification_split():
     assert gate["environment"] == "desktop-checklist" and "desktop" in gate["needs"]
     assert "desktop-checklist" in jobs["publish"]["needs"] and "desktop-checklist" in jobs["images"]["needs"]
     assert "RELEASE-CHECKLIST.md" in yaml.safe_dump(gate)
+
+
+def test_previous_release_api_runs_on_the_new_schema():
+    """13.18 (E498): the `stack` job starts the previous release's keyconnect-api on the schema this build migrated
+    and reruns the smoke suite (the script itself is L2 `test_release_compat.py`); tags are fetched, ghcr is
+    readable, and no earlier tag means an explicit skip notice, not a silent pass."""
+    job = load("ci.yml")["jobs"]["stack"]
+    assert job["permissions"] == {"contents": "read", "packages": "read"}
+    assert job["steps"][0]["with"]["fetch-depth"] == 0
+    names = [s.get("name", "") for s in job["steps"]]
+    step = job["steps"][names.index("Previous release keyconnect-api on this schema (expand/contract)")]
+    assert names.index("L2 integration") < names.index(step["name"]) < names.index("L3 e2e")
+    assert ".github/scripts/previous-api-compat.sh" in step["run"] and "::notice::" in step["run"]
+    assert step["env"]["API_REPO"] == "ghcr.io/${{ github.repository_owner }}/keyconnect-api"

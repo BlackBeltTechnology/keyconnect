@@ -62,9 +62,11 @@ jobs:
   stack:
     # L2, recorded conformance and L3 share one stack per run.
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
+    permissions: { contents: read, packages: read }  # WP-release: previous release api image from ghcr
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }  # WP-release: release tags for the previous-api check
       - uses: astral-sh/setup-uv@v6
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
@@ -85,6 +87,16 @@ jobs:
         run: uv run pytest tests/release/test_release_supply_chain.py
       - name: Conformance (recorded)
         run: npm ci --prefix tests/conformance && KC_STACK_UP=1 uv run pytest tests/conformance
+      # WP-release (13.18, E498): expand/contract. The previous release's api on the schema this build migrated.
+      - name: Previous release keyconnect-api on this schema (expand/contract)
+        env:
+          API_REPO: ghcr.io/${{ github.repository_owner }}/keyconnect-api
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prev=$(git tag --merged HEAD --list 'v*' --sort=-v:refname | grep -vxF -f <(git tag --points-at HEAD) | head -n1 || true)
+          if [ -z "$prev" ]; then echo "::notice::no earlier release tag; previous-api check skipped"; exit 0; fi
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          .github/scripts/previous-api-compat.sh "$API_REPO:${prev#v}" "${prev#v}"
       - name: L3 e2e
         run: |
           npm ci --prefix tests/e2e
