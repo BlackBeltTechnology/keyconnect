@@ -7,6 +7,9 @@ COPY server/plugin /src
 RUN cd /src && uv build --wheel --out-dir /dist
 
 FROM ${LITELLM_IMAGE}
+ARG LITELLM_IMAGE
+# model-map-init keys the bundled cost map by this digest (keyconnect_plugin.servedmap)
+ENV KC_LITELLM_IMAGE=${LITELLM_IMAGE}
 COPY --from=uv /uv /bin/uv
 COPY --from=wheel /dist/*.whl /tmp/
 RUN uv pip install --python /app/.venv/bin/python --no-deps /tmp/*.whl && rm /tmp/*.whl /bin/uv

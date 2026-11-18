@@ -90,6 +90,41 @@ def normalise(raw: Any) -> dict[str, Entry]:
     return out
 
 
+def _per_m(v: Any) -> float | None:
+    """OpenRouter price (USD per token, a decimal string) -> USD per million tokens; negative = variable."""
+    if v is None or v == "":
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError) as e:
+        raise Invalid(f"not a price: {v!r}") from e
+    return round(f * 1_000_000, 9) if f >= 0 else None
+
+
+def normalise_openrouter(raw: Any) -> dict[str, Entry]:
+    """OpenRouter `/api/v1/models` (`{"data": [...]}`) -> entries keyed by its `provider/model` id."""
+    data = raw.get("data") if isinstance(raw, dict) else None
+    if not isinstance(data, list):
+        raise Invalid("data is not a list")
+    out: dict[str, Entry] = {}
+    for m in data:
+        if not isinstance(m, dict) or not isinstance(m.get("id"), str) or "/" not in m["id"]:
+            raise Invalid(f"bad model row: {m!r:.80}")
+        price, top = m.get("pricing") or {}, m.get("top_provider") or {}
+        mods = (m.get("architecture") or {}).get("input_modalities") or ["text"]
+        ctx, mo = _num(m.get("context_length")), _num(top.get("max_completion_tokens"))
+        out[m["id"]] = Entry(
+            input=_per_m(price.get("prompt")),
+            output=_per_m(price.get("completion")),
+            context=int(ctx) if ctx is not None else None,
+            max_output=int(mo) if mo is not None else None,
+            cache_read=_per_m(price.get("input_cache_read")),
+            reasoning="reasoning" in (m.get("supported_parameters") or []),
+            inputs=tuple(str(x) for x in mods),
+        )
+    return out
+
+
 def _changed(a: Entry, b: Entry) -> bool:
     return (a.input, a.output, a.context) != (b.input, b.output, b.context)
 

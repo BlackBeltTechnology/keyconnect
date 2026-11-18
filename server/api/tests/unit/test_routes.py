@@ -91,6 +91,7 @@ OPEN = {("GET", "/healthz"), ("POST", "/internal/keycloak-events")}
 # WP-websec: implemented routes without a credential dependency (own tests in test_websec_*.py)
 OPEN |= {("GET", "/api/public/config"), ("GET", "/api/web/auth/login"), ("POST", "/api/keycloak/backchannel-logout")}
 OPEN |= {("GET", "/v1/models"), ("GET", "/v1/models/{model_id}"), ("POST", "/v1/messages/count_tokens")}  # API key
+OPEN |= {("GET", "/internal/model-cost-map.json")}  # WP-gateway: internal network only (Caddy 404s it)
 
 
 def _routes(app):

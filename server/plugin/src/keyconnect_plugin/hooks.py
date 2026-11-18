@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import sys
 import time
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
@@ -22,7 +23,7 @@ from typing import Any
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.router import CustomRoutingStrategyBase
 
-from keyconnect_plugin import convkey, failure, guard, quota, routing, state
+from keyconnect_plugin import convkey, failure, guard, quota, routing, servedmap, state
 from keyconnect_plugin.events import (
     REQUEST_STREAM,
     SIGNAL_STREAM,
@@ -521,4 +522,21 @@ def _usage(resp: Any) -> dict[str, int]:
     }
 
 
+def check_served_map() -> bool:
+    """Inside the proxy (config load imports this module): is the loaded map the served one? A missing map is
+    logged, not fatal (D3: LiteLLM runs without KeyConnect costs until keyconnect-api reloads it), so a stack
+    whose keyconnect-api is late or has no map yet still boots."""
+    if "litellm.proxy.proxy_server" not in sys.modules:
+        return True
+    import litellm
+
+    try:
+        log.info("served model map %s", servedmap.check(litellm.model_cost))
+        return True
+    except servedmap.ServedMapMissing as e:
+        log.error("%s; running without KeyConnect costs until the next map reload", e)
+        return False
+
+
+check_served_map()
 proxy_handler_instance = KeyConnectHandler()

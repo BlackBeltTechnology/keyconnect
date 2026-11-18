@@ -30,6 +30,9 @@ def _register_all() -> None:
     from . import keyauth  # WP-gateway
 
     register("key-cache-bust", keyauth.start, keyauth.stop)
+    from .catalog import runtime as catalog  # WP-gateway
+
+    register("catalog", catalog.start, catalog.stop)
 
 
 @asynccontextmanager

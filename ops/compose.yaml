@@ -37,10 +37,12 @@ services:
       REDIS_PORT: "6379"
       LITELLM_LOG: INFO
       KEYCONNECT_REDIS_URL: redis://redis-kc:6379/0  # WP-gateway: plugin ledger
+      LITELLM_MODEL_COST_MAP_URL: http://keyconnect-api:8000/internal/model-cost-map.json  # WP-gateway
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       redis-kc: { condition: service_healthy }  # WP-gateway
+      keyconnect-api: { condition: service_healthy }  # WP-gateway: served model map
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness').status==200 else 1)"]
       interval: 5s
@@ -70,6 +72,8 @@ services:
       model-map-init: { condition: service_completed_successfully }
       installers-init: { condition: service_completed_successfully }
       redis-kc: { condition: service_healthy }
+    volumes:
+      - model-map:/model-map:ro  # WP-gateway: base cost maps (model-map-init)
 
   keycloak:
     <<: *restart
@@ -163,8 +167,12 @@ services:
     restart: "no"
 
   model-map-init:
-    image: keyconnect/api:dev
-    command: ["/venv/bin/python", "-m", "keyconnect_api.jobs", "model-map-init"]
+    # WP-gateway (approved by WP-release): the pinned LiteLLM image's bundled map, keyed by its digest
+    image: keyconnect/litellm:dev
+    entrypoint: ["/app/.venv/bin/python", "-m", "keyconnect_plugin.servedmap", "/model-map"]
+    command: []
+    volumes:
+      - model-map:/model-map
     depends_on:
       migrate: { condition: service_completed_successfully }
     restart: "no"
@@ -179,6 +187,7 @@ services:
 
 volumes:
   pgdata:
+  model-map:  # WP-gateway
   redis-kc-data:
   backups:
   downloads:

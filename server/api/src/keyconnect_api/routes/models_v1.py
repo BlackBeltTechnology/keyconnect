@@ -9,17 +9,18 @@ Reachable = the allow-lists of the group's usable accounts (status active or ref
 caller owns, that share spare room, or that carry a live gift to the caller (redis-kc mirror).
 """
 
+import os
 import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from keyconnect_plugin import aliases
 from keyconnect_plugin.ledger import keys
 from pydantic import BaseModel
 
-from ..catalog import served
-from ..errors import ERROR_RESPONSES, Code, KeyConnectError, not_implemented
+from ..catalog import runtime, served
+from ..errors import ERROR_RESPONSES, Code, KeyConnectError, unavailable
 from ..keyauth import ApiKeyUser, redis_kc
 
 router = APIRouter(tags=["models"], responses=ERROR_RESPONSES)
@@ -130,6 +131,13 @@ async def get_model(request: Request, model_id: str, who: ApiKeyUser) -> Any:
     return JSONResponse(_anthropic(m)) if "anthropic-version" in request.headers else m
 
 
-@router.get("/internal/model-cost-map.json")
-def model_cost_map() -> dict[str, Any]:
-    raise not_implemented()
+@router.get("/internal/model-cost-map.json", response_model=dict[str, Any])
+async def model_cost_map() -> Response:
+    """`LITELLM_MODEL_COST_MAP_URL`: the live served map (with `kc_map_version`); 503 before one exists."""
+    if os.environ.get("KEYCONNECT_DATABASE_URL"):
+        from ..identity import store
+
+        await runtime.sync_live(store.sessions())
+    if not served.version():
+        raise unavailable("No served model map yet")
+    return Response(served.body(), media_type="application/json")

@@ -30,3 +30,6 @@ services:
     extends: { file: compose.yaml, service: litellm }
     environment: { KEYCONNECT_TEST_CLOCK: "1" }
     ports: ["127.0.0.1:${KC_PORT_LITELLM_B:-14001}:4000"]
+    networks:  # WP-gateway: compose DNS "litellm" names every replica (model map reload)
+      default:
+        aliases: [litellm]
