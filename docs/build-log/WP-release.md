@@ -1,4 +1,61 @@
 # WP-release build log
+## Run 4 — state at hand-off
+### Ticked (3)
+13.18, 3.59 (L2 `tests/integration/test_release_compat.py`, green twice on slot 2), 13.1 (local staging). Also:
+`server/api/openapi.json` regenerated (commit 6ff2bfd; `test_committed_openapi_matches_app` green).
+### Built this run
+- `.github/scripts/previous-api-compat.sh <api image> <version> [pytest paths]`: swaps the stack's keyconnect-api
+  for the previous release (`--no-deps --no-build`, so no migrate), waits healthy, runs the smoke suite (default
+  `test_stack_smoke.py` + `tests/conformance/test_smoke.py`), restores this build's api on exit. ci.yml `stack`:
+  checkout `fetch-depth: 0`, `permissions: {contents: read, packages: read}`, step "Previous release keyconnect-api
+  on this schema (expand/contract)" after recorded conformance: newest `v*` tag merged into HEAD (not pointing at
+  HEAD), `docker login ghcr.io` with `github.token`, image `ghcr.io/<owner>/keyconnect-api:<version>`; no tag ->
+  `::notice::` skip. L2 test: (a) NOT NULL+default column on every KeyConnect table -> previous suite (smoke,
+  conformance smoke, sharing API, KPI API) passes and inserts happen (3.59, 13.18 positive); (b) `settings.value`
+  renamed (= dropped too early) -> api 0.9.0 fails at start (rollback guard reads it) -> script exits 1 (13.18).
+- Local staging (parent-approved option B): `ops/staging.sh` + `ops/compose.staging.yaml`; project
+  `keyconnect-staging`, `https://kc.localhost:8443` (+ gateway./kcadmin.), only `127.0.0.1:8443` published. Host 443
+  is unusable on this Mac (Docker Desktop binds 0.0.0.0 for privileged ports; tailscaled holds 100.x:443).
+  New `KEYCONNECT_HTTPS_PORT` (api settings, default 443 = production unchanged): `Settings.https_origin(host)`,
+  `origin`; `security/gate.py admin_origin` uses it (WP-websec file, parent-approved, own commit ea7a65f —
+  tell WP-websec). compose.prod.yaml public URLs append `${KEYCONNECT_HTTPS_PORT:+:${KEYCONNECT_HTTPS_PORT}}`.
+  Caddyfile global `{$KEYCONNECT_TLS_LOCAL_CERTS}` (staging sets `local_certs`; empty = ACME). Staging litellm
+  `FORWARDED_ALLOW_IPS=*` (LiteLLM's `/sso/key/generate/` 307 is built from the request scheme; production follows
+  the http:// hop via Caddy's port-80 redirect, staging has no port 80). `dev-env.sh` takes `KC_ENV_FILE` /
+  `KC_IDENTITY_FILE`. docs/deploy.md section 9 "Local staging"; section 3 user creation now sets first/last name
+  (Keycloak's VERIFY_PROFILE asked for them).
+- Verified on staging (browser + curl, Caddy internal CA): sign-in with forced TOTP + password change, web app,
+  kcadmin gate (MFA) -> Keycloak console, gateway gate -> LiteLLM UI SSO as alice (Admin), key created in the web
+  app, `/v1/models` 200 (empty: no provider account), `/internal/*` and `/auth/admin` 404 on the main host.
+  Staging state: alice / `Staging-Alice-Pass-2`, TOTP secret `MF2V IN3V GBFU 24KR KV5H U6DU INWG WVKR`, group
+  `team`; staging is DOWN (volumes kept; `ops/staging.sh up` resumes, `down -v` wipes).
+### Open, with how to run (need GitHub or a first release)
+- 13.2 tag build: push to GitHub, set repo vars `TAURI_UPDATER_PUBKEY`, environment `release` secrets (APPLE_*,
+  WINDOWS_*, GPG_*, TAURI_SIGNING_*), environment `desktop-checklist` (required reviewer), then
+  `git tag v0.1.0 && git push origin v0.1.0`; tick when release.yml finishes green and the GitHub release has the
+  set `check_release_set.py` expects.
+- 13.32: same, plus a tag whose version differs from the built app (e.g. tag v0.9.0 with `client` version 0.8.9 by
+  hand) -> workflow fails before `images`/`publish`; the matching tag publishes. 13.33/13.35: on that release, run
+  `check_release_set.py`, `spctl --assess` (.dmg), `signtool verify /pa` (.msi), `rpm --checksig`, `gpg --verify`,
+  `sha256sum -c SHA256SUMS`, flip a byte in the arm64 AppImage copy -> gpg + its SHA256SUMS line fail.
+- 13.42/3.58/3.93: branch protection on `main` with required checks `ci / stack` and `conformance-live / live`;
+  open a Renovate-style PR that changes `ops/litellm/Dockerfile` digest and breaks a recorded fixture -> merge
+  blocked; leave `conformance-live` unapproved (skipped) -> still blocked. 13.43: `conformance-live` run with
+  injected flakes (fail-pass, fail-fail-pass, fail-fail-fail) -> passed, passed, failed (`--reruns 2`); a PR run
+  without approval sees no secrets.
+- 13.18 in CI: observe the `stack` job step once a `v*` tag and its ghcr image exist (before that it prints the
+  skip notice).
+- 13.4 "clean install following the docs": sections 3 and 9 were followed verbatim on staging (fixed the
+  first/last-name gap); section 2 (ghcr images + keyless cosign verify) needs the first published release.
+- 14.1 and 14.2: parent's.
+### Notes
+- LiteLLM UI shows "Environment-credential login is enabled" (master-key UI login). The gate blocks LiteLLM's
+  non-SSO login paths; worth a line in the 14.2 review (WP-websec / WP-gateway: `DISABLE_ADMIN_UI_LOGIN`-style
+  switch?).
+- `test_stack_smoke.py::test_fake_provider_status_and_delay` failed once in a combined run (passes alone and in the
+  compat suite twice): timing flake under load, WP-gateway's.
+- Full `uv run pytest server -q`: 882 passed. `tests/release`: 36 passed. Slot 2 and staging are DOWN.
+
 ## Run 3 — state at hand-off
 ### Ticked (7)
 13.34, 13.44 (L2 `test_release_upgrade_signed.py` green), 13.51 + 13.3 (all of 13.3's tests green: 13.34, 13.44,
