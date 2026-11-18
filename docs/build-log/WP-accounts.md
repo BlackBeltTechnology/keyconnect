@@ -1,5 +1,58 @@
 # WP-accounts build log
 
+## Run 5 (slot 5)
+
+### Ticked this run
+3.37, 6.26, 6.27, 6.29, 6.40, 6.46, 6.50 (6.11 / 6.58 went to WP-desktop, parent decision). New L2 modules
+`test_accounts_reauth.py` (3.37, 6.23, 6.40, 6.46; 6.23 401-to-client half strict xfail) and
+`test_accounts_inactive.py` (6.26, 6.27, 6.29, 6.50), conformance `tests/conformance/test_accounts_claude.py` (6.34,
+1 pass + 1 strict xfail); all green on slot 5 before Docker failed. New L1: `test_gateway_signals.py` (5),
+`accounts/test_accounts_signals.py` (3), 2 route tests (device-code fallback, stale window).
+
+### Built this run
+- **Signal-stream dispatcher** `keyconnect_api/gateway/signals.py` (parent-approved shared file, WP-gateway adds its
+  kinds): `register(kind, handler)`, XREADGROUP `keyconnect-api`, ack after the handler succeeds, failed entries
+  retried on the next pending scan, kinds with no handler stay pending (not acked), malformed/newer known kinds logged
+  + acked; no XAUTOCLAIM of other replicas' pending entries (a lost refresh ask is re-asked by the plugin after 60 s).
+  Registered last in `services.py`. `accounts/signals.py`: `refresh` -> `request_refresh`, `window` -> `quota.persist`
+  (snapshot row only, observed at the signal ts, older never replaces newer; the plugin already wrote redis-kc).
+- WP-desktop requests: commit **f190a9f** `Provider.device_code_fallback`, `LoginStart.use_device_code` (ChatGPT
+  definition v2 has a `device` block + `deviceCodeFallback: true`; `device` is in `unverified`: Codex device auth may
+  not be RFC 8628); commit **7f67d0f** account views: window `known: false` when the snapshot is older than
+  min(2 window lengths, 2 h) (`quota.stale`).
+- fake_oauth records the caller address (`client`, only in `/_control/calls?raw=1`, like `t`).
+
+### Decisions taken (review)
+- 6.40 (P205): the dev machine cannot push 100 req/s through both replicas (PoolTimeouts, client hang); the client
+  keeps at most 100 requests in flight and sheds the rest (`IN_FLIGHT`); asserted: >= 1 answer/s, refresh calls <= 4,
+  >= 55 s apart (the plugin throttles the ASK to 60 s; the provider call follows after stream + refresh latency, seen
+  58.8 s apart), status active.
+- 3.37: the refresh after expiry is asked by the gateway (expired token in use) and done by keyconnect-api; the test
+  checks no token-endpoint call comes from a LiteLLM container IP.
+- 6.34: LiteLLM adds `stream: false` to the body and `anthropic-dangerous-direct-browser-access: true` with an
+  `sk-ant-oat` token (its own OAuth code); both accepted as "LiteLLM's OAuth value".
+
+### For other WPs
+- **WP-gateway**: (1) a provider 401 whose retry finds no other account answers 429 `keyconnect_no_room`; spec wants
+  the 401 to reach the client (6.23, gateway-runtime "Refresh rate limit"): `test_6_23_401_reaches_the_client` is a
+  strict xfail. (2) LiteLLM does not forward client headers (`x-pi-session`), 6.34 says upstream headers = client
+  headers + auth: `test_6_34_client_headers_reach_the_provider` strict xfail (needs `forward_client_headers_to_llm_api`
+  or a decision). (3) Add your `cooldown` / `empty_output` / `actual_cost` handlers with `gateway.signals.register`.
+- **WP-desktop**: device-code fallback (f190a9f) and stale `known` (7f67d0f) are in.
+
+### Next, in order
+1. Once Docker is back: re-run the accounts L2 regression (`tests/integration/test_accounts_*.py`, 37 tests); the last
+   run broke mid-way when Docker's filesystem went read-only (postgres exit 139), not on our code. Then
+   `uv run pytest server -q` (needs Docker Postgres) once.
+2. Tick 6.23 and 6.34 when the WP-gateway xfails flip; 3.39 (plugin on vs off: needs a LiteLLM without callbacks,
+   WP-gateway's `litellm_faults` throwaway LiteLLM); then 6.2 / 6.3 / 6.4 umbrellas.
+3. 6.41 (L3), 6.42 (manual).
+
+### Known failures (not ours)
+- `ruff check`: I001 in `tests/integration/websec_seats.py`; `ruff format --check`: 4 files of other WPs.
+- Docker paused by the parent (host disk full): accounts L1 needs a Docker Postgres too, so only the fakeredis L1
+  (`test_gateway_signals.py`) ran after the pause; accounts L1 135 + routes 8 passed before it.
+
 ## Run 4 (slot 5)
 
 ### Ticked this run
