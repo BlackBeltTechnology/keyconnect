@@ -38,12 +38,13 @@ from keyconnect_plugin.events import (
 )
 from keyconnect_plugin.ledger import client, keys
 from keyconnect_plugin.ledger.client import LedgerUnavailable
-from keyconnect_plugin.ledger.ops import HEARTBEAT_EVERY_S, Ledger
+from keyconnect_plugin.ledger.ops import HEARTBEAT_EVERY_S, Ledger, RoomTaken
 
 log = logging.getLogger("keyconnect")
 thinking_guard.install()  # D2: no stripped-thinking retry inside LiteLLM's /v1/messages handler (4.10)
 CTX_MAX_AGE_S = 3600
 REFRESH_ASK_TTL_S = 60
+RACE_TRIES = 8  # decide + atomic reserve attempts when concurrent holds take the room (7.52)
 
 
 @dataclass
@@ -224,20 +225,29 @@ class KeyConnectHandler(CustomLogger):
             raise ctx.no_retry
         ctx.failover = ctx.failover or bool(excluded)
         ctx.model = model
-        now = await self.now_ms()
-        try:
-            decision = await self._decide(ctx, model, set(by_id), now, frozenset(excluded))
-        except LedgerUnavailable as e:
-            decision = self._decide_degraded(ctx, model, set(by_id), now, str(e), frozenset(excluded))
-        if decision.refusal is not None:
-            rf = decision.refusal
-            ctx.no_retry = failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
+        for _ in range(RACE_TRIES):
+            now = await self.now_ms()
+            try:
+                decision = await self._decide(ctx, model, set(by_id), now, frozenset(excluded))
+            except LedgerUnavailable as e:
+                decision = self._decide_degraded(ctx, model, set(by_id), now, str(e), frozenset(excluded))
+            if decision.refusal is not None:
+                rf = decision.refusal
+                ctx.no_retry = failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
+                raise ctx.no_retry
+            choice = decision.choice
+            assert choice is not None
+            try:
+                if not ctx.degraded:
+                    await self._commit(ctx, choice, now)
+            except RoomTaken:
+                continue  # concurrent holds took the room this decision saw: decide again on a fresh view (7.52)
+            ctx.choice = choice
+            break
+        else:
+            msg = "No account with room serves this model for you"
+            ctx.no_retry = failure.refusal(429, "keyconnect_no_room", msg, routing.DEFAULT_RETRY_AFTER_S)
             raise ctx.no_retry
-        choice = decision.choice
-        assert choice is not None
-        ctx.choice = choice
-        if not ctx.degraded:
-            await self._commit(ctx, choice, decision, now)
         log.debug("keyconnect: routed in %.1f ms", (time.perf_counter() - t0) * 1000)
         return by_id[choice.account.deployment_id]
 
@@ -275,10 +285,21 @@ class KeyConnectHandler(CustomLogger):
         if caller.group_state != "one" or not caller.group_id:
             raise failure.refusal(403, "keyconnect_group_required", "Your account needs exactly one group")
 
-    async def _commit(self, ctx: Ctx, choice: routing.Choice, decision: routing.Decision, now: int) -> None:
+    async def _commit(self, ctx: Ctx, choice: routing.Choice, now: int) -> None:
         a = choice.account
+        slack = routing.hold_slack(choice, ctx.user_id, now)
         try:
-            await self.ledger.reserve(ctx.call_id, a.account_id, ctx.user_id, choice.lane, choice.amount, a.unit, now)
+            await self.ledger.reserve(
+                ctx.call_id,
+                a.account_id,
+                ctx.user_id,
+                choice.lane,
+                choice.amount,
+                a.unit,
+                now,
+                base_held=quota.held(a),
+                slack=slack,
+            )
             await self.ledger.pin(ctx.key_hash, ctx.conv, a.account_id, ctx.model, now)
             if choice.lane == routing.SPARE:
                 k = keys.active(account_id=a.account_id)

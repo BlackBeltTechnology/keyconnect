@@ -26,6 +26,21 @@ async def test_reserve_on_another_account_releases_the_first(ledger, redis_kc):
     assert await redis_kc.zrange(keys.reservation_expiry(), 0, -1) == ["r1@B"]
 
 
+async def test_reserve_refuses_when_holds_grew_past_the_slack(ledger, redis_kc):
+    # 7.52 (P201) atomic check-and-reserve: holds written after the decision's read count against its slack
+    from keyconnect_plugin.ledger.ops import RoomTaken
+
+    await ledger.reserve("r1", "A", "maya", "spare", 0.5, "pct", T0)
+    await ledger.reserve("r2", "A", "omar", "spare", 0.5, "pct", T0)
+    # decided on a snapshot that held 0.5: 0.5 more fits a slack of 0.5, a slack of 0.4 does not
+    with pytest.raises(RoomTaken):
+        await ledger.reserve("r3", "A", "priya", "spare", 0.5, "pct", T0, base_held=0.5, slack=0.4)
+    assert await redis_kc.hlen(keys.account_reservations(account_id="A")) == 2
+    assert await ledger.reserve("r3", "A", "priya", "spare", 0.5, "pct", T0, base_held=0.5, slack=0.5)
+    # expired holds do not count
+    assert await ledger.reserve("r4", "A", "lee", "spare", 0.5, "pct", T0 + 10 * MIN, base_held=0.0, slack=0.0)
+
+
 async def test_release_and_settle(ledger, redis_kc):
     await ledger.reserve("r1", "A", "priya", "gift:g1", 0.6, "usd", T0)
     assert await ledger.settle("r1", "A", "priya", "openai/gpt-5", "g1", T0 + S, 0.0, 0.42, 1000, 0.42)

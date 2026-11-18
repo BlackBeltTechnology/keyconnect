@@ -1,11 +1,26 @@
 -- KEYS: reservation, account_reservations, reservation_expiry, inflight
--- ARGV: request_id, account_id, user_id, lane, amount, unit, now_ms, ttl_ms
--- 1 reserved | 0 already held on this account. A hold on another account is released first.
+-- ARGV: request_id, account_id, user_id, lane, amount, unit, now_ms, ttl_ms, base_held, slack
+-- 1 reserved | 0 already held on this account | -1 room taken (live holds on the account grew more than
+-- slack past base_held, the decision's view; slack < 0 = no check). A hold on another account is released first.
 local rid, acct, user, lane, amount, unit = ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6]
 local now, ttl = tonumber(ARGV[7]), tonumber(ARGV[8])
 local held = redis.call("HGET", KEYS[1], "account_id")
 if held == acct and redis.call("HEXISTS", KEYS[2], rid) == 1 then
   return 0
+end
+local base, slack = tonumber(ARGV[9] or "0"), tonumber(ARGV[10] or "-1")
+if slack >= 0 then
+  local total = 0
+  local all = redis.call("HGETALL", KEYS[2])
+  for i = 1, #all, 2 do
+    local _, _, a, exp = string.find(all[i + 1], "^[^|]*|[^|]*|([^|]*)|([^|]*)$")
+    if all[i] ~= rid and exp and tonumber(exp) > now then
+      total = total + tonumber(a)
+    end
+  end
+  if total - base > slack + 1e-9 then
+    return -1
+  end
 end
 if held and held ~= acct then
   kc_drop_hold(rid, held)

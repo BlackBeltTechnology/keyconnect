@@ -166,3 +166,35 @@ async def test_degraded_serves_own_accounts_only(redis_kc, seed):
     await copy.refresh(redis_kc)
     d = routing.decide(copy.snapshot("priya"), CLAUDE, deps, seed.NOW, degraded=True)
     assert d.refusal.code == "keyconnect_no_room" and d.refusal.retry_after_s == 5
+
+
+# ------------------------------------------------------------------ 7.52 (P201): slack for the atomic reserve
+def _acct(**kw):
+    from keyconnect_plugin.quota import Account, Window
+
+    base = dict(sharing=True, limit_pct=60.0, windows=(Window("5h", 50.0, 10**13 + 3 * 3600_000, 10**13, 18000),))
+    base.update(kw)
+    return Account("A", "ben", "platform", "subscription_window", **base)
+
+
+def test_hold_slack_spare_lane():
+    from keyconnect_plugin.quota import Hold
+
+    now = 10**13
+    a = _acct(holds=(Hold("maya", "spare", 1.0),))
+    # limit 60: used 50 + held 1 + resv 0.5 -> 8.5 more may land before the reserve; the caller's allowance
+    # (60-50)/1 x taper 0.5 = 5 is not touched by other people's holds
+    assert routing.hold_slack(routing.Choice(a, "spare", 0.5), "priya", now) == pytest.approx(8.5, abs=1e-3)
+
+
+def test_hold_slack_owner_and_gift_lanes():
+    from keyconnect_plugin.quota import Gift
+
+    now = 10**13
+    a = _acct(gifts=(Gift("g1", "priya", 10.0, used_pct={"5h": 7.0}),))
+    assert routing.hold_slack(routing.Choice(a, "own", 0.5), "ben", now) is None
+    # gift lane: 3% unused - 0.5 -> 2.5 more holds on the gift may land
+    assert routing.hold_slack(routing.Choice(a, "gift:g1", 0.5), "priya", now) == pytest.approx(2.5, abs=1e-3)
+    # pinned: only the last room (100 - 50 - 2 x 0.5) counts
+    sticky = routing.Choice(a, "spare", 0.5, sticky=True)
+    assert routing.hold_slack(sticky, "priya", now) == pytest.approx(49.0, abs=1e-3)

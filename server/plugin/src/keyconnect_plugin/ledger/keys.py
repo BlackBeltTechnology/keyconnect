@@ -475,9 +475,10 @@ class OpSpec:
 OPS: dict[str, OpSpec] = {
     "kc_reserve": OpSpec(
         ("reservation", "account_reservations", "reservation_expiry", "inflight"),
-        ("request_id", "account_id", "user_id", "lane", "amount", "unit", "now_ms", "ttl_ms"),
-        "1 reserved | 0 already held for this account (idempotent per request id); releases a hold the same "
-        "request had on another account first",
+        ("request_id", "account_id", "user_id", "lane", "amount", "unit", "now_ms", "ttl_ms", "base_held", "slack"),
+        "1 reserved | 0 already held for this account (idempotent per request id) | -1 room taken: the account's "
+        "live holds grew more than `slack` past `base_held` (the decision's view; slack < 0 = no check); releases "
+        "a hold the same request had on another account first",
         "strategy",
     ),
     "kc_heartbeat": OpSpec(

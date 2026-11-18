@@ -21,6 +21,10 @@ PIN_TTL_MS = 3_600_000
 NO_GIFT = "-"  # gift id placeholder for the gift_spend key when the hold is not on a gift lane
 
 
+class RoomTaken(Exception):
+    """Concurrent holds took the room the decision saw; decide again on a fresh view."""
+
+
 @cache
 def source(op: str) -> str:
     lua = resources.files("keyconnect_plugin.ledger") / "lua"
@@ -59,13 +63,17 @@ class Ledger:
         unit: str,
         now_ms: int,
         ttl_ms: int = RESERVATION_TTL_MS,
+        base_held: float = 0.0,
+        slack: float | None = None,
     ) -> bool:
+        """True reserved, False already held here; `RoomTaken` when holds grew past `slack` since the read."""
         ks = [*self._resv_keys(request_id, account_id), keys.inflight(account_id=account_id)]
-        return bool(
-            await self._run(
-                "kc_reserve", ks, [request_id, account_id, user_id, lane, _num(amount), unit, now_ms, ttl_ms]
-            )
-        )
+        check = -1.0 if slack is None else slack
+        args = [request_id, account_id, user_id, lane, _num(amount), unit, now_ms, ttl_ms, _num(base_held), _num(check)]
+        got = await self._run("kc_reserve", ks, args)
+        if got == -1:
+            raise RoomTaken(account_id)
+        return bool(got)
 
     async def heartbeat(self, request_id: str, account_id: str, now_ms: int, ttl_ms: int = RESERVATION_TTL_MS) -> bool:
         return bool(

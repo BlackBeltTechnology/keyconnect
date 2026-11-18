@@ -348,3 +348,34 @@ async def test_degraded_when_ledger_unavailable(gw, seed, monkeypatch, caplog):
     chosen = await gw.h.route(CLAUDE, {"litellm_call_id": "req-1"})
     assert chosen["model_info"]["id"] == "dep-OWN"
     assert "shared sources disabled" in caplog.text
+
+
+async def _race(gw, monkeypatch, amount, now, times=1):
+    """Another request's hold lands on A between the strategy's read and its reserve (`times` reads)."""
+    real, n = hooks.state.load, {"left": times}
+
+    async def load(*a, **kw):
+        snap = await real(*a, **kw)
+        if n["left"]:
+            n["left"] -= 1
+            await gw.h.ledger.reserve(f"race-{n['left']}", "A", "maya", "spare", amount, "pct", now)
+        return snap
+
+    monkeypatch.setattr(hooks.state, "load", load)
+
+
+async def test_reserve_race_within_slack_still_reserves(gw, monkeypatch, seed):
+    # 7.52 (P201) logic: limit 60, used 10, 0.5 reservation -> 49.5 of holds may land meanwhile
+    await _race(gw, monkeypatch, 1.0, seed.NOW)
+    _, chosen = await call(gw)
+    assert chosen["model_info"]["id"] == "dep-A"
+    assert "req-1" in await gw.r.hgetall(keys.account_reservations(account_id="A"))
+
+
+async def test_reserve_race_past_the_limit_decides_again_and_refuses(gw, monkeypatch, seed):
+    # 7.52 (P201) logic: a 49.6 hold lands after the read; the atomic reserve refuses, the fresh decision has no room
+    await _race(gw, monkeypatch, 49.6, seed.NOW)
+    with pytest.raises(Exception) as ei:
+        await call(gw)
+    assert ei.value.type == "keyconnect_no_room"
+    assert "req-1" not in await gw.r.hgetall(keys.account_reservations(account_id="A"))

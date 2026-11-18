@@ -8,6 +8,7 @@ Nothing with room: 429 `keyconnect_no_room` with Retry-After = the earliest rese
 unavailable) serves only the caller's own accounts.
 """
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
 
@@ -15,6 +16,7 @@ from keyconnect_plugin import quota as q
 from keyconnect_plugin.events import Source
 
 SPARE = "spare"
+RACE_HOLDER = "\x00race"  # stands for holds other requests write between the read and the reserve
 DEFAULT_RETRY_AFTER_S = 60
 
 
@@ -72,6 +74,35 @@ def estimate(a: q.Account, snap: Snapshot) -> float:
         return 1.0
     rate = min(a.windows, key=lambda w: w.length_s).rate if a.windows else None
     return q.estimate_pct(list(snap.history_weighted), rate)
+
+
+def _still_ok(c: Choice, caller: str, extra: float, now_ms: int) -> bool:
+    a = c.account
+    if extra:
+        a = dataclasses.replace(a, holds=(*a.holds, q.Hold(RACE_HOLDER, c.lane, extra)))
+    if c.sticky:
+        return q.pinned_may(a, caller, c.amount, now_ms)
+    if c.gift_id:
+        g = next(g for g in a.gifts if g.gift_id == c.gift_id)
+        return q.gift_may(a, g, caller, c.amount, now_ms)
+    return q.spare_may(a, caller, c.amount, now_ms)
+
+
+def hold_slack(c: Choice, caller: str, now_ms: int) -> float | None:
+    """How much other people's holds on the account may grow between the decision's read and its reserve while
+    the choice still passes its gate (7.52: the reserve re-checks it atomically). None = no hold-based gate."""
+    a = c.account
+    if c.lane == "own" or a.unit == "slot" or (c.sticky and caller == a.owner):
+        return None
+    lo, hi = 0.0, 100.0 if a.unit == "pct" else max(a.weekly_budget_usd, c.amount)
+    if _still_ok(c, caller, hi, now_ms):
+        return hi
+    if not _still_ok(c, caller, lo, now_ms):
+        return 0.0
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _still_ok(c, caller, mid, now_ms) else (lo, mid)
+    return lo
 
 
 def default_queue(snap: Snapshot) -> tuple[str, ...]:
