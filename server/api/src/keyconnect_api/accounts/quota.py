@@ -9,6 +9,8 @@
 - `poll_due`: every 15 min per account, shared accounts on percent plans whose usage is unknown (no snapshot,
   or one older than min(2 window lengths, 2 h)). Nobody records who waits, so a shared account with unknown
   usage counts as waited for (build log decision). Accounts without a usage endpoint are never polled.
+- `usage_flips`: each runner tick, one `account.changed` (owner + group) when a shared account's usage turns
+  unknown (a snapshot crossed its freshness bound) or known again (fresh snapshot), so open views converge (F208).
 """
 
 import asyncio
@@ -27,7 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from ..db.models import Account, AccountCredential, QuotaSnapshot
-from . import definitions, oauth
+from . import definitions, oauth, refresh
 from .service import Deps
 
 log = logging.getLogger("keyconnect.accounts.quota")
@@ -205,6 +207,36 @@ async def _unknown(deps: Deps) -> list[uuid.UUID]:
             if not ws or any(stale(w.window, w.observed_at.timestamp(), now) for w in ws):
                 out.append(a.id)
     return out
+
+
+def _usage_key(account_id: uuid.UUID) -> str:
+    return f"kc:api:usage_known:{account_id}"
+
+
+async def usage_flips(deps: Deps) -> list[uuid.UUID]:
+    """Shared accounts whose usage turned known <-> unknown since the last look (as `views` shows it: any snapshot
+    past min(2 window lengths, 2 h)); each gets one `account.changed` with `usage_known` to the owner and the group
+    (their "Ask <owner>" rows). The last state sits in redis-kc and SET ... GET swaps it atomically, so one
+    transition is sent once across replicas; the first look at an account sends nothing."""
+    now = deps.now()
+    async with deps.sessions() as s:
+        accounts = list((await s.execute(select(Account).where(Account.sharing_enabled.is_(True)))).scalars())
+        ids = [a.id for a in accounts]
+        snaps = (await s.execute(select(QuotaSnapshot).where(QuotaSnapshot.account_id.in_(ids)))).scalars()
+        unknown = {q.account_id for q in snaps if stale(q.window, q.observed_at.timestamp(), now)}
+    flipped: dict[uuid.UUID, bool] = {}
+    for aid in ids:
+        known = "0" if aid in unknown else "1"
+        old = await deps.redis.set(_usage_key(aid), known, get=True, ex=30 * 86400)
+        if old is not None and old != known:
+            flipped[aid] = known == "1"
+    if flipped:
+        async with deps.sessions() as s, s.begin():
+            for aid, known_now in flipped.items():
+                a = await s.get(Account, aid)
+                if a is not None:
+                    await refresh.notify_status(s, a, usage_known=known_now)
+    return list(flipped)
 
 
 async def _claim(deps: Deps, account_id: uuid.UUID) -> bool:

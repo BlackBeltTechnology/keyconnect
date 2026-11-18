@@ -115,10 +115,10 @@ async def _push(deps: Deps, session: AsyncSession, a: Account, cred: AccountCred
         cred.last_error = "deployment_write"
 
 
-async def notify_status(session: AsyncSession, a: Account) -> None:
+async def notify_status(session: AsyncSession, a: Account, **extra: Any) -> None:
     """`account.changed` to the owner and every member of the account's group (their "Ask <owner>" rows follow it,
-    subscription-accounts "Sign in again only on a revoked grant")."""
-    payload = {"account_id": str(a.id), "status": a.status}
+    subscription-accounts "Sign in again only on a revoked grant"); `extra` joins the payload."""
+    payload = {"account_id": str(a.id), "status": a.status, **extra}
     members = [a.owner_id]
     if a.group_id:
         q = select(User.id).where(User.group_id == a.group_id, User.id != a.owner_id).order_by(User.id)

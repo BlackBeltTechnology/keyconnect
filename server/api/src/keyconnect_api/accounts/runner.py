@@ -90,6 +90,7 @@ async def tick(deps: Deps) -> None:
     await refresh.push_unsynced_due(deps)
     await disconnect.retry_due(deps)
     await quota.poll_due(deps)
+    await quota.usage_flips(deps)
     await allowlist.check_due(deps)
     last = float(_state.get("expiry_checked", 0.0))  # type: ignore[arg-type]
     if deps.now() - last >= EXPIRY_CHECK_S:

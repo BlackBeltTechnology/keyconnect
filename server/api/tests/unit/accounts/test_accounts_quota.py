@@ -191,3 +191,33 @@ async def test_quota_headers_follow_the_active_db_definition(deps, fake_oauth):
         a = await s.get(Account, aid)
         await store.mirror(deps.redis, a, None)
     assert await deps.redis.hget(keys.account(account_id=str(aid)), "quota_headers") == "codex"
+
+
+# ---------------------------------------------------------------- usage known <-> unknown (7.57 server half)
+async def test_usage_flip_tells_owner_and_group_once_per_transition(deps, fake_oauth, clock, monkeypatch):
+    # F208: Ben's row (and Priya's "Ask Ben") follow the snapshot crossing the 2 h bound and a fresh one arriving,
+    # with no reload: one `account.changed` per transition to Ben and Priya (same group), none to Ana (other group)
+    from keyconnect_api.identity import tenancy
+
+    sent: list[tuple[str, str, dict]] = []
+
+    async def fake_notify(session, user_id, type_, payload, dedupe_key=None):
+        sent.append((user_id, str(type_), payload))
+
+    monkeypatch.setattr(tenancy, "notify", fake_notify)
+    aid = await _claude(deps, fake_oauth)
+    now_ms = int(clock.t * 1000)
+    await quota.record(deps, aid, [WindowReading("5h", 40, now_ms + 3_600_000, 18_000)], "header")
+    assert await quota.usage_flips(deps) == []  # first look: nothing changed for a view already open
+    clock.advance(2 * 3600 - 1)
+    assert await quota.usage_flips(deps) == []
+    clock.advance(2)  # snapshot older than min(2 x 5 h, 2 h): unknown
+    assert await quota.usage_flips(deps) == [aid]
+    assert sorted((u, t) for u, t, _ in sent) == [("ben", "account.changed"), ("priya", "account.changed")]
+    assert sent[0][2] == {"account_id": str(aid), "status": "active", "usage_known": False}
+    sent.clear()
+    assert await quota.usage_flips(deps) == [] and sent == []  # once per transition
+    now_ms = int(clock.t * 1000)
+    await quota.record(deps, aid, [WindowReading("5h", 45, now_ms + 3_600_000, 18_000)], "header")
+    assert await quota.usage_flips(deps) == [aid]
+    assert {u for u, _, _ in sent} == {"ben", "priya"} and sent[0][2]["usage_known"] is True
