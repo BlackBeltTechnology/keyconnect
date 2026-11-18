@@ -196,7 +196,7 @@ async def provider(kind: str, size: int | None) -> dict:
     srv = await serve(behaviour)
     port = srv.sockets[0].getsockname()[1]
     rss0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    client = oauth.ProviderClient(httpx.AsyncClient(transport=Deliver(port), timeout=oauth.TIMEOUT_S))
+    client = oauth.ProviderClient(transport=Deliver(port), resolver=public)  # the SSRF guard path (14.2 M4)
     t0 = time.monotonic()
     try:
         got = await (client.usage(d, "tok") if kind == "usage" else client.refresh(d, "rt"))

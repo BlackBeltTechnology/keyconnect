@@ -48,6 +48,13 @@ def _clock(s: settings_mod.Settings) -> Callable[[], float]:
     return lambda: kc_clock.now(sync)
 
 
+def _test_private_hosts(s: settings_mod.Settings) -> frozenset[str]:
+    """L2 overlays only: the fake OAuth app lives on the compose network (never honoured without the test clock)."""
+    if not s.test_clock:
+        return frozenset()
+    return frozenset(h.strip() for h in s.test_outbound_private_hosts.split(",") if h.strip())
+
+
 def get() -> Deps:
     d = _state.get("deps")
     if d is None:
@@ -56,7 +63,7 @@ def get() -> Deps:
             sessions=identity_store.sessions(),
             redis=ledger_client.connect(s.redis_url, timeout_s=5),
             litellm=LiteLLM(s.litellm_url, s.require("litellm_master_key")),
-            provider=ProviderClient(),
+            provider=ProviderClient(private_hosts=_test_private_hosts(s)),
             ring=KeyRing.from_settings(s),
             clock=_clock(s),
         )

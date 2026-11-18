@@ -33,6 +33,7 @@ services:
   keyconnect-api:
     environment:
       SSL_CERT_FILE: /certs/bundle.pem
+      KEYCONNECT_TEST_OUTBOUND_PRIVATE_HOSTS: fake-oauth  # provider calls go through the SSRF guard (14.2 M4)
       LITELLM_URL: http://litellm-fault:4000
     volumes:
       - fake-oauth-certs:/certs:ro

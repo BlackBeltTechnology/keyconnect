@@ -72,7 +72,7 @@ class Identity(_M):
 
     source: Literal["token", "access_jwt", "id_jwt", "userinfo"]
     path: list[str]
-    url: str | None = None
+    url: str | None = Field(default=None, pattern=r"^https://")
     headers: dict[str, str] = {}
 
 
@@ -90,6 +90,8 @@ class Deployment(_M):
     custom_llm_provider: str | None = None
     api_base: str | None = None
     api_base_from_exchange: list[str] | None = None  # Copilot: `endpoints.api` of the exchange answer
+    # hosts that `api_base_from_exchange` may name (`.githubcopilot.com`: that domain and its subdomains); https
+    api_base_hosts: list[str] = []
     extra_headers: dict[str, str] = {}
     # LiteLLM capability flags for every model of the deployment (`supports_reasoning`): an `openai/*` or
     # `anthropic/*` deployment of another vendor's models has no cost-map entry to answer them
@@ -98,7 +100,7 @@ class Deployment(_M):
 
 class Quota(_M):
     headers: Literal["anthropic_unified", "codex", "none"] = "none"
-    usage_url: str | None = None
+    usage_url: str | None = Field(default=None, pattern=r"^https://")
     usage_headers: dict[str, str] = {}
     usage_format: Literal["anthropic", "wham", "copilot"] | None = None  # body shape of `usage_url`
 
@@ -106,7 +108,7 @@ class Quota(_M):
 class Models(_M):
     """The provider's model list (gateway-runtime "Per-account model allow-list"), asked with the account's token."""
 
-    url: str
+    url: str = Field(pattern=r"^https://")
     headers: dict[str, str] = {}
     auth: Literal["bearer", "x-api-key"] = "bearer"
     format: Literal["data", "google"] = "data"  # `data[].id` (Anthropic, OpenAI-style) | `models[].name`

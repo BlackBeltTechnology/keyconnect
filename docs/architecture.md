@@ -209,6 +209,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_RATELIMIT_LOGINS_PER_10MIN` | `10000` | All IPs: sign-in starts (bounds login records in redis-kc) |
 | `KEYCONNECT_ENCRYPTION_KEY` | secret | `<key_id>:<base64 32 bytes>` AES-256-GCM |
 | `KEYCONNECT_ENCRYPTION_KEYS_OLD` | secret | Retired keys, decrypt only |
+| `KEYCONNECT_TEST_OUTBOUND_PRIVATE_HOSTS` | empty | Tests only (needs `KEYCONNECT_TEST_CLOCK`): provider hosts (fake OAuth) allowed on private addresses |
 | `ARTIFICIAL_ANALYSIS_API_KEY` | secret | Model insight |
 | `KEYCONNECT_ALERT_WEBHOOK_URL` | secret | Operator alerts |
 | `KEYCONNECT_ALERT_INTERVAL_S` | `60` | Operator alert evaluation and send interval (WP-websec) |

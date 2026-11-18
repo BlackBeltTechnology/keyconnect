@@ -100,6 +100,11 @@ class Settings:
     encryption_keys_old: str | None = _s(
         "KEYCONNECT_ENCRYPTION_KEYS_OLD", "Comma list of retired `<key_id>:<base64>` keys, decrypt only."
     )
+    test_outbound_private_hosts: str = _v(
+        "KEYCONNECT_TEST_OUTBOUND_PRIVATE_HOSTS",
+        "",
+        "Tests only (with KEYCONNECT_TEST_CLOCK): comma list of provider hosts allowed on compose-network addresses.",
+    )
     # ---- kpi and alerts (WP-kpi, WP-websec)
     aa_api_key: str | None = _s("ARTIFICIAL_ANALYSIS_API_KEY", "Shared Artificial Analysis key (model insight).")
     alert_webhook_url: str | None = _s("KEYCONNECT_ALERT_WEBHOOK_URL", "Operator alert webhook (may embed a token).")

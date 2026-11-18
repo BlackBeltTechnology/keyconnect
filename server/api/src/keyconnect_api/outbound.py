@@ -3,7 +3,8 @@
 Every fetch: host on the caller's allowlist, `https` only, every resolved address public (no private,
 link-local, loopback, ULA, ...), the connection made to the validated address (Host header and TLS SNI keep
 the name, so the certificate is checked against it), no redirects, 30 s total timeout, body size cap.
-Internal services (LiteLLM, Keycloak, Redis) and the operator webhook do not use this module.
+Internal services (LiteLLM, Keycloak, Redis) and the operator webhook do not use this module. Provider calls
+(accounts `ProviderClient`, security review 14.2 M4) use it with the hosts of the provider definition.
 """
 
 import asyncio
@@ -33,6 +34,7 @@ class Policy:
     hosts: frozenset[str]
     max_bytes: int
     timeout_s: float = 30.0
+    private_ok: frozenset[str] = frozenset()  # tests only: hosts allowed to resolve to non-public addresses
 
 
 async def system_resolve(host: str) -> list[str]:
@@ -61,6 +63,7 @@ async def fetch(
     method: str = "GET",
     headers: dict[str, str] | None = None,
     json: object = None,
+    content: bytes | None = None,
     resolver: Resolver = system_resolve,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> httpx.Response:
@@ -78,7 +81,7 @@ async def fetch(
     if not addrs:
         raise _refuse(host, "no address")
     for a in addrs:
-        if not ipaddress.ip_address(a).is_global:
+        if not ipaddress.ip_address(a).is_global and host not in policy.private_ok:
             raise _refuse(host, f"non-public address {a}")
     target = u.copy_with(host=addrs[0])
     hdrs = {**(headers or {}), "host": u.netloc.decode()}
@@ -87,7 +90,9 @@ async def fetch(
         timeout=policy.timeout_s,
         follow_redirects=False,
     ) as client:
-        req = client.build_request(method, target, headers=hdrs, json=json, extensions={"sni_hostname": host})
+        req = client.build_request(
+            method, target, headers=hdrs, json=json, content=content, extensions={"sni_hostname": host}
+        )
         try:
             async with asyncio.timeout(policy.timeout_s):
                 resp = await client.send(req, stream=True)

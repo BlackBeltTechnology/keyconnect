@@ -1,7 +1,10 @@
 """Provider OAuth on the server: PKCE, authorize URL, loopback redirect check, code exchange, refresh,
 device code (RFC 8628), Copilot token exchange, provider account id (subscription-accounts).
 
-Every call goes out with a 30 s timeout and a 5,000,000-byte answer cap (gap G10). Provider error text
+Every call goes through the outbound guard (`outbound.fetch`, security review 14.2 M4): only the hosts of the
+definition's own URLs, https, every resolved address public, the connection pinned to the checked address, no
+redirects, a 30 s timeout and a 5,000,000-byte answer cap (gap G10). A Copilot `api_base` from the exchange
+answer must be https on the definition's `apiBaseHosts`. Provider error text
 never leaves this module: errors carry only a class (`invalid_grant` = needs login, `invalid_client` =
 retry + operator alert, `retry` = everything else, gap G31).
 """
@@ -16,6 +19,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 
+from .. import outbound
 from .definitions import Definition
 
 TIMEOUT_S = 30.0
@@ -155,41 +159,93 @@ def classify(status: int | None, body: dict[str, Any] | None) -> ErrorKind:
 
 
 # ---------------------------------------------------------------- HTTP
-class ProviderClient:
-    """Talks to provider endpoints. Tests pass an `httpx.AsyncClient` on the fake OAuth app."""
+def provider_hosts(d: Definition) -> frozenset[str]:
+    """The outbound allowlist of one provider: the hosts of every URL its definition calls."""
+    urls = [
+        *((d.oauth.token_url,) if d.oauth else ()),
+        *((d.device.device_code_url, d.device.token_url) if d.device else ()),
+        *((d.exchange.url,) if d.exchange else ()),
+        *((d.identity.url,) if d.identity and d.identity.url else ()),
+        *((d.quota.usage_url,) if d.quota.usage_url else ()),
+        *((d.models.url,) if d.models else ()),
+    ]
+    return frozenset(h for u in urls if (h := urlsplit(u).hostname))
 
-    def __init__(self, http: httpx.AsyncClient | None = None):
-        self.http = http or httpx.AsyncClient(timeout=TIMEOUT_S, follow_redirects=False)
+
+def api_base_allowed(d: Definition, base: str) -> bool:
+    """https, no userinfo or port tricks, host equal to an `apiBaseHosts` entry or under a `.domain` entry."""
+    u = urlsplit(base)
+    host = u.hostname or ""
+    if u.scheme != "https" or u.username or u.password or u.port not in (None, 443) or not host:
+        return False
+    return any(host == h.lstrip(".") or (h.startswith(".") and host.endswith(h)) for h in d.deployment.api_base_hosts)
+
+
+class ProviderClient:
+    """Talks to provider endpoints through the outbound guard. Tests pass a transport (the fake OAuth app) and a
+    resolver; `private_hosts` (L2 overlays only) may resolve to compose-network addresses."""
+
+    def __init__(
+        self,
+        transport: httpx.AsyncBaseTransport | None = None,
+        resolver: outbound.Resolver = outbound.system_resolve,
+        private_hosts: frozenset[str] = frozenset(),
+    ):
+        self.transport, self.resolver, self.private_hosts = transport, resolver, private_hosts
 
     async def _send(
-        self, method: str, url: str, *, form: dict | None = None, js: dict | None = None, headers: dict | None = None
+        self,
+        d: Definition,
+        method: str,
+        url: str,
+        *,
+        form: dict | None = None,
+        js: dict | None = None,
+        headers: dict | None = None,
     ) -> tuple[int, dict[str, Any]]:
-        status, body, _ = await self._send_h(method, url, form=form, js=js, headers=headers)
+        status, body, _ = await self._send_h(d, method, url, form=form, js=js, headers=headers)
         return status, body
 
     async def _send_h(
-        self, method: str, url: str, *, form: dict | None = None, js: dict | None = None, headers: dict | None = None
+        self,
+        d: Definition,
+        method: str,
+        url: str,
+        *,
+        form: dict | None = None,
+        js: dict | None = None,
+        headers: dict | None = None,
     ) -> tuple[int, dict[str, Any], httpx.Headers]:
         h = {"Accept": "application/json", **(headers or {})}
+        content = None
+        if form is not None:
+            content = urlencode(form).encode()
+            h["Content-Type"] = "application/x-www-form-urlencoded"
+        policy = outbound.Policy(provider_hosts(d), MAX_BYTES, TIMEOUT_S, self.private_hosts)
         try:
-            async with self.http.stream(method, url, data=form, json=js, headers=h, timeout=TIMEOUT_S) as r:
-                buf = bytearray()
-                async for chunk in r.aiter_bytes():
-                    buf += chunk
-                    if len(buf) > MAX_BYTES:
-                        raise ProviderError("retry", "answer too large", r.status_code)
-                status, rh = r.status_code, r.headers
-        except httpx.HTTPError as e:
-            raise ProviderError("retry", type(e).__name__) from e
+            r = await outbound.fetch(
+                url,
+                policy,
+                method=method,
+                headers=h,
+                json=js,
+                content=content,
+                resolver=self.resolver,
+                transport=self.transport,
+            )
+        except outbound.OutboundRefused as e:
+            raise ProviderError("retry", "host refused") from e
+        except outbound.OutboundFailed as e:
+            raise ProviderError("retry", "answer too large" if "body over" in str(e) else "transport") from e
         try:
-            body = json.loads(buf) if buf else {}
+            body = json.loads(r.content) if r.content else {}
         except ValueError:
             body = {}
-        return status, body if isinstance(body, dict) else {"_": body}, rh
+        return r.status_code, body if isinstance(body, dict) else {"_": body}, r.headers
 
     async def _token_call(self, d: Definition, url: str, fields: dict[str, str], fmt: str) -> TokenSet:
         status, body = await self._send(
-            "POST", url, form=fields if fmt == "form" else None, js=fields if fmt == "json" else None
+            d, "POST", url, form=fields if fmt == "form" else None, js=fields if fmt == "json" else None
         )
         if status >= 400 or "error" in body or not body.get("access_token"):
             raise ProviderError(classify(status, body), f"token endpoint {status}", status)
@@ -229,7 +285,7 @@ class ProviderClient:
         dv = d.device
         assert dv is not None
         f = {"client_id": dv.client_id, **({"scope": dv.scope} if dv.scope else {})}
-        status, b = await self._send("POST", dv.device_code_url, form=f, headers=dv.headers)
+        status, b = await self._send(d, "POST", dv.device_code_url, form=f, headers=dv.headers)
         if status >= 400 or not b.get("device_code"):
             raise ProviderError(classify(status, b), f"device code {status}", status)
         return DeviceStart(
@@ -248,7 +304,7 @@ class ProviderClient:
             "device_code": device_code,
             "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
         }
-        status, b = await self._send("POST", dv.token_url, form=f, headers=dv.headers)
+        status, b = await self._send(d, "POST", dv.token_url, form=f, headers=dv.headers)
         err = b.get("error")
         if b.get("access_token") and not err:
             exp = b.get("expires_in")
@@ -267,14 +323,16 @@ class ProviderClient:
         """Copilot token exchange. A GitHub 401 means the GitHub grant is gone (needs login, G31)."""
         ex = d.exchange
         assert ex is not None
-        status, b = await self._send("GET", ex.url, headers={**ex.headers, "Authorization": f"token {github_token}"})
+        status, b = await self._send(d, "GET", ex.url, headers={**ex.headers, "Authorization": f"token {github_token}"})
         if status == 401:
             raise ProviderError("invalid_grant", "exchange 401", status)
         if status >= 400 or not b.get("token") or not b.get("expires_at"):
             raise ProviderError("retry", f"exchange {status}", status)
         path = d.deployment.api_base_from_exchange
         base = _dig(b, path) if path else None
-        return Exchanged(b["token"], float(b["expires_at"]), base if isinstance(base, str) else None)
+        if base is not None and not (isinstance(base, str) and api_base_allowed(d, base)):
+            raise ProviderError("retry", "exchange api_base not allowed", status)  # never written to LiteLLM
+        return Exchanged(b["token"], float(b["expires_at"]), base)
 
     async def usage(self, d: Definition, token: str) -> dict[str, Any]:
         """The provider's usage endpoint (quota snapshots). Copilot takes the GitHub token (`token` scheme)."""
@@ -282,7 +340,7 @@ class ProviderClient:
         assert q.usage_url
         scheme = "token" if d.exchange is not None else "Bearer"
         status, b = await self._send(
-            "GET", q.usage_url, headers={**q.usage_headers, "Authorization": f"{scheme} {token}"}
+            d, "GET", q.usage_url, headers={**q.usage_headers, "Authorization": f"{scheme} {token}"}
         )
         if status >= 400:
             raise ProviderError("retry", f"usage {status}", status)
@@ -295,7 +353,7 @@ class ProviderClient:
         h = {**m.headers, **({"x-api-key": token} if m.auth == "x-api-key" else {"Authorization": f"Bearer {token}"})}
         if etag:
             h["If-None-Match"] = etag
-        status, b, rh = await self._send_h("GET", m.url, headers=h)
+        status, b, rh = await self._send_h(d, "GET", m.url, headers=h)
         if status == 304:
             return None, etag
         if status >= 400:
@@ -314,7 +372,9 @@ class ProviderClient:
         else:
             assert idn.url
             auth = "token" if d.exchange else "Bearer"
-            status, b = await self._send("GET", idn.url, headers={**idn.headers, "Authorization": f"{auth} {t.access}"})
+            status, b = await self._send(
+                d, "GET", idn.url, headers={**idn.headers, "Authorization": f"{auth} {t.access}"}
+            )
             if status >= 400:
                 raise ProviderError("retry", f"userinfo {status}", status)
             v = _dig(b, idn.path)

@@ -34,9 +34,12 @@ def fake_oauth() -> FakeOAuth:
 
 @pytest.fixture
 async def provider(fake_oauth):
-    http = httpx.AsyncClient(transport=httpx.ASGITransport(app=fake_oauth.app))
-    yield ProviderClient(http)
-    await http.aclose()
+    async def public(host: str) -> list[str]:
+        return ["93.184.216.34"]  # the guard's address check passes; the transport delivers to the fake
+
+    transport = httpx.ASGITransport(app=fake_oauth.app)
+    yield ProviderClient(transport=transport, resolver=public)
+    await transport.aclose()
 
 
 @pytest.fixture

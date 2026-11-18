@@ -1,6 +1,6 @@
 {
   "id": "copilot",
-  "version": 2,
+  "version": 3,
   "name": "GitHub Copilot",
   "family": "github-copilot",
   "login": "device",
@@ -42,6 +42,9 @@
     "apiBaseFromExchange": [
       "endpoints",
       "api"
+    ],
+    "apiBaseHosts": [
+      ".githubcopilot.com"
     ],
     "extraHeaders": {
       "copilot-integration-id": "vscode-chat",
