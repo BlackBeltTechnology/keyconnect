@@ -806,7 +806,8 @@ def estimate_cost(model: str, usage: dict[str, int]) -> float | None:
     p_in = float(top["input_cost_per_token"])
     p_out = float(top.get("output_cost_per_token") or 0.0)
     p_cache = float(top.get("cache_read_input_token_cost") or p_in)
-    return usage["input"] * p_in + usage["output"] * p_out + usage["cache_read"] * p_cache
+    cached = min(usage["cache_read"], usage["input"])  # input tokens include the cached ones: count them once
+    return (usage["input"] - cached) * p_in + cached * p_cache + usage["output"] * p_out
 
 
 PROXY_HOP_HEADERS = frozenset({"x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-real-ip"})

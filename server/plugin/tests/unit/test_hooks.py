@@ -683,6 +683,17 @@ def test_e3015_no_priced_sibling_uses_the_highest_price_of_any_family(priced):
     assert hooks.estimate_cost("newco/model-1", usage) == pytest.approx(75.0)
 
 
+def test_unknown_price_counts_cached_tokens_once(priced):
+    # input tokens include the cached ones: (input - cached) x input + cached x cache-read + output x output
+    priced["claude-opus-4"]["cache_read_input_token_cost"] = 1.5e-6
+    usage = {"input": 1_000_000, "output": 100_000, "cache_read": 400_000}
+    want = 600_000 * 15e-6 + 400_000 * 1.5e-6 + 100_000 * 75e-6  # 9 + 0.6 + 7.5
+    assert hooks.estimate_cost("anthropic/claude-new-9", usage) == pytest.approx(want)
+    # sibling without a cache price: cached tokens at the input price, still once
+    usage = {"input": 1_000_000, "output": 0, "cache_read": 400_000}
+    assert hooks.estimate_cost("newco/model-1", usage) == pytest.approx(75.0)
+
+
 async def test_unknown_model_cost_is_recorded_as_estimate(gw, priced, seed):
     await gw.r.sadd(keys.account_models(account_id="A"), "anthropic/claude-new-9")
     data = {**request("req-u"), "model": "anthropic/claude-new-9"}
