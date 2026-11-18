@@ -13,6 +13,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import LitellmWriteLog
+from ..security import logscrub
 
 
 class LiteLLMError(RuntimeError):
@@ -47,7 +48,8 @@ class LiteLLM:
     ) -> Any:
         r = await self._http.request(method, self._base + path, json=body, params=params, headers=self._auth)
         if r.status_code >= 400:
-            raise LiteLLMError(r.status_code, r.text[:500])
+            # scrubbed: LiteLLM validation/DB errors may echo the request (provider tokens) into logs and the DB
+            raise LiteLLMError(r.status_code, logscrub.scrub(r.text[:4000])[:500])
         return r.json() if r.content else None
 
     async def write(

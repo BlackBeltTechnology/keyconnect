@@ -1,5 +1,6 @@
-"""Security review 14.2 L1: request-size caps and authentication before the body (M2), rate limits and the negative
-key cache on keyconnect-api's API-key routes `/v1/models*` and `/v1/messages/count_tokens` (M5).
+"""Security review 14.2 hardening (L1): request-size caps and authentication before the body (M2), rate limits
+and the negative key cache on keyconnect-api's API-key routes `/v1/models*` and `/v1/messages/count_tokens` (M5),
+scrubbed LiteLLM errors (L1), JWKS refetch limit (L4).
 
 Fake LiteLLM `/key/info` (httpx MockTransport) and fakeredis for the membership mirror and the rate-limit counters."""
 
@@ -140,3 +141,52 @@ def test_free_text_body_fields_have_length_caps():
         fields = {k: v for k, v in base.items() if k in model.model_fields}
         with pytest.raises(ValidationError):
             model(**(fields | {field: "x" * 10_000}))
+
+
+async def test_litellm_error_text_is_scrubbed_before_it_is_kept():
+    """Security review 14.2 L1: a LiteLLM error echoing the request never carries a provider token into the
+    `litellm_write_log.error` column or a log line."""
+    from keyconnect_api.litellm_admin.client import LiteLLMError
+
+    echo = (
+        '{"detail": {"input": {"api_key": "gho_ABCDEFabcdef0123456789xyz",'
+        ' "x": "AIzaSyABCDEFabcdef0123456789abcdef01234"}}}'
+    )
+    ll = LiteLLM(
+        "http://litellm",
+        "mk",
+        httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(422, text=echo))),
+    )
+    with pytest.raises(LiteLLMError) as e:
+        await ll.call("POST", "/model/new", {"x": 1})
+    assert "ABCDEFabcdef0123456789" not in str(e.value) and "422" in str(e.value)
+
+
+async def test_unknown_kids_refetch_the_jwks_at_most_once_per_30s(monkeypatch):
+    """Security review 14.2 L4: tokens with random `kid`s do not turn into one Keycloak `/certs` call each."""
+    import jwt as pyjwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from keyconnect_api import settings
+    from keyconnect_api.security import oidc as oidc_mod
+
+    calls = []
+
+    def certs(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"keys": []})
+
+    now = [100.0]
+    monkeypatch.setattr(oidc_mod.time, "monotonic", lambda: now[0])
+    o = oidc_mod.OIDC(
+        settings.load({"KEYCONNECT_DOMAIN": "kc.test"}), httpx.AsyncClient(transport=httpx.MockTransport(certs))
+    )
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    for i in range(5):
+        token = pyjwt.encode({"sub": "x"}, key, algorithm="RS256", headers={"kid": f"random-{i}"})
+        with pytest.raises(oidc_mod.TokenInvalid):
+            await o.verify(token)
+    assert len(calls) == 1
+    now[0] += 31
+    with pytest.raises(oidc_mod.TokenInvalid):
+        await o.verify(pyjwt.encode({"sub": "x"}, key, algorithm="RS256", headers={"kid": "late"}))
+    assert len(calls) == 2

@@ -324,15 +324,15 @@ def _fail(login: PendingLogin, message: str) -> None:
     login.options = {**login.options, "message": message}
 
 
-async def _duplicate(deps: Deps, session: AsyncSession, login: PendingLogin, d: Definition) -> None:
-    """Generic answer, audited; the 6th within a rolling hour is HTTP 429 (G6)."""
+async def _dup_attempt(deps: Deps, session: AsyncSession, user_id: str, d: Definition) -> int | None:
+    """One duplicate attempt, audited; the Retry-After seconds when it is the 6th within a rolling hour (G6)."""
     now_ms = int(deps.now() * 1000)
-    k = keys.api_dup_attempts(user_id=login.user_id)
+    k = keys.api_dup_attempts(user_id=user_id)
     await deps.redis.zremrangebyscore(k, 0, now_ms - 3_600_000)
     recent = await deps.redis.zcard(k)
     audit.record(
         session,
-        actor=login.user_id,
+        actor=user_id,
         action="account.duplicate",
         source="app",
         object_type="provider",
@@ -340,14 +340,19 @@ async def _duplicate(deps: Deps, session: AsyncSession, login: PendingLogin, d: 
         after={"rate_limited": recent >= DUP_PER_HOUR},
     )
     if recent >= DUP_PER_HOUR:
-        _fail(login, DUPLICATE)
         oldest = await deps.redis.zrange(k, 0, 0, withscores=True)
-        retry = max(1, int((float(oldest[0][1]) + 3_600_000 - now_ms) / 1000)) if oldest else 3600
-        login.options = {**login.options, "retry_after": retry}  # 429 raised after the audit row commits
-        return
+        return max(1, int((float(oldest[0][1]) + 3_600_000 - now_ms) / 1000)) if oldest else 3600
     await deps.redis.zadd(k, {f"{now_ms}-{uuid.uuid4().hex[:6]}": now_ms})
     await deps.redis.expire(k, 3600)
+    return None
+
+
+async def _duplicate(deps: Deps, session: AsyncSession, login: PendingLogin, d: Definition) -> None:
+    """Generic answer, audited; the 6th within a rolling hour is HTTP 429 (G6)."""
+    retry = await _dup_attempt(deps, session, login.user_id, d)
     _fail(login, DUPLICATE)
+    if retry:
+        login.options = {**login.options, "retry_after": retry}  # 429 raised after the audit row commits
 
 
 async def _credential_for(
@@ -589,23 +594,29 @@ async def connect_api_key(
                 Account.family == d.family, Account.provider_account_id == ident, Account.status.notin_(store.GONE)
             )
         )
-        if taken.first() is not None:
-            raise _bad(DUPLICATE, 409, Code.CONFLICT)
-        try:
-            return await create_account(
-                deps,
-                session,
-                d,
-                owner_id=user_id,
-                group_id=group_id,
-                provider_account_id=ident,
-                payload={"api_key": key},
-                deploy_key=key,
-                expires_at=None,
-                refresh_lifetime_s=None,
-                api_base=None,
-                fee_usd=fee,
-                budget=budget,
-            )
-        except LiteLLMError as e:
-            raise _bad("The gateway did not accept the account. Try again.", 503, Code.UNAVAILABLE) from e
+        if taken.first() is not None:  # generic, audited, rate-limited like the OAuth path (D6)
+            retry = await _dup_attempt(deps, session, user_id, d)
+        else:
+            try:
+                return await create_account(
+                    deps,
+                    session,
+                    d,
+                    owner_id=user_id,
+                    group_id=group_id,
+                    provider_account_id=ident,
+                    payload={"api_key": key},
+                    deploy_key=key,
+                    expires_at=None,
+                    refresh_lifetime_s=None,
+                    api_base=None,
+                    fee_usd=fee,
+                    budget=budget,
+                )
+            except LiteLLMError as e:
+                raise _bad("The gateway did not accept the account. Try again.", 503, Code.UNAVAILABLE) from e
+    if retry:  # raised after the audit row commits
+        raise KeyConnectError(
+            429, Code.RATE_LIMITED, "Too many attempts. Try again later.", {"Retry-After": str(retry)}
+        )
+    raise _bad(DUPLICATE, 409, Code.CONFLICT)

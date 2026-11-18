@@ -200,6 +200,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
+          test -n "$UPDATER_PUBKEY" || { echo "::error::repository variable TAURI_UPDATER_PUBKEY is not set"; exit 1; }
           windows='{}'
           if [ -n "${WINDOWS_THUMBPRINT:-}" ]; then
             windows="{\"certificateThumbprint\":\"$WINDOWS_THUMBPRINT\",\"digestAlgorithm\":\"sha256\",\"timestampUrl\":\"http://timestamp.digicert.com\"}"

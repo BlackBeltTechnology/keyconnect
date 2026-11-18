@@ -18,11 +18,20 @@ JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1In0.c2lnbmF0dXJl"
         "key sk-kc-abcdef0123456789 created",
         '{"client_secret": "s3cr3t", "password": "hunter2"}',
         "GET /downloads/1.0/a.msi?exp=1&sig=deadbeef",
+        # security review 14.2 L1: provider token formats outside key=value
+        "copilot exchange stored gho_ABCDEFabcdef0123456789xyz for account",
+        "deployment says ghu_ABCDEFabcdef0123456789xyz",
+        "gemini AIzaSyABCDEFabcdef0123456789abcdef01234 rejected",
+        "google ya29.a0ABCDEF-abcdef_0123456789 expired",
+        '{"detail": "bad api_key tid=abcdef0123456789;exp=1700000000;sku=x:deadbeefcafe"}',
     ],
 )
 def test_secrets_are_redacted(line):
     out = logscrub.scrub(line)
-    for secret in (JWT, "abc.def-123", "C456", "S123", "abcdef0123456789", "s3cr3t", "hunter2", "deadbeef"):
+    for secret in (
+        JWT, "abc.def-123", "C456", "S123", "abcdef0123456789", "s3cr3t", "hunter2", "deadbeef",
+        "ABCDEFabcdef0123456789xyz", "SyABCDEFabcdef0123456789abcdef01234", "a0ABCDEF-abcdef_0123456789",
+    ):  # fmt: skip
         assert secret not in out
 
 

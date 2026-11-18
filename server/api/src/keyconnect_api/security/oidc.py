@@ -20,6 +20,7 @@ from ..settings import Settings
 
 ALGORITHMS = ["RS256"]
 JWKS_TTL_S = 300
+JWKS_REFETCH_MIN_S = 30.0
 
 
 class TokenInvalid(Exception):
@@ -140,7 +141,11 @@ class OIDC:
             raise KeycloakUnavailable(type(e).__name__) from e
 
     async def _jwk_set(self, force: bool = False) -> dict[str, Any]:
-        if force or not self._jwks or time.monotonic() - self._jwks_at > JWKS_TTL_S:
+        """Cached `JWKS_TTL_S`; an unknown `kid` (`force`) or an empty set refetches at most once per
+        `JWKS_REFETCH_MIN_S`, so random `kid`s cannot turn into one Keycloak call each."""
+        age = time.monotonic() - self._jwks_at
+        stale = self._jwks_at == 0.0 or age > JWKS_TTL_S
+        if stale or ((force or not self._jwks) and age >= JWKS_REFETCH_MIN_S):
             try:
                 r = await self.http.get(f"{self.internal}/certs")
                 r.raise_for_status()

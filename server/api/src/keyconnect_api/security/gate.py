@@ -7,6 +7,7 @@ routes are refused at the gate (spike 2.11).
 """
 
 import re
+from urllib.parse import unquote
 
 from fastapi import Request
 
@@ -43,6 +44,18 @@ def request_admin_host(s: Settings, request: Request) -> str | None:
     return admin_host(s, request.headers.get("host"))
 
 
+def _normal_path(path: str) -> str:
+    """The path as an upstream may read it: query dropped, percent-decoded until stable, `//` collapsed,
+    lower case (Starlette decodes `%6cogin` to `/login`)."""
+    p = path.split("?", 1)[0]
+    for _ in range(5):
+        q = unquote(p)
+        if q == p:
+            break
+        p = q
+    return re.sub(r"/{2,}", "/", p).lower()
+
+
 def blocked_path(host: str, s: Settings, path: str) -> bool:
     """LiteLLM login routes other than its Keycloak SSO are refused on the gateway host."""
-    return host == s.admin_hosts[0] and bool(LITELLM_LOGIN_PATHS.match(path))
+    return host == s.admin_hosts[0] and bool(LITELLM_LOGIN_PATHS.match(_normal_path(path)))

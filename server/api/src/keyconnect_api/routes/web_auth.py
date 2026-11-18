@@ -274,9 +274,17 @@ async def gate_callback(
     return resp
 
 
+LOGOUT_TOKEN_MAX_AGE_S = 120  # Keycloak posts at once; an older token is a replay
+
+
+def _fresh(iat: object, now: float) -> bool:
+    return isinstance(iat, int | float) and abs(now - float(iat)) <= LOGOUT_TOKEN_MAX_AGE_S
+
+
 @router.post("/api/keycloak/backchannel-logout", status_code=200, response_model=None)
 async def backchannel_logout(logout_token: Annotated[str, Form()]) -> None:
-    """Accepts only a realm-signed logout token (iss, aud, alg) and ends the matching session."""
+    """Accepts only a realm-signed, fresh (`iat` within 2 minutes) logout token (iss, aud, alg) and ends the
+    matching session."""
     rt = runtime.get()
     s = rt.settings
     bad = KeyConnectError(400, Code.INVALID_SIGNATURE, "Logout token not accepted")
@@ -295,6 +303,7 @@ async def backchannel_logout(logout_token: Annotated[str, Form()]) -> None:
         or not isinstance(events, dict)
         or BACKCHANNEL_EVENT not in events
         or not (claims.get("sid") or claims.get("sub"))
+        or not _fresh(claims.get("iat"), await rt.now())
     ):
         raise bad
     async with rt.db() as db:

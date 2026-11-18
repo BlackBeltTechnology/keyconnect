@@ -105,6 +105,21 @@ async def test_6_12_duplicate_generic_and_audited(deps, fake_oauth):
     assert await _count(deps, AuditEvent, AuditEvent.action == "account.duplicate") == 1
 
 
+async def test_pasted_key_duplicate_is_generic_audited_and_rate_limited(deps):
+    """Security review 14.2 L5 (D6): the API-key path answers duplicates like the OAuth path: generic 409,
+    audited, the 6th within an hour 429."""
+    await logins.connect_api_key(deps, "ben", "g-platform", "deepseek", "sk-ds-dup", 50, None)
+    for _ in range(5):
+        with pytest.raises(KeyConnectError) as e:
+            await logins.connect_api_key(deps, "priya", "g-platform", "deepseek", "sk-ds-dup", 50, None)
+        assert e.value.status == 409 and e.value.message == "This account can't be connected here"
+    with pytest.raises(KeyConnectError) as e:
+        await logins.connect_api_key(deps, "priya", "g-platform", "deepseek", "sk-ds-dup", 50, None)
+    assert e.value.status == 429 and int(e.value.headers["Retry-After"]) > 0
+    assert await _count(deps, AuditEvent, AuditEvent.action == "account.duplicate") == 6
+    assert await _count(deps, Account) == 1
+
+
 async def _admin_removed(deps, aid):
     """What the deployment reconcile does when an admin deleted the deployment (litellm_admin.deployments)."""
     async with deps.sessions() as s, s.begin():

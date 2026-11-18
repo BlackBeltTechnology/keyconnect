@@ -180,3 +180,14 @@ def test_every_third_party_action_is_pinned_to_a_commit_sha():
             if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", ref) or not re.search(r"#\s*\S", comment):
                 bad.append(f"{f.name}:{n}: {line.strip()}")
     assert not bad, bad
+
+
+def test_desktop_build_refuses_an_empty_updater_pubkey():
+    """Security review 14.2 L9: a missing `TAURI_UPDATER_PUBKEY` variable fails the build instead of shipping apps
+    that can never self-update."""
+    job = load("release.yml")["jobs"]["desktop"]
+    build = next(s for s in job["steps"] if "tauri build" in s.get("run", ""))
+    run = build["run"]
+    assert "UPDATER_PUBKEY" in build["env"]
+    check = run.index('test -n "$UPDATER_PUBKEY"')
+    assert check < run.index("tauri build")

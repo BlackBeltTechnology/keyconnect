@@ -334,6 +334,9 @@ async def test_backchannel_logout_validates_the_token(ws, client, keycloak, db):
         keycloak.sign({**base, "iss": "https://evil.example/auth/realms/keyconnect"}),
         keycloak.sign(base, alg="none"),
         keycloak.sign({**base, "events": {}}),
+        # security review 14.2 L3: stale (captured, replayed later) or undated tokens
+        keycloak.sign({**base, "iat": int(time.time()) - 600}),
+        keycloak.sign({k: v for k, v in base.items() if k != "iat"}),
     ]
     for token in bad:
         r = await client.post("/api/keycloak/backchannel-logout", data={"logout_token": token})

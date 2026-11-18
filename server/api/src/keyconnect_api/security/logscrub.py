@@ -2,7 +2,8 @@
 
 Installed once as a log-record factory, so it covers every logger (uvicorn access and error logs, app
 loggers, libraries). Access-log lines keep the path and drop the query string; elsewhere bearer values,
-JWTs, `sk-` keys and `name=value` secrets (tokens, codes, state, passwords, signatures) are redacted.
+JWTs, `sk-` keys, GitHub/Google/Copilot tokens and `name=value` secrets (tokens, codes, state, passwords,
+signatures) are redacted.
 """
 
 import logging
@@ -14,6 +15,11 @@ _PATTERNS = [
     (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1" + REDACTED),
     (re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"), REDACTED),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{6,}"), "sk-" + REDACTED),
+    # provider token formats (GitHub/Copilot, Google API keys and OAuth access tokens, Copilot session tokens)
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), REDACTED),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"), REDACTED),
+    (re.compile(r"\bya29\.[\w.-]+"), REDACTED),
+    (re.compile(r"\btid=[^\s\"',}]+"), "tid=" + REDACTED),
     (
         re.compile(
             r"(?i)\b((?:access_token|refresh_token|id_token|logout_token|client_secret|code_verifier|code|state|nonce"

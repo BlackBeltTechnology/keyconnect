@@ -160,6 +160,13 @@ async def test_role_and_seat_rechecked_on_every_request(ws, client, keycloak, db
         "/sso/cli/start",
         "/sso/debug/login",
         "/sso/saml/login",
+        # security review 14.2 L2: percent-encoding, case and slash variants that LiteLLM decodes to a login route
+        "/%6cogin",
+        "/%256cogin",
+        "/%73so/debug/login",
+        "/LOGIN",
+        "/v2//login",
+        "/login?next=/ui",
     ],
 )
 async def test_litellm_non_sso_logins_blocked_at_the_gate(ws, client, keycloak, db, path):
