@@ -88,6 +88,7 @@ class Ctx:
     deadline: asyncio.TimerHandle | None = None  # stream total limit before the first chunk
     pinned: bool = False  # the turn carried a pin (kept or moved)
     unauthorized: BaseException | None = None  # provider 401 of a failed attempt: answered when no retry is possible
+    route_ms: float = 0.0  # strategy + reservation time, summed over attempts (routing latency budget)
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -326,7 +327,8 @@ class KeyConnectHandler(CustomLogger):
             msg = "No account with room serves this model for you"
             ctx.no_retry = failure.refusal(429, "keyconnect_no_room", msg, routing.DEFAULT_RETRY_AFTER_S)
             raise ctx.no_retry
-        log.debug("keyconnect: routed in %.1f ms", (time.perf_counter() - t0) * 1000)
+        ctx.route_ms += (time.perf_counter() - t0) * 1000
+        log.debug("keyconnect: routed in %.1f ms", ctx.route_ms)
         return by_id[choice.account.deployment_id]
 
     async def _decide(
@@ -693,6 +695,7 @@ class KeyConnectHandler(CustomLogger):
             sticky=bool(c and c.sticky),
             latency_ms=now - int(ctx.started * 1000),
             ttft_ms=int((ctx.first_byte - ctx.started) * 1000) if ctx.first_byte else None,
+            route_ms=round(ctx.route_ms, 3) if ctx.route_ms else None,
         )
 
     async def _settle(

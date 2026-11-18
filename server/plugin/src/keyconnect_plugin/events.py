@@ -129,6 +129,7 @@ class RequestEvent(_Flat):
     pinned: bool = False  # the turn carried a pin (kept or moved): sticky hit rate denominator (WP-kpi)
     ttft_ms: int | None = None
     latency_ms: int | None = None
+    route_ms: float | None = None  # strategy + reservation time in the plugin (routing latency budget)
 
 
 class SignalKind(StrEnum):

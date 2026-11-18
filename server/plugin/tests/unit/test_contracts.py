@@ -48,6 +48,7 @@ def test_request_event_round_trip():
         cost_list_usd=0.25,
         cost_estimate=True,
         ttft_ms=120,
+        route_ms=1.25,
         sticky=True,
         pinned=True,
     )

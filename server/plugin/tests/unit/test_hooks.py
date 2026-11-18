@@ -121,6 +121,7 @@ async def test_success_settles_and_writes_one_event(gw):
         10,
         0.42,
     )
+    assert 0 < ev.route_ms < 1000  # strategy + reservation time in the plugin (3.77 / 7.56 latency budget)
     assert await gw.r.get(keys.pin_response(response_id="resp_1"))  # follow-ups by previous_response_id
 
 
