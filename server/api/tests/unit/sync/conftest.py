@@ -84,7 +84,8 @@ def redis():
 
 
 class FakeLiteLLM:
-    """Just enough of LiteLLM's management API. `fail[path] = status` makes that path fail."""
+    """Just enough of LiteLLM's management API. `fail[path] = status` makes that path fail;
+    `fail_n[path] = n` makes its next n calls fail with 503."""
 
     def __init__(self):
         self.keys: dict[str, dict[str, Any]] = {}
@@ -95,6 +96,7 @@ class FakeLiteLLM:
         self.guardrails: dict[str, dict[str, Any]] = {}  # id -> {guardrail_id, guardrail_name, litellm_params}
         self.calls: list[tuple[str, str, Any]] = []
         self.fail: dict[str, int] = {}
+        self.fail_n: dict[str, int] = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -102,6 +104,9 @@ class FakeLiteLLM:
         self.calls.append((request.method, path, body))
         if path in self.fail:
             return httpx.Response(self.fail[path], json={"error": "injected"})
+        if self.fail_n.get(path, 0) > 0:
+            self.fail_n[path] -= 1
+            return httpx.Response(503, json={"error": "injected"})
         h = body.get("key")
         if path == "/key/info":
             k = self.keys.get(request.url.params["key"])

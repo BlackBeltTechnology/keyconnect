@@ -154,7 +154,8 @@ async def create_key(body: KeyCreate, who: WebUser) -> KeyCreated:
 
 @router.delete("/api/web/keys/{key_id}", status_code=204, dependencies=[Depends(web_csrf)])
 async def revoke_key(key_id: uuid.UUID, who: WebUser) -> None:
-    """Deletes the LiteLLM key, busts every replica's /key/info cache; the key stays listed as Revoked."""
+    """Blocks the LiteLLM key and busts every replica's /key/info cache, then answers (the key stays listed as
+    Revoked); the LiteLLM delete runs in the background (slow with a large spend table)."""
     sync = service.get()
     try:
         async with sync.lock, sync.sessions() as s:
@@ -174,6 +175,7 @@ async def revoke_key(key_id: uuid.UUID, who: WebUser) -> None:
                 group_id=key.group_id,
             )
             await s.commit()
+            sync.purge(key.token_hash)
     except (LiteLLMError, httpx.HTTPError) as e:
         log.warning("key revoke failed: %s", e)
         raise _unavailable() from e

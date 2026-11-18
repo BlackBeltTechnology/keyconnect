@@ -33,7 +33,7 @@ ROUTE = """
 import asyncio, json, sys, uuid
 from keyconnect_api.auth import Principal
 from keyconnect_api.errors import KeyConnectError
-from keyconnect_api.identity import store
+from keyconnect_api.identity import service, store
 from keyconnect_api.routes.web import keys as r
 op, uid, arg = sys.argv[1:4]
 async def main():
@@ -44,6 +44,8 @@ async def main():
             out = (await r.create_key(r.KeyCreate(name=arg), p)).model_dump(mode="json")
         elif op == "revoke":
             out = await r.revoke_key(uuid.UUID(arg), p)
+            print(json.dumps({"status": 200, "body": out}), flush=True)  # answered: the key is blocked
+            await service.get().drain()  # this one-shot process keeps the background delete alive
         else:
             out = [k.model_dump(mode="json") for k in await r.list_keys(p)]
         print(json.dumps({"status": 200, "body": out}))

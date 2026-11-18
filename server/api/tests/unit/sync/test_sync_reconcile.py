@@ -129,6 +129,23 @@ async def test_admin_deleted_key_is_revoked_not_recreated(sync, keycloak, fake_l
     assert len(await _audit(sessions, "reconcile.key_deleted")) == 1
 
 
+async def test_revoked_key_still_in_litellm_is_blocked_and_deleted(sync, keycloak, fake_litellm, sessions):
+    """A revoked key whose background delete never finished (restart, LiteLLM down): the next reconcile
+    blocks it again if an admin unblocked it and deletes it in the background; not treated as foreign."""
+    row = await _setup(sync, keycloak, sessions)
+    async with sessions() as s:
+        await api_keys.revoke(s, sync.ll, None, await s.get(ApiKey, row.id))
+        await s.commit()
+    fake_litellm.keys[row.token_hash]["blocked"] = False
+    blocks = len(fake_litellm.writes("/key/block"))
+    report = await sync.reconcile()
+    assert report.pending_delete == [row.token_hash] and report.foreign_keys == []
+    assert len(fake_litellm.writes("/key/block")) == blocks + 1
+    await sync.drain()
+    assert row.token_hash not in fake_litellm.keys
+    assert (await sync.reconcile()).pending_delete == []
+
+
 async def test_foreign_key_and_team_are_blocked_audited_alerted(sync, keycloak, fake_litellm, sessions):
     """X140 L1 half (5.82)."""
     await _setup(sync, keycloak, sessions)

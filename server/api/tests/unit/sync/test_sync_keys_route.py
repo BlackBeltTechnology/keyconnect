@@ -69,11 +69,13 @@ async def test_create_without_one_group_is_403(web, fake_litellm):
     assert fake_litellm.writes("/key/generate") == []
 
 
-async def test_revoke_marks_revoked_and_is_idempotent(web, fake_litellm, sessions):
+async def test_revoke_marks_revoked_and_is_idempotent(web, fake_litellm, sessions, sync):
     """E332 L1 half (5.47): a second revoke makes no LiteLLM call and no second audit row."""
     kid = (await web.post("/api/web/keys", json={"name": "laptop"})).json()["id"]
     assert (await web.delete(f"/api/web/keys/{kid}")).status_code == 204
     assert (await web.delete(f"/api/web/keys/{kid}")).status_code == 204
+    await sync.drain()
+    assert len(fake_litellm.writes("/key/block")) == 1
     assert len(fake_litellm.writes("/key/delete")) == 1
     listed = (await web.get("/api/web/keys")).json()
     assert listed[0]["status"] == "revoked"
@@ -95,13 +97,53 @@ async def test_revoke_foreign_key_is_404(web, fake_litellm, sessions):
 async def test_revoke_with_litellm_down_is_5xx_and_stays_active(web, fake_litellm, sessions):
     """X307 L1 half (5.100): LiteLLM failing -> 5xx, key still Active (never shown Revoked while it works)."""
     kid = (await web.post("/api/web/keys", json={"name": "laptop"})).json()["id"]
-    fake_litellm.fail["/key/delete"] = 503
+    fake_litellm.fail["/key/block"] = 503
     fake_litellm.fail["/key/info"] = 503
     r = await web.delete(f"/api/web/keys/{kid}")
     assert r.status_code == 503 and r.json()["error"]["type"] == "keyconnect_unavailable"
     fake_litellm.fail.clear()
     listed = (await web.get("/api/web/keys")).json()
     assert listed[0]["status"] == "active"
+    assert fake_litellm.writes("/key/delete") == []
+
+
+async def test_revoke_blocks_first_and_answers_before_a_slow_delete(web, fake_litellm, sync, monkeypatch):
+    """Production fix (P101 at ~300k spend rows): `/key/delete` can take > 60 s. Revoking answers once
+    `/key/block` succeeded (the key is refused everywhere), shows Revoked, and deletes in the background."""
+    import asyncio
+
+    kid = (await web.post("/api/web/keys", json={"name": "laptop"})).json()["id"]
+    secret_hash = next(iter(fake_litellm.keys))
+    release = asyncio.Event()
+    real_delete = sync.ll.delete_key
+
+    async def slow_delete(session, khash):
+        await release.wait()
+        return await real_delete(session, khash)
+
+    monkeypatch.setattr(sync.ll, "delete_key", slow_delete)
+    r = await asyncio.wait_for(web.delete(f"/api/web/keys/{kid}"), 5)
+    assert r.status_code == 204
+    assert fake_litellm.keys[secret_hash]["blocked"] is True  # refused before the answer
+    assert (await web.get("/api/web/keys")).json()[0]["status"] == "revoked"
+    release.set()
+    await sync.drain()
+    assert secret_hash not in fake_litellm.keys
+
+
+async def test_failed_background_delete_is_retried(web, fake_litellm, sync, sessions):
+    """The delete after the block is retried with backoff; each attempt leaves a write-log row."""
+    from keyconnect_api.db.models import LitellmWriteLog
+
+    sync.purge_backoff_s = 0
+    kid = (await web.post("/api/web/keys", json={"name": "laptop"})).json()["id"]
+    fake_litellm.fail_n["/key/delete"] = 2
+    assert (await web.delete(f"/api/web/keys/{kid}")).status_code == 204
+    await sync.drain()
+    assert fake_litellm.keys == {}
+    async with sessions() as s:
+        rows = (await s.execute(select(LitellmWriteLog).where(LitellmWriteLog.op == "delete"))).scalars().all()
+    assert [r.ok for r in rows].count(False) == 2 and rows[-1].ok  # a reconcile may add one idempotent delete
 
 
 async def test_access_lists_families_from_the_release_file(web, tmp_path, monkeypatch):

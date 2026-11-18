@@ -8,6 +8,7 @@ mirror is written and caches/sessions are told.
 """
 
 import asyncio
+import functools
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,6 +34,7 @@ from .keycloak import KeycloakAdmin, KeycloakUnavailable
 log = logging.getLogger("keyconnect.identity")
 INTERVAL_S = 300
 RETRY_S = 30
+PURGE_ATTEMPTS = 5
 
 
 @dataclass
@@ -67,11 +69,48 @@ class Sync:
     ):
         self.kc, self.ll, self.redis, self.sessions = kc, ll, redis, sessions
         self.lock = asyncio.Lock()  # serialises LiteLLM writes (sync, reconcile, key routes)
+        self.purge_backoff_s = 5.0  # first retry wait of a background key delete, doubled per attempt
+        self._purging: dict[str, asyncio.Task[None]] = {}
 
-    async def effects(self, session: AsyncSession, t: store.Transition, source: str, actor: str | None = None) -> None:
-        """`actor`: the Keycloak admin who made the change (SPI `actor_id`); None -> "keycloak" (sync, self-service)."""
+    def purge(self, *hashes: str) -> None:
+        """Delete revoked (already blocked) keys in LiteLLM in the background, outside the lock: `/key/delete` can
+        take minutes with a large spend table. Retried with backoff; what still fails is left to the next
+        reconcile (`pending_delete`). One task per key per process."""
+        for h in hashes:
+            if h not in self._purging:
+                task = asyncio.create_task(self._purge_one(h))
+                self._purging[h] = task
+                task.add_done_callback(functools.partial(self._purged, h))
+
+    def _purged(self, khash: str, _task: "asyncio.Task[None]") -> None:
+        self._purging.pop(khash, None)
+
+    async def _purge_one(self, khash: str) -> None:
+        for attempt in range(PURGE_ATTEMPTS):
+            async with self.sessions() as session:
+                try:
+                    await api_keys.delete_revoked(session, self.ll, khash)
+                    await session.commit()
+                    return
+                except (LiteLLMError, httpx.HTTPError) as e:
+                    await session.commit()  # keeps the failed write-log row
+                    log.warning("background delete of revoked key %s failed (%d): %s", khash[:12], attempt + 1, e)
+            await asyncio.sleep(self.purge_backoff_s * 2**attempt)
+        log.error("revoked key %s still in LiteLLM (blocked); the next reconcile retries the delete", khash[:12])
+
+    async def drain(self) -> None:
+        """Wait for the background deletes (tests, shutdown)."""
+        while self._purging:
+            await asyncio.gather(*self._purging.values(), return_exceptions=True)
+
+    async def effects(
+        self, session: AsyncSession, t: store.Transition, source: str, actor: str | None = None
+    ) -> list[str]:
+        """`actor`: the Keycloak admin who made the change (SPI `actor_id`); None -> "keycloak" (sync, self-service).
+        Returns the hashes of keys revoked (blocked) here, to delete in the background after the commit."""
+        revoked: list[str] = []
         if not t.changed:
-            return
+            return revoked
         if t.active:
             group = await session.get(Group, t.new_group)
             assert group is not None
@@ -84,7 +123,7 @@ class Sync:
                 await tenancy.resume_owned(session, t.user_id, group.id)
         else:
             if t.old_enabled and not t.new_enabled:
-                await api_keys.revoke_user(session, self.ll, self.redis, t.user_id)
+                revoked = await api_keys.revoke_user(session, self.ll, self.redis, t.user_id)
             else:
                 await api_keys.suspend_user(session, self.ll, self.redis, t.user_id)
             if t.was_active:
@@ -108,6 +147,7 @@ class Sync:
             before=None if t.created else _state(t, False),
             after=_state(t, True),
         )
+        return revoked
 
     async def _after_commit(self, session: AsyncSession, t: store.Transition) -> None:
         u = await session.get(User, t.user_id)
@@ -123,8 +163,9 @@ class Sync:
         snap = await self.kc.user(user_id)
         async with self.lock, self.sessions() as session:
             t = await store.apply_user(session, user_id, snap)
-            await self.effects(session, t, source, actor)
+            revoked = await self.effects(session, t, source, actor)
             await session.commit()
+            self.purge(*revoked)
             await self._after_commit(session, t)
         if t.old_admin != t.new_admin or (t.old_enabled != t.new_enabled and t.new_admin):
             await self.seats()
@@ -141,6 +182,7 @@ class Sync:
         async with self.lock, self.sessions() as session:
             report = await reconcile_mod.reconcile(session, self.ll, self.redis)
             await session.commit()
+        self.purge(*report.pending_delete)
         async with self.lock, self.sessions() as session:
             try:
                 await deployments_mod.reconcile_deployments(session, self.ll)

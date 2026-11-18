@@ -4,7 +4,8 @@ Desired state comes from Postgres: a key's team (its group's team), blocked iff 
 rpm 120 / parallel 8. Drift is put back and audited with the actor attributed from the admin gate access
 log (an admin request on `gateway.<domain>` within 2 minutes of the edit, else "unknown admin (LiteLLM
 admin site)"). A KeyConnect key missing in LiteLLM was deleted by an admin: it is marked Revoked, never
-recreated. Keys and teams created outside KeyConnect are blocked, audited and alerted.
+recreated. A Revoked key still in LiteLLM (background delete unfinished) is blocked again if needed and
+reported in `pending_delete`. Keys and teams created outside KeyConnect are blocked, audited and alerted.
 Deployments (accounts) are reconciled in `deployments.py`.
 """
 
@@ -34,6 +35,7 @@ class Report:
     revoked: list[str] = field(default_factory=list)
     foreign_keys: list[str] = field(default_factory=list)
     foreign_teams: list[str] = field(default_factory=list)
+    pending_delete: list[str] = field(default_factory=list)  # revoked, still in LiteLLM: caller deletes
 
 
 def _when(obj: dict[str, Any]) -> datetime | None:
@@ -116,9 +118,13 @@ async def reconcile(session: AsyncSession, ll: LiteLLM, r: aioredis.Redis | None
                 after=drift,
             )
             await bust(r, key_hash_=row.token_hash)
-    known = {row.token_hash for row in ours} | set(
-        (await session.execute(select(ApiKey.token_hash).where(ApiKey.status == "revoked"))).scalars()
-    )
+    revoked = set((await session.execute(select(ApiKey.token_hash).where(ApiKey.status == "revoked"))).scalars())
+    for token in sorted(revoked & live.keys()):  # background delete not finished (restart, LiteLLM down)
+        if not live[token].get("blocked"):
+            await ll.block_key(session, token)
+            await bust(r, key_hash_=token)
+        report.pending_delete.append(token)
+    known = {row.token_hash for row in ours} | revoked
     for token, k in live.items():
         if token in known or k.get("blocked") or k.get("team_id") == UI_TEAM:
             continue

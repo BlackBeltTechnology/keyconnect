@@ -32,6 +32,7 @@ def key_hash(secret: str) -> str:
 
 
 SECRET_FIELDS = frozenset({"key", "api_key", "token"})
+DELETE_TIMEOUT_S = 600.0
 
 
 class LiteLLM:
@@ -44,9 +45,21 @@ class LiteLLM:
         await self._http.aclose()
 
     async def call(
-        self, method: str, path: str, body: dict[str, Any] | None = None, params: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> Any:
-        r = await self._http.request(method, self._base + path, json=body, params=params, headers=self._auth)
+        r = await self._http.request(
+            method,
+            self._base + path,
+            json=body,
+            params=params,
+            headers=self._auth,
+            timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+        )
         if r.status_code >= 400:
             # scrubbed: LiteLLM validation/DB errors may echo the request (provider tokens) into logs and the DB
             raise LiteLLMError(r.status_code, logscrub.scrub(r.text[:4000])[:500])
@@ -61,6 +74,7 @@ class LiteLLM:
         path: str,
         body: dict[str, Any],
         method: str = "POST",
+        timeout: float | None = None,
     ) -> Any:
         """A logged write: one `litellm_write_log` row, ok or not; errors re-raised."""
         fields = {k: value_hash(v) for k, v in body.items() if k not in SECRET_FIELDS}
@@ -68,7 +82,7 @@ class LiteLLM:
         if isinstance(info, dict):  # per `kc_*` field: reconcile tells KeyConnect's own pause from an admin's
             fields.update({f"model_info.{k}": value_hash(v) for k, v in info.items() if k.startswith("kc_")})
         try:
-            result = await self.call(method, path, body)
+            result = await self.call(method, path, body, timeout=timeout)
         except (LiteLLMError, httpx.HTTPError) as e:
             session.add(
                 LitellmWriteLog(
@@ -133,7 +147,9 @@ class LiteLLM:
         return await self.write(session, "key", khash, "unblock", "/key/unblock", {"key": khash})
 
     async def delete_key(self, session: AsyncSession, khash: str) -> Any:
-        return await self.write(session, "key", khash, "delete", "/key/delete", {"keys": [khash]})
+        """Slow with a large spend table (> 60 s at ~300k rows): run in the background, long timeout."""
+        body = {"keys": [khash]}
+        return await self.write(session, "key", khash, "delete", "/key/delete", body, timeout=DELETE_TIMEOUT_S)
 
     # ---- teams
     async def new_team(self, session: AsyncSession, group_id: str, body: dict[str, Any]) -> Any:

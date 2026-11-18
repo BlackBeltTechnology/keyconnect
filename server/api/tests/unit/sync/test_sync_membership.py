@@ -203,6 +203,9 @@ async def test_disable_revokes_keys(sync, keycloak, fake_litellm, sessions, ties
     k, _ = await _key(sync, sessions)
     keycloak.user("ana", "G1", enabled=False)
     await sync.user("ana")
+    await sync.drain()  # deleted in the background, after the block
+    paths = [p for _, p, _ in fake_litellm.calls]
+    assert paths.index("/key/block") < paths.index("/key/delete")
     assert k.token_hash not in fake_litellm.keys
     assert (await _get(sessions, ApiKey, k.id)).status == "revoked"
 
@@ -331,7 +334,8 @@ async def test_revoke_twice_calls_litellm_once(sync, keycloak, fake_litellm, ses
         async with sessions() as s:
             await api_keys.revoke(s, sync.ll, None, await s.get(ApiKey, k.id))
             await s.commit()
-    assert len(fake_litellm.writes("/key/delete")) == 1
+    assert len(fake_litellm.writes("/key/block")) == 1
+    assert fake_litellm.writes("/key/delete") == []  # the caller deletes in the background
 
 
 async def test_revoke_with_litellm_down_keeps_key_active(sync, keycloak, fake_litellm, sessions):
@@ -340,7 +344,7 @@ async def test_revoke_with_litellm_down_keeps_key_active(sync, keycloak, fake_li
     keycloak.user("ana", "G1")
     await sync.full()
     k, _ = await _key(sync, sessions)
-    fake_litellm.fail["/key/delete"] = 503
+    fake_litellm.fail["/key/block"] = 503
     async with sessions() as s:
         with pytest.raises(LiteLLMError):
             await api_keys.revoke(s, sync.ll, None, await s.get(ApiKey, k.id))

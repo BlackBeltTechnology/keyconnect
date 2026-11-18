@@ -3,8 +3,11 @@
 Values are `sk-kc-<random>` issued by KeyConnect through `/key/generate {"key": ...}`; LiteLLM silently
 keeps an existing key on a value collision, so a new value is checked with `/key/info` first and the
 stored team is verified after. Only the hash and a display prefix are kept. Suspension is
-`/key/block`/`/key/unblock`, a group move `/key/update {"team_id"}`, revocation `/key/delete`; each is
-followed by a `kc:chan:keycache` publish so every keyconnect-api replica drops its 15 s `/key/info` cache.
+`/key/block`/`/key/unblock`, a group move `/key/update {"team_id"}`; each is followed by a `kc:chan:keycache`
+publish so every keyconnect-api replica drops its 15 s `/key/info` cache. Revocation is `/key/block` first (fast,
+reaches every LiteLLM replica at once, spike 2.12; the key is Revoked only after it succeeded), then `/key/delete`
+in the background (`delete_revoked`, retried by the caller): with a large spend table LiteLLM's delete can take
+over 60 s.
 """
 
 import secrets
@@ -76,17 +79,32 @@ async def create(
     return row, secret
 
 
+async def _gone_on(e: LiteLLMError, ll: LiteLLM, khash: str) -> bool:
+    """A 400/404 for a key LiteLLM no longer has: the key is already deleted."""
+    return e.status in (400, 404) and await ll.key_info(khash) is None
+
+
 async def revoke(session: AsyncSession, ll: LiteLLM, r: aioredis.Redis | None, key: ApiKey) -> None:
-    """Delete in LiteLLM, then mark Revoked. A LiteLLM failure leaves the row unchanged (re-raised)."""
+    """Block in LiteLLM, then mark Revoked. A LiteLLM failure leaves the row unchanged (re-raised).
+    The caller deletes the key in the background (`delete_revoked`) after its commit."""
     if key.status == "revoked":
         return
     try:
-        await ll.delete_key(session, key.token_hash)
+        await ll.block_key(session, key.token_hash)
     except LiteLLMError as e:
-        if e.status not in (400, 404) or await ll.key_info(key.token_hash) is not None:
+        if not await _gone_on(e, ll, key.token_hash):
             raise
     key.status, key.revoked_at = "revoked", _now()
     await bust(r, key_hash_=key.token_hash)
+
+
+async def delete_revoked(session: AsyncSession, ll: LiteLLM, khash: str) -> None:
+    """`/key/delete` of a revoked (already blocked) key; already gone counts as done. Errors re-raised."""
+    try:
+        await ll.delete_key(session, khash)
+    except LiteLLMError as e:
+        if not await _gone_on(e, ll, khash):
+            raise
 
 
 async def user_keys(session: AsyncSession, user_id: str, *statuses: str) -> list[ApiKey]:
@@ -120,8 +138,9 @@ async def move_user(
     return moved
 
 
-async def revoke_user(session: AsyncSession, ll: LiteLLM, r: aioredis.Redis | None, user_id: str) -> int:
+async def revoke_user(session: AsyncSession, ll: LiteLLM, r: aioredis.Redis | None, user_id: str) -> list[str]:
+    """Revokes every active or suspended key; returns their hashes for the background delete."""
     keys = await user_keys(session, user_id, "active", "suspended")
     for k in keys:
         await revoke(session, ll, r, k)
-    return len(keys)
+    return [k.token_hash for k in keys]
