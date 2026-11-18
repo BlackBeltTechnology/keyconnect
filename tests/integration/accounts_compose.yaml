@@ -1,0 +1,30 @@
+# WP-accounts L2 overlay (only for the accounts L2 tests, never in the shared files): the fake provider
+# OAuth server over TLS at https://fake-oauth:9443, and keyconnect-api trusting its test CA.
+#   eval "$(ops/test-stack.sh env 5)"
+#   docker compose -f ops/compose.yaml -f ops/compose.test.yaml -f tests/integration/accounts_compose.yaml \
+#     --profile replicas up -d --wait --build
+services:
+  fake-oauth:
+    image: keyconnect/api:dev
+    user: "0:0"  # writes the certs into the fresh named volume (root-owned)
+    command: ["/venv/bin/python", "/fake/fake_oauth.py", "/certs", "fake-oauth", "9443"]
+    environment: { PYTHONPATH: "/fake" }
+    volumes:
+      - ../tests/integration:/fake:ro
+      - fake-oauth-certs:/certs
+    ports: ["127.0.0.1::9443"]  # ephemeral: find it with `docker compose port fake-oauth 9443`
+    healthcheck:
+      test: ["CMD", "/venv/bin/python", "-c", "import os,socket; assert os.path.exists('/certs/bundle.pem'); socket.create_connection(('127.0.0.1', 9443), 2)"]
+      interval: 2s
+      retries: 30
+
+  keyconnect-api:
+    environment:
+      SSL_CERT_FILE: /certs/bundle.pem
+    volumes:
+      - fake-oauth-certs:/certs:ro
+    depends_on:
+      fake-oauth: { condition: service_healthy }
+
+volumes:
+  fake-oauth-certs:

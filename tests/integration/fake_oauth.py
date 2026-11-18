@@ -151,6 +151,20 @@ class FakeOAuth:
                     setattr(fake, k, b[k])
             return {}
 
+        @app.post("/_control/device")
+        async def _device(request: Request) -> dict:
+            b = await request.json()
+            fake.device_approve(b["user_code"], b.get("account", "acct-1"), b.get("pending", 0))
+            return {}
+
+        @app.get("/_control/tokens")
+        async def _tokens() -> dict:
+            return {
+                "access": list(fake.access_tokens),
+                "refresh": list(fake.refresh_tokens),
+                "github": list(fake.github_tokens),
+            }
+
         @app.get("/_control/calls")
         async def _calls() -> list:
             return [{k: v for k, v in c.items() if k != "t"} for c in fake.calls]
@@ -234,3 +248,73 @@ class FakeOAuth:
             return JSONResponse({"id": account, "email": f"{account}@example.com", "sub": account})
 
         return app
+
+
+def _tls_files(out: str, host: str) -> tuple[str, str]:
+    """A test CA and a leaf for `host` (strict X.509 extensions, Python 3.13); writes `bundle.pem` =
+    certifi + test CA for the api container's `SSL_CERT_FILE`."""
+    import datetime as dt
+    import ipaddress
+    import pathlib
+
+    import certifi
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+    now = dt.datetime.now(dt.UTC)
+    ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "keyconnect fake-oauth test CA")])
+    ca = (
+        x509.CertificateBuilder()
+        .subject_name(ca_name)
+        .issuer_name(ca_name)
+        .public_key(ca_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - dt.timedelta(days=1))
+        .not_valid_after(now + dt.timedelta(days=30))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    leaf = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)]))
+        .issuer_name(ca_name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - dt.timedelta(days=1))
+        .not_valid_after(now + dt.timedelta(days=30))
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [x509.DNSName(host), x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
+            ),
+            critical=False,
+        )
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    d = pathlib.Path(out)
+    d.mkdir(parents=True, exist_ok=True)
+    pem = serialization.Encoding.PEM
+    (d / "key.pem").write_bytes(key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    (d / "cert.pem").write_bytes(leaf.public_bytes(pem))
+    (d / "ca.pem").write_bytes(ca.public_bytes(pem))
+    tmp = d / "bundle.pem.tmp"
+    tmp.write_bytes(pathlib.Path(certifi.where()).read_bytes() + b"\n" + ca.public_bytes(pem))
+    tmp.rename(d / "bundle.pem")
+    return str(d / "cert.pem"), str(d / "key.pem")
+
+
+if __name__ == "__main__":  # L2: `python fake_oauth.py <cert dir> [host] [port]` serves it over TLS
+    import sys
+
+    import uvicorn
+
+    cert, key = _tls_files(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "fake-oauth")
+    port = int(sys.argv[3]) if len(sys.argv) > 3 else 9443
+    uvicorn.run(FakeOAuth().app, host="0.0.0.0", port=port, ssl_certfile=cert, ssl_keyfile=key)
