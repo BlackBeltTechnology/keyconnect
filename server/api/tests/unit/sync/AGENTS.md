@@ -11,3 +11,4 @@ L1 tests for identity and litellm_admin. Postgres via Docker (skipped without it
 | `test_sync_seats.py` | Seats: 5th admin seated, 6th refused until #2 loses the role, failed delete blocks the next seat (G40), members never users. |
 | `test_sync_reconcile.py` | Reconcile: rpm restore + actor attribution (±2 min / unknown), admin unblock reverted, deleted key revoked not recreated, foreign key/team blocked + alert, clean state no writes. |
 | `test_sync_keys_route.py` | `/api/web/access`, `/api/web/keys` list/create/revoke (overridden principal): sk-kc- secret once, prefix only listed, 403 without one group, foreign key 404, revoke idempotent, LiteLLM down 503 stays active. |
+| `test_sync_route_table.py` | Route-table enumerations: no mutating route for users/groups/roles (5.87), versions incl. web client calls (5.88), settings (5.89). |
