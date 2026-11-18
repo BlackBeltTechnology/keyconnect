@@ -630,3 +630,62 @@ WP-gateway-conformance's strict xfail (`test_output_items.py`), told in their bu
 ### Known failures (not WP-gateway)
 - `uv run pytest server -q`: 897 passed. `ruff format --check`: api `db/models.py`, `settings.py`,
   `tests/unit/test_db.py`, `tests/unit/test_migrations.py` (unchanged).
+
+## Run 12 (slot 6)
+
+### Done (ticked in tasks.md)
+3.90, 3.96, 3.68, 3.89, 3.41 (5). 4.19 was ticked by the parent (conformance 73 passed).
+
+### Built
+- **Responses client on a non-Responses provider ("Output items never omitted", option (1) of the parent's
+  decision, no LiteLLM patch)**: LiteLLM's provider parser drops a block with no chat mapping before any hook. The
+  plugin now implements the public `CustomLogger.log_post_api_call`, whose `kwargs["original_response"]` is the raw
+  answer text (non-streamed: Anthropic `transformation.py:3237`, Gemini `...gemini.py:3017`) or, for an Anthropic
+  stream, the parser `ModelResponseIterator` before iteration (`handler.py:253`). For a stream the plugin wraps that
+  instance's `chunk_parser` (LiteLLM calls it per raw SSE event by instance lookup) and notes the first unmapped
+  block in `handler.dropped[call_id]` (now `(type, dialect, started, from_responses)`). The existing iterator-hook
+  check at the terminal event (`response.completed` / finish chunk) and the success hook then refuse with 502
+  `keyconnect_unrepresentable_item` (Responses: `response.failed`); content before still arrives.
+  `guard.unmapped_upstream(raw)`: Anthropic allowlist `ANTHROPIC_MAPPED` (text, thinking, redacted_thinking,
+  tool_use, server_tool_use, web_search_tool_result, tool_search_tool_result, bash_code_execution_tool_result,
+  compaction); Gemini part fields `GEMINI_MAPPED` (+ metadata fields ignored). Decisions: web_fetch_tool_result,
+  code_execution_tool_result, text_editor_code_execution_tool_result, mcp_*, container_upload are refused (LiteLLM
+  keeps them only in hidden fields). Applies to Chat and Responses clients; Messages clients only for Gemini raw
+  data (Anthropic Messages is native passthrough). Gemini Code Assist (our CustomLLM) now calls
+  `logging_obj.post_call(original_response=parser)` like LiteLLM's Anthropic provider, so its streams are covered;
+  LiteLLM's native `gemini/` streams are not (post_call gets a placeholder string) - KeyConnect deploys none.
+  Touchpoints added to docs/architecture.md section 5 + kept tests (`test_touchpoints.py::
+  test_raw_anthropic_data_reaches_log_post_api_call`, `test_gemini_code_assist.py::test_raw_events_reach_...`).
+  L2 `test_gateway_output_items.py`: Responses stream from an `anthropic/*` account with `container_upload` ends
+  `response.failed` naming it (no `response.completed`); non-streamed 502. Conformance on slot 6: 73 passed.
+- **GLM `reasoning_effort` 400 (parent queue item)**: `rules.merge(..., aliases)` also writes `<backend>/<model>`
+  (e.g. `anthropic/glm-4.6`, `openai/kimi-*`, `openai/<copilot models>`, `chatgpt/<openai models>`,
+  `kc_gemini_code_assist/<google models>`) for every catalog model whose provider definition deploys it through
+  another backend (`runtime.backend_aliases()` from `accounts.definitions.shipped()`), copying models.dev flags and
+  overlaying the definition's `deployment.modelInfo`; never replaces an existing key. LiteLLM then maps
+  `reasoning_effort` to `thinking` (no raw `reasoning_effort` sent). Applies at the next catalog run (hourly; at api
+  start when the `kc:lock:catalog` lock is free). L2: WP-accounts' `test_accounts_reasoning.py` 3 passed with
+  `--runxfail` on slot 6 (accounts overlay). **For WP-accounts: your strict xfail on
+  `test_glm_chat_and_responses_reasoning_reach_the_provider` now XPASSes (fails as strict) - remove it, tick 6.4.**
+- Catalog L2s (probe pattern, `fake_provider/catalog_probe.py` piped into the api container):
+  `test_gateway_map_reload.py` 3.90 (replica 2 reload 500 once: retried, both on the new version, logged), 3.96
+  (500 always + replica 2 reports the old map: 4 reloads ~10 s apart, `reconcile_drift` alert, next reconcile
+  reloads and resolves; note LiteLLM itself propagates a reload to other replicas within ~30 s, so the probe's
+  transport also reports replica 2 stale), 3.68 (one rolled-back outer transaction: no accepted copy, 999 rejected +
+  `catalog_stale` first_run alert + base map with `kc_map_version` passes `servedmap.check`, 1000 accepted, alert
+  resolved). The probe restores the live map. 3.89 in `test_gateway_faults.py` (fake provider `GET /_map/{until}`
+  holds the map 60 s; throwaway LiteLLM refuses to boot, 0 requests served; restart after 60 s loads it; sitecustomize
+  `KC_NET_LOG=1`: no GitHub host resolved). 3.41 `test_gateway_map_base.py` (`model-map-init` on a throwaway volume:
+  D1, D2 = other digest + bind-mounted bundled map, rollback D1).
+
+### Next, in order
+1. Perf on a quiet host: 3.72, 3.73, 3.77/7.56 (plugin timing log), 3.78, 7.53-7.55.
+2. 3.95 readiness endpoint (WP-websec/WP-release), 3.16/3.67 metadata writes (WP-accounts' deployment writes),
+   3.32, 3.35, 3.86, 3.87, 7.66, 7.57 (L3); 3.58/3.93 are CI (WP-release wiring).
+3. Remaining group 3/7 test tasks (grep `- [ ] 3.` / `- [ ] 7.` with WP-gateway ownership in architecture.md 2).
+4. Umbrella implementation tasks 3.1-3.8, 7.2 once their tests are all ticked.
+
+### Known failures (not WP-gateway)
+- `uv run pytest server -q`: 906 passed. ruff/format/mypy clean.
+- `tasks.md` working tree still carries other WPs' uncommitted unticks; my ticks are committed from HEAD + my lines
+  (`git update-index --cacheinfo`, staged set checked to be tasks.md only).
