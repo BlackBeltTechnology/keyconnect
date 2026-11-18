@@ -73,6 +73,9 @@ jobs:
       - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
       - name: L2 integration
         run: KC_STACK_UP=1 uv run pytest tests/integration
+      # WP-release: LiteLLM hash check against the freshly built litellm image (rest of tests/release runs in `release`).
+      - name: Release supply-chain checks on the built images
+        run: uv run pytest tests/release/test_release_supply_chain.py
       - name: Conformance (recorded)
         run: npm ci --prefix tests/conformance && KC_STACK_UP=1 uv run pytest tests/conformance
       - name: L3 e2e
@@ -89,6 +92,16 @@ jobs:
           path: |
             stack.log
             tests/e2e/test-results
+
+  # WP-release: production compose, operator scripts, release scripts (no stack); actionlint for every workflow.
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-packages --all-groups --frozen
+      - run: uv run pytest tests/release
+      - run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
 
   secrets:
     runs-on: ubuntu-24.04

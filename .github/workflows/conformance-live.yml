@@ -24,4 +24,5 @@ jobs:
       - run: ./ops/dev-env.sh
       - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
       - run: npm ci --prefix tests/conformance
-      - run: KC_STACK_UP=1 KC_CONFORMANCE_LIVE=1 uv run pytest tests/conformance
+      # A failing live test is retried twice before it counts as failed (provider flakes).
+      - run: KC_STACK_UP=1 KC_CONFORMANCE_LIVE=1 uv run --with pytest-rerunfailures pytest tests/conformance --reruns 2

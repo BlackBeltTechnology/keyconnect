@@ -1,0 +1,56 @@
+"""Static checks of the GitHub workflows: signing secrets only in the release workflow's protected environment
+(13.36), live conformance secrets only behind `conformance-live` with retries (13.43), release on tags only."""
+
+import re
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github/workflows"
+SIGNING = re.compile(r"secrets\.(APPLE_\w+|WINDOWS_\w+|GPG_\w+|TAURI_SIGNING_\w+|COSIGN_\w+)")
+
+
+def load(name: str) -> dict:
+    return yaml.safe_load((WORKFLOWS / name).read_text())
+
+
+def triggers(wf: dict) -> dict:
+    return wf.get("on") or wf.get(True)  # PyYAML reads the key `on` as True
+
+
+def test_signing_secrets_only_in_release_environment():
+    for f in WORKFLOWS.glob("*.yml"):
+        wf = yaml.safe_load(f.read_text())
+        for name, job in wf["jobs"].items():
+            uses_signing = bool(SIGNING.search(yaml.safe_dump(job)))
+            signs_images = "cosign sign" in yaml.safe_dump(job)
+            if uses_signing or signs_images:
+                assert f.name == "release.yml", (f.name, name)
+                assert job.get("environment") == "release", name
+
+
+def test_release_runs_only_on_version_tags():
+    on = triggers(load("release.yml"))
+    assert set(on) == {"push"} and set(on["push"]) == {"tags"}
+
+
+def test_pull_request_workflows_have_no_signing_or_id_token():
+    for f in ("ci.yml", "conformance-live.yml"):
+        text = (WORKFLOWS / f).read_text()
+        assert not SIGNING.search(text) and "id-token" not in text, f
+        assert "pull_request_target" not in text, f  # fork PRs never get repository secrets
+
+
+def test_live_conformance_behind_protected_environment_with_retries():
+    wf = load("conformance-live.yml")
+    for job in wf["jobs"].values():
+        assert job["environment"] == "conformance-live"
+    assert "--reruns 2" in (WORKFLOWS / "conformance-live.yml").read_text()
+
+
+def test_restore_drill_monthly_and_alerts():
+    wf = load("restore-drill.yml")
+    assert triggers(wf)["schedule"][0]["cron"].split()[2:4] == ["1", "*"]
+    assert wf["jobs"]["alert"]["if"] == "failure()"
+    assert "ops/restore-check.sh" in yaml.safe_dump(wf["jobs"]["drill"])

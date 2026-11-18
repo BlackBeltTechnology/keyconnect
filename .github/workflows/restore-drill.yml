@@ -1,0 +1,38 @@
+# Monthly restore drill (release-deployment "Monthly restore drill"): a CI stack makes a dump with its `backup`
+# service, ops/restore-check.sh restores it into a fresh throwaway stack and runs the startup smoke test.
+# A failure opens an issue labelled `restore-drill` (the maintainers' alert).
+name: restore-drill
+on:
+  schedule:
+    - cron: "17 4 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./ops/dev-env.sh
+      - run: docker compose -f ops/compose.yaml up -d --wait --build
+      - name: Dump with the backup service
+        run: |
+          docker compose -f ops/compose.yaml exec -T backup /usr/local/bin/backup.sh now
+          docker compose -f ops/compose.yaml cp backup:/backups ./drill-backups
+      - name: Restore into a fresh stack and smoke test
+        run: ops/restore-check.sh ./drill-backups ops/.backup-identity.txt
+
+  alert:
+    needs: drill
+    if: failure()
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: gh issue create -R "$GITHUB_REPOSITORY" --label restore-drill --title "Monthly restore drill failed" --body "$RUN"

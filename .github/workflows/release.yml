@@ -1,0 +1,228 @@
+# Release on a version tag (release-deployment, design D16). The ONLY workflow that sees signing secrets: every
+# signing step runs in the protected `release` environment (secrets: cosign keyless via OIDC, APPLE_*, WINDOWS_*,
+# GPG_*, TAURI_SIGNING_*). Order: version + enterprise scan + dependency audit -> images (LiteLLM hash check before
+# push) and desktop builds on native runners -> sign installers, SHA256SUMS, file-set check -> keyconnect-installers
+# image -> GitHub release with rollback notes. CI builds no update manifest (keyconnect-api builds it).
+name: release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "bad tag $GITHUB_REF_NAME"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Enterprise scan (no LiteLLM enterprise imports in the plugin)
+        run: python3 .github/scripts/enterprise_scan.py server/plugin/src
+
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: osv-scanner over uv.lock, Cargo.lock and npm lockfiles
+        run: |
+          docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:v2.2.2 scan source --format json \
+            -L /src/uv.lock -L /src/client/src-tauri/Cargo.lock \
+            -L /src/server/web/package-lock.json -L /src/client/package-lock.json > osv.json || true
+      - name: Fail on high or critical
+        run: python3 .github/scripts/audit_gate.py osv.json
+
+  images:
+    needs: [prepare, audit]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      matrix:
+        name: [api, litellm, keycloak, backup]
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/keyconnect-${{ matrix.name }}:${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build amd64 for the checks
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ops/${{ matrix.name }}/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: local/keyconnect-${{ matrix.name }}:check
+      - name: LiteLLM files unchanged by the plugin
+        if: matrix.name == 'litellm'
+        run: |
+          official=$(sed -n 's/^ARG LITELLM_IMAGE=//p' ops/litellm/Dockerfile)
+          .github/scripts/litellm-hash-check.sh "$official" local/keyconnect-litellm:check
+      - name: Build and push amd64 + arm64
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ops/${{ matrix.name }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign (keyless, this workflow's identity)
+        run: cosign sign --yes "${IMAGE%:*}@${{ steps.push.outputs.digest }}"
+
+  desktop:
+    needs: prepare
+    environment: release
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: macos-14, target: universal-apple-darwin, arch: universal }
+          - { runner: windows-2022, target: x86_64-pc-windows-msvc, arch: x64 }
+          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc, arch: arm64 }
+          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, arch: x64 }
+          - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target == 'universal-apple-darwin' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev rpm
+      - run: npm ci --prefix client
+      - name: Windows code-signing certificate
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $pw = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $c = Import-PfxCertificate -FilePath cert.pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pw
+          Remove-Item cert.pfx
+          "WINDOWS_THUMBPRINT=$($c.Thumbprint)" | Out-File -Append $env:GITHUB_ENV
+      - name: Build, sign (and notarize on macOS)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          windows='{}'
+          if [ -n "${WINDOWS_THUMBPRINT:-}" ]; then
+            windows="{\"certificateThumbprint\":\"$WINDOWS_THUMBPRINT\",\"digestAlgorithm\":\"sha256\",\"timestampUrl\":\"http://timestamp.digicert.com\"}"
+          fi
+          cfg="{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true,\"windows\":$windows},\"plugins\":{\"updater\":{\"pubkey\":\"$UPDATER_PUBKEY\"}}}"
+          npx --prefix client tauri build --target "${{ matrix.target }}" --config "$cfg"
+      - name: Release binary names no server or group
+        run: |
+          bin=$(find "client/src-tauri/target/${{ matrix.target }}/release" -maxdepth 1 -type f \( -name keyconnect-desktop -o -name keyconnect-desktop.exe \))
+          client/scripts/scan-binary.sh "$bin"
+      - run: .github/scripts/collect-bundle.sh "client/src-tauri/target/${{ matrix.target }}/release/bundle" "${{ matrix.arch }}" "$VERSION" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.runner }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, images, desktop]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: dist
+      - name: GPG signatures (.rpm signed, detached .asc for .deb and AppImage), public key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y rpm
+          echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+          fpr=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+          for f in dist/*.rpm; do
+            rpmsign --define "_gpg_name $fpr" --define "_gpg_sign_cmd_extra_args --pinentry-mode loopback --passphrase $GPG_PASSPHRASE" --addsign "$f"
+          done
+          for f in dist/*.deb dist/*.AppImage; do
+            gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --armor --detach-sign --local-user "$fpr" -o "$f.asc" "$f"
+          done
+          gpg --batch --armor --export "$fpr" > dist/keyconnect-gpg.asc
+          echo "$fpr" | sed 's/.\{4\}/& /g; s/ $//' > dist/gpg-fingerprint.txt
+      - name: SHA256SUMS and file-set check
+        run: |
+          (cd dist && sha256sum KeyConnect_* | grep -v '\.\(sig\|asc\)$' > SHA256SUMS)
+          python3 .github/scripts/check_release_set.py dist "$VERSION"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: keyconnect-installers image
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: dist
+          file: ops/installers/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.REGISTRY }}/keyconnect-installers:${{ env.VERSION }}
+      - uses: sigstore/cosign-installer@v3
+      - run: cosign sign --yes "$REGISTRY/keyconnect-installers@${{ steps.push.outputs.digest }}"
+      - name: Release notes (rollback guard, provider-outage merges)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/release-notes.sh "$GITHUB_REF_NAME" > notes.md
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" --notes-file notes.md dist/*

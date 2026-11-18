@@ -6,3 +6,7 @@ files. Run by `ci.yml` job `release`: `uv run pytest tests/release`.
 | File | Purpose |
 |---|---|
 | `test_release_compose.py` | Production stack = `compose.yaml` + `compose.prod.yaml` with `.env.example`: 8 long-running + 3 one-shot services, 10 s/3-retry health checks, released images by version, third-party by digest, only proxy on 80/443, no fixed domain, https URLs (13.5). |
+| `test_release_upgrade.py` | `ops/upgrade.sh` with stub `cosign`/`docker`: order verify -> backup -> pull -> up; unsigned image or failed backup stops before the pull. |
+| `test_release_supply_chain.py` | Enterprise scan (3.9); LiteLLM hash check names an overwritten `certifi/cacert.pem` (3.10, 13.31; skipped without local litellm images). |
+| `test_release_scripts.py` | Rollback notes (13.45), audit gate (13.37), release file set (13.32/13.33 file level). |
+| `test_release_workflows.py` | Signing secrets only in `release.yml` jobs with environment `release`; tag-only release; live conformance env + retries; monthly drill alert (13.36). |

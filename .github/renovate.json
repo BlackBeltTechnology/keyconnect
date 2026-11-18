@@ -1,0 +1,23 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "labels": ["dependencies"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "LiteLLM main-stable digest pinned in ops/litellm/Dockerfile (gated by recorded + live conformance)",
+      "managerFilePatterns": ["/^ops/litellm/Dockerfile$/"],
+      "matchStrings": ["ARG LITELLM_IMAGE=(?<depName>ghcr\\.io/berriai/litellm)@(?<currentDigest>sha256:[a-f0-9]+)"],
+      "currentValueTemplate": "main-stable",
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchDepNames": ["ghcr.io/berriai/litellm"],
+      "groupName": "LiteLLM main-stable",
+      "automerge": false,
+      "labels": ["litellm-bump"]
+    }
+  ]
+}

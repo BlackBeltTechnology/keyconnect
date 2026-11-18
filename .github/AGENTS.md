@@ -2,5 +2,16 @@
 
 | File | Purpose |
 |---|---|
-| `workflows/ci.yml` | PR/push CI: lint (ruff, rustfmt, clippy), types (mypy, tsc e2e), unit (pytest, vitest, cargo test), stack (L2, recorded conformance, L3 on one compose stack), secrets (gitleaks). |
-| `workflows/conformance-live.yml` | Live conformance in protected env `conformance-live` (required reviewer set in repo settings); on dispatch and LiteLLM Dockerfile changes. |
+| `workflows/ci.yml` | PR/push CI: lint (ruff, rustfmt, clippy), types (mypy, tsc e2e), unit (pytest, vitest, cargo test), stack (L2, LiteLLM hash check, recorded conformance, L3 on one compose stack), release (`tests/release`, actionlint), secrets (gitleaks). |
+| `workflows/conformance-live.yml` | Live conformance in protected env `conformance-live` (required reviewer set in repo settings); on dispatch and LiteLLM Dockerfile changes; failing tests retried twice (`--reruns 2`). |
+| `workflows/release.yml` | Tag `v*`: enterprise scan, osv audit gate, images api/litellm/keycloak/backup amd64+arm64 (LiteLLM hash check before push) + cosign keyless; Tauri builds on 5 native runners (version from tag, updater artifacts, Apple/Windows signing), `scan-binary.sh`, `collect-bundle.sh`; publish: GPG (.rpm signed, `.asc` for .deb/AppImage), SHA256SUMS, `check_release_set.py`, `keyconnect-installers` image + cosign, notes, GitHub release. Signing only in environment `release`. |
+| `workflows/restore-drill.yml` | Monthly: CI stack dump via `backup.sh now`, `ops/restore-check.sh`; failure opens a `restore-drill` issue. |
+| `renovate.json` | Renovate: LiteLLM `main-stable` digest in `ops/litellm/Dockerfile` (regex manager), label `litellm-bump`, no automerge. |
+| `actionlint.yaml` | actionlint config (`windows-11-arm` runner label). |
+| `scripts/enterprise_scan.py` | AST scan of the plugin for LiteLLM enterprise imports (lazy and `import_module` too); prints file:line. |
+| `scripts/litellm-hash-check.sh` | `<official> <built>`: sha256 of site-packages minus the plugin; changed/removed/added files fail. |
+| `scripts/audit_gate.py` | osv-scanner JSON -> fail on CVSS >= 7 or high/critical. |
+| `scripts/check_release_set.py` | `<dir> <version>`: 9 installers, 5 update files + `.sig`, 4 `.asc`, SHA256SUMS hashes, key, fingerprint; nothing else (no manifest). |
+| `scripts/collect-bundle.sh` | Renames one Tauri bundle dir's outputs to `KeyConnect_<v>_<arch>.<fmt>` (+ `.sig`). |
+| `scripts/rollback_notes.py` | Rollback section: new destructive LiteLLM Prisma migration or Postgres/Keycloak major -> "restore the pre-upgrade backup". |
+| `scripts/release-notes.sh` | `<tag>`: extracts migrations/versions of previous and new tag, runs `rollback_notes.py`, lists merged `provider-outage` PRs. |
