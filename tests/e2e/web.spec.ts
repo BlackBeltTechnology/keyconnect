@@ -75,9 +75,13 @@ test.describe("signed out", () => {
     const unauth = b.waitForResponse((r) => r.url().includes("/api/web/") && r.status() === 401);
     await b.getByRole("button", { name: "Refresh" }).click();
     await unauth;
-    await b.waitForURL(/\/auth\/realms\/[^/]+\/protocol\/openid-connect\/auth/);
-    await a.goBack();
-    await a.waitForLoadState();
+    // "commit": two login pages of one context poll each other (Keycloak's authChecker), "load" may never settle
+    const LOGIN = /\/auth\/realms\/[^/]+\/protocol\/openid-connect\/auth/;
+    await b.waitForURL(LOGIN, { waitUntil: "commit" });
+    // the restored page asks /api/web/me, gets 401 and leaves again (that second navigation may abort goBack)
+    await a.goBack({ waitUntil: "commit" }).catch(() => {});
+    await a.waitForURL(LOGIN, { waitUntil: "commit" });
+    await a.locator("#kc-login").waitFor();
     const body = await a.locator("body").innerText();
     for (const n of [...KPI_MOCK_NUMBERS, ...kpi.filter((n) => n.length > 2)]) expect(body).not.toContain(n);
   });

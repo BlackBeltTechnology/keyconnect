@@ -175,6 +175,7 @@ test("second step: malformed codes are refused with focus on the code, a valid T
   await page.goto(loginUrl(REALM));
   await signIn(page, user("otp-admin", info.project.name), PASSWORD);
   await expect(page.getByRole("heading", { name: "Two-step verification" })).toBeVisible();
+  await page.waitForLoadState("load"); // login.js's client-side code check must be attached before the first submit
   const code = page.getByLabel("Verification code");
   for (const bad of ["12345", "12a456", ""]) {
     await code.fill(bad);
