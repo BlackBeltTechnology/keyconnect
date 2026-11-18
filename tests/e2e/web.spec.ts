@@ -3,8 +3,16 @@
 import { expect, expectAccessible, test } from "./fixtures";
 import { isStub, mockApi, PAGES } from "./web-api";
 import type { Page } from "@playwright/test";
+import { readdirSync, readFileSync } from "node:fs";
 
 const KPI_MOCK_NUMBERS = ["1,906", "214.60", "41.8"];
+
+// The keyconnect realm's own web client starts the login (PKCE, fixed challenge; the code is never redeemed).
+const loginUrl = (base: string) =>
+  `/auth/realms/keyconnect/protocol/openid-connect/auth?${new URLSearchParams({
+    client_id: "kc-web", response_type: "code", scope: "openid", code_challenge_method: "S256",
+    code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", redirect_uri: `${base}/api/web/auth/callback`,
+  })}`;
 
 async function expectCleanCopy(page: Page) {
   expect(await page.evaluate(() => document.body.innerText.includes("\u2014"))).toBe(false);
@@ -24,6 +32,53 @@ test.describe("signed out", () => {
       for (const n of KPI_MOCK_NUMBERS) expect(body).not.toContain(n);
       expect(body).not.toContain("Page not found");
     }
+  });
+
+  test("E436 login and wrong-password states pass axe with clean copy; theme templates carry no U+2014", async ({ page, baseURL }) => {
+    // axe on the OTP state runs in theme.spec.ts (11.28); its copy comes from the templates checked here
+    await page.goto(loginUrl(baseURL!));
+    await expectAccessible(page);
+    await expectCleanCopy(page);
+    await page.getByLabel("Email").fill("nobody-here@example.com");
+    await page.getByLabel("Password", { exact: true }).fill("not-the-password");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expectAccessible(page);
+    await expectCleanCopy(page);
+    const dir = new URL("../../ops/keycloak/theme/keyconnect/login/", import.meta.url);
+    for (const f of [...readdirSync(dir).filter((n) => n.endsWith(".ftl")), "messages/messages_en.properties"]) {
+      expect(readFileSync(new URL(f, dir), "utf8"), f).not.toContain("\u2014");
+    }
+  });
+
+  test("F408 login page with reduced motion: quota bars have no animations and do not move", async ({ page, baseURL }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(loginUrl(baseURL!));
+    const bars = page.locator(".lg-bg .kc-bar");
+    expect(await bars.count()).toBeGreaterThan(0);
+    const transforms = () => bars.evaluateAll((els) => els.map((e) => getComputedStyle(e).transform));
+    const before = await transforms();
+    expect(await bars.evaluateAll((els) => els.flatMap((e) => e.getAnimations()).length)).toBe(0);
+    await page.waitForTimeout(2000);
+    expect(await transforms()).toEqual(before);
+  });
+
+  test("F403 sign out in one tab: Refresh in the other gets 401 and lands on login; Back shows no KPI data", async ({ context, request }) => {
+    test.skip(await isStub(request, "/api/web/me"), "needs the BFF session routes and a session fixture (WP-websec)");
+    // Signs in through the realm's login page (user seeded by the BFF session fixture once it exists).
+    const [a, b] = [await context.newPage(), await context.newPage()];
+    for (const t of [a, b]) {
+      await t.goto("/metrics");
+      await expect(t.locator("main h1")).toBeVisible();
+    }
+    await a.getByRole("button", { name: "Sign out" }).click();
+    const unauth = b.waitForResponse((r) => r.url().includes("/api/web/") && r.status() === 401);
+    await b.getByRole("button", { name: "Refresh" }).click();
+    await unauth;
+    await b.waitForURL(/\/auth\/realms\/[^/]+\/protocol\/openid-connect\/auth/);
+    await a.goBack();
+    const body = await a.locator("body").innerText();
+    for (const n of KPI_MOCK_NUMBERS) expect(body).not.toContain(n);
   });
 });
 
