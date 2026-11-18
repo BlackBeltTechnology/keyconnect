@@ -88,7 +88,7 @@ function setup() {
     () => link ? html`<h1>${link.text}</h1><p class="muted">KeyConnect connects only after you confirm.</p>
         <div class="actions">${btn({ label: "No", kind: "ghost", action: "link", arg: "no" })}${btn({ label: "Connect", kind: "primary", action: "link", arg: "yes" })}</div>`
       : html`<h1>Connect to your server</h1><p class="muted">Easiest: on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>
-      <label class="field"><span class="label">Or enter the server address</span><input class="input" id="server-addr" placeholder="https://keyconnect.example.com" aria-label="Server address" autocomplete="url"></label>${err}`,
+      <label class="field"><span class="label">Or enter the server address</span><input class="input" id="server-addr" placeholder="https://keyconnect.your-company.tld" aria-label="Server address" autocomplete="url"></label>${err}`,
     () => waiting ? html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Your company sign-in (Keycloak) opened in the browser.</p>`
       : html`<h1>Sign in</h1><p class="muted">Opens your company sign-in (Keycloak) in the browser. The app never sees your password.</p>${err}`,
     () => html`<h1>What should notify you?</h1><div class="card u-px3">${PREFS.map(([k, l, s]) => sw(k, l, s))}</div>`,

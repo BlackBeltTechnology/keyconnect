@@ -11,11 +11,20 @@ pub struct Item {
 }
 
 fn item(id: &'static str, label: impl Into<String>, url: Option<String>, sep: bool) -> Item {
-    Item { id, label: label.into(), url, separator_before: sep }
+    Item {
+        id,
+        label: label.into(),
+        url,
+        separator_before: sep,
+    }
 }
 
 pub fn menu(server: &str, waiting_asks: usize, linux: bool) -> Vec<Item> {
-    let asks = if waiting_asks > 0 { format!("People asking you ({waiting_asks})") } else { "People asking you".into() };
+    let asks = if waiting_asks > 0 {
+        format!("People asking you ({waiting_asks})")
+    } else {
+        "People asking you".into()
+    };
     let mut m = Vec::with_capacity(8);
     if linux {
         m.push(item("open", "Open KeyConnect", None, false));
@@ -24,8 +33,18 @@ pub fn menu(server: &str, waiting_asks: usize, linux: bool) -> Vec<Item> {
         item("asks", asks, None, false),
         item("ask", "Ask for tokens…", None, false),
         item("connect", "Connect an account…", None, false),
-        item("metrics", "Open metrics", Some(format!("{server}/metrics")), true),
-        item("api-access", "API access", Some(format!("{server}/api-access")), false),
+        item(
+            "metrics",
+            "Open metrics",
+            Some(format!("{server}/metrics")),
+            true,
+        ),
+        item(
+            "api-access",
+            "API access",
+            Some(format!("{server}/api-access")),
+            false,
+        ),
         item("settings", "Settings…", None, true),
         item("quit", "Quit KeyConnect", None, false),
     ]);

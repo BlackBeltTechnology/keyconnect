@@ -9,7 +9,9 @@ use tokio::time::Instant;
 
 async fn get(addr: &str, target: &str) -> String {
     let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
-    s.write_all(format!("GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes()).await.unwrap();
+    s.write_all(format!("GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
     let mut buf = String::new();
     s.read_to_string(&mut buf).await.unwrap();
     buf
@@ -21,14 +23,29 @@ async fn loopback_accepts_only_expected_path_and_state() {
     let lb = loopback::bind(0).await.unwrap();
     let port = lb.port();
     let waiter = tokio::spawn(lb.wait("/callback".into(), "S".into()));
-    assert!(get(&format!("127.0.0.1:{port}"), "/callbackx?state=S&code=c").await.starts_with("HTTP/1.1 404"));
-    assert!(get(&format!("127.0.0.1:{port}"), "/callback?state=S2&code=c").await.starts_with("HTTP/1.1 404"));
-    assert!(get(&format!("127.0.0.1:{port}"), "/other?state=S").await.starts_with("HTTP/1.1 404"));
+    assert!(
+        get(&format!("127.0.0.1:{port}"), "/callbackx?state=S&code=c")
+            .await
+            .starts_with("HTTP/1.1 404")
+    );
+    assert!(
+        get(&format!("127.0.0.1:{port}"), "/callback?state=S2&code=c")
+            .await
+            .starts_with("HTTP/1.1 404")
+    );
+    assert!(get(&format!("127.0.0.1:{port}"), "/other?state=S")
+        .await
+        .starts_with("HTTP/1.1 404"));
     assert!(!waiter.is_finished());
     // Browser resolving localhost to IPv6 reaches the ::1 socket.
-    assert!(get(&format!("[::1]:{port}"), "/callback?state=S&code=c").await.starts_with("HTTP/1.1 200"));
+    assert!(get(&format!("[::1]:{port}"), "/callback?state=S&code=c")
+        .await
+        .starts_with("HTTP/1.1 200"));
     let url = waiter.await.unwrap();
-    assert_eq!(url, format!("http://localhost:{port}/callback?state=S&code=c"));
+    assert_eq!(
+        url,
+        format!("http://localhost:{port}/callback?state=S&code=c")
+    );
 }
 
 // 12.49 (#E4010) listener half: busy on 127.0.0.1 only or on ::1 only means "Port N is in use".
@@ -37,7 +54,10 @@ async fn loopback_port_busy_on_either_family() {
     let v4 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = v4.local_addr().unwrap().port();
     let err = loopback::bind(port).await.err().unwrap();
-    assert_eq!(err.to_string(), format!("Port {port} is in use by another program"));
+    assert_eq!(
+        err.to_string(),
+        format!("Port {port} is in use by another program")
+    );
     drop(v4);
     let v6 = std::net::TcpListener::bind("[::1]:0").unwrap();
     let port = v6.local_addr().unwrap().port();
@@ -45,22 +65,39 @@ async fn loopback_port_busy_on_either_family() {
     drop(v6);
     // Free on both: binds both families on the same port, nothing else.
     let lb = loopback::bind(port).await.unwrap();
-    assert_eq!(lb.local_addrs(), vec![format!("127.0.0.1:{port}"), format!("[::1]:{port}")]);
+    assert_eq!(
+        lb.local_addrs(),
+        vec![format!("127.0.0.1:{port}"), format!("[::1]:{port}")]
+    );
 }
 
 // 12.42 (#E4003) / 12.11 label rules: 1..64 chars, empty falls back to the OS name, exact text kept.
 #[test]
 fn device_label_rules() {
     assert_eq!(device::effective_label(None, "work-laptop"), "work-laptop");
-    assert_eq!(device::effective_label(Some(""), "work-laptop"), "work-laptop");
+    assert_eq!(
+        device::effective_label(Some(""), "work-laptop"),
+        "work-laptop"
+    );
     assert_eq!(device::effective_label(Some("d"), "work-laptop"), "d");
     let l64 = "é".repeat(64);
     assert!(device::validate_label(&l64).is_ok());
     assert!(device::validate_label(&"é".repeat(65)).is_err());
-    assert!(device::validate_label("").is_ok(), "empty is allowed and falls back");
-    assert_eq!(device::effective_label(None, "Ana's MacBook Pro ☕"), "Ana's MacBook Pro ☕");
+    assert!(
+        device::validate_label("").is_ok(),
+        "empty is allowed and falls back"
+    );
+    assert_eq!(
+        device::effective_label(None, "Ana's MacBook Pro ☕"),
+        "Ana's MacBook Pro ☕"
+    );
     // An OS name over 64 chars is cut to 64 characters, not bytes.
-    assert_eq!(device::effective_label(None, &"☕".repeat(70)).chars().count(), 64);
+    assert_eq!(
+        device::effective_label(None, &"☕".repeat(70))
+            .chars()
+            .count(),
+        64
+    );
 }
 
 #[test]
@@ -68,7 +105,9 @@ fn sse_parser_handles_chunks_comments_and_ids() {
     let mut p = SseParser::default();
     let mut got = p.push(b": heartbeat\n\nid: 41\nevent: ask.rec");
     assert!(got.is_empty());
-    got.extend(p.push(b"eived\ndata: {\"ask_id\":\"a\"}\n\nid: 42\r\nevent: resync\r\ndata: {}\r\n\r\n"));
+    got.extend(
+        p.push(b"eived\ndata: {\"ask_id\":\"a\"}\n\nid: 42\r\nevent: resync\r\ndata: {}\r\n\r\n"),
+    );
     assert_eq!(got.len(), 2);
     assert_eq!((got[0].id, got[0].type_.as_str()), (41, "ask.received"));
     assert_eq!(got[0].data["ask_id"], "a");
@@ -110,8 +149,14 @@ fn link_heartbeat_and_polling_rules() {
     assert_eq!(l.footer(), Footer::Offline);
     l.signed_out();
     assert_eq!(l.footer(), Footer::SignedOut);
-    assert_eq!(events::footer_text(Footer::Reconnecting, "keyconnect.example.com"), "Reconnecting · keyconnect.example.com");
-    assert_eq!(events::footer_text(Footer::SignedOut, "keyconnect.example.com"), "Signed out");
+    assert_eq!(
+        events::footer_text(Footer::Reconnecting, "keyconnect.example.com"),
+        "Reconnecting · keyconnect.example.com"
+    );
+    assert_eq!(
+        events::footer_text(Footer::SignedOut, "keyconnect.example.com"),
+        "Signed out"
+    );
 
     // Dedupe: each id processed once, in order.
     let mut l = Link::new(50, t);
@@ -128,35 +173,75 @@ async fn stream_then_poll_then_resume_processes_each_event_once() {
     use wiremock::{Mock, MockServer, ResponseTemplate};
     let server = MockServer::start().await;
     let sse = |ids: &[i64]| {
-        ids.iter().map(|i| format!("id: {i}\nevent: ask.received\ndata: {{}}\n\n")).collect::<String>()
+        ids.iter()
+            .map(|i| format!("id: {i}\nevent: ask.received\ndata: {{}}\n\n"))
+            .collect::<String>()
     };
-    Mock::given(method("GET")).and(path("/api/app/events")).and(header("accept", "text/event-stream")).and(header("last-event-id", "49"))
-        .respond_with(ResponseTemplate::new(200).insert_header("content-type", "text/event-stream").set_body_string(sse(&[50])))
-        .up_to_n_times(1).mount(&server).await;
-    Mock::given(method("GET")).and(path("/api/app/events")).and(header("accept", "text/event-stream")).and(header("last-event-id", "50"))
-        .respond_with(ResponseTemplate::new(502)).up_to_n_times(1).mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/api/app/events"))
+        .and(header("accept", "text/event-stream"))
+        .and(header("last-event-id", "49"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string(sse(&[50])),
+        )
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/app/events"))
+        .and(header("accept", "text/event-stream"))
+        .and(header("last-event-id", "50"))
+        .respond_with(ResponseTemplate::new(502))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
     Mock::given(method("GET")).and(path("/api/app/events")).and(query_param("since", "50"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"resync": false, "events": [
             {"id": 51, "type": "ask.received", "data": {}}, {"id": 52, "type": "ask.received", "data": {}}, {"id": 53, "type": "gift.ended", "data": {}}]})))
         .mount(&server).await;
-    Mock::given(method("GET")).and(path("/api/app/events")).and(header("accept", "text/event-stream")).and(header("last-event-id", "53"))
-        .respond_with(ResponseTemplate::new(200).insert_header("content-type", "text/event-stream").set_body_string(sse(&[51, 52, 53, 54])))
-        .mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/api/app/events"))
+        .and(header("accept", "text/event-stream"))
+        .and(header("last-event-id", "53"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string(sse(&[51, 52, 53, 54])),
+        )
+        .mount(&server)
+        .await;
 
     let tokens = std::sync::Arc::new(keyconnect_desktop::tokens::Tokens::new(
         keyconnect_desktop::oidc::Oidc::new("https://unused/auth/realms/k", "kc-desktop"),
         std::sync::Arc::new(keyconnect_desktop::tokens::MemoryStore::default()),
         "k",
     ));
-    tokens.signed_in(keyconnect_desktop::oidc::TokenResponse { access_token: "at".into(), expires_in: 300, refresh_token: Some("rt".into()) }).await;
-    let api = std::sync::Arc::new(keyconnect_desktop::api::Api::new(&server.uri(), Some(tokens)));
+    tokens
+        .signed_in(keyconnect_desktop::oidc::TokenResponse {
+            access_token: "at".into(),
+            expires_in: 300,
+            refresh_token: Some("rt".into()),
+        })
+        .await;
+    let api = std::sync::Arc::new(keyconnect_desktop::api::Api::new(
+        &server.uri(),
+        Some(tokens),
+    ));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let timing = Timing { silence: Duration::from_millis(300), poll: Duration::from_millis(100), tick: Duration::from_millis(20) };
+    let timing = Timing {
+        silence: Duration::from_millis(300),
+        poll: Duration::from_millis(100),
+        tick: Duration::from_millis(20),
+    };
     let task = tokio::spawn(events::run(api, 49, timing, tx));
     let mut ids = vec![];
     let deadline = Instant::now() + Duration::from_secs(5);
     while ids.last() != Some(&54) && Instant::now() < deadline {
-        if let Ok(Some(Out::Event(e))) = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await {
+        if let Ok(Some(Out::Event(e))) =
+            tokio::time::timeout(Duration::from_millis(200), rx.recv()).await
+        {
             ids.push(e.id);
         }
     }
@@ -172,12 +257,24 @@ async fn refresh_token_never_written_to_files() {
     use std::sync::Arc;
     struct NoKeychain;
     impl SecretStore for NoKeychain {
-        fn get(&self, _: &str) -> Result<Option<String>, StoreError> { Err(StoreError("no secret service".into())) }
-        fn set(&self, _: &str, _: &str) -> Result<(), StoreError> { Err(StoreError("no secret service".into())) }
-        fn delete(&self, _: &str) -> Result<(), StoreError> { Err(StoreError("no secret service".into())) }
+        fn get(&self, _: &str) -> Result<Option<String>, StoreError> {
+            Err(StoreError("no secret service".into()))
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), StoreError> {
+            Err(StoreError("no secret service".into()))
+        }
+        fn delete(&self, _: &str) -> Result<(), StoreError> {
+            Err(StoreError("no secret service".into()))
+        }
     }
     let secret = "rt-SECRET-123";
-    for (store, remembered) in [(Arc::new(MemoryStore::default()) as Arc<dyn SecretStore>, true), (Arc::new(NoKeychain), false)] {
+    for (store, remembered) in [
+        (
+            Arc::new(MemoryStore::default()) as Arc<dyn SecretStore>,
+            true,
+        ),
+        (Arc::new(NoKeychain), false),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         let s = settings::Settings {
@@ -186,19 +283,44 @@ async fn refresh_token_never_written_to_files() {
             ..Default::default()
         };
         s.save(&path).unwrap();
-        let tokens = Tokens::new(Oidc::new("https://keyconnect.example.com/auth/realms/k", "kc-desktop"), store.clone(), "https://keyconnect.example.com");
-        tokens.signed_in(TokenResponse { access_token: "at".into(), expires_in: 300, refresh_token: Some(secret.into()) }).await;
+        let tokens = Tokens::new(
+            Oidc::new("https://keyconnect.example.com/auth/realms/k", "kc-desktop"),
+            store.clone(),
+            "https://keyconnect.example.com",
+        );
+        tokens
+            .signed_in(TokenResponse {
+                access_token: "at".into(),
+                expires_in: 300,
+                refresh_token: Some(secret.into()),
+            })
+            .await;
         s.save(&path).unwrap();
         assert_eq!(tokens.remembered(), remembered);
         if remembered {
-            assert_eq!(store.get("https://keyconnect.example.com").unwrap().as_deref(), Some(secret));
+            assert_eq!(
+                store
+                    .get("https://keyconnect.example.com")
+                    .unwrap()
+                    .as_deref(),
+                Some(secret)
+            );
         }
         for f in std::fs::read_dir(dir.path()).unwrap() {
-            assert!(!std::fs::read_to_string(f.unwrap().path()).unwrap().contains(secret));
+            assert!(!std::fs::read_to_string(f.unwrap().path())
+                .unwrap()
+                .contains(secret));
         }
         // Next start: nothing remembered without a keychain, so the app asks for sign-in.
-        let next = Tokens::new(Oidc::new("https://keyconnect.example.com/auth/realms/k", "kc-desktop"), store, "https://keyconnect.example.com");
+        let next = Tokens::new(
+            Oidc::new("https://keyconnect.example.com/auth/realms/k", "kc-desktop"),
+            store,
+            "https://keyconnect.example.com",
+        );
         assert_eq!(next.has_session().await, remembered);
-        assert_eq!(settings::Settings::load(&path).server.as_deref(), Some("https://keyconnect.example.com"));
+        assert_eq!(
+            settings::Settings::load(&path).server.as_deref(),
+            Some("https://keyconnect.example.com")
+        );
     }
 }

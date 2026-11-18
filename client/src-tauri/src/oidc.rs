@@ -38,7 +38,10 @@ pub struct Pkce {
 pub fn pkce() -> Pkce {
     let verifier = random_token();
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-    Pkce { verifier, challenge }
+    Pkce {
+        verifier,
+        challenge,
+    }
 }
 
 #[derive(Clone)]
@@ -83,13 +86,21 @@ impl Oidc {
             .await
             .map_err(|e| OidcError::Network(e.to_string()))?;
         match resp.status().as_u16() {
-            200 => resp.json().await.map_err(|e| OidcError::Network(e.to_string())),
+            200 => resp
+                .json()
+                .await
+                .map_err(|e| OidcError::Network(e.to_string())),
             400 | 401 => Err(OidcError::Refused),
             s => Err(OidcError::Network(format!("token endpoint HTTP {s}"))),
         }
     }
 
-    pub async fn exchange(&self, code: &str, redirect_uri: &str, verifier: &str) -> Result<TokenResponse, OidcError> {
+    pub async fn exchange(
+        &self,
+        code: &str,
+        redirect_uri: &str,
+        verifier: &str,
+    ) -> Result<TokenResponse, OidcError> {
         self.token(&[
             ("grant_type", "authorization_code"),
             ("code", code),
@@ -101,8 +112,12 @@ impl Oidc {
     }
 
     pub async fn refresh(&self, refresh_token: &str) -> Result<TokenResponse, OidcError> {
-        self.token(&[("grant_type", "refresh_token"), ("refresh_token", refresh_token), ("client_id", &self.client_id)])
-            .await
+        self.token(&[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("client_id", &self.client_id),
+        ])
+        .await
     }
 
     /// Revoking the offline refresh token deletes the offline session in Keycloak.
@@ -110,7 +125,11 @@ impl Oidc {
         let resp = self
             .http
             .post(self.endpoint("revoke"))
-            .form(&[("token", refresh_token), ("token_type_hint", "refresh_token"), ("client_id", &self.client_id)])
+            .form(&[
+                ("token", refresh_token),
+                ("token_type_hint", "refresh_token"),
+                ("client_id", &self.client_id),
+            ])
             .send()
             .await
             .map_err(|e| OidcError::Network(e.to_string()))?;

@@ -15,7 +15,10 @@ pub const APP_HEADER: &str = "X-KeyConnect-App";
 #[derive(Debug)]
 pub enum ApiError {
     /// Non-success status with the decoded `{"error": {...}}` envelope when present.
-    Http { status: u16, detail: Option<ErrorDetail> },
+    Http {
+        status: u16,
+        detail: Option<ErrorDetail>,
+    },
     /// HTTP 426 or below `minAppVersion`: no `/api/app/*` call until updated.
     MustUpdate,
     /// No session or the refresh was refused: show the sign-in step.
@@ -28,7 +31,9 @@ pub enum ApiError {
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ApiError::Http { detail: Some(d), .. } => write!(f, "{}", d.message),
+            ApiError::Http {
+                detail: Some(d), ..
+            } => write!(f, "{}", d.message),
             ApiError::Http { status, .. } => write!(f, "HTTP {status}"),
             ApiError::MustUpdate => write!(f, "must update"),
             ApiError::SignedOut => write!(f, "signed out"),
@@ -95,11 +100,22 @@ impl Api {
     }
 
     /// Generic `/api/app/*` call for the bundled view (same headers and errors as the generated methods).
-    pub async fn proxy(&self, method: &str, path: &str, body: Option<serde_json::Value>) -> Result<serde_json::Value, ApiError> {
+    pub async fn proxy(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value, ApiError> {
         if !path.starts_with("/api/app/") || path.contains("..") || path.contains(['?', '#']) {
-            return Err(ApiError::Http { status: 400, detail: None });
+            return Err(ApiError::Http {
+                status: 400,
+                detail: None,
+            });
         }
-        let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| ApiError::Http { status: 400, detail: None })?;
+        let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| ApiError::Http {
+            status: 400,
+            detail: None,
+        })?;
         self.call(m, path, &[], body.as_ref(), true).await
     }
 
@@ -111,7 +127,10 @@ impl Api {
         body: Option<&B>,
         auth: bool,
     ) -> Result<T, ApiError> {
-        let mut req = self.http.request(method, format!("{}{path}", self.base)).header(APP_HEADER, crate::app_version());
+        let mut req = self
+            .http
+            .request(method, format!("{}{path}", self.base))
+            .header(APP_HEADER, crate::app_version());
         if auth {
             req = req.bearer_auth(self.bearer().await?);
         }
@@ -121,9 +140,15 @@ impl Api {
         if let Some(b) = body {
             req = req.json(b);
         }
-        let resp = req.send().await.map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| ApiError::Network(e.to_string()))?;
         let status = resp.status().as_u16();
-        let bytes = resp.bytes().await.map_err(|e| ApiError::Network(e.to_string()))?;
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| ApiError::Network(e.to_string()))?;
         match status {
             426 if auth => {
                 self.set_must_update();
@@ -136,7 +161,9 @@ impl Api {
             }
             _ => Err(ApiError::Http {
                 status,
-                detail: serde_json::from_slice::<ErrorEnvelope>(&bytes).ok().map(|e| e.error),
+                detail: serde_json::from_slice::<ErrorEnvelope>(&bytes)
+                    .ok()
+                    .map(|e| e.error),
             }),
         }
     }

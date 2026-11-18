@@ -38,7 +38,11 @@ pub struct Timing {
 
 impl Default for Timing {
     fn default() -> Self {
-        Timing { silence: Duration::from_secs(90), poll: Duration::from_secs(60), tick: Duration::from_secs(1) }
+        Timing {
+            silence: Duration::from_secs(90),
+            poll: Duration::from_secs(60),
+            tick: Duration::from_secs(1),
+        }
     }
 }
 
@@ -61,7 +65,15 @@ pub struct Link {
 
 impl Link {
     pub fn new(last_id: i64, t: Timing) -> Self {
-        Link { t, last_id, up: false, last_data: None, last_poll: None, poll_ok: None, signed_out: false }
+        Link {
+            t,
+            last_id,
+            up: false,
+            last_data: None,
+            last_poll: None,
+            poll_ok: None,
+            signed_out: false,
+        }
     }
     pub fn last_id(&self) -> i64 {
         self.last_id
@@ -96,13 +108,21 @@ impl Link {
     }
     pub fn due(&mut self, now: Instant) -> Due {
         if self.up {
-            if self.last_data.is_some_and(|d| now.duration_since(d) < self.t.silence) {
+            if self
+                .last_data
+                .is_some_and(|d| now.duration_since(d) < self.t.silence)
+            {
                 return Due::default();
             }
             self.up = false;
         }
-        let poll = self.last_poll.is_none_or(|p| now.duration_since(p) >= self.t.poll);
-        Due { poll, reconnect: poll }
+        let poll = self
+            .last_poll
+            .is_none_or(|p| now.duration_since(p) >= self.t.poll);
+        Due {
+            poll,
+            reconnect: poll,
+        }
     }
     pub fn footer(&self) -> Footer {
         if self.signed_out {
@@ -137,7 +157,11 @@ impl SseParser {
             if line.is_empty() {
                 if let Some(id) = self.id.take() {
                     let data = serde_json::from_str(&self.data).unwrap_or_default();
-                    out.push(EventOut { id, type_: std::mem::take(&mut self.event), data });
+                    out.push(EventOut {
+                        id,
+                        type_: std::mem::take(&mut self.event),
+                        data,
+                    });
                 }
                 self.event.clear();
                 self.data.clear();
@@ -195,7 +219,12 @@ fn handle(link: &mut Link, ev: EventOut, tx: &UnboundedSender<Out>) -> Result<()
     Ok(())
 }
 
-async fn stream(api: &Api, http: &reqwest::Client, link: &mut Link, tx: &UnboundedSender<Out>) -> Result<(), Stop> {
+async fn stream(
+    api: &Api,
+    http: &reqwest::Client,
+    link: &mut Link,
+    tx: &UnboundedSender<Out>,
+) -> Result<(), Stop> {
     let token = match api.bearer().await {
         Ok(t) => t,
         Err(ApiError::SignedOut) => return Err(Stop::SignedOut),

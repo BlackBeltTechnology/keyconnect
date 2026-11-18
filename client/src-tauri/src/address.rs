@@ -15,7 +15,11 @@ pub fn normalise(typed: &str) -> Result<String, AddressError> {
     if t.is_empty() {
         return Err(AddressError::Empty);
     }
-    let with_scheme = if t.contains("://") { t.to_string() } else { format!("https://{t}") };
+    let with_scheme = if t.contains("://") {
+        t.to_string()
+    } else {
+        format!("https://{t}")
+    };
     let url = Url::parse(&with_scheme).map_err(|_| AddressError::Invalid)?;
     origin(&url)
 }
@@ -28,7 +32,10 @@ pub fn origin(url: &Url) -> Result<String, AddressError> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err(AddressError::Invalid);
     }
-    let host = url.host_str().filter(|h| !h.is_empty()).ok_or(AddressError::Invalid)?;
+    let host = url
+        .host_str()
+        .filter(|h| !h.is_empty())
+        .ok_or(AddressError::Invalid)?;
     Ok(match url.port() {
         Some(p) => format!("https://{}:{p}", host.to_ascii_lowercase()),
         None => format!("https://{}", host.to_ascii_lowercase()),
@@ -37,5 +44,8 @@ pub fn origin(url: &Url) -> Result<String, AddressError> {
 
 /// Host name shown to the user ("Connect to <host>?").
 pub fn host(server: &str) -> String {
-    Url::parse(server).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default()
+    Url::parse(server)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_default()
 }

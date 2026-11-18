@@ -51,6 +51,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - run: cargo test --manifest-path client/src-tauri/Cargo.toml
+      # WP-desktop: generated API client must break the build on a breaking server change (task 12.2).
+      - run: cargo test --manifest-path client/src-tauri/Cargo.toml --test codegen -- --ignored
+      # WP-desktop: bundled view checks in a browser with a fake /api/app/* (desktop verification split).
+      - run: npm ci --prefix client && npx --prefix client playwright install --with-deps chromium && npm run test:ui --prefix client
 
   stack:
     # L2, recorded conformance and L3 share one stack per run.

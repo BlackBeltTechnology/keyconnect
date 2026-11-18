@@ -30,7 +30,8 @@ pub fn check_issuer(server: &str, cfg: &PublicConfig) -> Result<(), ConfigError>
     // https only; plain http is accepted for a loopback server (local dev and test stacks), never typed by users
     // (`address::normalise` refuses http).
     let secure = server.scheme() == "https"
-        || (server.scheme() == "http" && matches!(server.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")));
+        || (server.scheme() == "http"
+            && matches!(server.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")));
     let same_origin = secure
         && issuer.scheme() == server.scheme()
         && issuer.host_str() == server.host_str()

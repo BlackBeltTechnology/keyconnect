@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::time::{Duration, Instant};
 
-pub const NOT_REMEMBERED: &str = "Sign-in cannot be remembered on this computer. You will sign in at each start.";
+pub const NOT_REMEMBERED: &str =
+    "Sign-in cannot be remembered on this computer. You will sign in at each start.";
 const KEYCHAIN_SERVICE: &str = "com.keyconnect.desktop";
 /// Refresh this long before the access token expires.
 const SKEW: Duration = Duration::from_secs(20);
@@ -27,7 +28,8 @@ pub struct Keychain;
 
 impl SecretStore for Keychain {
     fn get(&self, key: &str) -> Result<Option<String>, StoreError> {
-        let e = keyring::Entry::new(KEYCHAIN_SERVICE, key).map_err(|e| StoreError(e.to_string()))?;
+        let e =
+            keyring::Entry::new(KEYCHAIN_SERVICE, key).map_err(|e| StoreError(e.to_string()))?;
         match e.get_password() {
             Ok(v) => Ok(Some(v)),
             Err(keyring::Error::NoEntry) => Ok(None),
@@ -35,11 +37,13 @@ impl SecretStore for Keychain {
         }
     }
     fn set(&self, key: &str, value: &str) -> Result<(), StoreError> {
-        let e = keyring::Entry::new(KEYCHAIN_SERVICE, key).map_err(|e| StoreError(e.to_string()))?;
+        let e =
+            keyring::Entry::new(KEYCHAIN_SERVICE, key).map_err(|e| StoreError(e.to_string()))?;
         e.set_password(value).map_err(|e| StoreError(e.to_string()))
     }
     fn delete(&self, key: &str) -> Result<(), StoreError> {
-        let e = keyring::Entry::new(KEYCHAIN_SERVICE, key).map_err(|e| StoreError(e.to_string()))?;
+        let e =
+            keyring::Entry::new(KEYCHAIN_SERVICE, key).map_err(|e| StoreError(e.to_string()))?;
         match e.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(StoreError(e.to_string())),
@@ -85,7 +89,16 @@ impl Tokens {
     pub fn new(oidc: Oidc, store: Arc<dyn SecretStore>, key: &str) -> Self {
         let refresh = store.get(key).ok().flatten();
         let remembered = AtomicBool::new(true);
-        Tokens { oidc, store, key: key.into(), state: tokio::sync::Mutex::new(State { refresh, ..Default::default() }), remembered }
+        Tokens {
+            oidc,
+            store,
+            key: key.into(),
+            state: tokio::sync::Mutex::new(State {
+                refresh,
+                ..Default::default()
+            }),
+            remembered,
+        }
     }
 
     pub fn oidc(&self) -> &Oidc {
@@ -130,7 +143,8 @@ impl Tokens {
             Ok(t) => {
                 let access = t.access_token.clone();
                 s.access = Some(t.access_token);
-                s.expires_at = Some(Instant::now() + Duration::from_secs(t.expires_in.max(0) as u64));
+                s.expires_at =
+                    Some(Instant::now() + Duration::from_secs(t.expires_in.max(0) as u64));
                 if let Some(r) = t.refresh_token {
                     self.keep(&r);
                     s.refresh = Some(r);

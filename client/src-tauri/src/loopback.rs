@@ -25,7 +25,9 @@ pub struct Loopback {
 /// Port 0 picks a free port that is free on both families.
 pub async fn bind(port: u16) -> Result<Loopback, PortBusy> {
     for _ in 0..20 {
-        let v4 = TcpListener::bind(("127.0.0.1", port)).await.map_err(|_| PortBusy(port))?;
+        let v4 = TcpListener::bind(("127.0.0.1", port))
+            .await
+            .map_err(|_| PortBusy(port))?;
         let p = v4.local_addr().map_err(|_| PortBusy(port))?.port();
         match TcpListener::bind(("::1", p)).await {
             Ok(v6) => return Ok(Loopback { v4, v6, port: p }),
@@ -51,7 +53,10 @@ async fn read_target(sock: &mut TcpStream) -> Option<String> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     while !buf.windows(4).any(|w| w == b"\r\n\r\n") && buf.len() < 8192 {
-        let n = timeout(Duration::from_secs(5), sock.read(&mut chunk)).await.ok()?.ok()?;
+        let n = timeout(Duration::from_secs(5), sock.read(&mut chunk))
+            .await
+            .ok()?
+            .ok()?;
         if n == 0 {
             break;
         }
@@ -69,21 +74,29 @@ impl Loopback {
     }
 
     pub fn local_addrs(&self) -> Vec<String> {
-        [&self.v4, &self.v6].iter().filter_map(|l| l.local_addr().ok()).map(|a| a.to_string()).collect()
+        [&self.v4, &self.v6]
+            .iter()
+            .filter_map(|l| l.local_addr().ok())
+            .map(|a| a.to_string())
+            .collect()
     }
 
     /// Wait for `GET <path>?state=<state>...`; returns the full redirect URL. Drop the future to cancel.
     pub async fn wait(self, path: String, state: String) -> String {
         loop {
             let accepted = tokio::select! { r = self.v4.accept() => r, r = self.v6.accept() => r };
-            let Ok((mut sock, _)) = accepted else { continue };
+            let Ok((mut sock, _)) = accepted else {
+                continue;
+            };
             let Some(target) = read_target(&mut sock).await else {
                 respond(&mut sock, "400 Bad Request", "").await;
                 continue;
             };
             let url = Url::parse(&format!("http://localhost:{}{target}", self.port)).ok();
             let ok = url.as_ref().is_some_and(|u| {
-                u.path() == path && u.query_pairs().any(|(k, v)| k == "state" && v == state.as_str())
+                u.path() == path
+                    && u.query_pairs()
+                        .any(|(k, v)| k == "state" && v == state.as_str())
             });
             if ok {
                 respond(&mut sock, "200 OK", DONE_PAGE).await;

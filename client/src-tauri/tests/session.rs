@@ -18,12 +18,30 @@ fn config(server: &str) -> serde_json::Value {
 #[tokio::test]
 async fn unusable_config_starts_no_sign_in() {
     let server = MockServer::start().await;
-    Mock::given(method("GET")).and(path("/api/public/config")).respond_with(ResponseTemplate::new(500)).up_to_n_times(1).mount(&server).await;
-    Mock::given(method("GET")).and(path("/api/public/config")).respond_with(ResponseTemplate::new(200).set_body_string("{not json")).mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/api/public/config"))
+        .respond_with(ResponseTemplate::new(500))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/public/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{not json"))
+        .mount(&server)
+        .await;
     // wiremock serves http; discovery is given the origin as-is (normalise() is what refuses http).
-    assert!(matches!(session::discover(&server.uri()).await, Err(ConnectError::Unusable)));
-    assert!(matches!(session::discover(&server.uri()).await, Err(ConnectError::Unusable)));
-    assert!(matches!(session::discover("http://127.0.0.1:9").await, Err(ConnectError::Unusable)));
+    assert!(matches!(
+        session::discover(&server.uri()).await,
+        Err(ConnectError::Unusable)
+    ));
+    assert!(matches!(
+        session::discover(&server.uri()).await,
+        Err(ConnectError::Unusable)
+    ));
+    assert!(matches!(
+        session::discover("http://127.0.0.1:9").await,
+        Err(ConnectError::Unusable)
+    ));
 }
 
 // Major mismatch and minAppVersion are reported, not hidden.
@@ -32,11 +50,23 @@ async fn version_rules_on_discover() {
     let server = MockServer::start().await;
     let mut cfg = config(&server.uri());
     cfg["api_version"] = "2.0".into();
-    Mock::given(method("GET")).and(path("/api/public/config")).respond_with(ResponseTemplate::new(200).set_body_json(cfg)).up_to_n_times(1).mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/api/public/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(cfg))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
     let mut cfg = config(&server.uri());
     cfg["min_app_version"] = "99.0.0".into();
-    Mock::given(method("GET")).and(path("/api/public/config")).respond_with(ResponseTemplate::new(200).set_body_json(cfg)).mount(&server).await;
-    assert!(matches!(session::discover(&server.uri()).await, Err(ConnectError::Mismatch)));
+    Mock::given(method("GET"))
+        .and(path("/api/public/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(cfg))
+        .mount(&server)
+        .await;
+    assert!(matches!(
+        session::discover(&server.uri()).await,
+        Err(ConnectError::Mismatch)
+    ));
     let ok = session::discover(&server.uri()).await.unwrap();
     assert!(ok.must_update);
 }
@@ -46,13 +76,24 @@ async fn version_rules_on_discover() {
 #[tokio::test]
 async fn pkce_sign_in_with_offline_access() {
     let server = MockServer::start().await;
-    Mock::given(method("POST")).and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"access_token": "at", "expires_in": 300, "refresh_token": "rt"})))
-        .expect(1).mount(&server).await;
-    Mock::given(method("PUT")).and(path("/api/app/device"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"device_id": "6f1c5a1e-0000-4000-8000-000000000001"})))
-        .expect(1).mount(&server).await;
-    let cfg: keyconnect_desktop::api::PublicConfig = serde_json::from_value(config(&server.uri())).unwrap();
+    Mock::given(method("POST"))
+        .and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({"access_token": "at", "expires_in": 300, "refresh_token": "rt"}),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/app/device"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({"device_id": "6f1c5a1e-0000-4000-8000-000000000001"}),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let cfg: keyconnect_desktop::api::PublicConfig =
+        serde_json::from_value(config(&server.uri())).unwrap();
     let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
     let seen = Arc::new(std::sync::Mutex::new(String::new()));
     let seen2 = seen.clone();
@@ -67,23 +108,44 @@ async fn pkce_sign_in_with_offline_access() {
         });
         Ok(())
     };
-    let s = session::sign_in(&server.uri(), &cfg, store.clone(), "Ana's MacBook Pro ☕", open).await.unwrap();
+    let s = session::sign_in(
+        &server.uri(),
+        &cfg,
+        store.clone(),
+        "Ana's MacBook Pro ☕",
+        open,
+    )
+    .await
+    .unwrap();
     assert!(s.tokens.has_session().await);
     assert_eq!(store.get(&server.uri()).unwrap().as_deref(), Some("rt"));
 
     let authorize = url::Url::parse(&seen.lock().unwrap()).unwrap();
     let q: std::collections::HashMap<_, _> = authorize.query_pairs().into_owned().collect();
-    assert_eq!(authorize.path(), format!("{ISSUER_PATH}/protocol/openid-connect/auth"));
+    assert_eq!(
+        authorize.path(),
+        format!("{ISSUER_PATH}/protocol/openid-connect/auth")
+    );
     assert_eq!(q["code_challenge_method"], "S256");
     assert!(q["scope"].split(' ').any(|s| s == "offline_access"));
     assert_eq!(q["client_id"], "kc-desktop");
     assert!(q["redirect_uri"].starts_with("http://127.0.0.1:"));
 
     let reqs = server.received_requests().await.unwrap();
-    let token = reqs.iter().find(|r| r.url.path().ends_with("/token")).unwrap();
+    let token = reqs
+        .iter()
+        .find(|r| r.url.path().ends_with("/token"))
+        .unwrap();
     let form = String::from_utf8_lossy(&token.body);
-    assert!(form.contains("code_verifier=") && form.contains("code=the-code") && !form.contains("client_secret"));
-    let device = reqs.iter().find(|r| r.url.path() == "/api/app/device").unwrap();
+    assert!(
+        form.contains("code_verifier=")
+            && form.contains("code=the-code")
+            && !form.contains("client_secret")
+    );
+    let device = reqs
+        .iter()
+        .find(|r| r.url.path() == "/api/app/device")
+        .unwrap();
     let body: serde_json::Value = serde_json::from_slice(&device.body).unwrap();
     assert_eq!(body["label"], "Ana's MacBook Pro ☕");
     assert_eq!(body["app_version"], env!("CARGO_PKG_VERSION"));
@@ -96,18 +158,53 @@ async fn offline_sign_out_retries_revoke() {
     use keyconnect_desktop::tokens::Tokens;
     let server = MockServer::start().await;
     let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
-    let tokens = Arc::new(Tokens::new(Oidc::new(&format!("{}{ISSUER_PATH}", server.uri()), "kc-desktop"), store.clone(), "k"));
-    tokens.signed_in(TokenResponse { access_token: "at".into(), expires_in: 300, refresh_token: Some("rt-off".into()) }).await;
-    let api = Arc::new(keyconnect_desktop::api::Api::new(&server.uri(), Some(tokens.clone())));
+    let tokens = Arc::new(Tokens::new(
+        Oidc::new(&format!("{}{ISSUER_PATH}", server.uri()), "kc-desktop"),
+        store.clone(),
+        "k",
+    ));
+    tokens
+        .signed_in(TokenResponse {
+            access_token: "at".into(),
+            expires_in: 300,
+            refresh_token: Some("rt-off".into()),
+        })
+        .await;
+    let api = Arc::new(keyconnect_desktop::api::Api::new(
+        &server.uri(),
+        Some(tokens.clone()),
+    ));
     // Server down first (503 on revoke), then back.
-    Mock::given(method("POST")).and(path(format!("{ISSUER_PATH}/protocol/openid-connect/revoke")))
-        .respond_with(ResponseTemplate::new(503)).up_to_n_times(2).mount(&server).await;
-    Mock::given(method("POST")).and(path(format!("{ISSUER_PATH}/protocol/openid-connect/revoke")))
-        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&server).await;
+    Mock::given(method("POST"))
+        .and(path(format!(
+            "{ISSUER_PATH}/protocol/openid-connect/revoke"
+        )))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!(
+            "{ISSUER_PATH}/protocol/openid-connect/revoke"
+        )))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
     let retry = session::sign_out(api, std::time::Duration::from_millis(50)).await;
     assert!(!tokens.has_session().await);
     assert_eq!(store.get("k").unwrap(), None);
-    tokio::time::timeout(std::time::Duration::from_secs(3), retry.unwrap()).await.unwrap().unwrap().unwrap();
-    let revokes = server.received_requests().await.unwrap().into_iter().filter(|r| r.url.path().ends_with("/revoke")).count();
+    tokio::time::timeout(std::time::Duration::from_secs(3), retry.unwrap())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let revokes = server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.url.path().ends_with("/revoke"))
+        .count();
     assert_eq!(revokes, 3);
 }

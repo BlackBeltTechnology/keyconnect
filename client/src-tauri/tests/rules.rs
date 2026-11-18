@@ -6,12 +6,18 @@ use keyconnect_desktop::{address, config, deeplink, login, notify, sharing, tray
 // 12.41 (#E4002) Typed server address rules.
 #[test]
 fn typed_address_is_normalised() {
-    assert_eq!(address::normalise("keyconnect.example.com").unwrap(), "https://keyconnect.example.com");
+    assert_eq!(
+        address::normalise("keyconnect.example.com").unwrap(),
+        "https://keyconnect.example.com"
+    );
     assert_eq!(
         address::normalise("KeyConnect.Example.com:8443/metrics/").unwrap(),
         "https://keyconnect.example.com:8443"
     );
-    assert_eq!(address::normalise("https://keyconnect.example.com/").unwrap(), "https://keyconnect.example.com");
+    assert_eq!(
+        address::normalise("https://keyconnect.example.com/").unwrap(),
+        "https://keyconnect.example.com"
+    );
     assert!(address::normalise("http://keyconnect.example.com").is_err());
     assert!(address::normalise("").is_err());
     assert!(address::normalise("https://user:pw@keyconnect.example.com").is_err());
@@ -31,7 +37,13 @@ fn issuer_must_be_same_origin_under_auth() {
         }
         serde_json::to_vec(&v).unwrap()
     };
-    assert!(config::check(server, &cfg(Some("https://keyconnect.example.com/auth/realms/keyconnect"))).is_ok());
+    assert!(config::check(
+        server,
+        &cfg(Some(
+            "https://keyconnect.example.com/auth/realms/keyconnect"
+        ))
+    )
+    .is_ok());
     for bad in [
         "http://keyconnect.example.com/auth/realms/keyconnect",
         "https://keyconnect.example.com:8443/auth/realms/keyconnect",
@@ -39,9 +51,15 @@ fn issuer_must_be_same_origin_under_auth() {
         "https://keyconnect.example.com/realms/keyconnect",
         "https://login.other.example/auth/realms/keyconnect",
     ] {
-        assert!(config::check(server, &cfg(Some(bad))).is_err(), "{bad} must be refused");
+        assert!(
+            config::check(server, &cfg(Some(bad))).is_err(),
+            "{bad} must be refused"
+        );
     }
-    assert!(config::check(server, &cfg(None)).is_err(), "missing issuer must be refused");
+    assert!(
+        config::check(server, &cfg(None)).is_err(),
+        "missing issuer must be refused"
+    );
     assert!(config::check(server, b"not json").is_err());
 }
 
@@ -53,7 +71,10 @@ fn api_major_must_match() {
     assert_eq!(config::compat("1.2", "1.3"), Works);
     assert_eq!(config::compat("2.0", "1.4"), Mismatch);
     assert_eq!(config::compat("1.0", "2.0"), Mismatch);
-    assert_eq!(config::VERSION_MISMATCH, "Your server and app versions don't match");
+    assert_eq!(
+        config::VERSION_MISMATCH,
+        "Your server and app versions don't match"
+    );
     assert!(config::below_min("0.9.9", "0.10.0"));
     assert!(!config::below_min("0.10.0", "0.10.0"));
     assert!(!config::below_min("0.10.1", "0.10.0"));
@@ -62,7 +83,10 @@ fn api_major_must_match() {
 // 12.8 (#E443) Open in app link: only the server is read; non-https refused; known server needs no confirmation.
 #[test]
 fn open_in_app_link() {
-    let link = deeplink::parse("keyconnect://open?server=https://keyconnect.example.com&code=abc&token=xyz").unwrap();
+    let link = deeplink::parse(
+        "keyconnect://open?server=https://keyconnect.example.com&code=abc&token=xyz",
+    )
+    .unwrap();
     assert_eq!(link, "https://keyconnect.example.com");
     assert!(!format!("{link:?}").contains("abc") && !format!("{link:?}").contains("xyz"));
     assert!(deeplink::parse("keyconnect://open?server=javascript:alert(1)").is_err());
@@ -72,7 +96,10 @@ fn open_in_app_link() {
 
     use deeplink::Next::*;
     let s = "https://keyconnect.example.com";
-    assert_eq!(deeplink::decide(s, None, &[]), Confirm("keyconnect.example.com".into()));
+    assert_eq!(
+        deeplink::decide(s, None, &[]),
+        Confirm("keyconnect.example.com".into())
+    );
     assert_eq!(deeplink::decide(s, None, &[s.to_string()]), Connect);
     assert_eq!(deeplink::decide(s, Some(s), &[s.to_string()]), Nothing);
     assert_eq!(
@@ -99,8 +126,14 @@ fn tray_menu_has_seven_items_in_order() {
         ]
     );
     assert_eq!(m[3].url.as_deref(), Some("https://kc.test.example/metrics"));
-    assert_eq!(m[4].url.as_deref(), Some("https://kc.test.example/api-access"));
-    assert_eq!(tray::menu("https://kc.test.example", 0, false)[0].label, "People asking you");
+    assert_eq!(
+        m[4].url.as_deref(),
+        Some("https://kc.test.example/api-access")
+    );
+    assert_eq!(
+        tray::menu("https://kc.test.example", 0, false)[0].label,
+        "People asking you"
+    );
     // Linux (spike 2.15): the left click opens only the menu, so it also carries "Open KeyConnect".
     let linux = tray::menu("https://kc.test.example", 0, true);
     assert_eq!(linux.len(), 8);
@@ -110,7 +143,10 @@ fn tray_menu_has_seven_items_in_order() {
 // 12.18 (#E453) slider minimum from active gift sums.
 #[test]
 fn slider_minimum() {
-    let got: Vec<u32> = [0.0, 10.0, 11.0, 22.0, 25.0, 26.0].iter().map(|s| sharing::limit_min(*s)).collect();
+    let got: Vec<u32> = [0.0, 10.0, 11.0, 22.0, 25.0, 26.0]
+        .iter()
+        .map(|s| sharing::limit_min(*s))
+        .collect();
     assert_eq!(got, [10, 10, 15, 25, 25, 30]);
 }
 
@@ -131,7 +167,10 @@ fn slider_maximum_and_snap() {
 #[test]
 fn gift_bar_style() {
     use sharing::BarStyle::*;
-    let got: Vec<_> = [14.8, 15.0, 17.8, 18.0, 20.0].iter().map(|u| sharing::gift_bar(*u, 20.0)).collect();
+    let got: Vec<_> = [14.8, 15.0, 17.8, 18.0, 20.0]
+        .iter()
+        .map(|u| sharing::gift_bar(*u, 20.0))
+        .collect();
     assert_eq!(got, [Normal, Warn, Warn, Danger, Danger]);
 }
 
@@ -141,21 +180,39 @@ fn ask_amount_and_duration_options() {
     let o = sharing::ask_options(50);
     assert_eq!(o, (1..=10).map(|i| i * 5).collect::<Vec<u32>>());
     assert_eq!(sharing::ask_options(5), [5]);
-    assert_eq!(sharing::DURATIONS, [("1d", "1 day"), ("1w", "1 week"), ("until_stopped", "Until stopped")]);
+    assert_eq!(
+        sharing::DURATIONS,
+        [
+            ("1d", "1 day"),
+            ("1w", "1 week"),
+            ("until_stopped", "Until stopped")
+        ]
+    );
 }
 
 // 12.23 (#E462) dollar plan options.
 #[test]
 fn dollar_options() {
-    assert_eq!(sharing::dollar_options(100, 50), (1..=10).map(|i| i * 5).collect::<Vec<u32>>());
-    assert_eq!(sharing::dollar_options(200, 50), (1..=20).map(|i| i * 5).collect::<Vec<u32>>());
+    assert_eq!(
+        sharing::dollar_options(100, 50),
+        (1..=10).map(|i| i * 5).collect::<Vec<u32>>()
+    );
+    assert_eq!(
+        sharing::dollar_options(200, 50),
+        (1..=20).map(|i| i * 5).collect::<Vec<u32>>()
+    );
     assert_eq!(sharing::DOLLAR_LABEL, "every week");
 }
 
 // 12.26 (#E466) Give range.
 #[test]
 fn give_range() {
-    for ((limit, given, biggest), max) in [((80, 10, 50), 50), ((80, 40, 50), 40), ((60, 25, 50), 35), ((60, 55, 50), 5)] {
+    for ((limit, given, biggest), max) in [
+        ((80, 10, 50), 50),
+        ((80, 40, 50), 40),
+        ((60, 25, 50), 35),
+        ((60, 55, 50), 5),
+    ] {
         let r = sharing::give_range(limit as f64, given as f64, biggest as f64).unwrap();
         assert_eq!((r.min, r.max), (5, max), "{limit},{given},{biggest}");
     }
@@ -173,15 +230,35 @@ fn not_enough_room() {
 // 12.47 (#E4008) Slider maximums round down.
 #[test]
 fn slider_maximums_round_down() {
-    let got: Vec<_> = [65.0, 68.0, 69.0, 70.0, 7.0, 4.0, 47.5, 4.5].iter().map(|m| sharing::round_max(*m)).collect();
-    assert_eq!(got, [Some(65), Some(65), Some(65), Some(70), Some(5), None, Some(45), None]);
+    let got: Vec<_> = [65.0, 68.0, 69.0, 70.0, 7.0, 4.0, 47.5, 4.5]
+        .iter()
+        .map(|m| sharing::round_max(*m))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            Some(65),
+            Some(65),
+            Some(65),
+            Some(70),
+            Some(5),
+            None,
+            Some(45),
+            None
+        ]
+    );
 }
 
 // 12.29 (#E470) Checks on server-provided login data.
 #[test]
 fn authorize_url_must_be_https() {
     assert!(login::check_authorize_url("https://claude.ai/oauth/authorize").is_ok());
-    for bad in ["http://auth.example.com/authorize", "claude://authorize", "file:///etc/passwd", "javascript:alert(1)"] {
+    for bad in [
+        "http://auth.example.com/authorize",
+        "claude://authorize",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+    ] {
         assert!(login::check_authorize_url(bad).is_err(), "{bad}");
     }
 }
@@ -190,16 +267,39 @@ fn authorize_url_must_be_https() {
 #[test]
 fn notification_switches() {
     use notify::Kind;
-    let kinds = [Kind::Asks, Kind::Answers, Kind::LoginExpiry, Kind::GiftAlmostGone];
-    let events = ["ask.received", "ask.answered", "login.expiring", "gift.almost_gone"];
+    let kinds = [
+        Kind::Asks,
+        Kind::Answers,
+        Kind::LoginExpiry,
+        Kind::GiftAlmostGone,
+    ];
+    let events = [
+        "ask.received",
+        "ask.answered",
+        "login.expiring",
+        "gift.almost_gone",
+    ];
     for off in kinds {
-        let prefs = notify::Prefs { asks: off != Kind::Asks, answers: off != Kind::Answers, login_expiry: off != Kind::LoginExpiry, gift_almost_gone: off != Kind::GiftAlmostGone };
-        let raised: Vec<_> = events.iter().filter(|e| notify::should_notify(&prefs, e)).collect();
+        let prefs = notify::Prefs {
+            asks: off != Kind::Asks,
+            answers: off != Kind::Answers,
+            login_expiry: off != Kind::LoginExpiry,
+            gift_almost_gone: off != Kind::GiftAlmostGone,
+        };
+        let raised: Vec<_> = events
+            .iter()
+            .filter(|e| notify::should_notify(&prefs, e))
+            .collect();
         assert_eq!(raised.len(), 3, "{off:?} off");
-        assert!(!events.iter().any(|e| notify::kind_of(e) == Some(off) && notify::should_notify(&prefs, e)));
+        assert!(!events
+            .iter()
+            .any(|e| notify::kind_of(e) == Some(off) && notify::should_notify(&prefs, e)));
     }
     // Non-notification events never raise one.
-    assert!(!notify::should_notify(&notify::Prefs::default(), "queue.changed"));
+    assert!(!notify::should_notify(
+        &notify::Prefs::default(),
+        "queue.changed"
+    ));
 }
 
 // 12.36 (#E479) No downgrade through the updater; numeric compare.
@@ -211,5 +311,9 @@ fn updater_never_downgrades() {
     assert_eq!(updates::evaluate("0.9.9", "0.10.0"), Install);
     assert_eq!(updates::evaluate("0.10.0", "0.9.9"), Refuse);
     assert!(!updates::self_update("deb") && !updates::self_update("rpm"));
-    assert!(updates::self_update("app") && updates::self_update("msi") && updates::self_update("appimage"));
+    assert!(
+        updates::self_update("app")
+            && updates::self_update("msi")
+            && updates::self_update("appimage")
+    );
 }

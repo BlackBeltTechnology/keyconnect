@@ -29,7 +29,7 @@ futures-util = "0.3"
 sha2 = "0.10"
 base64 = "0.22"
 getrandom = "0.2"
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
 whoami = "1"
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]

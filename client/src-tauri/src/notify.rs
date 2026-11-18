@@ -19,7 +19,12 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { asks: true, answers: true, login_expiry: true, gift_almost_gone: false }
+        Prefs {
+            asks: true,
+            answers: true,
+            login_expiry: true,
+            gift_almost_gone: false,
+        }
     }
 }
 

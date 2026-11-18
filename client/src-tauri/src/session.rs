@@ -27,13 +27,19 @@ pub struct Discovered {
 
 /// Read `/api/public/config` without a token and check it.
 pub async fn discover(server: &str) -> Result<Discovered, ConnectError> {
-    let cfg = Api::new(server, None).public_config().await.map_err(|_| ConnectError::Unusable)?;
+    let cfg = Api::new(server, None)
+        .public_config()
+        .await
+        .map_err(|_| ConnectError::Unusable)?;
     config::check_issuer(server, &cfg).map_err(|_| ConnectError::Unusable)?;
     if config::compat(config::APP_API_VERSION, &cfg.api_version) == config::Compat::Mismatch {
         return Err(ConnectError::Mismatch);
     }
     let must_update = config::below_min(app_version(), &cfg.min_app_version);
-    Ok(Discovered { config: cfg, must_update })
+    Ok(Discovered {
+        config: cfg,
+        must_update,
+    })
 }
 
 #[derive(Debug)]
@@ -63,27 +69,43 @@ pub async fn sign_in(
     let state = oidc::random_token();
     let lb = loopback::bind(0).await.map_err(SignInError::Port)?;
     let redirect_uri = format!("http://127.0.0.1:{}/callback", lb.port());
-    open_browser(oidc.authorize_url(&redirect_uri, &state, &pkce.challenge)).map_err(SignInError::Browser)?;
+    open_browser(oidc.authorize_url(&redirect_uri, &state, &pkce.challenge))
+        .map_err(SignInError::Browser)?;
     let redirect = lb.wait("/callback".into(), state).await;
     let code = url::Url::parse(&redirect)
         .ok()
-        .and_then(|u| u.query_pairs().find(|(k, _)| k == "code").map(|(_, v)| v.into_owned()))
+        .and_then(|u| {
+            u.query_pairs()
+                .find(|(k, _)| k == "code")
+                .map(|(_, v)| v.into_owned())
+        })
         .ok_or(SignInError::Refused)?;
-    let t = oidc.exchange(&code, &redirect_uri, &pkce.verifier).await.map_err(|e| match e {
-        OidcError::Refused => SignInError::Refused,
-        OidcError::Network(e) => SignInError::Network(e),
-    })?;
+    let t = oidc
+        .exchange(&code, &redirect_uri, &pkce.verifier)
+        .await
+        .map_err(|e| match e {
+            OidcError::Refused => SignInError::Refused,
+            OidcError::Network(e) => SignInError::Network(e),
+        })?;
     let tokens = Arc::new(Tokens::new(oidc, store, server));
     tokens.signed_in(t).await;
     let api = Arc::new(Api::new(server, Some(tokens.clone())));
     // The server shows the label in the web client's devices list. Best effort: sign-in stands without it.
-    let _ = api.register_device(&DeviceIn { label: device_label.into(), app_version: app_version().into() }).await;
+    let _ = api
+        .register_device(&DeviceIn {
+            label: device_label.into(),
+            app_version: app_version().into(),
+        })
+        .await;
     Ok(Connected { api, tokens })
 }
 
 /// Forget tokens locally at once; revoke the offline session now, or keep retrying in the background while
 /// the server is unreachable (the token is then held in memory only). Returns the retry task, if any.
-pub async fn sign_out(api: Arc<Api>, retry_every: Duration) -> Option<JoinHandle<Result<(), OidcError>>> {
+pub async fn sign_out(
+    api: Arc<Api>,
+    retry_every: Duration,
+) -> Option<JoinHandle<Result<(), OidcError>>> {
     let tokens = api.tokens()?.clone();
     let _ = tokio::time::timeout(Duration::from_secs(5), api.signout()).await;
     let refresh = tokens.forget().await?;

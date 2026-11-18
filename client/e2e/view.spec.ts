@@ -27,7 +27,8 @@ function fixtures(): Fx {
 }
 
 async function open(page: Page, fx: Fx, status: Record<string, unknown> = {}) {
-  await page.addInitScript((s) => { (globalThis as any).kcStatus = s; }, status);
+  const base = { server: "https://keyconnect.example.com", host: "keyconnect.example.com", footer_text: "Connected · keyconnect.example.com" };
+  await page.addInitScript((s) => { (globalThis as any).kcStatus = s; }, { ...base, ...status });
   await page.route("**/api/app/**", async (route) => {
     const req = route.request(); const path = new URL(req.url()).pathname; const m = req.method();
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });

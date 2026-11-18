@@ -16,7 +16,11 @@ pub fn parse(link: &str) -> Result<String, LinkError> {
     if url.scheme() != "keyconnect" || url.host_str() != Some("open") {
         return Err(LinkError::NotAnOpenLink);
     }
-    let server = url.query_pairs().find(|(k, _)| k == "server").map(|(_, v)| v.into_owned()).unwrap_or_default();
+    let server = url
+        .query_pairs()
+        .find(|(k, _)| k == "server")
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default();
     let server = Url::parse(&server).map_err(|_| LinkError::BadServer)?;
     address::origin(&server).map_err(|_| LinkError::BadServer)
 }

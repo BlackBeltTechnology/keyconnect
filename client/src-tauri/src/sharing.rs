@@ -6,7 +6,11 @@ pub const LIMIT_FLOOR: u32 = 10;
 pub const NO_ROOM: &str = "Not enough room left to give";
 pub const DOLLAR_LABEL: &str = "every week";
 /// (`AskCreate.duration`, label) for "For how long?".
-pub const DURATIONS: [(&str, &str); 3] = [("1d", "1 day"), ("1w", "1 week"), ("until_stopped", "Until stopped")];
+pub const DURATIONS: [(&str, &str); 3] = [
+    ("1d", "1 day"),
+    ("1w", "1 week"),
+    ("until_stopped", "Until stopped"),
+];
 
 const EPS: f64 = 1e-9;
 
@@ -69,7 +73,9 @@ pub fn ask_options(biggest_gift: u32) -> Vec<u32> {
 
 /// Dollar plans: $5 up to the biggest gift percent of the weekly budget, $5 steps.
 pub fn dollar_options(weekly_budget: u32, biggest_gift_pct: u32) -> Vec<u32> {
-    steps(floor5(weekly_budget as f64 * biggest_gift_pct as f64 / 100.0))
+    steps(floor5(
+        weekly_budget as f64 * biggest_gift_pct as f64 / 100.0,
+    ))
 }
 
 /// A slider maximum rounded down to the step; `None` when below 5 (no gift possible, Yes disabled).
