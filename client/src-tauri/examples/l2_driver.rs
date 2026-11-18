@@ -5,9 +5,11 @@
 //! Commands: `discover {server}`, `sign_in {server, issuer, client_id, label}` (answers when done), `cancel`
 //! (aborts a pending sign-in), `provider_login {body}` (answers when done), `access`, `call {method, path, body}`,
 //! `stored`, `sign_out {retry_ms}`, `events {last_id, silence_ms, poll_ms, tick_ms}` (runs `events::run`; each
-//! output is an `{"event": "sse", ...}` line), `events_stop`, `label_ok {label}` (Settings check). `sign_in` takes `label`, or `os_name` and `setting`.
+//! output is an `{"event": "sse", ...}` line), `events_stop`, `label_ok {label}` (Settings check),
+//! `link {url}` then `answer_link {yes, via}` (server switch: sign out, discover, sign in at the new server). `sign_in` takes `label`, or `os_name` and `setting`.
 
 use keyconnect_desktop::api::{Api, ApiError, PublicConfig};
+use keyconnect_desktop::deeplink;
 use keyconnect_desktop::device;
 use keyconnect_desktop::events::{self, Out, Timing};
 use keyconnect_desktop::login::{self, ProviderLoginError};
@@ -44,6 +46,32 @@ fn label(c: &Value) -> String {
     }
 }
 
+/// The wizard's sign-in step beside the command loop (so `cancel` can abort it); answers when done.
+fn spawn_sign_in(
+    store: Arc<MemoryStore>,
+    conn: Arc<Mutex<Option<Connected>>>,
+    server: String,
+    cfg: PublicConfig,
+    label: String,
+) -> JoinHandle<()> {
+    let open = |url: String| {
+        out(json!({"event": "authorize", "url": url}));
+        Ok(())
+    };
+    tokio::spawn(async move {
+        let store: Arc<dyn SecretStore> = store;
+        out(
+            match session::sign_in(&server, &cfg, store, &label, open).await {
+                Ok(c) => {
+                    *conn.lock().await = Some(c);
+                    json!({"ok": true})
+                }
+                Err(e) => json!({"error": format!("{e:?}")}),
+            },
+        )
+    })
+}
+
 #[tokio::main]
 async fn main() {
     let store = Arc::new(MemoryStore::default());
@@ -51,6 +79,7 @@ async fn main() {
     let mut signin: Option<JoinHandle<()>> = None;
     let mut stream: Vec<JoinHandle<()>> = vec![];
     let mut server = String::new();
+    let mut pending: Option<String> = None;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         let Ok(c) = serde_json::from_str::<Value>(&line) else {
@@ -70,24 +99,54 @@ async fn main() {
                     "api_version": "1.0", "min_app_version": "0.0.0", "features": [], "update_manifest_url": "",
                 }))
                 .expect("config");
-                let open = |url: String| {
-                    out(json!({"event": "authorize", "url": url}));
-                    Ok(())
+                signin = Some(spawn_sign_in(
+                    store.clone(),
+                    conn.clone(),
+                    server.clone(),
+                    cfg,
+                    label(&c),
+                ));
+            }
+            "link" => out(match deeplink::parse(&s("url")) {
+                Ok(target) => {
+                    let current = conn.lock().await.as_ref().map(|_| server.clone());
+                    let next = deeplink::decide(&target, current.as_deref(), &[]);
+                    pending = Some(target);
+                    json!({"next": format!("{next:?}")})
+                }
+                Err(e) => json!({"error": format!("{e:?}")}),
+            }),
+            // The shell's `answer_link`, then the wizard's sign-in step: no -> nothing; yes -> sign out here,
+            // read the new server's config and start the sign-in there.
+            "answer_link" => {
+                let Some(target) = pending.take() else {
+                    out(json!({"error": "no link"}));
+                    continue;
                 };
-                let (store, conn, server, label): (Arc<dyn SecretStore>, _, _, _) =
-                    (store.clone(), conn.clone(), server.clone(), label(&c));
-                // Runs beside the command loop so `cancel` can abort it like the wizard's Cancel button.
-                signin = Some(tokio::spawn(async move {
-                    out(
-                        match session::sign_in(&server, &cfg, store, &label, open).await {
-                            Ok(c) => {
-                                *conn.lock().await = Some(c);
-                                json!({"ok": true})
-                            }
-                            Err(e) => json!({"error": format!("{e:?}")}),
-                        },
-                    )
-                }));
+                if !c["yes"].as_bool().unwrap_or(false) {
+                    out(json!({"ok": true}));
+                    continue;
+                }
+                if let Some(old) = conn.lock().await.take() {
+                    let _ = session::sign_out(old.api.clone(), Duration::from_secs(1)).await;
+                }
+                // `via`: the L2 stack has no TLS, so the test names the plain-http origin standing in for the
+                // link's https server.
+                let target = c["via"].as_str().map(str::to_string).unwrap_or(target);
+                match session::discover(&target).await {
+                    Ok(d) => {
+                        server = target;
+                        out(json!({"ok": true}));
+                        signin = Some(spawn_sign_in(
+                            store.clone(),
+                            conn.clone(),
+                            server.clone(),
+                            d.config,
+                            label(&c),
+                        ));
+                    }
+                    Err(e) => out(json!({"error": format!("{e:?}")})),
+                }
             }
             "provider_login" => {
                 let Some(api) = conn.lock().await.as_ref().map(|c| c.api.clone()) else {
