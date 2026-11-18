@@ -206,6 +206,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_ENCRYPTION_KEYS_OLD` | secret | Retired keys, decrypt only |
 | `ARTIFICIAL_ANALYSIS_API_KEY` | secret | Model insight |
 | `KEYCONNECT_ALERT_WEBHOOK_URL` | secret | Operator alerts |
+| `KEYCONNECT_ALERT_INTERVAL_S` | `60` | Operator alert evaluation and send interval (WP-websec) |
 
 The `litellm` service additionally gets `KEYCONNECT_REDIS_URL` (plugin ledger),
 `LITELLM_MODEL_COST_MAP_URL=http://keyconnect-api:8000/internal/model-cost-map.json` and, in tests,

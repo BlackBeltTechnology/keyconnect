@@ -11,3 +11,4 @@ WP-websec L1 tests. Postgres in Docker (skips without), fakeredis, a fake Keyclo
 | `test_websec_gate.py` | Gate sign-in (role, `acr`, 12 h), host-scoped 8 h gate session, `/internal/authz` (redirect, admit, re-check role and seat, blocked LiteLLM logins, access log). |
 | `test_websec_logs.py` | Log scrubbing patterns and the installed record factory. |
 | `test_websec_ratelimit.py` | Sign-in per IP (window from first attempt), API per user (shared IP), desktop calls, key creation limit read from settings. |
+| `test_websec_alerts.py` | Operator alerts: stale catalog (5 h 59 m / 6 h 1 m, test clock, once + resolved), refresh-failure rate (20% / 30%, disconnected excluded), kc-gate `LOGIN_ERROR` burst window, webhook retries (4 POSTs), one-replica lock, no webhook. |

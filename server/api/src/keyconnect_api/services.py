@@ -42,6 +42,9 @@ def _register_all() -> None:
     from .sharing import service as sharing  # WP-sharing
 
     register("sharing", sharing.start, sharing.stop)
+    from .security import alerts  # WP-websec
+
+    register("alerts", alerts.start, alerts.stop)
 
 
 @asynccontextmanager

@@ -126,7 +126,7 @@ def enrol_totp(b: HostBrowser, answer: httpx.Response) -> httpx.Response:
 
 def test_unenrolled_admin_enrols_then_gets_the_admin_site(admin_api):
     """X328 (10.77) / E198 (5.10): no second factor -> Keycloak asks to set one up; then the gate admits."""
-    uid, name, password = make_user(admin_api, admin=True)
+    _uid, name, password = make_user(admin_api, admin=True)
     b = HostBrowser()
     done = enrol_totp(b, start_gate(b, name, password))  # Keycloak's enrol required action first
     assert done.status_code == 302 and "/api/web/auth/gate/callback" in done.headers["location"], done.text[:300]
@@ -138,7 +138,7 @@ def test_unenrolled_admin_enrols_then_gets_the_admin_site(admin_api):
 
 def test_member_is_refused_by_the_gate(admin_api):
     """E198 (no role): a member with a second factor still gets no admin session."""
-    uid, name, password = make_user(admin_api, admin=False)
+    _uid, name, password = make_user(admin_api, admin=False)
     b = HostBrowser()
     done = enrol_totp(b, start_gate(b, name, password))
     cb = b.go("GET", done.headers["location"])

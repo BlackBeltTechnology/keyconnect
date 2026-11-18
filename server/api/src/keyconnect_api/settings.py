@@ -77,6 +77,7 @@ class Settings:
     # ---- kpi and alerts (WP-kpi, WP-websec)
     aa_api_key: str | None = _s("ARTIFICIAL_ANALYSIS_API_KEY", "Shared Artificial Analysis key (model insight).")
     alert_webhook_url: str | None = _s("KEYCONNECT_ALERT_WEBHOOK_URL", "Operator alert webhook (may embed a token).")
+    alert_interval_s: int = _v("KEYCONNECT_ALERT_INTERVAL_S", 60, "Operator alert evaluation interval (s).")
 
     @property
     def origin(self) -> str:
