@@ -410,6 +410,7 @@ class RequestEventRow(Base):
     window_pct: Mapped[float | None]
     failover: Mapped[bool] = mapped_column(default=False)
     sticky: Mapped[bool] = mapped_column(default=False)
+    pinned: Mapped[bool | None] = mapped_column(server_default=text("false"))  # 0002: sticky rate denominator
     ttft_ms: Mapped[int | None]
     latency_ms: Mapped[int | None]
     __table_args__ = (

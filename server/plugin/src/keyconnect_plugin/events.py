@@ -125,6 +125,7 @@ class RequestEvent(_Flat):
     window_pct: float | None = None  # attributed window percent (quota attribution)
     failover: bool = False
     sticky: bool = False  # a pinned turn that kept its account
+    pinned: bool = False  # the turn carried a pin (kept or moved): sticky hit rate denominator (WP-kpi)
     ttft_ms: int | None = None
     latency_ms: int | None = None
 

@@ -48,6 +48,8 @@ def test_request_event_round_trip():
         cost_list_usd=0.25,
         cost_estimate=True,
         ttft_ms=120,
+        sticky=True,
+        pinned=True,
     )
     fields = ev.to_fields()
     assert fields["v"] == "1" and fields["streamed"] == "1" and "cost_actual_usd" not in fields

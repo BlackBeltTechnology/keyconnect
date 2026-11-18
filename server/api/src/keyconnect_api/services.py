@@ -33,6 +33,9 @@ def _register_all() -> None:
     from .catalog import runtime as catalog  # WP-gateway
 
     register("catalog", catalog.start, catalog.stop)
+    from .kpi import service as kpi  # WP-kpi
+
+    register("kpi", kpi.start, kpi.stop)
     from .accounts import runner as accounts  # WP-accounts
 
     register("accounts", accounts.start, accounts.stop)
