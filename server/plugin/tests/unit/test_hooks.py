@@ -448,3 +448,22 @@ async def test_prefixed_unknown_and_unserved_family_ids_unchanged(gw, catalog):
     for model in (CLAUDE, "no-such-model"):
         data = {**request(), "model": model}
         assert (await gw.h.async_pre_call_hook(key(), None, data, "aresponses"))["model"] == model
+
+
+async def test_e182_unsupported_input_type_refused_before_routing(gw):
+    # 4.17 (E182) at the hook: item 4 content input_audio to Claude -> 400 naming it, nothing reserved or routed
+    data = request()
+    msg = {"role": "user", "content": [{"type": "input_text", "text": "hi"}]}
+    data["input"] = [msg, msg, msg, {"role": "user", "content": [{"type": "input_audio"}]}, msg]
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert (ei.value.code, ei.value.type) == ("400", "keyconnect_bad_request") and "input_audio" in ei.value.message
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+
+
+async def test_chat_store_popped_for_claude_after_the_conversation_key(gw):
+    data = {**request(path="/v1/chat/completions"), "store": False, "prompt_cache_key": "conv-1"}
+    data.pop("input")
+    data["messages"] = [{"role": "user", "content": "hi"}]
+    out = await gw.h.async_pre_call_hook(key(), None, data, "acompletion")
+    assert "store" not in out
