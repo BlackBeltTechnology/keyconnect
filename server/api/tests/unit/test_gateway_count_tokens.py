@@ -83,6 +83,12 @@ def world(monkeypatch):
     monkeypatch.setattr(credentials, "credential_for", fake_credential_for)
     w.provider = Provider()
     monkeypatch.setattr(ct, "transport", httpx.MockTransport(w.provider.handler))
+    w.dns = {"claude.test": ["93.184.215.14"], "api.anthropic.com": ["160.79.104.10"]}
+
+    async def resolve(host):
+        return w.dns.get(host, [])
+
+    monkeypatch.setattr(ct, "resolver", resolve)
     yield w
     keyauth.configure(None, None)
     keyauth.clear_cache()
@@ -111,7 +117,9 @@ def test_forwards_to_own_group_account_with_the_provider_count(client, world):
     assert r.status_code == 200, r.text
     assert r.json() == {"input_tokens": 42}
     (req,) = world.provider.calls
-    assert str(req.url) == "https://claude.test/v1/messages/count_tokens"
+    # through the outbound guard: connected to the vetted address, Host and SNI keep the name
+    assert str(req.url) == "https://93.184.215.14/v1/messages/count_tokens"
+    assert req.headers["host"] == "claude.test" and req.extensions["sni_hostname"] == "claude.test"
     assert req.headers["authorization"] == f"Bearer {OAT}"
     assert "x-api-key" not in req.headers
     assert set(req.headers["anthropic-beta"].split(",")) == {"token-counting-2024-11-01", "oauth-2025-04-20"}
@@ -128,7 +136,8 @@ def test_prefixed_model_and_api_key_account(client, world):
     r = post(client, {**BODY, "model": "anthropic/claude-sonnet-4-5"})
     assert r.status_code == 200
     (req,) = world.provider.calls
-    assert str(req.url) == "https://api.anthropic.com/v1/messages/count_tokens"
+    assert str(req.url) == "https://160.79.104.10/v1/messages/count_tokens"
+    assert req.headers["host"] == "api.anthropic.com"
     assert req.headers["x-api-key"] == "sk-ant-api03-x"
     assert "authorization" not in req.headers
     assert json.loads(req.content)["model"] == "claude-sonnet-4-5"
@@ -184,3 +193,33 @@ def test_group_required_and_key_required(client, world):
     r = client.post("/v1/messages/count_tokens", json=BODY, headers={"anthropic-version": "2023-06-01"})
     assert r.status_code == 401
     assert r.json()["type"] == "error"
+
+
+@pytest.mark.parametrize(
+    ("base", "dns"),
+    [
+        ("http://claude.test", ["93.184.215.14"]),  # not https
+        ("https://claude.test", ["10.0.0.5"]),  # private address
+        ("https://claude.test", ["169.254.169.254"]),  # cloud metadata
+        ("https://claude.test", ["93.184.215.14", "127.0.0.1"]),  # any non-public address
+    ],
+)
+def test_api_base_goes_through_the_outbound_guard(client, world, base, dns):
+    # security review 14.2 follow-up to M4: count_tokens forwards with outbound.fetch (https, public address only)
+    world.creds[OWN] = Credential(base, {}, OAT)
+    world.dns["claude.test"] = dns
+    r = post(client)
+    assert r.status_code == 503 and r.json()["error"]["type"] == "keyconnect_unavailable", r.text
+    assert world.provider.calls == []
+
+
+def test_provider_redirect_is_not_followed(client, world, monkeypatch):
+    calls = []
+
+    def redirect(request):
+        calls.append(request)
+        return httpx.Response(302, headers={"location": "http://10.0.0.5/"})
+
+    monkeypatch.setattr(ct, "transport", httpx.MockTransport(redirect))
+    r = post(client)
+    assert r.status_code == 503 and len(calls) == 1

@@ -5,7 +5,9 @@ body unchanged to the provider; no reservation, no quota cost. Anthropic error s
 Routing is `routing.decide` on a read-only `state.load` snapshot (the conversation's pin is honoured but
 never written or dropped). Only `anthropic/*` models: a bare id means `anthropic/<id>`. An account without a
 usable credential (`credentials.credential_for` is None: not active, expired token, Copilot) is skipped and
-the rules pick again; none left = 503. The provider's answer (count or error) is passed through.
+the rules pick again; none left = 503. The provider's answer (count or error) is passed through. The call goes
+through the outbound guard (`outbound.fetch`, security review 14.2 M4 follow-up): https, the credential's
+`api_base` host only, public addresses only (pinned, SNI kept), no redirects, 1 MB; refused or failed = 503.
 """
 
 import time
@@ -20,6 +22,7 @@ from keyconnect_plugin.ledger import keys
 from keyconnect_plugin.ledger.client import LedgerUnavailable
 from pydantic import BaseModel
 
+from .. import outbound
 from ..accounts import credentials
 from ..errors import ERROR_RESPONSES, Code, KeyConnectError, unavailable
 from ..keyauth import ApiKeyUser, redis_kc
@@ -29,7 +32,9 @@ ANTHROPIC = "anthropic/"
 DEFAULT_BASE = "https://api.anthropic.com"
 OAUTH_PREFIX, OAUTH_BETA = "sk-ant-oat", "oauth-2025-04-20"
 TIMEOUT_S = 30.0
-transport: httpx.AsyncBaseTransport | None = None  # test seam
+MAX_BYTES = 1_000_000
+transport: httpx.AsyncBaseTransport | None = None  # test seams
+resolver: outbound.Resolver = outbound.system_resolve
 
 
 class TokenCount(BaseModel):
@@ -99,12 +104,18 @@ async def count_tokens(request: Request, body: Annotated[dict[str, Any], Body()]
         raise KeyConnectError(404, Code.MODEL_NOT_AVAILABLE, f"Token counting is not available for {model}")
     _, cred = await _choose(who, body, model)
     url = (cred.api_base or DEFAULT_BASE).rstrip("/") + "/v1/messages/count_tokens"
+    policy = outbound.Policy(frozenset({httpx.URL(url).host}), MAX_BYTES, TIMEOUT_S)
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_S, transport=transport) as client:
-            resp = await client.post(
-                url, json={**body, "model": model[len(ANTHROPIC) :]}, headers=_headers(request, cred)
-            )
-    except httpx.HTTPError as e:
+        resp = await outbound.fetch(
+            url,
+            policy,
+            method="POST",
+            json={**body, "model": model[len(ANTHROPIC) :]},
+            headers=_headers(request, cred),
+            resolver=resolver,
+            transport=transport,
+        )
+    except (outbound.OutboundRefused, outbound.OutboundFailed) as e:
         raise unavailable("The provider did not answer") from e
     try:
         return JSONResponse(resp.json(), status_code=resp.status_code)
