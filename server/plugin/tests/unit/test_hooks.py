@@ -626,3 +626,50 @@ async def test_pinned_turn_is_flagged_kept_or_moved(gw, seed):
     kept, fresh = await events(gw.r)
     assert (kept.pinned, kept.sticky) == (True, True)
     assert (fresh.pinned, fresh.sticky) == (False, False)
+
+
+@pytest.fixture
+def priced(monkeypatch):
+    served = {
+        "claude-sonnet-4-5": {
+            "litellm_provider": "anthropic",
+            "input_cost_per_token": 3e-6,
+            "output_cost_per_token": 15e-6,
+        },
+        "claude-opus-4": {
+            "litellm_provider": "anthropic",
+            "input_cost_per_token": 15e-6,
+            "output_cost_per_token": 75e-6,
+        },
+        "claude-free": {"litellm_provider": "anthropic", "input_cost_per_token": 0.0},
+        "gpt-big": {"litellm_provider": "openai", "input_cost_per_token": 60e-6},
+        "o-max": {"litellm_provider": "openai", "input_cost_per_token": 75e-6},
+        "kc_map_version": {"version": "x"},
+    }
+    monkeypatch.setattr(litellm, "model_cost", served)
+    return served
+
+
+def test_e348_unknown_price_uses_the_highest_priced_family_sibling(priced):
+    # 9.16 (E348): siblings at $3, $15 and $0 per 1M input, OpenAI at $60 -> $15 (not $60, not $0), estimate
+    usage = {"input": 1_000_000, "output": 0, "cache_read": 0}
+    assert hooks.estimate_cost("anthropic/claude-new-9", usage) == pytest.approx(15.0)
+    assert hooks.estimate_cost("anthropic/claude-sonnet-4-5", usage) is None  # priced: LiteLLM's cost stands
+    assert hooks.estimate_cost("anthropic/claude-free", usage) is None  # $0 is a price (free)
+
+
+def test_e3015_no_priced_sibling_uses_the_highest_price_of_any_family(priced):
+    # 9.37 (E3015) L1 half: a new family with no priced model -> the highest input price across all families ($75)
+    usage = {"input": 1_000_000, "output": 0, "cache_read": 0}
+    assert hooks.estimate_cost("newco/model-1", usage) == pytest.approx(75.0)
+
+
+async def test_unknown_model_cost_is_recorded_as_estimate(gw, priced, seed):
+    await gw.r.sadd(keys.account_models(account_id="A"), "anthropic/claude-new-9")
+    data = {**request("req-u"), "model": "anthropic/claude-new-9"}
+    await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    await gw.h.route("anthropic/claude-new-9", {"litellm_call_id": "req-u"})
+    await settle(gw, "req-u", cost=0.0, usage={"input_tokens": 1_000_000, "output_tokens": 0})
+    (ev,) = await events(gw.r)
+    assert (ev.cost_list_usd, ev.cost_estimate) == (pytest.approx(15.0), True)
+    assert await gw.r.zrange(keys.spend(account_id="A"), 0, -1) == ["req-u|15"]

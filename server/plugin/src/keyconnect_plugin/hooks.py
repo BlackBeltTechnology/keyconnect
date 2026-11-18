@@ -605,6 +605,10 @@ class KeyConnectHandler(CustomLogger):
         a = choice.account
         usage = _usage(resp)
         cost = float(kwargs.get("response_cost") or 0.0)
+        guess = estimate_cost(ctx.model, usage)
+        if guess is not None:
+            cost = guess
+            ev["cost_estimate"] = True
         actual = _actual_cost(resp)
         weighted = _weighted(ctx.model, usage, cost)
         rate = min(a.windows, key=lambda w: w.length_s).rate if a.windows else None
@@ -667,6 +671,30 @@ def _weighted(model: str, usage: dict[str, int], cost_usd: float) -> float:
     if cost_usd > 0 and price > 0:
         return cost_usd / price
     return float(usage["input"] + usage["output"] + usage["cache_read"])
+
+
+def estimate_cost(model: str, usage: dict[str, int]) -> float | None:
+    """Unknown model price (usage-kpis, D3): None when the served map prices the model ($0 = free is a price), else
+    the cost at the highest-priced sibling of the same provider family, or the highest price of any family when the
+    family has no priced model (a safe over-count, flagged estimate)."""
+    import litellm
+
+    def priced(info: Any) -> bool:
+        return isinstance(info, dict) and isinstance(info.get("input_cost_per_token"), int | float)
+
+    bare = model.split("/", 1)[-1]
+    if priced(litellm.model_cost.get(model)) or priced(litellm.model_cost.get(bare)):
+        return None
+    family = model.split("/", 1)[0] if "/" in model else ""
+    entries = [v for v in litellm.model_cost.values() if priced(v)]
+    siblings = [v for v in entries if family and v.get("litellm_provider") == family] or entries
+    if not siblings:
+        return None
+    top = max(siblings, key=lambda v: float(v["input_cost_per_token"]))
+    p_in = float(top["input_cost_per_token"])
+    p_out = float(top.get("output_cost_per_token") or 0.0)
+    p_cache = float(top.get("cache_read_input_token_cost") or p_in)
+    return usage["input"] * p_in + usage["output"] * p_out + usage["cache_read"] * p_cache
 
 
 def _check_input(data: dict[str, Any]) -> None:
