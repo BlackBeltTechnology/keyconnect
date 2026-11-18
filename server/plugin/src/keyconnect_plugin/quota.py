@@ -63,6 +63,7 @@ class Gift:
     approved_ms: int = 0
     used_pct: dict[str, float] = field(default_factory=dict)  # window -> percent used through the gift
     spend_7d: float = 0.0  # dollar gifts: receiver spend through it
+    pace: dict[str, float] = field(default_factory=dict)  # window -> receiver's pace on the gift, percent/hour
 
     def live(self, now_ms: int) -> bool:
         return self.status == "active" and (self.ends_ms == 0 or now_ms < self.ends_ms)
@@ -149,6 +150,14 @@ def pace(completed_windows: list[list[float]], margin: float = 0.5) -> float | N
     return nearest_rank_p90(rates) * (1 + margin)
 
 
+def gift_release(unused: float, pace_per_hour: float | None, hours_left: float, length_s: int) -> float:
+    """Part of an unused gift released to the spare tokens: in the final 10% of the window, what the receiver
+    will not need at their pace. No pace estimate releases nothing."""
+    if pace_per_hour is None or not length_s or hours_left > 0.1 * length_s / 3600 + EPS:
+        return 0.0
+    return max(0.0, unused - pace_per_hour * hours_left)
+
+
 def leftover_level(pace_per_hour: float | None, hours_left: float) -> float | None:
     if pace_per_hour is None:
         return None
@@ -224,7 +233,17 @@ def gift_left(a: Account, g: Gift, window: str | None) -> float:
 
 
 def unused_gifts(a: Account, now_ms: int, window: str | None) -> float:
-    return sum(gift_left(a, g, window) for g in a.gifts if g.live(now_ms))
+    """Unused gifts still reserved against the spare tokens (after the release near the reset)."""
+    w = next((x for x in a.windows if x.name == window), None)
+    total = 0.0
+    for g in a.gifts:
+        if not g.live(now_ms):
+            continue
+        left = gift_left(a, g, window)
+        if w is not None and a.plan in PERCENT_PLANS:
+            left -= gift_release(left, g.pace.get(w.name), hours_left(w, now_ms), w.length_s)
+        total += left
+    return total
 
 
 def hours_left(w: Window, now_ms: int) -> float:

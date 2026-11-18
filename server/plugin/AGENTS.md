@@ -16,7 +16,7 @@ Contract rules: `docs/architecture.md`.
 | `src/keyconnect_plugin/ledger/ops.py` | `Ledger(redis)`: async wrappers of the Lua ops (`reserve`, `heartbeat`, `release`, `settle`, `reap`, `observe_window`, `cooldown`, `cooldown_clear`, `pin`, `unpin`, `mirror_apply`); redis errors -> `LedgerUnavailable`. |
 | `src/keyconnect_plugin/ledger/lua/_lib.lua` | Shared Lua helpers (split, hold entry parse, drop a hold on another account), prepended to every op. |
 | `src/keyconnect_plugin/ledger/lua/kc_*.lua` | One atomic op each, KEYS/ARGV as in `keys.OPS` (reservations, cooldown doubling/clamp, window + tokens-per-percent, pins, mirror batch). |
-| `src/keyconnect_plugin/quota.py` | Gate maths, pure: `Account`/`Window`/`Hold`/`Gift` view; estimates, attribution, taper, pace (nearest-rank p90), leftovers, concurrency slots, staleness, refresh failing; gates `owner_may`, `gift_may`, `spare_may`, `pinned_may`; `spare_headroom`, `next_open_ms`. |
+| `src/keyconnect_plugin/quota.py` | Gate maths, pure: `Account`/`Window`/`Hold`/`Gift` view; estimates, attribution, taper, pace (nearest-rank p90), leftovers, `gift_release` (unused gift released near the reset; `unused_gifts` reserves the rest, receiver pace in `Gift.pace`), concurrency slots, staleness, refresh failing; gates `owner_may`, `gift_may`, `spare_may`, `pinned_may`; `spare_headroom`, `next_open_ms`. |
 | `src/keyconnect_plugin/gemini_code_assist.py` | CustomLLM `kc_gemini_code_assist` (`handler`): Google AI Pro via Code Assist (`/v1internal:generateContent`, `:streamGenerateContent?alt=sse`, Bearer token, body `{model, project, request}`, answers in `{response}`); reuses LiteLLM's Gemini transform; project from `extra_body.project` else `:loadCodeAssist` (cached); carries thought signatures across the `/v1/messages` adapter. Seam `transport`. |
 | `src/keyconnect_plugin/servedmap.py` | Served map contract: `sentinel`/`check`/`version_of` (`kc_map_version`), `extract` + `main` = `model-map-init` (bundled map -> `<dir>/<digest>/base.json`, `current.json`). |
 | `src/keyconnect_plugin/aliases.py` | Bare model ids: `candidates`, `resolve(model, known)` -> prefixed id or candidate list. |
@@ -34,6 +34,7 @@ Contract rules: `docs/architecture.md`.
 | `tests/unit/conftest.py` | `redis_kc` (fakeredis + Lua), `ledger`, `seed` (write mirror state like keyconnect-api). |
 | `tests/unit/test_ledger_ops.py` | Lua ops: reservations, cooldown rules, tokens per percent, pins, mirror batch. |
 | `tests/unit/test_quota_gate.py` | Gate maths scenarios (group 7) and refresh failing (3.28). |
+| `tests/unit/test_quota_gift_release.py` | Unused gift released near the reset (share-requests; E287/E288 maths). |
 | `tests/unit/test_routing.py` | Routing over redis-kc: group isolation, allow-list, queue, pins, family failover, degraded. |
 | `tests/unit/test_failure_guard.py` | Failure classification, anomaly log, output guard detection. |
 | `tests/unit/test_hooks.py` | Handler end to end with a stub router: reserve, settle, guard, disconnect, refusals, cooldowns, retry rules, passive quota headers. |
