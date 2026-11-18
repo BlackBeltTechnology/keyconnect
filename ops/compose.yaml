@@ -84,6 +84,7 @@ services:
       KEYCONNECT_SESSION_SECRET: ${KEYCONNECT_SESSION_SECRET:?}  # WP-websec
       KEYCONNECT_ENCRYPTION_KEY: ${KEYCONNECT_ENCRYPTION_KEY:?}  # WP-websec (web session tokens), WP-accounts
       KEYCLOAK_SESSIONS_CLIENT_SECRET: ${KEYCLOAK_SESSIONS_CLIENT_SECRET:?}  # WP-websec: device revocation
+      LITELLM_SPEND_DATABASE_URL: postgresql://litellm_spend_ro:${PG_PASSWORD_LITELLM_SPEND_RO:-}@postgres:5432/litellm  # WP-kpi: cost cross-check
     depends_on:
       migrate: { condition: service_completed_successfully }
       model-map-init: { condition: service_completed_successfully }
@@ -132,6 +133,7 @@ services:
       PG_PASSWORD_LITELLM: ${PG_PASSWORD_LITELLM:?}
       PG_PASSWORD_KEYCONNECT: ${PG_PASSWORD_KEYCONNECT:?}
       PG_PASSWORD_KEYCLOAK: ${PG_PASSWORD_KEYCLOAK:?}
+      PG_PASSWORD_LITELLM_SPEND_RO: ${PG_PASSWORD_LITELLM_SPEND_RO:-}  # WP-kpi: read-only spend role
     volumes:
       - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/10-databases.sh:ro
       - pgdata:/var/lib/postgresql
