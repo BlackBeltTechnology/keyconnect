@@ -137,3 +137,29 @@ def test_callback_import_failure_routes_nothing(kc, fake, faulty):
     else:
         assert "keyconnect_plugin.hooks fails to import" in f.logs()
     assert fake.requests() == []
+
+
+def test_slow_ledger_counts_as_unavailable(kc, fake, faulty):
+    # 3.94 (X120): redis-kc answers 400 ms late -> routed normally (the gift serves, first in Priya's queue);
+    # 600 ms late (over the 500 ms command timeout) -> degraded: own account only, log entry
+    priya = kc.user("priya", "platform")
+    own = kc.account("OWN", priya, "platform", used_pct=1.0)
+    g = kc.account("G", kc.id("ben"), "platform", used_pct=0.0, sharing="0")
+    gift = kc.gift("gift", g, kc.id("ben"), priya)
+    kc.r.rpush(f"kc:queue:{priya}", f"gift:{gift}", f"own:{own}", "spare")
+    kc._redis_keys.add(f"kc:queue:{priya}")
+    key = kc.key(priya)
+    f = faulty("KC_FAULT_REDIS_PROXY=6390:redis-kc:6379", "KEYCONNECT_REDIS_URL=redis://127.0.0.1:6390/0")
+    assert f.wait_ready(), f.logs()[-3000:]
+    assert send(f.url, "/v1/chat/completions", key, kc.model).status_code == 200  # loads the replica copy
+    fake.reset()
+    f.exec("sh", "-c", "echo 400 > /tmp/kc-redis-delay-ms")
+    r = send(f.url, "/v1/chat/completions", key, kc.model)
+    assert r.status_code == 200, r.text
+    assert [x["body"]["model"] for x in fake.requests()] == [g]
+    fake.reset()
+    f.exec("sh", "-c", "echo 600 > /tmp/kc-redis-delay-ms")
+    r = send(f.url, "/v1/chat/completions", key, kc.model)
+    assert r.status_code == 200, r.text
+    assert [x["body"]["model"] for x in fake.requests()] == [own]
+    assert "shared sources disabled" in f.logs()
