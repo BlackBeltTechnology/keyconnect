@@ -1,0 +1,13 @@
+# server/api/tests/unit/accounts (WP-accounts)
+
+L1 tests for accounts. Postgres via Docker (skipped without it), fakeredis, fake OAuth (`tests/integration/fake_oauth.py` over ASGI), fake LiteLLM.
+
+| File | Purpose |
+|---|---|
+| `conftest.py` | `fake_oauth`, `provider`, `ring`, `pg_base_url`/`pg_url`/`sessions`, `FakeLiteLLM` (`deployments`, `calls`, `fail[path]`), fake `clock`, wired `deps` (users ben/priya in platform, ana in data). |
+| `test_accounts_providers.py` | One contract test per provider (suite fails without one), copilot native vs fallback, custom provider only where LiteLLM lacks one. |
+| `test_accounts_oauth.py` | Loopback redirect rules, PKCE, error classes, 5 MB cap. |
+| `test_accounts_schedule.py` | Timing rules (80%, keep-alive, jitter, backoff, failing, expiring soon, disabled owner). |
+| `test_accounts_logins.py` | Logins: closed list, TTL, 3 pending, PKCE, reopen, loopback, duplicates + 429, parallel replay, budgets/fees, mirror, defaults, device code. |
+| `test_accounts_refresh.py` | Refresh: single flight, lock timeout drop, burst, pending pair, error classes, Copilot exchange, definition v2, failing state, notices, unsynced deployment. |
+| `test_accounts_credentials.py` | `credential_for`. |

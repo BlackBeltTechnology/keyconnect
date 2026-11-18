@@ -1,0 +1,83 @@
+# WP-accounts build log
+
+## Run 1 (slot 5, stack never started: all work so far is L1)
+
+### Done (ticked in tasks.md)
+6.1, 6.5, 6.6, 6.7, 6.10, 6.14, 6.16, 6.17, 6.18, 6.21, 6.22, 6.24, 6.25, 6.28, 6.36, 6.37, 6.53, 6.55, 3.36, 3.38,
+3.40, 7.40. 94 L1 tests in `server/api/tests/unit/accounts/` (all pass; `uv run pytest server` 470+3 green).
+
+### Built (see `server/api/src/keyconnect_api/accounts/AGENTS.md`)
+- Provider definitions as data (`providers/*.json`, 11 providers), contract test per provider, DB versioning
+  (`provider_definitions`, highest active version wins, so a changed endpoint needs no app release).
+- OAuth: PKCE S256 (verifier sealed in `pending_logins`), state hash bound to user + login, 10 min from start,
+  single use under a row lock, 3 pending per user (device code counts), loopback host/port/path checks, RFC 8628
+  device code with `slow_down` +5 s and `expires_in`, Copilot token exchange, provider account id.
+- Accounts: create (wildcard deployment `<prefix>/*`, token only in `api_key`), re-login, duplicate check after
+  login (generic message, audited, `kc:api:dupacct` 5/hour then 429), API-key accounts with budget/fee rules,
+  new-account defaults, redis-kc mirror.
+- Refresh: credential row lock with 10 s `lock_timeout` (dropped on timeout), re-read, pending pair on its own
+  connection + recovery, error classes (only `invalid_grant` / GitHub 401 on exchange = needs login,
+  `invalid_client` alerts), backoff, refresh failing, notifications through `identity.tenancy.notify`
+  (no-op until WP-sharing's `notify.emit` exists), `/model/update` with only `api_key` + `kc_token_expires`.
+- Frozen `credentials.credential_for` (WP-gateway request), documented in architecture section 3.
+
+### Next, in order
+1. Routes `routes/app/accounts.py` (providers, accounts, logins start/status/redirect/cancel, API-key create,
+   disconnect) and `routes/web/accounts.py`; add `authorize_url` to `LoginStatus` (additive) for "Reopen
+   browser"; regenerate `openapi.json`. Spawn the device poller from start-login.
+2. Background service (register in `services._register_all`): `definitions.sync_to_db` at start, recover pending
+   refreshes, scheduler loop (due refreshes via `schedule.is_due` with last use from `kc:active:{account}`,
+   keep-alive with disabled-owner cutoff, hourly `check_expiry`, `evaluate_failing` at token expiry, retry of
+   unsynced deployments with backoff (6.57), reconcile of rows changed by `identity.tenancy` (status/group ->
+   mirror + `kc_status`)).
+3. Disconnect (6.30, 6.49, 6.51): unroutable at once, `sharing.end_ties`-like ends (needs WP-sharing), delete
+   deployment with backoff, then credentials.
+4. Quota (7.1, 7.4, 7.13, 7.58): header parsers (`anthropic_unified`, `codex`) and usage fetchers, snapshots to
+   `kc:win:*` and `quota_snapshots`; WP-gateway's `Ledger.observe_window` is ready.
+5. L2 on slot 5 with `fake_oauth` served by uvicorn (6.8, 6.9, 6.12, 6.13, 6.15, 6.19, 6.20, 6.23, 6.26, 6.27,
+   6.29-6.35, 6.38-6.40, 6.43-6.52, 6.54, 6.56, 6.57, 3.37, 3.39, 6.34). Logic is L1-tested; these need the stack.
+   Provider definitions must point at the fake: insert a higher-version `provider_definitions` row per test.
+6. 6.11, 6.58 are cargo tests (client, WP-desktop owns `client/**`): ask WP-desktop or the parent.
+
+### Decisions taken (record for review)
+- **Spec deviation (parent approved):** Z.ai GLM is a key-paste subscription (`login: api_key`, plan
+  `subscription_window`, `anthropic/*` at `https://api.z.ai/api/anthropic`); no OAuth source exists. 6.5's
+  `zai_glm` half asserts the key path. Parent will update the spec.
+- Provider ids: `claude`, `gemini`, `kimi`, `chatgpt`, `copilot`, `zai_glm`, `openai_api`, `anthropic_api`,
+  `deepseek`, `openrouter`, `mistral`. One `claude` definition for Pro and Max (default fee 20).
+- Model prefixes: anthropic, google, moonshotai (Kimi), openai (ChatGPT, `chatgpt/*` + `custom_llm_provider`),
+  github-copilot (`openai/*` + api_base from the exchange + Copilot headers), zai, deepseek, openrouter, mistral.
+- Kimi is a device-code login (pi-ai's implementation), not browser. ChatGPT device code not offered yet.
+- OAuth constants come from pi-ai's implementations (Claude, Codex, Copilot, Kimi) and gemini-cli (Google);
+  9router.md had no endpoints. `unverified` in each JSON lists what still needs a live check.
+- Copilot: only the GitHub token is stored; the Copilot token lives only in the deployment, so the stored
+  ciphertext never changes (6.31) and `credential_for` returns None for Copilot.
+- Pending-login limit hit = 409 `keyconnect_conflict`. Duplicate 429 is raised after the audit row commits.
+- Refresh row lock is on `account_credentials` (the pending row is written on a second connection; locking
+  `accounts` would block its FK check). Refresh concurrency bounded per process (`Deps.refresh_slots` = 4).
+- While a deployment write is unsynced the mirror keeps the old `token_expires_ms`, so the gateway's
+  "expired while failing" rule follows the token it actually holds.
+- `providerHighestLimit` is looked up by provider id, then by family.
+- `docs/architecture.md` (WP-release) got one bullet in section 3 at the user's request (`credential_for`).
+
+### For WP-gateway
+- `credential_for(account_id)` exists (`accounts/credentials.py`).
+- Gemini (Google AI Pro) needs a plugin `CustomLLM` named `kc_gemini_code_assist`; the deployment is
+  `model_name google/*`, `litellm_params {model: kc_gemini_code_assist/*, custom_llm_provider:
+  kc_gemini_code_assist, api_base: https://cloudcode-pa.googleapis.com, api_key: <Google OAuth access token>}`.
+  Contract as Gemini CLI uses it (unverified here): `POST {api_base}/v1internal:generateContent` and
+  `:streamGenerateContent?alt=sse`, header `Authorization: Bearer <api_key>`, body
+  `{"model": "<id without prefix>", "project": "<projectId>", "request": <Gemini generateContent body>}`;
+  the answer wraps the normal Gemini response in `{"response": {...}}` (per SSE event too). The projectId
+  comes from `POST {api_base}/v1internal:loadCodeAssist` (`cloudaicompanionProject`), onboarding via
+  `:onboardUser` when absent; WP-accounts can resolve it at login and add it to the deployment
+  (`litellm_params.extra_body` or model_info) once the CustomLLM fixes where it reads it.
+- Account hash fields written: owner, group, provider, family, plan, status, deployment_id, token_expires_ms,
+  refresh_failures, refresh_first_fail_ms, sharing, limit_pct, leftovers, weekly_budget_usd (no parallel_limit yet).
+
+### Mocks to replace
+- `identity.tenancy.notify` / `end_ties` (WP-sharing) are no-ops until `sharing.notify.emit` exists.
+- Operator alerts are only `Deps.alerts` + an error log; wire to WP-websec's operator alerts.
+
+### Known failures
+- None in `uv run pytest server`. Slot 5 stack not started this run.
