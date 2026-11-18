@@ -181,3 +181,66 @@
 ### Known failures (not WP-gateway)
 - `test_routes.py::test_stub_answers_501_with_envelope` for the WP-websec gate routes and `/internal/authz`
   (their uncommitted OPEN line); ruff flags `sharing/notify.py`.
+
+## Run 4 (slot 1)
+
+### Done (ticked in tasks.md)
+3.42, 3.43.
+
+### Built
+- `routes/count_tokens.py` (commit 38793ec): uses the real `accounts.credentials.credential_for` (WP-accounts
+  froze it; no mock). Group accounts' deployment ids from redis-kc -> `state.load` (read-only, pin honoured,
+  never written) -> `routing.decide`; refusals keep their code (404 `keyconnect_model_not_available`, 429
+  `keyconnect_no_room` + Retry-After). An account whose credential is None is excluded and the rules pick
+  again; none left = 503. Forward `POST {api_base or https://api.anthropic.com}/v1/messages/count_tokens`,
+  body unchanged except `model` = id without `anthropic/`; `sk-ant-oat*` = `Authorization: Bearer` + beta
+  `oauth-2025-04-20` merged with the client's `anthropic-beta`, else `x-api-key`; deployment `extra_headers`
+  added. Provider answer (count or error) passed through; transport error = 503. L1
+  `server/api/tests/unit/test_gateway_count_tokens.py` (9), L2 group isolation in `test_gateway_models.py`.
+- 3.42 (parent decision: spec wins): `hooks.check_served_map` raises `ServedMapMissing` again (log "served
+  model map is missing"; uvicorn "Application startup failed", non-zero exit). `litellm` (and `litellm-b`,
+  which extends it) now also `depends_on: model-map-init: service_completed_successfully` (approved edit).
+  keyconnect-api's `catalog.start -> ensure_live` builds a live map from the image base even without a
+  models.dev copy, so a cold stack boots offline. L2 `tests/integration/test_gateway_catalog.py` (3):
+  bundled map exits, both replicas on the live version, a new replica (`compose run`) reports it (3.43).
+- `keyconnect_plugin/gemini_code_assist.py`: CustomLLM `kc_gemini_code_assist`, registered in
+  `ops/litellm/config.yaml` `custom_provider_map` (`keyconnect_plugin.gemini_code_assist.handler`). Reuses
+  LiteLLM's Gemini code (`VertexGeminiConfig.map_openai_params`, `transform_request_body`,
+  `transform_response`, `ModelResponseIterator.chunk_parser`), own httpx transport. Two LiteLLM gaps fixed
+  inside the provider (D2): the stream parser marks every chunk `finish_reason="stop"` (the custom-provider
+  stream wrapper then drops reasoning-only chunks) -> reset to None unless the event has `finishReason`; the
+  `/v1/messages` adapter only knows `thinking_blocks[].signature` while LiteLLM's Gemini code only knows
+  `provider_specific_fields.thought_signatures` -> both directions mirrored. L1 (7) +
+  L2 `tests/integration/test_gateway_gemini_code_assist.py` (2, real LiteLLM, fake Code Assist in
+  `fake_provider/app.py`). `KcWorld.account(..., litellm_params=...)` added.
+
+### Contract for WP-accounts (Gemini deployments)
+`litellm_params: {model: kc_gemini_code_assist/<id>, custom_llm_provider: kc_gemini_code_assist, api_base:
+https://cloudcode-pa.googleapis.com, api_key: <access token>, extra_body: {project: <cloudaicompanionProject>}}`.
+Without `extra_body.project` the provider calls `:loadCodeAssist` once per token (no onboarding; a missing
+project = 403).
+
+### Next, in order
+1. 3.89 (LiteLLM serves 0 requests before the served map; needs an api delay seam), 3.41 (base per digest on
+   upgrade/rollback), 3.90/3.96 (replica reload 500 once / always; L1 halves exist in
+   `test_gateway_catalog_runtime.py`), 3.51/3.65/3.68 (need a test seam for the catalog source: the outbound
+   guard wants https + public IP; ask WP-release for a test-only setting). Then 3.6, 3.7 (alias set from
+   catalog), 3.55.
+2. Conformance tests for Gemini thinking-signature round trips in `tests/conformance/**` (recorded fixture of a
+   real Code Assist stream when available); live verification of the Code Assist contract (unverified, from
+   Gemini CLI).
+3. Run 2 items 4-7: api `gateway/**` (reaper, signal consumer, cooldown rehydrate); pre-call validation (4.1,
+   4.17, spike 2.7), 3.95; 3.76 (needs `api-b` replica, WP-release); 3.78 (quiet-host 600 s run).
+
+### Decisions taken (run 4)
+- count_tokens serves `anthropic/*` only (a bare id means `anthropic/<id>`); other families get 404
+  `keyconnect_model_not_available`. No dedicated task id exists for the two spec scenarios (gateway-runtime
+  "Main-host /v1 allowlist": Token counting / never another group's account); nothing ticked for them.
+- count_tokens with redis-kc down answers 503 (no degraded mode: it takes no reservation and is optional for
+  clients).
+- Gemini: remote media URLs are not inlined and Gemini context caching is not used (both would call Google
+  AI Studio endpoints with the wrong auth).
+
+### Known failures (not WP-gateway)
+- ruff: `tests/integration/fault_litellm.py` (untracked), `test_accounts_refresh.py`, `test_kpi_api.py`;
+  ruff format: api `db/`, `settings.py`, `test_db.py`, `test_migrations.py`. `uv run pytest server`: 677 pass.
