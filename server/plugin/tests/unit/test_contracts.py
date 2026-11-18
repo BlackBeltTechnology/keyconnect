@@ -75,3 +75,10 @@ def test_app_event_sse_frame():
     assert json.loads(events.publish_payload(user_id="u", event_id=7)) == {"user_id": "u", "event_id": 7}
     assert all(c.value.startswith("kc:chan:") for c in events.Channel)
     assert events.AppEventType.ACCOUNTS_PAUSED == "accounts.paused"  # WP-sync, one owner notification
+
+
+def test_logout_token_replay_key():
+    # security review 14.2 L3: one key per logout-token jti, outliving the 2-minute iat window
+    assert keys.api_logout_jti(jti="j-1") == "kc:api:logoutjti:j-1"
+    spec = keys.SPECS["api_logout_jti"]
+    assert spec.type is keys.KeyType.STRING and spec.ttl_s is not None and spec.ttl_s > 2 * 120 and not spec.durable

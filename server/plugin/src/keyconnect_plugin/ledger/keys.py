@@ -454,6 +454,17 @@ api_dup_attempts = _spec(
     False,
     "Duplicate provider-account answers in the rolling hour (6th = 429).",
 )
+api_logout_jti = _spec(
+    "api_logout_jti",
+    "kc:api:logoutjti:{jti}",
+    KeyType.STRING,
+    300,
+    "api (WP-websec)",
+    "api",
+    False,
+    "SET NX EX 300 on a back-channel logout token's `jti`: taken = replay, refused (security review 14.2 L3; the "
+    "TTL outlives the 2-minute `iat` freshness window plus clock skew).",
+)
 api_job_lock = _spec(
     "api_job_lock",
     "kc:api:job:{job}",
