@@ -19,6 +19,7 @@ from starlette.types import Scope
 from . import __version__, errors, services, settings
 from .routes import ROUTERS
 from .routes.public import API_VERSION
+from .security import logscrub
 from .security.headers import SecurityHeaders
 
 _NOT_PAGES = re.compile(r"^/(api|v1|internal|updates|downloads|auth)(/|$)")
@@ -40,6 +41,7 @@ class WebClient(StaticFiles):
 
 def create_app(web_dist: str | None = None) -> FastAPI:
     s = settings.load()
+    logscrub.install()
     app = FastAPI(title="keyconnect-api", version=__version__, lifespan=services.lifespan)
     errors.install(app)
     for router in ROUTERS:

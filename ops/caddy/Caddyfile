@@ -1,10 +1,47 @@
 # Dev Caddyfile: plain HTTP on :80 (published on 127.0.0.1:$KEYCONNECT_HTTP_PORT). Production TLS config: release-deployment group.
+# Route classes (web-security): segment-exact matchers; `/internal/*` is 404 on every host; encoded slashes only in
+# `/v1/models/{id}`; admin hosts behind forward_auth (keyconnect-api /internal/authz, fail closed).
+# Client IP: the TCP peer unless the operator lists `KEYCONNECT_TRUSTED_PROXIES` (CIDRs); Caddy replaces any
+# client-sent X-Forwarded-For otherwise. Access logs drop query strings and credential headers.
 {
 	auto_https off
 	admin off
+	servers {
+		trusted_proxies static {$KEYCONNECT_TRUSTED_PROXIES:192.0.2.255/32}
+	}
+}
+
+(access_log) {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp \?.*$ ?[redacted]
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+				request>headers>X-Api-Key delete
+				request>headers>X-Csrf-Token delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}
+
+(guards) {
+	@encoded_slash expression `{http.request.orig_uri.path}.lowerAscii().contains('%2f') && !{http.request.orig_uri.path}.startsWith('/v1/models/')`
+	handle @encoded_slash {
+		respond 400
+	}
+	handle /internal/* {
+		respond 404
+	}
 }
 
 http://{$KEYCONNECT_DOMAIN}, http://{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT} {
+	import access_log
+	import guards
+
 	@models {
 		method GET
 		path /v1/models /v1/models/*
@@ -32,6 +69,12 @@ http://{$KEYCONNECT_DOMAIN}, http://{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT}
 		respond 404
 	}
 
+	# LiteLLM management and UI paths exist only on gateway.<domain> (admin session); never on the main host.
+	@litellm_admin path /key/* /model/* /team/* /user/* /reload/* /config/* /global/* /spend/* /sso/* /ui /ui/* /login /v2/login /v3/* /fallback/* /onboarding/*
+	handle @litellm_admin {
+		respond 404
+	}
+
 	handle /auth/admin* {
 		respond 404
 	}
@@ -43,4 +86,32 @@ http://{$KEYCONNECT_DOMAIN}, http://{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT}
 	handle {
 		reverse_proxy keyconnect-api:8000
 	}
+}
+
+(admin_host) {
+	import access_log
+	import guards
+	handle /api/web/auth/gate/* {
+		reverse_proxy keyconnect-api:8000
+	}
+	handle {
+		request_header -X-KeyConnect-User
+		forward_auth keyconnect-api:8000 {
+			uri /internal/authz
+			copy_headers X-KeyConnect-User
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 10s
+			}
+		}
+		reverse_proxy {args[0]}
+	}
+}
+
+http://gateway.{$KEYCONNECT_DOMAIN}, http://gateway.{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT} {
+	import admin_host litellm:4000
+}
+
+http://kcadmin.{$KEYCONNECT_DOMAIN}, http://kcadmin.{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT} {
+	import admin_host keycloak:8080
 }

@@ -7,13 +7,60 @@ blocked LiteLLM login paths). Re-checks role and session against the membership 
 and records the request in `gate_access_log`. WP-websec.
 """
 
-from fastapi import APIRouter, Request
+from datetime import UTC, datetime
+from urllib.parse import quote
 
-from ..errors import ERROR_RESPONSES, not_implemented
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import RedirectResponse
+from sqlalchemy.exc import SQLAlchemyError
+
+from .. import auth
+from ..db.models import GateAccessLog
+from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden, unavailable
+from ..litellm_admin import seats
+from ..security import gate, runtime, sessions
 
 router = APIRouter(tags=["internal"], responses=ERROR_RESPONSES)
+USER_HEADER = "X-KeyConnect-User"
 
 
 @router.get("/internal/authz", response_model=None)
-def authz(request: Request) -> None:
-    raise not_implemented()
+async def authz(request: Request) -> Response:
+    rt = runtime.get()
+    s = rt.settings
+    host = gate.admin_host(s, request.headers.get("x-forwarded-host"))
+    if host is None:
+        raise forbidden("Not an admin site")  # fail closed: the gate only ever admits the two admin hosts
+    uri = request.headers.get("x-forwarded-uri") or "/"
+    path = uri.split("?", 1)[0]
+    method = (request.headers.get("x-forwarded-method") or "GET").upper()
+    if gate.blocked_path(host, s, path):
+        raise forbidden("Sign in to the admin site with your company account")
+    sid = request.cookies.get(sessions.GATE_COOKIE)
+    try:
+        async with rt.db() as db:
+            row = await sessions.load(rt, db, sid, "gate", host) if sid else None
+            if row is None:
+                login = f"{gate.admin_origin(s, host)}/api/web/auth/gate/login?rd={quote(uri, safe='')}"
+                return RedirectResponse(login, 302)
+            who = await auth.resolve(row.user_id, "gate", row.id_hash, db)
+            if not who.is_admin:
+                await sessions.revoke(rt, db, row)
+                await db.commit()
+                raise forbidden("Admin sites are for KeyConnect admins only")
+            if host == s.admin_hosts[0] and not await seats.seated(db, who.user_id):
+                raise KeyConnectError(403, Code.ADMIN_SEATS_FULL, "LiteLLM admin seats are full")
+            await sessions.touch(rt, row)
+            db.add(
+                GateAccessLog(
+                    at=datetime.fromtimestamp(await rt.now(), UTC),
+                    user_id=who.user_id,
+                    host=host,
+                    method=method[:8],
+                    path=path[:1024],
+                )
+            )
+            await db.commit()
+    except SQLAlchemyError:
+        raise unavailable() from None
+    return Response(status_code=200, headers={USER_HEADER: who.user_id})

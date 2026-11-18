@@ -8,3 +8,5 @@ WP-websec L1 tests. Postgres in Docker (skips without), fakeredis, a fake Keyclo
 | `test_websec_bff.py` | Sign-in, cookies, no token in the browser, `/api/web/me`, callback replay/state/expiry/PKCE, CSRF, idle and absolute timeouts, single-flight refresh (parallel, dead holder, slow holder), logout, back-channel logout. |
 | `test_websec_app.py` | Semver order, desktop bearer (`azp`, expiry, issuer, typ, signature), 426 matrix, store-only group/role, `/api/app/me`, notifications, device registration. |
 | `test_websec_public.py` | `/api/public/config`, hardening headers, HSTS preload option, CORS own-origin only, page-path fallback to `index.html`. |
+| `test_websec_gate.py` | Gate sign-in (role, `acr`, 12 h), host-scoped 8 h gate session, `/internal/authz` (redirect, admit, re-check role and seat, blocked LiteLLM logins, access log). |
+| `test_websec_logs.py` | Log scrubbing patterns and the installed record factory. |

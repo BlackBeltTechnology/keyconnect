@@ -90,6 +90,7 @@ ROUTE_CLASSES = [  # (class, path regex); order = first match (web-security "Eve
 OPEN = {("GET", "/healthz"), ("POST", "/internal/keycloak-events")}
 # WP-websec: implemented routes without a credential dependency (own tests in test_websec_*.py)
 OPEN |= {("GET", "/api/public/config"), ("GET", "/api/web/auth/login"), ("POST", "/api/keycloak/backchannel-logout")}
+OPEN |= {("GET", "/api/web/auth/gate/login"), ("GET", "/api/web/auth/gate/callback"), ("GET", "/internal/authz")}
 OPEN |= {("GET", "/v1/models"), ("GET", "/v1/models/{model_id}"), ("POST", "/v1/messages/count_tokens")}  # API key
 OPEN |= {("GET", "/internal/model-cost-map.json")}  # WP-gateway: internal network only (Caddy 404s it)
 

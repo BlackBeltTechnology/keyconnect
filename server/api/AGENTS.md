@@ -51,7 +51,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `routes/count_tokens.py` | `POST /v1/messages/count_tokens` (WP-gateway). |
 | `routes/keycloak_events.py` | `POST /internal/keycloak-events` (`KeycloakEvent`): HMAC check first (401 `keyconnect_invalid_signature` + log), then 202 and a background re-read via `identity.service` (user events -> `Sync.user`, group events -> `groups()` + member resync) (WP-sync). |
 | `security/` | WP-websec: OIDC, BFF sessions, app version, headers; see its `AGENTS.md`. |
-| `routes/internal_authz.py` | `GET /internal/authz` forward_auth for the admin hosts (WP-websec). |
+| `routes/internal_authz.py` | `GET /internal/authz` forward_auth for the admin hosts: gate session (host-scoped), role and seat re-check, blocked LiteLLM logins, `gate_access_log`, `X-KeyConnect-User` (WP-websec). |
 | `tests/unit/test_smoke.py` | L1 exemplar: healthz, job usage error, static web mount. |
 | `tests/unit/test_settings.py` | Defaults, secrets fail at use and stay out of repr, every env var documented. |
 | `tests/unit/test_db.py` | Required tables, secrets as blobs/hashes, URL drivers, migrate job wiring. |

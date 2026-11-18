@@ -143,14 +143,15 @@ class FakeKeycloak:
             }
         )
 
-    def authorize(self, url: str, sub: str) -> tuple[str, str]:
-        """The browser at Keycloak: returns (code, state) for the authorize URL the BFF redirected to."""
+    def authorize(self, url: str, sub: str, **id_claims: Any) -> tuple[str, str]:
+        """The browser at Keycloak: returns (code, state) for the authorize URL the BFF redirected to.
+        `id_claims` override ID-token claims (e.g. `acr`, `auth_time`)."""
         q = {k: v[0] for k, v in parse_qs(urlparse(url).query).items()}
         code = secrets.token_urlsafe(8)
-        self.codes[code] = {**q, "sub": sub, "sid": f"kcs-{secrets.token_hex(4)}"}
+        self.codes[code] = {**q, "sub": sub, "sid": f"kcs-{secrets.token_hex(4)}", "claims": id_claims}
         return code, q["state"]
 
-    def _tokens(self, client_id: str, sub: str, sid: str, nonce: str | None) -> dict:
+    def _tokens(self, client_id: str, sub: str, sid: str, nonce: str | None, extra: dict | None = None) -> dict:
         now = time.time()
         refresh = secrets.token_urlsafe(12)
         self.refresh_ok[refresh] = (sid, sub)
@@ -168,6 +169,7 @@ class FakeKeycloak:
         }
         if nonce:
             id_claims["nonce"] = nonce
+        id_claims.update(extra or {})
         return {
             "access_token": self.access_token(sub, client_id, sid=sid),
             "expires_in": 300,
@@ -197,7 +199,9 @@ class FakeKeycloak:
             )
             if c is None or c["code_challenge"] != challenge or c["redirect_uri"] != form["redirect_uri"]:
                 return httpx.Response(400, json={"error": "invalid_grant"})
-            return httpx.Response(200, json=self._tokens(form["client_id"], c["sub"], c["sid"], c.get("nonce")))
+            return httpx.Response(
+                200, json=self._tokens(form["client_id"], c["sub"], c["sid"], c.get("nonce"), c["claims"])
+            )
         if path.endswith("/token") and form["grant_type"] == "refresh_token":
             self.refresh_calls += 1
             if self.refresh_delay:

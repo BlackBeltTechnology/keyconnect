@@ -11,3 +11,5 @@ these modules, except the routes owned by WP-websec.
 | `sessions.py` | `web_sessions` rows: cookie names, `create`, `load` (revoked/idle 8 h/absolute 30 d), `touch`, `revoke`, `revoke_keycloak` (back-channel), HMAC `id_hash` and `csrf_token`, sealed tokens (`accounts.crypto.KeyRing`), `fresh_tokens` single-flight refresh (`kc:api:sesslock`, 10 s, one re-read, `RefreshBusy` -> 503, `SessionEnded` -> 401). |
 | `appversion.py` | `X-KeyConnect-App` semver check: `below(version, minimum)` (missing/malformed = below, pre-release < release). |
 | `headers.py` | `SecurityHeaders` ASGI middleware: CSP, HSTS (`preload` opt-in), nosniff, no-referrer, `X-KeyConnect-API`. |
+| `gate.py` | Admin hosts: `admin_host`, `admin_origin`, `GATE_ACR` (`mfa`), `MAX_AUTH_AGE_S` (12 h), `blocked_path` (LiteLLM non-SSO logins on the gateway host, spike 2.11). |
+| `logscrub.py` | Log-record factory: access log without query strings; bearer, JWT, `sk-` keys and `name=value` secrets redacted in every logger. |

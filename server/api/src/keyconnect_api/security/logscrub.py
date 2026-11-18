@@ -1,0 +1,68 @@
+"""Log scrubbing for keyconnect-api: no tokens, codes, keys or query values in any log line.
+
+Installed once as a log-record factory, so it covers every logger (uvicorn access and error logs, app
+loggers, libraries). Access-log lines keep the path and drop the query string; elsewhere bearer values,
+JWTs, `sk-` keys and `name=value` secrets (tokens, codes, state, passwords, signatures) are redacted.
+"""
+
+import logging
+import re
+from typing import Any
+
+REDACTED = "[redacted]"
+_PATTERNS = [
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1" + REDACTED),
+    (re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"), REDACTED),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{6,}"), "sk-" + REDACTED),
+    (
+        re.compile(
+            r"(?i)\b((?:access_token|refresh_token|id_token|logout_token|client_secret|code_verifier|code|state|nonce"
+            r"|password|secret|token|api_key|x-api-key|sig|signature|session_state)[\"']?\s*[=:]\s*[\"']?)"
+            r"[^\s&\"',;}]+"
+        ),
+        r"\1" + REDACTED,
+    ),
+]
+
+
+def scrub(text: str) -> str:
+    for rx, repl in _PATTERNS:
+        text = rx.sub(repl, text)
+    return text
+
+
+def _strip_query(path: Any) -> Any:
+    return path.split("?", 1)[0] if isinstance(path, str) else path
+
+
+def scrub_record(record: logging.LogRecord) -> None:
+    if record.name == "uvicorn.access" and isinstance(record.args, tuple) and len(record.args) >= 3:
+        args = list(record.args)
+        args[2] = _strip_query(args[2])
+        record.args = tuple(args)
+    try:
+        message = record.getMessage()
+    except Exception:
+        return
+    clean = scrub(message)
+    if clean != message:
+        record.msg, record.args = clean, ()
+    if record.exc_info and not record.exc_text:
+        record.exc_text = scrub(logging.Formatter().formatException(record.exc_info))
+
+
+_installed: dict[str, bool] = {"done": False}
+
+
+def install() -> None:
+    if _installed["done"]:
+        return
+    previous = logging.getLogRecordFactory()
+
+    def factory(*args: Any, **kwargs: Any) -> logging.LogRecord:
+        record = previous(*args, **kwargs)
+        scrub_record(record)
+        return record
+
+    logging.setLogRecordFactory(factory)
+    _installed["done"] = True

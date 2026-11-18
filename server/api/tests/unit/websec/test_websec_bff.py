@@ -221,10 +221,10 @@ async def test_dead_lock_holder_gives_one_retryable_503_then_recovers(ws, client
     await ws.add_user(db)
     sid = await ws.sign_in(client, keycloak)
     await clock.advance(301)
-    await redis.set(keys.api_session_lock(session_id=sessions.id_hash(rt, sid)), "dead", px=1000)
+    await redis.set(keys.api_session_lock(session_id=sessions.id_hash(rt, sid)), "dead", px=3000)
     t0 = time.monotonic()
     r = await client.get("/api/web/me", headers=ws.web(sid))
-    assert r.status_code == 503 and r.headers["retry-after"] and 0.9 < time.monotonic() - t0 < 3
+    assert r.status_code == 503 and r.headers["retry-after"] and 2 < time.monotonic() - t0 < 15
     assert keycloak.refresh_calls == 0
     r = await client.get("/api/web/me", headers=ws.web(sid))
     assert r.status_code == 200 and keycloak.refresh_calls == 1

@@ -11,6 +11,7 @@ routes it to keyconnect-api before `forward_auth`, and its cookie is scoped to t
 
 import hmac
 import secrets
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Request, Response
@@ -21,8 +22,8 @@ from redis.exceptions import RedisError
 
 from .. import auth
 from ..auth import web_csrf
-from ..errors import ERROR_RESPONSES, Code, KeyConnectError, not_implemented, unauthenticated, unavailable
-from ..security import runtime, sessions
+from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden, unauthenticated, unavailable
+from ..security import gate, runtime, sessions
 from ..security.oidc import GrantRejected, KeycloakUnavailable, TokenInvalid, Tokens, pkce_pair
 
 router = APIRouter(tags=["web-auth"], responses=ERROR_RESPONSES)
@@ -50,7 +51,9 @@ def clear_cookie(resp: Response, name: str, samesite: str) -> None:
     resp.delete_cookie(name, path="/", secure=True, httponly=True, samesite=samesite)  # type: ignore[arg-type]
 
 
-async def start_login(kind: str, client_id: str, redirect_uri: str, return_to: str, **extra: str) -> RedirectResponse:
+async def start_login(
+    kind: str, client_id: str, redirect_uri: str, return_to: str, host: str = "", **extra: str
+) -> RedirectResponse:
     rt = runtime.get()
     txn, state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     verifier, challenge = pkce_pair()
@@ -64,6 +67,7 @@ async def start_login(kind: str, client_id: str, redirect_uri: str, return_to: s
                 "nonce": nonce,
                 "verifier": verifier,
                 "return_to": return_to,
+                "host": host,
                 "created": str(await rt.now()),
             },
         )
@@ -179,15 +183,68 @@ async def logout(request: Request, response: Response) -> LogoutResult:
     return LogoutResult(end_session_url=rt.oidc.end_session_url(s.web_client_id, f"{s.origin}/"))
 
 
+def _gate_host(request: Request) -> str:
+    host = gate.request_admin_host(runtime.get().settings, request)
+    if host is None:
+        raise KeyConnectError(404, Code.NOT_FOUND, "Not found")
+    return host
+
+
 @router.get("/api/web/auth/gate/login", response_class=RedirectResponse)
-def gate_login(rd: str = "/") -> RedirectResponse:
+async def gate_login(request: Request, rd: str = "/") -> RedirectResponse:
     """Admin hosts: `max_age` 12 h and second-factor `acr` requested from Keycloak."""
-    raise not_implemented()
+    s = runtime.get().settings
+    host = _gate_host(request)
+    redirect_uri = f"{gate.admin_origin(s, host)}/api/web/auth/gate/callback"
+    return await start_login(
+        "gate",
+        s.gate_client_id,
+        redirect_uri,
+        safe_return(rd, "/"),
+        host=host,
+        max_age=str(gate.MAX_AUTH_AGE_S),
+        acr_values=gate.GATE_ACR,
+    )
 
 
 @router.get("/api/web/auth/gate/callback", response_class=RedirectResponse)
-def gate_callback(state: str, code: str | None = None, error: str | None = None) -> RedirectResponse:
-    raise not_implemented()
+async def gate_callback(
+    request: Request, state: str, code: str | None = None, error: str | None = None
+) -> RedirectResponse:
+    """Issues the host-scoped gate session to an admin with a second factor and a sign-in within 12 h."""
+    rt = runtime.get()
+    s = rt.settings
+    host = _gate_host(request)
+    redirect_uri = f"{gate.admin_origin(s, host)}/api/web/auth/gate/callback"
+    claims, tokens, txn = await finish_login(
+        request, "gate", s.gate_client_id, "gate_client_secret", redirect_uri, state, code, error
+    )
+    if txn.get("host") != host:
+        raise unauthenticated("Sign-in expired, please try again")
+    if claims.get("acr") != gate.GATE_ACR:
+        raise forbidden("Admin sites need two-step verification")
+    if time.time() - float(claims.get("auth_time") or 0) > gate.MAX_AUTH_AGE_S:
+        raise unauthenticated("Please sign in again")
+    who = await auth.resolve(str(claims["sub"]), "gate", None)
+    if not who.is_admin:
+        raise forbidden("Admin sites are for KeyConnect admins only")
+    async with rt.db() as db:
+        sid = await sessions.create(
+            rt,
+            db,
+            kind="gate",
+            host=host,
+            user_id=who.user_id,
+            tokens=tokens,
+            keycloak_sid=claims.get("sid"),
+            auth_time=claims.get("auth_time"),
+            acr=claims.get("acr"),
+        )
+        await db.commit()
+    resp = RedirectResponse(safe_return(txn.get("return_to"), "/"), 302)
+    set_cookie(resp, sessions.GATE_COOKIE, sid, sessions.GATE_S, "lax")
+    clear_cookie(resp, sessions.LOGIN_COOKIE, "lax")
+    return resp
 
 
 @router.post("/api/keycloak/backchannel-logout", status_code=200, response_model=None)

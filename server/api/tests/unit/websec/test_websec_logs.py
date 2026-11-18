@@ -1,0 +1,42 @@
+"""Log scrubbing (task 10.3, scrubbing half; L1 of 10.42): no tokens, codes, keys or query values in logs."""
+
+import logging
+
+import pytest
+from keyconnect_api.security import logscrub
+
+JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1In0.c2lnbmF0dXJl"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"Authorization: Bearer {JWT}",
+        f"id_token_hint={JWT}",
+        "refresh failed for refresh_token=abc.def-123",
+        "callback ?state=S123&code=C456&session_state=X",
+        "key sk-kc-abcdef0123456789 created",
+        '{"client_secret": "s3cr3t", "password": "hunter2"}',
+        "GET /downloads/1.0/a.msi?exp=1&sig=deadbeef",
+    ],
+)
+def test_secrets_are_redacted(line):
+    out = logscrub.scrub(line)
+    for secret in (JWT, "abc.def-123", "C456", "S123", "abcdef0123456789", "s3cr3t", "hunter2", "deadbeef"):
+        assert secret not in out
+
+
+def test_plain_lines_stay_readable():
+    assert logscrub.scrub("status_code=200 user u-ana signed in") == "status_code=200 user u-ana signed in"
+
+
+def test_access_log_drops_query_strings_and_any_logger_is_scrubbed(caplog):
+    logscrub.install()
+    logscrub.install()  # idempotent
+    with caplog.at_level(logging.INFO):
+        logging.getLogger("uvicorn.access").info(
+            '%s - "%s %s HTTP/%s" %d', "1.2.3.4:0", "GET", "/api/web/auth/callback?code=C1&state=S1", "1.1", 302
+        )
+        logging.getLogger("keyconnect.anything").warning("token endpoint said %s", f"Bearer {JWT}")
+    text = caplog.text
+    assert "/api/web/auth/callback" in text and "C1" not in text and "S1" not in text and JWT not in text
