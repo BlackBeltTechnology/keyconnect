@@ -1,10 +1,11 @@
 """L2 backups on the running test stack: encrypted nightly dump (13.49), failure alert with Postgres unreachable
-(13.50), `ops/restore-check.sh` with the wrong and the right key (13.52)."""
+(13.50), `ops/restore-check.sh` with the wrong and the right key (13.52) and a truncated dump (13.51)."""
 
 import json
 import os
 import subprocess
 import uuid
+from pathlib import Path
 
 import pytest
 from kcstack import COMPOSE, ROOT
@@ -142,8 +143,20 @@ def test_restore_check_wrong_key_fails_and_leaves_production(dump, tmp_path):
     assert _running() == before
 
 
+def test_restore_check_truncated_dump_fails(dump, tmp_path):
+    """X443 (13.51): the drill's restore step on a dump set with one truncated file -> FAIL, non-zero (the drill job
+    fails, so the workflow's `alert` job opens the issue; tests/release checks that wiring). Good dump: next test."""
+    ts, host = dump
+    for db in DBS:
+        data = (Path(host) / f"{db}-{ts}.dump.age").read_bytes()
+        (tmp_path / f"{db}-{ts}.dump.age").write_bytes(data[: len(data) // 2] if db == "keyconnect" else data)
+    r = _restore_check(str(tmp_path), str(IDENTITY))
+    assert r.returncode != 0 and "keyconnect did not decrypt or restore" in r.stderr, r.stderr[-800:]
+    assert _throwaway_left().strip() == ""
+
+
 def test_restore_check_passes_on_a_good_dump(dump):
-    """Operator restore check / monthly drill happy path: the throwaway stack starts healthy from the dump."""
+    """X443 (13.51) good dump / operator restore check happy path: the throwaway stack starts healthy from the dump."""
     _, host = dump
     before = _running()
     r = _restore_check(host, str(IDENTITY))
