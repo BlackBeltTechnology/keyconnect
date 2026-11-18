@@ -1497,6 +1497,17 @@
       },
       "KeycloakEvent": {
         "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
           "client_id": {
             "anyOf": [
               {
