@@ -23,6 +23,11 @@ REALM = "keyconnect"
 
 @pytest.fixture(scope="module")
 def kc(stack) -> httpx.Client:
+    return admin_client(stack)
+
+
+def admin_client(stack) -> httpx.Client:
+    """Keycloak admin REST client for the `keyconnect` realm (bootstrap admin)."""
     tok = httpx.post(
         f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
         data={

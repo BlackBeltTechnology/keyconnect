@@ -1,0 +1,163 @@
+"""L2: personal API keys on the real LiteLLM replicas (identity).
+
+Web sessions are WP-websec's, so the key routes are called in the keyconnect-api container with a
+`Principal` built from the synced membership (the same handler code the browser route runs). The issued
+secret is then used against both LiteLLM replicas directly.
+"""
+
+import hashlib
+import json
+import subprocess
+
+import httpx
+import pytest
+import redis
+from kcstack import COMPOSE, LITELLM, REDIS_KC_PORT, ROOT, wait_until
+from test_sync_events import admin_client, full_sync, mirror_group, new_group, new_user
+
+
+@pytest.fixture(scope="module")
+def kc(stack) -> httpx.Client:
+    return admin_client(stack)
+
+
+@pytest.fixture(scope="module")
+def rkc(stack) -> redis.Redis:
+    return redis.Redis(port=REDIS_KC_PORT, decode_responses=True)
+
+
+ROUTE = """
+import asyncio, json, sys, uuid
+from keyconnect_api.auth import Principal
+from keyconnect_api.errors import KeyConnectError
+from keyconnect_api.identity import store
+from keyconnect_api.routes.web import keys as r
+op, uid, arg = sys.argv[1:4]
+async def main():
+    res = await store.resolve(uid)
+    p = Principal(uid, res.group_id if res else None, res.group_state if res else "none", False, "web")
+    try:
+        if op == "create":
+            out = (await r.create_key(r.KeyCreate(name=arg), p)).model_dump(mode="json")
+        elif op == "revoke":
+            out = await r.revoke_key(uuid.UUID(arg), p)
+        else:
+            out = [k.model_dump(mode="json") for k in await r.list_keys(p)]
+        print(json.dumps({"status": 200, "body": out}))
+    except KeyConnectError as e:
+        print(json.dumps({"status": e.status, "code": e.code.value}))
+asyncio.run(main())
+"""
+
+COUNT = """
+import asyncio, sys
+from sqlalchemy import func, select
+from keyconnect_api.db.models import AuditEvent, LitellmWriteLog
+from keyconnect_api.identity import store
+kid, h = sys.argv[1:3]
+async def main():
+    async with store.sessions()() as s:
+        a = await s.scalar(select(func.count()).select_from(AuditEvent).where(
+            AuditEvent.action == "key.revoke", AuditEvent.object_id == kid))
+        d = await s.scalar(select(func.count()).select_from(LitellmWriteLog).where(
+            LitellmWriteLog.object_type == "key", LitellmWriteLog.op == "delete", LitellmWriteLog.object_id == h))
+        print(a, d)
+asyncio.run(main())
+"""
+
+
+def _py(code: str, *args: str) -> str:
+    p = subprocess.run(
+        [*COMPOSE, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-c", code, *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p.returncode == 0, p.stderr[-2000:]
+    return p.stdout.strip().splitlines()[-1]
+
+
+def route(op: str, uid: str, arg: str = "") -> dict:
+    return json.loads(_py(ROUTE, op, uid, arg))
+
+
+def models_status(secret: str, replica: str) -> int:
+    return httpx.get(f"{LITELLM[replica]}/v1/models", headers={"Authorization": f"Bearer {secret}"}).status_code
+
+
+def _member(kc, rkc, prefix: str, gid: str) -> str:
+    uid = new_user(kc, prefix)
+    kc.put(f"/users/{uid}/groups/{gid}").raise_for_status()
+    assert wait_until(lambda: mirror_group(rkc, uid) == ("one", gid), timeout=10)
+    return uid
+
+
+@pytest.fixture(scope="module")
+def platform(kc):
+    gid = new_group(kc, "platform")
+    full_sync()  # team exists before the first key
+    return gid
+
+
+def test_created_key_uses_sk_kc_and_lists_prefix_only(kc, rkc, platform, litellm_admin):
+    """E327 (5.42) + "Key created in the web client": sk-kc- secret, listed prefix, team key with kc_user."""
+    uid = _member(kc, rkc, "ben", platform)
+    created = route("create", uid, "laptop")
+    assert created["status"] == 200, created
+    secret = created["body"]["secret"]
+    assert secret.startswith("sk-kc-")
+    listed = route("list", uid)["body"]
+    assert [k["name"] for k in listed] == ["laptop"] and "secret" not in listed[0]
+    assert secret.startswith(listed[0]["prefix"]) and len(listed[0]["prefix"]) < len(secret)
+    info = litellm_admin["a"].get("/key/info", params={"key": secret}).json()["info"]
+    assert info["metadata"]["kc_user"] == uid and info["team_id"]
+    assert info["rpm_limit"] == 120 and info["max_parallel_requests"] == 8
+    assert models_status(secret, "a") == 200 and models_status(secret, "b") == 200
+
+
+def test_revoke_twice_one_delete_one_audit_row_401_on_both_replicas(kc, rkc, platform):
+    """E332 (5.47) + "Revoked key stops working on every replica" (within 60 s)."""
+    uid = _member(kc, rkc, "ben", platform)
+    created = route("create", uid, "laptop")["body"]
+    assert route("revoke", uid, created["id"])["status"] == 200
+    assert route("revoke", uid, created["id"])["status"] == 200
+    assert route("list", uid)["body"][0]["status"] == "revoked"
+    assert wait_until(lambda: models_status(created["secret"], "a") == 401, timeout=60)
+    assert wait_until(lambda: models_status(created["secret"], "b") == 401, timeout=60)
+    h = hashlib.sha256(created["secret"].encode()).hexdigest()
+    assert _py(COUNT, created["id"], h) == "1 1"
+
+
+def test_member_cannot_revoke_another_members_key(kc, rkc, platform):
+    """E331 (5.46): Ana's revoke of Ben's key is refused; it keeps working; 0 audit rows."""
+    ben, ana = _member(kc, rkc, "ben", platform), _member(kc, rkc, "ana", platform)
+    created = route("create", ben, "laptop")["body"]
+    assert route("revoke", ana, created["id"]) == {"status": 404, "code": "keyconnect_not_found"}
+    assert models_status(created["secret"], "a") == 200
+    h = hashlib.sha256(created["secret"].encode()).hexdigest()
+    assert _py(COUNT, created["id"], h) == "0 0"
+
+
+def test_member_without_group_cannot_create_and_old_key_stops(kc, rkc, platform):
+    """E314 (5.29) key half: removed from the group -> key rejected within 60 s, create 403."""
+    uid = _member(kc, rkc, "adm", platform)
+    created = route("create", uid, "ops")["body"]
+    kc.delete(f"/users/{uid}/groups/{platform}").raise_for_status()
+    assert wait_until(lambda: mirror_group(rkc, uid)[0] == "none", timeout=10)
+    assert wait_until(lambda: models_status(created["secret"], "a") == 401, timeout=70)
+    assert route("create", uid, "ops2") == {"status": 403, "code": "keyconnect_group_required"}
+
+
+def test_revoke_with_litellm_stopped_is_5xx_and_never_mixed(kc, rkc, platform):
+    """X307 (5.100): LiteLLM down -> 503 and the key stays Active; after restart it still works and is Active."""
+    uid = _member(kc, rkc, "ben", platform)
+    created = route("create", uid, "laptop")["body"]
+    subprocess.run([*COMPOSE, "stop", "litellm"], cwd=ROOT, check=True, capture_output=True)
+    try:
+        assert route("revoke", uid, created["id"]) == {"status": 503, "code": "keyconnect_unavailable"}
+        assert route("list", uid)["body"][0]["status"] == "active"
+    finally:
+        subprocess.run([*COMPOSE, "up", "-d", "--wait", "litellm"], cwd=ROOT, check=True, capture_output=True)
+    assert models_status(created["secret"], "a") == 200
+    assert route("list", uid)["body"][0]["status"] == "active"
