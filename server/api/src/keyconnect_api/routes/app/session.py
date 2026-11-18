@@ -120,4 +120,3 @@ async def signout(who: AppUser) -> None:
             await device_mod.revoke(rt, db, dev)
         except KeycloakUnavailable:
             raise unavailable() from None
-        await db.commit()

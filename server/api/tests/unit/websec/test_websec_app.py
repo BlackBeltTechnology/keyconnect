@@ -180,6 +180,30 @@ async def test_devices_listed_and_revoked_in_keycloak(ws, client, keycloak, db):
     assert (await client.delete(f"/api/web/devices/{pad_id}", headers=ws.web(sid, csrf))).status_code == 404
 
 
+async def test_revoke_is_committed_before_the_stream_is_told(ws, client, keycloak, db, rt, monkeypatch):
+    """P307 (10.54): the event stream re-checks on the `sessions` message, so the revoke must be visible then."""
+    from keyconnect_api.db.models import Device
+    from sqlalchemy import select
+
+    await ws.add_user(db)
+    pad = bearer(keycloak.access_token("u-ana", "kc-desktop", sid="off-pad"))
+    await client.put("/api/app/device", headers=pad, json={"label": "ThinkPad", "app_version": "1.0.0"})
+    seen: list[object] = []
+    publish = rt.redis.publish
+
+    async def spy(channel, payload):
+        async with db() as s:
+            seen.append((await s.execute(select(Device.revoked_at))).scalar_one())
+        return await publish(channel, payload)
+
+    monkeypatch.setattr(rt.redis, "publish", spy)
+    sid = await ws.sign_in(client, keycloak)
+    csrf = (await client.get("/api/web/me", headers=ws.web(sid))).json()["csrf_token"]
+    dev_id = (await client.get("/api/web/devices", headers=ws.web(sid))).json()[0]["id"]
+    assert (await client.delete(f"/api/web/devices/{dev_id}", headers=ws.web(sid, csrf))).status_code == 204
+    assert seen and seen[-1] is not None
+
+
 async def test_app_signout_ends_its_offline_session(ws, client, keycloak, db):
     await ws.add_user(db)
     h = bearer(keycloak.access_token("u-ana", "kc-desktop", sid="off-1"))

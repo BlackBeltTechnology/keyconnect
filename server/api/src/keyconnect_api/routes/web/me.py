@@ -113,4 +113,3 @@ async def revoke_device(device_id: uuid.UUID, who: WebUser) -> None:
             await device_mod.revoke(rt, db, dev)
         except KeycloakUnavailable:
             raise unavailable() from None
-        await db.commit()

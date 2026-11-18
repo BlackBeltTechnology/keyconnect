@@ -37,9 +37,11 @@ async def delete_offline_session(rt: Runtime, keycloak_sid: str) -> None:
 
 
 async def revoke(rt: Runtime, db: AsyncSession, device: Device) -> None:
-    """Deletes the offline session in Keycloak, then marks the device revoked. Caller commits."""
+    """Deletes the offline session in Keycloak, marks the device revoked and commits, then tells the streams
+    (their re-check reads `revoked_at`, so it must be committed first)."""
     await delete_offline_session(rt, device.keycloak_session_id)
     device.revoked_at = datetime.fromtimestamp(await rt.now(), UTC)
+    await db.commit()
     await rt.redis.publish(
         Channel.SESSIONS,
         publish_payload(session_id=device.keycloak_session_id, user_id=device.user_id, reason="revoked"),
