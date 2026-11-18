@@ -44,11 +44,20 @@ def _models(base: str, secret: str) -> int:
 
 
 def _until_401(probes: dict[str, Callable[[], int]], start: float, limit: float = 90) -> float:
-    """Polls every probe each second until all are 401 at once; returns the seconds since `start`."""
+    """Polls every probe each second until each has answered 401; returns the seconds since `start` of the last
+    first-401 (inf, with the last statuses printed, when one never did)."""
+    first: dict[str, float] = {}
+    last: dict[str, int] = {}
     while time.monotonic() - start < limit:
-        if all(p() == 401 for p in probes.values()):
-            return time.monotonic() - start
+        for name, probe in probes.items():
+            if name not in first:
+                last[name] = probe()
+                if last[name] == 401:
+                    first[name] = time.monotonic() - start
+        if len(first) == len(probes):
+            return max(first.values())
         time.sleep(1)
+    print("no 401 from", {n: s for n, s in last.items() if n not in first})
     return float("inf")
 
 
