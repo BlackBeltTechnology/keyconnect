@@ -35,9 +35,11 @@
   },
   "quota": {
     "headers": "codex",
-    "usageUrl": "https://chatgpt.com/backend-api/wham/usage"
+    "usageUrl": "https://chatgpt.com/backend-api/wham/usage",
+    "usageFormat": "wham"
   },
   "unverified": [
-    "quota.usageUrl"
+    "quota.usageUrl",
+    "quota.usageFormat"
   ]
 }

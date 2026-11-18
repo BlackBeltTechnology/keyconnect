@@ -73,7 +73,7 @@ class FakeOAuth:
                 d["script"] = list(answers)
 
     def script(self, kind: str, *answers: tuple[int, dict[str, Any]]) -> None:
-        """Next answers for `kind` (code|refresh|device_start|exchange|userinfo), before normal behaviour."""
+        """Next answers for `kind` (code|refresh|device_start|exchange|userinfo|usage), before normal behaviour."""
         self.scripts.setdefault(kind, []).extend(answers)
 
     def revoke(self, refresh_token: str) -> None:
@@ -251,6 +251,12 @@ class FakeOAuth:
                         "endpoints": {"api": "https://api.individual.githubcopilot.com"},
                     }
                 )
+            if path.endswith(("oauth/usage", "wham/usage", "copilot_internal/user")):  # quota usage endpoints
+                await _record(request, "usage")
+                await _delay("usage")
+                if r := _scripted("usage"):
+                    return r
+                return JSONResponse({"error": "no usage scripted"}, status_code=404)
             await _record(request, "userinfo")
             if r := _scripted("userinfo"):
                 return r

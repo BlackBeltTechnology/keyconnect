@@ -97,6 +97,7 @@ class Quota(_M):
     headers: Literal["anthropic_unified", "codex", "none"] = "none"
     usage_url: str | None = None
     usage_headers: dict[str, str] = {}
+    usage_format: Literal["anthropic", "wham", "copilot"] | None = None  # body shape of `usage_url`
 
 
 class Definition(_M):
@@ -171,9 +172,22 @@ async def active(session: AsyncSession, provider_id: str) -> Definition | None:
             select(ProviderDefinition).where(ProviderDefinition.id == provider_id, ProviderDefinition.version == latest)
         )
     ).scalar_one_or_none()
-    if row is not None:
-        return parse(row.definition)
-    return shipped().get(provider_id)
+    d = parse(row.definition) if row is not None else shipped().get(provider_id)
+    if d is not None:
+        _quota_headers[provider_id] = d.quota.headers
+    return d
+
+
+_quota_headers: dict[str, str] = {}  # provider id -> `quota.headers` of the last active definition read
+
+
+def quota_headers(provider_id: str) -> str:
+    """Header kind for the redis-kc mirror (sync): the last active definition this process read, else the
+    shipped one. A DB-only change reaches the mirror once any login/refresh/poll read it."""
+    if provider_id not in _quota_headers:
+        d = shipped().get(provider_id)
+        _quota_headers[provider_id] = d.quota.headers if d else "none"
+    return _quota_headers[provider_id]
 
 
 def offered() -> list[Definition]:

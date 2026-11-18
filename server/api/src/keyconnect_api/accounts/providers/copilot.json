@@ -51,6 +51,10 @@
     }
   },
   "quota": {
-    "usageUrl": "https://api.github.com/copilot_internal/user"
-  }
+    "usageUrl": "https://api.github.com/copilot_internal/user",
+    "usageFormat": "copilot"
+  },
+  "unverified": [
+    "quota.usageFormat"
+  ]
 }

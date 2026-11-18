@@ -7,16 +7,17 @@ deployment writes, redis-kc mirror (specs subscription-accounts, quota; D6).
 |---|---|
 | `__init__.py` | Package marker. |
 | `providers/*.json` | One versioned definition per v1 provider (camelCase; `unverified` lists fields not checked live). |
-| `definitions.py` | `Definition` model, `shipped()`, `sync_to_db`, `active(session, id)` (highest active DB version, else shipped), `offered()`, `V1_*` closed list. |
+| `definitions.py` | `Definition` model, `shipped()`, `sync_to_db`, `active(session, id)` (highest active DB version, else shipped; memoises `quota.headers`), `quota_headers(id)` (sync, for the mirror), `offered()`, `V1_*` closed list. |
 | `crypto.py` | `KeyRing` AES-256-GCM `seal/open(_json)`, `from_settings`, `new_key_spec`. |
 | `oauth.py` | PKCE, state hash, `authorize_url`, `check_redirect` (loopback rules), `classify`, `ProviderClient` (code exchange, refresh, device start/poll, Copilot exchange, `account_id`); 30 s, 5 MB cap. |
 | `deployments.py` | Wildcard deployment bodies (`new_body`, `token_body`, `state_body`, `model_info`) and logged `/model/new|update|delete`. |
 | `service.py` | `Deps` (sessions, redis, LiteLLM, provider client, key ring, clock, refresh slots); `get()`/`set_deps()`. |
-| `store.py` | `group_rules`, `provider_highest`, `mirror` to `kc:acct:*` / group set / `kc:deploy:*` (skips `token_expires_ms` while the deployment is unsynced), `load`, `default_limit`. |
+| `store.py` | `group_rules`, `provider_highest`, `mirror` to `kc:acct:*` (incl. `quota_headers` kind, absent = none) / group set / `kc:deploy:*` (skips `token_expires_ms` while the deployment is unsynced), `load`, `default_limit`. |
 | `logins.py` | `start`, `status` (reopen URL), `cancel`, `finish_redirect`, device `poll_once`/`run_device_login`/`spawn_device_poller`, `complete` (duplicate check, re-login), `create_account`, `connect_api_key`, `validate_money`. |
 | `schedule.py` | Pure timing rules: 80% due, keep-alive interval + jitter, backoff, refresh failing, expiring soon, disabled-owner keep-alive. |
 | `refresh.py` | `refresh_account` (row lock 10 s, re-read, pending pair, error classes, push token), `evaluate_failing`, `check_expiry`, `push_unsynced(_due)` (failed token writes, backoff, failing at the held token's expiry), frozen `request_refresh`. |
 | `credentials.py` | Frozen `credential_for(account_id)` -> `Credential` for keyconnect-api's own provider calls (count_tokens). |
 | `disconnect.py` | `disconnect` (unroutable at once, gifts end, asks close, queue items go, audit), `/model/delete` then credentials; failed delete retried 30 s doubling to 15 min (`retry_due`, state on the credential row), `pending`. |
 | `views.py` | Read models for the routes: `own` (windows, left %, limit bounds, gifts given) and `group` (group scope); never touches credentials. |
-| `runner.py` | Background service (`start`/`stop` in `services.py`): definitions to DB, `recover` pending pairs, `tick` (due refreshes: 80% in use via `kc:active`, keep-alive with disabled-owner cutoff, backoff; expired-while-failing; unsynced writes; disconnect deletes; hourly expiry check). |
+| `runner.py` | Background service (`start`/`stop` in `services.py`): definitions to DB, `recover` pending pairs, `tick` (due refreshes: 80% in use via `kc:active`, keep-alive with disabled-owner cutoff, backoff; expired-while-failing; unsynced writes; disconnect deletes; usage polls; hourly expiry check). |
+| `quota.py` | Window snapshots: `parse_usage` (usage bodies `anthropic`/`wham`/`copilot`), `record` (`quota_snapshots` + `Ledger.observe_window`), `poll` (failure leaves snapshots), `poll_due` (shared percent-plan accounts with unknown usage, 15 min each via `kc:api:job:quotapoll:*`), `stale`. |

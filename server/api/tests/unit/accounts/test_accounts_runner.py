@@ -79,3 +79,13 @@ async def test_expired_while_failing_turns_refresh_failing_between_retries(deps,
     await runner.tick(deps)
     async with deps.sessions() as s:
         assert (await s.get(Account, aid)).status == "refresh_failing"
+
+
+async def test_tick_polls_usage_of_shared_account_with_unknown_usage(deps, fake_oauth, clock):
+    aid = await _claude(deps, fake_oauth)
+    async with deps.sessions() as s, s.begin():
+        (await s.get(Account, aid)).sharing_enabled = True
+    fake_oauth.script("usage", (200, {"five_hour": {"utilization": 3, "resets_at": "2030-01-01T00:00:00Z"}}))
+    await runner.tick(deps)
+    assert fake_oauth.count("usage") == 1
+    assert await deps.redis.hget(keys.window(account_id=str(aid), window="5h"), "source") == "endpoint"

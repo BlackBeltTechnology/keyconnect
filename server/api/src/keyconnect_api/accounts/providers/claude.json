@@ -40,10 +40,12 @@
     "usageUrl": "https://api.anthropic.com/api/oauth/usage",
     "usageHeaders": {
       "anthropic-beta": "oauth-2025-04-20"
-    }
+    },
+    "usageFormat": "anthropic"
   },
   "unverified": [
     "refresh.refreshTokenLifetimeS",
-    "quota.usageUrl"
+    "quota.usageUrl",
+    "quota.usageFormat"
   ]
 }

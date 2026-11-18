@@ -270,6 +270,18 @@ class ProviderClient:
         base = _dig(b, path) if path else None
         return Exchanged(b["token"], float(b["expires_at"]), base if isinstance(base, str) else None)
 
+    async def usage(self, d: Definition, token: str) -> dict[str, Any]:
+        """The provider's usage endpoint (quota snapshots). Copilot takes the GitHub token (`token` scheme)."""
+        q = d.quota
+        assert q.usage_url
+        scheme = "token" if d.exchange is not None else "Bearer"
+        status, b = await self._send(
+            "GET", q.usage_url, headers={**q.usage_headers, "Authorization": f"{scheme} {token}"}
+        )
+        if status >= 400:
+            raise ProviderError("retry", f"usage {status}", status)
+        return b
+
     async def account_id(self, d: Definition, t: TokenSet) -> str:
         idn = d.identity
         assert idn is not None

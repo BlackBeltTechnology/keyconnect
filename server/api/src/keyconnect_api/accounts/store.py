@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Account, AccountCredential, GroupSharingRules
 from ..identity import rules as sharing_rules
+from . import definitions
 
 GONE = ("disconnected",)
 
@@ -61,6 +62,11 @@ async def mirror(r: redis.asyncio.Redis, a: Account, cred: AccountCredential | N
         del fields["token_expires_ms"]
         fields["refresh_failures"] = 1
     p.hset(key, mapping={k: str(v) for k, v in fields.items()})
+    kind = definitions.quota_headers(a.provider_id)  # the success hook parses these headers (absent = none)
+    if kind == "none":
+        p.hdel(key, "quota_headers")
+    else:
+        p.hset(key, "quota_headers", kind)
     mk = keys.account_models(account_id=aid)
     p.delete(mk)
     if a.models:

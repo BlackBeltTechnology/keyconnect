@@ -3,7 +3,8 @@
 Start: provider definitions to the DB, then pending pairs left by a crash are adopted. Every `TICK_S`:
 due refreshes (80% of an access token in use, keep-alive for idle ones, backoff after a failure),
 "refresh failing" once a token expires while refresh fails, retries of failed deployment token writes
-and of failed disconnect deletes; hourly the "expiring soon" check.
+and of failed disconnect deletes; usage polls of shared accounts with unknown usage (15 min each); hourly the
+"expiring soon" check.
 """
 
 import asyncio
@@ -15,7 +16,7 @@ from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
 
 from ..db.models import Account, AccountCredential, PendingRefresh, User
-from . import definitions, disconnect, refresh, schedule, store
+from . import definitions, disconnect, quota, refresh, schedule, store
 from . import service as service_mod
 from .service import Deps
 
@@ -88,6 +89,7 @@ async def tick(deps: Deps) -> None:
         await _mark_failing(deps, aid)
     await refresh.push_unsynced_due(deps)
     await disconnect.retry_due(deps)
+    await quota.poll_due(deps)
     last = float(_state.get("expiry_checked", 0.0))  # type: ignore[arg-type]
     if deps.now() - last >= EXPIRY_CHECK_S:
         _state["expiry_checked"] = deps.now()

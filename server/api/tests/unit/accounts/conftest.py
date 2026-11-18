@@ -13,7 +13,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 from fake_oauth import FakeOAuth
-from keyconnect_api.accounts import crypto
+from keyconnect_api.accounts import crypto, definitions
 from keyconnect_api.accounts.oauth import ProviderClient
 from keyconnect_api.accounts.service import Deps
 from keyconnect_api.db import async_url, migrate, sync_url
@@ -150,6 +150,7 @@ def clock() -> Clock:
 
 @pytest.fixture
 async def deps(sessions, provider, ring, fake_litellm, clock):
+    definitions._quota_headers.clear()  # process memo of the last active definition read
     r = fakeredis.FakeAsyncRedis(decode_responses=True)
     ll = LiteLLM("http://litellm", "mk", httpx.AsyncClient(transport=httpx.MockTransport(fake_litellm.handler)))
     async with sessions() as s, s.begin():
