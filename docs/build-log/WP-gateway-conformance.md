@@ -67,6 +67,15 @@ Items 1 and 3 were fixed by main in 84fff82 (xfails flipped; green on slot 5 reb
   `model_info.base_model` does NOT help (LiteLLM's check reads the deployment model's own entry). Same
   check needed for GLM (`anthropic/glm-*` at Z.ai -> `zai/glm-*`) and Copilot. `test_families.kimi_family` uses
   the fixed shape.
+  **SERVED (WP-accounts, commit 845e8c7 + L2 `tests/integration/test_accounts_reasoning.py`)**: kimi, zai_glm and
+  copilot definitions (v2) carry `deployment.modelInfo: {supports_reasoning: true}`, merged into the deployment's
+  `model_info`. In the real wildcard shape (`moonshotai/*` -> `openai/*`, request `moonshotai/kimi-k2.6`) Kimi passed
+  Responses/Chat/Messages reasoning even before the flag (the 400 needs the exact-name `kc-model` group). GLM:
+  Messages `thinking` passes; Chat `reasoning_effort` / Responses `reasoning` still 400 (`anthropic does not support
+  parameters: ['reasoning_effort'], for model=glm-4.6`): a wildcard deployment's model_info registers under
+  `anthropic/*`, the check looks up `glm-4.6`. Parent handed the fix to WP-gateway (served model map entries under
+  the backend key, e.g. `anthropic/glm-4.6` with supports_reasoning); strict xfail
+  `test_glm_chat_and_responses_reasoning_reach_the_provider` flips then.
 
 ### For WP-release
 - 4.23/4.30: `release.yml` must run the conformance suite (recorded, incl. output-drop tests) and the live suite
