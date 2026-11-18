@@ -91,7 +91,13 @@ class PlainLiteLLM:
         project = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")
         run = ["docker", "run", "--rm", "-d", "--name", self.name, "--network", f"{project}_default"]
         run += ["-p", f"127.0.0.1:{self.port}:4000", "-v", f"{tmp_path}:/kcplain:ro"]
-        run += ["-e", f"LITELLM_MASTER_KEY={master_key}", "keyconnect/litellm:dev"]
+        image = subprocess.run(  # the slot's gateway image (tags can be rebuilt meanwhile; the id cannot)
+            ["docker", "inspect", "-f", "{{.Image}}", f"{project}-litellm-1"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        run += ["-e", f"LITELLM_MASTER_KEY={master_key}", image]
         run += ["--port", "4000", "--num_workers", "1", "--config", "/kcplain/config.yaml"]
         subprocess.run(run, check=True, capture_output=True, timeout=120)
 

@@ -1,5 +1,52 @@
 # WP-accounts build log
 
+## Run 6 (slot 5, Docker restarted: slot rebuilt from a clean worktree of HEAD)
+
+### Ticked this run
+3.39, 6.2. Commit a68fc2b also carried WP-desktop's own uncommitted ticks 12.3 / 12.73 in tasks.md (file-wide
+`git commit -- tasks.md`); they were already ticked by WP-desktop, nothing of theirs changed.
+
+### Built this run
+- **3.39 (E143)** `tests/conformance/test_accounts_claude.py::test_3_39_plugin_on_and_off_send_the_same_request`: the
+  6.34 request through the gateway, then through a throwaway plain LiteLLM (`docker run --rm`, the slot's gateway
+  image by id, own JSON config: one static `anthropic/<aid>` deployment, no `callbacks`, no DB) at the same fake
+  provider: upstream body and all headers identical (same OAuth token in both, so it is compared too). Green.
+- **6.41 server half**: `refresh.notify_status(session, a)` sends `account.changed` to the owner and every member of
+  the account's group (was owner only, so Priya's "Ask Kenji" row never reloaded); used by `_set_status` (refresh,
+  needs_login) and the re-login completion in `logins.py`. Unit `test_6_41_group_members_hear_needs_login_and_its_end`.
+- **6.41 L3** `tests/e2e/accounts-relogin.spec.ts` (desktop view on the fake origin, `sharing-desktop.ts` helpers):
+  "Ask Kenji" disabled after `account.changed` needs_login, enabled after `active`, same document (no reload): passes.
+  Second test, row text "Kenji needs to sign in again": `test.fail` (expected fail). **Not ticked** until it flips.
+
+### Obsolete after spike (spec to amend)
+None among WP-accounts' tasks. The only spike-fallback task of ours, 3.38 (ChatGPT/Copilot deployment shape by
+spike flag), was ticked in run 1; spike 2.10 chose the Copilot fallback (`openai/` deployment + Copilot headers) and
+`custom_llm_provider: chatgpt` for ChatGPT, both built. No fallback-only task left to skip.
+
+### For other WPs
+- **WP-sharing / WP-desktop (6.41)**: spec (subscription-accounts "Refresh token revoked", desktop-client "Owner
+  needs sign-in") wants the row to say "Kenji needs to sign in again"; `sharing/asks.why_not_askable` answers
+  "Needs sign-in" and `client/ui/js/app.js` `otherRow` shows `owner · reason`. Either reason
+  `f"{first} needs to sign in again"` or the view maps it; then drop the `test.fail` line in
+  `tests/e2e/accounts-relogin.spec.ts` and tick 6.41.
+- **WP-gateway**: 6.23 (401 to the client) and 6.34 (client headers forwarded) xfails unchanged, see run 5.
+
+### Next, in order
+1. Tick 6.23 / 6.3 when WP-gateway's 401 xfail flips; 6.34 / 6.4 when the header-forwarding xfail flips (or the
+   spec is amended to "LiteLLM forwards no client headers").
+2. Tick 6.41 when the row text expected-fail flips (WP-sharing / WP-desktop).
+3. 6.42 is manual-only (OS notification click opens the provider login): a human check, never ticked by a builder.
+
+### Known failures / flakes
+- Full accounts L2 run (26 min, host load average 31-37): `test_6_40` (P205 storm) got 570 client ReadTimeouts and
+  `test_3_37` (right after it) saw no refresh within 60 s; both pass when run alone (6.40: 194 s, refreshes 60 s
+  apart). Load flake, not code. 37 passed + 2 xfailed otherwise.
+- `ruff format --check`: 4 files of other WPs (db/models.py, settings.py, test_db.py, test_migrations.py).
+- Slot image tags `keyconnect/*:s5` disappeared mid-run (someone pruned/retagged); rebuild with the overlay:
+  `docker compose -f ops/compose.yaml -f ops/compose.test.yaml -f tests/integration/accounts_compose.yaml
+  --profile replicas up -d --wait --build` from `/tmp/kc-wt-WP-accounts` (the accounts L2 needs that overlay;
+  `ops/test-stack.sh` alone skips every accounts L2 test with "fake-oauth not running").
+
 ## Run 5 (slot 5)
 
 ### Ticked this run
