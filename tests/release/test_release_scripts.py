@@ -1,0 +1,130 @@
+"""CI release scripts: rollback notes (13.45), dependency audit gate (13.37), release file set check (13.32, 13.33)."""
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / ".github/scripts"
+
+
+def py(script: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, str(SCRIPTS / script), *args], capture_output=True, text=True, check=False)
+
+
+# ---- rollback notes (13.45)
+
+
+def _migrations(root: Path, **sql: str) -> Path:
+    for name, body in sql.items():
+        (root / name).mkdir(parents=True)
+        (root / name / "migration.sql").write_text(body)
+    return root
+
+
+def notes(tmp_path: Path, new_sql: dict[str, str], pg=("16", "16"), kc=("26.0.5", "26.0.5")) -> str:
+    base = {"20250101_init": 'CREATE TABLE "A" ("id" TEXT);\nALTER TABLE "A" DROP COLUMN "old";\n'}
+    old = _migrations(tmp_path / "old", **base)
+    new = _migrations(tmp_path / "new", **base, **new_sql)
+    r = py(
+        "rollback_notes.py",
+        *("--old-migrations", str(old), "--new-migrations", str(new)),
+        *("--old-postgres", pg[0], "--new-postgres", pg[1], "--old-keycloak", kc[0], "--new-keycloak", kc[1]),
+    )
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+RESTORE = "restore the pre-upgrade backup"
+
+
+def test_added_column_allows_version_revert(tmp_path):
+    out = notes(tmp_path, {"20250201_add": 'ALTER TABLE "A" ADD COLUMN "b" TEXT; -- DROP COLUMN in a comment\n'})
+    assert RESTORE not in out and "ops/upgrade.sh" in out  # the old DROP in an existing migration does not count
+
+
+def test_dropped_column_means_restore(tmp_path):
+    out = notes(tmp_path, {"20250201_drop": 'ALTER TABLE "A" DROP COLUMN "b";\n'})
+    assert RESTORE in out and "20250201_drop" in out
+
+
+def test_postgres_major_means_restore(tmp_path):
+    assert RESTORE in notes(tmp_path, {}, pg=("16", "17"))
+
+
+def test_keycloak_minor_allows_version_revert(tmp_path):
+    assert RESTORE not in notes(tmp_path, {}, kc=("26.0.5", "26.1.0"))
+    assert RESTORE in notes(tmp_path / "x", {}, kc=("25.0.6", "26.0.0"))
+
+
+# ---- audit gate (13.37)
+
+
+def _report(tmp_path: Path, severity: str, ecosystem: str) -> str:
+    report = {
+        "results": [
+            {
+                "packages": [
+                    {
+                        "package": {"name": "fixture", "version": "1.0.0", "ecosystem": ecosystem},
+                        "groups": [{"ids": ["GHSA-test"], "max_severity": severity}],
+                    }
+                ]
+            }
+        ]
+    }
+    f = tmp_path / f"osv-{ecosystem}-{severity}.json"
+    f.write_text(json.dumps(report))
+    return str(f)
+
+
+def test_audit_moderate_passes_high_and_critical_fail(tmp_path):
+    for eco in ("PyPI", "crates.io", "npm"):
+        assert py("audit_gate.py", _report(tmp_path, "5.3", eco)).returncode == 0
+        for sev in ("7.5", "9.8", "critical"):
+            r = py("audit_gate.py", _report(tmp_path, sev, eco))
+            assert r.returncode == 1 and "GHSA-test" in r.stdout and eco in r.stdout
+    assert py("audit_gate.py", _report(tmp_path, "", "npm")).returncode == 0
+
+
+# ---- release set (13.32, 13.33)
+
+
+def _release(d: Path, v: str) -> None:
+    d.mkdir()
+    p = f"KeyConnect_{v}_"
+    files = [f"{p}universal.dmg", f"{p}universal.app.tar.gz"]
+    files += [f"{p}{a}.{f}" for a in ("x64", "arm64") for f in ("msi", "AppImage", "deb", "rpm")]
+    for n in files:
+        (d / n).write_bytes(n.encode())
+    for n in (f"{p}universal.app.tar.gz", f"{p}x64.msi", f"{p}arm64.msi", f"{p}x64.AppImage", f"{p}arm64.AppImage"):
+        (d / f"{n}.sig").write_text("sig")
+    for a in ("x64", "arm64"):
+        for f in ("AppImage", "deb"):
+            (d / f"{p}{a}.{f}.asc").write_text("asc")
+    (d / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in files))
+    (d / "keyconnect-gpg.asc").write_text("key")
+    (d / "gpg-fingerprint.txt").write_text("ABCD")
+
+
+def test_release_set_complete(tmp_path):
+    _release(tmp_path / "r", "0.9.0")
+    assert py("check_release_set.py", str(tmp_path / "r"), "0.9.0").returncode == 0
+
+
+def test_release_set_with_other_app_version_fails(tmp_path):
+    _release(tmp_path / "r", "0.8.9")
+    r = py("check_release_set.py", str(tmp_path / "r"), "0.9.0")
+    assert r.returncode == 1 and "missing: KeyConnect_0.9.0_universal.dmg" in r.stdout
+
+
+def test_release_set_manifest_or_flipped_byte_fails(tmp_path):
+    d = tmp_path / "r"
+    _release(d, "0.9.0")
+    (d / "latest.json").write_text("{}")
+    f = d / "KeyConnect_0.9.0_arm64.AppImage"
+    f.write_bytes(b"X" + f.read_bytes()[1:])
+    r = py("check_release_set.py", str(d), "0.9.0")
+    assert "unexpected: latest.json" in r.stdout and "SHA256SUMS mismatch: KeyConnect_0.9.0_arm64.AppImage" in r.stdout
