@@ -70,6 +70,14 @@
       "name": "KeyConnect web",
       "enabled": true,
       "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "basic",
+        "acr",
+        "profile",
+        "email",
+        "roles",
+        "web-origins"
+      ],
       "publicClient": false,
       "secret": "${KEYCLOAK_WEB_CLIENT_SECRET}",
       "standardFlowEnabled": true,
@@ -95,6 +103,14 @@
       "name": "KeyConnect desktop app",
       "enabled": true,
       "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "basic",
+        "acr",
+        "profile",
+        "email",
+        "roles",
+        "web-origins"
+      ],
       "publicClient": true,
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
@@ -118,6 +134,14 @@
       "name": "KeyConnect admin gate",
       "enabled": true,
       "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "basic",
+        "acr",
+        "profile",
+        "email",
+        "roles",
+        "web-origins"
+      ],
       "publicClient": false,
       "secret": "${KEYCLOAK_GATE_CLIENT_SECRET}",
       "standardFlowEnabled": true,

@@ -3,9 +3,18 @@
 Reads the realm through the Keycloak admin API (bootstrap admin of `master`, test port only).
 """
 
+import base64
+import hashlib
+import html
+import json
+import re
+import secrets
+import uuid
+from urllib.parse import parse_qs, urlsplit
+
 import httpx
 import pytest
-from kcstack import KEYCLOAK_ADMIN
+from kcstack import KEYCLOAK_ADMIN, PROXY
 
 REALM = "keyconnect"
 CLIENTS = ("kc-web", "kc-desktop", "kc-gate", "litellm-admin", "kc-sync")
@@ -101,3 +110,69 @@ def test_password_grant_refused(stack, kc, client_id):
     assert r.status_code in (400, 401), r.text
     assert r.json()["error"] == "unauthorized_client"
     assert "access_token" not in r.json()
+
+
+def _desktop_access_token(kc: httpx.Client) -> dict:
+    """Authorization code + PKCE as the desktop app does it, the browser part scripted; returns the claims."""
+    name, password = f"realm-desk-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+    kc.post(
+        "/users",
+        json={
+            "username": name,
+            "enabled": True,
+            "email": f"{name}@test.invalid",
+            "emailVerified": True,
+            "firstName": "Ana",
+            "lastName": "Test",
+            "credentials": [{"type": "password", "value": password, "temporary": False}],
+        },
+    ).raise_for_status()
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    redirect = "http://127.0.0.1:5123/callback"
+    base = f"{PROXY}/auth/realms/{REALM}/protocol/openid-connect"
+    query = {
+        "client_id": "kc-desktop",
+        "response_type": "code",
+        "scope": "openid",
+        "redirect_uri": redirect,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "state": "s",
+    }
+    with httpx.Client(timeout=30, follow_redirects=True) as b:
+        page = b.get(f"{base}/auth", params=query)
+        page.raise_for_status()
+        m = re.search(r'action="([^"]*login-actions/authenticate[^"]*)"', page.text)
+        assert m, page.text[:500]
+        cookie = "; ".join(f"{c.name}={c.value}" for c in b.cookies.jar)  # Secure cookies over http in tests
+        done = b.post(
+            html.unescape(m.group(1)),
+            data={"username": name, "password": password, "credentialId": ""},
+            headers={"Cookie": cookie},
+            follow_redirects=False,
+        )
+        assert done.status_code == 302, done.text[-500:]
+        code = parse_qs(urlsplit(done.headers["Location"]).query)["code"][0]
+        tok = b.post(
+            f"{base}/token",
+            data={
+                "grant_type": "authorization_code",
+                "client_id": "kc-desktop",
+                "code": code,
+                "redirect_uri": redirect,
+                "code_verifier": verifier,
+            },
+        )
+        tok.raise_for_status()
+    payload = tok.json()["access_token"].split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+
+
+def test_desktop_access_token_carries_sub(kc):
+    """User clients have default client scopes: a kc-desktop access token names its user (`sub`)."""
+    for cid in ("kc-web", "kc-desktop", "kc-gate"):
+        assert {"basic", "profile", "email", "roles"} <= set(_client(kc, cid)["defaultClientScopes"]), cid
+    claims = _desktop_access_token(kc)
+    assert claims.get("sub") and claims["azp"] == "kc-desktop"
+    assert claims.get("email", "").endswith("@test.invalid")
