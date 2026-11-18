@@ -1,0 +1,35 @@
+// WP-gateway-conformance L3 (task 4.29, F110), real stack: the families failing their live `openai-responses`
+// conformance run ship in the keyconnect-api image (`/etc/keyconnect/chat-completions-families.json`, written by the
+// release workflow's `conformance_families.py`). A failing run, then a passing one, is simulated by writing that
+// file in the running api container (what the next release image carries; the route reads it on every request),
+// and the real API access page is loaded after each.
+import { expect, signInAs, test } from "./fixtures";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const COMPOSE = ["compose", "-f", join(ROOT, "ops/compose.yaml"), "-f", join(ROOT, "ops/compose.test.yaml"), "--profile", "replicas"];
+const FILE = "/etc/keyconnect/chat-completions-families.json";
+
+function release(families: string[]) {
+  const write = `import json, sys; open("${FILE}", "w").write(json.dumps(sys.argv[1:]) + "\\n")`;
+  execFileSync("docker", [...COMPOSE, "exec", "-T", "-u", "root", "keyconnect-api", "/venv/bin/python", "-c", write, ...families], { cwd: ROOT, stdio: "pipe" });
+}
+
+test("4.29 F110 Kimi listed after its failing openai-responses run, gone after a passing run", async ({ page }, info) => {
+  test.skip(info.project.name !== "light", "one real-stack run is enough (the file is stack-wide)");
+  try {
+    release(["Kimi"]); // conformance_families.py output of a run where Kimi's responses test failed
+    await signInAs(page, undefined, "/api-access");
+    await expect(page.getByText("Use chat completions for Kimi.")).toBeVisible();
+    await expect(page.getByText(/OpenAI Responses for every model except Kimi/)).toBeVisible();
+
+    release([]); // a later run passes
+    await page.reload();
+    await expect(page.locator("main h1")).toHaveText("API access");
+    await expect(page.locator("main")).not.toContainText(/chat completions for|except/);
+  } finally {
+    release([]);
+  }
+});
