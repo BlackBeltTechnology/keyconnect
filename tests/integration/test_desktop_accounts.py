@@ -1,7 +1,7 @@
 """WP-desktop L2: the signed-in app (`l2_driver`) against WP-accounts' and WP-websec's routes: who may call
 `/api/app/*`, the device label in the web devices list, provider connect through the app (fake OAuth overlay,
-skipped without it), API-key budget and fee values, device code states (tasks 12.10, 12.11, 12.28, 12.31,
-12.42, 12.48, 12.50).
+skipped without it), API-key budget and fee values, device code states, busy loopback port (tasks 12.10, 12.11,
+12.28, 12.31, 12.32, 12.42, 12.48, 12.50).
 
 People are Keycloak users in a fresh group (WP-sharing's `people`); the app signs in through the browser.
 """
@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 import secrets
+import socket
 import uuid
 from decimal import Decimal
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -18,8 +19,12 @@ import httpx
 import pytest
 from desktop_kit import CaptureProxy, Driver, build_driver, sign_in
 from kcstack import PROXY, wait_until
+from test_accounts_logins import (
+    FAKE_OAUTH,
+    POINT_AT_FAKE,
+    fo,  # noqa: F401  (fixture)
+)
 from test_accounts_logins import _py as api_py
-from test_accounts_logins import fo  # noqa: F401  (fixture)
 from test_sharing_api import Person, people
 from test_sync_events import admin_client, new_group
 from test_websec_bff import ISSUER, Browser
@@ -261,3 +266,24 @@ def test_device_code_states(app, fo, clock):  # noqa: F811
     clock.advance(901)
     assert wait_until(lambda: status(third)["status"] == "expired", timeout=40, interval=1)
     assert status(third)["message"] == "The code expired, start again"
+
+
+def test_busy_port_offers_a_code_only_where_supported(app, fo):  # noqa: F811
+    """12.32 (E473): each provider's loopback port is held by another process (ChatGPT 1455, Claude 53692). Both
+    show "Port N is in use by another program"; only ChatGPT (`device_code_fallback`) offers "Use a code instead",
+    which starts a device code login on the same definition. The view passes the provider's flag like this test."""
+    fo.post("/_control/reset")
+    api_py(POINT_AT_FAKE, FAKE_OAUTH, "chatgpt")
+    listed = {p["id"]: p for p in app.send("call", method="GET", path="/api/app/providers")["body"]}
+    held = [socket.create_server(("127.0.0.1", port)) for port in (1455, 53692)]
+    try:
+        for pid, port, offered in (("chatgpt", 1455, True), ("claude", 53692, False)):
+            flag = listed[pid]["device_code_fallback"]
+            r = app.send("provider_login", body={"provider_id": pid}, device_code=flag)
+            assert r["error"] == "port_busy" and r["message"] == f"Port {port} is in use by another program", r
+            assert r["device_code"] is offered, r
+        code = app.send("provider_login", body={"provider_id": "chatgpt", "use_device_code": True})
+        assert code.get("ok") is True and code["body"]["kind"] == "device" and code["body"]["device"]["user_code"]
+    finally:
+        for s in held:
+            s.close()
