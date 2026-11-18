@@ -412,7 +412,9 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
     login.status, login.result_account_id = "done", acc.id
 
 
-async def _retire_removed(deps: Deps, session: AsyncSession, d: Definition, user_id: str, provider_account_id: str) -> None:
+async def _retire_removed(
+    deps: Deps, session: AsyncSession, d: Definition, user_id: str, provider_account_id: str
+) -> None:
     """The owner reconnects an account an admin removed: a new start (G26), the removed row becomes history."""
     q = select(Account).where(
         Account.family == d.family,
