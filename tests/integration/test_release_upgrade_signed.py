@@ -128,6 +128,8 @@ def test_backup_path_full_stops_before_pull(stack, registry, tmp_path):
     full.write_text(
         "services:\n  backup:\n    volumes: !override\n      - {type: tmpfs, target: /backups, tmpfs: {size: 65536}}\n"
     )
+    # a fresh container: on recreate Compose carries the old container's /backups volume over the tmpfs
+    run(*COMPOSE, "rm", "-sfv", "backup")
     run(*COMPOSE, "-f", str(full), "up", "-d", "--wait", "--no-deps", "backup")
     try:
         bid = run(*COMPOSE, "ps", "-q", "backup").stdout.strip()
@@ -142,4 +144,5 @@ def test_backup_path_full_stops_before_pull(stack, registry, tmp_path):
         assert "verifying signatures" in p.stdout and "pulling" not in p.stdout
         assert running() == before
     finally:
+        run(*COMPOSE, "rm", "-sfv", "backup")
         run(*COMPOSE, "up", "-d", "--wait", "--no-deps", "backup")
