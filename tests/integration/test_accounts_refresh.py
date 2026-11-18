@@ -3,7 +3,7 @@
 `litellm-fault` proxy of `accounts_compose.yaml`; skipped without it). A refresh is run the way a worker
 runs it: `refresh_account` in a separate python process inside the keyconnect-api container.
 
-Tasks 6.19, 6.20, 6.31, 6.32, 6.33, 6.47, 6.48, 6.56, 6.57.
+Tasks 6.19, 6.20, 6.31, 6.32, 6.33, 6.39, 6.47, 6.48, 6.56, 6.57.
 """
 
 import json
@@ -363,3 +363,34 @@ def test_6_57_failed_token_write_retries_until_expiry_then_succeeds(ben, fo, fau
     assert ok[0]["body"]["litellm_params"] == {"api_key": _state(aid)["secret"]["access"]}
     assert set(ok[0]["body"]["model_info"]) == {"id", "kc_token_expires"}
     assert _state(aid)["synced"] is True
+
+
+# One worker process: refreshes every account given at once, asked at `requested_at`; prints per job
+# "outcome:seconds" (6.39)
+BURST = """
+import asyncio, sys, time, uuid
+from keyconnect_api.accounts import refresh, service
+async def main():
+    deps = service.get()
+    asked = float(sys.argv[1])
+    async def one(aid):
+        t0 = time.monotonic()
+        out = await refresh.refresh_account(deps, uuid.UUID(aid), asked)
+        return f"{out}:{time.monotonic() - t0:.2f}"
+    print(" ".join(await asyncio.gather(*(one(a) for a in sys.argv[2:]))))
+asyncio.run(main())
+"""
+
+
+def test_6_39_burst_refreshes_each_account_once(ben, fo):
+    accounts = [_claude(ben, fo) for _ in range(20)]
+    asked = _state(accounts[0])["now"]
+    before = len(_calls(fo, "refresh"))
+    cmd = [*COMPOSE, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-c", BURST, str(asked), *accounts]
+    workers = [subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, text=True) for _ in range(10)]
+    jobs = [j for w in workers for j in w.communicate(120)[0].split()]
+    assert len(jobs) == 200
+    outcomes = [j.split(":")[0] for j in jobs]
+    assert outcomes.count("refreshed") == 20 and set(outcomes) <= {"refreshed", "fresh"}, outcomes
+    assert max(float(j.split(":")[1]) for j in jobs) <= 10
+    assert len(_calls(fo, "refresh")) - before == 20
