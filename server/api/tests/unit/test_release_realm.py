@@ -17,3 +17,12 @@ def test_admin_role_is_people_and_groups_management_only():
     assert {"manage-users", "view-users", "query-groups"} <= rm
     assert not rm & {"manage-realm", "realm-admin", "manage-clients", "manage-authorization", "impersonation"}
     assert set(role["composites"]) == {"client"}  # no realm-role composites (e.g. member roles stay separate)
+
+
+def test_password_policy_and_brute_force_detection():
+    """Security review 14.2 M6: Keycloak owns the password policy (D14); members have no second factor."""
+    realm = json.loads(REALM.read_text())
+    policy = {p.strip() for p in realm["passwordPolicy"].split(" and ")}
+    assert {"length(12)", "notUsername", "notEmail", "passwordHistory(3)"} <= policy
+    assert realm["bruteForceProtected"] is True
+    assert realm["failureFactor"] <= 10 and realm["permanentLockout"] is False

@@ -56,6 +56,26 @@ def test_realm_session_values(kc):
     assert realm["rememberMe"] is True
 
 
+def test_realm_password_policy_is_enforced(kc):
+    """Security review 14.2 M6: the imported realm refuses short passwords and the username as password."""
+    realm = kc.get("").json()
+    assert {"length(12)", "notUsername", "notEmail", "passwordHistory(3)"} <= {
+        p.strip() for p in realm.get("passwordPolicy", "").split(" and ")
+    }
+    assert realm["bruteForceProtected"] is True and realm["failureFactor"] <= 10
+    name = f"realm-pw-{uuid.uuid4().hex[:6]}"
+    for weak in ("short-pw-1", name):
+        r = kc.post(
+            "/users",
+            json={
+                "username": name,
+                "enabled": True,
+                "credentials": [{"type": "password", "value": weak, "temporary": False}],
+            },
+        )
+        assert r.status_code == 400, (weak, r.status_code, r.text)
+
+
 def test_admin_role_is_realm_management_composite(kc):
     """Fresh realm holds the composite role (identity)."""
     composites = kc.get("/roles/keyconnect-admin/composites").json()
@@ -100,10 +120,10 @@ def test_password_grant_refused(stack, kc, client_id):
                 "email": "ana@realm-test.invalid",
                 "firstName": "Ana",
                 "lastName": "Test",
-                "credentials": [{"type": "password", "value": "pw-Realm-1", "temporary": False}],
+                "credentials": [{"type": "password", "value": "pw-Realm-1-long", "temporary": False}],
             },
         ).raise_for_status()
-    data = {"grant_type": "password", "client_id": client_id, "username": user, "password": "pw-Realm-1"}
+    data = {"grant_type": "password", "client_id": client_id, "username": user, "password": "pw-Realm-1-long"}
     if client_id in secrets:
         data["client_secret"] = secrets[client_id]
     r = httpx.post(f"{KEYCLOAK_ADMIN}/realms/{REALM}/protocol/openid-connect/token", data=data)
