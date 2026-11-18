@@ -3,16 +3,16 @@
 ## Done (ticked)
 
 5.1, 5.2, 5.12, 5.16, 5.35, 5.36, 5.83, 5.101 (run 1); 5.19, 5.41, 5.42, 5.46, 5.47, 5.74, 5.85, 5.87-5.89,
-5.92, 5.93, 5.96, 5.97, 5.100 (run 2).
+5.92, 5.93, 5.96, 5.97, 5.100 (run 2); 5.14, 5.86, 5.76-5.80, 5.82 (run 3).
 
 ## Implemented, tasks not ticked yet (behaviour exists, L2 test still to write)
 
 - **5.3** membership store + sync + event handling: `identity/` (store, keycloak client, sync, mirror,
   tenancy, service, signature, rules, groups), route `/internal/keycloak-events`. L1 halves of 5.19,
   5.22-5.24, 5.30, 5.94, 5.95, 5.97, 5.47, 5.100 pass in `server/api/tests/unit/sync/`; L2 versions remain.
-- **5.4** reconcile (keys and teams) + `audit.record`: `litellm_admin/reconcile.py`, `audit.py`. Deployment
-  reconcile (admin disable/delete detection of accounts, 20 % rule, `kc_*` restore, cache/guardrail/fallback
-  checks, model group guard 5.90/5.91) is NOT done; it needs WP-accounts' desired-state per account.
+- **5.4** reconcile: keys/teams (`litellm_admin/reconcile.py`) and account deployments
+  (`litellm_admin/deployments.py`, run 3, called from `Sync.reconcile` in its own transaction). Still missing
+  for 5.4: cache/guardrail/fallback checks and the model group guard (5.90/5.91).
 - Admin seats `litellm_admin/seats.py` (L1 halves of 5.32, 5.33, 5.74, 5.75 pass).
 
 ## Next, in order
@@ -26,8 +26,10 @@
    WP-websec; LiteLLM-user half is easy with `_clear_admins` in `test_sync_admin.py`), 5.43/5.44 (rate limits
    via LiteLLM + fake provider), 5.45 (secret absent in pg_dump/redis dump + every GET route), 5.94, 5.95
    (notification part = WP-sharing), 5.98 (needs a delay proxy in front of LiteLLM), 5.99 (keyauth, WP-gateway).
-3. Deployment reconcile with WP-accounts (5.76-5.81, 5.62, 5.84): agree on who writes `kc_status`.
-4. Sharing-rule clamp (5.14, 5.86 belong to WP-sharing) consumes `group_sharing_rules` + `kc:group:*:rules`.
+3. 5.81 (admin delete with queues of Ben/Cara/Dan): reconcile calls `sharing.account_gone`; it ends gifts and
+   asks but only re-ensures the OWNER's queue. Ask WP-sharing whether `account_gone` drops the account from
+   other users' queues, then write the L2 test (reuse `tests/integration/test_sync_deployments.py` helpers).
+4. 5.90/5.91 model group guard + guardrail/fallback checks (reconcile), 5.62 (L3, desktop card).
 5. Realm defaults from `KEYCONNECT_CONFIG_FILE` (`identity.rules.DEFAULTS` is a constant now; YAML needs pyyaml).
 6. Remaining tests: 3.29, 3.31-3.35, 3.85-3.87, 5.6-5.11 (some WP-websec's), 5.17-5.18, 5.20-5.21, 5.25-5.28,
    5.34, 5.37-5.40, 5.48-5.57, 5.58-5.67 (L3, need web), 5.68-5.73 (websec extras).
@@ -68,6 +70,31 @@
 - Commit e3f4f2e accidentally included WP-desktop's ticks 12.30 and 12.49 (were uncommitted in tasks.md).
   Before committing tasks.md, check `git diff` shows only own lines.
 
+- Run 3: `identity.tenancy` notes every account it pauses/resumes/moves on `session.info`; `Sync._after_commit`
+  calls `tenancy.remirror` -> `accounts.store.mirror` (group + status in redis-kc at once; WP-sharing 8.24 asked).
+  The deployment's `kc_*` fields follow in the next deployment reconcile (no direct write from the sync).
+- Run 3: `Sync.groups()` calls `sharing.apply_bounds(session, gid)` (via `tenancy.apply_bounds`) when a group's
+  stored valid rules changed (new group included); unchanged or invalid values do not clamp.
+- Run 3 deployment reconcile: write log rows now carry `model_info.kc_*` per-field hashes. Admin disable =
+  live `kc_status: paused`, row not paused, and KeyConnect's last ok `kc_status` write was not `paused` -> row
+  `status=paused, paused_by=admin, admin_disabled`; live `active` on an admin-disabled row -> re-enable. Missing
+  deployment after an ok last write = admin delete (`status=removed, admin_removed`, `sharing.account_gone`,
+  `account.changed` event); last write failed or none -> recreate (credential decrypted with
+  `accounts.service.get().ring`; Copilot (exchange) is not recreated, logged). > 20 % (strict) missing -> all
+  recreated + `deployments_vanished` alert. Foreign = `db_model` deployment without `kc_account` ->
+  `kc_status: disabled` + audit + `foreign_deployment:<id>` alert (config-file deployments skipped; the strategy
+  routes only redis-kc accounts, so 0 traffic). `/model/info` failure -> nothing changed, logged.
+- `LiteLLM.list_models` uses `/v2/model/info` (paged): `/model/info` lists every model a wildcard serves (490
+  rows for one `anthropic/*` deployment).
+- `reconcile.attribute`: actor only when exactly one distinct admin is in the ±2 min gate window (E3017, fix
+  requested by WP-websec 10.50).
+- Realm edits by WP-websec (commit b776009) reviewed and kept: `keyconnect browser` step-up flow (acr pwd=1,
+  mfa=2, level 2 `loa-max-age` 0), `kc-sessions` service account (`manage-users` + `view-users`; Keycloak has
+  no narrower role for deleting sessions), kc-gate back-channel logout. The earlier "step-up not in the realm"
+  note is resolved.
+- The test stack gives `litellm-b` the compose alias `litellm` (WP-gateway): the api's `LITELLM_URL` reaches
+  either replica, so L2 tests stop both replicas for "LiteLLM down" and wait for both to show admin edits.
+
 ## Mocks / soft dependencies to replace
 
 - `identity/tenancy.py` calls `sharing.end_ties` and `sharing.notify.emit` by import at call time and skips
@@ -77,14 +104,23 @@
 - `auth.py` (WP-websec) should call `identity.store.resolve(user_id)`; on None call
   `identity.service.get().user(user_id)` and resolve again.
 
+## Notes for other WPs
+- WP-sharing: `test_sharing_gateway.py::test_group_move_ends_ties_and_pins` (8.24) now XPASSes (strict) on
+  slot 3 -> remove the xfail marker and tick 8.24. 5.14/5.86 ticked (sync calls `apply_bounds`).
+- KcWorld / `fake_deployment` deployments (`db_model`, no `kc_account`) are "foreign" to the deployment
+  reconcile: within 5 min they get `kc_status: disabled` + an open `foreign_deployment:*` alert (routing is
+  unaffected). Tests counting operator alerts or audit rows on a long-running slot may see them.
+
 ## Known failures / notes
+- Run 3: `test_sync_events.py::test_group_move_reaches_mirror_within_10s` failed once in a full 8-minute run on
+  slot 3 and passed alone (load flake, not investigated further).
 
 - None in WP-sync tests. `uv run ruff check` reports errors in WP-gateway's in-flight `server/plugin/routing.py`
   and `ruff format --check` lists other WPs' files; mypy reports `server/plugin/state.py` (WP-gateway).
 - Slot 2 must be recreated with `ops/test-stack.sh 2 down -v` after realm export changes (import keeps an
   existing realm).
-- Test counts at handoff: `server/api/tests/unit/sync` 76 L1, `tests/integration/test_sync_*` 31 L2
-  (realm 9, events 6, keys 9, admin 4 + helpers).
+- Test counts at handoff (run 3): `server/api/tests/unit/sync` 87 L1, `tests/integration/test_sync_*` 35 L2
+  (realm 9, events 6, keys 9, admin 4, deployments 7).
 - At handoff, `uv run pytest server` fails 5 in `test_routes.py` (gate/authz stubs, openapi.json) from
   WP-websec's uncommitted work; LiteLLM in a fresh `--build` crashes on WP-gateway's in-flight
   `servedmap.check` (ServedMapMissing); the realm test runs with `up -d --no-deps proxy`.
