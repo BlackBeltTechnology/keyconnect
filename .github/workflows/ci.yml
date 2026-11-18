@@ -55,6 +55,9 @@ jobs:
       - run: cargo test --manifest-path client/src-tauri/Cargo.toml --test codegen -- --ignored
       # WP-desktop: bundled view checks in a browser with a fake /api/app/* (desktop verification split).
       - run: npm ci --prefix client && npx --prefix client playwright install --with-deps chromium && npm run test:ui --prefix client
+      # WP-desktop: the release binary names no server or group (task 12.6; the release workflow scans every OS build).
+      - run: cargo build --release --manifest-path client/src-tauri/Cargo.toml
+      - run: client/scripts/scan-binary.sh client/src-tauri/target/release/keyconnect-desktop
 
   stack:
     # L2, recorded conformance and L3 share one stack per run.
