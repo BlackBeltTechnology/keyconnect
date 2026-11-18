@@ -533,6 +533,7 @@ class KeyConnectHandler(CustomLogger):
                     left = max(STREAM_TOTAL_S - (time.time() - started), 0.001)
                     chunk = await asyncio.wait_for(it.__anext__(), timeout=left)
                 except StopAsyncIteration:
+                    self._check_unrepresentable(ctx)
                     break
                 except TimeoutError:
                     if watch.terminal:  # the provider finished inside the limit; only the iterator's end is late
@@ -546,8 +547,10 @@ class KeyConnectHandler(CustomLogger):
                     raise failure.stream_timeout(STREAM_TOTAL_S) from None
                 if ctx is not None and ctx.first_byte is None:
                     ctx.first_byte = time.time()
-                self._check_unrepresentable(ctx)
-                if watch.observe(chunk):
+                ended = watch.observe(chunk)
+                if watch.terminal:  # never end the answer as complete after a dropped item (4.19)
+                    self._check_unrepresentable(ctx)
+                if ended:
                     if ctx is not None:
                         ctx.empty = True
                     raise failure.refusal(502, guard.EMPTY_OUTPUT, guard.EMPTY_MESSAGE)

@@ -767,13 +767,15 @@ async def test_e184_unrepresentable_item_ends_a_messages_stream_with_an_error(gw
         yield b"event: content_block_start\ndata: {}\n\n"
         ev = {"type": "response.output_item.added", "output_index": 2, "item": IMAGE}
         assert await gw.h.async_post_call_streaming_deployment_hook(inner, ev, None) is None  # chunk unchanged
+        # LiteLLM reads ahead: chunks already made from earlier items still reach the client; the end does not
+        yield b"event: content_block_delta\ndata: {}\n\n"
         yield b"event: message_delta\ndata: {}\n\nevent: message_stop\ndata: {}\n\n"
 
     got = []
     with pytest.raises(Exception) as ei:
         async for chunk in gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data):
             got.append(chunk)
-    assert len(got) == 1 and ei.value.type == "keyconnect_unrepresentable_item" and ei.value.code == "502"
+    assert len(got) == 2 and ei.value.type == "keyconnect_unrepresentable_item" and ei.value.code == "502"
     assert "image_generation_call" in ei.value.message
     await asyncio.sleep(0)
     assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
