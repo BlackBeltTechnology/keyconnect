@@ -752,3 +752,61 @@ async def test_e322_previous_response_of_another_group_is_refused_409(gw, seed):
     assert (ei.value.code, ei.value.type) == ("409", "keyconnect_conversation_moved")
     assert ei.value.message == "This conversation started in another group. Start a new conversation."
     assert await gw.r.exists(keys.cooldown(account_id="A")) == 0
+
+
+IMAGE = {"type": "image_generation_call", "id": "ig_1", "status": "completed", "result": "aGVsbG8="}
+
+
+async def test_e184_unrepresentable_item_ends_a_messages_stream_with_an_error(gw):
+    # 4.19: the chat bridge drops an item it has no form for; the deployment hook sees the upstream Responses event,
+    # the iterator hook ends the client's stream with the refusal (LiteLLM: Messages `error` event), no message_stop
+    data, _ = await call(gw, stream=True, path="/v1/messages")
+    inner = {"input": [], "litellm_params": {"litellm_call_id": "req-1"}}
+
+    async def upstream():
+        yield b"event: content_block_start\ndata: {}\n\n"
+        ev = {"type": "response.output_item.added", "output_index": 2, "item": IMAGE}
+        assert await gw.h.async_post_call_streaming_deployment_hook(inner, ev, None) is None  # chunk unchanged
+        yield b"event: message_delta\ndata: {}\n\nevent: message_stop\ndata: {}\n\n"
+
+    got = []
+    with pytest.raises(Exception) as ei:
+        async for chunk in gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data):
+            got.append(chunk)
+    assert len(got) == 1 and ei.value.type == "keyconnect_unrepresentable_item" and ei.value.code == "502"
+    assert "image_generation_call" in ei.value.message
+    await asyncio.sleep(0)
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+    (ev,) = await events(gw.r)
+    assert (ev.status_class, ev.http_status, ev.error_type) == (
+        "gateway_refusal",
+        502,
+        "keyconnect_unrepresentable_item",
+    )
+
+
+async def test_e184_unrepresentable_item_without_streaming_is_an_error_object(gw):
+    data, _ = await call(gw, path="/v1/messages")
+    whole = {"id": "resp_1", "object": "response", "output": [{"type": "message", "content": []}, IMAGE]}
+    assert await gw.h.async_post_call_success_deployment_hook({"litellm_call_id": "req-1"}, whole, None) is None
+    answer = {"type": "message", "content": [{"type": "text", "text": "first"}]}
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_post_call_success_hook(data, key(), answer)
+    assert ei.value.type == "keyconnect_unrepresentable_item" and "image_generation_call" in ei.value.message
+    await gw.h.async_log_success_event({"litellm_call_id": "req-1", "response_cost": 0.1}, answer, None, None)
+    (ev,) = await events(gw.r)
+    assert (ev.status_class, ev.error_type) == ("gateway_refusal", "keyconnect_unrepresentable_item")
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+
+
+async def test_responses_clients_get_every_item(gw):
+    data, _ = await call(gw, stream=True)  # /v1/responses
+    ev = {"type": "response.output_item.added", "output_index": 0, "item": IMAGE}
+    await gw.h.async_post_call_streaming_deployment_hook({"litellm_params": {"litellm_call_id": "req-1"}}, ev, None)
+
+    async def upstream():
+        yield {"choices": [{"delta": {"content": "a"}}]}
+        yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+
+    got = [c async for c in gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data)]
+    assert len(got) == 2

@@ -7,6 +7,8 @@
 - deployment failure hook: provider-origin cooldowns and refresh asks (spike 2.9).
 - success / failure hooks: settle or release, observe nothing else, write one `RequestEvent`.
 - output guard: non-streamed in the success hook, streamed in the iterator hook (spike 2.14).
+- unrepresentable items (4.19): the deployment-level success / streaming hooks see the upstream Responses objects
+  before LiteLLM's chat bridge drops unknown items; they note the item, the proxy-level hooks refuse.
 Request context is process-local, keyed by `litellm_call_id` (one worker per container).
 """
 
@@ -85,6 +87,7 @@ class Ctx:
     deadline: asyncio.TimerHandle | None = None  # stream total limit before the first chunk
     pinned: bool = False  # the turn carried a pin (kept or moved)
     unauthorized: BaseException | None = None  # provider 401 of a failed attempt: answered when no retry is possible
+    unrepresentable: str | None = None  # an upstream output item type the client's dialect has no form for (4.19)
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -488,7 +491,28 @@ class KeyConnectHandler(CustomLogger):
         return None
 
     # ------------------------------------------------------------------ success and output guard
+    def _note_unrepresentable(self, request_data: Any, obj: Any) -> None:
+        ctx = self.ctx.get(_call_id_of(request_data))
+        if ctx is None or ctx.unrepresentable is not None:
+            return
+        ctx.unrepresentable = guard.unrepresentable(obj, ctx.dialect)
+        if ctx.unrepresentable is not None:
+            log.warning("unrepresentable output item: call=%s type=%s", ctx.call_id, ctx.unrepresentable)
+
+    async def async_post_call_streaming_deployment_hook(self, request_data, response_chunk, call_type):
+        self._note_unrepresentable(request_data, response_chunk)
+        return None
+
+    async def async_post_call_success_deployment_hook(self, request_data, response, call_type):
+        self._note_unrepresentable(request_data, response)
+        return None
+
+    def _check_unrepresentable(self, ctx: Ctx | None) -> None:
+        if ctx is not None and ctx.unrepresentable is not None:
+            raise guard.unrepresentable_refusal(ctx.unrepresentable, ctx.dialect)
+
     async def async_post_call_success_hook(self, data, user_api_key_dict, response):
+        self._check_unrepresentable(self.ctx.get(str(data.get("litellm_call_id") or "")))
         if guard.is_empty(response):
             ctx = self.ctx.get(str(data.get("litellm_call_id") or ""))
             if ctx is not None:
@@ -522,6 +546,7 @@ class KeyConnectHandler(CustomLogger):
                     raise failure.stream_timeout(STREAM_TOTAL_S) from None
                 if ctx is not None and ctx.first_byte is None:
                     ctx.first_byte = time.time()
+                self._check_unrepresentable(ctx)
                 if watch.observe(chunk):
                     if ctx is not None:
                         ctx.empty = True
@@ -542,6 +567,10 @@ class KeyConnectHandler(CustomLogger):
         if ctx is None or ctx.finished:
             return
         with contextlib.suppress(Exception):
+            if ctx.unrepresentable is not None:
+                f = failure.Failure(Origin.GATEWAY, StatusClass.GATEWAY_REFUSAL, 502, guard.UNREPRESENTABLE)
+                await self._finish(ctx, settle=None, f=f)
+                return
             if ctx.empty or guard.is_empty(response_obj):
                 f = failure.Failure(Origin.GATEWAY, StatusClass.GATEWAY_REFUSAL, 502, guard.EMPTY_OUTPUT)
                 if ctx.choice is not None:
@@ -678,6 +707,15 @@ class KeyConnectHandler(CustomLogger):
             p.set(keys.pin_response_group(response_id=str(rid)), ctx.group_id, ex=ttl)
             await p.execute()
         return ev
+
+
+def _call_id_of(request_data: Any) -> str:
+    """The proxy request's call id in deployment-hook data (top level, or `litellm_params` of a Responses stream)."""
+    if not isinstance(request_data, dict):
+        return ""
+    params = request_data.get("litellm_params")
+    nested = params.get("litellm_call_id") if isinstance(params, dict) else None
+    return str(request_data.get("litellm_call_id") or nested or "")
 
 
 def _provider_headers(resp: Any) -> dict[str, str]:

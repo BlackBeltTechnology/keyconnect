@@ -144,3 +144,27 @@ def test_stream_watch_responses_events():
     w = guard.StreamWatch()
     w.observe(Ev("response.output_text.delta"))
     assert not w.observe(Ev("response.completed"))
+
+
+def test_unrepresentable_items_through_the_responses_bridge():
+    # protocol-conformance "Output items never omitted" (4.19): a Responses item the chat bridge has no form for
+    from keyconnect_plugin.events import Dialect
+
+    class Ev:
+        def __init__(self, t, item=None):
+            self.type, self.item = t, item
+
+    image = {"type": "image_generation_call", "id": "ig_1"}
+    assert guard.unrepresentable(Ev("response.output_item.added", image), Dialect.MESSAGES) == "image_generation_call"
+    assert guard.unrepresentable({"type": "response.output_item.done", "item": image}, Dialect.CHAT)
+    assert guard.unrepresentable(Ev("response.output_item.added", image), Dialect.RESPONSES) is None  # native
+    for t in ("message", "function_call", "custom_tool_call", "reasoning"):
+        assert guard.unrepresentable(Ev("response.output_item.added", {"type": t}), Dialect.MESSAGES) is None
+    assert guard.unrepresentable(Ev("response.output_item.added", {"type": "tool_search_call"}), Dialect.CHAT) is None
+    assert guard.unrepresentable(Ev("response.output_text.delta"), Dialect.MESSAGES) is None
+    # a whole (non-streamed) Responses answer
+    whole = {"id": "resp_1", "object": "response", "output": [{"type": "message", "content": []}, image]}
+    assert guard.unrepresentable(whole, Dialect.MESSAGES) == "image_generation_call"
+    assert guard.unrepresentable({"choices": []}, Dialect.MESSAGES) is None  # chat answers carry no items
+    e = guard.unrepresentable_refusal("image_generation_call", Dialect.MESSAGES)
+    assert (e.type, e.code) == (guard.UNREPRESENTABLE, "502") and "image_generation_call" in e.message
