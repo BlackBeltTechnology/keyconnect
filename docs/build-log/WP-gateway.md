@@ -358,3 +358,64 @@ project = 403).
 ### Known failures (not WP-gateway)
 - `ruff format --check`: api `db/__init__.py`, `db/models.py`, `settings.py`, `tests/unit/test_db.py`,
   `tests/unit/test_migrations.py`. `uv run pytest server`: 795 pass.
+
+## Run 7 (slot 1)
+
+### Done (ticked in tasks.md)
+3.55, 4.1, 4.15, 4.17, 4.18, 4.22, 7.8, 7.11, 7.17, 7.45, 10.37, 10.40 (12). Re-ticked 3.79, 3.80, 3.94, 4.4, 4.7,
+4.10, 4.12, 4.24, 7.61 (run-5 ticks lost to concurrent whole-file tasks.md writes by other WPs; re-check with
+the script in this log's "How to check ticks" note below).
+
+### Built
+- Request plans (7.8, 7.45): kc:acct fields `request_allowance` (monthly requests) and `multipliers` (JSON bare
+  model id -> multiplier, = provider definition `quota.multipliers`), additive in keys.py. `quota.request_multiplier`,
+  `Account.request_pct(model)`; routing reserves exactly that percent (`Snapshot.model`), settle attributes it;
+  unknown model = highest multiplier, `RequestEvent.window_estimate` true + one warning naming the model.
+  **For WP-accounts:** write `request_allowance` and `multipliers` into kc:acct from the Copilot definition (the
+  definition has no `quota.multipliers` yet); until then Copilot settles like a token-window account.
+- Actual cost (7.11): `kc_actual_cost.lua` / `Ledger.actual_cost` replaces `<rid>|<list>` with `<rid>|<actual>` in
+  the rolling spend (and gift spend), settle time kept; `KeyConnectHandler.actual_cost(account, rid, usd, gift_id)`
+  emits Signal `actual_cost` {request_id, cost_actual_usd} (additive kind + field). `usage.cost` in the answer
+  (OpenRouter) is settled directly and set as `cost_actual_usd` on the event. **For WP-kpi:** register an
+  `actual_cost` handler in `gateway/signals.py` that sets `request_events.cost_actual_usd`. Nobody calls the later
+  path yet (no provider reports actual cost after the answer today).
+- Attribution reconcile (7.17): tested against WP-kpi's `kpi.ledger.split` (`server/api/tests/unit/test_gateway_attribution.py`).
+- SSRF (10.37, 10.40): behaviour already in `outbound.py`; scenario tests added. 10.3 left open (log-scrubbing half
+  is WP-websec's `logscrub.py`).
+- Bare ids (3.55): pre-call hook `bare_to_prefixed(model, _families())`: alias set = served map keys with a prefix
+  whose family has a model group in the router (`registry().names()`); unique -> rewritten `data["model"]`,
+  ambiguous -> 404 `keyconnect_model_ambiguous`, unknown -> unchanged. Decision: restricting to served families
+  keeps Claude Code's bare ids unique (models.dev lists `claude-sonnet-4-5` under several resellers).
+- Capability table (4.1, 4.15, 4.17, 4.18, 4.22): `capabilities.py`. Family = model prefix, else the deployment's
+  LiteLLM provider (`LITELLM_FAMILY`, for alias model groups like the L2 world's `kc-model-*`). Native families
+  (`openai`, `github-copilot`, `moonshotai`) are not checked (forwarded as sent); bridged families take
+  `BRIDGED_ITEMS` (message, function_call(_output), reasoning) and `CONTENT[family]`; else 400
+  `keyconnect_bad_request` naming the type, nothing reserved or sent. Ignorable fields per spike 2.7
+  (`IGNORABLE`, debug log `field=pop|pass`) applied after the conversation key read `prompt_cache_key`.
+  `drift(table, catalog)` + a test against the pinned LiteLLM map. Schema coverage: `RESPONSES_ITEMS` = the
+  pinned openai SDK's Responses input item types (+ `item_reference`); `tests/conformance/schema_coverage.py` +
+  `test_schema_coverage.py` (no stack) + `NATIVE_SHAPES` conformance loops (native passthrough of every type,
+  bridged refusal of the rest, bridged items carried to Claude incl. the signed thinking block).
+- `/v1/messages` is not type-checked (Claude Code native); spike 2.7's top-level-field guard for `/v1/messages`
+  (LiteLLM silently drops unknown top-level fields) still needs a design decision -> parent.
+
+### Findings
+- LiteLLM strips a tool-call item `id` without OpenAI's own prefix (`fc`, `ctc`, `tsc`) on openai/azure
+  (`_drop_foreign_tool_call_item_ids`); it also drops bridge-minted reasoning items for some providers. Both avoid
+  a provider 400; recorded, shapes use genuine ids. Consider an architecture.md section-5 note (WP-release).
+- The dev venv's openai SDK (3.52) is newer than the image's (2.33): `RESPONSES_ITEMS` differs between L1 and the
+  container. Only the meta-test uses it, and native families are unchecked, so behaviour does not depend on it.
+- Shared-file accident: WP-websec's fabe621 swept my uncommitted hooks.py edits in, c22638a then reverted my
+  committed 233ae28/f25c30c capability wiring; restored in 9c72396. Builders: commit hooks.py edits promptly.
+- How to check ticks: compare this log's "Done" ids against `- [x]` lines in tasks.md (run 7 found 9 lost).
+
+### Next, in order
+1. Signal handlers in `gateway/signals.py` (WP-accounts' dispatcher): `cooldown` (persist to `cooldowns`),
+   `empty_output` (count), `actual_cost` (WP-kpi or here); then 3.95, 3.76, 3.78.
+2. 4.16 (Gemini `include`/`prompt_cache_key` at INFO vs DEBUG in the LiteLLM container log; golden fixture per
+   family), 4.13/4.14 per-family conformance, 4.19 output items never omitted (streaming iterator hook).
+3. Run 6 "Next" items 1-2 (3.13, 3.11 via sitecustomize; pace pipeline), run 5 items 2-3.
+
+### Known failures (not WP-gateway)
+- `ruff check`: `tests/integration/test_accounts_reauth.py` (WP-accounts, in flight). `ruff format --check`: api
+  `db/models.py` and 4 other files of other WPs. `uv run pytest server -q`: 847 pass. Conformance: 15 pass.
