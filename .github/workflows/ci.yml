@@ -69,8 +69,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: uv sync --all-packages --all-groups --frozen
-      - run: ./ops/dev-env.sh
+      - name: Seed a CI .env with canary secrets (secrets outside images, X438)
+        run: |
+          ./ops/dev-env.sh
+          echo "KC_SECRET_CANARY=kc-canary-$GITHUB_RUN_ID-$(openssl rand -hex 12)" >> ops/.env
       - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
+      - name: No secret in the built images (layers, environment, history)
+        run: >-
+          python3 .github/scripts/image_secret_scan.py --env ops/.env --env ops/.backup-identity.txt
+          keyconnect/api:dev keyconnect/litellm:dev keyconnect/keycloak:dev keyconnect/backup:dev
       - name: L2 integration
         run: KC_STACK_UP=1 uv run pytest tests/integration
       # WP-release: LiteLLM hash check against the freshly built litellm image (rest of tests/release runs in `release`).

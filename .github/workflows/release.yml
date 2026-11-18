@@ -67,6 +67,10 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Seed a CI .env with canary secrets (secrets outside images, X438)
+        run: |
+          ./ops/dev-env.sh
+          echo "KC_SECRET_CANARY=kc-canary-$GITHUB_RUN_ID-$(openssl rand -hex 12)" >> ops/.env
       - name: Build amd64 for the checks
         uses: docker/build-push-action@v6
         with:
@@ -80,6 +84,10 @@ jobs:
         run: |
           official=$(sed -n 's/^ARG LITELLM_IMAGE=//p' ops/litellm/Dockerfile)
           .github/scripts/litellm-hash-check.sh "$official" local/keyconnect-litellm:check
+      - name: No secret in the image (layers, environment, history)
+        run: >-
+          python3 .github/scripts/image_secret_scan.py --env ops/.env --env ops/.backup-identity.txt
+          local/keyconnect-${{ matrix.name }}:check
       - name: Build and push amd64 + arm64
         id: push
         uses: docker/build-push-action@v6
