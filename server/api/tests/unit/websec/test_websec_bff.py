@@ -5,6 +5,7 @@ halves run against the stack in tests/integration/test_websec_*.py).
 """
 
 import asyncio
+import dataclasses
 import time
 from urllib.parse import parse_qs, urlparse
 
@@ -102,6 +103,32 @@ async def test_browser_without_login_cookie_starts_the_sign_in_again(ws, client,
     assert q["prompt"] == ["login"] and q["client_id"] == ["kc-web"]
     assert ws.cookie_of(r, sessions.LOGIN_COOKIE) is not None
     assert "code=x" not in r.headers["location"]
+
+
+async def test_sign_in_restart_is_rate_limited_per_ip(ws, client, rt):
+    """Security review 14.2 M3: the anonymous restart path shares the `signin` limit (10 per minute per IP)."""
+    nav = {"Sec-Fetch-Mode": "navigate", "Accept": "text/html"}
+    codes = []
+    for _ in range(11):
+        client.cookies.clear()  # an attacker sends no login cookie (one would consume its record)
+        codes.append((await client.get("/api/web/auth/callback", params={"state": "x"}, headers=nav)).status_code)
+    assert codes == [302] * 10 + [429]
+    assert len(await rt.redis.keys("kc:api:logintxn:*")) == 10
+
+
+async def test_login_records_are_bounded_across_ips(ws, client, rt):
+    """Security review 14.2 M3: at most `ratelimit_logins_per_10min` login records start per 10 minutes, whatever
+    the client IP, so anonymous sign-in starts cannot grow redis-kc (which holds the ledger) without bound."""
+    rt.settings = dataclasses.replace(rt.settings, ratelimit_logins_per_10min=3)
+    nav = {"Sec-Fetch-Mode": "navigate", "Accept": "text/html"}
+    codes = []
+    for i in range(4):
+        client.cookies.clear()
+        h = nav | {"X-Forwarded-For": f"203.0.113.{i}"}  # trusted only from the proxy: ClientIP ignores it here
+        codes.append((await client.get("/api/web/auth/callback", params={"state": "x"}, headers=h)).status_code)
+    codes.append((await client.get("/api/web/auth/login")).status_code)
+    assert codes == [302, 302, 302, 429, 429]
+    assert len(await rt.redis.keys("kc:api:logintxn:*")) == 3
 
 
 async def test_callback_replay_and_foreign_state_fail(ws, client, keycloak, db):

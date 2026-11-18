@@ -30,6 +30,7 @@ class Code(StrEnum):
     APP_UPDATE_REQUIRED = "keyconnect_app_update_required"  # 426
     RATE_LIMITED = "keyconnect_rate_limited"  # 429 + Retry-After
     NO_ROOM = "keyconnect_no_room"  # 429 + Retry-After
+    TOO_LARGE = "keyconnect_request_too_large"  # 413 (body over the route's cap)
     NOT_IMPLEMENTED = "keyconnect_not_implemented"  # 501 (wave-0 stubs)
     EMPTY_OUTPUT = "keyconnect_empty_output"  # 502 (plugin output guard)
     UNAVAILABLE = "keyconnect_unavailable"  # 503 retryable (e.g. session refresh lock)
@@ -82,7 +83,12 @@ def rate_limited(retry_after: int) -> KeyConnectError:
     )
 
 
-async def _handle(request: Request, exc: Exception) -> JSONResponse:
+def too_large() -> KeyConnectError:
+    return KeyConnectError(413, Code.TOO_LARGE, "This request is too large")
+
+
+async def handle(request: Request, exc: Exception) -> JSONResponse:
+    """The error envelope for a `KeyConnectError` (also rendered by middleware outside the app's handlers)."""
     assert isinstance(exc, KeyConnectError)
     anthropic = "anthropic-version" in request.headers
     return JSONResponse(
@@ -93,7 +99,7 @@ async def _handle(request: Request, exc: Exception) -> JSONResponse:
 
 
 def install(app: FastAPI) -> None:
-    app.add_exception_handler(KeyConnectError, _handle)
+    app.add_exception_handler(KeyConnectError, handle)
 
 
 class ErrorDetail(BaseModel):

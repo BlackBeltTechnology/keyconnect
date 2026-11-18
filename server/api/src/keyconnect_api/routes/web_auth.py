@@ -3,7 +3,9 @@ back-channel logout (logout-token class). WP-websec.
 
 Sign-in is Authorization Code + PKCE run by this backend-for-frontend: the login transaction (state, nonce,
 PKCE verifier, return path) lives 10 minutes in redis-kc under the id in `__Host-kc-login` (SameSite=Lax) and
-is used once. Tokens stay on the server; the browser gets only the `__Host-kc-session` cookie (SameSite=Strict).
+is used once. Every start counts toward the per-IP `signin` limit and the deployment-wide `logins` cap (redis-kc
+runs `noeviction` for the ledger, so these records are bounded by count, not by maxmemory).
+Tokens stay on the server; the browser gets only the `__Host-kc-session` cookie (SameSite=Strict).
 
 The admin-gate login (`/api/web/auth/gate/*`, client `kc-gate`) is served on the admin hosts too: Caddy
 routes it to keyconnect-api before `forward_auth`, and its cookie is scoped to the admin host.
@@ -64,6 +66,7 @@ async def start_login(
     kind: str, client_id: str, redirect_uri: str, return_to: str, host: str = "", step: str = "", **extra: str
 ) -> RedirectResponse:
     rt = runtime.get()
+    await ratelimit.hit(rt, "logins", "all")  # bounds the login records in redis-kc (the ledger's instance)
     txn, state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     verifier, challenge = pkce_pair()
     key = keys.api_login_txn(txn_id=txn)
@@ -153,7 +156,8 @@ async def callback(request: Request, state: str, code: str | None = None, error:
         if request.headers.get("sec-fetch-mode") != "navigate":
             raise
         # a browser lands here: start over on Keycloak's form (`prompt=login`: a browser that keeps blocking
-        # the login cookie cannot loop through Keycloak's SSO session)
+        # the login cookie cannot loop through Keycloak's SSO session); anonymous, so limited like `login`
+        await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
         return await start_login("web", s.web_client_id, redirect_uri, "/metrics", prompt="login")
     await auth.resolve(str(claims["sub"]), "web", None)  # known (or synced now) and enabled, else 401
     async with rt.db() as db:

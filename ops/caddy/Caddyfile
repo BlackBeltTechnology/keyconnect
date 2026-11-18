@@ -3,13 +3,35 @@
 # Route classes (web-security): segment-exact matchers; `/internal/*` is 404 on every host; encoded slashes only in
 # `/v1/models/{id}`; admin hosts behind forward_auth (keyconnect-api /internal/authz, fail closed).
 # Client IP: the TCP peer unless the operator lists `KEYCONNECT_TRUSTED_PROXIES` (CIDRs); Caddy replaces any
-# client-sent X-Forwarded-For otherwise. Access logs drop query strings and credential headers.
+# client-sent X-Forwarded-For otherwise. Access and error logs drop query strings and credential headers.
 {
 	admin off
 	# Local staging only (compose.staging.yaml sets `local_certs`): certificates from Caddy's internal CA, never ACME.
 	{$KEYCONNECT_TLS_LOCAL_CERTS}
 	servers {
 		trusted_proxies static {$KEYCONNECT_TRUSTED_PROXIES:192.0.2.255/32}
+	}
+	# Error log (`http.log.error`, written on every upstream failure) carries the request too: same redaction as
+	# the access log (keep both field lists equal; the access log adds the response headers).
+	log default {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp \?.*$ ?[redacted]
+				request>headers>Authorization delete
+				request>headers>Proxy-Authorization delete
+				request>headers>Cookie delete
+				request>headers>X-Api-Key delete
+				request>headers>X-Goog-Api-Key delete
+				request>headers>Api-Key delete
+				request>headers>X-Litellm-Api-Key delete
+				request>headers>Ocp-Apim-Subscription-Key delete
+				request>headers>X-Keyconnect-Signature delete
+				request>headers>X-Csrf-Token delete
+				request>headers>Referer delete
+			}
+		}
 	}
 }
 
@@ -21,14 +43,28 @@
 			fields {
 				request>uri regexp \?.*$ ?[redacted]
 				request>headers>Authorization delete
+				request>headers>Proxy-Authorization delete
 				request>headers>Cookie delete
 				request>headers>X-Api-Key delete
+				request>headers>X-Goog-Api-Key delete
+				request>headers>Api-Key delete
+				request>headers>X-Litellm-Api-Key delete
+				request>headers>Ocp-Apim-Subscription-Key delete
+				request>headers>X-Keyconnect-Signature delete
 				request>headers>X-Csrf-Token delete
+				request>headers>Referer delete
 				resp_headers>Set-Cookie delete
 				resp_headers>Location delete
-				request>headers>Referer delete
 			}
 		}
+	}
+}
+
+# Request body caps (413 from Caddy before any upstream sees the body): LiteLLM inference and count_tokens 32 MB,
+# everything else served by keyconnect-api 1 MB. A declared Content-Length over the cap is refused at once.
+(max_body) {
+	request_body {
+		max_size {args[0]}
 	}
 }
 
@@ -69,9 +105,11 @@
 		path /v1/messages/count_tokens
 	}
 	handle @count_tokens {
+		import max_body 32MB
 		import to_api
 	}
 	handle @models {
+		import max_body 1MB
 		import to_api
 	}
 
@@ -80,6 +118,7 @@
 		path /v1/responses /v1/chat/completions /v1/messages
 	}
 	handle @inference {
+		import max_body 32MB
 		reverse_proxy litellm:4000
 	}
 
@@ -102,6 +141,7 @@
 	}
 
 	handle {
+		import max_body 1MB
 		import to_api
 	}
 }
@@ -110,6 +150,7 @@
 	import access_log
 	import guards
 	handle /api/web/auth/gate/* {
+		import max_body 1MB
 		import to_api
 	}
 	handle {

@@ -203,6 +203,10 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_RATELIMIT_SIGNIN_PER_MIN` | `10` | Per IP |
 | `KEYCONNECT_RATELIMIT_API_PER_MIN` | `120` | Per user |
 | `KEYCONNECT_RATELIMIT_KEYS_PER_HOUR` | `10` | Per user |
+| `KEYCONNECT_RATELIMIT_KEY_PER_MIN` | `120` | Per API key: `/v1/models*` + count_tokens |
+| `KEYCONNECT_RATELIMIT_KEY_IP_PER_MIN` | `1200` | Per IP: `/v1/models*` + count_tokens |
+| `KEYCONNECT_RATELIMIT_KEY_FAIL_PER_MIN` | `30` | Per IP: unknown API keys looked up |
+| `KEYCONNECT_RATELIMIT_LOGINS_PER_10MIN` | `10000` | All IPs: sign-in starts (bounds login records in redis-kc) |
 | `KEYCONNECT_ENCRYPTION_KEY` | secret | `<key_id>:<base64 32 bytes>` AES-256-GCM |
 | `KEYCONNECT_ENCRYPTION_KEYS_OLD` | secret | Retired keys, decrypt only |
 | `ARTIFICIAL_ANALYSIS_API_KEY` | secret | Model insight |

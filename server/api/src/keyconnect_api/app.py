@@ -21,6 +21,7 @@ from .routes import ROUTERS
 from .routes.public import API_VERSION
 from .security import logscrub, ratelimit
 from .security.headers import SecurityHeaders
+from .security.requestguard import RequestGuard
 
 _NOT_PAGES = re.compile(r"^/(api|v1|internal|updates|downloads|auth)(/|$)")
 
@@ -51,6 +52,7 @@ def create_app(web_dist: str | None = None) -> FastAPI:
     if (dist / "index.html").is_file():
         app.mount("/", WebClient(directory=dist, html=True), name="web")
 
+    app.add_middleware(RequestGuard)  # innermost: body caps, API key before the body (client IP already set)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[s.origin],

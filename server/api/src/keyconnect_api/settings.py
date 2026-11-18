@@ -81,6 +81,18 @@ class Settings:
     ratelimit_signin_per_min: int = _v("KEYCONNECT_RATELIMIT_SIGNIN_PER_MIN", 10, "Sign-ins per minute per IP.")
     ratelimit_api_per_min: int = _v("KEYCONNECT_RATELIMIT_API_PER_MIN", 120, "API calls per minute per user.")
     ratelimit_keys_per_hour: int = _v("KEYCONNECT_RATELIMIT_KEYS_PER_HOUR", 10, "Key creations per hour per user.")
+    ratelimit_key_per_min: int = _v(
+        "KEYCONNECT_RATELIMIT_KEY_PER_MIN", 120, "`/v1/models*` + count_tokens calls per minute per API key."
+    )
+    ratelimit_key_ip_per_min: int = _v(
+        "KEYCONNECT_RATELIMIT_KEY_IP_PER_MIN", 1200, "`/v1/models*` + count_tokens calls per minute per client IP."
+    )
+    ratelimit_key_fail_per_min: int = _v(
+        "KEYCONNECT_RATELIMIT_KEY_FAIL_PER_MIN", 30, "Unknown API keys looked up per minute per client IP."
+    )
+    ratelimit_logins_per_10min: int = _v(
+        "KEYCONNECT_RATELIMIT_LOGINS_PER_10MIN", 10000, "Sign-in starts (10-minute login records) per 10 min, all IPs."
+    )
     # ---- accounts (WP-accounts)
     encryption_key: str | None = _s(
         "KEYCONNECT_ENCRYPTION_KEY", "Current AES-256-GCM key `<key_id>:<base64 32 bytes>` for token blobs."

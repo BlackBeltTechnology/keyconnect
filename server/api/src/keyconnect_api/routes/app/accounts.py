@@ -60,7 +60,7 @@ class OwnAccount(BaseModel):
 
 
 class LoginStart(StrictBody):
-    provider_id: str
+    provider_id: str = Field(max_length=100)
     account_id: uuid.UUID | None = None  # sign in again
     weekly_budget_usd: int | None = Field(default=None, ge=1, le=100_000)
     fee_usd: Decimal | None = Field(default=None, ge=0)
@@ -92,12 +92,12 @@ class LoginStatus(BaseModel):
 
 
 class LoginRedirect(StrictBody):
-    redirect_url: str  # the full loopback URL the browser was sent to
+    redirect_url: str = Field(max_length=8192)  # the full loopback URL the browser was sent to
 
 
 class ApiKeyAccount(StrictBody):
-    provider_id: str
-    api_key: str
+    provider_id: str = Field(max_length=100)
+    api_key: str = Field(max_length=4096)
     weekly_budget_usd: int | None = Field(default=None, ge=1, le=100_000)
     fee_usd: Decimal | None = Field(default=None, ge=0)
 

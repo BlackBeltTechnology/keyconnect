@@ -2,24 +2,30 @@
 window starting at its first request (value `"<start>:<count>"`, KeyConnect clock, so the L2 test clock works).
 
 Buckets: `signin` per client IP per minute, `api` per signed-in user per minute, `keys` (API key creation) per
-user per hour; limits from settings (operator-configurable). Over the limit: 429 with `Retry-After`, and the
-request has no effect (checked before the handler). Client IP: `X-Forwarded-For` only when the TCP peer is
-Caddy (`proxy` on the compose network), else the peer address; `ClientIP` applies it to every request (logs).
+user per hour; on the API-key routes (`keyauth`) `key` per key hash, `keyip` per client IP and `keyfail` (unknown
+keys looked up) per client IP, each per minute; `logins` (sign-in starts, subject `all`) per 10 minutes for the
+whole deployment, which bounds the 10-minute login records in redis-kc; limits from settings
+(operator-configurable). Over the limit: 429 with `Retry-After`, and the request has no effect (checked before
+the handler). Client IP: `X-Forwarded-For` only when the TCP peer is Caddy (`proxy` on the compose network),
+else the peer address; `ClientIP` applies it to every request (logs). `keyauth` counts with its own redis-kc
+connection and the wall clock (`count`/`check`).
 """
 
 import ipaddress
 import socket
 import time
 
+import redis.asyncio as aioredis
 from fastapi import Request
 from keyconnect_plugin.ledger import keys
 from redis.exceptions import RedisError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ..errors import rate_limited
+from ..settings import Settings
 from .runtime import Runtime
 
-WINDOWS = {"signin": 60, "api": 60, "keys": 3600}
+WINDOWS = {"signin": 60, "api": 60, "keys": 3600, "key": 60, "keyip": 60, "keyfail": 60, "logins": 600}
 PROXY_HOST = "proxy"
 _proxy: dict[str, object] = {"ips": frozenset(), "at": 0.0}
 # KEYS[1] counter; ARGV now, window, ttl -> {start, count} after counting this request
@@ -78,22 +84,44 @@ class ClientIP:
         await self.app(scope, receive, send)
 
 
-def limit_for(rt: Runtime, bucket: str) -> int:
-    s = rt.settings
-    return {"signin": s.ratelimit_signin_per_min, "api": s.ratelimit_api_per_min, "keys": s.ratelimit_keys_per_hour}[
-        bucket
-    ]
+def limit_for(s: Settings, bucket: str) -> int:
+    return {
+        "signin": s.ratelimit_signin_per_min,
+        "api": s.ratelimit_api_per_min,
+        "keys": s.ratelimit_keys_per_hour,
+        "key": s.ratelimit_key_per_min,
+        "keyip": s.ratelimit_key_ip_per_min,
+        "keyfail": s.ratelimit_key_fail_per_min,
+        "logins": s.ratelimit_logins_per_10min,
+    }[bucket]
 
 
 async def hit(rt: Runtime, bucket: str, subject: str) -> None:
     """Counts one request; raises 429 with Retry-After when the window's limit is exceeded.
     redis-kc down: no limit (the request itself still needs its normal checks)."""
+    await count(rt.redis, await rt.now(), bucket, subject, limit_for(rt.settings, bucket))
+
+
+async def count(r: aioredis.Redis, now: float, bucket: str, subject: str, limit: int) -> None:
+    """`hit` without a Runtime (callers with their own redis-kc connection and clock)."""
     window = WINDOWS[bucket]
-    now = await rt.now()
     key = keys.api_rate(bucket=bucket, subject=subject, window_start="cur")
     try:
-        start, count = await rt.redis.eval(_HIT, 1, key, f"{now:.3f}", str(window), str(window * 2 + 3600))  # type: ignore[misc]
+        start, n = await r.eval(_HIT, 1, key, f"{now:.3f}", str(window), str(window * 2 + 3600))  # type: ignore[misc]
     except RedisError:
         return
-    if int(count) > limit_for(rt, bucket):
+    if int(n) > limit:
         raise rate_limited(max(1, int(float(start) + window - now + 0.999)))
+
+
+async def check(r: aioredis.Redis, now: float, bucket: str, subject: str, limit: int) -> None:
+    """429 when the current window is already at its limit, without counting (count only what then happens)."""
+    key = keys.api_rate(bucket=bucket, subject=subject, window_start="cur")
+    try:
+        v = await r.get(key)
+    except RedisError:
+        return
+    if v:
+        start, n = (float(x) for x in (v.decode() if isinstance(v, bytes) else str(v)).split(":"))
+        if now < start + WINDOWS[bucket] and n >= limit:
+            raise rate_limited(max(1, int(start + WINDOWS[bucket] - now + 0.999)))

@@ -100,8 +100,9 @@ def post(client, body=BODY, key=GOOD, **headers):
 
 
 def reservations(w) -> list[str]:
-    """Every redis-kc key: count_tokens writes nothing (no reservation, pin or active-set entry)."""
-    return sorted(w.sync.keys("*"))
+    """Every redis-kc key: count_tokens writes nothing (no reservation, pin or active-set entry); the API-key
+    rate-limit counters (`kc:api:rate:*`, security review 14.2 M5) are the only writes."""
+    return sorted(k for k in w.sync.keys("*") if not k.startswith("kc:api:rate:"))
 
 
 def test_forwards_to_own_group_account_with_the_provider_count(client, world):

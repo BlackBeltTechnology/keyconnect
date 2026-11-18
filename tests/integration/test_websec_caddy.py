@@ -111,3 +111,23 @@ def test_access_log_has_no_query_strings(stack):
     ).stdout
     assert "/api/web/auth/callback" in logs
     assert marker not in logs
+
+
+def _chunks(size: int):
+    for _ in range(size // (1024 * 1024)):
+        yield b"x" * (1024 * 1024)
+
+
+def test_chunked_bodies_over_the_cap_get_413(stack):
+    """Security review 14.2 M2: a body of unknown length (chunked, generated in memory) over the route's cap is
+    refused (Caddy's or keyconnect-api's cap), never parsed."""
+    r = httpx.post(f"{PROXY}/api/web/keys", content=_chunks(2 * 1024 * 1024), timeout=60)
+    assert r.status_code == 413, r.text
+
+
+def test_count_tokens_without_a_key_is_401_before_the_body(stack):
+    """Security review 14.2 M2: no key -> 401 even for a body that is not JSON (it is never read)."""
+    r = httpx.post(f"{PROXY}/v1/messages/count_tokens", content=b"{not json", timeout=30)
+    assert r.status_code == 401, r.text
+    r = httpx.post(f"{PROXY}/v1/messages/count_tokens", content=_chunks(40 * 1024 * 1024), timeout=60)
+    assert r.status_code in (401, 413), r.status_code

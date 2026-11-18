@@ -3,6 +3,11 @@
 The key is checked with LiteLLM `/key/info` (never a custom key check, identity spec), cached 15 s per key
 hash and busted at once by a `Channel.KEY_CACHE` message (revoke, group move) on every replica. Owner =
 the key's `kc_user` metadata; group and role come from the redis-kc membership mirror on every call.
+
+Rate limits (security review 14.2 M5): every call counts per client IP (`keyip`) and, once resolved, per key
+(`key`); an unknown key is remembered 15 s (no LiteLLM lookup) and failed lookups count per client IP
+(`keyfail`), checked before the lookup. The principal is memoised on the request, so `RequestGuard`
+authenticating before the body and the route dependency count one call.
 """
 
 import asyncio
@@ -24,11 +29,15 @@ from keyconnect_plugin.ledger import keys
 from .auth import GroupState, Principal
 from .errors import Code, KeyConnectError
 from .litellm_admin.client import LiteLLM, key_hash
+from .security import ratelimit
 
 log = logging.getLogger("keyconnect.keyauth")
 CACHE_S = 15.0
+NEG_MAX = 10_000  # remembered unknown keys per replica (random keys must not grow memory without bound)
+MEMO = "kc_api_key_principal"
 _state: dict[str, Any] = {"ll": None, "redis": None, "clock": time.monotonic}
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}  # key hash -> (fetched at, /key/info)
+_neg: dict[str, float] = {}  # unknown key hash -> looked up at
 
 
 def configure(ll: LiteLLM | None, r: aioredis.Redis | None) -> None:
@@ -42,6 +51,7 @@ def set_clock(clock: Callable[[], float] | None) -> None:
 
 def clear_cache() -> None:
     _cache.clear()
+    _neg.clear()
 
 
 def _ll() -> LiteLLM:
@@ -86,14 +96,33 @@ def _secret(request: Request) -> str | None:
     return request.headers.get("x-api-key") or None
 
 
-async def _key_info(h: str) -> dict[str, Any] | None:
+async def _limit(bucket: str, subject: str, check_only: bool = False) -> None:
+    from . import settings
+
+    limit = ratelimit.limit_for(settings.load(), bucket)
+    fn = ratelimit.check if check_only else ratelimit.count
+    await fn(redis_kc(), time.time(), bucket, subject, limit)
+
+
+async def _key_info(h: str, ip: str) -> dict[str, Any] | None:
     now = _state["clock"]()
     hit = _cache.get(h)
     if hit and now - hit[0] < CACHE_S:
         return hit[1]
+    if now - _neg.get(h, -CACHE_S) < CACHE_S:
+        return None
+    await _limit("keyfail", ip, check_only=True)
     info = await _ll().key_info(h)
     if info is None:
         _cache.pop(h, None)
+        if len(_neg) >= NEG_MAX:
+            for k, at in list(_neg.items()):
+                if now - at >= CACHE_S:
+                    del _neg[k]
+            if len(_neg) >= NEG_MAX:
+                _neg.clear()
+        _neg[h] = now
+        await _limit("keyfail", ip)
         return None
     _cache[h] = (now, info)
     return info
@@ -113,12 +142,18 @@ def _usable(info: dict[str, Any]) -> bool:
 
 async def api_key_principal(request: Request) -> Principal:
     """API key from `Authorization: Bearer` or `x-api-key`, checked with LiteLLM `/key/info` (cached 15 s,
-    busted over `Channel.KEY_CACHE`); user from the key's `kc_user`, group and role from the membership store."""
+    busted over `Channel.KEY_CACHE`); user from the key's `kc_user`, group and role from the membership store.
+    Rate-limited per client IP and per key (module docstring)."""
+    memo = request.scope.setdefault("state", {})
+    if MEMO in memo:
+        return cast(Principal, memo[MEMO])
+    ip = ratelimit.client_ip(request)
+    await _limit("keyip", ip)
     secret = _secret(request)
     if not secret:
         raise _unauthenticated()
     h = key_hash(secret)
-    info = await _key_info(h)
+    info = await _key_info(h, ip)
     user_id = (info.get("metadata") or {}).get("kc_user") if info else None
     if not info or not user_id or not _usable(info):
         raise _unauthenticated()
@@ -129,8 +164,9 @@ async def api_key_principal(request: Request) -> Principal:
     caller = state.parse_caller(str(user_id), mirror)
     if caller is None or not caller.enabled:
         raise _unauthenticated()
+    await _limit("key", h)
     one = caller.group_state == "one" and bool(caller.group_id)
-    return Principal(
+    memo[MEMO] = Principal(
         caller.user_id,
         caller.group_id if one else None,
         cast(GroupState, caller.group_state),
@@ -138,6 +174,7 @@ async def api_key_principal(request: Request) -> Principal:
         "api_key",
         key_hash=h,
     )
+    return cast(Principal, memo[MEMO])
 
 
 ApiKeyUser = Annotated[Principal, Depends(api_key_principal)]
