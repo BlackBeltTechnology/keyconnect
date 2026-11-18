@@ -75,7 +75,7 @@ def test_new_deployment_while_20_streams_run(kc, fake):
     for t in ts:
         t.start()
     assert wait_until(lambda: len(fake.requests()) >= 20, timeout=30, interval=0.2)  # all 20 upstream, in flight
-    z = kc.account("Z", kc.id("zoe"), "platform", plan="unlimited")  # the management API call keyconnect-api makes
+    z = kc.account("Z", kc.id("zoe"), "platform")  # the management API call keyconnect-api makes
     for t in ts:
         t.join()
     assert [o[0] for o in out] == [200] * 20, [o for o in out if o[0] != 200][:2]
