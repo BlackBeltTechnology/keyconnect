@@ -10,3 +10,4 @@ L2: pytest against the compose dev stack (`ops/compose.yaml`) with fake provider
 | `kcstack.py` | Constants from env (`KC_BASE_URL`, `KEYCONNECT_HTTP_PORT`, `KC_PORT_*`): `ROOT`, `COMPOSE`, `PROXY`, `LITELLM`, `FAKE`, `FAKE_INTERNAL`, `REDIS_KC_PORT`, `KEYCLOAK_ADMIN`; `wait_until()`. |
 | `test_stack_smoke.py` | L2 exemplar: Caddy health, fake answer through Caddy, status/delay control, replica B serves the deployment, test clock. |
 | `test_sync_realm.py` | WP-sync, 5.1/5.16: realm import (session values, admin composite, clients, kc-sync read-only), password grant refused per client. Bootstrap admin of `master` via `KEYCLOAK_ADMIN`. |
+| `test_web_stack.py` | WP-web, 11.4/11.6: static web assets public and data-free (E402), `/api/web/me` 401 without session (skips while 501), old `/api` 301 to `/api-access` (E405). |
