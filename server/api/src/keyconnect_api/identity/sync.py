@@ -63,7 +63,7 @@ class Sync:
         sessions: async_sessionmaker[AsyncSession],
     ):
         self.kc, self.ll, self.redis, self.sessions = kc, ll, redis, sessions
-        self._lock = asyncio.Lock()
+        self.lock = asyncio.Lock()  # serialises LiteLLM writes (sync, reconcile, key routes)
 
     async def effects(self, session: AsyncSession, t: store.Transition, source: str) -> None:
         if not t.changed:
@@ -109,7 +109,7 @@ class Sync:
     async def user(self, user_id: str, source: str = "keycloak") -> store.Transition:
         """Re-read one user from Keycloak and apply it (events, first sign-in)."""
         snap = await self.kc.user(user_id)
-        async with self._lock, self.sessions() as session:
+        async with self.lock, self.sessions() as session:
             t = await store.apply_user(session, user_id, snap)
             await self.effects(session, t, source)
             await session.commit()
@@ -119,14 +119,14 @@ class Sync:
         return t
 
     async def seats(self) -> list[str]:
-        async with self._lock, self.sessions() as session:
+        async with self.lock, self.sessions() as session:
             seated = await seats.sync_seats(session, self.ll)
             await session.commit()
         return seated
 
     async def reconcile(self) -> reconcile_mod.Report:
         """Keys and teams back to KeyConnect's desired state (litellm-admin)."""
-        async with self._lock, self.sessions() as session:
+        async with self.lock, self.sessions() as session:
             report = await reconcile_mod.reconcile(session, self.ll, self.redis)
             await session.commit()
         return report
@@ -135,7 +135,7 @@ class Sync:
         report = report or Report()
         snaps = await self.kc.groups()
         teams = await self.ll.list_teams()
-        async with self._lock, self.sessions() as session:
+        async with self.lock, self.sessions() as session:
             changed_rules: dict[str, dict[str, Any]] = {}
             for g in snaps:
                 row, _ = await store.apply_group(session, g)
