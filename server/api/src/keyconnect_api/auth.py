@@ -71,6 +71,7 @@ async def web_principal(request: Request) -> Principal:
             row = await sessions.load(rt, db, sid, "web")
             if row is None:
                 raise unauthenticated()
+            await db.commit()  # frees the connection: a refresh may wait on the lock holder, who needs one
             try:
                 await sessions.fresh_tokens(
                     rt, row, rt.settings.web_client_id, rt.settings.require("web_client_secret")

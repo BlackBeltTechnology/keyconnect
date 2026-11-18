@@ -8,7 +8,7 @@ import asyncio
 import time
 from urllib.parse import parse_qs, urlparse
 
-from keyconnect_api.db import models
+from keyconnect_api.db import async_url, models
 from keyconnect_api.security import sessions
 from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
@@ -203,6 +203,25 @@ async def test_parallel_requests_at_expiry_refresh_once(ws, client, keycloak, db
     keycloak.refresh_delay = 0.3
     results = await asyncio.gather(*(client.get("/api/web/me", headers=ws.web(sid)) for _ in range(5)))
     assert [r.status_code for r in results] == [200] * 5
+    assert keycloak.refresh_calls == 1
+
+
+async def test_waiters_hold_no_db_connection_during_the_refresh(ws, client, keycloak, db, clock, rt, pg_url):
+    """P309 (10.56): more parallel requests than pooled connections at expiry: the waiters must not hold a
+    connection while the lock holder needs one to store the new tokens."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    await ws.add_user(db)
+    sid = await ws.sign_in(client, keycloak)
+    await clock.advance(301)
+    keycloak.refresh_delay = 0.3
+    engine = create_async_engine(async_url(pg_url), pool_size=2, max_overflow=0, pool_timeout=5)
+    rt.db_factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        results = await asyncio.gather(*(client.get("/api/web/me", headers=ws.web(sid)) for _ in range(6)))
+    finally:
+        await engine.dispose()
+    assert [r.status_code for r in results] == [200] * 6
     assert keycloak.refresh_calls == 1
 
 
