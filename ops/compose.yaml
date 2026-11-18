@@ -1,4 +1,4 @@
-# KeyConnect dev stack (design D16). Only Caddy is published. Production file: release-deployment group.
+# KeyConnect stack (design D16). Only Caddy is published. Dev as is; production adds compose.prod.yaml (docs/deploy.md).
 # Secrets come from ops/.env (create it with ops/dev-env.sh).
 name: keyconnect
 
@@ -84,6 +84,10 @@ services:
       KEYCONNECT_SESSION_SECRET: ${KEYCONNECT_SESSION_SECRET:?}  # WP-websec
       KEYCONNECT_ENCRYPTION_KEY: ${KEYCONNECT_ENCRYPTION_KEY:?}  # WP-websec (web session tokens), WP-accounts
       KEYCLOAK_SESSIONS_CLIENT_SECRET: ${KEYCLOAK_SESSIONS_CLIENT_SECRET:?}  # WP-websec: device revocation
+      KEYCONNECT_VERSION: ${KEYCONNECT_VERSION:-dev}  # WP-release: installers and updates under /downloads/<version>
+      KEYCONNECT_MIN_APP_VERSION: ${KEYCONNECT_MIN_APP_VERSION:-0.0.0}  # WP-release: desktop apps below it get 426
+      KEYCONNECT_DOWNLOAD_URL_SECRET: ${KEYCONNECT_DOWNLOAD_URL_SECRET:-}  # WP-release: 5-minute installer URLs
+      KEYCONNECT_ALERT_WEBHOOK_URL: ${KEYCONNECT_ALERT_WEBHOOK_URL:-}  # WP-release: operator alerts (unset = logged only)
       LITELLM_SPEND_DATABASE_URL: postgresql://litellm_spend_ro:${PG_PASSWORD_LITELLM_SPEND_RO:-}@postgres:5432/litellm  # WP-kpi: cost cross-check
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -92,6 +96,7 @@ services:
       redis-kc: { condition: service_healthy }
     volumes:
       - model-map:/model-map:ro  # WP-gateway: base cost maps (model-map-init)
+      - downloads:/downloads:ro  # WP-release: installers-init fills it
 
   keycloak:
     <<: *restart
@@ -103,6 +108,7 @@ services:
       KC_DB_PASSWORD: ${PG_PASSWORD_KEYCLOAK:?}
       KC_HTTP_ENABLED: "true"
       KC_HOSTNAME: http://${KEYCONNECT_DOMAIN:-keyconnect.example.com}:${KEYCONNECT_HTTP_PORT:-8480}/auth
+      KC_HOSTNAME_ADMIN: http://kcadmin.${KEYCONNECT_DOMAIN:-keyconnect.example.com}:${KEYCONNECT_HTTP_PORT:-8480}/auth  # WP-release
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_PROXY_HEADERS: xforwarded
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-bootstrap-admin}
@@ -168,6 +174,7 @@ services:
     environment:
       PGPASSWORD: ${PG_PASSWORD_ROOT:?}
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?}
+      BACKUP_AT: ${BACKUP_AT:-02:00}  # WP-release: nightly dump time (UTC)
     volumes:
       - backups:/backups
     depends_on:

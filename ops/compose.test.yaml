@@ -33,3 +33,13 @@ services:
     networks:  # WP-gateway: compose DNS "litellm" names every replica (model map reload)
       default:
         aliases: [litellm]
+
+  api-b:
+    # WP-release for WP-gateway (3.76): a second keyconnect-api replica, opt-in (it runs background services too):
+    #   KC_EXTRA_PROFILE=api-replica ops/test-stack.sh N up -d --wait api-b
+    profiles: ["api-replica"]
+    extends: { file: compose.yaml, service: keyconnect-api }
+    environment: { KEYCONNECT_TEST_CLOCK: "1" }
+    ports: ["127.0.0.1:${KC_PORT_API_B:-18001}:8000"]
+    depends_on:
+      keyconnect-api: { condition: service_healthy }
