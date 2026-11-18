@@ -21,7 +21,7 @@ from keyconnect_plugin.events import REQUEST_STREAM, RequestEvent
 
 SCALE = float(os.environ.get("KC_PERF_SCALE", "1"))
 WINDOW_S = float(os.environ.get("KC_PERF_WINDOW_S", "600"))
-CONC = int(os.environ.get("KC_PERF_CONC", "50"))  # concurrent requests per replica (P110 / P207)
+CONC = int(os.environ.get("KC_PERF_CONC", "50"))  # max concurrent requests per replica (P110 / P207)
 CONFIG = "/app/keyconnect-config.yaml"  # the gateway image's LiteLLM config
 
 
@@ -121,84 +121,136 @@ def _cpu_ms(containers: list[str]) -> float:
 
 
 def test_added_latency_under_load(kc, fake):
-    """P110 (3.77) / P207 (7.56): 50 concurrent requests per replica, 2 replicas, the fake provider answering at
-    once, 10 min steady state per phase. The budget is KeyConnect's ADDED latency (parent decision, spec text says
-    "routing latency"): p95 of the client-measured request latency with the plugin minus p95 of the same workload
-    on 2 plugin-off clones of the LiteLLM container (same image, database and deployments, no KeyConnect callback),
-    at the same concurrency: <= 10 ms; the same for p99: <= 25 ms. One worker per container (D16): scaling is by
-    replicas. The plugin's own strategy + reservation time (`RequestEvent.route_ms`) is reported too."""
+    """P110 (3.77) / P207 (7.56), definition agreed with the parent (the spec text says "strategy + reservation time";
+    one worker per container, D16, so a closed loop of 50 requests per replica with an instant provider is deep
+    saturation, where latency = concurrency x CPU per request and phase noise is +-300 ms). KeyConnect's ADDED
+    latency, against 2 plugin-off clones of the LiteLLM container (same image, database, deployments; no KeyConnect
+    callback), phases alternated on/off (`KC_PERF_ROUNDS`) to beat host noise:
+    - loaded: open loop at 70% of the measured plugin-off capacity, at most 50 in flight per replica, 10 min per
+      mode in total (`KC_PERF_WINDOW_S`): p95(on) - p95(off) <= 10 ms, p99(on) - p99(off) <= 25 ms, and the plugin's
+      CPU cost (cgroup CPU per request, on - off) <= 3 ms;
+    - concurrency 1 per replica (closed loop): p95 added <= 10 ms, p99 added <= 25 ms.
+    The plugin's own strategy + reservation time (`RequestEvent.route_ms`) is reported."""
     me = kc.user("me", "g")
     for i in range(4):  # the caller's own accounts: no limit, no gift maths in the way of the measurement
         kc.account(f"A{i}", me, "g", used_pct=0.0)
-    keys_ = [kc.key(me) for _ in range(25)]  # 4 in flight per key per replica (key limit 8 parallel)
+    keys_ = [kc.key(me) for _ in range(25)]
+    project = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")
+    rounds = int(os.environ.get("KC_PERF_ROUNDS", "4"))
 
-    async def worker(c: httpx.AsyncClient, key: str, n: int, stop: float, lat: list[float] | None, codes) -> None:
-        while time.monotonic() < stop:
-            t = time.perf_counter()
-            try:
-                r = await c.post(
-                    "/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {key}"},
-                    json={"model": kc.model, "messages": [{"role": "user", "content": f"{n} {uuid.uuid4().hex}"}]},
-                )
-                code = r.status_code
-            except httpx.TransportError as e:
-                code = type(e).__name__
-            if lat is not None:
-                lat.append((time.perf_counter() - t) * 1000)
-                codes[code] += 1
+    async def send(c: httpx.AsyncClient, n: int, lat: list[float] | None, codes: Counter) -> None:
+        t = time.perf_counter()
+        try:
+            r = await c.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {keys_[n % 25]}"},
+                json={"model": kc.model, "messages": [{"role": "user", "content": f"{n} {uuid.uuid4().hex}"}]},
+            )
+            code: int | str = r.status_code
+        except httpx.TransportError as e:
+            code = type(e).__name__
+        if lat is not None:
+            lat.append((time.perf_counter() - t) * 1000)
+            codes[code] += 1
 
-    async def unblock(stop: float) -> None:
-        while time.monotonic() < stop:  # WP-sync's reconcile blocks KcWorld keys every 5 minutes
-            for k in keys_:
-                kc.admin.post("/key/unblock", json={"key": k})
-            await asyncio.sleep(20)
+    async def closed(clients, conc: int, seconds: float, lat, codes) -> None:
+        async def loop(c, n):
+            while time.monotonic() < stop:
+                await send(c, n, lat, codes)
 
-    async def phase(urls: list[str], lat: list[float], codes: Counter, containers: list[str]) -> float:
+        stop = time.monotonic() + seconds
+        await asyncio.gather(*(loop(c, n) for c in clients for n in range(conc)))
+
+    async def opened(clients, rps: float, seconds: float, lat, codes) -> None:
+        """`rps` per replica, at most CONC in flight per replica (a tick finding CONC in flight counts `busy`)."""
+
+        async def ticker(c):
+            sem, tasks, n, start = asyncio.Semaphore(CONC), set(), 0, time.monotonic()
+            while (now := time.monotonic()) < start + seconds:
+                if sem.locked():
+                    codes["busy"] += 1
+                else:
+                    await sem.acquire()
+                    task = asyncio.create_task(send(c, n, lat, codes))
+                    task.add_done_callback(lambda _t: sem.release())
+                    tasks.add(task)
+                    task.add_done_callback(tasks.discard)
+                n += 1
+                await asyncio.sleep(max(0.0, start + n / rps - now))
+            await asyncio.gather(*tasks)
+
+        await asyncio.gather(*(ticker(c) for c in clients))
+
+    def unblock() -> None:  # WP-sync's reconcile blocks KcWorld keys every 5 minutes
+        for k in keys_:
+            kc.admin.post("/key/unblock", json={"key": k})
+
+    async def run(urls: list[str], containers: list[str], kind: str, arg: float, seconds: float, out: dict) -> None:
         limits = httpx.Limits(max_connections=CONC + 10)
         clients = [httpx.AsyncClient(base_url=u, timeout=60, limits=limits) for u in urls]
-
-        def load(stop: float, into: list[float] | None) -> list:
-            return [worker(c, keys_[n % 25], n, stop, into, codes) for c in clients for n in range(CONC)]
-
         try:
-            await asyncio.gather(*load(time.monotonic() + 30, None))  # caches and connections warm first
-            stop, cpu = time.monotonic() + WINDOW_S, _cpu_ms(containers)
-            await asyncio.gather(unblock(stop), *load(stop, lat))
-            return (_cpu_ms(containers) - cpu) / len(lat)  # gateway CPU per request
+            await closed(clients, 1 if kind == "c1" else CONC, 10, None, Counter())  # warm caches, connections
+            unblock()
+            lat: list[float] = []
+            cpu = _cpu_ms(containers)
+            if kind == "open":
+                await opened(clients, arg, seconds, lat, out["codes"])
+            else:
+                await closed(clients, int(arg), seconds, lat, out["codes"])
+            out["cpu"].append((_cpu_ms(containers) - cpu) / max(1, len(lat)))
+            out["lat"] += lat
         finally:
             for c in clients:
                 await c.aclose()
 
-    on, off, codes_on, codes_off = [], [], Counter(), Counter()
-    sec, usec = kc.r.time()  # stream ids are redis-kc's clock: read events after this one
-    project = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")
-    cpu_on = asyncio.run(
-        phase([LITELLM["a"], LITELLM["b"]], on, codes_on, [f"{project}-litellm-{s}1" for s in ("", "b-")])
-    )
-    time.sleep(3)  # last events written
-    evs = [RequestEvent.from_fields(f) for _, f in kc.r.xrange(REQUEST_STREAM, min=f"{sec * 1000 + usec // 1000}-0")]
-    route = [e.route_ms for e in evs if e.user_id == me and e.route_ms is not None]
+    def mode() -> dict:
+        return {"lat": [], "cpu": [], "codes": Counter()}
 
+    on_urls, on_names = [LITELLM["a"], LITELLM["b"]], [f"{project}-litellm-1", f"{project}-litellm-b-1"]
+    sec, usec = kc.r.time()  # stream ids are redis-kc's clock: read events after this one
     replicas = _plugin_off_replicas(2)
     try:
         for rep in replicas:
             assert wait_until(rep.ready, timeout=400, interval=3), "plugin-off replica did not start"
-        cpu_off = asyncio.run(phase([rep.url for rep in replicas], off, codes_off, [rep.name for rep in replicas]))
+        off_urls, off_names = [rep.url for rep in replicas], [rep.name for rep in replicas]
+        cap = mode()
+        asyncio.run(run(off_urls, off_names, "closed", CONC, 30, cap))
+        rps = 0.7 * len(cap["lat"]) / 30 / len(off_urls)  # per replica
+        c1 = {"on": mode(), "off": mode()}
+        loaded = {"on": mode(), "off": mode()}
+        for _ in range(rounds):
+            for name, urls, names in (("on", on_urls, on_names), ("off", off_urls, off_names)):
+                asyncio.run(run(urls, names, "c1", 1, max(10.0, WINDOW_S / rounds / 4), c1[name]))
+                asyncio.run(run(urls, names, "open", rps, WINDOW_S / rounds, loaded[name]))
     finally:
         for rep in replicas:
             rep.stop()
+    time.sleep(3)  # last events written
+    evs = [RequestEvent.from_fields(f) for _, f in kc.r.xrange(REQUEST_STREAM, min=f"{sec * 1000 + usec // 1000}-0")]
+    route = [e.route_ms for e in evs if e.user_id == me and e.route_ms is not None]
 
-    q_on, q_off = statistics.quantiles(on, n=100), statistics.quantiles(off, n=100)
-    q_route = statistics.quantiles(route, n=100)
-    added95, added99 = q_on[94] - q_off[94], q_on[98] - q_off[98]
-    print(
-        f"P110/P207: on {len(on)} {dict(codes_on)} p50 {q_on[49]:.1f} p95 {q_on[94]:.1f} p99 {q_on[98]:.1f} ms; "
-        f"off {len(off)} {dict(codes_off)} p50 {q_off[49]:.1f} p95 {q_off[94]:.1f} p99 {q_off[98]:.1f} ms; "
-        f"added p95 {added95:.1f} p99 {added99:.1f} ms; CPU/request on {cpu_on:.2f} off {cpu_off:.2f} ms; "
-        f"route_ms {len(route)} p50 {q_route[49]:.2f} "
-        f"p95 {q_route[94]:.2f} p99 {q_route[98]:.2f} ms"
-    )
-    assert len(on) >= 1000 and len(off) >= 1000, (len(on), len(off))
-    assert codes_on[200] >= 0.99 * len(on) and codes_off[200] >= 0.99 * len(off), (codes_on, codes_off)
-    assert added95 <= 10 and added99 <= 25, (added95, added99)
+    def q(xs: list[float]) -> list[float]:
+        return statistics.quantiles(xs, n=100)
+
+    def added(m: dict) -> tuple[float, float]:
+        on, off = q(m["on"]["lat"]), q(m["off"]["lat"])
+        return on[94] - off[94], on[98] - off[98]
+
+    def line(m: dict) -> str:
+        return " ".join(
+            f"{k} {len(v['lat'])} {dict(v['codes'])} p50 {q(v['lat'])[49]:.1f} p95 {q(v['lat'])[94]:.1f} "
+            f"p99 {q(v['lat'])[98]:.1f} cpu {statistics.mean(v['cpu']):.2f} ms;"
+            for k, v in m.items()
+        )
+
+    a_load, a_c1 = added(loaded), added(c1)
+    cpu_cost = statistics.mean(loaded["on"]["cpu"]) - statistics.mean(loaded["off"]["cpu"])
+    qr = q(route)
+    print(f"P110/P207 capacity(off) {rps / 0.7:.1f} rps/replica, open loop {rps:.1f} rps/replica, {rounds} rounds")
+    print(f"  loaded: {line(loaded)} added p95 {a_load[0]:.1f} p99 {a_load[1]:.1f} ms, CPU cost {cpu_cost:.2f} ms")
+    print(f"  conc 1: {line(c1)} added p95 {a_c1[0]:.1f} p99 {a_c1[1]:.1f} ms")
+    print(f"  route_ms {len(route)} p50 {qr[49]:.2f} p95 {qr[94]:.2f} p99 {qr[98]:.2f} ms")
+    for m in (*loaded.values(), *c1.values()):
+        assert len(m["lat"]) >= 200 and m["codes"][200] >= 0.99 * len(m["lat"]), m["codes"]
+    assert a_load[0] <= 10 and a_load[1] <= 25 and cpu_cost <= 3, (a_load, cpu_cost)
+    assert a_c1[0] <= 10 and a_c1[1] <= 25, a_c1
