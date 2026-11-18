@@ -4,7 +4,9 @@ import { expect, expectAccessible, resetSigninLimit, signInAs, test } from "./fi
 import { mockApi, PAGES } from "./web-api";
 import type { Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const KPI_MOCK_NUMBERS = ["1,906", "214.60", "41.8"];
 
@@ -399,7 +401,7 @@ test.describe("release 0.9.0 on the stack", () => {
     ].sort());
     const key = await request.get((await page.getByRole("link", { name: "Public key" }).getAttribute("href"))!);
     expect(key.status()).toBe(200);
-    const cols = execFileSync("gpg", ["--batch", "--with-colons", "--import-options", "show-only", "--import"], { input: await key.body() });
+    const cols = execFileSync("gpg", ["--homedir", mkdtempSync(join(tmpdir(), "kc-gpg-")), "--batch", "--with-colons", "--import-options", "show-only", "--import"], { input: await key.body() });
     const fpr = cols.toString().split("\n").find((l) => l.startsWith("fpr:"))!.split(":")[9];
     const shown = await page.locator("dt:text-is('GPG key fingerprint') + dd").innerText();
     expect(shown.replace(/\s/g, "")).toBe(fpr);
