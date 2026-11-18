@@ -105,6 +105,33 @@ async def test_6_12_duplicate_generic_and_audited(deps, fake_oauth):
     assert await _count(deps, AuditEvent, AuditEvent.action == "account.duplicate") == 1
 
 
+async def _admin_removed(deps, aid):
+    """What the deployment reconcile does when an admin deleted the deployment (litellm_admin.deployments)."""
+    async with deps.sessions() as s, s.begin():
+        a = await s.get(Account, aid)
+        a.status, a.admin_removed = "removed", True
+
+
+async def test_reconnect_after_admin_removal_is_a_new_start(deps, fake_oauth):
+    """G26 / 6.38 logic: the same provider account reconnects as a new account (no gifts carried over)."""
+    _, first = await connect(deps, fake_oauth, "ben", account="acct-1")
+    await _admin_removed(deps, first.account_id)
+    _, again = await connect(deps, fake_oauth, "ben", account="acct-1")
+    assert again.status == "done" and again.account_id != first.account_id
+    async with deps.sessions() as s:
+        old, new = await s.get(Account, first.account_id), await s.get(Account, again.account_id)
+        assert (old.status, new.status) == ("disconnected", "active")
+        assert await s.get(AccountCredential, first.account_id) is None
+    assert await _count(deps, AuditEvent, AuditEvent.action == "account.duplicate") == 0
+
+
+async def test_someone_elses_removed_account_stays_taken(deps, fake_oauth):
+    _, first = await connect(deps, fake_oauth, "ben", account="acct-1")
+    await _admin_removed(deps, first.account_id)
+    _, dup = await connect(deps, fake_oauth, "priya", account="acct-1")
+    assert dup.message == "This account can't be connected here"
+
+
 async def test_relogin_different_account_refused(deps, fake_oauth):
     _, done = await connect(deps, fake_oauth, "ben", account="acct-1")
     st = await logins.start(deps, "ben", "g-platform", "claude", account_id=done.account_id)

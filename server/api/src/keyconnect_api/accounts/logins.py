@@ -374,6 +374,7 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
     if login.account_id is not None:
         await _relogin(deps, session, d, login, provider_account_id, payload, deploy_key, expires_at)
         return
+    await _retire_removed(deps, session, d, login.user_id, provider_account_id)
     taken = await session.execute(
         select(Account.id).where(
             Account.family == d.family,
@@ -409,6 +410,22 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
         _fail(login, FAILED)
         return
     login.status, login.result_account_id = "done", acc.id
+
+
+async def _retire_removed(deps: Deps, session: AsyncSession, d: Definition, user_id: str, provider_account_id: str) -> None:
+    """The owner reconnects an account an admin removed: a new start (G26), the removed row becomes history."""
+    q = select(Account).where(
+        Account.family == d.family,
+        Account.provider_account_id == provider_account_id,
+        Account.owner_id == user_id,
+        Account.status == "removed",
+    )
+    for old in (await session.execute(q.with_for_update())).scalars():
+        old.status = "disconnected"
+        if (cred := await session.get(AccountCredential, old.id)) is not None:
+            await session.delete(cred)
+        await session.flush()
+        await store.mirror(deps.redis, old, None)
 
 
 def _refresh_lifetime(d: Definition, t: oauth.TokenSet) -> int | None:
