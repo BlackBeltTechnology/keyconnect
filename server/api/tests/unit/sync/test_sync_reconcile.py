@@ -72,6 +72,40 @@ async def test_unmatched_edit_is_unknown_admin(sync, keycloak, fake_litellm, ses
     assert ev.actor == UNKNOWN_ADMIN
 
 
+async def test_two_admins_in_the_window_is_unknown_admin(sync, keycloak, fake_litellm, sessions):
+    """E3017 (10.50): Ben at t-1:00 and Ana at t+0:30 -> unknown; one admin with several requests -> that admin."""
+    row = await _setup(sync, keycloak, sessions)
+    edit = datetime.now(UTC)
+    fake_litellm.keys[row.token_hash].update(rpm_limit=500, updated_at=edit.isoformat())
+    async with sessions() as s:
+        for uid, dt in (("ben-adm", -60), ("ana-adm", 30)):
+            s.add(
+                GateAccessLog(
+                    user_id=uid,
+                    host="gateway.example.com",
+                    method="POST",
+                    path="/key/update",
+                    at=edit + timedelta(seconds=dt),
+                )
+            )
+        await s.commit()
+    await _run(sync, sessions)
+    (ev,) = await _audit(sessions, "reconcile.restore")
+    assert ev.actor == UNKNOWN_ADMIN
+    async with sessions() as s:
+        await s.execute(GateAccessLog.__table__.delete().where(GateAccessLog.user_id == "ana-adm"))
+        s.add(
+            GateAccessLog(
+                user_id="ben-adm", host="gateway.example.com", method="GET", path="/", at=edit + timedelta(seconds=10)
+            )
+        )
+        await s.commit()
+    edit2 = edit + timedelta(seconds=1)
+    fake_litellm.keys[row.token_hash].update(rpm_limit=400, updated_at=edit2.isoformat())
+    await _run(sync, sessions)
+    assert [e.actor for e in await _audit(sessions, "reconcile.restore")][-1] == "ben-adm"
+
+
 async def test_admin_unblock_of_suspended_key_is_reverted(sync, keycloak, fake_litellm, sessions):
     """X150 L1 half (5.92)."""
     row = await _setup(sync, keycloak, sessions)

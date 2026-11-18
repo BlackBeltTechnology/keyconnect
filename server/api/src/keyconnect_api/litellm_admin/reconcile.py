@@ -47,7 +47,7 @@ def _when(obj: dict[str, Any]) -> datetime | None:
 
 
 async def attribute(session: AsyncSession, at: datetime | None) -> str:
-    """The admin seen on the gateway host nearest to `at` within 2 minutes, else UNKNOWN_ADMIN."""
+    """The one admin seen on the gateway host within 2 minutes of `at`; none or several -> UNKNOWN_ADMIN."""
     if at is None:
         return UNKNOWN_ADMIN
     q = select(GateAccessLog).where(
@@ -55,10 +55,8 @@ async def attribute(session: AsyncSession, at: datetime | None) -> str:
         GateAccessLog.at >= at - ATTRIBUTION_WINDOW,
         GateAccessLog.at <= at + ATTRIBUTION_WINDOW,
     )
-    rows = list((await session.execute(q)).scalars())
-    if not rows:
-        return UNKNOWN_ADMIN
-    return min(rows, key=lambda r: abs((r.at - at).total_seconds())).user_id
+    admins = {r.user_id for r in (await session.execute(q)).scalars()}
+    return admins.pop() if len(admins) == 1 else UNKNOWN_ADMIN  # several admins in the window: unknown (E3017)
 
 
 async def _alert(session: AsyncSession, incident: str, detail: dict[str, Any]) -> None:
