@@ -126,3 +126,26 @@ def test_member_traffic_creates_no_litellm_user_and_one_team(kca, kc, litellm_ad
     assert [u for u in users if u["user_id"] == ana.id] == []
     teams = litellm_admin["a"].get("/team/list").json()
     assert len([t for t in teams if (t.get("metadata") or {}).get("kc_group_id") == research]) == 1
+
+
+def test_admin_in_two_groups_reads_all_only(kca, rkc):
+    """E3007 (5.50): admin in "platform" and "data" -> KPI scope all 200 with every group; scope me, scope
+    group and key create 403 "needs exactly one group"."""
+    platform, data = new_group(kca, "scope-platform"), new_group(kca, "scope-data")
+    full_sync()
+    adm = people(kca, platform, "Adm")[0]
+    role = granted(kca, rkc, adm.id)
+    try:
+        b = Browser()
+        b.sign_in(adm.username, adm.password)
+        kca.put(f"/users/{adm.id}/groups/{data}").raise_for_status()
+        assert wait_until(lambda: mirror_group(rkc, adm.id)[0] == "many", timeout=10)
+        r = b.get("/api/web/kpi/overview", params={"scope": "all", "range": "24h"})
+        assert r.status_code == 200, r.text
+        for scope in ("me", "group"):
+            r = b.get("/api/web/kpi/overview", params={"scope": scope, "range": "24h"})
+            assert r.status_code == 403 and r.json()["error"]["message"] == NEEDS_GROUP, r.text
+        r = b.post("/api/web/keys", json={"name": "ops"}, headers={"X-CSRF-Token": b.csrf()})
+        assert r.status_code == 403 and r.json()["error"]["message"] == NEEDS_GROUP, r.text
+    finally:
+        kca.request("DELETE", f"/users/{adm.id}/role-mappings/realm", json=[role]).raise_for_status()

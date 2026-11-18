@@ -1,0 +1,118 @@
+"""L2: API key secrets are shown once, the LiteLLM master key stays in two services (identity).
+WP-sync, tasks 5.45, 5.49.
+
+A real web session (`Browser.sign_in`) and kc-desktop bearer (`Person`) GET every `/api/web/*` and `/api/app/*`
+read route; Postgres is dumped with `pg_dump` and redis-kc read key by key.
+"""
+
+import json
+import subprocess
+
+import httpx
+import pytest
+import redis
+from kcstack import COMPOSE, PROXY, REDIS_KC_PORT, ROOT
+from test_sharing_api import account, people
+from test_sync_events import admin_client, full_sync, new_group
+from test_websec_bff import Browser
+
+WEB_GETS = [
+    "/api/web/me",
+    "/api/web/access",
+    "/api/web/keys",
+    "/api/web/devices",
+    "/api/web/accounts",
+    *(f"/api/web/kpi/{t}?scope=me&range=24h" for t in ("overview", "cost", "performance", "reliability")),
+]
+APP_GETS = [
+    "/api/app/me",
+    "/api/app/providers",
+    "/api/app/accounts",
+    "/api/app/gifts",
+    "/api/app/queue",
+    "/api/app/group/accounts",
+    "/api/app/asks",
+]
+
+
+@pytest.fixture(scope="module")
+def kca(stack) -> httpx.Client:
+    return admin_client(stack)
+
+
+@pytest.fixture(scope="module")
+def ana(kca):
+    gid = new_group(kca, "secrets")
+    full_sync()
+    p = people(kca, gid, "Ana")[0]
+    account(p)
+    b = Browser()
+    b.sign_in(p.username, p.password)
+    return p, b
+
+
+def bodies(p, b: Browser) -> dict[str, str]:
+    answers = {path: b.get(path) for path in WEB_GETS} | {path: p.req("GET", path) for path in APP_GETS}
+    assert {path: r.status_code for path, r in answers.items() if r.status_code != 200} == {}
+    return {path: r.text for path, r in answers.items()}
+
+
+def redis_kc_text(r: redis.Redis) -> str:
+    parts = []
+    for k in r.scan_iter(count=1000):
+        t = r.type(k)
+        if t == "string":
+            parts.append(str(r.get(k)))
+        elif t == "hash":
+            parts.append(json.dumps(r.hgetall(k)))
+        elif t == "list":
+            parts.append(json.dumps(r.lrange(k, 0, -1)))
+        elif t == "set":
+            parts.append(json.dumps(sorted(r.smembers(k))))
+        elif t == "zset":
+            parts.append(json.dumps(r.zrange(k, 0, -1)))
+        elif t == "stream":
+            parts.append(str(r.xrange(k)))
+        parts.append(k)
+    return "\n".join(parts)
+
+
+def test_secret_is_in_no_response_or_dump(ana):
+    """E330 (5.45): key secret S created -> 0 occurrences in every web/app GET body, the Postgres dump and
+    redis-kc."""
+    p, b = ana
+    r = b.post("/api/web/keys", json={"name": "laptop"}, headers={"X-CSRF-Token": b.csrf()})
+    assert r.status_code == 201, r.text
+    secret = r.json()["secret"]
+    hits = [path for path, text in bodies(p, b).items() if secret in text]
+    assert hits == []
+    dump = subprocess.run(
+        [*COMPOSE, "exec", "-T", "postgres", "pg_dump", "-U", "postgres", "keyconnect"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "CREATE TABLE" in dump and secret not in dump
+    rkc = redis.Redis(port=REDIS_KC_PORT, decode_responses=True)
+    assert secret not in redis_kc_text(rkc)
+
+
+def test_master_key_only_in_litellm_and_keyconnect_api(ana, stack):
+    """E334 (5.49): the master key is in the env of the LiteLLM replicas and keyconnect-api only; 0
+    occurrences in /healthz, /api/public/config and the web/app responses."""
+    master = stack["LITELLM_MASTER_KEY"]
+    ids = subprocess.run([*COMPOSE, "ps", "-aq"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    holders = set()
+    for cid in ids.split():
+        info = json.loads(
+            subprocess.run(["docker", "inspect", cid], capture_output=True, text=True, check=True).stdout
+        )[0]
+        service = info["Config"]["Labels"]["com.docker.compose.service"]
+        if any(master in e for e in info["Config"]["Env"] or []):
+            holders.add(service)
+    assert holders <= {"litellm", "litellm-b", "keyconnect-api"} and "keyconnect-api" in holders, holders
+    p, b = ana
+    texts = {path: httpx.get(f"{PROXY}{path}").text for path in ("/healthz", "/api/public/config")}
+    texts |= bodies(p, b)
+    assert [path for path, t in texts.items() if master in t] == []
