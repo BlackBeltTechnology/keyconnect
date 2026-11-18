@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 import redis
-from kcstack import COMPOSE, KEYCLOAK_ADMIN, PROXY, REDIS_KC_PORT
+from kcstack import COMPOSE, KEYCLOAK_ADMIN, PROXY, REDIS_KC_PORT, wait_until
 from test_websec_bff import Browser, admin, desktop_token  # noqa: F401  (admin is a fixture)
 
 KPI_TABS = ("overview", "cost", "performance", "reliability", "accounts")
@@ -97,7 +97,8 @@ def test_e405_api_path_redirects_but_me_answers_json_with_a_session(groups, make
         assert r.status_code == 301 and r.headers["location"] == "/api-access", path
     me = b.get("/api/web/me")
     assert me.status_code == 200 and me.headers["content-type"].startswith("application/json")
-    assert me.json()["group_state"] == "one"
+    # the new membership reaches keyconnect-api through the Keycloak event SPI (asynchronous)
+    assert wait_until(lambda: b.get("/api/web/me").json()["group_state"] == "one", timeout=15)
 
 
 def test_e408_revoking_another_users_device_is_refused(admin, groups, make_user):  # noqa: F811
