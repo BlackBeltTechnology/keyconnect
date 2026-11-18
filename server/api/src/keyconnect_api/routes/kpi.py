@@ -205,21 +205,21 @@ async def _ctx(who: Principal, scope: str, range_: str, group_id: str | None) ->
 @router.get("/overview")
 async def overview(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Overview:
     sc, w = await _ctx(who, scope, range, group_id)
-    async with kpi_service.sessions()() as s:
+    async with kpi_service.read_session() as s:
         return Overview.model_validate(await queries.overview(s, sc, w))
 
 
 @router.get("/cost")
 async def cost(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Cost:
     sc, w = await _ctx(who, scope, range, group_id)
-    async with kpi_service.sessions()() as s:
+    async with kpi_service.read_session() as s:
         return Cost.model_validate(await queries.cost(s, sc, w))
 
 
 @router.get("/performance")
 async def performance(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Performance:
     sc, w = await _ctx(who, scope, range, group_id)
-    async with kpi_service.sessions()() as s:
+    async with kpi_service.read_session() as s:
         rooms = None
         if who.group_state == "one" and who.group_id:
             rooms = await queries.rooms(s, kpi_service.redis(), who.user_id, who.group_id, w.end)
@@ -229,14 +229,14 @@ async def performance(who: WebUser, scope: str = "me", range: str = "24h", group
 @router.get("/reliability")
 async def reliability(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Reliability:
     sc, w = await _ctx(who, scope, range, group_id)
-    async with kpi_service.sessions()() as s:
+    async with kpi_service.read_session() as s:
         return Reliability.model_validate(await queries.reliability(s, sc, w, kpi_service.redis()))
 
 
 @router.get("/accounts")
 async def accounts(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Accounts:
     sc, w = await _ctx(who, scope, range, group_id)
-    async with kpi_service.sessions()() as s:
+    async with kpi_service.read_session() as s:
         return Accounts.model_validate(await queries.accounts(s, kpi_service.redis(), sc, w, w.end))
 
 
@@ -246,14 +246,14 @@ async def people(who: WebUser, scope: str = "group", range: str = "24h", group_i
     if scope == "me":
         raise KeyConnectError(400, Code.BAD_REQUEST, "People KPIs need a group scope (group or all)")
     sc, w = await _ctx(who, scope, range, group_id)
-    async with kpi_service.sessions()() as s:
+    async with kpi_service.read_session() as s:
         return People.model_validate(await queries.people(s, sc, w))
 
 
 @router.get("/model-insight")
 async def model_insight(who: WebUser) -> ModelInsight:
     """Cached Artificial Analysis copy (never fetched on a client call), mapped models the caller can use."""
-    async with kpi_service.sessions()() as s:
+    async with kpi_service.read_session() as s:
         usable = await queries.usable_models(s, who.group_id) if who.group_state == "one" and who.group_id else None
         if usable is None and not who.is_admin:
             usable = set()

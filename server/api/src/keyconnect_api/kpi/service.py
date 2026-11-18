@@ -6,7 +6,7 @@ import contextlib
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -14,6 +14,7 @@ import redis.asyncio as aioredis
 from keyconnect_plugin.clock import OFFSET_KEY
 from keyconnect_plugin.ledger import client as ledger_client
 from keyconnect_plugin.ledger import keys
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from . import insight, purge
@@ -23,6 +24,7 @@ log = logging.getLogger("keyconnect.kpi")
 Sessions = async_sessionmaker[AsyncSession]
 PURGE_EVERY_S = 3600.0
 INSIGHT_CHECK_S = 300.0
+WORK_MEM = "64MB"
 _state: dict[str, Any] = {"sessions": None, "tasks": []}
 
 
@@ -38,6 +40,14 @@ def sessions() -> Sessions:
 def set_sessions(made: Sessions | None) -> None:
     """Tests: install a session factory (or clear it)."""
     _state["sessions"] = made
+
+
+@contextlib.asynccontextmanager
+async def read_session() -> AsyncIterator[AsyncSession]:
+    """A KPI read transaction with `work_mem` raised so percentile sorts stay in memory (P311 budget)."""
+    async with sessions()() as s:
+        await s.execute(text(f"SET LOCAL work_mem = '{WORK_MEM}'"))
+        yield s
 
 
 def redis() -> aioredis.Redis:
