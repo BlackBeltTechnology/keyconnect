@@ -104,7 +104,15 @@ def _retry_after(accounts: list[q.Account], now_ms: int) -> int:
     return max(1, math.ceil((min(opens) - now_ms) / 1000))
 
 
-def decide(snap: Snapshot, model: str, deployments: set[str], now_ms: int, degraded: bool = False) -> Decision:
+def decide(
+    snap: Snapshot,
+    model: str,
+    deployments: set[str],
+    now_ms: int,
+    degraded: bool = False,
+    excluded: frozenset[str] = frozenset(),
+) -> Decision:
+    """`excluded`: deployments that already failed this request (gateway retry); they still count as serving."""
     d = Decision()
     serving = {
         a.account_id: a
@@ -122,13 +130,15 @@ def decide(snap: Snapshot, model: str, deployments: set[str], now_ms: int, degra
     pinned = serving.get(snap.pin_account or "")
     if pinned is not None:
         resv = estimate(pinned, snap)
-        if q.pinned_may(pinned, snap.user_id, resv, now_ms):
+        if pinned.deployment_id not in excluded and q.pinned_may(pinned, snap.user_id, resv, now_ms):
             d.choice = Choice(pinned, _lane_for_pinned(pinned, snap, now_ms), resv, sticky=True)
             return d
         family = pinned.family
     if snap.pin_account:
         d.drop_pin = True
-    pool = {i: a for i, a in serving.items() if family is None or a.family == family}
+    pool = {
+        i: a for i, a in serving.items() if (family is None or a.family == family) and a.deployment_id not in excluded
+    }
 
     queue = snap.queue or default_queue(snap)
     for item in queue if SPARE in queue else (*queue, SPARE):
@@ -136,7 +146,7 @@ def decide(snap: Snapshot, model: str, deployments: set[str], now_ms: int, degra
         if choice is not None:
             d.choice = choice
             return d
-    closed = [a for a in pool.values() if not degraded or a.owner == snap.user_id]
+    closed = [a for a in serving.values() if family is None or a.family == family]
     d.refusal = Refusal(
         429, "keyconnect_no_room", "No account with room serves this model for you", _retry_after(closed, now_ms)
     )

@@ -83,7 +83,8 @@ def _status(e: BaseException) -> int:
     return 500
 
 
-def classify(e: BaseException, now_ms: int | None = None) -> Failure:
+def classify(e: BaseException, now_ms: int | None = None, deployment_id: str | None = None) -> Failure:
+    """`deployment_id`: the deployment a deployment-scope hook ran for (`failed_deployment_id` is stamped later)."""
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
     status = _status(e)
     etype = getattr(e, "type", None)
@@ -91,7 +92,8 @@ def classify(e: BaseException, now_ms: int | None = None) -> Failure:
     if (etype or "").startswith("keyconnect_") or (getattr(e, "headers", None) or {}).get(ORIGIN_HEADER) == "gateway":
         cls = StatusClass.KEYCONNECT_NO_ROOM if etype == "keyconnect_no_room" else StatusClass.GATEWAY_REFUSAL
         return Failure(Origin.GATEWAY, cls, status, etype)
-    provider = getattr(e, "failed_deployment_id", None) and getattr(e, "litellm_response_headers", None) is not None
+    called = getattr(e, "failed_deployment_id", None) or deployment_id
+    provider = called and getattr(e, "litellm_response_headers", None) is not None
     if not provider:
         cls = StatusClass.KEY_LIMIT if status == 429 else StatusClass.REQUEST_ERROR
         return Failure(Origin.LITELLM, cls, status, etype or type(e).__name__)

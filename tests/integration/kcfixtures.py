@@ -111,3 +111,117 @@ def fake_deployment(litellm_admin):
     r.raise_for_status()
     yield name
     litellm_admin["a"].post("/model/delete", json={"id": name})
+
+
+class KcWorld:
+    """KeyConnect state for L2 tests (WP-gateway): members in redis-kc, keys with `kc_user`, accounts whose
+    deployments point at the fake provider. Upstream model = account id, so `fake.requests()` names the account."""
+
+    def __init__(self, admin: httpx.Client):
+        self.admin = admin
+        self.r = redis.Redis(host="127.0.0.1", port=REDIS_KC_PORT, decode_responses=True)
+        self.tag = uuid.uuid4().hex[:6]
+        self.model = f"kc-model-{self.tag}"
+        self._deployments: list[str] = []
+        self._keys: list[str] = []
+        self._redis_keys: set[str] = set()
+
+    def id(self, name: str) -> str:
+        return f"{name}-{self.tag}"
+
+    def now_ms(self) -> int:
+        import time
+
+        return int(time.time() * 1000) + int(self.r.get("kc:test:clock_offset_ms") or 0)
+
+    def _hset(self, key: str, mapping: dict) -> None:
+        self.r.hset(key, mapping={k: str(v) for k, v in mapping.items()})
+        self._redis_keys.add(key)
+
+    def _sadd(self, key: str, *members: str) -> None:
+        self.r.sadd(key, *members)
+        self._redis_keys.add(key)
+
+    def user(self, name: str, group: str) -> str:
+        uid, gid = self.id(name), self.id(group)
+        self._hset(f"kc:user:{uid}", {"group_id": gid, "group_state": "one", "enabled": "1"})
+        self._sadd(f"kc:group:{gid}:members", uid)
+        return uid
+
+    def key(self, user_id: str) -> str:
+        r = self.admin.post("/key/generate", json={"metadata": {"kc_user": user_id}})
+        r.raise_for_status()
+        self._keys.append(r.json()["key"])
+        return r.json()["key"]
+
+    def account(
+        self, name: str, owner: str, group: str, *, models: list[str] | None = None, used_pct: float = 10.0, **fields
+    ) -> str:
+        aid, gid, dep = self.id(name), self.id(group), f"dep-{self.id(name)}"
+        r = self.admin.post(
+            "/model/new",
+            json={
+                "model_name": self.model,
+                "litellm_params": {"model": f"openai/{aid}", "api_base": FAKE_INTERNAL, "api_key": "fake"},
+                "model_info": {"id": dep},
+            },
+        )
+        r.raise_for_status()
+        self._deployments.append(dep)
+        self._hset(
+            f"kc:acct:{aid}",
+            {
+                "owner": owner,
+                "group": gid,
+                "provider": "openai",
+                "family": "openai",
+                "plan": "subscription_window",
+                "status": "active",
+                "deployment_id": dep,
+                "sharing": "1",
+                "limit_pct": "60",
+                **fields,
+            },
+        )
+        self._sadd(f"kc:group:{gid}:accounts", aid)
+        self._sadd(f"kc:acct:{aid}:models", *(models or [self.model]))
+        self.r.set(f"kc:deploy:{dep}", aid)
+        self._redis_keys.add(f"kc:deploy:{dep}")
+        self._hset(
+            f"kc:win:{aid}:5h",
+            {
+                "used_pct": used_pct,
+                "reset_ms": self.now_ms() + 3 * 3600 * 1000,
+                "source": "header",
+                "observed_ms": self.now_ms(),
+                "length_s": 18000,
+            },
+        )
+        self._sadd(f"kc:acct:{aid}:windows", "5h")
+        self._redis_keys.update(
+            {
+                f"kc:acct:{aid}:resv",
+                f"kc:acct:{aid}:pins",
+                f"kc:inflight:{aid}",
+                f"kc:cool:{aid}",
+                f"kc:active:{aid}",
+                f"kc:spend:{aid}",
+            }
+        )
+        return aid
+
+    def close(self) -> None:
+        for dep in self._deployments:
+            self.admin.post("/model/delete", json={"id": dep})
+        if self._keys:
+            self.admin.post("/key/delete", json={"keys": self._keys})
+        if self._redis_keys:
+            self.r.delete(*self._redis_keys)
+
+
+@pytest.fixture
+def kc(litellm_admin):
+    """KcWorld on replica A (WP-gateway)."""
+    w = KcWorld(litellm_admin["a"])
+    yield w
+    w.close()

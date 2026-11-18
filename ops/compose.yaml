@@ -36,9 +36,11 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       LITELLM_LOG: INFO
+      KEYCONNECT_REDIS_URL: redis://redis-kc:6379/0  # WP-gateway: plugin ledger
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+      redis-kc: { condition: service_healthy }  # WP-gateway
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness').status==200 else 1)"]
       interval: 5s

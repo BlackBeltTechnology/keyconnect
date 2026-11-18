@@ -83,6 +83,14 @@ def previous_deployments(request_kwargs: dict[str, Any]) -> set[str]:
     return out
 
 
+def _called_deployment(request_data: dict[str, Any]) -> str | None:
+    for bucket in ("metadata", "litellm_metadata"):
+        mi = (request_data.get(bucket) or {}).get("model_info") or {}
+        if mi.get("id"):
+            return str(mi["id"])
+    return None
+
+
 def _deployment_id(d: dict[str, Any]) -> str:
     return str((d.get("model_info") or {}).get("id") or "")
 
@@ -206,14 +214,14 @@ class KeyConnectHandler(CustomLogger):
         router = _router()
         candidates = list(router.registry().deployments(model) or []) if router is not None else []
         excluded = previous_deployments(request_kwargs)
-        by_id = {_deployment_id(d): d for d in candidates if _deployment_id(d) not in excluded}
+        by_id = {_deployment_id(d): d for d in candidates}
         ctx.failover = ctx.failover or bool(excluded)
         ctx.model = model
         now = await self.now_ms()
         try:
-            decision = await self._decide(ctx, model, set(by_id), now)
+            decision = await self._decide(ctx, model, set(by_id), now, frozenset(excluded))
         except LedgerUnavailable as e:
-            decision = self._decide_degraded(ctx, model, set(by_id), now, str(e))
+            decision = self._decide_degraded(ctx, model, set(by_id), now, str(e), frozenset(excluded))
         if decision.refusal is not None:
             rf = decision.refusal
             raise failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
@@ -225,20 +233,24 @@ class KeyConnectHandler(CustomLogger):
         log.debug("keyconnect: routed in %.1f ms", (time.perf_counter() - t0) * 1000)
         return by_id[choice.account.deployment_id]
 
-    async def _decide(self, ctx: Ctx, model: str, deployments: set[str], now: int) -> routing.Decision:
+    async def _decide(
+        self, ctx: Ctx, model: str, deployments: set[str], now: int, excluded: frozenset[str]
+    ) -> routing.Decision:
         caller = await state.load_caller(self.r, ctx.user_id)
         self._check_caller(caller)
         assert caller is not None
         ctx.group_id = caller.group_id
         snap = await state.load(self.r, caller, model, deployments, ctx.key_hash, ctx.conv, now)
-        decision = routing.decide(snap, model, deployments, now)
+        decision = routing.decide(snap, model, deployments, now, excluded=excluded)
         if decision.drop_pin and snap.pin_account:
             await self.ledger.unpin(ctx.key_hash, ctx.conv, snap.pin_account)
         for account_id in decision.refresh:
             await self._ask_refresh(account_id, now, "expired")
         return decision
 
-    def _decide_degraded(self, ctx: Ctx, model: str, deployments: set[str], now: int, why: str) -> routing.Decision:
+    def _decide_degraded(
+        self, ctx: Ctx, model: str, deployments: set[str], now: int, why: str, excluded: frozenset[str]
+    ) -> routing.Decision:
         log.warning("keyconnect: redis-kc unavailable (%s); shared sources disabled, own accounts only", why)
         ctx.degraded = True
         snap = self.copy.snapshot(ctx.user_id)
@@ -246,7 +258,7 @@ class KeyConnectHandler(CustomLogger):
             raise failure.refusal(503, "keyconnect_routing_unavailable", "KeyConnect routing is unavailable")
         self._check_caller(self.copy.users.get(ctx.user_id))
         ctx.group_id = snap.group_id
-        return routing.decide(snap, model, deployments, now, degraded=True)
+        return routing.decide(snap, model, deployments, now, degraded=True, excluded=excluded)
 
     @staticmethod
     def _check_caller(caller: state.Caller | None) -> None:
@@ -291,13 +303,13 @@ class KeyConnectHandler(CustomLogger):
     async def async_post_call_failure_deployment_hook(self, request_data, exception, call_type, fallback_depth=None):
         """Per failed deployment call (also each retried attempt): provider-origin cooldowns and refresh asks."""
         with contextlib.suppress(Exception):
-            await self._deployment_failure(exception)
+            await self._deployment_failure(exception, request_data or {})
         return None
 
-    async def _deployment_failure(self, exception: BaseException) -> None:
+    async def _deployment_failure(self, exception: BaseException, request_data: dict[str, Any]) -> None:
         now = await self.now_ms()
-        f = failure.classify(exception, now)
-        dep = getattr(exception, "failed_deployment_id", None)
+        dep = getattr(exception, "failed_deployment_id", None) or _called_deployment(request_data)
+        f = failure.classify(exception, now, dep)
         if f.origin is not Origin.PROVIDER or not dep:
             return
         account_id = await self.r.get(keys.deployment_account(deployment_id=str(dep)))

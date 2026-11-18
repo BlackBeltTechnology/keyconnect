@@ -210,8 +210,8 @@ async def test_strategy_replaced_in_place_is_reinstalled(gw):
 async def test_provider_429_cools_down_and_signals(gw):
     _, _ = await call(gw)
     e = litellm.RateLimitError(message="x", llm_provider="anthropic", model="m")
-    e.failed_deployment_id, e.litellm_response_headers = "dep-A", {}
-    await gw.h.async_post_call_failure_deployment_hook({}, e, "aresponses")
+    e.litellm_response_headers = {}  # failed_deployment_id is stamped only after this hook (spike 2.9 capture)
+    await gw.h.async_post_call_failure_deployment_hook({"metadata": {"model_info": {"id": "dep-A"}}}, e, "x")
     until = int(await gw.r.hget(keys.cooldown(account_id="A"), "until_ms"))
     (sig,) = await events(gw.r, SIGNAL_STREAM)
     assert sig.kind == "cooldown" and sig.until_ms == until and sig.streak_429 == 1

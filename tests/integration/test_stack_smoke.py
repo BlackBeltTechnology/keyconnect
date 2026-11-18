@@ -21,25 +21,36 @@ def test_proxy_health(stack):
     assert httpx.get(f"{PROXY}/healthz").status_code == 200
 
 
-def test_fake_provider_answers_through_caddy(fake, fake_deployment, master_key):
-    r = chat(PROXY, master_key, fake_deployment)
+def own_account(kc):
+    """A KeyConnect member with one own account (the owner is always served) and a key carrying `kc_user`."""
+    me = kc.user("me", "g")
+    return kc.key(me), kc.account("A", me, "g")
+
+
+def test_fake_provider_answers_through_caddy(fake, kc):
+    key, _ = own_account(kc)
+    r = chat(PROXY, key, kc.model)
     assert r.status_code == 200, r.text
     assert r.json()["choices"][0]["message"]["content"] == "fake answer"
     assert fake.requests()[-1]["body"]["messages"][0]["content"] == "hi"
 
 
-def test_fake_provider_status_and_delay(fake, fake_deployment, master_key):
-    fake.set(fake_deployment, status=429, headers={"retry-after": "7"}, times=1)
-    assert chat(PROXY, master_key, fake_deployment).status_code == 429
-    fake.set(fake_deployment, delay_ms=400)
+def test_fake_provider_status_and_delay(fake, kc):
+    key, acct = own_account(kc)
+    fake.set(acct, status=429, headers={"retry-after": "7"}, times=2)
+    assert chat(PROXY, key, kc.model).status_code == 429
+    kc.r.delete(f"kc:cool:{acct}")  # the provider 429 cooled the account down in the ledger
+    fake.set(acct, delay_ms=400)
     started = time.monotonic()
-    assert chat(PROXY, master_key, fake_deployment).status_code == 200
+    assert chat(PROXY, key, kc.model).status_code == 200
     assert time.monotonic() - started >= 0.4
 
 
-def test_second_replica_sees_the_deployment(fake, fake_deployment, master_key):
+def test_second_replica_sees_the_deployment(fake, kc):
+    key, _ = own_account(kc)
+
     def served_by_b():
-        return chat(LITELLM["b"], master_key, fake_deployment).status_code == 200
+        return chat(LITELLM["b"], key, kc.model).status_code == 200
 
     assert wait_until(served_by_b, timeout=60, interval=2)
 

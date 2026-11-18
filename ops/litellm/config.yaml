@@ -1,11 +1,20 @@
 # LiteLLM proxy config. Accounts are written at runtime by keyconnect-api (/model/new); none here.
+# Routing state lives in KeyConnect's ledger (gateway-runtime "LiteLLM routing state turned off"): no LiteLLM
+# cooldowns, fallbacks or affinity. One gateway retry: the KeyConnect strategy is re-invoked and skips the
+# failed deployment itself (spike 2.2).
 model_list: []
 
 litellm_settings:
   drop_params: false
-  num_retries: 0
+  modify_params: false
+  num_retries: 1
   disable_cooldowns: true
   json_logs: true
+  callbacks: keyconnect_plugin.hooks.proxy_handler_instance
+
+router_settings:
+  num_retries: 1
+  retry_after: 0
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
