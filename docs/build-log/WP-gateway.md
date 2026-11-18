@@ -689,3 +689,67 @@ WP-gateway-conformance's strict xfail (`test_output_items.py`), told in their bu
 - `uv run pytest server -q`: 906 passed. ruff/format/mypy clean.
 - `tasks.md` working tree still carries other WPs' uncommitted unticks; my ticks are committed from HEAD + my lines
   (`git update-index --cacheinfo`, staged set checked to be tasks.md only).
+
+## Run 13 (slot 6)
+
+### Done (ticked in tasks.md)
+3.16, 3.67, 3.72, 3.77, 7.56, 7.66 (tests); umbrellas 3.4, 3.6, 3.7, 3.8 (all their tests ticked; 3.8 now has a
+test). 10 ticks.
+
+### Built
+- **Perf, measured first** (performance-optimization skill). Profiling at concurrency 1 (per-step timing inside
+  `route()`, then cProfile on a cloned replica under load):
+  1. `state.load` read every account's 7-day spend zset each request (O(requests in the last week), grew during a
+     run: p50 3.3 ms). Now one Lua op `kc_view` (new in `keys.OPS`, read only) returns the whole routing view in one
+     round trip; the 7-day spend (account + gift) is summed in Lua for dollar plans only (the only ones that read
+     it). `route()` at concurrency 1: p50 4.2 -> 1.8 ms, p95 7.3 -> 3.0 ms. L1 `test_state_view.py` (one EVALSHA,
+     every field). Spare active-set writes pipelined.
+  2. `estimate_cost` (unknown price) and `bare_to_prefixed` scanned the ~15k-entry served map per request (42% of
+     gateway CPU under cProfile). Now `hooks._map_index()`, rebuilt when LiteLLM replaces the map or its size
+     changes. L1 `test_served_map_scanned_once_per_map`.
+  Result: plugin CPU about 1.9 ms/request of ~17 ms (LiteLLM itself ~15 ms per request on this host, one worker
+  saturates at ~79 rps).
+- **P110/P207 test** (`test_gateway_perf.py::test_added_latency_under_load`), definition agreed with the parent
+  (see Spec to amend). Full run (10 min per mode, 4 alternated rounds): capacity on 72.1 / off 79.0 rps/replica
+  (capacity cost 8.8%); loaded at 70% of each: on p95 54.9 / p99 114.6, off 62.2 / 133.2 -> added -7.3 / -18.6 ms;
+  CPU cost 1.86 ms; concurrency 1 added p95 0.7 / p99 4.2 ms. ~30 min. Sizing note in docs/architecture.md
+  section 1. Noise at 70% utilization is +-80 ms between short runs: use the full window.
+- **Slow ledger L2** (7.66, `test_gateway_slow_ledger.py`): conformance `Replica` clone with
+  `KEYCONNECT_REDIS_URL` on `fake_provider/delay_proxy.py` (throwaway container on the slot network; delays every
+  redis answer, not the connection handshake, which redis-py runs under the 500 ms connect timeout).
+  `kcstack.replica_class()` loads the conformance `Replica` by path (also used by the perf test).
+- **Metadata writes L2** (3.16, 3.67, `test_gateway_metadata_writes.py`), on the accounts overlay
+  (`accounts_compose.yaml`): uses WP-accounts' fixtures/helpers (`_claude`, `_refresh`, `fault`).
+- **P101** (3.72): existing test passes on a fresh slot (20 keys, both replicas 401 within 60 s).
+- **Security review 14.2 follow-ups (parent)**: count_tokens through `outbound.fetch` (https, the api_base host,
+  public pinned address, no redirects, 1 MB; L1 http / private / metadata / redirect refused) `bfc63b2`; plugin
+  logscrub redacts `gh[pousr]_`, `AIza`, `ya29.`, `tid=` (L1) `f8a8ac6`; redis-kc key
+  `api_logout_jti` = `kc:api:logoutjti:{jti}` (STRING, 300 s, writer api WP-websec) `6953a3b`.
+  **For WP-websec:** use `keys.api_logout_jti(jti=...)` with `SET NX EX 300` in `backchannel_logout` (taken =
+  replay, 400) and update the 14.2 Resolution rows (L1 plugin half, L3 jti, M4 count_tokens follow-up).
+
+### Spec to amend
+- P110 (3.77) / P207 (7.56), "Routing latency budget" / "Gate decisions use the shared ledger": the budget is
+  KeyConnect's ADDED latency, not "strategy + reservation time" (that number includes event-loop queueing at
+  load). Definition (parent): against 2 plugin-off clones of the LiteLLM container (same image, database,
+  deployments, no KeyConnect callback), phases alternated; (a) each mode's capacity measured (closed loop, 50 per
+  replica, 30 s), then an open loop at 70% of that mode's own capacity, at most 50 in flight per replica, 10 min
+  per mode: p95(on) - p95(off) <= 10 ms, p99 difference <= 25 ms, plugin CPU cost (cgroup CPU per request, on -
+  off) <= 3 ms, capacity cost reported; (b) concurrency 1 per replica: added p95 <= 10, p99 <= 25 ms. One worker per
+  container (D16); scaling by replicas. Why: a closed loop of 50 per replica with an instant provider is deep
+  saturation (latency = concurrency x CPU per request), and at 70% of the plugin-off capacity the plugin-on replica
+  runs at ~85% utilization, where the single-worker tail dominates (+315 ms p95 measured).
+- X231 (7.66): the "under" phase delays 490 ms, not 499: the proxy hop adds about 1 ms, so 499 ms of delay is seen
+  as 500+ ms and times out (measured: 499 always degraded, 490 passes).
+
+### Next, in order
+1. 3.95 readiness endpoint (WP-websec/WP-release), 3.78 (P111), 3.73 (P103, 30 + 10 min), 7.53 (70 min, SIGKILL
+   a replica every 10 min), 7.54 (fake clock, 2 h), 7.55 (30 min). Run them on a fresh slot (`down -v`): the perf
+   runs leave ~300k LiteLLM spend rows and `/key/delete` then takes > 60 s (P101 hung on the bloated slot).
+2. 3.32, 3.35, 3.86, 3.87, 7.57 (L3); 3.58/3.93 are CI (WP-release wiring).
+3. Umbrellas 3.1 (3.58/3.93 open), 3.2 (3.78), 3.3 (3.73, 3.95), 7.2 (7.55) once those are ticked.
+4. Optional perf: fold `load_caller` into `kc_view` and pipeline the finish path (settle, attribution,
+   cooldown_clear, XADD): ~4 fewer round trips (~0.5 ms CPU) per request.
+
+### Known failures (not WP-gateway)
+- None: `uv run pytest server -q` 970 passed; ruff, ruff format, mypy clean.
