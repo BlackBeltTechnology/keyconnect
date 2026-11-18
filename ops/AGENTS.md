@@ -14,6 +14,7 @@ Docker Compose stack and operator scripts (design D16).
 | `dev-env.sh` | Writes `ops/.env` (random dev secrets, `KEYCONNECT_DOMAIN=localhost`) and `ops/.backup-identity.txt` if absent; on an existing `.env` appends only the template keys it lacks (rerun after pulling new secrets). |
 | `keycloak/Dockerfile` | Keycloak by digest, `kc.sh build` (postgres, health, `/auth` path) with theme + SPI, realm export copied to `data/import`, `start --optimized --import-realm` (existing realm kept). |
 | `keycloak/realm/keyconnect-realm.json` | Realm `keyconnect` (WP-sync): session values, `keyconnect-admin` composite (realm-management manage-users, view-users, query-groups, query-users), clients `kc-web`/`kc-gate`/`litellm-admin` (confidential), `kc-desktop` (public, loopback), `kc-sync` (service account, view-only). `${KC_REALM_*}` and client secrets are env placeholders. |
+| `keycloak/theme/keyconnect/` | KeyConnect login theme (WP-theme), see its `AGENTS.md`. |
 | `litellm/Dockerfile` | `FROM` LiteLLM 1.109.1 digest + `keyconnect-plugin` wheel via `uv pip install --no-deps`; one worker; config `/app/keyconnect-config.yaml`. |
 | `litellm/config.yaml` | No static models; `drop_params: false`, `num_retries: 0`, `disable_cooldowns: true`, `store_prompts_in_spend_logs: false`, `store_model_in_db: true`. |
 | `postgres/init-databases.sh` | Creates roles + DBs litellm, keyconnect, keycloak from `PG_PASSWORD_*`. |
