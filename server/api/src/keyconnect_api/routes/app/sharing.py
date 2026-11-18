@@ -5,14 +5,25 @@ recorded in one transaction; amounts are percent (step 5) or USD per rolling 7 d
 """
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import timedelta
 from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...auth import AppUser
-from ...errors import not_implemented
+from ...auth import AppUser, Principal
+from ...errors import Code, KeyConnectError
+from ...sharing import asks as asks_mod
+from ...sharing import gifts as gifts_mod
+from ...sharing import hooks, rules, service, views
+from ...sharing import queue as queue_mod
+from ...sharing import settings as settings_mod
+from ...sharing.asks import Refused
 from ..common import Duration, Person, StrictBody, Unit
 
 router = APIRouter()
@@ -110,49 +121,150 @@ class AskAnswered(BaseModel):
     gift: GiftOut | None
 
 
+_CODES = {400: Code.BAD_REQUEST, 404: Code.NOT_FOUND, 409: Code.CONFLICT}
+NEW_GIFT = timedelta(hours=24)
+
+
+def _error(e: Refused) -> KeyConnectError:
+    return KeyConnectError(e.status, _CODES.get(e.status, Code.BAD_REQUEST), e.message)
+
+
+@asynccontextmanager
+async def _tx() -> AsyncIterator[AsyncSession]:
+    """One transaction per call. A refusal still commits work done before it (expiries), then answers the
+    error; the answer is sent after the redis-kc mirror and pub/sub of the commit are written."""
+    async with service.get().sessions() as s:
+        try:
+            yield s
+            await s.commit()
+        except Refused as e:
+            await s.commit()
+            await hooks.settle(s)
+            raise _error(e) from None
+        await hooks.settle(s)
+
+
+def _group(who: Principal) -> str:
+    return who.require_group()
+
+
 @router.put("/api/app/accounts/{account_id}/sharing")
-def set_sharing(account_id: uuid.UUID, body: SharingSettings, who: AppUser) -> SharingSettings:
+async def set_sharing(account_id: uuid.UUID, body: SharingSettings, who: AppUser) -> SharingSettings:
     """Owner only; bounds from the group's sharing rules and the plan type (quota); applies on the next request."""
-    raise not_implemented()
+    _group(who)
+    async with _tx() as s:
+        saved = await settings_mod.save(
+            s, who.user_id, account_id, body.sharing_enabled, body.limit_pct, body.leftovers_enabled
+        )
+    return SharingSettings(
+        sharing_enabled=saved.sharing_enabled, limit_pct=saved.limit_pct, leftovers_enabled=saved.leftovers_enabled
+    )
 
 
 @router.get("/api/app/gifts")
-def gifts(who: AppUser) -> Gifts:
-    raise not_implemented()
+async def gifts(who: AppUser) -> Gifts:
+    _group(who)
+    async with _tx() as s:
+        return Gifts.model_validate(await views.gifts(s, who.user_id))
 
 
 @router.delete("/api/app/gifts/{gift_id}", status_code=204)
-def stop_gift(gift_id: uuid.UUID, who: AppUser) -> None:
-    raise not_implemented()
+async def stop_gift(gift_id: uuid.UUID, who: AppUser) -> None:
+    _group(who)
+    async with _tx() as s:
+        if await gifts_mod.stop(s, gift_id, who.user_id, service.get().now_dt()) is None:
+            raise Refused(404, "No such gift")
+
+
+async def _queue(s: AsyncSession, user_id: str, items: list[str]) -> Queue:
+    from ...db.models import Gift
+
+    since = service.get().now_dt() - NEW_GIFT
+    q = select(Gift.id).where(Gift.receiver_id == user_id, Gift.status != "ended", Gift.approved_at > since)
+    new = {str(g) for g in (await s.execute(q)).scalars()}
+    return Queue(items=[QueueItem.model_validate(views.queue_item(i, new)) for i in items])
 
 
 @router.get("/api/app/queue")
-def queue(who: AppUser) -> Queue:
-    raise not_implemented()
+async def queue(who: AppUser) -> Queue:
+    _group(who)
+    async with _tx() as s:
+        return await _queue(s, who.user_id, await queue_mod.ensure(s, who.user_id))
+
+
+def _item_str(i: QueueItem) -> str:
+    if i.kind == "own" and i.account_id:
+        return f"own:{i.account_id}"
+    if i.kind == "gift" and i.gift_id:
+        return f"gift:{i.gift_id}"
+    if i.kind == "spare" and not i.account_id and not i.gift_id:
+        return rules.SPARE
+    raise Refused(400, "Each item needs its account or gift id")
 
 
 @router.put("/api/app/queue")
-def reorder_queue(body: QueueOrder, who: AppUser) -> Queue:
-    raise not_implemented()
+async def reorder_queue(body: QueueOrder, who: AppUser) -> Queue:
+    _group(who)
+    async with _tx() as s:
+        try:
+            items = await queue_mod.reorder(s, who.user_id, [_item_str(i) for i in body.items])
+        except rules.Invalid as e:
+            raise Refused(400, str(e)) from None
+        return await _queue(s, who.user_id, items)
 
 
 @router.get("/api/app/group/accounts")
-def askable_accounts(who: AppUser) -> list[AskableAccount]:
+async def askable_accounts(who: AppUser) -> list[AskableAccount]:
     """'Ask someone in <group>': other people's accounts that are shared or can take gifts."""
-    raise not_implemented()
+    group = _group(who)
+    async with _tx() as s:
+        rows = await views.askable(s, who.user_id, group, service.get().now_dt())
+    return [AskableAccount.model_validate(r) for r in rows]
 
 
 @router.get("/api/app/asks")
-def asks(who: AppUser) -> Asks:
-    raise not_implemented()
+async def asks(who: AppUser) -> Asks:
+    _group(who)
+    async with _tx() as s:
+        return Asks.model_validate(await views.asks(s, who.user_id, service.get().now_dt()))
+
+
+async def _ask_out(s: AsyncSession, ask_id: uuid.UUID, incoming: bool) -> AskOut:
+    from ...db.models import Account, Ask
+
+    ask = await s.get(Ask, ask_id)
+    assert ask is not None
+    a = await s.get(Account, ask.account_id)
+    assert a is not None
+    people = await asks_mod.store.people(s, {ask.asker_id, ask.owner_id})
+    return AskOut.model_validate(await views.ask_out(s, ask, a, people, incoming, service.get().now_dt()))
 
 
 @router.post("/api/app/asks", status_code=201)
-def create_ask(body: AskCreate, who: AppUser) -> AskOut:
-    raise not_implemented()
+async def create_ask(body: AskCreate, who: AppUser) -> AskOut:
+    group = _group(who)
+    async with _tx() as s:
+        ask = await asks_mod.create(
+            s, who.user_id, group, body.account_id, body.amount, body.duration, body.message, service.get().now_dt()
+        )
+        return await _ask_out(s, ask.id, False)
 
 
 @router.post("/api/app/asks/{ask_id}/answer")
-def answer_ask(ask_id: uuid.UUID, body: AskAnswer, who: AppUser) -> AskAnswered:
+async def answer_ask(ask_id: uuid.UUID, body: AskAnswer, who: AppUser) -> AskAnswered:
     """409 `keyconnect_conflict` when the room left to give changed below the amount."""
-    raise not_implemented()
+    group = _group(who)
+    async with _tx() as s:
+        ask, g = await asks_mod.answer(
+            s, who.user_id, group, ask_id, body.answer == "yes", body.amount, service.get().now_dt()
+        )
+        out = await _ask_out(s, ask.id, False)
+        gift = None
+        if g is not None:
+            from ...db.models import Account
+
+            a = await s.get(Account, g.account_id)
+            assert a is not None
+            people = await asks_mod.store.people(s, {g.giver_id, g.receiver_id})
+            gift = GiftOut.model_validate(await views.gift_out(s, g, a, people))
+        return AskAnswered(ask=out, gift=gift)
