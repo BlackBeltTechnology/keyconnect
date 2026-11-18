@@ -128,6 +128,8 @@ async def askable(session: AsyncSession, user_id: str, group_id: str, now: datet
         reason = asks_mod.why_not_askable(a)
         if reason is None and a.id in open_asks:
             reason = f"Asked for {rules.fmt_amount(open_asks[a.id].amount, open_asks[a.id].unit)}"
+        if reason is None and await asks_mod.said_no_recently(session, user_id, a.id, now):
+            reason = asks_mod.SAID_NO
         if reason is None and not rules.room_ok(await store.room(session, a, r), a.plan, a.weekly_budget_usd):
             reason = asks_mod.NO_ROOM_TO_ASK
         out.append(

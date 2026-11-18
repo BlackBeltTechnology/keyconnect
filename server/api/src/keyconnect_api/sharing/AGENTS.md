@@ -15,10 +15,10 @@ WP-gateway's `Ledger.mirror_apply`. Tests: `server/api/tests/unit/sharing/`.
 | `store.py` | Reads: group rules, provider bound, account lock, live gifts, room, windows/label, people, `group_of`. |
 | `mirror.py` | redis-kc mirror of gifts, account gift sets + sharing fields, queues: `mark` (after commit), `write`, `everything`. |
 | `queue.py` | `queue_items`: `ensure` (normalize + write, user row lock), `reorder` (400 unless exact permutation), `clear`. |
-| `asks.py` | `create` (all acceptance rules), `answer` (account row lock = transactional room check), `close*`, `expire_due`, notification payloads; `Refused(status, message)`. |
+| `asks.py` | `create` (all acceptance rules), `said_no_recently` (24 h after "No thanks", also the askable reason), `answer` (account row lock = transactional room check), `close*`, `expire_due`, notification payloads; `Refused(status, message)`. |
 | `gifts.py` | `create`, `change`, `end` (audit, notify, queue, mirror), `stop`, `expire_due`. |
 | `settings.py` | `save` owner sharing settings (plan features, bounds, minimum from gifts). |
 | `clamp.py` | `apply_bounds(session, group_id)`: lowered highest limit / biggest gift clamp limits and newest gifts, audited and notified. |
 | `ties.py` | Frozen `end_ties` (gifts end, asks close, queue cleared, pins dropped after commit), `account_gone`, `clear_pins`. |
 | `sweep.py` | `tick` (expired asks, ended gifts, event purge), `remirror_all`, `run_forever`. |
-| `views.py` | Route read models: gifts, asks (incoming with `max_give`/`room_ok`), askable accounts, queue items. |
+| `views.py` | Route read models: gifts, asks (incoming with `max_give`/`room_ok`), askable accounts (with the reason an ask is not possible), queue items. |

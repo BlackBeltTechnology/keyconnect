@@ -137,8 +137,14 @@ async def test_repeat_after_no_waits_24_hours(api, world, clock):
     ask = (await _ask(api, a, 10)).json()
     assert (await _answer(api, ask["ask_id"], "no")).status_code == 200
     clock.advance(DAY - 60)
-    assert (await _ask(api, a, 10)).status_code == 409
+    r = await _ask(api, a, 10)
+    assert r.status_code == 409 and r.json()["error"]["message"] == asks.SAID_NO
+    # The askable list says why before the user tries (desktop-client E464).
+    (row,) = (await api.get("/api/app/group/accounts")).json()
+    assert (row["can_ask"], row["reason"]) == (False, "They said no less than a day ago")
     clock.advance(120)
+    (row,) = (await api.get("/api/app/group/accounts")).json()
+    assert (row["can_ask"], row["reason"]) == (True, None)
     assert (await _ask(api, a, 10)).status_code == 201
 
 

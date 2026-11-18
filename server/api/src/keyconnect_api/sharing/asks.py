@@ -30,7 +30,20 @@ class Refused(Exception):
 NOT_AVAILABLE = "Not available right now"
 PAUSED_BY_ADMIN = "Paused by an admin"
 NO_ROOM_TO_ASK = "Not enough room to ask"
+SAID_NO = "They said no less than a day ago"
 NO_ROOM_TO_GIVE = "Not enough room left to give"
+
+
+async def said_no_recently(session: AsyncSession, asker: str, account_id: uuid.UUID, now: datetime) -> bool:
+    """The owner answered "No thanks" to this asker for this account less than a day ago."""
+    last_no = (
+        await session.execute(
+            select(func.max(Ask.answered_at)).where(
+                Ask.asker_id == asker, Ask.account_id == account_id, Ask.status == "no"
+            )
+        )
+    ).scalar_one_or_none()
+    return last_no is not None and now - last_no < timedelta(seconds=rules.NO_REPEAT_AFTER_NO_S)
 
 
 def why_not_askable(a: Account) -> str | None:
@@ -111,13 +124,8 @@ async def create(
         raise Refused(409, "You already asked for this account")
     if len(mine) >= rules.MAX_OPEN_ASKS:
         raise Refused(409, "You have 5 open asks. Wait for an answer first")
-    last_no = (
-        await session.execute(
-            select(func.max(Ask.answered_at)).where(Ask.asker_id == asker, Ask.account_id == a.id, Ask.status == "no")
-        )
-    ).scalar_one_or_none()
-    if last_no is not None and now - last_no < timedelta(seconds=rules.NO_REPEAT_AFTER_NO_S):
-        raise Refused(409, "They said no less than a day ago")
+    if await said_no_recently(session, asker, a.id, now):
+        raise Refused(409, SAID_NO)
     ask = Ask(
         id=uuid.uuid4(),
         group_id=group_id,
