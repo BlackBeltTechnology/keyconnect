@@ -573,7 +573,10 @@ async fn update_check(app: &AppHandle, server: &str) {
         Updated::Failed(e) => ("failed", e),
     };
     let mut me = Value::Null;
-    if let Ok(token) = std::env::var("KC_ACCESS_TOKEN") {
+    if let Some(token) = std::env::var("KC_ACCESS_TOKEN")
+        .ok()
+        .filter(|t| !t.is_empty())
+    {
         let r = crate::api::http_client(Some(Duration::from_secs(15)))
             .get(format!("{server}/api/app/me"))
             .header(crate::api::APP_HEADER, crate::app_version())
