@@ -23,7 +23,9 @@ export function splitBar(a, w, { compact, meId } = {}) {
   const items = [{ kind: "owner", label: compact ? who : `${who} (owner)`, pct: s.owner }, { kind: "grant", label: "Gifts", pct: s.gifts },
     { kind: "public", label: "Group", pct: s.group }, { kind: "outside", label: "Outside KeyConnect", pct: s.outside, keep: true }];
   const label = WINDOW_LABEL[w.window] || w.window;
-  return quotaBar({ label, right: w.used_pct == null ? "Usage unknown" : `${f.pct(s.total)} used`, aria: `${a.label} ${label}`,
+  // stale or missing snapshot (usage-kpis "Usage unknown"): no percentage anywhere, owner-only use
+  if (w.used_pct == null) return quotaBar({ label, right: "Usage unknown, shared use paused", aria: `${a.label} ${label}`, segments: [] });
+  return quotaBar({ label, right: `${f.pct(s.total)} used`, aria: `${a.label} ${label}`,
     segments: items.map((i) => ({ pct: i.pct, kind: i.kind, label: `${i.label}: ${Math.round(i.pct)}%` })),
     meta: quotaKey(items, compact ? null : 100 - s.total) });
 }

@@ -74,7 +74,7 @@ const overview = tabView("Overview", () => `A summary of ${who()} AI usage.`, (d
     <div class="grid grid-4">
       ${statPanel({ label: "Requests", value: f.int(d.requests), delta: d.success_rate == null ? "" : `${pct1(d.success_rate)}% succeeded`, deltaTone: "ok" })}
       ${statPanel({ label: "Tokens", value: tv, unit: tu, sub: d.cache_share == null ? "" : `${Math.round(d.cache_share * 100)}% from prompt cache` })}
-      ${statPanel({ label: "Cost at list price", value: f.usd(d.cost_usd), delta: d.cost_change_pct == null ? "" : `${d.cost_change_pct >= 0 ? "+" : ""}${Math.round(d.cost_change_pct)}% vs previous period` })}
+      ${statPanel({ label: "Cost at list price", value: f.usd(d.cost_usd), delta: d.cost_change_pct == null ? `${dash} vs previous period` : `${d.cost_change_pct >= 0 ? "+" : ""}${Math.round(d.cost_change_pct)}% vs previous period` })}
       ${statPanel({ label: "Time to first token, p50", value: num(d.ttft_p50_ms, Math.round), unit: d.ttft_p50_ms == null ? "" : "ms", sub: d.ttft_p95_ms == null ? "" : `p95 ${f.ms(d.ttft_p95_ms)}` })}
     </div>
     <div class="grid grid-3">
