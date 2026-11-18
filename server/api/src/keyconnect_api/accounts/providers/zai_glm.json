@@ -1,0 +1,17 @@
+{
+  "id": "zai_glm",
+  "version": 1,
+  "name": "Z.ai GLM",
+  "family": "zai",
+  "login": "api_key",
+  "plan": "subscription_window",
+  "defaultFeeUsd": 15,
+  "deployment": {
+    "modelPrefix": "zai",
+    "litellmModel": "anthropic/*",
+    "apiBase": "https://api.z.ai/api/anthropic"
+  },
+  "unverified": [
+    "login (spec says provider login; key paste per parent decision)"
+  ]
+}

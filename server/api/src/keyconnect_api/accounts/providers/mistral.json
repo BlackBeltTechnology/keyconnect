@@ -1,0 +1,12 @@
+{
+  "id": "mistral",
+  "version": 1,
+  "name": "Mistral",
+  "family": "mistral",
+  "login": "api_key",
+  "plan": "metered",
+  "deployment": {
+    "modelPrefix": "mistral",
+    "litellmModel": "mistral/*"
+  }
+}

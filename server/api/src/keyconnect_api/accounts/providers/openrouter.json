@@ -1,0 +1,13 @@
+{
+  "id": "openrouter",
+  "version": 1,
+  "name": "OpenRouter",
+  "family": "openrouter",
+  "login": "api_key",
+  "plan": "prepaid",
+  "apiKeyPrefix": "sk-or-",
+  "deployment": {
+    "modelPrefix": "openrouter",
+    "litellmModel": "openrouter/*"
+  }
+}

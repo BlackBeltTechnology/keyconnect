@@ -1,0 +1,13 @@
+{
+  "id": "openai_api",
+  "version": 1,
+  "name": "OpenAI API",
+  "family": "openai",
+  "login": "api_key",
+  "plan": "metered",
+  "apiKeyPrefix": "sk-",
+  "deployment": {
+    "modelPrefix": "openai",
+    "litellmModel": "openai/*"
+  }
+}

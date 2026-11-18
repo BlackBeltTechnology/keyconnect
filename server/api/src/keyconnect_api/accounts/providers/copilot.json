@@ -1,0 +1,56 @@
+{
+  "id": "copilot",
+  "version": 1,
+  "name": "GitHub Copilot",
+  "family": "github-copilot",
+  "login": "device",
+  "plan": "subscription_requests",
+  "defaultFeeUsd": 10,
+  "device": {
+    "deviceCodeUrl": "https://github.com/login/device/code",
+    "tokenUrl": "https://github.com/login/oauth/access_token",
+    "clientId": "Iv1.b507a08c87ecfe98",
+    "scope": "read:user",
+    "headers": {
+      "User-Agent": "GitHubCopilotChat/0.35.0"
+    }
+  },
+  "exchange": {
+    "url": "https://api.github.com/copilot_internal/v2/token",
+    "headers": {
+      "User-Agent": "GitHubCopilotChat/0.35.0",
+      "Editor-Version": "vscode/1.107.0",
+      "Editor-Plugin-Version": "copilot-chat/0.35.0",
+      "Copilot-Integration-Id": "vscode-chat"
+    }
+  },
+  "identity": {
+    "source": "userinfo",
+    "path": [
+      "id"
+    ],
+    "url": "https://api.github.com/user",
+    "headers": {
+      "User-Agent": "GitHubCopilotChat/0.35.0"
+    }
+  },
+  "deployment": {
+    "modelPrefix": "github-copilot",
+    "litellmModel": "openai/*",
+    "apiBase": "https://api.githubcopilot.com",
+    "apiBaseFromExchange": [
+      "endpoints",
+      "api"
+    ],
+    "extraHeaders": {
+      "copilot-integration-id": "vscode-chat",
+      "editor-version": "vscode/1.107.0",
+      "editor-plugin-version": "copilot-chat/0.35.0",
+      "openai-intent": "conversation-panel",
+      "x-github-api-version": "2025-04-01"
+    }
+  },
+  "quota": {
+    "usageUrl": "https://api.github.com/copilot_internal/user"
+  }
+}

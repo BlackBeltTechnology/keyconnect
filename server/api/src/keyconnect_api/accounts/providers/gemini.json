@@ -1,0 +1,42 @@
+{
+  "id": "gemini",
+  "version": 1,
+  "name": "Gemini",
+  "family": "google",
+  "login": "browser",
+  "plan": "subscription_window",
+  "defaultFeeUsd": 20,
+  "oauth": {
+    "authorizeUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+    "tokenUrl": "https://oauth2.googleapis.com/token",
+    "clientId": "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com",
+    "clientSecret": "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",
+    "scopes": "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile",
+    "loopback": {
+      "port": 8085,
+      "path": "/oauth2callback"
+    },
+    "tokenFormat": "form",
+    "extraAuthorize": {
+      "access_type": "offline",
+      "prompt": "consent"
+    }
+  },
+  "identity": {
+    "source": "userinfo",
+    "path": [
+      "id"
+    ],
+    "url": "https://www.googleapis.com/oauth2/v2/userinfo"
+  },
+  "deployment": {
+    "modelPrefix": "google",
+    "litellmModel": "kc_gemini_code_assist/*",
+    "customLlmProvider": "kc_gemini_code_assist",
+    "apiBase": "https://cloudcode-pa.googleapis.com"
+  },
+  "unverified": [
+    "loopback.port",
+    "deployment (needs the plugin CustomLLM kc_gemini_code_assist)"
+  ]
+}

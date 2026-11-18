@@ -1,0 +1,49 @@
+{
+  "id": "claude",
+  "version": 1,
+  "name": "Claude",
+  "family": "anthropic",
+  "login": "browser",
+  "plan": "subscription_window",
+  "defaultFeeUsd": 20,
+  "oauth": {
+    "authorizeUrl": "https://claude.ai/oauth/authorize",
+    "tokenUrl": "https://platform.claude.com/v1/oauth/token",
+    "clientId": "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+    "scopes": "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload",
+    "loopback": {
+      "port": 53692,
+      "path": "/callback"
+    },
+    "tokenFormat": "json",
+    "sendState": true,
+    "extraAuthorize": {
+      "code": "true"
+    }
+  },
+  "identity": {
+    "source": "token",
+    "path": [
+      "account",
+      "uuid"
+    ]
+  },
+  "refresh": {
+    "refreshTokenLifetimeS": 2592000
+  },
+  "deployment": {
+    "modelPrefix": "anthropic",
+    "litellmModel": "anthropic/*"
+  },
+  "quota": {
+    "headers": "anthropic_unified",
+    "usageUrl": "https://api.anthropic.com/api/oauth/usage",
+    "usageHeaders": {
+      "anthropic-beta": "oauth-2025-04-20"
+    }
+  },
+  "unverified": [
+    "refresh.refreshTokenLifetimeS",
+    "quota.usageUrl"
+  ]
+}

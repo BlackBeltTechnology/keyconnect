@@ -1,0 +1,13 @@
+{
+  "id": "deepseek",
+  "version": 1,
+  "name": "DeepSeek",
+  "family": "deepseek",
+  "login": "api_key",
+  "plan": "metered",
+  "apiKeyPrefix": "sk-",
+  "deployment": {
+    "modelPrefix": "deepseek",
+    "litellmModel": "deepseek/*"
+  }
+}

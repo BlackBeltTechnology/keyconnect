@@ -1,0 +1,29 @@
+{
+  "id": "kimi",
+  "version": 1,
+  "name": "Kimi",
+  "family": "moonshot",
+  "login": "device",
+  "plan": "subscription_window",
+  "defaultFeeUsd": 19,
+  "device": {
+    "deviceCodeUrl": "https://auth.kimi.com/api/oauth/device_authorization",
+    "tokenUrl": "https://auth.kimi.com/api/oauth/token",
+    "clientId": "17e5f671-d194-4dfb-9706-5516cb48c098"
+  },
+  "identity": {
+    "source": "access_jwt",
+    "path": [
+      "sub"
+    ]
+  },
+  "deployment": {
+    "modelPrefix": "moonshotai",
+    "litellmModel": "openai/*",
+    "apiBase": "https://api.kimi.com/coding/v1"
+  },
+  "unverified": [
+    "identity.path",
+    "defaultFeeUsd"
+  ]
+}

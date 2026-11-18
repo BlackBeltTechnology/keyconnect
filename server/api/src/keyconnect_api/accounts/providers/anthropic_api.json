@@ -1,0 +1,13 @@
+{
+  "id": "anthropic_api",
+  "version": 1,
+  "name": "Anthropic API",
+  "family": "anthropic",
+  "login": "api_key",
+  "plan": "metered",
+  "apiKeyPrefix": "sk-ant-",
+  "deployment": {
+    "modelPrefix": "anthropic",
+    "litellmModel": "anthropic/*"
+  }
+}

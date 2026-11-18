@@ -1,0 +1,81 @@
+"""Account <-> LiteLLM deployment (D1, litellm-admin, spikes 2.3, 2.5, 2.10, 2.13).
+
+One wildcard deployment per account: `model_name = <modelPrefix>/*`, `litellm_params.model` from the
+definition. The credential goes only in `litellm_params.api_key` (never `extra_headers`, 2.13). ChatGPT
+carries `custom_llm_provider: chatgpt` (2.10); Copilot is an `openai/` deployment with the Copilot headers
+and the exchange's `api_base`. A refresh writes only `api_key` and `kc_token_expires` in one
+`/model/update` (G33); `kc_*` fields change only with account state.
+"""
+
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..litellm_admin.client import LiteLLM
+from .definitions import Definition
+
+
+def deployment_id(account_id: str) -> str:
+    return f"kc-acct-{account_id}"
+
+
+def model_info(
+    *,
+    dep_id: str,
+    account_id: str,
+    owner: str,
+    group: str | None,
+    plan: str,
+    status: str,
+    models: list[str],
+    token_expires_ms: int | None,
+    paused_by: str | None = None,
+) -> dict[str, Any]:
+    info: dict[str, Any] = {
+        "id": dep_id,
+        "kc_account": account_id,
+        "kc_owner": owner,
+        "kc_group": group or "",
+        "kc_plan": plan,
+        "kc_token_expires": token_expires_ms or 0,
+        "kc_status": status,
+        "kc_models": sorted(models),
+    }
+    if paused_by == "keyconnect":
+        info["kc_paused_by"] = "keyconnect"
+    return info
+
+
+def new_body(d: Definition, api_key: str, info: dict[str, Any], api_base: str | None = None) -> dict[str, Any]:
+    params: dict[str, Any] = {"model": d.deployment.litellm_model, "api_key": api_key}
+    if d.deployment.custom_llm_provider:
+        params["custom_llm_provider"] = d.deployment.custom_llm_provider
+    base = api_base or d.deployment.api_base
+    if base:
+        params["api_base"] = base
+    if d.deployment.extra_headers:
+        params["extra_headers"] = dict(d.deployment.extra_headers)
+    return {"model_name": f"{d.deployment.model_prefix}/*", "litellm_params": params, "model_info": info}
+
+
+def token_body(dep_id: str, api_key: str, token_expires_ms: int | None) -> dict[str, Any]:
+    return {
+        "model_info": {"id": dep_id, "kc_token_expires": token_expires_ms or 0},
+        "litellm_params": {"api_key": api_key},
+    }
+
+
+def state_body(dep_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+    return {"model_info": {"id": dep_id, **fields}, "litellm_params": {}}
+
+
+async def create(session: AsyncSession, ll: LiteLLM, dep_id: str, body: dict[str, Any]) -> None:
+    await ll.write(session, "deployment", dep_id, "new", "/model/new", body)
+
+
+async def update(session: AsyncSession, ll: LiteLLM, dep_id: str, body: dict[str, Any]) -> None:
+    await ll.write(session, "deployment", dep_id, "update", "/model/update", body)
+
+
+async def delete(session: AsyncSession, ll: LiteLLM, dep_id: str) -> None:
+    await ll.write(session, "deployment", dep_id, "delete", "/model/delete", {"id": dep_id})

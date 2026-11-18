@@ -1,0 +1,232 @@
+"""Fake provider OAuth server (WP-accounts): token endpoint (authorization code + PKCE check, refresh with
+rotation), RFC 8628 device code, Copilot token exchange and userinfo, for every provider definition.
+
+Routes by path shape, not host, so one instance stands in for every provider: L1 mounts `app` with
+`httpx.ASGITransport` (any URL reaches it); L2 serves it with uvicorn. Test control is in-process
+(`approve`, `script`, `revoke`, `calls`) or over `/_control/*` for a served instance.
+"""
+
+import base64
+import json
+import secrets
+import time
+from typing import Any
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+import anyio
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from keyconnect_api.accounts.oauth import challenge_of
+
+
+def jwt(claims: dict[str, Any]) -> str:
+    enc = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
+    return f"eyJhbGciOiJub25lIn0.{enc}.sig"
+
+
+class FakeOAuth:
+    def __init__(self) -> None:
+        self.reset()
+        self.app = self._build()
+
+    def reset(self) -> None:
+        self.codes: dict[str, dict[str, Any]] = {}
+        self.refresh_tokens: dict[str, str] = {}  # refresh -> provider account id
+        self.access_tokens: dict[str, str] = {}  # access -> provider account id
+        self.github_tokens: dict[str, str] = {}
+        self.revoked: set[str] = set()
+        self.devices: dict[str, dict[str, Any]] = {}
+        self.scripts: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+        self.delay_s: dict[str, float] = {}
+        self.calls: list[dict[str, Any]] = []
+        self.expires_in = 28800
+        self.copilot_expires_in = 1800
+        self.rotate = True
+        self.access_prefix = "sk-ant-oat01-"
+
+    # ------------------------------------------------------------ test control
+    def approve(self, authorize_url: str, account: str = "acct-1") -> str:
+        """Plays the browser: the user signs in as `account`; returns the loopback redirect URL."""
+        q = {k: v[0] for k, v in parse_qs(urlsplit(authorize_url).query).items()}
+        code = secrets.token_urlsafe(12)
+        self.codes[code] = {"challenge": q["code_challenge"], "account": account, "client_id": q["client_id"]}
+        return f"{q['redirect_uri']}?{urlencode({'code': code, 'state': q['state']})}"
+
+    def device_approve(self, user_code: str, account: str = "acct-1", pending_polls: int = 0) -> None:
+        for d in self.devices.values():
+            if d["user_code"] == user_code:
+                d.update(account=account, pending=pending_polls)
+
+    def device_script(self, user_code: str, answers: list[str]) -> None:
+        """Answers for the next polls of that device code: authorization_pending|slow_down|access_denied|..."""
+        for d in self.devices.values():
+            if d["user_code"] == user_code:
+                d["script"] = list(answers)
+
+    def script(self, kind: str, *answers: tuple[int, dict[str, Any]]) -> None:
+        """Next answers for `kind` (code|refresh|device_start|exchange|userinfo), before normal behaviour."""
+        self.scripts.setdefault(kind, []).extend(answers)
+
+    def revoke(self, refresh_token: str) -> None:
+        self.revoked.add(refresh_token)
+
+    def count(self, kind: str, path: str | None = None) -> int:
+        return sum(1 for c in self.calls if c["kind"] == kind and (path is None or c["path"] == path))
+
+    # ------------------------------------------------------------ token minting
+    def _pair(self, account: str, refresh: bool = True) -> dict[str, Any]:
+        access = self.access_prefix + secrets.token_urlsafe(16)
+        if self.access_prefix == "jwt":
+            access = jwt({"sub": account, "n": secrets.token_hex(4)})
+        self.access_tokens[access] = account
+        body: dict[str, Any] = {
+            "access_token": access,
+            "token_type": "Bearer",
+            "expires_in": self.expires_in,
+            "id_token": jwt({"sub": account, "email": f"{account}@example.com"}),
+            "account": {"uuid": account, "email_address": f"{account}@example.com"},
+        }
+        if refresh:
+            rt = "rt-" + secrets.token_urlsafe(16)
+            self.refresh_tokens[rt] = account
+            body["refresh_token"] = rt
+        return body
+
+    # ------------------------------------------------------------ app
+    def _build(self) -> FastAPI:
+        app = FastAPI()
+        fake = self
+
+        async def _record(request: Request, kind: str) -> dict[str, Any]:
+            raw = await request.body()
+            ctype = request.headers.get("content-type", "")
+            if "json" in ctype and raw:
+                body = json.loads(raw)
+            else:
+                body = {k: v[0] for k, v in parse_qs(raw.decode()).items()}
+            fake.calls.append(
+                {
+                    "kind": kind,
+                    "path": request.url.path,
+                    "host": request.url.hostname,
+                    "body": body,
+                    "auth": request.headers.get("authorization"),
+                    "t": time.time(),
+                }
+            )
+            if fake.delay_s.get(kind):
+                await anyio.sleep(fake.delay_s[kind])
+            return body
+
+        def _scripted(kind: str) -> JSONResponse | None:
+            s = fake.scripts.get(kind)
+            if s:
+                status, body = s.pop(0)
+                return JSONResponse(body, status_code=status)
+            return None
+
+        def _err(error: str, status: int = 400) -> JSONResponse:
+            return JSONResponse({"error": error}, status_code=status)
+
+        @app.post("/_control/reset")
+        async def _reset() -> dict:
+            fake.reset()
+            return {}
+
+        @app.post("/_control/approve")
+        async def _approve(request: Request) -> dict:
+            b = await request.json()
+            return {"redirect_url": fake.approve(b["authorize_url"], b.get("account", "acct-1"))}
+
+        @app.post("/_control/script")
+        async def _script(request: Request) -> dict:
+            b = await request.json()
+            fake.script(b["kind"], *[(a[0], a[1]) for a in b["answers"]])
+            if "delay_s" in b:
+                fake.delay_s[b["kind"]] = b["delay_s"]
+            for k in ("expires_in", "rotate", "access_prefix"):
+                if k in b:
+                    setattr(fake, k, b[k])
+            return {}
+
+        @app.get("/_control/calls")
+        async def _calls() -> list:
+            return [{k: v for k, v in c.items() if k != "t"} for c in fake.calls]
+
+        @app.post("/{path:path}")
+        async def post(path: str, request: Request) -> JSONResponse:
+            if "device" in path:  # device code start (GitHub /login/device/code, Kimi device_authorization)
+                await _record(request, "device_start")
+                if r := _scripted("device_start"):
+                    return r
+                dc, uc = secrets.token_urlsafe(16), f"{secrets.randbelow(10**4):04d}-{secrets.randbelow(10**4):04d}"
+                fake.devices[dc] = {"user_code": uc, "account": None, "pending": 0, "script": []}
+                return JSONResponse(
+                    {
+                        "device_code": dc,
+                        "user_code": uc,
+                        "verification_uri": "https://github.com/login/device",
+                        "interval": 5,
+                        "expires_in": 900,
+                    }
+                )
+            body = await _record(request, "token")
+            grant = body.get("grant_type")
+            kind = {"authorization_code": "code", "refresh_token": "refresh"}.get(grant or "", "device_poll")
+            fake.calls[-1]["kind"] = kind
+            if r := _scripted(kind):
+                return r
+            if grant == "authorization_code":
+                c = fake.codes.pop(body.get("code", ""), None)
+                if c is None or challenge_of(body.get("code_verifier", "")) != c["challenge"]:
+                    return _err("invalid_grant")
+                return JSONResponse(fake._pair(c["account"]))
+            if grant == "refresh_token":
+                rt = body.get("refresh_token", "")
+                if rt in fake.revoked or rt not in fake.refresh_tokens:
+                    return _err("invalid_grant")
+                account = fake.refresh_tokens[rt]
+                pair = fake._pair(account, refresh=fake.rotate)
+                if fake.rotate:
+                    fake.revoked.add(rt)
+                return JSONResponse(pair)
+            d = fake.devices.get(body.get("device_code", ""))
+            if d is None:
+                return _err("expired_token")
+            if d["script"]:
+                return _err(d["script"].pop(0))
+            if d["account"] is None or d["pending"] > 0:
+                d["pending"] = max(0, d["pending"] - 1)
+                return _err("authorization_pending")
+            pair = fake._pair(d["account"])
+            fake.github_tokens[pair["access_token"]] = d["account"]
+            return JSONResponse(pair)
+
+        @app.get("/{path:path}")
+        async def get(path: str, request: Request) -> JSONResponse:
+            auth = request.headers.get("authorization", "").split(" ", 1)[-1]
+            if path.endswith("copilot_internal/v2/token"):
+                await _record(request, "exchange")
+                if r := _scripted("exchange"):
+                    return r
+                if auth in fake.revoked or auth not in fake.access_tokens:
+                    return JSONResponse({"message": "Bad credentials"}, status_code=401)
+                tok = "tid=" + secrets.token_hex(8) + ";exp=1"
+                fake.access_tokens[tok] = fake.access_tokens[auth]
+                return JSONResponse(
+                    {
+                        "token": tok,
+                        "expires_at": int(time.time()) + fake.copilot_expires_in,
+                        "refresh_in": 1500,
+                        "endpoints": {"api": "https://api.individual.githubcopilot.com"},
+                    }
+                )
+            await _record(request, "userinfo")
+            if r := _scripted("userinfo"):
+                return r
+            account = fake.access_tokens.get(auth)
+            if account is None:
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            return JSONResponse({"id": account, "email": f"{account}@example.com", "sub": account})
+
+        return app
