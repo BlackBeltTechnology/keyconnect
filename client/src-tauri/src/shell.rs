@@ -476,49 +476,117 @@ fn register_notification_actions(app: &AppHandle) {
 
 /* ---------- updates ---------- */
 
+/// Result of one update check (the periodic check and `--update-check` share it).
+enum Updated {
+    Nothing,
+    /// .deb/.rpm with a newer version offered: show the notice, download nothing.
+    Notice,
+    Installed(String),
+    Failed(String),
+}
+
 async fn check_updates(app: &AppHandle) {
-    use tauri_plugin_updater::UpdaterExt;
     let shell = app.state::<Shell>().inner().clone();
     let Some(api) = shell.lock().await.conn.as_ref().map(|c| c.api.clone()) else {
         return;
     };
+    match update(app, &api).await {
+        Updated::Notice => {
+            shell
+                .lock()
+                .await
+                .notices
+                .push(updates::DEB_RPM_NOTICE.into());
+            push_status(app).await;
+        }
+        Updated::Installed(_) => app.restart(),
+        Updated::Nothing | Updated::Failed(_) => {}
+    }
+}
+
+async fn update(app: &AppHandle, api: &Api) -> Updated {
+    use tauri_plugin_updater::UpdaterExt;
     let bundle = tauri::utils::platform::bundle_type()
         .map(|b| format!("{b:?}").to_lowercase())
         .unwrap_or_default();
     if !updates::self_update(&bundle) {
         // .deb/.rpm: tell, never install (needs root; spike 2.15).
-        if let Ok(m) = api.update_manifest().await {
-            if updates::evaluate(crate::app_version(), &m.version) == updates::Decision::Install {
-                shell
-                    .lock()
-                    .await
-                    .notices
-                    .push(updates::DEB_RPM_NOTICE.into());
-                push_status(app).await;
+        return match api.update_manifest().await {
+            Ok(m)
+                if updates::evaluate(crate::app_version(), &m.version)
+                    == updates::Decision::Install =>
+            {
+                Updated::Notice
+            }
+            Ok(_) => Updated::Nothing,
+            Err(e) => Updated::Failed(e.to_string()),
+        };
+    }
+    let cfg = match Api::new(api.base(), None).public_config().await {
+        Ok(c) => c,
+        Err(e) => return Updated::Failed(e.to_string()),
+    };
+    let updater = url::Url::parse(&cfg.update_manifest_url)
+        .map_err(|e| e.to_string())
+        .and_then(|endpoint| {
+            app.updater_builder()
+                .endpoints(vec![endpoint])
+                .and_then(|b| b.header(crate::api::APP_HEADER, crate::app_version()))
+                .and_then(|b| b.build())
+                .map_err(|e| e.to_string())
+        });
+    let updater = match updater {
+        Ok(u) => u,
+        Err(e) => return Updated::Failed(e),
+    };
+    match updater.check().await {
+        Ok(Some(u))
+            if updates::evaluate(crate::app_version(), &u.version)
+                == updates::Decision::Install =>
+        {
+            // The plugin checks the minisign signature of the download before installing anything.
+            match u.download_and_install(|_, _| {}, || {}).await {
+                Ok(()) => Updated::Installed(u.version.clone()),
+                Err(e) => Updated::Failed(e.to_string()),
             }
         }
-        return;
+        Ok(_) => Updated::Nothing, // never downgrade, even with a valid signature
+        Err(e) => Updated::Failed(e.to_string()),
     }
-    let Ok(cfg) = Api::new(api.base(), None).public_config().await else {
-        return;
+}
+
+/// `--update-check <server>`: one update check with this build's updater against `server`, one JSON line on
+/// stdout, exit 0 without restarting (L2 updater tests on real bundles). With `KC_ACCESS_TOKEN` set it then makes
+/// one `/api/app/me` call and reports its status (the app still works after a failed update).
+fn update_check_arg() -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    let i = args.iter().position(|a| a == "--update-check")?;
+    args.get(i + 1).cloned()
+}
+
+async fn update_check(app: &AppHandle, server: &str) {
+    let bundle = tauri::utils::platform::bundle_type().map(|b| format!("{b:?}").to_lowercase());
+    let (result, detail) = match update(app, &Api::new(server, None)).await {
+        Updated::Nothing => ("none", String::new()),
+        Updated::Notice => ("notice", updates::DEB_RPM_NOTICE.to_string()),
+        Updated::Installed(v) => ("installed", v),
+        Updated::Failed(e) => ("failed", e),
     };
-    let Ok(endpoint) = url::Url::parse(&cfg.update_manifest_url) else {
-        return;
-    };
-    let updater = app
-        .updater_builder()
-        .endpoints(vec![endpoint])
-        .and_then(|b| b.header(crate::api::APP_HEADER, crate::app_version()))
-        .and_then(|b| b.build());
-    let Ok(updater) = updater else { return };
-    if let Ok(Some(update)) = updater.check().await {
-        if updates::evaluate(crate::app_version(), &update.version) != updates::Decision::Install {
-            return; // never downgrade, even with a valid signature
-        }
-        if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
-            app.restart();
-        }
+    let mut me = Value::Null;
+    if let Ok(token) = std::env::var("KC_ACCESS_TOKEN") {
+        let r = crate::api::http_client(Some(Duration::from_secs(15)))
+            .get(format!("{server}/api/app/me"))
+            .header(crate::api::APP_HEADER, crate::app_version())
+            .bearer_auth(token)
+            .send()
+            .await;
+        me = r.map_or(json!(0), |r| json!(r.status().as_u16()));
     }
+    println!(
+        "{}",
+        json!({"version": crate::app_version(), "bundle": bundle, "result": result, "detail": detail, "me": me})
+    );
+    app.exit(0);
 }
 
 /* ---------- commands for the bundled view ---------- */
@@ -869,6 +937,11 @@ pub fn run() {
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no dock window
+            if let Some(server) = update_check_arg() {
+                let h = app.handle().clone();
+                tauri::async_runtime::spawn(async move { update_check(&h, &server).await });
+                return Ok(());
+            }
             let path = app.path().app_config_dir()?.join("settings.json");
             let shared = Shared {
                 settings: Settings::load(&path),

@@ -22,7 +22,25 @@ fn main() {
     let code = generate(&spec);
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("api_generated.rs");
     std::fs::write(out, code).expect("write api_generated.rs");
+    stamp_version();
     tauri_build::build()
+}
+
+/// Release builds set the version with `tauri build --config '{"version": ...}'`, which the CLI hands to cargo as
+/// `TAURI_CONFIG`; `app_version()` reports it (an explicit `KC_APP_VERSION` wins).
+fn stamp_version() {
+    println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
+    println!("cargo:rerun-if-env-changed=KC_APP_VERSION");
+    if std::env::var("KC_APP_VERSION").is_ok_and(|v| !v.is_empty()) {
+        return;
+    }
+    let version = std::env::var("TAURI_CONFIG")
+        .ok()
+        .and_then(|c| serde_json::from_str::<Value>(&c).ok())
+        .and_then(|c| c["version"].as_str().map(String::from));
+    if let Some(v) = version {
+        println!("cargo:rustc-env=KC_APP_VERSION={v}");
+    }
 }
 
 const OPS_PREFIXES: [&str; 3] = ["/api/app/", "/api/public/", "/updates/latest.json"];
