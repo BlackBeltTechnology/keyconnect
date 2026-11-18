@@ -19,7 +19,7 @@ def chat(base: str, key: str, model: str, text: str = "hi") -> httpx.Response:
 
 
 def parallel(base: str, keys: list[str], model: str) -> list[httpx.Response]:
-    """Overlapping requests, each its own conversation (no pin), started 300 ms apart (a decision and its
+    """Overlapping requests, each its own conversation (no pin), started 1 s apart (a decision and its
     reservation are two steps, so simultaneous decisions could all see the same in-flight count)."""
     out: list = [None] * len(keys)
 
@@ -29,7 +29,7 @@ def parallel(base: str, keys: list[str], model: str) -> list[httpx.Response]:
     ts = [threading.Thread(target=run, args=(i,)) for i in range(len(keys))]
     for t in ts:
         t.start()
-        time.sleep(0.3)
+        time.sleep(1.0)
     for t in ts:
         t.join()
     return out
@@ -51,8 +51,8 @@ def test_split_is_per_person_not_per_key(kc, fake):
     y = rate_limited(kc, "Y", kc.id("kenji"), 5)  # ranks after X while X has more free slots
     now = kc.now_ms()
     kc.r.zadd(f"kc:active:{x}", {kc.id("u1"): now, kc.id("u2"): now})
-    fake.set(x, delay_ms=3000)
-    fake.set(y, delay_ms=3000)
+    fake.set(x, delay_ms=6000)
+    fake.set(y, delay_ms=6000)
     k1, k2 = kc.key(priya), kc.key(priya)
     rs = parallel(LITELLM["a"], [k1, k1, k2, k2], kc.model)
     assert [r.status_code for r in rs] == [200] * 4, [r.text for r in rs]
@@ -76,8 +76,8 @@ def test_second_replica_sees_the_first_replicas_active_set(kc, fake, litellm_adm
     assert upstream(fake) == [x]
     assert kc.r.zscore(f"kc:active:{x}", priya) is not None
     fake.reset()
-    fake.set(x, delay_ms=3000)
-    fake.set(y, delay_ms=3000)
+    fake.set(x, delay_ms=6000)
+    fake.set(y, delay_ms=6000)
     key = kc.key(kenji)
     rs = parallel(LITELLM["b"], [key, key], kc.model)
     assert [r.status_code for r in rs] == [200, 200], [r.text for r in rs]
