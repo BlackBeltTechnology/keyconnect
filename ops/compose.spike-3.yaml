@@ -1,0 +1,16 @@
+# Spike overlay, slot 3, part=admin (tasks 2.10-2.13). Use with:
+#   eval "$(ops/test-stack.sh env 3)"
+#   docker compose -f ops/compose.yaml -f ops/compose.test.yaml -f ops/compose.spike-3.yaml --profile replicas up -d --wait --build
+# Replica a stays stock. Replica b gets tests/spikes/admin/spike-config-b.yaml (2.11 login and
+# team-creator settings) and the 2.13 logo/favicon env pointing at mounted assets.
+services:
+  litellm-b:
+    command: ["--port", "4000", "--num_workers", "1", "--config", "/app/spike/spike-config-b.yaml"]
+    environment:
+      KC_SPIKE_REPLICA: b
+      UI_LOGO_PATH: /app/spike/assets/kc-logo.png
+      UI_LOGO_PATH_DARK: /app/spike/assets/kc-logo-dark.png
+      LITELLM_FAVICON_URL: /app/spike/assets/kc-favicon.ico
+    volumes:
+      - ../tests/spikes/admin/spike-config-b.yaml:/app/spike/spike-config-b.yaml:ro
+      - ../tests/spikes/admin/assets:/app/spike/assets:ro

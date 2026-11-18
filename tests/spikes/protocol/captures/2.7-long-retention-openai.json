@@ -1,0 +1,71 @@
+{
+  "no-strip": {
+    "errorMessage": null,
+    "pi_keys": [
+      "input",
+      "max_output_tokens",
+      "model",
+      "prompt_cache_key",
+      "prompt_cache_retention",
+      "store",
+      "stream",
+      "tools"
+    ],
+    "stopReason": "stop",
+    "upstream_keys": [
+      "input",
+      "max_output_tokens",
+      "model",
+      "prompt_cache_key",
+      "prompt_cache_retention",
+      "store",
+      "stream",
+      "tools"
+    ]
+  },
+  "strip-both": {
+    "errorMessage": null,
+    "pi_keys": [
+      "input",
+      "max_output_tokens",
+      "model",
+      "prompt_cache_key",
+      "prompt_cache_retention",
+      "store",
+      "stream",
+      "tools"
+    ],
+    "stopReason": "stop",
+    "upstream_keys": [
+      "input",
+      "max_output_tokens",
+      "model",
+      "store",
+      "stream",
+      "tools"
+    ]
+  },
+  "strip-prompt_cache_key": {
+    "errorMessage": null,
+    "pi_keys": [
+      "input",
+      "max_output_tokens",
+      "model",
+      "prompt_cache_key",
+      "prompt_cache_retention",
+      "store",
+      "stream",
+      "tools"
+    ],
+    "stopReason": "stop",
+    "upstream_keys": [
+      "input",
+      "max_output_tokens",
+      "model",
+      "prompt_cache_retention",
+      "store",
+      "stream",
+      "tools"
+    ]
+  }
+}

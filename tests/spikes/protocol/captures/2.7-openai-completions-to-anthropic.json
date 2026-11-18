@@ -1,0 +1,220 @@
+{
+  "plain": {
+    "options": {
+      "maxTokens": 256,
+      "sessionId": "pi-session-0b7c2d4e-1111-4222-8333-944455556666"
+    },
+    "pi_ok_direct": true,
+    "pi_raw": {
+      "body": {
+        "max_completion_tokens": 256,
+        "messages": [
+          {
+            "content": "Be brief.",
+            "role": "system"
+          },
+          {
+            "content": "Say hello.",
+            "role": "user"
+          }
+        ],
+        "model": "spk-cfa259e5",
+        "store": false,
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "tools": [
+          {
+            "function": {
+              "description": "Current time",
+              "name": "get_time",
+              "parameters": {
+                "properties": {
+                  "tz": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tz"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "headers": {
+        "user-agent": "pi/1.5.2 (darwin; node/v26.9.0; arm64)"
+      },
+      "path": "/v1/chat/completions"
+    },
+    "proxy_ok": true,
+    "proxy_result": {
+      "errorMessage": "400: {\"message\":\"litellm.UnsupportedParamsError: anthropic does not support parameters: ['store'], for model=claude-sonnet-4-5. To drop these, set `litellm.drop_params=True` or for proxy:\\n\\n`litellm_settings:\\n drop_params: true`\\n. \\n If you want to use these params dynamically send allowed_openai_params=['store'] in your request.\\n\\nLiteLLM: model group 'spk-cfa259e5' failed with the error above. No fallback was attempted.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"400\"}",
+      "stopReason": "error"
+    },
+    "target_model": "anthropic/claude-sonnet-4-5",
+    "top_level": null,
+    "top_level_keys_sent": [
+      "max_completion_tokens",
+      "messages",
+      "model",
+      "store",
+      "stream",
+      "stream_options",
+      "tools"
+    ],
+    "top_level_keys_upstream": null,
+    "upstream": null
+  },
+  "reasoning": {
+    "options": {
+      "maxTokens": 2048,
+      "reasoningEffort": "medium",
+      "sessionId": "pi-session-0b7c2d4e-1111-4222-8333-944455556666",
+      "toolChoice": "auto"
+    },
+    "pi_ok_direct": true,
+    "pi_raw": {
+      "body": {
+        "max_completion_tokens": 2048,
+        "messages": [
+          {
+            "content": "Be brief.",
+            "role": "developer"
+          },
+          {
+            "content": "Say hello.",
+            "role": "user"
+          }
+        ],
+        "model": "spk-cfa259e5",
+        "reasoning_effort": "medium",
+        "store": false,
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "function": {
+              "description": "Current time",
+              "name": "get_time",
+              "parameters": {
+                "properties": {
+                  "tz": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tz"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "headers": {
+        "user-agent": "pi/1.5.2 (darwin; node/v26.9.0; arm64)"
+      },
+      "path": "/v1/chat/completions"
+    },
+    "proxy_ok": true,
+    "proxy_result": {
+      "errorMessage": "400: {\"message\":\"litellm.UnsupportedParamsError: anthropic does not support parameters: ['store'], for model=claude-sonnet-4-5. To drop these, set `litellm.drop_params=True` or for proxy:\\n\\n`litellm_settings:\\n drop_params: true`\\n. \\n If you want to use these params dynamically send allowed_openai_params=['store'] in your request.\\n\\nLiteLLM: model group 'spk-cfa259e5' failed with the error above. No fallback was attempted.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"400\"}",
+      "stopReason": "error"
+    },
+    "target_model": "anthropic/claude-sonnet-4-5",
+    "top_level": null,
+    "top_level_keys_sent": [
+      "max_completion_tokens",
+      "messages",
+      "model",
+      "reasoning_effort",
+      "store",
+      "stream",
+      "stream_options",
+      "tool_choice",
+      "tools"
+    ],
+    "top_level_keys_upstream": null,
+    "upstream": null
+  },
+  "temp-nosession": {
+    "options": {
+      "maxTokens": 256,
+      "temperature": 0.2
+    },
+    "pi_ok_direct": true,
+    "pi_raw": {
+      "body": {
+        "max_completion_tokens": 256,
+        "messages": [
+          {
+            "content": "Be brief.",
+            "role": "system"
+          },
+          {
+            "content": "Say hello.",
+            "role": "user"
+          }
+        ],
+        "model": "spk-cfa259e5",
+        "store": false,
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0.2,
+        "tools": [
+          {
+            "function": {
+              "description": "Current time",
+              "name": "get_time",
+              "parameters": {
+                "properties": {
+                  "tz": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tz"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "headers": {
+        "user-agent": "pi/1.5.2 (darwin; node/v26.9.0; arm64)"
+      },
+      "path": "/v1/chat/completions"
+    },
+    "proxy_ok": true,
+    "proxy_result": {
+      "errorMessage": "400: {\"message\":\"litellm.UnsupportedParamsError: anthropic does not support parameters: ['store'], for model=claude-sonnet-4-5. To drop these, set `litellm.drop_params=True` or for proxy:\\n\\n`litellm_settings:\\n drop_params: true`\\n. \\n If you want to use these params dynamically send allowed_openai_params=['store'] in your request.\\n\\nLiteLLM: model group 'spk-cfa259e5' failed with the error above. No fallback was attempted.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"400\"}",
+      "stopReason": "error"
+    },
+    "target_model": "anthropic/claude-sonnet-4-5",
+    "top_level": null,
+    "top_level_keys_sent": [
+      "max_completion_tokens",
+      "messages",
+      "model",
+      "store",
+      "stream",
+      "stream_options",
+      "temperature",
+      "tools"
+    ],
+    "top_level_keys_upstream": null,
+    "upstream": null
+  }
+}

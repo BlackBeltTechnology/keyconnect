@@ -1,0 +1,127 @@
+{
+  "claude_code_version": "2.1.327 (Claude Code)",
+  "direct": [
+    {
+      "conv_headers": {
+        "x-claude-code-session-id": "21f1fedd-aa97-49cd-ae77-a1f316298195"
+      },
+      "metadata": {
+        "user_id": "{\"device_id\":\"9f8126f962c6922bbc79826a0820a1666461d9c7f8246582d4e2122e19af20cb\",\"account_uuid\":\"\",\"session_id\":\"21f1fedd-aa97-49cd-ae77-a1f316298195\"}"
+      },
+      "model": "claude-opus-5-5",
+      "path": "/v1/messages",
+      "previous_response_id": null,
+      "prompt_cache_key": null,
+      "top_level_keys": [
+        "context_management",
+        "max_tokens",
+        "messages",
+        "metadata",
+        "model",
+        "output_config",
+        "stream",
+        "system",
+        "thinking",
+        "tools"
+      ],
+      "user_agent": "claude-cli/2.1.327 (external, sdk-cli)"
+    }
+  ],
+  "proxy": {
+    "pre_call_conv": [
+      {
+        "conv_headers": {
+          "x-claude-code-session-id": "7fb9bc85-43e0-47b6-85d9-1042eb98ec7a"
+        },
+        "litellm_metadata.user_id": null,
+        "md_headers": {},
+        "metadata.user_id": "{\"device_id\":\"9f8126f962c6922bbc79826a0820a1666461d9c7f8246582d4e2122e19af20cb\",\"account_uuid\":\"\",\"session_id\":\"7fb9bc85-43e0-47b6-85d9-1042eb98ec7a\"}",
+        "previous_response_id": null,
+        "prompt_cache_key": null,
+        "psr_header_names": [
+          "accept",
+          "accept-encoding",
+          "anthropic-beta",
+          "anthropic-dangerous-direct-browser-access",
+          "anthropic-version",
+          "content-length",
+          "content-type",
+          "host",
+          "user-agent",
+          "via",
+          "x-app",
+          "x-claude-code-session-id",
+          "x-forwarded-for",
+          "x-forwarded-host",
+          "x-forwarded-proto",
+          "x-stainless-arch",
+          "x-stainless-lang",
+          "x-stainless-os",
+          "x-stainless-package-version",
+          "x-stainless-retry-count",
+          "x-stainless-runtime",
+          "x-stainless-runtime-version",
+          "x-stainless-timeout"
+        ]
+      }
+    ],
+    "rc": 0,
+    "stderr": "ognize the model \"spk-4dce1d02\", so it assumes a context window of 1m tokens. Update Claude Code, or see https://code.claude.com/docs/en/model-config#correct-the-window-for-a-gateway-or-custom-model-id to set the window.\n[claude-code:unrecognized_model] {\"model\":\"spk-4dce1d02\",\"query_source\":\"sdk\"}\n",
+    "stdout": "fake answer\n",
+    "upstream": [
+      {
+        "conv_headers": {},
+        "metadata": {
+          "user_id": "{\"device_id\":\"9f8126f962c6922bbc79826a0820a1666461d9c7f8246582d4e2122e19af20cb\",\"account_uuid\":\"\",\"session_id\":\"7fb9bc85-43e0-47b6-85d9-1042eb98ec7a\"}"
+        },
+        "model": "claude-sonnet-4-5",
+        "path": "/v1/messages",
+        "previous_response_id": null,
+        "prompt_cache_key": null,
+        "top_level_keys": [
+          "context_management",
+          "max_tokens",
+          "messages",
+          "metadata",
+          "model",
+          "stream",
+          "system",
+          "thinking",
+          "tools"
+        ],
+        "user_agent": "litellm/1.109.1"
+      }
+    ]
+  },
+  "resume": {
+    "rc": 0,
+    "requests": [
+      {
+        "conv_headers": {
+          "x-claude-code-session-id": "21f1fedd-aa97-49cd-ae77-a1f316298195"
+        },
+        "metadata": {
+          "user_id": "{\"device_id\":\"9f8126f962c6922bbc79826a0820a1666461d9c7f8246582d4e2122e19af20cb\",\"account_uuid\":\"\",\"session_id\":\"21f1fedd-aa97-49cd-ae77-a1f316298195\"}"
+        },
+        "model": "claude-opus-5-5",
+        "path": "/v1/messages",
+        "previous_response_id": null,
+        "prompt_cache_key": null,
+        "top_level_keys": [
+          "context_management",
+          "max_tokens",
+          "messages",
+          "metadata",
+          "model",
+          "output_config",
+          "stream",
+          "system",
+          "thinking",
+          "tools"
+        ],
+        "user_agent": "claude-cli/2.1.327 (external, sdk-cli)"
+      }
+    ],
+    "stderr": ""
+  }
+}

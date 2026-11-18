@@ -39,7 +39,7 @@ Facts below are from `docs/research/litellm-extension-points.md` (v1.109.1 image
   conformance test on every LiteLLM bump. A self-check runs at startup and after every router
   rebuild; the strategy also checks on every request that it is still installed and re-installs
   itself after a router rebuild. Only if that fails does the gateway answer 503 instead of falling
-  back to LiteLLM's default routing. *Spike:* the Rust router core honours a Python strategy; fallback = one
+  back to LiteLLM's default routing. *Spike 2.1 (PASS):* the router core honours a Python strategy; fallback = one
   deployment per account and model with LiteLLM model-group routing plus pre-call rejection.
 - **Hooks** (`CustomLogger` in `litellm_settings.callbacks`): `async_pre_call_hook` validates the
   request (dialect items, D2) and rejects; it never chooses accounts. `async_log_success_event`
@@ -533,6 +533,40 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
 - **One owner per thing:** Keycloak owns people, groups and sharing rules; KeyConnect owns keys,
   limits, accounts and the model map in LiteLLM; LiteLLM owns aliases, fallbacks, guardrails, MCP
   and cache (KeyConnect only reads them; the routing strategy still applies isolation to them).
+
+## Spike results (task group 2, LiteLLM 1.109.1)
+
+Reports with evidence and the tests to keep are in `docs/research/spikes/`. They override the text above
+where they differ.
+- **Routing (2.1–2.5):** the pinned build has no Rust router core; the Python core always calls our strategy.
+  There is no Router until the first deployment exists, so the startup self-check counts "no router yet" as
+  not serving. A `router_settings.routing_strategy` write silently removes the strategy on every replica,
+  which makes the per-request check of the bound selector mandatory; reconcile alerts on that setting.
+  LiteLLM re-invokes the strategy on retry but does not exclude the failed deployment, so the strategy
+  skips `previous_models` / `_retry_skipped_deployment_ids` itself (new internal touchpoints, covered by
+  conformance). `/model/update` re-adds only the changed deployment; new/update propagate in under 1 s and
+  delete in up to 10 s, so `coordination_redis` is set explicitly. Cost-map reloads go to every replica.
+  Wildcards route new ids at once; an empty candidate list is a KeyConnect 404, and bare ids are mapped in
+  the pre-call hook.
+- **Protocol (2.6–2.9, 2.14):** conversation-key order is `prompt_cache_key`, header `session-id` /
+  `x-client-request-id` (pi), `x-claude-code-session-id`, `x-session-id`, `metadata.user_id` (opaque), then
+  the hash. The ignorable-fields allowlist per dialect and target family is in the 2.7 report (for example
+  `prompt_cache_key` is removed before a Claude target). Claude Code stays on `/v1/messages`, where every
+  needed hook runs. Failure origin: `gateway` for `keyconnect_*` errors, `provider` only when the exception
+  has `failed_deployment_id` and `litellm_response_headers`, else `litellm`; a Claude 529 is overload,
+  not an account fault. LiteLLM passes empty 200 answers as success, so the plugin output guard is
+  required (502 `keyconnect_empty_output`, also for streams).
+- **Accounts and admin (2.10–2.13):** ChatGPT deployments need `custom_llm_provider: chatgpt` (LiteLLM adds
+  its Codex system prompt). Copilot uses the fallback, an `openai/` deployment with the Copilot headers and
+  the token in `api_key`. Tokens never go in `extra_headers`. The SSO cap counts every LiteLLM user row,
+  so `disable_auto_add_proxy_admin_to_teams: true` and `disable_env_credential_login: true` are set and
+  KeyConnect never calls `/user/new` or `/team/member_add`. The `sk-kc-` prefix, `/key/block` and team
+  moves work and reach both replicas in under 0.2 s; key values are checked for collisions because
+  LiteLLM silently keeps an existing key. Branding variables work with PNG/ICO; reconcile alerts on any
+  `api_base` change.
+- **Desktop (2.15):** the Linux tray menu carries every popover action; notification buttons work on all
+  three OSes (register the handler first, unique titles); .deb/.rpm keep the "Update available" link.
+- **2.16** (pi + Claude Max end to end) runs after the Claude login exists (group 6).
 
 ## Risks / Trade-offs
 

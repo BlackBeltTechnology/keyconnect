@@ -1,0 +1,483 @@
+{
+  "metadata-temp": {
+    "options": {
+      "maxTokens": 256,
+      "metadata": {
+        "user_id": "user-abc"
+      },
+      "temperature": 0.2
+    },
+    "pi_ok_direct": true,
+    "pi_raw": {
+      "body": {
+        "max_tokens": 256,
+        "messages": [
+          {
+            "content": [
+              {
+                "cache_control": {
+                  "type": "ephemeral"
+                },
+                "text": "Say hello.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "metadata": {
+          "user_id": "user-abc"
+        },
+        "model": "spk-acc54911",
+        "stream": true,
+        "system": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "text": "Be brief.",
+            "type": "text"
+          }
+        ],
+        "temperature": 0.2,
+        "tools": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "description": "Current time",
+            "eager_input_streaming": true,
+            "input_schema": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "name": "get_time"
+          }
+        ]
+      },
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "user-agent": "pi/1.5.2 (darwin; node/v26.9.0; arm64)"
+      },
+      "path": "/v1/messages"
+    },
+    "proxy_ok": true,
+    "proxy_result": {
+      "errorMessage": null,
+      "stopReason": "stop"
+    },
+    "target_model": "anthropic/claude-sonnet-4-5",
+    "top_level": {
+      "max_tokens": "same",
+      "messages": "same",
+      "metadata": "same",
+      "model": "CHANGED",
+      "stream": "same",
+      "system": "same",
+      "temperature": "same",
+      "tools": "same"
+    },
+    "top_level_keys_sent": [
+      "max_tokens",
+      "messages",
+      "metadata",
+      "model",
+      "stream",
+      "system",
+      "temperature",
+      "tools"
+    ],
+    "top_level_keys_upstream": [
+      "max_tokens",
+      "messages",
+      "metadata",
+      "model",
+      "stream",
+      "system",
+      "temperature",
+      "tools"
+    ],
+    "upstream": {
+      "body": {
+        "max_tokens": 256,
+        "messages": [
+          {
+            "content": [
+              {
+                "cache_control": {
+                  "type": "ephemeral"
+                },
+                "text": "Say hello.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "metadata": {
+          "user_id": "user-abc"
+        },
+        "model": "claude-sonnet-4-5",
+        "stream": true,
+        "system": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "text": "Be brief.",
+            "type": "text"
+          }
+        ],
+        "temperature": 0.2,
+        "tools": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "description": "Current time",
+            "eager_input_streaming": true,
+            "input_schema": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "name": "get_time"
+          }
+        ]
+      },
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "user-agent": "litellm/1.109.1"
+      },
+      "path": "/v1/messages"
+    }
+  },
+  "plain": {
+    "options": {
+      "maxTokens": 256,
+      "sessionId": "pi-session-0b7c2d4e-1111-4222-8333-944455556666"
+    },
+    "pi_ok_direct": true,
+    "pi_raw": {
+      "body": {
+        "max_tokens": 256,
+        "messages": [
+          {
+            "content": [
+              {
+                "cache_control": {
+                  "type": "ephemeral"
+                },
+                "text": "Say hello.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "spk-acc54911",
+        "stream": true,
+        "system": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "text": "Be brief.",
+            "type": "text"
+          }
+        ],
+        "tools": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "description": "Current time",
+            "eager_input_streaming": true,
+            "input_schema": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "name": "get_time"
+          }
+        ]
+      },
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "user-agent": "pi/1.5.2 (darwin; node/v26.9.0; arm64)"
+      },
+      "path": "/v1/messages"
+    },
+    "proxy_ok": true,
+    "proxy_result": {
+      "errorMessage": null,
+      "stopReason": "stop"
+    },
+    "target_model": "anthropic/claude-sonnet-4-5",
+    "top_level": {
+      "max_tokens": "same",
+      "messages": "same",
+      "model": "CHANGED",
+      "stream": "same",
+      "system": "same",
+      "tools": "same"
+    },
+    "top_level_keys_sent": [
+      "max_tokens",
+      "messages",
+      "model",
+      "stream",
+      "system",
+      "tools"
+    ],
+    "top_level_keys_upstream": [
+      "max_tokens",
+      "messages",
+      "model",
+      "stream",
+      "system",
+      "tools"
+    ],
+    "upstream": {
+      "body": {
+        "max_tokens": 256,
+        "messages": [
+          {
+            "content": [
+              {
+                "cache_control": {
+                  "type": "ephemeral"
+                },
+                "text": "Say hello.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "claude-sonnet-4-5",
+        "stream": true,
+        "system": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "text": "Be brief.",
+            "type": "text"
+          }
+        ],
+        "tools": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "description": "Current time",
+            "eager_input_streaming": true,
+            "input_schema": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "name": "get_time"
+          }
+        ]
+      },
+      "headers": {
+        "anthropic-version": "2023-06-01",
+        "user-agent": "litellm/1.109.1"
+      },
+      "path": "/v1/messages"
+    }
+  },
+  "thinking": {
+    "options": {
+      "maxTokens": 4096,
+      "sessionId": "pi-session-0b7c2d4e-1111-4222-8333-944455556666",
+      "thinkingBudgetTokens": 1024,
+      "thinkingEnabled": true
+    },
+    "pi_ok_direct": true,
+    "pi_raw": {
+      "body": {
+        "max_tokens": 4096,
+        "messages": [
+          {
+            "content": [
+              {
+                "cache_control": {
+                  "type": "ephemeral"
+                },
+                "text": "Say hello.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "spk-acc54911",
+        "stream": true,
+        "system": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "text": "Be brief.",
+            "type": "text"
+          }
+        ],
+        "thinking": {
+          "budget_tokens": 1024,
+          "display": "summarized",
+          "type": "enabled"
+        },
+        "tools": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "description": "Current time",
+            "eager_input_streaming": true,
+            "input_schema": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "name": "get_time"
+          }
+        ]
+      },
+      "headers": {
+        "anthropic-beta": "interleaved-thinking-2025-05-14",
+        "anthropic-version": "2023-06-01",
+        "user-agent": "pi/1.5.2 (darwin; node/v26.9.0; arm64)"
+      },
+      "path": "/v1/messages"
+    },
+    "proxy_ok": true,
+    "proxy_result": {
+      "errorMessage": null,
+      "stopReason": "stop"
+    },
+    "target_model": "anthropic/claude-sonnet-4-5",
+    "top_level": {
+      "max_tokens": "same",
+      "messages": "same",
+      "model": "CHANGED",
+      "stream": "same",
+      "system": "same",
+      "thinking": "same",
+      "tools": "same"
+    },
+    "top_level_keys_sent": [
+      "max_tokens",
+      "messages",
+      "model",
+      "stream",
+      "system",
+      "thinking",
+      "tools"
+    ],
+    "top_level_keys_upstream": [
+      "max_tokens",
+      "messages",
+      "model",
+      "stream",
+      "system",
+      "thinking",
+      "tools"
+    ],
+    "upstream": {
+      "body": {
+        "max_tokens": 4096,
+        "messages": [
+          {
+            "content": [
+              {
+                "cache_control": {
+                  "type": "ephemeral"
+                },
+                "text": "Say hello.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "claude-sonnet-4-5",
+        "stream": true,
+        "system": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "text": "Be brief.",
+            "type": "text"
+          }
+        ],
+        "thinking": {
+          "budget_tokens": 1024,
+          "display": "summarized",
+          "type": "enabled"
+        },
+        "tools": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "description": "Current time",
+            "eager_input_streaming": true,
+            "input_schema": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "name": "get_time"
+          }
+        ]
+      },
+      "headers": {
+        "anthropic-beta": "interleaved-thinking-2025-05-14",
+        "anthropic-version": "2023-06-01",
+        "user-agent": "litellm/1.109.1"
+      },
+      "path": "/v1/messages"
+    }
+  }
+}

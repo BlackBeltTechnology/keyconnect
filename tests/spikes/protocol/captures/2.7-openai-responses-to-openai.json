@@ -1,0 +1,429 @@
+{
+  "plain": {
+    "options": {
+      "maxTokens": 256,
+      "sessionId": "pi-session-0b7c2d4e-1111-4222-8333-944455556666"
+    },
+    "pi_ok_direct": true,
+    "pi_raw": {
+      "body": {
+        "input": [
+          {
+            "content": "Be brief.",
+            "role": "system"
+          },
+          {
+            "content": [
+              {
+                "text": "Say hello.",
+                "type": "input_text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "max_output_tokens": 256,
+        "model": "spk-dbd1388c",
+        "prompt_cache_key": "pi-session-0b7c2d4e-1111-4222-8333-944455556666",
+        "store": false,
+        "stream": true,
+        "tools": [
+          {
+            "description": "Current time",
+            "name": "get_time",
+            "parameters": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "headers": {
+        "session-id": "pi-session-0b7c2d4e-1111-4222-8333-944455556666",
+        "user-agent": "pi/1.5.2 (darwin; node/v26.9.0; arm64)",
+        "x-client-request-id": "pi-session-0b7c2d4e-1111-4222-8333-944455556666"
+      },
+      "path": "/v1/responses"
+    },
+    "proxy_ok": true,
+    "proxy_result": {
+      "errorMessage": null,
+      "stopReason": "stop"
+    },
+    "target_model": "openai/gpt-5.1",
+    "top_level": {
+      "input": "same",
+      "max_output_tokens": "same",
+      "model": "CHANGED",
+      "prompt_cache_key": "same",
+      "store": "same",
+      "stream": "same",
+      "tools": "same"
+    },
+    "top_level_keys_sent": [
+      "input",
+      "max_output_tokens",
+      "model",
+      "prompt_cache_key",
+      "store",
+      "stream",
+      "tools"
+    ],
+    "top_level_keys_upstream": [
+      "input",
+      "max_output_tokens",
+      "model",
+      "prompt_cache_key",
+      "store",
+      "stream",
+      "tools"
+    ],
+    "upstream": {
+      "body": {
+        "input": [
+          {
+            "content": "Be brief.",
+            "role": "system"
+          },
+          {
+            "content": [
+              {
+                "text": "Say hello.",
+                "type": "input_text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "max_output_tokens": 256,
+        "model": "gpt-5.1",
+        "prompt_cache_key": "pi-session-0b7c2d4e-1111-4222-8333-944455556666",
+        "store": false,
+        "stream": true,
+        "tools": [
+          {
+            "description": "Current time",
+            "name": "get_time",
+            "parameters": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "headers": {
+        "user-agent": "litellm/1.109.1"
+      },
+      "path": "/v1/responses"
+    }
+  },
+  "reasoning": {
+    "options": {
+      "maxTokens": 2048,
+      "reasoningEffort": "medium",
+      "sessionId": "pi-session-0b7c2d4e-1111-4222-8333-944455556666",
+      "toolChoice": "auto"
+    },
+    "pi_ok_direct": true,
+    "pi_raw": {
+      "body": {
+        "include": [
+          "reasoning.encrypted_content"
+        ],
+        "input": [
+          {
+            "content": "Be brief.",
+            "role": "developer"
+          },
+          {
+            "content": [
+              {
+                "text": "Say hello.",
+                "type": "input_text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "max_output_tokens": 2048,
+        "model": "spk-dbd1388c",
+        "prompt_cache_key": "pi-session-0b7c2d4e-1111-4222-8333-944455556666",
+        "reasoning": {
+          "effort": "medium",
+          "summary": "auto"
+        },
+        "store": false,
+        "stream": true,
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "description": "Current time",
+            "name": "get_time",
+            "parameters": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "headers": {
+        "session-id": "pi-session-0b7c2d4e-1111-4222-8333-944455556666",
+        "user-agent": "pi/1.5.2 (darwin; node/v26.9.0; arm64)",
+        "x-client-request-id": "pi-session-0b7c2d4e-1111-4222-8333-944455556666"
+      },
+      "path": "/v1/responses"
+    },
+    "proxy_ok": true,
+    "proxy_result": {
+      "errorMessage": null,
+      "stopReason": "stop"
+    },
+    "target_model": "openai/gpt-5.1",
+    "top_level": {
+      "include": "same",
+      "input": "same",
+      "max_output_tokens": "same",
+      "model": "CHANGED",
+      "prompt_cache_key": "same",
+      "reasoning": "same",
+      "store": "same",
+      "stream": "same",
+      "tool_choice": "same",
+      "tools": "same"
+    },
+    "top_level_keys_sent": [
+      "include",
+      "input",
+      "max_output_tokens",
+      "model",
+      "prompt_cache_key",
+      "reasoning",
+      "store",
+      "stream",
+      "tool_choice",
+      "tools"
+    ],
+    "top_level_keys_upstream": [
+      "include",
+      "input",
+      "max_output_tokens",
+      "model",
+      "prompt_cache_key",
+      "reasoning",
+      "store",
+      "stream",
+      "tool_choice",
+      "tools"
+    ],
+    "upstream": {
+      "body": {
+        "include": [
+          "reasoning.encrypted_content"
+        ],
+        "input": [
+          {
+            "content": "Be brief.",
+            "role": "developer"
+          },
+          {
+            "content": [
+              {
+                "text": "Say hello.",
+                "type": "input_text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "max_output_tokens": 2048,
+        "model": "gpt-5.1",
+        "prompt_cache_key": "pi-session-0b7c2d4e-1111-4222-8333-944455556666",
+        "reasoning": {
+          "effort": "medium",
+          "summary": "auto"
+        },
+        "store": false,
+        "stream": true,
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "description": "Current time",
+            "name": "get_time",
+            "parameters": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "headers": {
+        "user-agent": "litellm/1.109.1"
+      },
+      "path": "/v1/responses"
+    }
+  },
+  "temp-nosession": {
+    "options": {
+      "maxTokens": 256,
+      "temperature": 0.2
+    },
+    "pi_ok_direct": true,
+    "pi_raw": {
+      "body": {
+        "input": [
+          {
+            "content": "Be brief.",
+            "role": "system"
+          },
+          {
+            "content": [
+              {
+                "text": "Say hello.",
+                "type": "input_text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "max_output_tokens": 256,
+        "model": "spk-dbd1388c",
+        "store": false,
+        "stream": true,
+        "temperature": 0.2,
+        "tools": [
+          {
+            "description": "Current time",
+            "name": "get_time",
+            "parameters": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "headers": {
+        "user-agent": "pi/1.5.2 (darwin; node/v26.9.0; arm64)"
+      },
+      "path": "/v1/responses"
+    },
+    "proxy_ok": true,
+    "proxy_result": {
+      "errorMessage": null,
+      "stopReason": "stop"
+    },
+    "target_model": "openai/gpt-5.1",
+    "top_level": {
+      "input": "same",
+      "max_output_tokens": "same",
+      "model": "CHANGED",
+      "store": "same",
+      "stream": "same",
+      "temperature": "same",
+      "tools": "same"
+    },
+    "top_level_keys_sent": [
+      "input",
+      "max_output_tokens",
+      "model",
+      "store",
+      "stream",
+      "temperature",
+      "tools"
+    ],
+    "top_level_keys_upstream": [
+      "input",
+      "max_output_tokens",
+      "model",
+      "store",
+      "stream",
+      "temperature",
+      "tools"
+    ],
+    "upstream": {
+      "body": {
+        "input": [
+          {
+            "content": "Be brief.",
+            "role": "system"
+          },
+          {
+            "content": [
+              {
+                "text": "Say hello.",
+                "type": "input_text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "max_output_tokens": 256,
+        "model": "gpt-5.1",
+        "store": false,
+        "stream": true,
+        "temperature": 0.2,
+        "tools": [
+          {
+            "description": "Current time",
+            "name": "get_time",
+            "parameters": {
+              "properties": {
+                "tz": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tz"
+              ],
+              "type": "object"
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "headers": {
+        "user-agent": "litellm/1.109.1"
+      },
+      "path": "/v1/responses"
+    }
+  }
+}

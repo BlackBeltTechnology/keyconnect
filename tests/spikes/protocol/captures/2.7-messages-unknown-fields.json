@@ -1,0 +1,21 @@
+{
+  "resp": "{\"id\":\"msg_d4e11f64edbf47859f6233de79c6d209\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"spk-c474db0c\",\"content\":[{\"type\":\"text\",\"text\":\"fake answer\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5},\"stop_sequence\":null}",
+  "status": 200,
+  "upstream": {
+    "context_management": {
+      "edits": []
+    },
+    "max_tokens": 64,
+    "messages": [
+      {
+        "content": "hi",
+        "role": "user"
+      }
+    ],
+    "metadata": {
+      "user_id": "u-1"
+    },
+    "model": "claude-sonnet-4-5",
+    "stream": false
+  }
+}

@@ -15,21 +15,21 @@ Implementation tasks first in each group, then one test task per `automated` sce
 
 ## 2. Spikes on the pinned LiteLLM, Keycloak and Tauri (each records its result in docs/research/ and applies its fallback if it fails)
 
-- [ ] 2.1 Spike: the Rust router core honours a Python `CustomRoutingStrategyBase` installed with `router.set_custom_routing_strategy`; verify with a two-account test; fallback per-model deployments + pre-call rejection.
-- [ ] 2.2 Spike: LiteLLM re-invokes the strategy on retry with the failed deployment excluded; verify with a fake 500; fallback `num_retries: 0`.
-- [ ] 2.3 Spike: which management calls replace the Router object and what `/model/update` resets; propagation time to a second replica; verify with timing measurements.
-- [ ] 2.4 Spike: `/reload/model_cost_map` is per process; verify on two replicas; fallback rolling restart.
-- [ ] 2.5 Spike: wildcard deployments with the served model map route and cost a new model id without restart; fallback one deployment per account and model.
-- [ ] 2.6 Spike: what pi's `openai-responses` client and Claude Code send as conversation keys (`prompt_cache_key`, `x-session-id`, `metadata.user_id`); record request captures.
-- [ ] 2.7 Spike: pi's exact request shapes per model family under `drop_params: false`; build the ignorable-fields list.
-- [ ] 2.8 Spike: which hooks run on the `/v1/messages` passthrough and on non-streamed answers; fallback route Claude Code through the bridge.
-- [ ] 2.9 Spike: how the failure hook tells provider errors from LiteLLM's own rejections; fallback cooldowns from the payload status only.
-- [ ] 2.10 Spike: ChatGPT and Copilot tokens injected as the deployment `api_key` work without LiteLLM's authenticators; fallback OpenAI-compatible deployment with headers or `CustomLLM`.
-- [ ] 2.11 Spike: LiteLLM free SSO cap counts only admin users; password and master-key UI logins can be blocked at the gate; fallback LiteLLM UI only over the SSH tunnel.
-- [ ] 2.12 Spike: custom key prefix `sk-kc-`, `/key/block`, `/key/update` team moves and key-cache busting on the pinned version; fallbacks per cycle-3 F18/F19.
-- [ ] 2.13 Spike: `UI_LOGO_PATH`, `UI_LOGO_PATH_DARK`, `LITELLM_FAVICON_URL` on the pinned version; whether the admin site reveals decrypted deployment keys.
-- [ ] 2.14 Spike: an upstream 200 with no output items is turned into an error, never passed as success.
-- [ ] 2.15 Spike: Tauri 2 Linux tray clicks, notification action buttons, runtime updater endpoint, .deb/.rpm update behaviour; record per-OS fallbacks.
+- [x] 2.1 Spike: the Rust router core honours a Python `CustomRoutingStrategyBase` installed with `router.set_custom_routing_strategy`; verify with a two-account test; fallback per-model deployments + pre-call rejection.
+- [x] 2.2 Spike: LiteLLM re-invokes the strategy on retry with the failed deployment excluded; verify with a fake 500; fallback `num_retries: 0`.
+- [x] 2.3 Spike: which management calls replace the Router object and what `/model/update` resets; propagation time to a second replica; verify with timing measurements.
+- [x] 2.4 Spike: `/reload/model_cost_map` is per process; verify on two replicas; fallback rolling restart.
+- [x] 2.5 Spike: wildcard deployments with the served model map route and cost a new model id without restart; fallback one deployment per account and model.
+- [x] 2.6 Spike: what pi's `openai-responses` client and Claude Code send as conversation keys (`prompt_cache_key`, `x-session-id`, `metadata.user_id`); record request captures.
+- [x] 2.7 Spike: pi's exact request shapes per model family under `drop_params: false`; build the ignorable-fields list.
+- [x] 2.8 Spike: which hooks run on the `/v1/messages` passthrough and on non-streamed answers; fallback route Claude Code through the bridge.
+- [x] 2.9 Spike: how the failure hook tells provider errors from LiteLLM's own rejections; fallback cooldowns from the payload status only.
+- [x] 2.10 Spike: ChatGPT and Copilot tokens injected as the deployment `api_key` work without LiteLLM's authenticators; fallback OpenAI-compatible deployment with headers or `CustomLLM`.
+- [x] 2.11 Spike: LiteLLM free SSO cap counts only admin users; password and master-key UI logins can be blocked at the gate; fallback LiteLLM UI only over the SSH tunnel.
+- [x] 2.12 Spike: custom key prefix `sk-kc-`, `/key/block`, `/key/update` team moves and key-cache busting on the pinned version; fallbacks per cycle-3 F18/F19.
+- [x] 2.13 Spike: `UI_LOGO_PATH`, `UI_LOGO_PATH_DARK`, `LITELLM_FAVICON_URL` on the pinned version; whether the admin site reveals decrypted deployment keys.
+- [x] 2.14 Spike: an upstream 200 with no output items is turned into an error, never passed as success.
+- [x] 2.15 Spike: Tauri 2 Linux tray clicks, notification action buttons, runtime updater endpoint, .deb/.rpm update behaviour; record per-OS fallbacks.
 - [ ] 2.16 Acceptance spike: pi + its KeyConnect extension + a Claude Max account, multi-turn thinking + tools end to end; record the outcome in Risks.
 
 ## 3. Gateway runtime
