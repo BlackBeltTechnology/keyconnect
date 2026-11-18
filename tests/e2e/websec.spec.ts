@@ -1,10 +1,11 @@
 // WP-websec L3 (spec web-security), once per theme project, against the real stack: device revoke from the web
 // client with real desktop sessions (10.59 F310), strict CSP and no `style` attribute on every page (10.60 F311),
 // a lost login cookie at the callback (10.66 X317). Each test that needs its own devices makes its own user.
-import { createHash, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
-import { expect, signInAs, test } from "./fixtures";
+import { expect, resetSigninLimit, signInAs, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
 import { PAGES } from "./web-api";
 
@@ -13,6 +14,8 @@ const KC = process.env.KC_KEYCLOAK_ADMIN_URL ?? "http://127.0.0.1:18081/auth";
 const ISSUER = `${BASE}/auth/realms/${REALM}`;
 const LOOPBACK = "http://127.0.0.1:53682/callback";
 const APP = { "X-KeyConnect-App": "1.0.0" };
+const GW = (() => { const u = new URL(BASE); return `${u.protocol}//gateway.${u.host}`; })(); // Chromium resolves *.localhost
+const ROOT = new URL("../../", import.meta.url);
 type User = { username: string; password: string };
 
 function env(name: string): string {
@@ -77,6 +80,35 @@ async function appStatus(h: Record<string, string>): Promise<number> {
   return (await fetch(`${BASE}/api/app/me`, { headers: h })).status;
 }
 
+/** Clears every admin, grants `n` new ones in order (tests/integration/websec_seats.py); returns the last one. */
+function admins(n: number): User {
+  const out = execFileSync("uv", ["run", "python", "tests/integration/websec_seats.py", String(n)], { cwd: ROOT, encoding: "utf8" });
+  return JSON.parse(out.trim().split("\n").pop()!);
+}
+
+/** RFC 6238 (SHA-1, 6 digits, 30 s) keyed with Keycloak's raw `totpSecret`. */
+function totp(secret: string): string {
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const mac = createHmac("sha1", secret).update(msg).digest();
+  const o = mac[mac.length - 1] & 0x0f;
+  return String((mac.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** Opens the gateway host: the gate sends the admin to Keycloak (password, then second-factor enrolment). */
+async function gateSignIn(page: Page, user: User) {
+  await resetSigninLimit();
+  await page.goto(`${GW}/ui/`);
+  await page.locator("#username").fill(user.username);
+  await page.locator("#password").fill(user.password);
+  await page.locator("#kc-login").click();
+  const secret = await page.locator("input[name=totpSecret]").inputValue();
+  await page.locator("#totp").fill(totp(secret));
+  await page.locator("#userLabel").fill("phone");
+  await page.locator("#saveTOTPBtn").click();
+  await page.waitForURL((u) => u.host === new URL(GW).host);
+}
+
 async function openDevices(page: Page) {
   await page.getByRole("button", { name: "Signed-in devices" }).click();
   return page.getByRole("dialog", { name: "Signed-in devices" });
@@ -114,6 +146,42 @@ test("F311 every page: no CSP violation event and no style attribute", async ({ 
     expect(await page.evaluate(() => (window as unknown as { cspv: string[] }).cspv), path).toEqual([]);
     expect(await page.locator("[style]").count(), path).toBe(0);
   }
+});
+
+test.describe("gateway host (LiteLLM admin seats are global: light project only)", () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== "light", "admin seats are shared by the whole stack"));
+
+  test("F104 6th admin by grant time: gateway says seats are full, the web client still offers All groups", async ({ page }) => {
+    test.setTimeout(180_000);
+    const sixth = admins(6);
+    await gateSignIn(page, sixth);
+    await expect(page.locator("body")).toContainText("LiteLLM admin seats are full");
+    await resetSigninLimit();
+    await page.goto(`${BASE}/metrics`); // silent: the Keycloak session from the gate sign-in
+    await expect(page.locator("main h1")).toBeVisible();
+    await expect(page.locator('[data-action="metrics-scope"]').filter({ hasText: "All groups" })).toHaveCount(1);
+  });
+
+  test("F105 LiteLLM admin site: KeyConnect logo light then dark, KeyConnect favicon, web client unchanged", async ({ page }) => {
+    test.setTimeout(180_000);
+    await gateSignIn(page, admins(1));
+    await page.goto(`${GW}/sso/key/generate`); // LiteLLM's own SSO, silent after the gate sign-in
+    await page.waitForURL((u) => u.pathname.startsWith("/ui"));
+    const brand = (f: string) => readFileSync(new URL(`ops/brand/${f}`, ROOT));
+    const bytes = async (src: string) => Buffer.from(await (await page.request.get(new URL(src, GW).href)).body());
+    for (const [scheme, asset] of [["light", "logo-light.png"], ["dark", "logo-dark.png"]] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.reload();
+      const logo = page.locator("nav img:visible").first();
+      await expect(logo).toBeVisible();
+      expect((await bytes((await logo.getAttribute("src"))!)).equals(brand(asset)), scheme).toBe(true);
+    }
+    const icon = await page.locator("link[rel~=icon]").first().getAttribute("href");
+    expect((await bytes(icon!)).equals(brand("favicon.ico"))).toBe(true);
+    await page.goto(`${BASE}/metrics`);
+    await expect(page.locator("main h1")).toBeVisible();
+    expect(await page.locator("link[rel~=icon]").first().getAttribute("href")).not.toContain("get_favicon");
+  });
 });
 
 test("X317 login cookie lost before the callback: no session, the sign-in starts again, no token anywhere", async ({ page, context }) => {

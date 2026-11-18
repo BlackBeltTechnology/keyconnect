@@ -87,6 +87,7 @@ L2: pytest against the compose dev stack (`ops/compose.yaml`) with fake provider
 | `fault_litellm.py` | WP-accounts: transparent proxy to LiteLLM's management API that fails chosen paths (`POST /_fault {path, statuses}`, `/_fault/reset`, `GET /_fault/calls` with `/model/*` bodies). |
 | `websec_compose.yaml` | WP-websec L2 overlay (not in the shared files): `websec-hook` webhook capture (`websec_hook.py`, ephemeral port), keyconnect-api alerts to it every 2 s. |
 | `websec_replicas.yaml` | WP-websec L2 overlay: `api-c`, a third keyconnect-api replica (profile `api-replica`, with compose.test.yaml's `api-b`). |
+| `websec_seats.py` | WP-websec L3 setup for `tests/e2e/websec.spec.ts` (5.60, 5.61): clears every `keyconnect-admin`, drops LiteLLM `default_user_id`, grants N admins in order (one full sync each); prints the last admin as JSON. |
 | `websec_hook.py` | Webhook capture server: `POST /hook` recorded, `GET /_posts`, `POST /_status?code=`, `POST /_reset`. |
 | `websec_faults/sitecustomize.py` | WP-websec fault for a throwaway LiteLLM (`Faulty` from `test_gateway_faults`): `KC_WEBSEC_HOOK_RAISE=1` makes the KeyConnect pre-call hook raise with the request in scope. |
 | `test_accounts_logins.py` | WP-accounts L2: logins via Caddy with a kc-desktop bearer; definitions pointed at the fake by a higher-version DB row. PKCE (6.8), reopen/TTL (6.9), duplicate (6.12), no tokens in bodies (6.15), device (6.35, 6.52), stalled exchange (6.43), parallel redirect (6.44). |
