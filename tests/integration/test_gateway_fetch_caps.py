@@ -1,7 +1,7 @@
-"""L2 (web-security "External fetches are SSRF-guarded": 10.38, 10.39, 10.52, 10.82): time and size caps of the
-outbound fetches, run inside the slot's keyconnect-api container with its real code and policies
-(`fake_provider/fetch_probe.py`: the fake upstream is a raw HTTP server in the container; see its docstring for
-the two network seams). Bodies live in memory only (<= 50,000,001 bytes); nothing touches a volume.
+"""L2 (web-security "External fetches are SSRF-guarded": 10.38, 10.39, 10.52, 10.82; gateway-runtime 3.65, 3.66):
+time and size caps of the outbound fetches, run inside the slot's keyconnect-api container with its real code
+and policies (`fake_provider/fetch_probe.py`: the fake upstream is a raw HTTP server in the container; see its
+docstring for the two network seams). Bodies live in memory only (<= 50,000,001 bytes); nothing touches a volume.
 """
 
 import json
@@ -47,17 +47,19 @@ def test_e395_answer_after_29_s_succeeds_after_31_s_aborted_at_30_s(results):
     assert not late["ok"] and "timeout 30 s" in late["error"] and 30 <= late["elapsed_s"] < 31, late
 
 
-def test_e396_catalog_body_at_50_mb_validated_one_byte_more_aborted_last_good_kept(results):
-    # 10.39 (E396)
+def test_e396_e1006_catalog_body_at_50_mb_validated_one_byte_more_aborted_last_good_kept(results):
+    # 10.39 (E396), 3.65 (E1006: the hourly download's run, `catalog.runtime.run_once`)
     at, over = results["catalog_at"], results["catalog_over"]
     assert at["size"] == 50_000_000 and at["accepted"] and at["model_count"] > 0, at
     assert over["size"] == 50_000_001 and not over["accepted"], over
     assert "body over 50000000 bytes" in over["reason"], over
     assert over["new_version"] is None and over["live_after"] == over["live_before"] is not None, over
+    assert any("rejected, last good copy kept" in m for m in over["logged"]), over  # 3.65: failure logged
 
 
-def test_e3019_at_cap_bodies_accepted_cap_plus_one_counted_failed(results):
-    # 10.52 (E3019): usage + OAuth 5,000,000; catalog + Artificial Analysis 50,000,000
+def test_e3019_e1007_at_cap_bodies_accepted_cap_plus_one_counted_failed(results):
+    # 10.52 (E3019), 3.66 (E1007: usage + Artificial Analysis): usage + OAuth 5,000,000;
+    # catalog + Artificial Analysis 50,000,000
     assert results["usage_at"]["ok"] and results["oauth_at"]["ok"], results
     for case in ("usage_over", "oauth_over"):
         r = results[case]

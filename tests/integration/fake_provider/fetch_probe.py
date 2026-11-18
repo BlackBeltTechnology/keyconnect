@@ -12,6 +12,7 @@ Bodies are built in memory (at most 50,000,001 bytes); nothing is written to dis
 import asyncio
 import functools
 import json
+import logging
 import resource
 import sys
 import time
@@ -127,6 +128,10 @@ async def catalog(size_delta: int) -> dict:
             return None if row is None else str(row.kc_map_version)
 
     before = await live()
+    logged: list[str] = []
+    handler = logging.Handler(logging.WARNING)
+    handler.emit = lambda rec: logged.append(rec.getMessage())  # type: ignore[method-assign]
+    logging.getLogger("keyconnect").addHandler(handler)
     srv = await serve(sized(body))
     fetch = guarded(srv.sockets[0].getsockname()[1], only_host="models.dev")
     new = await runtime.run_once(sessions, cfg.model_map_dir, cfg.config_file, fetch)
@@ -145,6 +150,7 @@ async def catalog(size_delta: int) -> dict:
         "new_version": new,
         "live_before": before,
         "live_after": await live(),
+        "logged": [m[:120] for m in logged if "catalog download" in m],
     }
 
 
