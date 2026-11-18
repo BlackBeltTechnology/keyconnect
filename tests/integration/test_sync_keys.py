@@ -161,3 +161,38 @@ def test_revoke_with_litellm_stopped_is_5xx_and_never_mixed(kc, rkc, platform):
         subprocess.run([*COMPOSE, "up", "-d", "--wait", "litellm"], cwd=ROOT, check=True, capture_output=True)
     assert models_status(created["secret"], "a") == 200
     assert route("list", uid)["body"][0]["status"] == "active"
+
+
+def test_key_is_one_team_key_without_litellm_user(kc, rkc, platform, litellm_admin):
+    """E326 (5.41): exactly 1 key, team = the group's team, kc_user = member, no LiteLLM user."""
+    uid = _member(kc, rkc, "ana", platform)
+    secret = route("create", uid, "laptop")["body"]["secret"]
+    team_id = litellm_admin["a"].get("/key/info", params={"key": secret}).json()["info"]["team_id"]
+    team = [t for t in litellm_admin["a"].get("/team/list").json() if t["team_id"] == team_id]
+    assert team and team[0]["metadata"]["kc_group_id"] == platform
+    params = {"team_id": team_id, "return_full_object": "true", "size": 100}
+    keys = litellm_admin["a"].get("/key/list", params=params).json()["keys"]
+    mine = [k for k in keys if (k.get("metadata") or {}).get("kc_user") == uid]
+    assert len(mine) == 1 and not mine[0].get("user_id")
+
+
+def test_group_rename_keeps_one_team(kc, litellm_admin):
+    """E304 (5.19): rename + two full syncs -> still exactly 1 team for the group id, same team, new alias."""
+    gid = new_group(kc, "platform")
+    full_sync()
+
+    def teams():
+        return [
+            t
+            for t in litellm_admin["a"].get("/team/list").json()
+            if (t.get("metadata") or {}).get("kc_group_id") == gid
+        ]
+
+    before = teams()
+    assert len(before) == 1
+    new_name = f"core-{gid[:6]}"
+    kc.put(f"/groups/{gid}", json={"name": new_name}).raise_for_status()
+    full_sync()
+    full_sync()
+    after = teams()
+    assert [t["team_id"] for t in after] == [before[0]["team_id"]] and after[0]["team_alias"] == new_name
