@@ -179,6 +179,24 @@ async def test_no_room_refusal_and_failure_event(gw):
     assert await gw.r.exists(keys.cooldown(account_id="A")) == 0  # a refusal never cools an account down
 
 
+async def test_refusal_is_final_and_keeps_the_pin(gw, seed):
+    # 3.70 (E139): LiteLLM retries a 429 refusal; the re-invoked strategy repeats it, the pin (family) stays
+    await seed.account(gw.r, "K", "ana", "platform", [CLAUDE], family="copilot", windows=(("5h", 0.0),))
+    gw.router.deployments_.append(dep("dep-K"))
+    data = request()
+    await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    conv = gw.h.ctx["req-1"].conv
+    await gw.h.ledger.pin("hashed-key", conv, "A", CLAUDE, seed.NOW)
+    await gw.r.hset(keys.cooldown(account_id="A"), "until_ms", str(seed.NOW + 900_000))
+    with pytest.raises(Exception) as first:
+        await gw.h.route(CLAUDE, {"litellm_call_id": "req-1"})
+    assert first.value.type == "keyconnect_no_room"
+    with pytest.raises(Exception) as again:
+        await gw.h.route(CLAUDE, {"litellm_call_id": "req-1", "metadata": {"previous_models": [{}]}})
+    assert again.value is first.value
+    assert await gw.r.hget(keys.pin(key_hash="hashed-key", conv_hash=conv), "account_id") == "A"
+
+
 async def test_key_without_owner_or_group_refused(gw, seed):
     with pytest.raises(Exception) as ei:
         await gw.h.async_pre_call_hook(key(user=None), None, request(), "aresponses")

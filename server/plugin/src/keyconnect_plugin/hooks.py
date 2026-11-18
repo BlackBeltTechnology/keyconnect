@@ -217,8 +217,10 @@ class KeyConnectHandler(CustomLogger):
         candidates = list(router.registry().deployments(model) or []) if router is not None else []
         excluded = previous_deployments(request_kwargs)
         by_id = {_deployment_id(d): d for d in candidates}
-        if excluded and ctx.no_retry is not None:
-            raise ctx.no_retry  # LiteLLM retries 401/403 on any multi-deployment group; spec: 401, 429, 5xx only
+        if ctx.no_retry is not None:
+            # LiteLLM retries 401/403 on multi-deployment groups and its retry loop re-invokes the strategy after
+            # a KeyConnect 429/503 refusal; the gateway retries only a provider 401, 429 or 5xx (3.22)
+            raise ctx.no_retry
         ctx.failover = ctx.failover or bool(excluded)
         ctx.model = model
         now = await self.now_ms()
@@ -228,7 +230,8 @@ class KeyConnectHandler(CustomLogger):
             decision = self._decide_degraded(ctx, model, set(by_id), now, str(e), frozenset(excluded))
         if decision.refusal is not None:
             rf = decision.refusal
-            raise failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
+            ctx.no_retry = failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
+            raise ctx.no_retry
         choice = decision.choice
         assert choice is not None
         ctx.choice = choice
@@ -246,7 +249,7 @@ class KeyConnectHandler(CustomLogger):
         ctx.group_id = caller.group_id
         snap = await state.load(self.r, caller, model, deployments, ctx.key_hash, ctx.conv, now)
         decision = routing.decide(snap, model, deployments, now, excluded=excluded)
-        if decision.drop_pin and snap.pin_account:
+        if decision.drop_pin and snap.pin_account and decision.choice is not None:
             await self.ledger.unpin(ctx.key_hash, ctx.conv, snap.pin_account)
         for account_id in decision.refresh:
             await self._ask_refresh(account_id, now, "expired")
