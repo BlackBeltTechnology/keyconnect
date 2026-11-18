@@ -3,7 +3,9 @@ update", "Output-side drop tests gate releases", "Live suite accounts and flake 
 files are read and the job graph checked. `.github/**` is WP-release's; the failing gates are strict xfails until
 the workflows carry them (see docs/build-log/WP-gateway-conformance.md "For WP-release")."""
 
+import json
 import pathlib
+import re
 
 import pytest
 import yaml
@@ -74,3 +76,37 @@ def test_live_suite_does_not_start_for_fork_pull_requests():
     for name in conformance_jobs(jobs, live=True):
         guard = str(jobs[name].get("if", ""))
         assert "head.repo" in guard and "github.repository" in guard, f"{name}: no fork guard ({guard!r})"
+
+
+HERE = pathlib.Path(__file__).parent
+
+
+def live_secret_names() -> set[str]:
+    return {m for p in HERE.glob("test_*.py") for m in re.findall(r'live_secret\("([A-Z0-9_]+)"\)', p.read_text())}
+
+
+def test_renovate_litellm_bump_triggers_the_live_suite():
+    # 4.3: a Renovate LiteLLM bump edits the pinned digest in ops/litellm/Dockerfile (the manager's regex matches
+    # the current line) and conformance-live runs on pull requests touching that file, with the flake policy
+    renovate = json.loads((WORKFLOWS.parent / "renovate.json").read_text())
+    (manager,) = [m for m in renovate["customManagers"] if "ops/litellm/Dockerfile" in str(m["managerFilePatterns"])]
+    dockerfile = (WORKFLOWS.parents[1] / "ops" / "litellm" / "Dockerfile").read_text()
+    assert any(re.search(p.replace("(?<", "(?P<"), dockerfile) for p in manager["matchStrings"])
+    live = load("conformance-live.yml")
+    assert "ops/litellm/Dockerfile" in live["on"]["pull_request"]["paths"]
+    (job,) = conformance_jobs(live["jobs"], live=True)
+    assert "--reruns 2" in runs(live["jobs"][job])
+    assert live["jobs"][job].get("environment") == "conformance-live"
+
+
+@pytest.mark.xfail(strict=True, reason="conformance-live does not pass the dedicated accounts' secrets (WP-release)")
+def test_live_job_gets_every_dedicated_account_secret():
+    # 4.3: every dedicated live account the suite reads (`live_secret(<name>)`) is mapped from the
+    # conformance-live environment's secrets into the live step
+    live = load("conformance-live.yml")
+    (job,) = conformance_jobs(live["jobs"], live=True)
+    text = json.dumps(live["jobs"][job])
+    names = live_secret_names()
+    assert names, "no live_secret() use found"
+    missing = sorted(n for n in names if f"secrets.{n}" not in text)
+    assert not missing, f"conformance-live does not pass {missing}"
