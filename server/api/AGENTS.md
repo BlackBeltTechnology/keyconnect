@@ -6,17 +6,18 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 
 | File | Purpose |
 |---|---|
-| `pyproject.toml` | Service package; deps fastapi, uvicorn, keyconnect-plugin (workspace), sqlalchemy, asyncpg, psycopg, alembic, redis, httpx, cryptography, python-multipart. |
+| `pyproject.toml` | Service package; deps fastapi, uvicorn, keyconnect-plugin (workspace), sqlalchemy, asyncpg, psycopg, alembic, redis, httpx, cryptography, python-multipart, pyjwt[crypto]. |
 | `openapi.json` | Generated HTTP contract (`uv run python -m keyconnect_api.openapi`); test keeps it equal to the app; Rust client source. |
 | `__init__.py` | Package marker, `__version__`. |
-| `app.py` | `create_app(web_dist=None)`: installs the error handler, mounts `routes.ROUTERS`, then the built web client (`KEYCONNECT_WEB_DIST`, default `/web`) if `index.html` exists.; lifespan = `services.lifespan`. |
-| `auth.py` | `Principal` (user, group, group_state, is_admin, kind) + `require_group()`; deps `web_principal`, `web_csrf`, `app_principal`; aliases `WebUser`, `AppUser`. 501 stubs (WP-websec). |
-| `errors.py` | `KeyConnectError(status, Code, message, headers)`, `Code` (`keyconnect_*`), envelope (OpenAI or Anthropic shape), `x-keyconnect-origin: gateway`, `ERROR_RESPONSES` for OpenAPI. |
+| `app.py` | `create_app(web_dist=None)`: error handler, `routes.ROUTERS`, the web client (`KEYCONNECT_WEB_DIST`) with history-path fallback (`WebClient`: page paths -> `index.html`, API prefixes keep 404), CORS (own origin only), `SecurityHeaders`; lifespan = `services.lifespan`. |
+| `auth.py` | `Principal` + `require_group()`; `resolve()` (membership store, unknown user synced once); deps `web_principal` (session cookie, idle/absolute, single-flight refresh), `web_csrf`, `app_principal` (desktop bearer, `azp`, then 426); `WebUser`, `AppUser` (WP-websec). |
+| `errors.py` | `KeyConnectError(status, Code, message, headers, extra)`, `Code` (`keyconnect_*`), envelope (OpenAI or Anthropic shape, `extra` fields inside `error`), `x-keyconnect-origin: gateway`, helpers (`unauthenticated`, `forbidden`, `unavailable`, `rate_limited`), `ERROR_RESPONSES`. |
 | `audit.py` | `record(session, *, actor, action, source, object_type, object_id, group_id, before, after)` (frozen): adds one `audit_events` row in the caller's transaction (WP-sync). |
 | `identity/` | Membership store, Keycloak client, sync, mirror (WP-sync); see `identity/AGENTS.md`. |
 | `litellm_admin/` | LiteLLM client, teams, keys, seats, reconcile (WP-sync); see `litellm_admin/AGENTS.md`. |
 | `jobs.py` | `python -m keyconnect_api.jobs {migrate|model-map-init}`; migrate = `alembic upgrade head` on `KEYCONNECT_DATABASE_URL` (1 if unset); model-map-init still a no-op. |
 | `keyauth.py` | `api_key_principal` / `ApiKeyUser` for keyconnect-api's `/v1` routes: Bearer or `x-api-key`, LiteLLM `/key/info` cached 15 s (deleted/blocked/expired = 401), owner `kc_user`, group from redis-kc `kc:user:*`; `on_bust` + `start`/`stop` listener on `Channel.KEY_CACHE`; `redis_kc()`, `configure`/`set_clock` for tests (WP-gateway). |
+| `outbound.py` | Outbound fetch guard: `fetch(url, Policy(hosts, max_bytes, timeout_s=30))` https only, allowlisted host, all resolved addresses public, connects to the validated IP (Host + SNI keep the name, TLS verified), no redirects, decoded-body cap; `OutboundRefused` (before connecting) / `OutboundFailed`; logs `keyconnect.outbound` (WP-gateway). |
 | `catalog/served.py` | Live served model map in this process: `install(payload)`, `lookup(model_id)` (prefixed, then LiteLLM bare key) (WP-gateway). |
 | `openapi.py` | `render(app)`, `OUT`; `main()` writes `server/api/openapi.json`. |
 | `services.py` | Shared hook: `register(name, start, stop)`, `lifespan` for `create_app` runs registered background services (identity sync, key-cache bust listener); skipped without `KEYCONNECT_DATABASE_URL`. |
@@ -29,27 +30,30 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `db/migrations/versions/0001_initial_schema.py` | Initial schema + `audit_events` append-only trigger. Frozen. |
 | `routes/__init__.py` | `ROUTERS` in mount order; route classes. |
 | `routes/common.py` | `StrictBody` (extra=forbid), `Unit`, `Plan`, `AccountStatus`, `Duration`, `Person`, `Group`, `Window`. |
-| `routes/public.py` | `GET /healthz` (live), `GET /api/public/config` (`PublicConfig`). |
+| `routes/public.py` | `GET /healthz` (live), `GET /api/public/config` (issuer, client ids, `API_VERSION`, `FEATURES`, minAppVersion, manifest URL). |
 | `routes/releases.py` | `/updates/latest.json`, `/updates/{version}/{filename}`, `/downloads/{version}/{filename}`, `/api/web/downloads` (WP-release). |
-| `routes/web_auth.py` | `/api/web/auth/{login,callback,logout}`, `/api/web/auth/gate/{login,callback}`, `POST /api/keycloak/backchannel-logout`. |
+| `routes/web_auth.py` | BFF sign-in `/api/web/auth/{login,callback,logout}` (login txn in redis-kc + `__Host-kc-login`, session cookie), `/api/web/auth/gate/{login,callback}`, `POST /api/keycloak/backchannel-logout` (realm-signed logout token). |
 | `routes/web/__init__.py` | Browser-class router assembling `me`, `keys`, `accounts`. |
-| `routes/web/me.py` | `GET /api` 301 to `/api-access`; `/api/web/me`; `/api/web/devices` list and revoke. |
+| `routes/web/me.py` | `GET /api` 301 to `/api-access`; `/api/web/me` (user, group, csrf, open asks, admin-only `groups`); `/api/web/devices` list and revoke. |
 | `routes/web/keys.py` | `/api/web/access`; `/api/web/keys` list, create (secret once), revoke (WP-sync). |
 | `routes/web/accounts.py` | `/api/web/accounts`, `/api/web/accounts/{id}` read-only (WP-accounts). |
 | `routes/kpi.py` | `/api/web/kpi/{overview,cost,performance,reliability,accounts,people,model-insight}` with response models (WP-kpi). |
 | `routes/app/__init__.py` | Desktop-class router assembling `session`, `events`, `accounts`, `sharing`. |
-| `routes/app/session.py` | `/api/app/me`, `/me/notifications`, `/device`, `/signout`. |
+| `routes/app/session.py` | `/api/app/me`, `/me/notifications`, `/device` (upsert by Keycloak session id), `/signout`. |
 | `routes/app/events.py` | `/api/app/events` SSE or `?since=` JSON page (WP-sharing). |
 | `routes/app/accounts.py` | `/api/app/providers`, `/accounts` (list, API-key add, disconnect), `/logins` start/status/redirect/cancel (WP-accounts). |
 | `routes/app/sharing.py` | `/api/app/accounts/{id}/sharing`, `/gifts`, `/queue`, `/group/accounts`, `/asks`, `/asks/{id}/answer` (WP-sharing). |
 | `routes/models_v1.py` | `GET /v1/models`, `/v1/models/{model_id:path}` (reachable = own, sharing or live-gift accounts of the group, status active/refresh_failing; metadata from `catalog.served`; Anthropic shape on `anthropic-version`; bare ids via `keyconnect_plugin.aliases`), `/internal/model-cost-map.json` (501, WP-gateway). |
 | `routes/count_tokens.py` | `POST /v1/messages/count_tokens` (WP-gateway). |
 | `routes/keycloak_events.py` | `POST /internal/keycloak-events` (`KeycloakEvent`): HMAC check first (401 `keyconnect_invalid_signature` + log), then 202 and a background re-read via `identity.service` (user events -> `Sync.user`, group events -> `groups()` + member resync) (WP-sync). |
+| `security/` | WP-websec: OIDC, BFF sessions, app version, headers; see its `AGENTS.md`. |
 | `routes/internal_authz.py` | `GET /internal/authz` forward_auth for the admin hosts (WP-websec). |
 | `tests/unit/test_smoke.py` | L1 exemplar: healthz, job usage error, static web mount. |
 | `tests/unit/test_settings.py` | Defaults, secrets fail at use and stay out of repr, every env var documented. |
 | `tests/unit/test_db.py` | Required tables, secrets as blobs/hashes, URL drivers, migrate job wiring. |
 | `tests/unit/test_migrations.py` | Docker Postgres 18 round trip: upgrade = models, audit append-only, downgrade, upgrade. Skips without Docker. |
-| `tests/unit/test_routes.py` | Every spec'd endpoint exists in one route class, stubs 501 with envelope, Anthropic error shape, `/api` redirect, committed openapi.json current. |
+| `tests/unit/test_routes.py` | Every spec'd endpoint exists in one route class, stubs 501 (401 behind a credential) with envelope, Anthropic error shape, `/api` redirect, committed openapi.json current. |
 | `tests/unit/test_gateway_models.py` | WP-gateway: keyauth (401/403, cache 15 s, bust by key or user, deleted keys) and `/v1/models*` (reachable list, Anthropic shape, slash/bare/ambiguous ids). |
+| `tests/unit/websec/` | WP-websec L1 tests (BFF, desktop bearer, public, headers); see its `AGENTS.md`. |
+| `tests/unit/test_gateway_outbound.py` | WP-gateway: outbound guard (private/link-local/loopback/ULA refused with 0 connections, http and unlisted hosts, pinned IP + SNI, redirect, TLS failure, size cap, gzip). |
 | `tests/unit/sync/` | WP-sync L1 tests (identity, litellm_admin); see its `AGENTS.md`. |
