@@ -109,6 +109,17 @@ def _plugin_off_replicas(n: int) -> list:
     return [mod.Replica(files={str(path): CONFIG}) for _ in range(n)]
 
 
+def _cpu_ms(containers: list[str]) -> float:
+    """CPU time the containers used so far (cgroup v2 `usage_usec`), ms."""
+    total = 0
+    for name in containers:
+        out = subprocess.run(
+            ["docker", "exec", name, "cat", "/sys/fs/cgroup/cpu.stat"], capture_output=True, text=True, check=True
+        )
+        total += int(out.stdout.split()[1])
+    return total / 1000
+
+
 def test_added_latency_under_load(kc, fake):
     """P110 (3.77) / P207 (7.56): 50 concurrent requests per replica, 2 replicas, the fake provider answering at
     once, 10 min steady state per phase. The budget is KeyConnect's ADDED latency (parent decision, spec text says
@@ -143,7 +154,7 @@ def test_added_latency_under_load(kc, fake):
                 kc.admin.post("/key/unblock", json={"key": k})
             await asyncio.sleep(20)
 
-    async def phase(urls: list[str], lat: list[float], codes: Counter) -> None:
+    async def phase(urls: list[str], lat: list[float], codes: Counter, containers: list[str]) -> float:
         limits = httpx.Limits(max_connections=CONC + 10)
         clients = [httpx.AsyncClient(base_url=u, timeout=60, limits=limits) for u in urls]
 
@@ -152,15 +163,19 @@ def test_added_latency_under_load(kc, fake):
 
         try:
             await asyncio.gather(*load(time.monotonic() + 30, None))  # caches and connections warm first
-            stop = time.monotonic() + WINDOW_S
+            stop, cpu = time.monotonic() + WINDOW_S, _cpu_ms(containers)
             await asyncio.gather(unblock(stop), *load(stop, lat))
+            return (_cpu_ms(containers) - cpu) / len(lat)  # gateway CPU per request
         finally:
             for c in clients:
                 await c.aclose()
 
     on, off, codes_on, codes_off = [], [], Counter(), Counter()
     sec, usec = kc.r.time()  # stream ids are redis-kc's clock: read events after this one
-    asyncio.run(phase([LITELLM["a"], LITELLM["b"]], on, codes_on))
+    project = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")
+    cpu_on = asyncio.run(
+        phase([LITELLM["a"], LITELLM["b"]], on, codes_on, [f"{project}-litellm-{s}1" for s in ("", "b-")])
+    )
     time.sleep(3)  # last events written
     evs = [RequestEvent.from_fields(f) for _, f in kc.r.xrange(REQUEST_STREAM, min=f"{sec * 1000 + usec // 1000}-0")]
     route = [e.route_ms for e in evs if e.user_id == me and e.route_ms is not None]
@@ -169,7 +184,7 @@ def test_added_latency_under_load(kc, fake):
     try:
         for rep in replicas:
             assert wait_until(rep.ready, timeout=400, interval=3), "plugin-off replica did not start"
-        asyncio.run(phase([rep.url for rep in replicas], off, codes_off))
+        cpu_off = asyncio.run(phase([rep.url for rep in replicas], off, codes_off, [rep.name for rep in replicas]))
     finally:
         for rep in replicas:
             rep.stop()
@@ -180,7 +195,8 @@ def test_added_latency_under_load(kc, fake):
     print(
         f"P110/P207: on {len(on)} {dict(codes_on)} p50 {q_on[49]:.1f} p95 {q_on[94]:.1f} p99 {q_on[98]:.1f} ms; "
         f"off {len(off)} {dict(codes_off)} p50 {q_off[49]:.1f} p95 {q_off[94]:.1f} p99 {q_off[98]:.1f} ms; "
-        f"added p95 {added95:.1f} p99 {added99:.1f} ms; route_ms {len(route)} p50 {q_route[49]:.2f} "
+        f"added p95 {added95:.1f} p99 {added99:.1f} ms; CPU/request on {cpu_on:.2f} off {cpu_off:.2f} ms; "
+        f"route_ms {len(route)} p50 {q_route[49]:.2f} "
         f"p95 {q_route[94]:.2f} p99 {q_route[98]:.2f} ms"
     )
     assert len(on) >= 1000 and len(off) >= 1000, (len(on), len(off))
