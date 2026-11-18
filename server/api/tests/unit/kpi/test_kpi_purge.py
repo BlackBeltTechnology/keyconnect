@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
-from keyconnect_api.db.models import RequestEventRow
+from keyconnect_api.db.models import RequestEventRow, RequestRollup
 from keyconnect_api.kpi import purge, service
 
 from .conftest import add_rows, ev
@@ -23,6 +23,9 @@ async def test_rows_past_90_days_removed(sessions):
     assert await purge.purge(sessions, NOW) == 2
     async with sessions() as s:
         assert (await s.scalars(sa.select(RequestEventRow.request_id))).all() == ["young"]
+        # rollup buckets older than the retention (plus one daily bucket) go too; the young row's stay
+        assert min((await s.scalars(sa.select(RequestRollup.t))).all()) >= NOW - timedelta(days=91)
+        assert (await s.scalar(sa.select(sa.func.sum(RequestRollup.requests)))) == 2  # hourly + daily of "young"
 
 
 async def test_job_lock_runs_on_one_replica(redis):

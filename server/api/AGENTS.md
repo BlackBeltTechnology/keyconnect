@@ -33,6 +33,8 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `db/migrations/env.py` | Online-only Alembic env, target `models.Base.metadata`, `compare_type`. |
 | `db/migrations/script.py.mako` | Revision template. |
 | `db/migrations/versions/0001_initial_schema.py` | Initial schema + `audit_events` append-only trigger. Frozen. |
+| `db/migrations/versions/0002_wp_kpi_pinned.py` | WP-kpi: `request_events.pinned` (sticky hit rate denominator). |
+| `db/migrations/versions/0003_wp_kpi_rollup.py` | WP-kpi: `request_rollup` / `request_rollup_hist` (3600 s and 86400 s buckets), `kc_rollup_bin`, statement triggers on `request_events` insert/delete, backfill (P311). |
 | `routes/__init__.py` | `ROUTERS` in mount order; route classes. |
 | `routes/common.py` | `StrictBody` (extra=forbid), `Unit`, `Plan`, `AccountStatus`, `Duration`, `Person`, `Group`, `Window`. |
 | `routes/public.py` | `GET /healthz` (live), `GET /api/public/config` (issuer, client ids, `API_VERSION`, `FEATURES`, minAppVersion, manifest URL). |

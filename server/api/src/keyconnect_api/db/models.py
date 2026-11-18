@@ -421,6 +421,44 @@ class RequestEventRow(Base):
     )
 
 
+class RequestRollup(Base):
+    """0003: sums of `request_events` per bucket (3600 s, 86400 s), kept by a statement trigger (P311 reads)."""
+
+    __tablename__ = "request_rollup"
+    bucket_s: Mapped[int] = mapped_column(primary_key=True)
+    t: Mapped[datetime] = mapped_column(primary_key=True)
+    group_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    model: Mapped[str] = mapped_column(String(255), primary_key=True)
+    provider_family: Mapped[str] = mapped_column(String(32), primary_key=True)  # '' when unknown
+    source: Mapped[str] = mapped_column(String(8), primary_key=True)
+    status_class: Mapped[str] = mapped_column(String(24), primary_key=True)
+    requests: Mapped[int] = mapped_column(BigInteger)
+    input_tokens: Mapped[int] = mapped_column(BigInteger)
+    output_tokens: Mapped[int] = mapped_column(BigInteger)
+    cache_read_tokens: Mapped[int] = mapped_column(BigInteger)
+    cost_list_usd: Mapped[Decimal] = mapped_column(Numeric())
+    cache_hit_n: Mapped[int] = mapped_column(BigInteger)
+    cost_estimate_n: Mapped[int] = mapped_column(BigInteger)
+    failover_n: Mapped[int] = mapped_column(BigInteger)
+    sticky_n: Mapped[int] = mapped_column(BigInteger)
+    pinned_n: Mapped[int] = mapped_column(BigInteger)
+
+
+class RequestRollupHist(Base):
+    """0003: log-binned TTFT (1), latency (2), output speed (3) of successful requests per bucket, group, model."""
+
+    __tablename__ = "request_rollup_hist"
+    bucket_s: Mapped[int] = mapped_column(primary_key=True)
+    t: Mapped[datetime] = mapped_column(primary_key=True)
+    group_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    model: Mapped[str] = mapped_column(String(255), primary_key=True)
+    metric: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    bin: Mapped[int] = mapped_column(primary_key=True)
+    n: Mapped[int] = mapped_column(BigInteger)
+    total: Mapped[float]
+
+
 class ModelInsight(Base):
     """Daily Artificial Analysis copy (display only)."""
 

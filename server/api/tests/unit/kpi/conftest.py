@@ -64,6 +64,17 @@ def pg_base_url():
 def redis_url():
     name, port = _container(REDIS_IMAGE, "6379")
     try:
+        import redis as sync_redis
+
+        deadline = time.time() + 30
+        while True:  # the port is published before redis accepts commands
+            try:
+                sync_redis.Redis(port=port, socket_timeout=2).ping()
+                break
+            except sync_redis.exceptions.ConnectionError:
+                if time.time() > deadline:
+                    raise
+                time.sleep(0.2)
         yield f"redis://127.0.0.1:{port}/0"
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)

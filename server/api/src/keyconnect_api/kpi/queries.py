@@ -4,10 +4,19 @@ Every function returns a dict shaped like its `routes/kpi.py` response model. Fo
 G44-G48): cache share = cache_read / (input + cache_read) tokens; cache hit rate = share of requests with
 cache_read > 0; a zero denominator gives null; output speed = output / (latency - TTFT) when streamed, output /
 latency otherwise; "used from others" = share of list-price cost served by other people's accounts (sources
-gift and spare). Percentiles are `percentile_cont` (linear interpolation). Latency, TTFT and speed use
-successful requests only. Series are empty lists when the range holds no request (usage-kpis "Empty results").
+gift and spare). Latency, TTFT and speed use successful requests only. Series are empty lists when the range
+holds no request (usage-kpis "Empty results").
+
+Sources (P311): every tab aggregates one row source with the columns of `request_rollup` (`requests` and the
+`*_n` counts are summed). Small reads use the raw rows (`requests` = 1 per row) and exact `percentile_cont`
+(linear interpolation). A 7d/30d read for scope group or all over more than `ROLLUP_MIN_ROWS` requests reads
+the hourly/daily rollups for the whole buckets inside the range plus the raw rows of the two edge buckets,
+materialised once per request in temp tables; its percentiles are nearest-rank over the log-binned histograms
+(bin mean as value: exact for a single value, about 2.5% error otherwise).
 """
 
+import itertools
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -15,16 +24,53 @@ from typing import Any
 
 import redis.asyncio as aioredis
 from keyconnect_plugin.ledger import keys
-from sqlalchemy import ColumnElement, Integer, and_, case, false, func, select
+from sqlalchemy import (
+    ColumnElement,
+    Float,
+    FromClause,
+    Integer,
+    and_,
+    case,
+    cast,
+    column,
+    false,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    table,
+    text,
+    union_all,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Account, RequestEventRow, User
+from ..db.models import Account, RequestEventRow, RequestRollup, RequestRollupHist, User
 from .buckets import Window, iso
 
 T = RequestEventRow.__table__.c
+R = RequestRollup.__table__.c
+H = RequestRollupHist.__table__.c
 RETRY_ENABLED = True  # retry spike 2.2 passed (`num_retries: 1`); False hides the failover count (None)
 TOP_N = 10
 SUCCESS = "success"
+ROLLUP_MIN_ROWS = 50_000
+ROLLUP_BUCKETS = {"7d": 3600, "30d": 86400}  # range -> rollup bucket (= the range's KPI bucket)
+KEYS = ("t", "group_id", "user_id", "model", "provider_family", "source", "status_class")
+SUMS = (
+    "requests",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cost_list_usd",
+    "cache_hit_n",
+    "cost_estimate_n",
+    "failover_n",
+    "sticky_n",
+    "pinned_n",
+)
+METRICS = {"ttft_ms": 1, "latency_ms": 2, "speed": 3}  # request_rollup_hist.metric
+_seq = itertools.count()
 
 
 @dataclass(frozen=True)
@@ -35,11 +81,15 @@ class Scope:
     empty: bool = False  # admin without a group on me/group: no data, "You have no group"
 
     def rows(self) -> list[ColumnElement[bool]]:
+        return self.on(T)
+
+    def on(self, c: Any) -> list[ColumnElement[bool]]:
+        """The scope's filter on any table with `user_id` and `group_id` columns."""
         if self.empty:
             return [false()]
         if self.kind == "me":
-            return [T.user_id == self.user_id]
-        return [T.group_id == self.group_id] if self.group_id else []
+            return [c.user_id == self.user_id]
+        return [c.group_id == self.group_id] if self.group_id else []
 
     def accounts(self) -> list[ColumnElement[bool]]:
         if self.empty:
@@ -49,20 +99,14 @@ class Scope:
         return [Account.group_id == self.group_id] if self.group_id else []
 
 
+@dataclass(frozen=True)
+class Src:
+    rows: FromClause  # KEYS + SUMS (+ ttft_ms, latency_ms, speed for raw rows)
+    hist: FromClause | None  # rolled: t, model, metric, bin, n, total
+
+
 def _dt(ts: float) -> datetime:
     return datetime.fromtimestamp(ts, UTC)
-
-
-def _in(w: Window, scope: Scope) -> list[ColumnElement[bool]]:
-    return [*scope.rows(), T.ts >= _dt(w.start), T.ts < _dt(w.end)]
-
-
-def _idx(w: Window) -> Any:
-    return func.floor((func.extract("epoch", T.ts) - w.first) / w.bucket_s).cast(Integer).label("idx")
-
-
-def _pct(q: float, col: Any) -> Any:
-    return func.percentile_cont(q).within_group(col.asc())
 
 
 def _ratio(num: float | int | None, den: float | int | None) -> float | None:
@@ -73,8 +117,6 @@ def _f(v: Any) -> float | None:
     return None if v is None else float(v)
 
 
-_ok = T.status_class == SUCCESS
-_tokens = T.input_tokens + T.output_tokens + T.cache_read_tokens
 _speed = case(
     (
         and_(T.streamed, T.ttft_ms.is_not(None), T.latency_ms > T.ttft_ms),
@@ -85,25 +127,184 @@ _speed = case(
 )
 
 
+def _raw(*where: ColumnElement[bool]) -> Any:
+    """Raw rows in the shape of the rollup (one request each)."""
+    return select(
+        T.ts.label("t"),
+        T.group_id,
+        T.user_id,
+        T.model,
+        func.coalesce(T.provider_family, "").label("provider_family"),
+        T.source,
+        T.status_class,
+        literal(1).label("requests"),
+        T.input_tokens,
+        T.output_tokens,
+        T.cache_read_tokens,
+        T.cost_list_usd,
+        case((T.cache_read_tokens > 0, 1), else_=0).label("cache_hit_n"),
+        T.cost_estimate.cast(Integer).label("cost_estimate_n"),
+        T.failover.cast(Integer).label("failover_n"),
+        T.sticky.cast(Integer).label("sticky_n"),
+        (func.coalesce(T.pinned, False) | T.sticky).cast(Integer).label("pinned_n"),
+        T.ttft_ms,
+        T.latency_ms,
+        _speed.label("speed"),
+    ).where(*where)
+
+
+async def _rolled_up(s: AsyncSession, scope: Scope, start: float, end: float, b: int, hist: bool) -> Src:
+    lo, hi = math.ceil(start / b) * b, math.floor(end / b) * b
+    edges = _raw(*scope.rows(), or_(and_(T.ts >= _dt(start), T.ts < _dt(lo)), and_(T.ts >= _dt(hi), T.ts < _dt(end))))
+    e = edges.subquery("e")
+    binned = func.date_bin(literal_column(f"interval '{b} seconds'"), e.c.t, literal_column("timestamptz 'epoch'"))
+    keys_e = [binned.label("t"), *[e.c[k] for k in KEYS[1:]]]
+    whole = [R.bucket_s == b, R.t >= _dt(lo), R.t < _dt(hi), *scope.on(R)]
+    rows = union_all(
+        select(*[R[k] for k in KEYS + SUMS]).where(*whole),
+        select(*keys_e, *[func.sum(e.c[k]) for k in SUMS]).group_by(*keys_e),
+    )
+    name = f"kpi_src_{next(_seq)}"
+    cols = ", ".join(f"{k} text" for k in KEYS[1:]) + ", " + ", ".join(f"{k} numeric" for k in SUMS)
+    await s.execute(text(f"CREATE TEMP TABLE {name} (t timestamptz, {cols}) ON COMMIT DROP"))
+    tmp = table(name, *[column(k) for k in KEYS + SUMS])
+    await s.execute(tmp.insert().from_select(list(KEYS + SUMS), rows))
+    if not hist:
+        return Src(tmp, None)
+    hcols = ("t", "model", "metric", "bin", "n", "total")
+    ok = e.c.status_class == SUCCESS
+    parts = [
+        select(H.t, H.model, H.metric, H.bin, H.n, H.total).where(
+            H.bucket_s == b, H.t >= _dt(lo), H.t < _dt(hi), *scope.on(H)
+        )
+    ]
+    for metric, code in METRICS.items():
+        v = cast(e.c[metric], Float)
+        b_ = func.kc_rollup_bin(v)
+        parts.append(
+            select(binned, e.c.model, literal(code), b_, func.count(), func.sum(v))
+            .where(ok, e.c[metric].is_not(None))
+            .group_by(binned, e.c.model, b_)
+        )
+    hname = f"kpi_hist_{next(_seq)}"
+    await s.execute(
+        text(
+            f"CREATE TEMP TABLE {hname} (t timestamptz, model text, metric int, bin int, n bigint,"
+            " total float8) ON COMMIT DROP"
+        )
+    )
+    htmp = table(hname, *[column(k) for k in hcols])
+    await s.execute(htmp.insert().from_select(list(hcols), union_all(*parts)))
+    return Src(tmp, htmp)
+
+
+async def _rollup_bucket(s: AsyncSession, scope: Scope, w: Window) -> int | None:
+    """The rollup bucket to read this window from, or None for the raw rows."""
+    b = ROLLUP_BUCKETS.get(w.range)
+    if b is None or scope.kind == "me" or scope.empty:
+        return None
+    if ROLLUP_MIN_ROWS > 0:
+        q = select(func.coalesce(func.sum(R.requests), 0)).where(
+            R.bucket_s == b, R.t >= _dt(w.first), R.t < _dt(w.end), *scope.on(R)
+        )
+        if int(await s.scalar(q) or 0) <= ROLLUP_MIN_ROWS:
+            return None
+    return b
+
+
+async def source(
+    s: AsyncSession, scope: Scope, w: Window, start: float | None = None, end: float | None = None, hist: bool = True
+) -> Src:
+    """Rows of the scope in [start, end) (default: the window)."""
+    start = w.start if start is None else start
+    end = w.end if end is None else end
+    b = await _rollup_bucket(s, scope, w)
+    if b is None:
+        return Src(_raw(*scope.rows(), T.ts >= _dt(start), T.ts < _dt(end)).subquery("src"), None)
+    return await _rolled_up(s, scope, start, end, b, hist)
+
+
+def _sum(col: Any, *where: ColumnElement[bool]) -> Any:
+    agg = func.sum(col)
+    return func.coalesce(agg.filter(*where) if where else agg, 0)
+
+
+def _idx(c: Any, w: Window) -> Any:
+    return func.floor((func.extract("epoch", c.t) - w.first) / w.bucket_s).cast(Integer).label("idx")
+
+
+def _key(src: FromClause, by: str | None, w: Window) -> Any:
+    if by is None:
+        return literal(0).label("k")
+    return _idx(src.c, w) if by == "idx" else src.c[by]
+
+
+def _nearest_rank(bins: list[tuple[int, float]], q: float) -> float | None:
+    """`bins`: (count, total) in bin order; the mean of the bin holding rank ceil(q * N)."""
+    n = sum(k for k, _ in bins)
+    if n <= 0:
+        return None
+    rank, cum = max(1, math.ceil(q * n)), 0
+    for k, total in bins:
+        cum += k
+        if k > 0 and cum >= rank:
+            return total / k
+    return None
+
+
+async def _pcts(
+    s: AsyncSession, src: Src, metric: str, qs: tuple[float, ...], w: Window, by: str | None = None
+) -> dict[Any, list[float | None]]:
+    """Percentiles of a metric over successful requests, per key (by None: key 0)."""
+    if src.hist is None:
+        c = src.rows.c
+        k = _key(src.rows, by, w)
+        q = select(k, *[func.percentile_cont(x).within_group(c[metric].asc()) for x in qs]).where(
+            c.status_class == SUCCESS
+        )
+        if by is not None:
+            q = q.group_by(k)
+        rows = (await s.execute(q)).all()
+        return {r[0]: [_f(v) for v in r[1:]] for r in rows if by is None or any(v is not None for v in r[1:])}
+    hc = src.hist.c
+    k = _key(src.hist, by, w)
+    q = (
+        select(k, hc.bin, func.sum(hc.n), func.sum(hc.total))
+        .where(hc.metric == METRICS[metric])
+        .group_by(k, hc.bin)
+        .order_by(k, hc.bin)
+    )
+    by_key: dict[Any, list[tuple[int, float]]] = defaultdict(list)
+    for key, _, n, total in (await s.execute(q)).all():
+        by_key[key].append((int(n), float(total)))
+    out = {key: [_nearest_rank(bins, x) for x in qs] for key, bins in by_key.items()}
+    return out if by is not None else {0: out.get(0, [None] * len(qs))}
+
+
 def _points(w: Window, values: dict[int, Any], fill: float | None, any_rows: bool) -> list[dict[str, Any]]:
     if not any_rows:
         return []
     return [{"t": iso(w.bucket_start(i)), "v": _f(values.get(i, fill)), "partial": w.partial(i)} for i in range(w.n)]
 
 
-async def _series(
-    s: AsyncSession, w: Window, scope: Scope, value: Any, fill: float | None, *extra: ColumnElement[bool]
-) -> list[dict[str, Any]]:
-    idx = _idx(w)
-    rows = (await s.execute(select(idx, value).where(*_in(w, scope), *extra).group_by(idx))).all()
-    return _points(w, {int(i): v for i, v in rows}, fill, bool(rows))
+async def _series(s: AsyncSession, w: Window, src: Src, value: Any, *where: ColumnElement[bool]) -> list[dict]:
+    idx = _idx(src.rows.c, w)
+    q = select(idx, value).select_from(src.rows).where(*where).group_by(idx)
+    rows = (await s.execute(q)).all()
+    return _points(w, {int(i): v for i, v in rows}, 0, bool(rows))
+
+
+async def _pct_series(s: AsyncSession, w: Window, src: Src, metric: str) -> list[dict[str, Any]]:
+    vals = await _pcts(s, src, metric, (0.5,), w, "idx")
+    return _points(w, {int(i): v[0] for i, v in vals.items()}, None, bool(vals))
 
 
 async def _split_series(
-    s: AsyncSession, w: Window, scope: Scope, key: Any, value: Any, *extra: ColumnElement[bool]
+    s: AsyncSession, w: Window, src: Src, key: str, value: Any, *where: ColumnElement[bool]
 ) -> list[dict[str, Any]]:
-    idx = _idx(w)
-    q = select(key, idx, value).where(*_in(w, scope), *extra).group_by(key, idx)
+    c = src.rows.c
+    idx = _idx(c, w)
+    q = select(c[key], idx, value).where(*where).group_by(c[key], idx)
     by: dict[str, dict[int, Any]] = defaultdict(dict)
     for name, i, v in (await s.execute(q)).all():
         by[name][int(i)] = v
@@ -128,34 +329,36 @@ async def _names(s: AsyncSession, ids: list[str]) -> dict[str, str]:
     return {i: d or u or i for i, d, u in rows.all()}
 
 
+def _tokens(c: Any) -> Any:
+    return c.input_tokens + c.output_tokens + c.cache_read_tokens
+
+
 # ------------------------------------------------------------------------------------------------- tabs
 async def overview(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
-    tot = (
+    src = await source(s, scope, w)
+    c = src.rows.c
+    ok = c.status_class == SUCCESS
+    n, good, tokens, inp, cache, cost = (
         await s.execute(
             select(
-                func.count(),
-                func.count().filter(_ok),
-                func.coalesce(func.sum(_tokens), 0),
-                func.coalesce(func.sum(T.input_tokens), 0),
-                func.coalesce(func.sum(T.cache_read_tokens), 0),
-                func.coalesce(func.sum(T.cost_list_usd), 0),
-                _pct(0.5, T.ttft_ms).filter(_ok),
-                _pct(0.95, T.ttft_ms).filter(_ok),
-            ).where(*_in(w, scope))
+                _sum(c.requests),
+                _sum(c.requests, ok),
+                _sum(_tokens(c)),
+                _sum(c.input_tokens),
+                _sum(c.cache_read_tokens),
+                _sum(c.cost_list_usd),
+            )
         )
     ).one()
-    n, ok, tokens, inp, cache, cost, t50, t95 = tot
-    prev_q = select(func.coalesce(func.sum(T.cost_list_usd), 0)).where(
-        *scope.rows(), T.ts >= _dt(w.start - w.length_s), T.ts < _dt(w.start)
-    )
-    prev = await s.scalar(prev_q)
+    t50, t95 = (await _pcts(s, src, "ttft_ms", (0.5, 0.95), w))[0]
+    prev_src = await source(s, scope, w, w.start - w.length_s, w.start, hist=False)
+    prev = await s.scalar(select(_sum(prev_src.rows.c.cost_list_usd)))
     change = None if not prev else (float(cost) - float(prev)) / float(prev) * 100
     top_models = (
         await s.execute(
-            select(T.model, func.count().label("n"))
-            .where(*_in(w, scope))
-            .group_by(T.model)
-            .order_by(func.count().desc(), T.model)
+            select(c.model, func.sum(c.requests))
+            .group_by(c.model)
+            .order_by(func.sum(c.requests).desc(), c.model)
             .limit(TOP_N)
         )
     ).all()
@@ -163,68 +366,65 @@ async def overview(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
     if scope.kind != "me":
         rows = (
             await s.execute(
-                select(T.user_id, func.sum(T.cost_list_usd).label("c"))
-                .where(*_in(w, scope))
-                .group_by(T.user_id)
-                .order_by(func.sum(T.cost_list_usd).desc(), T.user_id)
+                select(c.user_id, func.sum(c.cost_list_usd))
+                .group_by(c.user_id)
+                .order_by(func.sum(c.cost_list_usd).desc(), c.user_id)
                 .limit(TOP_N)
             )
         ).all()
         names = await _names(s, [u for u, _ in rows])
-        top_people = [{"name": names.get(u, u), "value": float(c)} for u, c in rows]
+        top_people = [{"name": names.get(u, u), "value": float(v)} for u, v in rows]
     return {
         "meta": meta(scope, w),
-        "requests": n,
-        "success_rate": _ratio(ok, n),
+        "requests": int(n),
+        "success_rate": _ratio(good, n),
         "total_tokens": int(tokens),
         "cache_share": _ratio(cache, int(inp) + int(cache)),
         "cost_usd": float(cost),
         "cost_change_pct": change,
-        "ttft_p50_ms": _f(t50),
-        "ttft_p95_ms": _f(t95),
-        "requests_over_time": await _series(s, w, scope, func.count(), 0),
-        "cost_over_time": await _series(s, w, scope, func.sum(T.cost_list_usd), 0),
-        "top_models": [{"name": m, "value": float(c)} for m, c in top_models],
+        "ttft_p50_ms": t50,
+        "ttft_p95_ms": t95,
+        "requests_over_time": await _series(s, w, src, func.sum(c.requests)),
+        "cost_over_time": await _series(s, w, src, func.sum(c.cost_list_usd)),
+        "top_models": [{"name": m, "value": float(v)} for m, v in top_models],
         "top_people": top_people,
     }
 
 
 async def cost(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
+    src = await source(s, scope, w, hist=False)
+    c = src.rows.c
     n, hits, inp, out, cache, usd = (
         await s.execute(
             select(
-                func.count(),
-                func.count().filter(T.cache_read_tokens > 0),
-                func.coalesce(func.sum(T.input_tokens), 0),
-                func.coalesce(func.sum(T.output_tokens), 0),
-                func.coalesce(func.sum(T.cache_read_tokens), 0),
-                func.coalesce(func.sum(T.cost_list_usd), 0),
-            ).where(*_in(w, scope))
+                _sum(c.requests),
+                _sum(c.cache_hit_n),
+                _sum(c.input_tokens),
+                _sum(c.output_tokens),
+                _sum(c.cache_read_tokens),
+                _sum(c.cost_list_usd),
+            )
         )
     ).one()
-    family = func.coalesce(T.provider_family, func.split_part(T.model, "/", 1))
+    family = func.coalesce(func.nullif(c.provider_family, ""), func.split_part(c.model, "/", 1))
     providers = (
         await s.execute(
-            select(family, func.sum(T.cost_list_usd))
-            .where(*_in(w, scope))
-            .group_by(family)
-            .order_by(func.sum(T.cost_list_usd).desc())
+            select(family, func.sum(c.cost_list_usd)).group_by(family).order_by(func.sum(c.cost_list_usd).desc())
         )
     ).all()
     models = (
         await s.execute(
             select(
-                T.model,
-                func.count(),
-                func.sum(T.input_tokens),
-                func.sum(T.output_tokens),
-                func.sum(T.cache_read_tokens),
-                func.sum(T.cost_list_usd),
-                func.bool_or(T.cost_estimate),
+                c.model,
+                func.sum(c.requests),
+                func.sum(c.input_tokens),
+                func.sum(c.output_tokens),
+                func.sum(c.cache_read_tokens),
+                func.sum(c.cost_list_usd),
+                func.sum(c.cost_estimate_n),
             )
-            .where(*_in(w, scope))
-            .group_by(T.model)
-            .order_by(func.sum(T.cost_list_usd).desc(), T.model)
+            .group_by(c.model)
+            .order_by(func.sum(c.cost_list_usd).desc(), c.model)
         )
     ).all()
     return {
@@ -234,19 +434,19 @@ async def cost(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
         "output_tokens": int(out),
         "cache_read_tokens": int(cache),
         "cache_hit_rate": _ratio(hits, n),
-        "tokens_by_model": await _split_series(s, w, scope, T.model, func.sum(_tokens)),
-        "cost_by_provider": [{"name": f, "value": float(c)} for f, c in providers],
+        "tokens_by_model": await _split_series(s, w, src, "model", func.sum(_tokens(c))),
+        "cost_by_provider": [{"name": f, "value": float(v)} for f, v in providers],
         "models": [
             {
                 "model": m,
-                "requests": k,
+                "requests": int(k),
                 "input_tokens": int(i),
                 "output_tokens": int(o),
-                "cache_read_tokens": int(c),
+                "cache_read_tokens": int(cr),
                 "cost_usd": float(u),
                 "estimate": bool(e),
             }
-            for m, k, i, o, c, u, e in models
+            for m, k, i, o, cr, u, e in models
         ],
     }
 
@@ -254,44 +454,41 @@ async def cost(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
 async def performance(
     s: AsyncSession, scope: Scope, w: Window, rooms: dict[str, list[dict[str, Any]]] | None = None
 ) -> dict[str, Any]:
-    l50, l95, t50, t95, sp = (
+    src = await source(s, scope, w)
+    c = src.rows.c
+    l50, l95 = (await _pcts(s, src, "latency_ms", (0.5, 0.95), w))[0]
+    t50, t95 = (await _pcts(s, src, "ttft_ms", (0.5, 0.95), w))[0]
+    (sp,) = (await _pcts(s, src, "speed", (0.5,), w))[0]
+    order = (
         await s.execute(
-            select(
-                _pct(0.5, T.latency_ms),
-                _pct(0.95, T.latency_ms),
-                _pct(0.5, T.ttft_ms),
-                _pct(0.95, T.ttft_ms),
-                _pct(0.5, _speed),
-            ).where(*_in(w, scope), _ok)
+            select(c.model)
+            .where(c.status_class == SUCCESS)
+            .group_by(c.model)
+            .order_by(func.sum(c.requests).desc(), c.model)
         )
-    ).one()
-    models = (
-        await s.execute(
-            select(T.model, _pct(0.5, T.ttft_ms), _pct(0.95, T.ttft_ms), _pct(0.5, T.latency_ms), _pct(0.5, _speed))
-            .where(*_in(w, scope), _ok)
-            .group_by(T.model)
-            .order_by(func.count().desc(), T.model)
-        )
-    ).all()
+    ).scalars()
+    ttft = await _pcts(s, src, "ttft_ms", (0.5, 0.95), w, "model")
+    lat = await _pcts(s, src, "latency_ms", (0.5,), w, "model")
+    speed = await _pcts(s, src, "speed", (0.5,), w, "model")
     return {
         "meta": meta(scope, w),
-        "latency_p50_ms": _f(l50),
-        "latency_p95_ms": _f(l95),
-        "ttft_p50_ms": _f(t50),
-        "ttft_p95_ms": _f(t95),
-        "output_speed_p50_tps": _f(sp),
-        "latency_over_time": await _series(s, w, scope, _pct(0.5, T.latency_ms), None, _ok),
-        "ttft_over_time": await _series(s, w, scope, _pct(0.5, T.ttft_ms), None, _ok),
+        "latency_p50_ms": l50,
+        "latency_p95_ms": l95,
+        "ttft_p50_ms": t50,
+        "ttft_p95_ms": t95,
+        "output_speed_p50_tps": sp,
+        "latency_over_time": await _pct_series(s, w, src, "latency_ms"),
+        "ttft_over_time": await _pct_series(s, w, src, "ttft_ms"),
         "models": [
             {
                 "model": m,
-                "ttft_p50_ms": _f(a),
-                "ttft_p95_ms": _f(b),
-                "latency_p50_ms": _f(c),
-                "output_speed_p50_tps": _f(d),
+                "ttft_p50_ms": ttft.get(m, [None, None])[0],
+                "ttft_p95_ms": ttft.get(m, [None, None])[1],
+                "latency_p50_ms": lat.get(m, [None])[0],
+                "output_speed_p50_tps": speed.get(m, [None])[0],
                 "room": (rooms or {}).get(m, []),
             }
-            for m, a, b, c, d in models
+            for m in order
         ],
     }
 
@@ -310,42 +507,45 @@ async def cooldowns(s: AsyncSession, r: aioredis.Redis | None, scope: Scope, now
 async def reliability(
     s: AsyncSession, scope: Scope, w: Window, r: aioredis.Redis | None = None, now: float | None = None
 ) -> dict[str, Any]:
-    n, ok, fo, sticky, pinned = (
+    src = await source(s, scope, w, hist=False)
+    c = src.rows.c
+    ok = c.status_class == SUCCESS
+    n, good, fo, sticky, pinned = (
         await s.execute(
             select(
-                func.count(),
-                func.count().filter(_ok),
-                func.count().filter(_ok, T.failover),
-                func.count().filter(T.sticky),
-                func.count().filter(func.coalesce(T.pinned, False) | T.sticky),
-            ).where(*_in(w, scope))
+                _sum(c.requests),
+                _sum(c.requests, ok),
+                _sum(c.failover_n, ok),
+                _sum(c.sticky_n),
+                _sum(c.pinned_n),
+            )
         )
     ).one()
     return {
         "meta": meta(scope, w),
-        "success_rate": _ratio(ok, n),
-        "errors": n - ok,
-        "failover_count": fo if RETRY_ENABLED else None,
+        "success_rate": _ratio(good, n),
+        "errors": int(n) - int(good),
+        "failover_count": int(fo) if RETRY_ENABLED else None,
         "sticky_rate": _ratio(sticky, pinned),
         "accounts_in_cooldown": await cooldowns(s, r, scope, w.end if now is None else now),
-        "errors_over_time": await _split_series(s, w, scope, T.status_class, func.count(), ~_ok),
+        "errors_over_time": await _split_series(s, w, src, "status_class", func.sum(c.requests), ~ok),
     }
 
 
 async def people(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
-    others = T.source.in_(("gift", "spare"))
+    src = await source(s, scope, w, hist=False)
+    c = src.rows.c
     rows = (
         await s.execute(
             select(
-                T.user_id,
-                func.count(),
-                func.coalesce(func.sum(_tokens), 0),
-                func.coalesce(func.sum(T.cost_list_usd), 0),
-                func.coalesce(func.sum(T.cost_list_usd).filter(others), 0),
+                c.user_id,
+                _sum(c.requests),
+                _sum(_tokens(c)),
+                _sum(c.cost_list_usd),
+                _sum(c.cost_list_usd, c.source.in_(("gift", "spare"))),
             )
-            .where(*_in(w, scope))
-            .group_by(T.user_id)
-            .order_by(func.sum(T.cost_list_usd).desc(), T.user_id)
+            .group_by(c.user_id)
+            .order_by(func.sum(c.cost_list_usd).desc(), c.user_id)
         )
     ).all()
     users = [u for u, *_ in rows]
@@ -363,13 +563,13 @@ async def people(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
         "people": [
             {
                 "person": {"user_id": u, "name": names.get(u, u)},
-                "requests": k,
+                "requests": int(k),
                 "tokens": int(tok),
-                "cost_usd": float(c),
+                "cost_usd": float(v),
                 "own_accounts": owned.get(u, 0),
-                "used_from_others_pct": None if not c else float(o) / float(c) * 100,
+                "used_from_others_pct": None if not v else float(o) / float(v) * 100,
             }
-            for u, k, tok, c, o in rows
+            for u, k, tok, v, o in rows
         ],
     }
 
