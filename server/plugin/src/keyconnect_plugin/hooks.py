@@ -87,7 +87,6 @@ class Ctx:
     deadline: asyncio.TimerHandle | None = None  # stream total limit before the first chunk
     pinned: bool = False  # the turn carried a pin (kept or moved)
     unauthorized: BaseException | None = None  # provider 401 of a failed attempt: answered when no retry is possible
-    unrepresentable: str | None = None  # an upstream output item type the client's dialect has no form for (4.19)
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -153,6 +152,7 @@ class KeyConnectHandler(CustomLogger):
         self.copy = state.Copy()
         self._copy_task: asyncio.Task | None = None
         self.ctx: dict[str, Ctx] = {}
+        self.dropped: dict[str, tuple[str, Dialect, float]] = {}  # call id -> unrepresentable item (4.19)
         self._finishing: set[asyncio.Task] = set()
 
     # ------------------------------------------------------------------ plumbing
@@ -199,6 +199,8 @@ class KeyConnectHandler(CustomLogger):
         cutoff = time.time() - CTX_MAX_AGE_S
         for cid in [c for c, x in self.ctx.items() if x.started < cutoff]:
             self.ctx.pop(cid, None)
+        for cid in [c for c, d in self.dropped.items() if d[2] < cutoff]:
+            self.dropped.pop(cid, None)
 
     # ------------------------------------------------------------------ pre-call (validate only)
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
@@ -493,11 +495,14 @@ class KeyConnectHandler(CustomLogger):
     # ------------------------------------------------------------------ success and output guard
     def _note_unrepresentable(self, request_data: Any, obj: Any) -> None:
         ctx = self.ctx.get(_call_id_of(request_data))
-        if ctx is None or ctx.unrepresentable is not None:
+        if ctx is None or ctx.call_id in self.dropped:
             return
-        ctx.unrepresentable = guard.unrepresentable(obj, ctx.dialect)
-        if ctx.unrepresentable is not None:
-            log.warning("unrepresentable output item: call=%s type=%s", ctx.call_id, ctx.unrepresentable)
+        item_type = guard.unrepresentable(obj, ctx.dialect)
+        if item_type is not None:
+            # kept apart from the context: a fast stream can be logged (and its context gone) before the client's
+            # iterator hook starts
+            self.dropped[ctx.call_id] = (item_type, ctx.dialect, ctx.started)
+            log.warning("unrepresentable output item: call=%s type=%s", ctx.call_id, item_type)
 
     async def async_post_call_streaming_deployment_hook(self, request_data, response_chunk, call_type):
         self._note_unrepresentable(request_data, response_chunk)
@@ -507,12 +512,12 @@ class KeyConnectHandler(CustomLogger):
         self._note_unrepresentable(request_data, response)
         return None
 
-    def _check_unrepresentable(self, ctx: Ctx | None) -> None:
-        if ctx is not None and ctx.unrepresentable is not None:
-            raise guard.unrepresentable_refusal(ctx.unrepresentable, ctx.dialect)
+    def _check_unrepresentable(self, call_id: str) -> None:
+        if (d := self.dropped.get(call_id)) is not None:
+            raise guard.unrepresentable_refusal(d[0], d[1])
 
     async def async_post_call_success_hook(self, data, user_api_key_dict, response):
-        self._check_unrepresentable(self.ctx.get(str(data.get("litellm_call_id") or "")))
+        self._check_unrepresentable(str(data.get("litellm_call_id") or ""))
         if guard.is_empty(response):
             ctx = self.ctx.get(str(data.get("litellm_call_id") or ""))
             if ctx is not None:
@@ -523,7 +528,8 @@ class KeyConnectHandler(CustomLogger):
     async def async_post_call_streaming_iterator_hook(
         self, user_api_key_dict, response, request_data
     ) -> AsyncGenerator[Any]:
-        ctx = self.ctx.get(str((request_data or {}).get("litellm_call_id") or ""))
+        cid = str((request_data or {}).get("litellm_call_id") or "")
+        ctx = self.ctx.get(cid)
         watch = guard.StreamWatch()
         started = ctx.started if ctx is not None else time.time()
         it = response.__aiter__()
@@ -533,7 +539,7 @@ class KeyConnectHandler(CustomLogger):
                     left = max(STREAM_TOTAL_S - (time.time() - started), 0.001)
                     chunk = await asyncio.wait_for(it.__anext__(), timeout=left)
                 except StopAsyncIteration:
-                    self._check_unrepresentable(ctx)
+                    self._check_unrepresentable(cid)
                     break
                 except TimeoutError:
                     if watch.terminal:  # the provider finished inside the limit; only the iterator's end is late
@@ -549,7 +555,7 @@ class KeyConnectHandler(CustomLogger):
                     ctx.first_byte = time.time()
                 ended = watch.observe(chunk)
                 if watch.terminal:  # never end the answer as complete after a dropped item (4.19)
-                    self._check_unrepresentable(ctx)
+                    self._check_unrepresentable(cid)
                 if ended:
                     if ctx is not None:
                         ctx.empty = True
@@ -570,7 +576,7 @@ class KeyConnectHandler(CustomLogger):
         if ctx is None or ctx.finished:
             return
         with contextlib.suppress(Exception):
-            if ctx.unrepresentable is not None:
+            if ctx.call_id in self.dropped:
                 f = failure.Failure(Origin.GATEWAY, StatusClass.GATEWAY_REFUSAL, 502, guard.UNREPRESENTABLE)
                 await self._finish(ctx, settle=None, f=f)
                 return
@@ -627,7 +633,11 @@ class KeyConnectHandler(CustomLogger):
                 )
             else:
                 ev.update(status_class=StatusClass.REQUEST_ERROR, http_status=499, error_type="client_disconnect")
-            if f is not None and f.origin is Origin.GATEWAY and f.error_type != guard.EMPTY_OUTPUT:
+            if (
+                f is not None
+                and f.origin is Origin.GATEWAY
+                and f.error_type not in (guard.EMPTY_OUTPUT, guard.UNREPRESENTABLE)
+            ):
                 ev.update(source=Source.NONE, account_id=None, deployment_id=None)
         event = RequestEvent(**ev)
         await self.r.xadd(REQUEST_STREAM, event.to_fields(), minid=now - STREAM_RETENTION_MS, approximate=True)

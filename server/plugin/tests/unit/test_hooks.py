@@ -812,3 +812,21 @@ async def test_responses_clients_get_every_item(gw):
 
     got = [c async for c in gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data)]
     assert len(got) == 2
+
+
+async def test_e184_fast_stream_logged_before_the_iterator_hook_still_ends_with_the_error(gw):
+    # chat bridge: LiteLLM reads the whole short stream (and logs it) before the client's iterator hook starts
+    data, _ = await call(gw, stream=True, path="/v1/chat/completions")
+    ev = {"type": "response.output_item.done", "output_index": 0, "item": IMAGE}
+    await gw.h.async_post_call_streaming_deployment_hook({"litellm_params": {"litellm_call_id": "req-1"}}, ev, None)
+    await gw.h.async_log_success_event({"litellm_call_id": "req-1", "response_cost": 0.1}, {"choices": []}, None, None)
+
+    async def upstream():
+        yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+
+    with pytest.raises(Exception) as ei:
+        async for _ in gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data):
+            pass
+    assert ei.value.type == "keyconnect_unrepresentable_item"
+    (ev,) = await events(gw.r)
+    assert (ev.error_type, ev.account_id) == ("keyconnect_unrepresentable_item", "A")  # the provider answered
