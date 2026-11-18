@@ -39,3 +39,7 @@ DO $do$ BEGIN
 END $do$;
 SQL
 fi
+# WP-release (WP-websec request): the audit purge role exists from the start, so a restored `keyconnect` dump (its
+# GRANTs name it; roles are not part of a per-database dump) restores into a fresh stack. The backup job's `purge`
+# grants and revokes on `audit_events` once the table exists.
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" -c "CREATE ROLE keyconnect_audit_purge NOLOGIN;"
