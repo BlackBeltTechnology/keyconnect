@@ -3,6 +3,7 @@
 import { expect, expectAccessible, resetSigninLimit, signInAs, test } from "./fixtures";
 import { mockApi, PAGES } from "./web-api";
 import type { Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 
 const KPI_MOCK_NUMBERS = ["1,906", "214.60", "41.8"];
@@ -350,7 +351,7 @@ test.describe("download page by device", () => {
     });
   }
 
-  test("E419 Linux verification: 6 commands with the 0.9.0 names, fingerprint, key and SHA256SUMS links", async ({ browser, request }) => {
+  test("E419 Linux verification: 6 commands with the 0.9.0 names, fingerprint, key and SHA256SUMS links", async ({ browser }) => {
     const page = await (await browser.newContext({ userAgent: cases[3][1] })).newPage();
     await mockApi(page);
     await page.goto("/download");
@@ -363,9 +364,7 @@ test.describe("download page by device", () => {
     await expect(page.getByText("7A3C 91E2 4B0D 5F68 C1A9  2E47 D803 6B5F 19C4 E2A0")).toBeVisible();
     for (const name of ["SHA256SUMS", "Public key"]) {
       const href = (await page.getByRole("link", { name }).getAttribute("href"))!;
-      expect(href).toMatch(/^\/updates\/0\.9\.0\//);
-      const status = (await request.get(href)).status();
-      if (status !== 501) expect(status).toBe(200); // 501 until the release routes land (WP-release)
+      expect(href).toMatch(/^\/updates\/0\.9\.0\//); // served for real: "release 0.9.0 on the stack" below
     }
     await page.close();
   });
@@ -381,5 +380,31 @@ test.describe("download page by device", () => {
       await page.locator('[data-action="dl-os"]', { hasText: os }).click();
       await expect(panel.locator("dt:text-is('Updates') + dd")).toHaveText(updates);
     }
+  });
+});
+
+test.describe("release 0.9.0 on the stack", () => {
+  // E419 over the real release routes: global setup (KC_E2E_RELEASE=1) runs tests/integration/web_release.py up.
+  test.skip(process.env.KC_E2E_RELEASE !== "1", "needs KC_E2E_RELEASE=1 (real 0.9.0 installer set on the stack)");
+  test.use({ userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36" });
+
+  test("E419 Linux verification: 6 commands with the 0.9.0 file names, fingerprint of the served key, links 200", async ({ page, request }) => {
+    await signInAs(page, undefined, "/download");
+    await expect(page.getByText("Verify your download")).toBeVisible();
+    const verify = (await page.locator(".copyable code").allInnerTexts()).filter((c) => /^(gpg|rpm) /.test(c));
+    const gpg = ["x64.AppImage", "arm64.AppImage", "x64.deb", "arm64.deb"].map((s) => `KeyConnect_0.9.0_${s}`);
+    expect(verify.sort()).toEqual([
+      ...gpg.map((f) => `gpg --verify ${f}.asc ${f}`),
+      ...["x64", "arm64"].map((a) => `rpm --checksig KeyConnect_0.9.0_${a}.rpm`),
+    ].sort());
+    const key = await request.get((await page.getByRole("link", { name: "Public key" }).getAttribute("href"))!);
+    expect(key.status()).toBe(200);
+    const cols = execFileSync("gpg", ["--batch", "--with-colons", "--import-options", "show-only", "--import"], { input: await key.body() });
+    const fpr = cols.toString().split("\n").find((l) => l.startsWith("fpr:"))!.split(":")[9];
+    const shown = await page.locator("dt:text-is('GPG key fingerprint') + dd").innerText();
+    expect(shown.replace(/\s/g, "")).toBe(fpr);
+    const sums = await request.get((await page.getByRole("link", { name: "SHA256SUMS" }).getAttribute("href"))!);
+    expect(sums.status()).toBe(200);
+    expect(await sums.text()).toContain("KeyConnect_0.9.0_x64.rpm");
   });
 });

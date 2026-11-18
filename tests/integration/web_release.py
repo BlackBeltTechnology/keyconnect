@@ -1,0 +1,112 @@
+"""WP-web: a release installer set on the running stack (E418, E419). Writes 0.8.0 and 0.9.0 into the slot's
+`downloads` volume (9 installers each with distinct sizes, real detached GPG signatures for .deb and AppImage,
+`SHA256SUMS`, the public key and its fingerprint, Tauri update files) and recreates keyconnect-api on
+`KEYCONNECT_VERSION=0.9.0` with a download URL secret. `down` recreates it on the default version.
+CLI for the L3 global setup: `python tests/integration/web_release.py up|down` (slot env from ops/test-stack.sh).
+"""
+
+import hashlib
+import io
+import os
+import secrets
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+from kcstack import COMPOSE, ROOT
+
+VERSION, OLD = "0.9.0", "0.8.0"
+INSTALLERS = [
+    ("universal", "dmg"),
+    ("x64", "msi"),
+    ("arm64", "msi"),
+    ("x64", "AppImage"),
+    ("arm64", "AppImage"),
+    ("x64", "deb"),
+    ("arm64", "deb"),
+    ("x64", "rpm"),
+    ("arm64", "rpm"),
+]
+UPDATES = ("universal.app.tar.gz", "x64.msi", "arm64.msi", "x64.AppImage", "arm64.AppImage")
+
+
+def names(version: str) -> list[str]:
+    return [f"KeyConnect_{version}_{arch}.{fmt}" for arch, fmt in INSTALLERS]
+
+
+def size(version: str, i: int) -> int:
+    return 1000 + 37 * i + (5 if version == OLD else 0)
+
+
+def _compose() -> list[str]:
+    """The stack's compose files, with the accounts overlay when it runs (keeps LITELLM_URL on the fault proxy)."""
+    overlay = [*COMPOSE[:-2], "-f", str(ROOT / "tests/integration/accounts_compose.yaml"), *COMPOSE[-2:]]
+    p = subprocess.run([*overlay, "ps", "-q", "litellm-fault"], check=False, cwd=ROOT, capture_output=True, text=True)
+    return overlay if p.returncode == 0 and p.stdout.strip() else COMPOSE
+
+
+def _gpg(home: str, *args: str, data: bytes | None = None) -> bytes:
+    return subprocess.run(
+        ["gpg", "--homedir", home, "--batch", "--yes", *args], input=data, capture_output=True, check=True
+    ).stdout
+
+
+def _release_tar() -> bytes:
+    with tempfile.TemporaryDirectory() as home:
+        _gpg(home, "--passphrase", "", "--quick-gen-key", "KeyConnect Release <release@test.invalid>", "ed25519")
+        cols = _gpg(home, "--with-colons", "--fingerprint").decode().splitlines()
+        fingerprint = next(line.split(":")[9] for line in cols if line.startswith("fpr:"))
+        pub = _gpg(home, "--armor", "--export")
+        files: dict[str, bytes] = {}
+        for v in (OLD, VERSION):
+            sums = []
+            for i, name in enumerate(names(v)):
+                body = bytes([i]) * size(v, i)
+                files[f"{v}/{name}"] = body
+                sums.append(f"{hashlib.sha256(body).hexdigest()}  {name}")
+                if name.endswith((".deb", ".AppImage")):
+                    files[f"{v}/{name}.asc"] = _gpg(home, "--armor", "--detach-sign", "-o", "-", data=body)
+            for suffix in UPDATES:
+                files.setdefault(f"{v}/KeyConnect_{v}_{suffix}", b"update")  # .msi/.AppImage are the installers
+                files[f"{v}/KeyConnect_{v}_{suffix}.sig"] = b"minisign-signature"
+            files[f"{v}/SHA256SUMS"] = ("\n".join(sums) + "\n").encode()
+            files[f"{v}/keyconnect-gpg.asc"] = pub
+            files[f"{v}/gpg-fingerprint.txt"] = fingerprint.encode()
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as tar:
+        for path, body in files.items():
+            info = tarfile.TarInfo(path)
+            info.size, info.mode = len(body), 0o644
+            tar.addfile(info, io.BytesIO(body))
+    return out.getvalue()
+
+
+def _api(env: dict[str, str]) -> None:
+    subprocess.run(
+        [*_compose(), "up", "-d", "--no-deps", "--force-recreate", "--wait", "keyconnect-api"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        env={**os.environ, **env},
+    )
+
+
+def up() -> None:
+    script = f"rm -rf /downloads/{OLD} /downloads/{VERSION} && tar -x -C /downloads"
+    subprocess.run(
+        [*COMPOSE, "run", "--rm", "--no-deps", "-T", "installers-init", "sh", "-c", script],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        input=_release_tar(),
+    )
+    _api({"KEYCONNECT_VERSION": VERSION, "KEYCONNECT_DOWNLOAD_URL_SECRET": secrets.token_urlsafe(32)})
+
+
+def down() -> None:
+    _api({"KEYCONNECT_VERSION": "dev", "KEYCONNECT_DOWNLOAD_URL_SECRET": ""})
+
+
+if __name__ == "__main__":
+    {"up": up, "down": down}[sys.argv[1]]()

@@ -1,7 +1,8 @@
 # ruff: noqa: F811  (fixtures imported from other modules are shadowed by parameters)
 """WP-web L2 edge cases on the running stack: model insight and room in the Performance tab (E426, 11.22) and a
 key revoke while LiteLLM's /key/delete fails (X401, 11.41; needs the `litellm-fault` proxy of
-`accounts_compose.yaml`, skipped without it)."""
+`accounts_compose.yaml`, skipped without it), the Desktop app download list over a 0.8.0 + 0.9.0 downloads
+volume (E418, 11.16; `web_release` recreates keyconnect-api on 0.9.0 and back)."""
 
 import json
 import subprocess
@@ -14,6 +15,7 @@ from test_accounts_logins import COMPOSE_A
 from test_kpi_scenarios import new_group, pg_account, pg_user, seed, world  # noqa: F401 (fixtures)
 from test_kpi_stream import sql
 from test_web_session import _kpi, admin, groups, make_user, signed_in  # noqa: F401 (fixtures)
+from web_release import OLD, VERSION, names, size
 
 SONNET, KIMI = "anthropic/claude-sonnet-4-5", "kimi/k2"
 
@@ -90,6 +92,31 @@ def test_e426_model_insight_and_room_only_on_own_group_accounts(new_group, make_
     finally:
         sql(f"delete from model_insight where payload->'models'->0->>'aa_id' = '{aa}'")
         sql(f"delete from model_insight_map where aa_id = '{aa}'")
+
+
+@pytest.fixture
+def release(stack):
+    import web_release
+
+    web_release.up()
+    yield
+    web_release.down()
+
+
+def test_e418_download_list_is_exactly_the_current_versions_installers(groups, make_user, release):
+    """11.16 (E418): `downloads` holds 0.8.0 and 0.9.0, KEYCONNECT_VERSION=0.9.0: "All downloads" lists exactly
+    the 9 installers of 0.9.0, each size equals the file's byte size, no 0.8.0 file appears."""
+    b = signed_in(make_user(groups["platform"]))
+    r = b.get("/api/web/downloads")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["version"] == VERSION
+    got = {i["file_name"]: i["size_bytes"] for i in d["installers"]}
+    assert got == {n: size(VERSION, i) for i, n in enumerate(names(VERSION))}
+    assert OLD not in r.text
+    first = d["installers"][0]
+    f = b.get(first["url"])
+    assert f.status_code == 200 and len(f.content) == first["size_bytes"]
 
 
 def test_x401_revoke_fails_when_litellm_key_delete_fails(groups, make_user, fault):

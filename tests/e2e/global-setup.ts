@@ -1,7 +1,9 @@
 // Seeds user ana in group "platform" of the `keyconnect` realm (idempotent) through Keycloak's admin REST API,
 // so `signedIn` can sign in through the web BFF. The admin API is reached on the test-only port; Caddy blocks
 // /auth/admin for everyone else.
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 export const REALM = "keyconnect";
 export const GROUP = "platform";
@@ -15,6 +17,11 @@ function env(name: string): string {
 }
 
 export default async function globalSetup() {
+  // Opt-in (E419 on the real release routes): a 0.8.0 + 0.9.0 installer set in the downloads volume and
+  // keyconnect-api recreated on 0.9.0. Off by default: recreating the api would disturb other suites' stacks.
+  if (process.env.KC_E2E_RELEASE === "1") {
+    execFileSync("uv", ["run", "python", "tests/integration/web_release.py", "up"], { cwd: fileURLToPath(new URL("../..", import.meta.url)), stdio: "inherit" });
+  }
   const tokenRes = await fetch(`${KC}/realms/master/protocol/openid-connect/token`, {
     method: "POST",
     body: new URLSearchParams({ grant_type: "password", client_id: "admin-cli", username: "bootstrap-admin", password: env("KC_BOOTSTRAP_ADMIN_PASSWORD") }),
