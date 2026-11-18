@@ -4,10 +4,11 @@ keyconnect-api talks to it (`LITELLM_URL` in `accounts_compose.yaml`); every cal
 LiteLLM unless a scripted fault for its path is pending. Control:
   POST /_fault {"path": "/model/delete", "statuses": [500, 500]}   next answers for that path
   POST /_fault/reset                                              drop faults and the call log
-  GET  /_fault/calls                                              [{path, status, t}] in order
+  GET  /_fault/calls                                              [{path, status, t, body}] in order
 `python fault_litellm.py <upstream> [port]`.
 """
 
+import json
 import sys
 import time
 from typing import Any
@@ -44,15 +45,15 @@ async def _calls() -> list:
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 async def forward(path: str, request: Request) -> Response:
     p = "/" + path
+    raw = await request.body()
+    body = json.loads(raw) if raw and p.startswith("/model/") else None
     if faults.get(p):
         status = faults[p].pop(0)
-        calls.append({"path": p, "status": status, "t": time.time()})
+        calls.append({"path": p, "status": status, "t": time.time(), "body": body})
         return Response(b'{"error": {"message": "injected fault"}}', status, media_type="application/json")
     headers = {k: v for k, v in request.headers.items() if k.lower() not in ("host", "content-length")}
-    r = await http.request(
-        request.method, p, params=request.query_params, content=await request.body(), headers=headers
-    )
-    calls.append({"path": p, "status": r.status_code, "t": time.time()})
+    r = await http.request(request.method, p, params=request.query_params, content=raw, headers=headers)
+    calls.append({"path": p, "status": r.status_code, "t": time.time(), "body": body})
     out = {
         k: v
         for k, v in r.headers.items()

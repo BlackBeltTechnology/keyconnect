@@ -3,7 +3,7 @@
 `litellm-fault` proxy of `accounts_compose.yaml`; skipped without it). A refresh is run the way a worker
 runs it: `refresh_account` in a separate python process inside the keyconnect-api container.
 
-Tasks 6.19, 6.20, 6.31, 6.32, 6.33, 6.47, 6.48, 6.56.
+Tasks 6.19, 6.20, 6.31, 6.32, 6.33, 6.47, 6.48, 6.56, 6.57.
 """
 
 import json
@@ -11,6 +11,8 @@ import subprocess
 import time
 import uuid
 
+import httpx
+import pytest
 from kcstack import COMPOSE, ROOT, wait_until
 from test_accounts_logins import COMPOSE_A, _login, _py, admin, ben, fo, group  # noqa: F401  (fixtures)
 from test_websec_bff import user  # noqa: F401  (fixture)
@@ -134,6 +136,20 @@ def _deployment(litellm_admin, dep_id: str) -> dict:
     raise AssertionError(f"deployment {dep_id} not in LiteLLM")
 
 
+@pytest.fixture(scope="module")
+def fault(fo):
+    p = subprocess.run(
+        [*COMPOSE_A, "port", "litellm-fault", "4000"], check=False, cwd=ROOT, capture_output=True, text=True
+    )
+    if p.returncode != 0 or not p.stdout.strip():
+        pytest.skip("litellm-fault not running: start the stack with tests/integration/accounts_compose.yaml")
+    c = httpx.Client(base_url=f"http://{p.stdout.strip().splitlines()[0]}", timeout=30)
+    c.post("/_fault/reset")
+    yield c
+    c.post("/_fault/reset")
+    c.close()
+
+
 def _flat(d: dict, prefix: str = "") -> dict:
     out = {}
     for k, v in d.items():
@@ -144,7 +160,17 @@ def _flat(d: dict, prefix: str = "") -> dict:
     return out
 
 
-def test_6_32_refresh_changes_only_the_token(ben, fo, litellm_admin):
+def _token_writes(fault, dep: str) -> list[dict]:
+    return [
+        c
+        for c in fault.get("/_fault/calls").json()
+        if c["path"] == "/model/update"
+        and (c["body"] or {}).get("litellm_params", {}).get("api_key")
+        and c["body"]["model_info"]["id"] == dep
+    ]
+
+
+def test_6_32_refresh_changes_only_the_token(ben, fo, fault, litellm_admin):
     aid = _claude(ben, fo)
     dep = _state(aid)["deployment_id"]
     before = _flat(_deployment(litellm_admin, dep))
@@ -152,6 +178,9 @@ def test_6_32_refresh_changes_only_the_token(ben, fo, litellm_admin):
     assert _refresh(aid) == "refreshed"
     new = _state(aid)["secret"]["access"]
     assert new != old
+    (w,) = _token_writes(fault, dep)  # LiteLLM never shows api_key back: the write itself is checked
+    assert w["status"] == 200 and w["body"]["litellm_params"] == {"api_key": new}
+    assert set(w["body"]["model_info"]) == {"id", "kc_token_expires"}
     after = _flat(_deployment(litellm_admin, dep))
     changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
     noise = {"model_info.updated_at", "model_info.updated_by", "model_info.kc_token_expires"}
@@ -300,3 +329,37 @@ def test_6_20_6_47_pending_pair_survives_a_crash(ben, fo):
     assert len(_calls(fo, "refresh")) - n <= 1
     assert _refresh(aid) == "refreshed"  # the adopted pair's refresh token is the live one
     assert _state(aid)["status"] == "active"
+
+
+def test_6_57_failed_token_write_retries_until_expiry_then_succeeds(ben, fo, fault, clock):
+    fo.post("/_control/script", json={"kind": "refresh", "answers": [], "expires_in": 3000})
+    aid = _claude(ben, fo)  # the token LiteLLM holds has 50 min left
+    fo.post("/_control/script", json={"kind": "refresh", "answers": [], "expires_in": 28800})
+    s0 = _state(aid)
+    dep, held_until = s0["deployment_id"], s0["now"] + 3000
+    fault.post("/_fault", json={"path": "/model/update", "statuses": [500] * 40})
+    assert _refresh(aid) == "refreshed"
+    s = _state(aid)
+    assert s["synced"] is False and abs(s["next_refresh_at"] - LAST["now"] - 30) < 3
+    for backoff in (60, 120, 240, 480, 900):  # doubling, capped at 15 min
+        n, due = len(_token_writes(fault, dep)), s["next_refresh_at"]
+        clock.advance(due - s["now"] + 0.5)
+        assert wait_until(lambda n=n: len(_token_writes(fault, dep)) > n, timeout=20, interval=1), backoff
+        s = _state(aid)
+        assert _token_writes(fault, dep)[-1]["status"] == 500 and s["status"] == "active"
+        # the retry ran within one runner tick (5 s) of its due time and scheduled the next `backoff` later
+        assert backoff <= s["next_refresh_at"] - due <= backoff + 7, (backoff, s["next_refresh_at"] - due)
+    assert s["now"] < held_until
+    clock.advance(held_until - s["now"] + 1)  # the held (old) token expired, the write still not through
+    assert wait_until(lambda: _state(aid)["status"] == "refresh_failing", timeout=20, interval=1)
+    assert ben.get("/api/app/accounts").json() and _state(aid)["synced"] is False
+    writes = len(_token_writes(fault, dep))
+    fault.post("/_fault/reset")
+    s = _state(aid)
+    clock.advance(s["next_refresh_at"] - s["now"] + 0.5)
+    assert wait_until(lambda: _state(aid)["status"] == "active", timeout=20, interval=1)
+    ok = _token_writes(fault, dep)
+    assert len(ok) == 1 and ok[0]["status"] == 200 and writes > 0, ok
+    assert ok[0]["body"]["litellm_params"] == {"api_key": _state(aid)["secret"]["access"]}
+    assert set(ok[0]["body"]["model_info"]) == {"id", "kc_token_expires"}
+    assert _state(aid)["synced"] is True
