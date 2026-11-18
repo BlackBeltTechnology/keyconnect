@@ -71,14 +71,11 @@ class PlainLiteLLM:
     `callbacks`, no custom routing, no database) with one static `anthropic/<aid>` deployment at the fake provider.
     Removed after the test (`docker run --rm`, no volumes)."""
 
-    def __init__(self, tmp_path, aid: str, master_key: str):
+    def __init__(self, tmp_path, aid: str, master_key: str, params: dict | None = None):
+        """`params` replaces the `anthropic/<aid>` deployment's litellm_params (other providers, 4.5)."""
+        params = params or {"model": f"anthropic/{aid}", "api_base": FAKE_ROOT, "api_key": OAT}
         cfg = {
-            "model_list": [
-                {
-                    "model_name": "plain",
-                    "litellm_params": {"model": f"anthropic/{aid}", "api_base": FAKE_ROOT, "api_key": OAT},
-                }
-            ],
+            "model_list": [{"model_name": "plain", "litellm_params": params}],
             "litellm_settings": {"drop_params": False, "modify_params": False, "num_retries": 0},
             "general_settings": {"master_key": "os.environ/LITELLM_MASTER_KEY"},
         }
