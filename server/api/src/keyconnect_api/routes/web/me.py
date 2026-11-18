@@ -1,13 +1,17 @@
 """Browser class: the signed-in user, signed-in devices, old `/api` path. WP-websec."""
 
 import uuid
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
+from sqlalchemy import func, select
 
 from ...auth import WebUser, web_csrf
-from ...errors import not_implemented
+from ...db import models
+from ...errors import not_implemented, unauthenticated
+from ...security import runtime, sessions
 from ..common import Group
 
 router = APIRouter()
@@ -22,6 +26,7 @@ class Me(BaseModel):
     is_admin: bool  # adds the "All groups" metrics scope; nothing else
     csrf_token: str  # send as `X-CSRF-Token` on POST/PUT/PATCH/DELETE
     open_asks: int  # "Answer in the desktop app"
+    groups: list[Group] | None = None  # admins only: every group (metrics "Group filter"); None for members
 
 
 class DeviceOut(BaseModel):
@@ -38,8 +43,38 @@ def old_api_page() -> RedirectResponse:
 
 
 @router.get("/api/web/me")
-def me(who: WebUser) -> Me:
-    raise not_implemented()
+async def me(request: Request, who: WebUser) -> Me:
+    rt = runtime.get()
+    now = datetime.fromtimestamp(await rt.now(), UTC)
+    async with rt.db() as db:
+        user = await db.get(models.User, who.user_id)
+        if user is None:
+            raise unauthenticated()
+        group = await db.get(models.Group, who.group_id) if who.group_id else None
+        open_asks = await db.scalar(
+            select(func.count())
+            .select_from(models.Ask)
+            .where(models.Ask.owner_id == who.user_id, models.Ask.status == "open", models.Ask.expires_at > now)
+        )
+        groups = None
+        if who.is_admin:
+            rows = await db.execute(
+                select(models.Group.id, models.Group.name)
+                .where(models.Group.deleted_at.is_(None))
+                .order_by(models.Group.name)
+            )
+            groups = [Group(id=gid, name=name) for gid, name in rows]
+    return Me(
+        user_id=who.user_id,
+        name=user.display_name or user.username,
+        email=user.email,
+        group=Group(id=group.id, name=group.name) if group else None,
+        group_state=who.group_state,
+        is_admin=who.is_admin,
+        csrf_token=sessions.csrf_token(rt, request.cookies.get(sessions.SESSION_COOKIE, "")),
+        open_asks=int(open_asks or 0),
+        groups=groups,
+    )
 
 
 @router.get("/api/web/devices")

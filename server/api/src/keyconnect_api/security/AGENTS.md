@@ -1,0 +1,13 @@
+# security (WP-websec)
+
+Web security of keyconnect-api (design D14, spec `web-security`). Callers use `auth.py` dependencies, not
+these modules, except the routes owned by WP-websec.
+
+| File | Purpose |
+|---|---|
+| `__init__.py` | Package marker. |
+| `runtime.py` | `Runtime(settings, redis, oidc, db_factory)` process handles, `get()` / `set_runtime()` (tests); `now()` honours the L2 test clock. |
+| `oidc.py` | Keycloak OIDC: `pkce_pair`, `Tokens`, `OIDC.authorize_url` / `end_session_url` (public issuer, no token in URLs), `exchange`, `refresh`, `logout` (compose network), `verify` (RS256 only, issuer, JWKS with refetch on unknown kid, `aud`/`azp`/`nonce`, real-time `exp`). Errors `TokenInvalid`, `GrantRejected`, `KeycloakUnavailable`. |
+| `sessions.py` | `web_sessions` rows: cookie names, `create`, `load` (revoked/idle 8 h/absolute 30 d), `touch`, `revoke`, `revoke_keycloak` (back-channel), HMAC `id_hash` and `csrf_token`, sealed tokens (`accounts.crypto.KeyRing`), `fresh_tokens` single-flight refresh (`kc:api:sesslock`, 10 s, one re-read, `RefreshBusy` -> 503, `SessionEnded` -> 401). |
+| `appversion.py` | `X-KeyConnect-App` semver check: `below(version, minimum)` (missing/malformed = below, pre-release < release). |
+| `headers.py` | `SecurityHeaders` ASGI middleware: CSP, HSTS (`preload` opt-in), nosniff, no-referrer, `X-KeyConnect-API`. |

@@ -1724,6 +1724,20 @@
             "title": "Group State",
             "type": "string"
           },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Group"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups"
+          },
           "is_admin": {
             "title": "Is Admin",
             "type": "boolean"
@@ -4671,6 +4685,7 @@
     },
     "/api/web/auth/logout": {
       "post": {
+        "description": "Ends the KeyConnect session and its Keycloak browser session (the desktop offline session stays).",
         "operationId": "logout_api_web_auth_logout_post",
         "responses": {
           "200": {

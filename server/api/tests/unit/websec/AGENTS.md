@@ -1,0 +1,10 @@
+# server/api/tests/unit/websec
+
+WP-websec L1 tests. Postgres in Docker (skips without), fakeredis, a fake Keycloak (`FakeKeycloak`).
+
+| File | Purpose |
+|---|---|
+| `conftest.py` | Postgres per test (schema at head), `redis` (fakeredis), `keycloak` (RSA-signed tokens, JWKS, code exchange with PKCE, rotating refresh with reuse detection, logout, delays), `rt` (installed `Runtime`), `clock` (test clock offset), `client` (ASGI httpx), `ws` helpers (`add_user`, `sign_in`, `cookie_of`, `web`). |
+| `test_websec_bff.py` | Sign-in, cookies, no token in the browser, `/api/web/me`, callback replay/state/expiry/PKCE, CSRF, idle and absolute timeouts, single-flight refresh (parallel, dead holder, slow holder), logout, back-channel logout. |
+| `test_websec_app.py` | Semver order, desktop bearer (`azp`, expiry, issuer, typ, signature), 426 matrix, store-only group/role, `/api/app/me`, notifications, device registration. |
+| `test_websec_public.py` | `/api/public/config`, hardening headers, HSTS preload option, CORS own-origin only, page-path fallback to `index.html`. |

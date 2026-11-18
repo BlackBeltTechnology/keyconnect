@@ -1,41 +1,182 @@
 """OIDC sign-in class (`/api/web/auth/*`, login-transaction cookie `__Host-kc-login`) and the Keycloak
 back-channel logout (logout-token class). WP-websec.
 
+Sign-in is Authorization Code + PKCE run by this backend-for-frontend: the login transaction (state, nonce,
+PKCE verifier, return path) lives 10 minutes in redis-kc under the id in `__Host-kc-login` (SameSite=Lax) and
+is used once. Tokens stay on the server; the browser gets only the `__Host-kc-session` cookie (SameSite=Strict).
+
 The admin-gate login (`/api/web/auth/gate/*`, client `kc-gate`) is served on the admin hosts too: Caddy
 routes it to keyconnect-api before `forward_auth`, and its cookie is scoped to the admin host.
 """
 
+import hmac
+import secrets
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form
+from fastapi import APIRouter, Depends, Form, Request, Response
 from fastapi.responses import RedirectResponse
+from keyconnect_plugin.ledger import keys
 from pydantic import BaseModel
+from redis.exceptions import RedisError
 
+from .. import auth
 from ..auth import web_csrf
-from ..errors import ERROR_RESPONSES, not_implemented
+from ..errors import ERROR_RESPONSES, Code, KeyConnectError, not_implemented, unauthenticated, unavailable
+from ..security import runtime, sessions
+from ..security.oidc import GrantRejected, KeycloakUnavailable, TokenInvalid, Tokens, pkce_pair
 
 router = APIRouter(tags=["web-auth"], responses=ERROR_RESPONSES)
+
+LOGIN_TTL_S = 600
+BACKCHANNEL_EVENT = "http://schemas.openid.net/event/backchannel-logout"
 
 
 class LogoutResult(BaseModel):
     end_session_url: str  # Keycloak RP-initiated logout; the browser navigates there
 
 
+def safe_return(path: str | None, default: str = "/metrics") -> str:
+    """Only same-site absolute paths (no scheme, no `//host`, no backslash tricks)."""
+    if not path or not path.startswith("/") or path.startswith("//") or "\\" in path or any(c < " " for c in path):
+        return default
+    return path
+
+
+def set_cookie(resp: Response, name: str, value: str, max_age: int, samesite: str) -> None:
+    resp.set_cookie(name, value, max_age=max_age, path="/", secure=True, httponly=True, samesite=samesite)  # type: ignore[arg-type]
+
+
+def clear_cookie(resp: Response, name: str, samesite: str) -> None:
+    resp.delete_cookie(name, path="/", secure=True, httponly=True, samesite=samesite)  # type: ignore[arg-type]
+
+
+async def start_login(kind: str, client_id: str, redirect_uri: str, return_to: str, **extra: str) -> RedirectResponse:
+    rt = runtime.get()
+    txn, state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+    verifier, challenge = pkce_pair()
+    key = keys.api_login_txn(txn_id=txn)
+    try:
+        await rt.redis.hset(
+            key,
+            mapping={  # type: ignore[misc]
+                "kind": kind,
+                "state": state,
+                "nonce": nonce,
+                "verifier": verifier,
+                "return_to": return_to,
+                "created": str(await rt.now()),
+            },
+        )
+        await rt.redis.expire(key, LOGIN_TTL_S)
+    except RedisError:
+        raise unavailable() from None
+    resp = RedirectResponse(rt.oidc.authorize_url(client_id, redirect_uri, state, nonce, challenge, **extra), 302)
+    set_cookie(resp, sessions.LOGIN_COOKIE, txn, LOGIN_TTL_S, "lax")
+    return resp
+
+
+async def finish_login(
+    request: Request,
+    kind: str,
+    client_id: str,
+    secret_name: str,
+    redirect_uri: str,
+    state: str,
+    code: str | None,
+    error: str | None,
+) -> tuple[dict, Tokens, dict[str, str]]:
+    """Checks and consumes the login transaction, redeems the code; returns (id-token claims, tokens, txn)."""
+    rt = runtime.get()
+    txn = request.cookies.get(sessions.LOGIN_COOKIE)
+    if not txn:
+        raise unauthenticated("Sign-in expired, please try again")
+    key = keys.api_login_txn(txn_id=txn)
+    async with rt.redis.pipeline(transaction=True) as pipe:
+        pipe.hgetall(key)
+        pipe.delete(key)
+        data, _ = await pipe.execute()
+    now = await rt.now()
+    if (
+        not data
+        or data.get("kind") != kind
+        or not hmac.compare_digest(data.get("state", ""), state)
+        or now - float(data.get("created", 0)) > LOGIN_TTL_S
+    ):
+        raise unauthenticated("Sign-in expired, please try again")
+    if error or not code:
+        raise unauthenticated("Sign-in was not completed")
+    try:
+        secret = rt.settings.require(secret_name)
+        body = await rt.oidc.exchange(client_id, secret, code, data["verifier"], redirect_uri)
+        claims = await rt.oidc.verify(body.get("id_token", ""), audience=client_id, nonce=data["nonce"])
+    except (GrantRejected, TokenInvalid):
+        raise unauthenticated("Sign-in failed, please try again") from None
+    except KeycloakUnavailable:
+        raise unavailable() from None
+    return claims, Tokens.from_response(body, now), data
+
+
 @router.get("/api/web/auth/login", response_class=RedirectResponse)
-def login(return_to: str = "/metrics") -> RedirectResponse:
+async def login(return_to: str = "/metrics") -> RedirectResponse:
     """302 to Keycloak (Authorization Code + PKCE); `return_to` must be a same-site path."""
-    raise not_implemented()
+    s = runtime.get().settings
+    return await start_login("web", s.web_client_id, f"{s.origin}/api/web/auth/callback", safe_return(return_to))
 
 
 @router.get("/api/web/auth/callback", response_class=RedirectResponse)
-def callback(state: str, code: str | None = None, error: str | None = None) -> RedirectResponse:
+async def callback(request: Request, state: str, code: str | None = None, error: str | None = None) -> RedirectResponse:
     """Checks the login transaction, sets the `__Host-` session cookie, 302 to `return_to`."""
-    raise not_implemented()
+    rt = runtime.get()
+    s = rt.settings
+    claims, tokens, txn = await finish_login(
+        request,
+        "web",
+        s.web_client_id,
+        "web_client_secret",
+        f"{s.origin}/api/web/auth/callback",
+        state,
+        code,
+        error,
+    )
+    await auth.resolve(str(claims["sub"]), "web", None)  # known (or synced now) and enabled, else 401
+    async with rt.db() as db:
+        sid = await sessions.create(
+            rt,
+            db,
+            kind="web",
+            host=s.domain,
+            user_id=str(claims["sub"]),
+            tokens=tokens,
+            keycloak_sid=claims.get("sid"),
+            auth_time=claims.get("auth_time"),
+            acr=claims.get("acr"),
+        )
+        await db.commit()
+    resp = RedirectResponse(safe_return(txn.get("return_to")), 302)
+    set_cookie(resp, sessions.SESSION_COOKIE, sid, sessions.ABSOLUTE_S, "strict")
+    clear_cookie(resp, sessions.LOGIN_COOKIE, "lax")
+    return resp
 
 
 @router.post("/api/web/auth/logout", dependencies=[Depends(web_csrf)])
-def logout() -> LogoutResult:
-    raise not_implemented()
+async def logout(request: Request, response: Response) -> LogoutResult:
+    """Ends the KeyConnect session and its Keycloak browser session (the desktop offline session stays)."""
+    rt = runtime.get()
+    s = rt.settings
+    sid = request.cookies.get(sessions.SESSION_COOKIE, "")
+    async with rt.db() as db:
+        row = await sessions.load(rt, db, sid, "web")
+        if row is not None:
+            refresh = sessions.tokens_of(rt, row).refresh_token
+            await sessions.revoke(rt, db, row)
+            await db.commit()
+            if refresh:
+                try:
+                    await rt.oidc.logout(s.web_client_id, s.require("web_client_secret"), refresh)
+                except KeycloakUnavailable:
+                    pass  # the KeyConnect session is gone; Keycloak's ends at the browser redirect below
+    clear_cookie(response, sessions.SESSION_COOKIE, "strict")
+    return LogoutResult(end_session_url=rt.oidc.end_session_url(s.web_client_id, f"{s.origin}/"))
 
 
 @router.get("/api/web/auth/gate/login", response_class=RedirectResponse)
@@ -50,6 +191,28 @@ def gate_callback(state: str, code: str | None = None, error: str | None = None)
 
 
 @router.post("/api/keycloak/backchannel-logout", status_code=200, response_model=None)
-def backchannel_logout(logout_token: Annotated[str, Form()]) -> None:
+async def backchannel_logout(logout_token: Annotated[str, Form()]) -> None:
     """Accepts only a realm-signed logout token (iss, aud, alg) and ends the matching session."""
-    raise not_implemented()
+    rt = runtime.get()
+    s = rt.settings
+    bad = KeyConnectError(400, Code.INVALID_SIGNATURE, "Logout token not accepted")
+    try:
+        claims = await rt.oidc.verify(logout_token, check_exp=False)
+    except TokenInvalid:
+        raise bad from None
+    except KeycloakUnavailable:
+        raise unavailable() from None
+    aud = claims.get("aud")
+    auds = set(aud) if isinstance(aud, list) else {aud}
+    events = claims.get("events")
+    if (
+        not auds & {s.web_client_id, s.gate_client_id}
+        or "nonce" in claims
+        or not isinstance(events, dict)
+        or BACKCHANNEL_EVENT not in events
+        or not (claims.get("sid") or claims.get("sub"))
+    ):
+        raise bad
+    async with rt.db() as db:
+        await sessions.revoke_keycloak(rt, db, keycloak_sid=claims.get("sid"), user_id=claims.get("sub"))
+        await db.commit()

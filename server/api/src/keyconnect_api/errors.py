@@ -37,15 +37,23 @@ class Code(StrEnum):
 
 
 class KeyConnectError(Exception):
-    def __init__(self, status: int, code: Code, message: str, headers: dict[str, str] | None = None):
+    def __init__(
+        self,
+        status: int,
+        code: Code,
+        message: str,
+        headers: dict[str, str] | None = None,
+        extra: dict | None = None,
+    ):
         super().__init__(message)
         self.status, self.code, self.message, self.headers = status, code, message, headers or {}
+        self.extra = extra or {}  # additional fields inside `error` (e.g. 426 update info)
 
 
-def body(code: Code, message: str, status: int, anthropic: bool = False) -> dict:
+def body(code: Code, message: str, status: int, anthropic: bool = False, extra: dict | None = None) -> dict:
     if anthropic:
-        return {"type": "error", "error": {"type": code.value, "message": message}}
-    return {"error": {"type": code.value, "message": message, "code": status}}
+        return {"type": "error", "error": {"type": code.value, "message": message, **(extra or {})}}
+    return {"error": {"type": code.value, "message": message, "code": status, **(extra or {})}}
 
 
 def not_implemented() -> KeyConnectError:
@@ -56,11 +64,30 @@ def group_required() -> KeyConnectError:
     return KeyConnectError(403, Code.GROUP_REQUIRED, "Your account needs exactly one group")
 
 
+def unauthenticated(message: str = "Please sign in") -> KeyConnectError:
+    return KeyConnectError(401, Code.UNAUTHENTICATED, message)
+
+
+def forbidden(message: str = "You do not have access to this") -> KeyConnectError:
+    return KeyConnectError(403, Code.FORBIDDEN, message)
+
+
+def unavailable(message: str = "Please try again in a moment", retry_after: int = 1) -> KeyConnectError:
+    return KeyConnectError(503, Code.UNAVAILABLE, message, {"Retry-After": str(retry_after)})
+
+
+def rate_limited(retry_after: int) -> KeyConnectError:
+    return KeyConnectError(
+        429, Code.RATE_LIMITED, "Too many requests, please wait a moment", {"Retry-After": str(retry_after)}
+    )
+
+
 async def _handle(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, KeyConnectError)
     anthropic = "anthropic-version" in request.headers
     return JSONResponse(
-        body(exc.code, exc.message, exc.status, anthropic), status_code=exc.status,
+        body(exc.code, exc.message, exc.status, anthropic, exc.extra),
+        status_code=exc.status,
         headers={ORIGIN_HEADER: "gateway", **exc.headers},
     )
 

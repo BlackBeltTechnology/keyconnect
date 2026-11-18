@@ -63,6 +63,8 @@ services:
       KEYCLOAK_GATE_CLIENT_SECRET: ${KEYCLOAK_GATE_CLIENT_SECRET:?}
       KEYCLOAK_SYNC_CLIENT_SECRET: ${KEYCLOAK_SYNC_CLIENT_SECRET:?}
       KEYCONNECT_EVENTS_HMAC_SECRET: ${KEYCONNECT_EVENTS_HMAC_SECRET:?}
+      KEYCONNECT_SESSION_SECRET: ${KEYCONNECT_SESSION_SECRET:?}  # WP-websec
+      KEYCONNECT_ENCRYPTION_KEY: ${KEYCONNECT_ENCRYPTION_KEY:?}  # WP-websec (web session tokens), WP-accounts
     depends_on:
       migrate: { condition: service_completed_successfully }
       model-map-init: { condition: service_completed_successfully }
