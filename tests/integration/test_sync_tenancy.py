@@ -34,6 +34,11 @@ async def main():
             await s.commit()
             print("{}")
             return
+        if op == "set":  # account columns, e.g. provider_id/family for a second provider
+            await s.execute(update(Account).where(Account.id == uuid.UUID(arg["account"])).values(**arg["values"]))
+            await s.commit()
+            print("{}")
+            return
         if op == "due":  # what the accounts runner would refresh / keep alive / poll now (clock offset applied)
             from keyconnect_api.accounts import quota, runner, service as acc
             refresh, keepalive = await runner._due(acc.get())
