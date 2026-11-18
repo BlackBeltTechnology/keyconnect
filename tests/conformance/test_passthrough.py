@@ -129,3 +129,20 @@ def test_no_parameter_dropping(kc, fake):
     assert r.status_code == 200, r.text
     (sent,) = upstream(fake, "/v1/messages")
     assert sent["temperature"] == 0.37
+    # store: false is on the ignorable-fields allowlist (Chat -> Claude: popped, logged at debug) -> 200
+    r = post("/v1/chat/completions", key, {**base, "store": False})
+    assert r.status_code == 200, r.text
+    assert "store" not in upstream(fake, "/v1/messages")[-1]
+
+
+@pytest.mark.parametrize("bad", ["input_audio", "foo_bar"])
+def test_unsupported_input_type_refused_with_zero_upstream_calls(kc, fake, bad):
+    # 4.17 (E182): Responses input of 5 items, item 4 content input_audio (unsupported by Claude) / foo_bar -> 400
+    ben = kc.user("ben", "platform")
+    claude(kc)
+    msg = {"role": "user", "content": [{"type": "input_text", "text": "hi"}]}
+    items = [msg, msg, msg, {"role": "user", "content": [{"type": bad, "data": "x"}]}, msg]
+    r = post("/v1/responses", kc.key(ben), {"model": kc.model, "input": items})
+    assert r.status_code == 400, r.text
+    assert bad in r.text
+    assert fake.requests() == []
