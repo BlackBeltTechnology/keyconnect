@@ -92,7 +92,7 @@ class OIDC:
         return f"{self.issuer}/protocol/openid-connect/logout?{urlencode(q)}"
 
     # ---------------------------------------------------------------- back channel (compose network)
-    async def _token(self, data: dict[str, str]) -> dict[str, Any]:
+    async def token(self, data: dict[str, str]) -> dict[str, Any]:
         try:
             r = await self.http.post(f"{self.internal}/token", data=data)
         except httpx.HTTPError as e:
@@ -104,7 +104,7 @@ class OIDC:
         return dict(r.json())
 
     async def exchange(self, client_id: str, secret: str, code: str, verifier: str, redirect_uri: str) -> dict:
-        return await self._token(
+        return await self.token(
             {
                 "grant_type": "authorization_code",
                 "client_id": client_id,
@@ -116,7 +116,7 @@ class OIDC:
         )
 
     async def refresh(self, client_id: str, secret: str, refresh_token: str) -> dict:
-        return await self._token(
+        return await self.token(
             {
                 "grant_type": "refresh_token",
                 "client_id": client_id,

@@ -11,9 +11,11 @@ from typing import Annotated, Literal
 
 from fastapi import Depends, Request
 from redis.exceptions import RedisError
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .db.models import Device
 from .errors import Code, KeyConnectError, group_required, unauthenticated, unavailable
 from .security import appversion, runtime, sessions
 from .security.oidc import KeycloakUnavailable, TokenInvalid
@@ -112,7 +114,12 @@ async def app_principal(request: Request) -> Principal:
     if appversion.below(request.headers.get(appversion.HEADER), rt.settings.min_app_version):
         raise app_update_required(rt.settings.min_app_version, rt.settings.origin)
     try:
-        return await resolve(str(claims["sub"]), "app", claims.get("sid"))
+        async with rt.db() as db:
+            if claims.get("sid") and await db.scalar(
+                select(Device.id).where(Device.keycloak_session_id == claims["sid"], Device.revoked_at.is_not(None))
+            ):
+                raise unauthenticated()  # revoked device: refused now, not at token expiry
+            return await resolve(str(claims["sub"]), "app", claims.get("sid"), db)
     except (SQLAlchemyError, RedisError, OSError):
         raise unavailable() from None
 

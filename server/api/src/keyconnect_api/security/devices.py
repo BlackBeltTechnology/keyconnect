@@ -1,0 +1,46 @@
+"""Signed-in devices (desktop offline sessions): revoke = delete the Keycloak offline session + mark revoked.
+
+Keycloak calls use the `kc-sessions` service account (realm-management `manage-users` only; `kc-sync` stays
+read-only). A revoked device's tokens are refused at once by `auth.app_principal`; the open event stream is
+told through `Channel.SESSIONS`.
+"""
+
+from datetime import UTC, datetime
+
+import httpx
+from keyconnect_plugin.events import Channel, publish_payload
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..db.models import Device
+from .oidc import KeycloakUnavailable
+from .runtime import Runtime
+
+
+async def delete_offline_session(rt: Runtime, keycloak_sid: str) -> None:
+    s = rt.settings
+    tok = await rt.oidc.token(
+        {
+            "grant_type": "client_credentials",
+            "client_id": s.sessions_client_id,
+            "client_secret": s.require("sessions_client_secret"),
+        }
+    )
+    url = f"{s.keycloak_url.rstrip('/')}/admin/realms/{s.keycloak_realm}/sessions/{keycloak_sid}"
+    try:
+        r = await rt.oidc.http.delete(
+            url, params={"isOffline": "true"}, headers={"Authorization": f"Bearer {tok['access_token']}"}
+        )
+    except httpx.HTTPError as e:
+        raise KeycloakUnavailable(type(e).__name__) from e
+    if r.status_code not in (200, 204, 404):  # 404: already gone
+        raise KeycloakUnavailable(f"session delete {r.status_code}")
+
+
+async def revoke(rt: Runtime, db: AsyncSession, device: Device) -> None:
+    """Deletes the offline session in Keycloak, then marks the device revoked. Caller commits."""
+    await delete_offline_session(rt, device.keycloak_session_id)
+    device.revoked_at = datetime.fromtimestamp(await rt.now(), UTC)
+    await rt.redis.publish(
+        Channel.SESSIONS,
+        publish_payload(session_id=device.keycloak_session_id, user_id=device.user_id, reason="revoked"),
+    )

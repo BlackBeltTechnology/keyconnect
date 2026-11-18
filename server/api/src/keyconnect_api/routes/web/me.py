@@ -10,8 +10,10 @@ from sqlalchemy import func, select
 
 from ...auth import WebUser, web_csrf
 from ...db import models
-from ...errors import not_implemented, unauthenticated
+from ...errors import Code, KeyConnectError, unauthenticated, unavailable
+from ...security import devices as device_mod
 from ...security import runtime, sessions
+from ...security.oidc import KeycloakUnavailable
 from ..common import Group
 
 router = APIRouter()
@@ -78,11 +80,37 @@ async def me(request: Request, who: WebUser) -> Me:
 
 
 @router.get("/api/web/devices")
-def devices(who: WebUser) -> list[DeviceOut]:
-    raise not_implemented()
+async def devices(who: WebUser) -> list[DeviceOut]:
+    async with runtime.get().db() as db:
+        rows = (
+            await db.execute(
+                select(models.Device)
+                .where(models.Device.user_id == who.user_id, models.Device.revoked_at.is_(None))
+                .order_by(models.Device.last_seen_at.desc())
+            )
+        ).scalars()
+        return [
+            DeviceOut(
+                id=d.id,
+                label=d.label,
+                app_version=d.app_version,
+                created_at=d.created_at.isoformat(),
+                last_seen_at=d.last_seen_at.isoformat(),
+            )
+            for d in rows
+        ]
 
 
 @router.delete("/api/web/devices/{device_id}", status_code=204, dependencies=[Depends(web_csrf)])
-def revoke_device(device_id: uuid.UUID, who: WebUser) -> None:
+async def revoke_device(device_id: uuid.UUID, who: WebUser) -> None:
     """Deletes that offline session in Keycloak; only the caller's own devices (else 404)."""
-    raise not_implemented()
+    rt = runtime.get()
+    async with rt.db() as db:
+        dev = await db.get(models.Device, device_id)
+        if dev is None or dev.user_id != who.user_id or dev.revoked_at is not None:
+            raise KeyConnectError(404, Code.NOT_FOUND, "This device is not signed in")
+        try:
+            await device_mod.revoke(rt, db, dev)
+        except KeycloakUnavailable:
+            raise unavailable() from None
+        await db.commit()

@@ -151,3 +151,39 @@ async def test_unknown_user_is_synced_then_answered(ws, client, keycloak, db):
     finally:
         service.set_sync(None)
     assert r.status_code == 200 and r.json()["user_id"] == "u-new"
+
+
+async def test_devices_listed_and_revoked_in_keycloak(ws, client, keycloak, db):
+    """Users can revoke signed-in devices: the offline session is deleted and the app's token stops at once."""
+    await ws.add_user(db)
+    await ws.add_user(db, "u-ben")
+    mac = bearer(keycloak.access_token("u-ana", "kc-desktop", sid="off-mac"))
+    pad = bearer(keycloak.access_token("u-ana", "kc-desktop", sid="off-pad"))
+    ben = bearer(keycloak.access_token("u-ben", "kc-desktop", sid="off-ben"))
+    for h, label in ((mac, "MacBook Pro"), (pad, "ThinkPad"), (ben, "Ben PC")):
+        assert (
+            await client.put("/api/app/device", headers=h, json={"label": label, "app_version": "1.0.0"})
+        ).status_code == 200
+    sid = await ws.sign_in(client, keycloak)
+    listed = (await client.get("/api/web/devices", headers=ws.web(sid))).json()
+    assert sorted(d["label"] for d in listed) == ["MacBook Pro", "ThinkPad"]
+    csrf = (await client.get("/api/web/me", headers=ws.web(sid))).json()["csrf_token"]
+    pad_id = next(d["id"] for d in listed if d["label"] == "ThinkPad")
+    ben_sid = await ws.sign_in(client, keycloak, "u-ben")
+    ben_csrf = (await client.get("/api/web/me", headers=ws.web(ben_sid))).json()["csrf_token"]
+    assert (await client.delete(f"/api/web/devices/{pad_id}", headers=ws.web(ben_sid, ben_csrf))).status_code == 404
+    assert (await client.delete(f"/api/web/devices/{pad_id}", headers=ws.web(sid, csrf))).status_code == 204
+    assert keycloak.deleted_offline == ["off-pad"]
+    assert (await client.get("/api/app/me", headers=pad)).status_code == 401
+    assert (await client.get("/api/app/me", headers=mac)).status_code == 200
+    assert [d["label"] for d in (await client.get("/api/web/devices", headers=ws.web(sid))).json()] == ["MacBook Pro"]
+    assert (await client.delete(f"/api/web/devices/{pad_id}", headers=ws.web(sid, csrf))).status_code == 404
+
+
+async def test_app_signout_ends_its_offline_session(ws, client, keycloak, db):
+    await ws.add_user(db)
+    h = bearer(keycloak.access_token("u-ana", "kc-desktop", sid="off-1"))
+    await client.put("/api/app/device", headers=h, json={"label": "Mac", "app_version": "1.0.0"})
+    assert (await client.post("/api/app/signout", headers=h)).status_code == 204
+    assert keycloak.deleted_offline == ["off-1"]
+    assert (await client.get("/api/app/me", headers=h)).status_code == 401

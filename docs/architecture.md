@@ -193,6 +193,8 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCLOAK_GATE_CLIENT_SECRET` | secret | |
 | `KEYCLOAK_SYNC_CLIENT_ID` | `kc-sync` | Service account for the admin API |
 | `KEYCLOAK_SYNC_CLIENT_SECRET` | secret | |
+| `KEYCLOAK_SESSIONS_CLIENT_ID` | `kc-sessions` | Service account deleting revoked desktop offline sessions (WP-websec) |
+| `KEYCLOAK_SESSIONS_CLIENT_SECRET` | secret | |
 | `KEYCONNECT_EVENTS_HMAC_SECRET` | secret | HMAC of the keyconnect-events SPI |
 | `KEYCONNECT_SESSION_SECRET` | secret | Session id and CSRF HMAC |
 | `KEYCONNECT_DOWNLOAD_URL_SECRET` | secret | Signed installer URLs |

@@ -41,6 +41,7 @@ ENV = {
     "KEYCONNECT_MIN_APP_VERSION": "1.0.0",
     "KEYCLOAK_WEB_CLIENT_SECRET": "web-secret",
     "KEYCLOAK_GATE_CLIENT_SECRET": "gate-secret",
+    "KEYCLOAK_SESSIONS_CLIENT_SECRET": "sessions-secret",
     "KEYCONNECT_SESSION_SECRET": "session-secret",
     "KEYCONNECT_ENCRYPTION_KEY": "k1:" + base64.b64encode(b"\x01" * 32).decode(),
 }
@@ -117,6 +118,7 @@ class FakeKeycloak:
     refresh_calls: int = 0
     refresh_delay: float = 0.0
     down: bool = False
+    deleted_offline: list[str] = field(default_factory=list)  # admin API deletes (kc-sessions)
 
     def sign(self, claims: dict, alg: str = "RS256", key: Any = None, kid: str | None = None) -> str:
         if alg == "none":
@@ -182,6 +184,11 @@ class FakeKeycloak:
         if self.down:
             raise httpx.ConnectError("down")
         path = request.url.path
+        if request.method == "DELETE" and "/admin/realms/keyconnect/sessions/" in path:
+            assert request.url.params.get("isOffline") == "true"
+            assert request.headers["authorization"] == "Bearer kc-sessions-token"
+            self.deleted_offline.append(path.rsplit("/", 1)[1])
+            return httpx.Response(204)
         if path.endswith("/certs"):
             return httpx.Response(200, json=self.jwks())
         form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
@@ -190,6 +197,9 @@ class FakeKeycloak:
             if known:
                 self.ended.add(known[0])
             return httpx.Response(204)
+        if path.endswith("/token") and form["grant_type"] == "client_credentials":
+            ok = (form["client_id"], form["client_secret"]) == ("kc-sessions", "sessions-secret")
+            return httpx.Response(200, json={"access_token": "kc-sessions-token"}) if ok else httpx.Response(401)
         if path.endswith("/token") and form["grant_type"] == "authorization_code":
             c = self.codes.pop(form["code"], None)
             challenge = (

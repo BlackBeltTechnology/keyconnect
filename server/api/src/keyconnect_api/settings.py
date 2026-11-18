@@ -59,6 +59,9 @@ class Settings:
     gate_client_secret: str | None = _s("KEYCLOAK_GATE_CLIENT_SECRET", "Secret of kc-gate.")
     sync_client_id: str = _v("KEYCLOAK_SYNC_CLIENT_ID", "kc-sync", "Service account for the Keycloak admin API.")
     sync_client_secret: str | None = _s("KEYCLOAK_SYNC_CLIENT_SECRET", "Secret of kc-sync.")
+    sessions_client_id: str = _v("KEYCLOAK_SESSIONS_CLIENT_ID", "kc-sessions",
+                                 "Service account that deletes revoked desktop offline sessions (manage-users).")
+    sessions_client_secret: str | None = _s("KEYCLOAK_SESSIONS_CLIENT_SECRET", "Secret of kc-sessions.")
     events_hmac_secret: str | None = _s("KEYCONNECT_EVENTS_HMAC_SECRET", "HMAC key of the keyconnect-events SPI.")
     session_secret: str | None = _s("KEYCONNECT_SESSION_SECRET", "HMAC key for session ids and CSRF tokens.")
     download_url_secret: str | None = _s("KEYCONNECT_DOWNLOAD_URL_SECRET", "HMAC key for 5-minute installer URLs.")

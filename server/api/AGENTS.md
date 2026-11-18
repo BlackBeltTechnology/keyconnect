@@ -38,12 +38,12 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `routes/releases.py` | `/updates/latest.json`, `/updates/{version}/{filename}`, `/downloads/{version}/{filename}`, `/api/web/downloads` (WP-release). |
 | `routes/web_auth.py` | BFF sign-in `/api/web/auth/{login,callback,logout}` (login txn in redis-kc + `__Host-kc-login`, session cookie), `/api/web/auth/gate/{login,callback}`, `POST /api/keycloak/backchannel-logout` (realm-signed logout token). |
 | `routes/web/__init__.py` | Browser-class router assembling `me`, `keys`, `accounts`. |
-| `routes/web/me.py` | `GET /api` 301 to `/api-access`; `/api/web/me` (user, group, csrf, open asks, admin-only `groups`); `/api/web/devices` list and revoke. |
+| `routes/web/me.py` | `GET /api` 301 to `/api-access`; `/api/web/me` (user, group, csrf, open asks, admin-only `groups`); `/api/web/devices` list and revoke (Keycloak offline session deleted). |
 | `routes/web/keys.py` | `/api/web/access`; `/api/web/keys` list, create (secret once), revoke (WP-sync). |
 | `routes/web/accounts.py` | `/api/web/accounts`, `/api/web/accounts/{id}` read-only (WP-accounts). |
 | `routes/kpi.py` | `/api/web/kpi/{overview,cost,performance,reliability,accounts,people,model-insight}` with response models (WP-kpi). |
 | `routes/app/__init__.py` | Desktop-class router assembling `session`, `events`, `accounts`, `sharing`. |
-| `routes/app/session.py` | `/api/app/me`, `/me/notifications`, `/device` (upsert by Keycloak session id), `/signout`. |
+| `routes/app/session.py` | `/api/app/me`, `/me/notifications`, `/device` (upsert by Keycloak session id), `/signout` (offline session deleted). |
 | `routes/app/events.py` | `/api/app/events` SSE or `?since=` JSON page (WP-sharing). |
 | `routes/app/accounts.py` | `/api/app/providers`, `/accounts` (list, API-key add, disconnect), `/logins` start/status/redirect/cancel (WP-accounts). |
 | `routes/app/sharing.py` | `/api/app/accounts/{id}/sharing`, `/gifts`, `/queue`, `/group/accounts`, `/asks`, `/asks/{id}/answer` (WP-sharing). |

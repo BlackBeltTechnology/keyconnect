@@ -9,8 +9,10 @@ from sqlalchemy import select
 
 from ...auth import AppUser
 from ...db import models
-from ...errors import not_implemented, unauthenticated
+from ...errors import unauthenticated, unavailable
+from ...security import devices as device_mod
 from ...security import runtime
+from ...security.oidc import KeycloakUnavailable
 from ..common import Group, StrictBody
 
 router = APIRouter()
@@ -98,6 +100,24 @@ async def register_device(body: DeviceIn, who: AppUser) -> DeviceRegistered:
 
 
 @router.post("/api/app/signout", status_code=204)
-def signout(who: AppUser) -> None:
+async def signout(who: AppUser) -> None:
     """Revokes this app's Keycloak offline session."""
-    raise not_implemented()
+    rt = runtime.get()
+    async with rt.db() as db:
+        dev = (
+            (
+                await db.execute(select(models.Device).where(models.Device.keycloak_session_id == who.session_id))
+            ).scalar_one_or_none()
+            if who.session_id
+            else None
+        )
+        if dev is None:  # signed in but never registered: still end the offline session
+            dev = models.Device(user_id=who.user_id, keycloak_session_id=who.session_id or "", label="Desktop app")
+            if not who.session_id:
+                return
+            db.add(dev)
+        try:
+            await device_mod.revoke(rt, db, dev)
+        except KeycloakUnavailable:
+            raise unavailable() from None
+        await db.commit()
