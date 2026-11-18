@@ -1,11 +1,12 @@
 {
   "id": "chatgpt",
-  "version": 1,
+  "version": 2,
   "name": "ChatGPT",
   "family": "openai",
   "login": "browser",
   "plan": "subscription_window",
   "defaultFeeUsd": 20,
+  "deviceCodeFallback": true,
   "oauth": {
     "authorizeUrl": "https://auth.openai.com/oauth/authorize",
     "tokenUrl": "https://auth.openai.com/oauth/token",
@@ -21,6 +22,12 @@
       "codex_cli_simplified_flow": "true",
       "originator": "codex_cli_rs"
     }
+  },
+  "device": {
+    "deviceCodeUrl": "https://auth.openai.com/api/accounts/deviceauth/usercode",
+    "tokenUrl": "https://auth.openai.com/oauth/token",
+    "clientId": "app_EMoamEEZ73f0CkXaXp7hrann",
+    "scope": "openid profile email offline_access"
   },
   "identity": {
     "source": "id_jwt",
@@ -40,6 +47,7 @@
   },
   "unverified": [
     "quota.usageUrl",
-    "quota.usageFormat"
+    "quota.usageFormat",
+    "device (Codex device auth may not be RFC 8628: device_auth_id + an authorization code to exchange)"
   ]
 }

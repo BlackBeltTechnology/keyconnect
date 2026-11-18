@@ -29,6 +29,7 @@ class Provider(BaseModel):
     plan: Plan
     default_fee_usd: Decimal | None
     needs_weekly_budget: bool  # metered and prepaid plans
+    device_code_fallback: bool  # browser login with a device flow: offered when the loopback port is busy
 
 
 class GiftGiven(BaseModel):
@@ -63,6 +64,7 @@ class LoginStart(StrictBody):
     account_id: uuid.UUID | None = None  # sign in again
     weekly_budget_usd: int | None = Field(default=None, ge=1, le=100_000)
     fee_usd: Decimal | None = Field(default=None, ge=0)
+    use_device_code: bool = False  # device-code fallback (provider `device_code_fallback`)
 
 
 class DeviceCode(BaseModel):
@@ -160,7 +162,9 @@ async def disconnect(account_id: uuid.UUID, who: AppUser) -> None:
 async def start_login(body: LoginStart, who: AppUser) -> LoginStarted:
     """At most 3 pending logins per user; state bound to user and login, single use, 10 minutes."""
     deps = service.get()
-    st = await logins.start(deps, who.user_id, who.require_group(), body.provider_id, body.account_id, body.fee_usd)
+    st = await logins.start(
+        deps, who.user_id, who.require_group(), body.provider_id, body.account_id, body.fee_usd, body.use_device_code
+    )
     if st.kind == "device":
         logins.spawn_device_poller(deps, st.login_id)
     return _started(st)

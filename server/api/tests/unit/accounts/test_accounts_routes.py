@@ -82,6 +82,23 @@ async def test_device_login_start(api):
     await api.delete(f"/api/app/logins/{st['login_id']}")
 
 
+async def test_device_code_fallback_for_a_busy_loopback_port(api):
+    """6.11 server half: a browser-login provider with a device flow offers it; the app asks for it at start."""
+    by_id = {p["id"]: p for p in (await api.get("/api/app/providers")).json()}
+    assert by_id["chatgpt"]["login"] == "browser" and by_id["chatgpt"]["device_code_fallback"] is True
+    assert by_id["claude"]["device_code_fallback"] is False and by_id["copilot"]["device_code_fallback"] is False
+    browser = await api.post("/api/app/logins", json={"provider_id": "chatgpt"})
+    assert browser.status_code == 201 and browser.json()["kind"] == "browser"
+    r = await api.post("/api/app/logins", json={"provider_id": "chatgpt", "use_device_code": True})
+    assert r.status_code == 201, r.text
+    st = r.json()
+    assert st["kind"] == "device" and st["authorize_url"] is None and st["device"]["user_code"]
+    no = await api.post("/api/app/logins", json={"provider_id": "claude", "use_device_code": True})
+    assert no.status_code == 400
+    for login in (browser.json(), st):
+        await api.delete(f"/api/app/logins/{login['login_id']}")
+
+
 async def test_api_key_account_windows_gifts_and_disconnect(api, deps):
     r = await api.post(
         "/api/app/accounts", json={"provider_id": "deepseek", "api_key": "sk-secret-1", "weekly_budget_usd": 40}

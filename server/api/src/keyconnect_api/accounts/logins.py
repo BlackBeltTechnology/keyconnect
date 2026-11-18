@@ -115,12 +115,15 @@ async def start(
     provider_id: str,
     account_id: uuid.UUID | None = None,
     fee_usd: Decimal | None = None,
+    use_device_code: bool = False,
 ) -> Started:
     now = deps.now()
     async with deps.sessions() as session, session.begin():
         d = await _definition(session, provider_id)
         if d.login == "api_key":
             raise _bad("This provider connects with an API key.")
+        if use_device_code and d.login == "browser" and not d.device_code_fallback:
+            raise _bad("This provider has no device-code sign-in.")
         if account_id is not None:
             acc = await store.load(session, account_id)
             if acc is None or acc.owner_id != user_id or acc.provider_id != provider_id or acc.status in store.GONE:
@@ -139,7 +142,7 @@ async def start(
             account_id=account_id,
             options=options,
         )
-        if d.login == "browser":
+        if d.login == "browser" and not use_device_code:
             assert d.oauth is not None
             verifier, challenge = oauth.pkce_pair()
             state = oauth.new_state()
@@ -155,7 +158,7 @@ async def start(
                 d.oauth.loopback.port,
                 d.oauth.loopback.path,
             )
-        ds = await deps.provider.device_start(d)
+        ds = await deps.provider.device_start(d)  # device login, or a browser login's device-code fallback
         login.kind = "device"
         login.secret_blob, login.key_id = deps.ring.seal_json(
             {"device_code": ds.device_code, "user_code": ds.user_code, "verification_uri": ds.verification_uri}

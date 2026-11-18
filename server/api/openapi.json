@@ -1618,6 +1618,11 @@
             "title": "Provider Id",
             "type": "string"
           },
+          "use_device_code": {
+            "default": false,
+            "title": "Use Device Code",
+            "type": "boolean"
+          },
           "weekly_budget_usd": {
             "anyOf": [
               {
@@ -2685,6 +2690,10 @@
             ],
             "title": "Default Fee Usd"
           },
+          "device_code_fallback": {
+            "title": "Device Code Fallback",
+            "type": "boolean"
+          },
           "family": {
             "title": "Family",
             "type": "string"
@@ -2730,7 +2739,8 @@
           "login",
           "plan",
           "default_fee_usd",
-          "needs_weekly_budget"
+          "needs_weekly_budget",
+          "device_code_fallback"
         ],
         "title": "Provider",
         "type": "object"

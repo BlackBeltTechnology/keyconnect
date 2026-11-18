@@ -138,8 +138,8 @@ def parse(raw: dict[str, Any]) -> Definition:
     d = Definition.model_validate(raw)
     if d.login == "browser" and d.oauth is None:
         raise ValueError(f"{d.id}: browser login needs `oauth`")
-    if d.login == "device" and d.device is None:
-        raise ValueError(f"{d.id}: device login needs `device`")
+    if (d.login == "device" or d.device_code_fallback) and d.device is None:
+        raise ValueError(f"{d.id}: device login or device-code fallback needs `device`")
     if d.login != "api_key" and d.identity is None:
         raise ValueError(f"{d.id}: provider logins need `identity`")
     return d
