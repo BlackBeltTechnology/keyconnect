@@ -28,6 +28,7 @@ from .keycloak import KeycloakAdmin, KeycloakUnavailable
 
 log = logging.getLogger("keyconnect.identity")
 INTERVAL_S = 300
+RETRY_S = 30
 
 
 @dataclass
@@ -185,13 +186,17 @@ class Sync:
             await hook()  # seats are re-checked on every full sync
         return report
 
-    async def run_forever(self, interval_s: float = INTERVAL_S) -> None:
+    async def run_forever(self, interval_s: float = INTERVAL_S, retry_s: float = RETRY_S) -> None:
+        """Full sync every `interval_s`; after a failure (e.g. Keycloak still starting) retry after `retry_s`."""
         while True:
+            wait = interval_s
             try:
                 report = await self.full()
                 log.info("membership sync: %d users, %d changed", report.users, len(report.changed))
             except KeycloakUnavailable as e:
                 log.warning("membership sync skipped, Keycloak unavailable: %s", e)
+                wait = min(retry_s, interval_s)
             except Exception:
                 log.exception("membership sync failed")
-            await asyncio.sleep(interval_s)
+                wait = min(retry_s, interval_s)
+            await asyncio.sleep(wait)

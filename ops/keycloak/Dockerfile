@@ -2,9 +2,20 @@
 # the `keyconnect` realm export (imported at start; an existing realm is kept). Secrets and URLs in the
 # export are `${ENV}` placeholders resolved from the container environment at import, never baked in.
 ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak@sha256:c68e286cacd87b942ac1939a0a1481461109d6acd3a57dc496969a319a76bbf0
+ARG MAVEN_IMAGE=maven@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320
+
+# keyconnect-events SPI: built and unit-tested with Maven (3.9, Temurin 21) inside the image build.
+FROM ${MAVEN_IMAGE} AS spi
+WORKDIR /spi
+COPY ops/keycloak/spi/pom.xml .
+RUN mvn -q -B dependency:go-offline
+COPY ops/keycloak/spi/src src
+RUN mvn -q -B package
+
 FROM ${KEYCLOAK_IMAGE} AS builder
 ENV KC_DB=postgres KC_HEALTH_ENABLED=true KC_HTTP_RELATIVE_PATH=/auth
 COPY ops/keycloak/theme/keyconnect /opt/keycloak/themes/keyconnect
+COPY --from=spi /spi/target/keyconnect-events.jar /opt/keycloak/providers/keyconnect-events.jar
 RUN /opt/keycloak/bin/kc.sh build
 
 FROM ${KEYCLOAK_IMAGE}
