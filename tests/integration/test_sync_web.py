@@ -127,8 +127,6 @@ def test_two_groups_desktop_gets_403_and_no_asks(kca, rkc):
     assert r.status_code == 403 and r.json()["error"]["message"] == NEEDS_GROUP, r.text
     assert facts(users=[ana.id])["asks"] == {}
     r = ana.req("GET", "/api/app/accounts")
-    if r.status_code == 200:  # WP-accounts: `GET /api/app/accounts` lists own accounts without `require_group()`
-        pytest.xfail("GET /api/app/accounts does not require exactly one group yet (WP-accounts)")
     assert r.status_code == 403 and r.json()["error"]["message"] == NEEDS_GROUP, r.text
     assert "accounts" not in r.json()
 

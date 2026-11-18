@@ -90,9 +90,6 @@ def test_6_23_refresh_once_per_60_s_on_401s(ben, fo, keys, unauthorized, r):
     assert _state(aid)["status"] == "active"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="WP-gateway: a provider 401 whose retry finds no other account answers 429 keyconnect_no_room"
-)
 def test_6_23_401_reaches_the_client(ben, fo, keys, unauthorized, r):
     _claude(ben, fo)
     key = keys(ben.uid)
