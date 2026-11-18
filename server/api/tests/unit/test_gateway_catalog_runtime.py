@@ -369,3 +369,13 @@ async def test_replica_not_running_is_skipped_not_alerted(sessions):
     lag, sleeps = await _reload(reps, sessions)
     assert lag == [] and sleeps == [] and reps.version["10.0.0.1"] == "v7"
     assert not await rows(sessions, OperatorAlert)
+
+
+def test_backend_aliases_come_from_the_provider_definitions():
+    # deployments whose LiteLLM backend differs from the model prefix (definitions' `litellmModel` / provider)
+    a = runtime.backend_aliases()
+    assert ("anthropic", {"supports_reasoning": True}) in a["zai"]
+    assert ("openai", {"supports_reasoning": True}) in a["moonshotai"]
+    assert "anthropic" not in a  # Claude: native
+    payload, _, _ = runtime.build({}, {"zai/glm-4.6": rules.Entry(input=0.6, output=2.2)}, {})
+    assert payload["anthropic/glm-4.6"]["supports_reasoning"] is True

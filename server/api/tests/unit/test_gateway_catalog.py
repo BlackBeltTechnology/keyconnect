@@ -141,3 +141,27 @@ def test_merge_base_price_change_on_tiered_model_keeps_tiers_and_logs():
     e = served["anthropic/claude-x"]
     assert e["input_cost_per_token"] == pytest.approx(4e-6) and e["input_cost_per_token_above_200k_tokens"] == 6e-6
     assert [(ev.model_id, ev.kind) for ev in events] == [("anthropic/claude-x", "tiers_kept")]
+
+
+def test_merge_adds_backend_entries_for_models_served_through_another_dialect():
+    # GLM is served by an `anthropic/*` deployment: LiteLLM's param check looks up `anthropic/glm-4.6`, so the served
+    # map carries that key too (models.dev flags + the provider definition's), and maps reasoning_effort to thinking
+    primary = {
+        "zai/glm-4.6": entry(inp=0.6, reasoning=False),
+        "moonshotai/kimi-k2": entry(inp=0.5, reasoning=True),
+        "github-copilot/gpt-5": entry(inp=9.0, reasoning=True),
+        "openai/gpt-5": entry(inp=1.25, reasoning=True),
+    }
+    aliases = {
+        "zai": (("anthropic", {"supports_reasoning": True}),),
+        "moonshotai": (("openai", {}),),
+        "github-copilot": (("openai", {}),),
+    }
+    served, _ = rules.merge({}, primary, {}, aliases)
+    glm = served["anthropic/glm-4.6"]
+    assert glm["litellm_provider"] == "anthropic" and glm["supports_reasoning"] is True
+    assert glm["input_cost_per_token"] == served["zai/glm-4.6"]["input_cost_per_token"]
+    assert served["zai/glm-4.6"]["supports_reasoning"] is False  # the prefixed entry is models.dev's
+    assert served["openai/kimi-k2"]["litellm_provider"] == "openai" and served["openai/kimi-k2"]["supports_reasoning"]
+    assert served["openai/gpt-5"]["input_cost_per_token"] == 1.25 / 1_000_000  # a real entry is never replaced
+    assert rules.merge({}, primary, {})[0].keys() == set(primary)  # no aliases, no extra keys

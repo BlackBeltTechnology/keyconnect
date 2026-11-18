@@ -6,6 +6,7 @@ keeps the last good value of each out-of-bounds field and reports big changes; `
 on the LiteLLM base map (per-token prices), models.dev winning, OpenRouter filling gaps only.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -172,11 +173,18 @@ def _per_tok(v: float | None) -> float | None:
     return v / 1_000_000 if v is not None else None
 
 
+Aliases = Mapping[str, tuple[tuple[str, Mapping[str, bool]], ...]]
+
+
 def merge(
-    base: dict[str, dict[str, Any]], primary: dict[str, Entry], gaps: dict[str, Entry]
+    base: dict[str, dict[str, Any]], primary: dict[str, Entry], gaps: dict[str, Entry], aliases: Aliases | None = None
 ) -> tuple[dict[str, dict[str, Any]], list[Event]]:
     """Served map = LiteLLM base map overlaid with models.dev (`primary`), OpenRouter (`gaps`) only for ids
-    models.dev lacks. LiteLLM-only fields (tiers, cache prices) are kept."""
+    models.dev lacks. LiteLLM-only fields (tiers, cache prices) are kept.
+
+    `aliases`: model prefix -> (LiteLLM backend provider, capability flags) of deployments that serve the prefix's
+    models through another provider's dialect (Z.ai GLM on `anthropic/*`). LiteLLM looks such a model up as
+    `<backend>/<model>`, so each one also gets that entry (the flags win), unless the key already exists."""
     served = {k: dict(v) for k, v in base.items()}
     events: list[Event] = []
     for k, e in [*primary.items(), *((k, e) for k, e in gaps.items() if k not in primary)]:
@@ -201,4 +209,8 @@ def merge(
             row[flag] = kind in e.inputs
         row.setdefault("mode", "chat")
         served[k] = row
+    for k in [*primary, *(k for k in gaps if k not in primary)]:
+        prov, _, bare = k.partition("/")
+        for backend, flags in (aliases or {}).get(prov, ()):
+            served.setdefault(f"{backend}/{bare}", {**served[k], "litellm_provider": backend, **flags})
     return served, events

@@ -17,6 +17,7 @@
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import hashlib
 import json
 import logging
@@ -37,6 +38,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .. import outbound
+from ..accounts import definitions
 from ..db.models import CatalogEvent, CatalogVersion, OperatorAlert, ServedMap, Setting
 from . import rules, served
 from .rules import Entry
@@ -89,11 +91,24 @@ def from_json(payload: dict[str, Any] | None) -> dict[str, Entry]:
     return {k: Entry(**{**v, "inputs": tuple(v.get("inputs") or ("text",))}) for k, v in (payload or {}).items()}
 
 
+@functools.cache
+def backend_aliases() -> rules.Aliases:
+    """Model prefix -> (LiteLLM backend, capability flags) for each provider definition whose deployment serves
+    the prefix's models through another provider's dialect (Z.ai GLM: `zai/*` -> `anthropic/*`)."""
+    out: dict[str, tuple[tuple[str, dict[str, bool]], ...]] = {}
+    for d in definitions.shipped().values():
+        dep = d.deployment
+        backend = dep.custom_llm_provider or dep.litellm_model.partition("/")[0]
+        if backend != dep.model_prefix and (backend, dep.model_info) not in out.get(dep.model_prefix, ()):
+            out[dep.model_prefix] = (*out.get(dep.model_prefix, ()), (backend, dict(dep.model_info)))
+    return out
+
+
 def build(
     base: dict[str, dict[str, Any]], primary: dict[str, Entry], gaps: dict[str, Entry]
 ) -> tuple[dict[str, Any], str, list[rules.Event]]:
     """(served payload with the sentinel, its version, merge events). Same inputs -> same version."""
-    payload, events = rules.merge(base, primary, gaps)
+    payload, events = rules.merge(base, primary, gaps, backend_aliases())
     payload.pop(servedmap.KEY, None)
     version = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:32]
     payload[servedmap.KEY] = servedmap.sentinel(version)
