@@ -15,7 +15,6 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from keyconnect_plugin.events import AppEventType
 from keyconnect_plugin.ledger import keys
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -24,9 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import audit
 from ..db.models import Account, AccountCredential, PendingLogin, User
 from ..errors import Code, KeyConnectError
-from ..identity import tenancy
 from ..litellm_admin.client import LiteLLMError
-from . import allowlist, definitions, deployments, oauth, schedule, store
+from . import allowlist, definitions, deployments, oauth, refresh, schedule, store
 from .definitions import Definition
 from .service import Deps
 
@@ -569,9 +567,7 @@ async def _relogin(
     await session.flush()
     await store.mirror(deps.redis, acc, cred)
     if was != acc.status:
-        await tenancy.notify(
-            session, acc.owner_id, AppEventType.ACCOUNT_CHANGED, {"account_id": str(acc.id), "status": acc.status}
-        )
+        await refresh.notify_status(session, acc)
     login.status, login.result_account_id = "done", acc.id
 
 

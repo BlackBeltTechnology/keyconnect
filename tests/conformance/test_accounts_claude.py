@@ -2,12 +2,19 @@
 routed to a Claude Pro account (LiteLLM `anthropic/*` deployment holding an OAuth `sk-ant-oat` token, api_base =
 the fake provider) reaches the provider with the client's body unchanged and no added client identity.
 
-Task 6.34.
+Tasks 6.34, 3.39 (the same request through a plain LiteLLM without KeyConnect's plugin reaches the provider the
+same way).
 """
+
+import json
+import os
+import socket
+import subprocess
+import uuid
 
 import httpx
 import pytest
-from kcstack import LITELLM
+from kcstack import LITELLM, wait_until
 
 FAKE_ROOT = "http://fake-provider:9000"
 OAT = "sk-ant-oat01-conformance-token"
@@ -16,9 +23,36 @@ IDENTITY_HEADERS = ("x-app", "x-stainless-helper-method", "anthropic-client-name
 LITELLM_OAUTH = {"anthropic-dangerous-direct-browser-access": "true"}
 
 
+BODY = {
+    "max_tokens": 64,
+    "system": "You are X",
+    "tools": [{"name": "Read", "description": "Read a file", "input_schema": {"type": "object"}}],
+    "messages": [{"role": "user", "content": "read README"}],
+}
+
+
+def _post(base: str, key: str, model: str) -> httpx.Response:
+    return httpx.post(
+        f"{base}/v1/messages",
+        headers={"Authorization": f"Bearer {key}", "anthropic-version": "2023-06-01", "x-pi-session": "abc"},
+        json={"model": model, **BODY},
+        timeout=60,
+    )
+
+
+def _upstream(fake) -> tuple[dict, dict]:
+    (up,) = [x for x in fake.requests() if x["path"] == "/v1/messages"]
+    return up["body"], {k.lower(): v for k, v in up["headers"].items()}
+
+
 def _send(kc, fake) -> tuple[dict, dict, dict]:
+    body, _, up_body, h = _send_aid(kc, fake)
+    return body, up_body, h
+
+
+def _send_aid(kc, fake) -> tuple[dict, str, dict, dict]:
     ben = kc.user("ben", "platform")
-    kc.account(
+    aid = kc.account(
         "C",
         kc.id("ana"),
         "platform",
@@ -26,22 +60,67 @@ def _send(kc, fake) -> tuple[dict, dict, dict]:
         provider="anthropic",
         litellm_params={"model": "anthropic/{aid}", "api_base": FAKE_ROOT, "api_key": OAT},
     )
-    body = {
-        "model": kc.model,
-        "max_tokens": 64,
-        "system": "You are X",
-        "tools": [{"name": "Read", "description": "Read a file", "input_schema": {"type": "object"}}],
-        "messages": [{"role": "user", "content": "read README"}],
-    }
-    r = httpx.post(
-        f"{LITELLM['a']}/v1/messages",
-        headers={"Authorization": f"Bearer {kc.key(ben)}", "anthropic-version": "2023-06-01", "x-pi-session": "abc"},
-        json=body,
-        timeout=60,
-    )
+    r = _post(LITELLM["a"], kc.key(ben), kc.model)
     assert r.status_code == 200, r.text
-    (up,) = [x for x in fake.requests() if x["path"] == "/v1/messages"]
-    return body, up["body"], {k.lower(): v for k, v in up["headers"].items()}
+    up_body, h = _upstream(fake)
+    return {"model": kc.model, **BODY}, aid, up_body, h
+
+
+class PlainLiteLLM:
+    """Throwaway container of the gateway's LiteLLM image with KeyConnect's plugin off: its own config (no
+    `callbacks`, no custom routing, no database) with one static `anthropic/<aid>` deployment at the fake provider.
+    Removed after the test (`docker run --rm`, no volumes)."""
+
+    def __init__(self, tmp_path, aid: str, master_key: str):
+        cfg = {
+            "model_list": [
+                {
+                    "model_name": "plain",
+                    "litellm_params": {"model": f"anthropic/{aid}", "api_base": FAKE_ROOT, "api_key": OAT},
+                }
+            ],
+            "litellm_settings": {"drop_params": False, "modify_params": False, "num_retries": 0},
+            "general_settings": {"master_key": "os.environ/LITELLM_MASTER_KEY"},
+        }
+        (tmp_path / "config.yaml").write_text(json.dumps(cfg))  # JSON is YAML
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        self.name = f"kc-plain-litellm-{uuid.uuid4().hex[:6]}"
+        self.url = f"http://127.0.0.1:{self.port}"
+        project = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")
+        run = ["docker", "run", "--rm", "-d", "--name", self.name, "--network", f"{project}_default"]
+        run += ["-p", f"127.0.0.1:{self.port}:4000", "-v", f"{tmp_path}:/kcplain:ro"]
+        run += ["-e", f"LITELLM_MASTER_KEY={master_key}", "keyconnect/litellm:dev"]
+        run += ["--port", "4000", "--num_workers", "1", "--config", "/kcplain/config.yaml"]
+        subprocess.run(run, check=True, capture_output=True, timeout=120)
+
+    def ready(self) -> bool:
+        try:
+            return httpx.get(f"{self.url}/health/liveliness", timeout=3).status_code == 200
+        except httpx.HTTPError:
+            return False
+
+    def stop(self) -> None:
+        subprocess.run(["docker", "rm", "-f", self.name], capture_output=True, check=False, timeout=60)
+
+
+def test_3_39_plugin_on_and_off_send_the_same_request(kc, fake, master_key, tmp_path):
+    # E143: callbacks on (the gateway) vs off (plain LiteLLM, same image and deployment): the upstream request is
+    # identical apart from the OAuth token (both hold the same one here, so it is compared too)
+    _, aid, on_body, on_h = _send_aid(kc, fake)
+    plain = PlainLiteLLM(tmp_path, aid, master_key)
+    try:
+        assert wait_until(plain.ready, timeout=400, interval=3), "plain LiteLLM did not start"
+        fake.reset()
+        r = _post(plain.url, master_key, "plain")
+        assert r.status_code == 200, r.text
+        off_body, off_h = _upstream(fake)
+    finally:
+        plain.stop()
+    assert on_body == off_body
+    assert on_h.get("authorization") == off_h.get("authorization") == f"Bearer {OAT}"
+    assert on_h == off_h
 
 
 def test_6_34_claude_login_adds_nothing(kc, fake):

@@ -9,6 +9,7 @@ L3: Playwright against the running stack (web client, Keycloak theme, desktop vi
 | `package.json` | Dev deps @playwright/test, @axe-core/playwright, typescript, @types/node. |
 | `playwright.config.ts` | Projects light, dark, contrast (`contrast: more`); baseURL `KC_BASE_URL` or http://localhost:8480. |
 | `sharing-desktop.ts` | WP-sharing L3 support: `openDesktop(page, fx)` serves client/ui from disk on the fake origin `DESKTOP` (no stack needed for the page) with a fake `/api/app/*` (GETs from `fx`, writes logged in `fx.writes`, answered by `fx.put` or echoed); `emit` pushes shell events (`kcBridge.emit`); fixtures `own`, `giftTo`, `ask`, `person`; `onlyDark`. |
+| `accounts-relogin.spec.ts` | WP-accounts (6.41): Priya's "Ask Kenji" row disabled on `account.changed` needs_login and enabled again after re-login, no reload; the "Kenji needs to sign in again" text is an expected fail (`test.fail`, server reason today "Needs sign-in"). |
 | `sharing-asks.spec.ts` | WP-sharing: ask cards 4%/5% room (8.33), dollar room $47.50/$4.00 (8.39), yes during an SSE drop + duplicated replay converges (8.35). |
 | `sharing-queue.spec.ts` | WP-sharing: queue edge buttons, spare fixed, reorder + reload shows the server order (8.37). |
 | `sharing-settings.spec.ts` | WP-sharing: live sentence under the limit (8.32, `test.fail` until WP-desktop's `say()` uses the spec copy), slider floor from gifts + Save (8.34). |

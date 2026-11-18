@@ -264,3 +264,19 @@ async def test_6_57_status_failing_once_old_token_expired(deps, fake_oauth, fake
     await refresh.push_unsynced_due(deps)
     assert (await _row(deps, aid))[0].status == "refresh_failing"
     assert (await deps.redis.hgetall(f"kc:acct:{aid}"))["status"] == "refresh_failing"
+
+
+async def test_6_41_group_members_hear_needs_login_and_its_end(deps, fake_oauth, notices):
+    # F205 server half: Priya (same group) gets `account.changed` when Kenji's (here Ben's) account needs a login
+    # and again when he signs in again, so her view converges without a reload; Ana (other group) gets nothing
+    aid = await _claude(deps, fake_oauth)
+    notices.clear()
+    fake_oauth.script("refresh", (400, {"error": "invalid_grant"}))
+    assert await refresh.refresh_account(deps, aid) == "needs_login"
+    assert ("priya", "account.changed") in notices and ("ben", "account.changed") in notices
+    assert not [u for u, _ in notices if u == "ana"]
+    notices.clear()
+    st = await logins.start(deps, "ben", "g-platform", "claude", account_id=aid)  # "Sign in again"
+    await logins.finish_redirect(deps, "ben", st.login_id, fake_oauth.approve(st.authorize_url, "acct-1"))
+    assert (await _row(deps, aid))[0].status == "active"
+    assert ("priya", "account.changed") in notices and not [u for u, _ in notices if u == "ana"]

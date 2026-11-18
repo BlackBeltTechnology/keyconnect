@@ -115,11 +115,23 @@ async def _push(deps: Deps, session: AsyncSession, a: Account, cred: AccountCred
         cred.last_error = "deployment_write"
 
 
+async def notify_status(session: AsyncSession, a: Account) -> None:
+    """`account.changed` to the owner and every member of the account's group (their "Ask <owner>" rows follow it,
+    subscription-accounts "Sign in again only on a revoked grant")."""
+    payload = {"account_id": str(a.id), "status": a.status}
+    members = [a.owner_id]
+    if a.group_id:
+        q = select(User.id).where(User.group_id == a.group_id, User.id != a.owner_id).order_by(User.id)
+        members += list((await session.execute(q)).scalars())
+    for uid in members:
+        await tenancy.notify(session, uid, AppEventType.ACCOUNT_CHANGED, payload)
+
+
 async def _set_status(deps: Deps, session: AsyncSession, a: Account, status: str) -> None:
     if a.status == status:
         return
     a.status = status
-    await tenancy.notify(session, a.owner_id, AppEventType.ACCOUNT_CHANGED, {"account_id": str(a.id), "status": status})
+    await notify_status(session, a)
     if a.deployment_id:
         try:
             await deployments.update(
