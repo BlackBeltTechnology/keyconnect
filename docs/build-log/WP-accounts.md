@@ -1,5 +1,60 @@
 # WP-accounts build log
 
+## Run 3 (slot 5)
+
+### Ticked this run
+6.19, 6.20, 6.30, 6.31, 6.32, 6.33, 6.39, 6.47, 6.48, 6.49, 6.51, 6.56, 6.57 (L2: `test_accounts_refresh.py` 10 tests,
+`test_accounts_disconnect.py` 3 tests, all green on slot 5). L1 accounts now 134 tests (13 in `test_accounts_quota.py`);
+plugin `test_quota_headers.py` 8 tests; `uv run pytest server` 762 green.
+
+### Built this run
+- `/api/app/accounts`, `/api/app/logins*`, `/api/app/providers` were already real (run 2); told the parent so WP-desktop
+  can drop its stubs.
+- L2 harness: `tests/integration/fault_litellm.py` = transparent proxy in front of LiteLLM's management API, the
+  overlay points keyconnect-api's `LITELLM_URL` at it (`litellm-fault` service); `POST /_fault {path, statuses}`,
+  `GET /_fault/calls` (with `/model/*` bodies: LiteLLM never shows `api_key` back, the write body is checked instead).
+  fake_oauth: scripted status 0 = connection dropped mid-answer (TCP reset stand-in); `usage` kind for
+  `*/oauth/usage`, `*/wham/usage`, `*/copilot_internal/user` (404 unless scripted).
+  A refresh in L2 = `refresh_account` in a separate `compose exec` python process (a "worker"); the api runner
+  (5 s tick) does retries on the test clock. Do NOT `compose up` mid-test (it recreated fake-oauth -> new port);
+  restart + poll `ps --format {{.Health}}` instead.
+- `keyconnect_plugin/quota_headers.py` (parent-approved new file in WP-gateway's tree, owned by WP-accounts):
+  `parse(kind, headers, now_ms) -> [WindowReading(window, used_pct, reset_ms, length_s)]`, kinds
+  `anthropic_unified` (5h/7d utilization fraction + reset epoch s) and `codex` (primary/secondary used-percent,
+  window-minutes, reset-after-seconds | reset-at); malformed/missing values skip that window, never raise.
+- `accounts/quota.py`: `parse_usage` (`anthropic`, `wham`, `copilot` bodies), `record` (upsert `quota_snapshots`
+  + `Ledger.observe_window`), `poll` (failure/timeout/bad body leaves snapshots), `poll_due` in the runner tick.
+  Definition field `quota.usageFormat` added (claude/chatgpt/copilot; in `unverified`). `ProviderClient.usage`.
+- Mirror writes `kc:acct:*` field `quota_headers` (definition `quota.headers`; deleted when `none`), from
+  `definitions.quota_headers(id)`: memo of the last `active()` read in this process, else shipped.
+
+### For WP-gateway (parent relays)
+- Success hook: `kind = acct["quota_headers"]` (absent = no parsing); `for r in quota_headers.parse(kind,
+  response_headers, now_ms)`: `Ledger.observe_window(account, r.window, r.used_pct, r.reset_ms, "header", now_ms,
+  r.length_s)` and emit the snapshot on the signal stream; keyconnect-api persists it with
+  `accounts.quota.record(deps, account_id, readings, "header")`. Please add the `quota_headers.py` row to
+  `server/plugin/AGENTS.md` (your file).
+- `request_refresh` still has no caller (signal consumer not built): 6.23, 6.40, 6.46 wait for it.
+
+### Next, in order
+1. L2 quota 7.4, 7.13, 7.58 once the success hook calls `quota_headers` (7.58 can go now: fake `usage` with
+   `delay_s` 35 then 500, check snapshot unchanged and next poll at +15 min on the test clock). Tick 7.1 with them.
+2. 6.23, 6.40, 6.46, 6.13 (need WP-gateway's signal consumer / routing through the gateway); 6.26, 6.27, 6.29, 6.38,
+   6.50 (WP-sharing/identity flows); 6.54 (dup limiter TTL is real time).
+3. Tick 6.2 / 6.3 / 6.4 once their remaining L2 tests pass; 3.37, 3.39, 6.34 (gateway conformance with Claude).
+4. 6.11, 6.58 are cargo tests (WP-desktop `client/**`): ask the parent.
+
+### Decisions taken in run 3 (review)
+- 6.19 deviation: the refresh row lock covers the provider call AND the LiteLLM `/model/update` (~3 s on the stack),
+  so run 1 uses a 4 s provider delay (whole hold < 10 s) instead of 9.9 s; run 2 (10.1 s -> waiter dropped) as spec.
+  Moving the deployment write out of the lock would need a second locked phase; not done (simplicity).
+- Retries back off per failure (30, 60, 120 ... s): 6.48/6.56 check 30 s then 60 s on consecutive failures.
+- Idle polling: nobody records who waits for an account, so every shared percent-plan account with unknown usage
+  (no snapshot, or older than min(2 window lengths, 2 h)) and a usage endpoint is polled every 15 min. Two api
+  replicas may both poll once in a race (GET/SET on `kc:api:job:quotapoll:{id}`, value = next due on the test clock).
+- Copilot usage uses the GitHub token with the `token` scheme; its monthly window is `1mo` (30 days),
+  used = 100 - premium `percent_remaining`, reset = `quota_reset_date`.
+
 ## Run 2 (slot 5)
 
 ### Ticked this run
