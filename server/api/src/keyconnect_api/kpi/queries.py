@@ -431,3 +431,11 @@ async def rooms(
     ).all()
     labels = {str(i): label for i, label, _ in rows}
     return await ledger.rooms(r, user_id, group_id, {d for *_, d in rows if d}, labels, int(now * 1000))
+
+
+async def usable_models(s: AsyncSession, group_id: str) -> set[str]:
+    """Models served by the group's live accounts (their allow-lists)."""
+    q = select(Account.models).where(
+        Account.group_id == group_id, ~Account.admin_removed, ~Account.admin_disabled, Account.status != "removed"
+    )
+    return {m for models in (await s.scalars(q)).all() for m in models or []}

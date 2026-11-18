@@ -11,8 +11,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from ..auth import Principal, WebUser
-from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden, not_implemented
-from ..kpi import queries
+from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden
+from ..kpi import insight, queries
 from ..kpi import service as kpi_service
 from ..kpi.buckets import Window, window
 from .common import AccountStatus, Person, Plan
@@ -251,5 +251,10 @@ async def people(who: WebUser, scope: str = "group", range: str = "24h", group_i
 
 
 @router.get("/model-insight")
-def model_insight(who: WebUser) -> ModelInsight:
-    raise not_implemented()
+async def model_insight(who: WebUser) -> ModelInsight:
+    """Cached Artificial Analysis copy (never fetched on a client call), mapped models the caller can use."""
+    async with kpi_service.sessions()() as s:
+        usable = await queries.usable_models(s, who.group_id) if who.group_state == "one" and who.group_id else None
+        if usable is None and not who.is_admin:
+            usable = set()
+        return ModelInsight.model_validate(await insight.view(s, usable))

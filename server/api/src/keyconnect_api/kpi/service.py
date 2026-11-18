@@ -16,12 +16,13 @@ from keyconnect_plugin.ledger import client as ledger_client
 from keyconnect_plugin.ledger import keys
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from . import purge
+from . import insight, purge
 from .consumer import Consumer
 
 log = logging.getLogger("keyconnect.kpi")
 Sessions = async_sessionmaker[AsyncSession]
 PURGE_EVERY_S = 3600.0
+INSIGHT_CHECK_S = 300.0
 _state: dict[str, Any] = {"sessions": None, "tasks": []}
 
 
@@ -99,6 +100,23 @@ async def _purge_loop(r: aioredis.Redis) -> None:
         await asyncio.sleep(PURGE_EVERY_S)
 
 
+async def _insight_loop(r: aioredis.Redis) -> None:
+    cfg = _settings()
+    while True:
+        try:
+
+            async def run() -> None:
+                now_ms = int(await now(r) * 1000)
+                await insight.run_once(sessions(), now_ms, cfg.aa_api_key, insight.load_map(cfg.config_file))
+
+            await locked(r, "aa-fetch", INSIGHT_CHECK_S - 10, run)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("model insight check failed")
+        await asyncio.sleep(INSIGHT_CHECK_S)
+
+
 async def start() -> None:
     url = _settings().redis_url
     stream_redis = ledger_client.connect(url, timeout_s=30)
@@ -106,6 +124,7 @@ async def start() -> None:
     _state["tasks"] = [
         asyncio.create_task(Consumer(stream_redis, sessions()).run_forever(), name="kpi-consumer"),
         asyncio.create_task(_purge_loop(r), name="kpi-purge"),
+        asyncio.create_task(_insight_loop(r), name="kpi-insight"),
     ]
 
 

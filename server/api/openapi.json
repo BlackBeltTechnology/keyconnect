@@ -5173,6 +5173,7 @@
     },
     "/api/web/kpi/model-insight": {
       "get": {
+        "description": "Cached Artificial Analysis copy (never fetched on a client call), mapped models the caller can use.",
         "operationId": "model_insight_api_web_kpi_model_insight_get",
         "responses": {
           "200": {
