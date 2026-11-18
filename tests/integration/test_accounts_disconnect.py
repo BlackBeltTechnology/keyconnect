@@ -39,7 +39,7 @@ async def main():
         s.add_all([g, ask])
         await s.flush()
         s.add_all([QueueItem(user_id=a.owner_id, position=90, kind="own", account_id=aid),
-                   QueueItem(user_id=users["priya"], position=1, kind="spare", account_id=aid),
+                   QueueItem(user_id=users["priya"], position=1, kind="spare"),
                    QueueItem(user_id=users["tomas"], position=1, kind="gift", gift_id=g.id)])
     print(json.dumps({"gift": str(g.id), "ask": str(ask.id), **users}))
 asyncio.run(main())
