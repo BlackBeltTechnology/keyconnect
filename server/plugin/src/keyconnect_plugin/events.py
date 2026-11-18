@@ -134,6 +134,7 @@ class SignalKind(StrEnum):
     COOLDOWN = "cooldown"  # cooldown set or cleared; api persists it to `cooldowns`
     REFRESH = "refresh"  # provider 401 or expired token seen; api refreshes in the background
     EMPTY_OUTPUT = "empty_output"  # output guard fired (counted, not a cooldown)
+    WINDOW = "window"  # window snapshot from response headers applied in redis-kc; api persists it
 
 
 @dataclass(frozen=True)
@@ -146,6 +147,10 @@ class Signal(_Flat):
     streak_429: int | None = None
     streak_5xx: int | None = None
     request_id: str | None = None
+    window: str | None = None  # WINDOW: kc:win name (5h, 7d, ...)
+    used_pct: float | None = None
+    reset_ms: int | None = None
+    length_s: int | None = None
 
 
 class Channel(StrEnum):

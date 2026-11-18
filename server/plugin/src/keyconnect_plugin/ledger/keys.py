@@ -127,7 +127,8 @@ account = _spec(
     "strategy, hooks",
     True,
     "owner, group, provider, family, plan, status (active|needs_login|refresh_failing|paused|admin_disabled|removed), "
-    "deployment_id, token_expires_ms, sharing 0|1, limit_pct, leftovers 0|1, weekly_budget_usd, parallel_limit.",
+    "deployment_id, token_expires_ms, sharing 0|1, limit_pct, leftovers 0|1, weekly_budget_usd, parallel_limit, "
+    "quota_headers (provider definition `quota.headers`, e.g. anthropic_unified|codex; absent = none).",
 )
 account_models = _spec(
     "account_models",
