@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
-from .client import LiteLLM
+from .client import LiteLLM, LiteLLMError
 from .reconcile import _alert
 
 log = logging.getLogger("keyconnect.litellm_admin")
@@ -118,6 +118,11 @@ async def guard(session: AsyncSession, ll: LiteLLM) -> list[str]:
         if params.get("default_on") and _masks(params):
             gid = str(g["guardrail_id"])
             off = {"litellm_params": {"default_on": False}}
-            await ll.write(session, "guardrail", gid, "guard", f"/guardrails/{gid}", off, "PATCH")
+            try:
+                await ll.write(session, "guardrail", gid, "guard", f"/guardrails/{gid}", off, "PATCH")
+            except LiteLLMError as e:  # e.g. the guardrail cannot initialise: still active, the operator must act
+                log.error("model group guard could not disable guardrail %s: %s", gid, e)
+                await _alert(session, f"model_group_guard:guardrail:{gid}", {"kind": "guardrail", "error": str(e)})
+                continue
             changes.append(await _changed(session, "guardrail", gid, g.get("guardrail_name"), "default_on: false"))
     return changes

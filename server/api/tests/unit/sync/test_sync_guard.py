@@ -97,3 +97,17 @@ async def test_second_pass_is_quiet_and_alert_stays_single(sessions, litellm, fa
             await s.commit()
     audit, alerts = await _rows(sessions)
     assert len(audit) == 4 and len(alerts) == 4
+
+
+async def test_refused_guardrail_patch_is_alerted_and_the_rest_still_applies(sessions, litellm, fake_litellm):
+    """LiteLLM refuses the PATCH (e.g. guardrail cannot initialise): error alert, no audit for it; the alias and
+    fallback fixes of the same pass are kept."""
+    _seed(fake_litellm)
+    fake_litellm.fail["/guardrails/g-mask"] = 422
+    async with sessions() as s:
+        changes = await guard.guard(s, litellm)
+        await s.commit()
+    assert "guardrail:g-mask" not in changes and len(changes) == 3
+    assert "anthropic/best" not in fake_litellm.router_settings["model_group_alias"]
+    audit, alerts = await _rows(sessions)
+    assert len(audit) == 3 and "model_group_guard:guardrail:g-mask" in alerts
