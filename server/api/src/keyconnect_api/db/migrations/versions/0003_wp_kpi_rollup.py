@@ -2,7 +2,7 @@
 
 `request_rollup` holds sums per bucket (3600 s and 86400 s, epoch aligned), group, person, model, family, source
 and status class; `request_rollup_hist` holds log-binned TTFT, latency and output speed of successful requests
-per bucket, group and model (bin = floor(ln(v + 1) / ln(1.05)), with the value total so a bin's mean is exact
+per bucket, group and model (bin = floor(ln(v + 1) / ln(1.2)): 20% wide, with the value total so a bin's mean is exact
 for identical values). Statement triggers with transition tables keep both in the inserting or deleting
 transaction (the consumer's ON CONFLICT DO NOTHING passes only the rows really inserted). Existing rows are
 backfilled.
@@ -35,7 +35,7 @@ SUMS = [
     "pinned_n",
 ]
 HIST_KEY = ["bucket_s", "t", "group_id", "model", "metric", "bin"]
-BIN_SQL = "SELECT floor(ln(greatest(v, 0) + 1) / ln(1.05))::int"
+BIN_SQL = "SELECT floor(ln(greatest(v, 0) + 1) / ln(1.2))::int"
 SPEED = (
     "CASE WHEN c.streamed AND c.ttft_ms IS NOT NULL AND c.latency_ms > c.ttft_ms"
     " THEN c.output_tokens * 1000.0 / (c.latency_ms - c.ttft_ms)"

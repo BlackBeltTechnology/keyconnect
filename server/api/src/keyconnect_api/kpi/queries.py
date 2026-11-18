@@ -10,9 +10,9 @@ holds no request (usage-kpis "Empty results").
 Sources (P311): every tab aggregates one row source with the columns of `request_rollup` (`requests` and the
 `*_n` counts are summed). Small reads use the raw rows (`requests` = 1 per row) and exact `percentile_cont`
 (linear interpolation). A 7d/30d read for scope group or all over more than `ROLLUP_MIN_ROWS` requests reads
-the hourly/daily rollups for the whole buckets inside the range plus the raw rows of the two edge buckets,
-materialised once per request in temp tables; its percentiles are nearest-rank over the log-binned histograms
-(bin mean as value: exact for a single value, about 2.5% error otherwise).
+the rollups for the whole buckets inside the range (daily, then hourly at the edges) plus the raw rows of the
+sub-hour edges, materialised once per request in temp tables; its percentiles are nearest-rank over the
+log-binned histograms (bin mean as value: exact for a single value, within the 20% bin width otherwise).
 """
 
 import itertools
@@ -153,49 +153,77 @@ def _raw(*where: ColumnElement[bool]) -> Any:
     ).where(*where)
 
 
+def _cover(
+    lo: float, hi: float, levels: tuple[int, ...]
+) -> tuple[list[tuple[int, int, int]], list[tuple[float, float]]]:
+    """Split [lo, hi) into whole rollup buckets, coarsest level first, and the raw rest: ([(bucket_s, from, to)],
+    [(from, to)])."""
+    if lo >= hi:
+        return [], []
+    if not levels:
+        return [], [(lo, hi)]
+    b = levels[0]
+    a, z = math.ceil(lo / b) * b, math.floor(hi / b) * b
+    if a >= z:
+        return _cover(lo, hi, levels[1:])
+    segs, raw = [(b, a, z)], []
+    for x, y in ((lo, a), (z, hi)):
+        s2, r2 = _cover(x, y, levels[1:])
+        segs += s2
+        raw += r2
+    return segs, raw
+
+
+def _rebin(b: int, t: Any) -> Any:
+    return func.date_bin(literal_column(f"interval '{b} seconds'"), t, literal_column("timestamptz 'epoch'"))
+
+
+async def _temp(s: AsyncSession, prefix: str, cols: dict[str, str], rows: Any) -> FromClause:
+    name = f"{prefix}_{next(_seq)}"
+    await s.execute(text(f"CREATE TEMP TABLE {name} ({', '.join(f'{k} {v}' for k, v in cols.items())}) ON COMMIT DROP"))
+    tmp = table(name, *[column(k) for k in cols])
+    await s.execute(tmp.insert().from_select(list(cols), rows))
+    return tmp
+
+
 async def _rolled_up(s: AsyncSession, scope: Scope, start: float, end: float, b: int, hist: bool) -> Src:
-    lo, hi = math.ceil(start / b) * b, math.floor(end / b) * b
-    edges = _raw(*scope.rows(), or_(and_(T.ts >= _dt(start), T.ts < _dt(lo)), and_(T.ts >= _dt(hi), T.ts < _dt(end))))
-    e = edges.subquery("e")
-    binned = func.date_bin(literal_column(f"interval '{b} seconds'"), e.c.t, literal_column("timestamptz 'epoch'"))
-    keys_e = [binned.label("t"), *[e.c[k] for k in KEYS[1:]]]
-    whole = [R.bucket_s == b, R.t >= _dt(lo), R.t < _dt(hi), *scope.on(R)]
-    rows = union_all(
-        select(*[R[k] for k in KEYS + SUMS]).where(*whole),
-        select(*keys_e, *[func.sum(e.c[k]) for k in SUMS]).group_by(*keys_e),
+    """Temp tables of the scope's rows in [start, end), re-bucketed to `b`: whole buckets from the rollups (the
+    window's level, then hourly), the sub-hour rest from raw rows."""
+    segs, raw = _cover(start, end, tuple(lvl for lvl in sorted(set(ROLLUP_BUCKETS.values()), reverse=True) if lvl <= b))
+    e = _raw(*scope.rows(), or_(false(), *[and_(T.ts >= _dt(x), T.ts < _dt(y)) for x, y in raw])).subquery("e")
+    parts: list[Any] = [
+        select(_rebin(b, R.t).label("t"), *[R[k] for k in KEYS[1:] + SUMS]).where(
+            R.bucket_s == lvl, R.t >= _dt(x), R.t < _dt(y), *scope.on(R)
+        )
+        for lvl, x, y in segs
+    ]
+    parts.append(select(_rebin(b, e.c.t).label("t"), *[e.c[k] for k in KEYS[1:] + SUMS]))
+    u = union_all(*parts).subquery("u")
+    keys_u = [u.c[k] for k in KEYS]
+    rows = select(*keys_u, *[func.sum(u.c[k]) for k in SUMS]).group_by(*keys_u)
+    tmp = await _temp(
+        s, "kpi_src", {"t": "timestamptz", **{k: "text" for k in KEYS[1:]}, **{k: "numeric" for k in SUMS}}, rows
     )
-    name = f"kpi_src_{next(_seq)}"
-    cols = ", ".join(f"{k} text" for k in KEYS[1:]) + ", " + ", ".join(f"{k} numeric" for k in SUMS)
-    await s.execute(text(f"CREATE TEMP TABLE {name} (t timestamptz, {cols}) ON COMMIT DROP"))
-    tmp = table(name, *[column(k) for k in KEYS + SUMS])
-    await s.execute(tmp.insert().from_select(list(KEYS + SUMS), rows))
     if not hist:
         return Src(tmp, None)
-    hcols = ("t", "model", "metric", "bin", "n", "total")
-    ok = e.c.status_class == SUCCESS
-    parts = [
-        select(H.t, H.model, H.metric, H.bin, H.n, H.total).where(
-            H.bucket_s == b, H.t >= _dt(lo), H.t < _dt(hi), *scope.on(H)
+    hparts: list[Any] = [
+        select(_rebin(b, H.t).label("t"), H.model, H.metric, H.bin, H.n, H.total).where(
+            H.bucket_s == lvl, H.t >= _dt(x), H.t < _dt(y), *scope.on(H)
         )
+        for lvl, x, y in segs
     ]
     for metric, code in METRICS.items():
         v = cast(e.c[metric], Float)
-        b_ = func.kc_rollup_bin(v)
-        parts.append(
-            select(binned, e.c.model, literal(code), b_, func.count(), func.sum(v))
-            .where(ok, e.c[metric].is_not(None))
-            .group_by(binned, e.c.model, b_)
+        hparts.append(
+            select(_rebin(b, e.c.t), e.c.model, literal(code), func.kc_rollup_bin(v), literal(1), v).where(
+                e.c.status_class == SUCCESS, e.c[metric].is_not(None)
+            )
         )
-    hname = f"kpi_hist_{next(_seq)}"
-    await s.execute(
-        text(
-            f"CREATE TEMP TABLE {hname} (t timestamptz, model text, metric int, bin int, n bigint,"
-            " total float8) ON COMMIT DROP"
-        )
-    )
-    htmp = table(hname, *[column(k) for k in hcols])
-    await s.execute(htmp.insert().from_select(list(hcols), union_all(*parts)))
-    return Src(tmp, htmp)
+    h = union_all(*hparts).subquery("h")
+    hkeys = [h.c.t, h.c.model, h.c.metric, h.c.bin]
+    hrows = select(*hkeys, func.sum(h.c.n), func.sum(h.c.total)).group_by(*hkeys)
+    cols = {"t": "timestamptz", "model": "text", "metric": "int", "bin": "int", "n": "bigint", "total": "float8"}
+    return Src(tmp, await _temp(s, "kpi_hist", cols, hrows))
 
 
 async def _rollup_bucket(s: AsyncSession, scope: Scope, w: Window) -> int | None:

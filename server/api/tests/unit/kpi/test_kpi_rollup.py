@@ -137,3 +137,12 @@ async def test_single_value_percentile_is_exact_over_rollups(api, sessions, monk
     perf = (await api.get("/api/web/kpi/performance", params={"scope": "group", "range": "7d"})).json()
     assert perf["ttft_p50_ms"] == perf["ttft_p95_ms"] == 777
     assert perf["models"][0]["latency_p50_ms"] == 1234
+
+
+def test_cover_uses_days_then_hours_then_raw():
+    d, h = 86400, 3600
+    start, end = 10 * d - 2 * h - 30, 13 * d + 3 * h + 20
+    segs, raw = queries._cover(start, end, (d, h))
+    assert segs == [(d, 10 * d, 13 * d), (h, 10 * d - 2 * h, 10 * d), (h, 13 * d, 13 * d + 3 * h)]
+    assert raw == [(start, 10 * d - 2 * h), (13 * d + 3 * h, end)]
+    assert queries._cover(5 * h + 1, 5 * h + 50, (d, h)) == ([], [(5 * h + 1, 5 * h + 50)])

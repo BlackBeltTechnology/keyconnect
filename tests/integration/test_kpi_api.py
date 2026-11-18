@@ -9,10 +9,12 @@ import statistics
 import subprocess
 import time
 import uuid
+from collections import defaultdict
 
 import httpx
 import pytest
-from kcstack import COMPOSE, PROXY, ROOT, wait_until
+import redis
+from kcstack import COMPOSE, PROXY, REDIS_KC_PORT, ROOT, wait_until
 from test_kpi_stream import sql
 from test_websec_bff import SESSION, Browser, admin, group, user  # noqa: F401 (fixtures)
 
@@ -96,14 +98,19 @@ def test_group_30d_p95_under_500ms_with_1m_rows(signed_in, user):
     )
     sql("analyze request_events")
     try:
-        times = []
+        rkc = redis.Redis(host="127.0.0.1", port=REDIS_KC_PORT)
+        times, per_tab = [], defaultdict(list)
         for i in range(200):
             tab = ("overview", "cost", "performance", "reliability", "people")[i % 5]
+            for k in rkc.scan_iter("kc:api:rate:api:*"):  # the per-user API rate limit is websec's test, not P311
+                rkc.delete(k)
             t = time.perf_counter()
             r = kpi(signed_in, tab, scope="group", range="30d")
             times.append(time.perf_counter() - t)
+            per_tab[tab].append(times[-1])
             assert r.status_code == 200, r.text
         p95 = statistics.quantiles(times, n=20)[-1]
+        print({k: f"{statistics.quantiles(v, n=20)[-1] * 1000:.0f} ms" for k, v in per_tab.items()})
         assert p95 < 0.5, f"p95 {p95 * 1000:.0f} ms"
     finally:
         sql(f"delete from request_events where group_id = '{gid}'")
