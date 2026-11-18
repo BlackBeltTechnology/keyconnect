@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Local staging: the production stack (compose.yaml + compose.prod.yaml + compose.staging.yaml) on this machine
-# under https://kc.localhost, gateway.kc.localhost and kcadmin.kc.localhost (127.0.0.1:80/443, Caddy internal CA).
+# under https://kc.localhost:8443, gateway.kc.localhost:8443 and kcadmin.kc.localhost:8443 (127.0.0.1 only, Caddy
+# internal CA).
 # Images are built from this checkout and tagged as release images (keyconnect-staging/keyconnect-<svc>:<version>);
 # the installers image is empty. Secrets, backups and config live in $KC_STAGING_DIR (default ~/.keyconnect-staging).
 #   ops/staging.sh up      build images, start, wait healthy
@@ -15,6 +16,7 @@ export KEYCONNECT_DOMAIN=${KC_STAGING_DOMAIN:-kc.localhost}
 export KEYCONNECT_VERSION=${KC_STAGING_VERSION:-0.0.0}
 export KEYCONNECT_REGISTRY=keyconnect-staging
 export KEYCONNECT_HTTP_PORT=""
+export KEYCONNECT_HTTPS_PORT=${KC_STAGING_PORT:-8443}
 export BACKUP_PATH=$dir/backups
 export KEYCONNECT_CONFIG_DIR=$dir/config
 export KC_IMAGE_TAG=staging
@@ -40,12 +42,13 @@ case ${1:-} in
     KC_ENV_FILE=$dir/.env KC_IDENTITY_FILE=$dir/backup-identity.txt "$ops/dev-env.sh"
     build
     "${compose[@]}" up -d --wait
-    echo "staging up: https://$KEYCONNECT_DOMAIN (gateway.$KEYCONNECT_DOMAIN, kcadmin.$KEYCONNECT_DOMAIN)"
+    p=$KEYCONNECT_HTTPS_PORT
+    echo "staging up: https://$KEYCONNECT_DOMAIN:$p (gateway.$KEYCONNECT_DOMAIN:$p, kcadmin.$KEYCONNECT_DOMAIN:$p)"
     ;;
   ca)
     "${compose[@]}" cp proxy:/data/caddy/pki/authorities/local/root.crt "$dir/root.crt"
     echo "$dir/root.crt"
     ;;
-  "") sed -n '2,9p' "$0" ;;
+  "") sed -n '2,10p' "$0" ;;
   *) "${compose[@]}" "$@" ;;
 esac

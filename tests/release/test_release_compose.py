@@ -124,17 +124,22 @@ def caddy_issuers(**env: str) -> str:
 
 
 def test_local_staging_overlay():
-    """Local staging (13.1): the production stack on this machine under kc.localhost, published on loopback only,
-    Caddy's internal CA via the env switch; production never sets the switch (ACME)."""
+    """Local staging (13.1): the production stack on this machine under kc.localhost:8443 (loopback only; host 443
+    is often taken), Caddy's internal CA via the env switch; production sets neither (443, ACME)."""
     prod = config()["services"]["proxy"]
     assert "KEYCONNECT_TLS_LOCAL_CERTS" not in prod["environment"]
-    s = config("compose.staging.yaml", KEYCONNECT_DOMAIN="kc.localhost")["services"]
+    assert config()["services"]["keyconnect-api"]["environment"]["KEYCONNECT_HTTPS_PORT"] == ""  # api: 443
+    s = config("compose.staging.yaml", KEYCONNECT_DOMAIN="kc.localhost", KEYCONNECT_HTTPS_PORT="8443")["services"]
     proxy = s["proxy"]
     assert proxy["environment"]["KEYCONNECT_TLS_LOCAL_CERTS"] == "local_certs"
-    assert {(p["host_ip"], p["target"], p["published"]) for p in proxy["ports"]} == {
-        ("127.0.0.1", 80, "80"),
-        ("127.0.0.1", 443, "443"),
-    }
-    assert s["keycloak"]["environment"]["KC_HOSTNAME"] == "https://kc.localhost/auth"
+    assert [(p["host_ip"], p["target"], p["published"]) for p in proxy["ports"]] == [("127.0.0.1", 443, "8443")]
+    kc = s["keycloak"]["environment"]
+    assert kc["KC_HOSTNAME"] == "https://kc.localhost:8443/auth"
+    assert kc["KC_HOSTNAME_ADMIN"] == "https://kcadmin.kc.localhost:8443/auth"
+    assert kc["KC_REALM_HOST"] == "kc.localhost:8443" and kc["KC_REALM_PUBLIC_URL"] == "https://kc.localhost:8443"
+    litellm = s["litellm"]["environment"]
+    assert litellm["PROXY_BASE_URL"] == "https://gateway.kc.localhost:8443"
+    assert litellm["GENERIC_AUTHORIZATION_ENDPOINT"].startswith("https://kc.localhost:8443/auth/")
+    assert s["keyconnect-api"]["environment"]["KEYCONNECT_HTTPS_PORT"] == "8443"
     assert '"internal"' not in caddy_issuers()  # default: automatic HTTPS (ACME)
     assert '"module": "internal"' in caddy_issuers(KEYCONNECT_TLS_LOCAL_CERTS="local_certs")

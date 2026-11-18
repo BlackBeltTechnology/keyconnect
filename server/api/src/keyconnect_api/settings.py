@@ -31,6 +31,7 @@ class Settings:
     # ---- deployment (WP-release)
     domain: str = _v("KEYCONNECT_DOMAIN", DEFAULT_DOMAIN, "Main host; admin hosts gateway.<domain>, kcadmin.<domain>.")
     http_port: int | None = _v("KEYCONNECT_HTTP_PORT", None, "Dev only: plain HTTP on this port. Unset = HTTPS 443.")
+    https_port: int = _v("KEYCONNECT_HTTPS_PORT", 443, "Public HTTPS port; not 443 only for local staging.")
     version: str = _v("KEYCONNECT_VERSION", "dev", "Release version; installers and updates live under it.")
     min_app_version: str = _v("KEYCONNECT_MIN_APP_VERSION", "0.0.0", "Desktop apps below it get 426.")
     web_dist: str = _v("KEYCONNECT_WEB_DIST", "/web", "Built web client directory.")
@@ -83,7 +84,10 @@ class Settings:
     def origin(self) -> str:
         if self.http_port:
             return f"http://{self.domain}:{self.http_port}"
-        return f"https://{self.domain}"
+        return self.https_origin(self.domain)
+
+    def https_origin(self, host: str) -> str:
+        return f"https://{host}" if self.https_port == 443 else f"https://{host}:{self.https_port}"
 
     @property
     def admin_hosts(self) -> tuple[str, str]:

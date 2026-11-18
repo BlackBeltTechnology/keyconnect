@@ -171,6 +171,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 |---|---|---|
 | `KEYCONNECT_DOMAIN` | `keyconnect.example.com` | Main host; admin hosts `gateway.` and `kcadmin.` |
 | `KEYCONNECT_HTTP_PORT` | unset | Dev only: plain HTTP port |
+| `KEYCONNECT_HTTPS_PORT` | 443 | Public HTTPS port; not 443 only for local staging (`ops/staging.sh`) |
 | `KEYCONNECT_VERSION` | `dev` | Release version (installers, updates) |
 | `KEYCONNECT_MIN_APP_VERSION` | `0.0.0` | Desktop apps below it get 426 |
 | `KEYCONNECT_WEB_DIST` | `/web` | Built web client |
