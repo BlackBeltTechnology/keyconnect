@@ -14,6 +14,7 @@ L2: pytest against the compose dev stack (`ops/compose.yaml`) with fake provider
 | `test_gateway_pins.py` | WP-gateway: pin dropped on group change (3.20), pinned family closed -> no_room (3.70). |
 | `test_gateway_concurrency.py` | WP-gateway: rate_limited slots per person (7.12), active set shared across replicas (7.41), 200-request bursts over 2 replicas never exceed the limit (7.52). |
 | `test_gateway_faults.py` | WP-gateway: throwaway LiteLLM with faults: strategy install fails (3.79), hooks import fails (3.80), slow ledger (3.94), hook calls per streamed request (3.11), LiteLLM routing state off (3.13). |
+| `test_gateway_revocation.py` | WP-gateway: replica 2 paused 30 s around a key revoke answers 401 within 60 s (3.85). |
 | `test_gateway_timeouts.py` | WP-gateway: real-time timeouts, all scenarios in parallel threads (~11 min): first byte 119/121 s (3.60), stream 599/601 s (3.61), keepalive-only stream renewals + 600 s abort (7.26), non-stream 9 min 30 s hold (7.65), disconnect release (7.63). |
 | `test_gateway_quota_headers.py` | WP-gateway: rate-limit headers of a success -> window snapshot + signal (7.1 gateway half). |
 | `test_gateway_routing.py` | WP-gateway core path in real LiteLLM: group isolation, 404, reservation lifecycle, 429 cooldown + retry, empty output 502, one request event. |
