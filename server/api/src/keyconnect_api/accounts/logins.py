@@ -1,0 +1,590 @@
+"""Server-run provider logins and account creation (subscription-accounts, D6, D15).
+
+Browser logins: S256 PKCE, the verifier and state sealed in `pending_logins`, `state` bound to the user
+and the login, single use (row lock + `used_at`), 10 minutes from the start. Device-code logins (RFC
+8628) are polled by the server. At most 3 pending logins per user, device code included. A completed
+login yields the provider account id; a new account with an id already connected anywhere gets the one
+generic answer (audited, 5 per rolling hour, then 429).
+"""
+
+import asyncio
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from keyconnect_plugin.events import AppEventType
+from keyconnect_plugin.ledger import keys
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import audit
+from ..db.models import Account, AccountCredential, PendingLogin, User
+from ..errors import Code, KeyConnectError
+from ..identity import tenancy
+from ..litellm_admin.client import LiteLLMError
+from . import definitions, deployments, oauth, schedule, store
+from .definitions import Definition
+from .service import Deps
+
+log = logging.getLogger("keyconnect.accounts")
+
+LOGIN_TTL_S = 600
+MAX_PENDING = 3
+DUP_PER_HOUR = 5
+DUPLICATE = "This account can't be connected here"
+DIFFERENT = "This is a different account; connect it as a new account"
+CODE_EXPIRED = "The code expired, start again"
+DENIED = "Sign-in was denied"
+FAILED = "Sign-in did not finish. Try again."
+
+
+@dataclass(frozen=True)
+class Started:
+    login_id: uuid.UUID
+    kind: str  # browser|device
+    authorize_url: str | None = None
+    loopback_port: int | None = None
+    redirect_path: str | None = None
+    verification_uri: str | None = None
+    user_code: str | None = None
+    interval_s: int | None = None
+    expires_in_s: int | None = None
+
+
+@dataclass(frozen=True)
+class Status:
+    login_id: uuid.UUID
+    status: str
+    account_id: uuid.UUID | None
+    message: str | None
+    authorize_url: str | None = None
+
+
+def _bad(message: str, status: int = 400, code: Code = Code.BAD_REQUEST) -> KeyConnectError:
+    return KeyConnectError(status, code, message)
+
+
+def _dt(t: float) -> datetime:
+    return datetime.fromtimestamp(t, UTC)
+
+
+def validate_money(d: Definition, weekly_budget_usd: Any, fee_usd: Any) -> tuple[int | None, Decimal | None]:
+    """Budget: whole dollars 1..100,000, required for dollar plans; fee >= 0 with cents (G11)."""
+    budget = None
+    if d.needs_weekly_budget:
+        if weekly_budget_usd is None or isinstance(weekly_budget_usd, bool):
+            raise _bad("Enter a weekly budget in whole dollars from $1 to $100,000.")
+        try:
+            b = Decimal(str(weekly_budget_usd))
+        except ArithmeticError as e:
+            raise _bad("Enter a weekly budget in whole dollars from $1 to $100,000.") from e
+        if b != b.to_integral_value() or not 1 <= b <= 100_000:
+            raise _bad("Enter a weekly budget in whole dollars from $1 to $100,000.")
+        budget = int(b)
+    fee = None
+    if fee_usd is not None:
+        fee = Decimal(str(fee_usd))
+        if fee < 0 or fee != fee.quantize(Decimal("0.01")):
+            raise _bad("The subscription fee must be $0 or more.")
+    return budget, fee
+
+
+async def _definition(session: AsyncSession, provider_id: str) -> Definition:
+    d = await definitions.active(session, provider_id) if provider_id in definitions.shipped() else None
+    if d is None:
+        raise _bad("This provider can't be connected.", 404, Code.NOT_FOUND)
+    return d
+
+
+async def _pending_count(session: AsyncSession, user_id: str, now: datetime) -> int:
+    q = select(func.count()).where(
+        PendingLogin.user_id == user_id, PendingLogin.status == "pending", PendingLogin.expires_at > now
+    )
+    return int((await session.execute(q)).scalar_one())
+
+
+# ---------------------------------------------------------------- start
+async def start(
+    deps: Deps,
+    user_id: str,
+    group_id: str,
+    provider_id: str,
+    account_id: uuid.UUID | None = None,
+    fee_usd: Decimal | None = None,
+) -> Started:
+    now = deps.now()
+    async with deps.sessions() as session, session.begin():
+        d = await _definition(session, provider_id)
+        if d.login == "api_key":
+            raise _bad("This provider connects with an API key.")
+        if account_id is not None:
+            acc = await store.load(session, account_id)
+            if acc is None or acc.owner_id != user_id or acc.provider_id != provider_id or acc.status in store.GONE:
+                raise _bad("Account not found", 404, Code.NOT_FOUND)
+        _, fee = validate_money(d, None, fee_usd)
+        # one user's starts are serialized so the 3-pending limit holds under parallel calls
+        await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+        if await _pending_count(session, user_id, _dt(now)) >= MAX_PENDING:
+            raise _bad("You already have 3 sign-ins in progress. Finish or cancel one first.", 409, Code.CONFLICT)
+        options = {"fee_usd": None if fee is None else str(fee), "group_id": group_id}
+        login = PendingLogin(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            provider_id=d.id,
+            provider_version=d.version,
+            account_id=account_id,
+            options=options,
+        )
+        if d.login == "browser":
+            assert d.oauth is not None
+            verifier, challenge = oauth.pkce_pair()
+            state = oauth.new_state()
+            login.kind, login.state_hash = "pkce", oauth.state_hash(state)
+            login.secret_blob, login.key_id = deps.ring.seal_json({"verifier": verifier, "state": state})
+            login.redirect_uri = oauth.redirect_uri(d)
+            login.expires_at = _dt(now + LOGIN_TTL_S)
+            session.add(login)
+            return Started(
+                login.id,
+                "browser",
+                oauth.authorize_url(d, state, challenge),
+                d.oauth.loopback.port,
+                d.oauth.loopback.path,
+            )
+        ds = await deps.provider.device_start(d)
+        login.kind = "device"
+        login.secret_blob, login.key_id = deps.ring.seal_json(
+            {"device_code": ds.device_code, "user_code": ds.user_code, "verification_uri": ds.verification_uri}
+        )
+        login.poll_interval_s = ds.interval_s
+        login.expires_at = _dt(now + ds.expires_in_s)
+        session.add(login)
+    return Started(
+        login.id,
+        "device",
+        verification_uri=ds.verification_uri,
+        user_code=ds.user_code,
+        interval_s=ds.interval_s,
+        expires_in_s=ds.expires_in_s,
+    )
+
+
+async def _own_login(session: AsyncSession, user_id: str, login_id: uuid.UUID, lock: bool = False) -> PendingLogin:
+    q = select(PendingLogin).where(PendingLogin.id == login_id)
+    if lock:
+        q = q.with_for_update()
+    login = (await session.execute(q)).scalar_one_or_none()
+    if login is None or login.user_id != user_id:
+        raise _bad("Sign-in not found", 404, Code.NOT_FOUND)
+    return login
+
+
+def _status(deps: Deps, login: PendingLogin, now: float, d: Definition | None = None) -> Status:
+    st = login.status
+    if st == "pending" and login.expires_at.timestamp() <= now:
+        st = "expired"
+    msg = (login.options or {}).get("message")
+    if st == "expired" and msg is None:
+        msg = CODE_EXPIRED if login.kind == "device" else "This sign-in expired. Start again."
+    url = None
+    if st == "pending" and login.kind == "pkce" and d is not None:
+        secret = deps.ring.open_json(login.secret_blob, login.key_id)
+        url = oauth.authorize_url(d, secret["state"], oauth.challenge_of(secret["verifier"]))
+    return Status(login.id, st, login.result_account_id, msg, url)
+
+
+async def status(deps: Deps, user_id: str, login_id: uuid.UUID) -> Status:
+    """Also "Reopen browser": a pending browser login returns its identical authorize URL."""
+    async with deps.sessions() as session:
+        login = await _own_login(session, user_id, login_id)
+        d = await definitions.active(session, login.provider_id)
+        return _status(deps, login, deps.now(), d)
+
+
+async def cancel(deps: Deps, user_id: str, login_id: uuid.UUID) -> None:
+    async with deps.sessions() as session, session.begin():
+        login = await _own_login(session, user_id, login_id, lock=True)
+        if login.status == "pending":
+            login.status = "cancelled"
+
+
+# ---------------------------------------------------------------- finish (browser)
+async def finish_redirect(deps: Deps, user_id: str, login_id: uuid.UUID, redirect_url: str) -> Status:
+    async with deps.sessions() as session, session.begin():
+        login = await _own_login(session, user_id, login_id, lock=True)
+        now = deps.now()
+        if login.kind != "pkce" or login.status != "pending" or login.used_at is not None:
+            raise _bad("This sign-in is no longer open. Start again.", 409, Code.CONFLICT)
+        if login.expires_at.timestamp() <= now:
+            login.status = "expired"
+            return _status(deps, login, now)
+        d = await _definition(session, login.provider_id)
+        try:
+            code, state, err = oauth.check_redirect(d, redirect_url)
+        except oauth.RedirectRejected as e:
+            raise _bad("This redirect does not belong to this sign-in.") from e
+        if oauth.state_hash(state) != login.state_hash:
+            raise _bad("This redirect does not belong to this sign-in.")
+        login.used_at = _dt(now)
+        if err or not code:
+            login.status = "denied"
+            login.options = {**login.options, "message": DENIED}
+            return _status(deps, login, now)
+        secret = deps.ring.open_json(login.secret_blob, login.key_id)
+        try:
+            tokens = await deps.provider.exchange_code(d, code, secret["verifier"], state)
+        except oauth.ProviderError as e:
+            log.warning("code exchange failed for %s: %s", d.id, e.kind)
+            login.status = "failed"
+            login.options = {**login.options, "message": FAILED}
+            return _status(deps, login, now)
+        await complete(deps, session, d, login, tokens)
+        result = _status(deps, login, now)
+    _raise_if_rate_limited(login)
+    return result
+
+
+def _raise_if_rate_limited(login: PendingLogin) -> None:
+    retry = (login.options or {}).get("retry_after")
+    if retry:
+        raise KeyConnectError(
+            429, Code.RATE_LIMITED, "Too many attempts. Try again later.", {"Retry-After": str(retry)}
+        )
+
+
+# ---------------------------------------------------------------- device polling
+async def poll_once(deps: Deps, login_id: uuid.UUID) -> float | None:
+    """One poll of a device-code login. Returns seconds until the next poll, or None when finished."""
+    async with deps.sessions() as session, session.begin():
+        login = (
+            await session.execute(select(PendingLogin).where(PendingLogin.id == login_id).with_for_update())
+        ).scalar_one_or_none()
+        if login is None or login.status != "pending":
+            return None
+        now = deps.now()
+        if login.expires_at.timestamp() <= now:
+            login.status = "expired"
+            login.options = {**login.options, "message": CODE_EXPIRED}
+            return None
+        d = await _definition(session, login.provider_id)
+        secret = deps.ring.open_json(login.secret_blob, login.key_id)
+        interval = float(login.poll_interval_s or 5)
+        try:
+            p = await deps.provider.device_poll(d, secret["device_code"])
+        except oauth.ProviderError as e:
+            log.info("device poll error for %s: %s", d.id, e.kind)
+            return interval
+        if p.status == "pending":
+            return interval
+        if p.status == "slow_down":
+            login.poll_interval_s = int(p.interval_s or interval + 5)
+            if login.poll_interval_s < interval + 5:
+                login.poll_interval_s = int(interval + 5)
+            return float(login.poll_interval_s)
+        if p.status in ("expired", "denied"):
+            login.status = p.status
+            login.options = {**login.options, "message": CODE_EXPIRED if p.status == "expired" else DENIED}
+            return None
+        assert p.tokens is not None
+        login.used_at = _dt(now)
+        await complete(deps, session, d, login, p.tokens)
+        return None
+
+
+async def run_device_login(deps: Deps, login_id: uuid.UUID, sleep: Any = asyncio.sleep) -> None:
+    delay = await _first_interval(deps, login_id)
+    while delay is not None:
+        await sleep(delay)
+        delay = await poll_once(deps, login_id)
+
+
+async def _first_interval(deps: Deps, login_id: uuid.UUID) -> float | None:
+    async with deps.sessions() as session:
+        login = await session.get(PendingLogin, login_id)
+        return float(login.poll_interval_s or 5) if login and login.status == "pending" else None
+
+
+_pollers: set[asyncio.Task[None]] = set()
+
+
+def spawn_device_poller(deps: Deps, login_id: uuid.UUID) -> None:
+    task = asyncio.create_task(run_device_login(deps, login_id), name=f"device-login-{login_id}")
+    _pollers.add(task)
+    task.add_done_callback(_pollers.discard)
+
+
+# ---------------------------------------------------------------- completion
+def _fail(login: PendingLogin, message: str) -> None:
+    login.status = "failed"
+    login.options = {**login.options, "message": message}
+
+
+async def _duplicate(deps: Deps, session: AsyncSession, login: PendingLogin, d: Definition) -> None:
+    """Generic answer, audited; the 6th within a rolling hour is HTTP 429 (G6)."""
+    now_ms = int(deps.now() * 1000)
+    k = keys.api_dup_attempts(user_id=login.user_id)
+    await deps.redis.zremrangebyscore(k, 0, now_ms - 3_600_000)
+    recent = await deps.redis.zcard(k)
+    audit.record(
+        session,
+        actor=login.user_id,
+        action="account.duplicate",
+        source="app",
+        object_type="provider",
+        object_id=d.id,
+        after={"rate_limited": recent >= DUP_PER_HOUR},
+    )
+    if recent >= DUP_PER_HOUR:
+        _fail(login, DUPLICATE)
+        oldest = await deps.redis.zrange(k, 0, 0, withscores=True)
+        retry = max(1, int((float(oldest[0][1]) + 3_600_000 - now_ms) / 1000)) if oldest else 3600
+        login.options = {**login.options, "retry_after": retry}  # 429 raised after the audit row commits
+        return
+    await deps.redis.zadd(k, {f"{now_ms}-{uuid.uuid4().hex[:6]}": now_ms})
+    await deps.redis.expire(k, 3600)
+    _fail(login, DUPLICATE)
+
+
+async def _credential_for(
+    deps: Deps, d: Definition, t: oauth.TokenSet
+) -> tuple[dict[str, Any], str, float | None, str | None]:
+    """(sealed payload, deployment key, access expiry, api_base). Copilot seals only the GitHub token; the
+    short-lived Copilot token lives only in the deployment (6.31: the GitHub ciphertext never changes)."""
+    now = deps.now()
+    if d.exchange is not None:
+        ex = await deps.provider.exchange(d, t.access)
+        return {"refresh": t.access}, ex.token, ex.expires_at, ex.api_base
+    life = t.expires_in or d.refresh.default_access_lifetime_s
+    return {"access": t.access, "refresh": t.refresh}, t.access, now + life, None
+
+
+async def complete(deps: Deps, session: AsyncSession, d: Definition, login: PendingLogin, t: oauth.TokenSet) -> None:
+    """Login finished at the provider: re-login or a new account. Marks the login done/failed."""
+    try:
+        provider_account_id = await deps.provider.account_id(d, t)
+        payload, deploy_key, expires_at, api_base = await _credential_for(deps, d, t)
+    except oauth.ProviderError as e:
+        log.warning("login completion failed for %s: %s", d.id, e.kind)
+        _fail(login, FAILED)
+        return
+    if login.account_id is not None:
+        await _relogin(deps, session, d, login, provider_account_id, payload, deploy_key, expires_at)
+        return
+    taken = await session.execute(
+        select(Account.id).where(
+            Account.family == d.family,
+            Account.provider_account_id == provider_account_id,
+            Account.status.notin_(store.GONE),
+        )
+    )
+    if taken.first() is not None:
+        await _duplicate(deps, session, login, d)
+        return
+    try:
+        async with session.begin_nested():
+            acc = await create_account(
+                deps,
+                session,
+                d,
+                owner_id=login.user_id,
+                group_id=login.options.get("group_id"),
+                provider_account_id=provider_account_id,
+                payload=payload,
+                deploy_key=deploy_key,
+                expires_at=expires_at,
+                refresh_lifetime_s=_refresh_lifetime(d, t),
+                api_base=api_base,
+                fee_usd=Decimal(login.options["fee_usd"]) if login.options.get("fee_usd") else None,
+                budget=None,
+            )
+    except IntegrityError:  # the same provider account finished at the same moment elsewhere
+        await _duplicate(deps, session, login, d)
+        return
+    except LiteLLMError as e:
+        log.warning("deployment create failed: %s", e.status)
+        _fail(login, FAILED)
+        return
+    login.status, login.result_account_id = "done", acc.id
+
+
+def _refresh_lifetime(d: Definition, t: oauth.TokenSet) -> int | None:
+    v = t.raw.get("refresh_token_expires_in")
+    return int(v) if v else d.refresh.refresh_token_lifetime_s
+
+
+async def create_account(
+    deps: Deps,
+    session: AsyncSession,
+    d: Definition,
+    *,
+    owner_id: str,
+    group_id: str | None,
+    provider_account_id: str,
+    payload: dict[str, Any],
+    deploy_key: str,
+    expires_at: float | None,
+    refresh_lifetime_s: int | None,
+    api_base: str | None,
+    fee_usd: Decimal | None,
+    budget: int | None,
+) -> Account:
+    now = deps.now()
+    aid = uuid.uuid4()
+    dep_id = deployments.deployment_id(str(aid))
+    acc = Account(
+        id=aid,
+        owner_id=owner_id,
+        group_id=group_id,
+        provider_id=d.id,
+        provider_version=d.version,
+        family=d.family,
+        plan=d.plan,
+        label=d.name,
+        provider_account_id=provider_account_id,
+        status="active",
+        deployment_id=dep_id,
+        models=[],
+        weekly_budget_usd=budget,
+        subscription_fee_usd=fee_usd,
+        sharing_enabled=False,
+        limit_pct=await store.default_limit(session, group_id, d.id, d.family, d.plan),
+        leftovers_enabled=False,
+    )
+    blob, key_id = deps.ring.seal_json(payload)
+    cred = AccountCredential(
+        account_id=aid,
+        ciphertext=blob,
+        key_id=key_id,
+        issued_at=_dt(now),
+        last_refresh_at=_dt(now),
+        access_expires_at=_dt(expires_at) if expires_at else None,
+        refresh_expires_at=_dt(now + refresh_lifetime_s) if refresh_lifetime_s else None,
+        next_refresh_at=_keepalive_at(d, now, refresh_lifetime_s),
+    )
+    session.add(acc)
+    await session.flush()  # unique provider identity is checked here
+    session.add(cred)
+    await session.flush()
+    info = deployments.model_info(
+        dep_id=dep_id,
+        account_id=str(aid),
+        owner=owner_id,
+        group=group_id,
+        plan=d.plan,
+        status="active",
+        models=[],
+        token_expires_ms=store.ms(cred.access_expires_at),
+    )
+    await deployments.create(session, deps.litellm, dep_id, deployments.new_body(d, deploy_key, info, api_base))
+    await store.mirror(deps.redis, acc, cred)
+    audit.record(
+        session,
+        actor=owner_id,
+        action="account.connect",
+        source="app",
+        object_type="account",
+        object_id=str(aid),
+        group_id=group_id,
+        after={"provider": d.id, "plan": d.plan},
+    )
+    return acc
+
+
+def _keepalive_at(d: Definition, now: float, refresh_lifetime_s: int | None) -> datetime | None:
+    iv = schedule.keepalive_interval(d.refresh.min_interval_s, refresh_lifetime_s)
+    return _dt(now + schedule.jittered(iv)) if iv else None
+
+
+async def _relogin(
+    deps: Deps,
+    session: AsyncSession,
+    d: Definition,
+    login: PendingLogin,
+    provider_account_id: str,
+    payload: dict[str, Any],
+    deploy_key: str,
+    expires_at: float | None,
+) -> None:
+    assert login.account_id is not None
+    acc = await store.load(session, login.account_id, lock=True)
+    if acc is None or acc.status in store.GONE:
+        _fail(login, FAILED)
+        return
+    if acc.provider_account_id != provider_account_id:
+        _fail(login, DIFFERENT)
+        return
+    cred = await session.get(AccountCredential, acc.id, with_for_update=True)
+    now = deps.now()
+    blob, key_id = deps.ring.seal_json(payload)
+    if cred is None:
+        cred = AccountCredential(account_id=acc.id, ciphertext=blob, key_id=key_id)
+        session.add(cred)
+    cred.ciphertext, cred.key_id = blob, key_id
+    cred.issued_at = cred.last_refresh_at = _dt(now)
+    cred.access_expires_at = _dt(expires_at) if expires_at else None
+    lifetime = d.refresh.refresh_token_lifetime_s
+    cred.refresh_expires_at = _dt(now + lifetime) if lifetime else None
+    cred.next_refresh_at = _keepalive_at(d, now, lifetime)
+    cred.refresh_failures, cred.first_failure_at, cred.last_error = 0, None, None
+    was = acc.status
+    if acc.status in ("needs_login", "refresh_failing"):
+        acc.status = "active"
+    assert acc.deployment_id
+    try:
+        body = deployments.token_body(acc.deployment_id, deploy_key, store.ms(cred.access_expires_at))
+        body["model_info"]["kc_status"] = acc.status
+        await deployments.update(session, deps.litellm, acc.deployment_id, body)
+        cred.deployment_synced = True
+    except LiteLLMError:
+        cred.deployment_synced = False
+    await session.flush()
+    await store.mirror(deps.redis, acc, cred)
+    if was != acc.status:
+        await tenancy.notify(
+            session, acc.owner_id, AppEventType.ACCOUNT_CHANGED, {"account_id": str(acc.id), "status": acc.status}
+        )
+    login.status, login.result_account_id = "done", acc.id
+
+
+# ---------------------------------------------------------------- API-key accounts
+async def connect_api_key(
+    deps: Deps, user_id: str, group_id: str, provider_id: str, api_key: str, weekly_budget_usd: Any, fee_usd: Any
+) -> Account:
+    async with deps.sessions() as session, session.begin():
+        d = await _definition(session, provider_id)
+        if d.login != "api_key":
+            raise _bad("This provider connects by signing in.")
+        budget, fee = validate_money(d, weekly_budget_usd, fee_usd)
+        key = api_key.strip()
+        if not key or (d.api_key_prefix and not key.startswith(d.api_key_prefix)):
+            raise _bad("This doesn't look like a key for this provider.")
+        ident = "key-" + oauth.state_hash(key)[:32]  # the same key can't be connected twice
+        taken = await session.execute(
+            select(Account.id).where(
+                Account.family == d.family, Account.provider_account_id == ident, Account.status.notin_(store.GONE)
+            )
+        )
+        if taken.first() is not None:
+            raise _bad(DUPLICATE, 409, Code.CONFLICT)
+        try:
+            return await create_account(
+                deps,
+                session,
+                d,
+                owner_id=user_id,
+                group_id=group_id,
+                provider_account_id=ident,
+                payload={"api_key": key},
+                deploy_key=key,
+                expires_at=None,
+                refresh_lifetime_s=None,
+                api_base=None,
+                fee_usd=fee,
+                budget=budget,
+            )
+        except LiteLLMError as e:
+            raise _bad("The gateway did not accept the account. Try again.", 503, Code.UNAVAILABLE) from e

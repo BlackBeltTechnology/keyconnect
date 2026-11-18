@@ -114,9 +114,11 @@ class FakeOAuth:
                     "t": time.time(),
                 }
             )
+            return body
+
+        async def _delay(kind: str) -> None:
             if fake.delay_s.get(kind):
                 await anyio.sleep(fake.delay_s[kind])
-            return body
 
         def _scripted(kind: str) -> JSONResponse | None:
             s = fake.scripts.get(kind)
@@ -174,6 +176,7 @@ class FakeOAuth:
             grant = body.get("grant_type")
             kind = {"authorization_code": "code", "refresh_token": "refresh"}.get(grant or "", "device_poll")
             fake.calls[-1]["kind"] = kind
+            await _delay(kind)
             if r := _scripted(kind):
                 return r
             if grant == "authorization_code":
@@ -207,6 +210,7 @@ class FakeOAuth:
             auth = request.headers.get("authorization", "").split(" ", 1)[-1]
             if path.endswith("copilot_internal/v2/token"):
                 await _record(request, "exchange")
+                await _delay("exchange")
                 if r := _scripted("exchange"):
                     return r
                 if auth in fake.revoked or auth not in fake.access_tokens:
