@@ -6,7 +6,6 @@ fake provider streams Responses items; `image_generation_call` has no Anthropic 
 import json
 
 import httpx
-import pytest
 from kcstack import LITELLM
 from streams import responses_sse
 
