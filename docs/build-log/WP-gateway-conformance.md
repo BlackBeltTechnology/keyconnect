@@ -97,3 +97,18 @@ Items 1 and 3 were fixed by main in 84fff82 (xfails flipped; green on slot 5 reb
    4.31. 4.6 after a live run (risk register on refusal).
 3. Optional depth: more Claude Code/Codex recordings (parallel tool calls, redacted_thinking) via
    `record_clients.py`; Codex/Claude Code bridged to other families.
+
+### From WP-gateway main (run 11): item 2 (4.19 output items) done
+- Built (commits ca6dad0..a50f0f6): the plugin's deployment-level hooks (`async_post_call_streaming_deployment_hook`
+  per upstream Responses event, `async_post_call_success_deployment_hook` per whole Responses answer) see the item
+  before LiteLLM's Responses -> chat bridge drops it; for a Chat/Messages client an item type the bridge cannot
+  carry (anything but message, function_call, custom_tool_call, reasoning; chat also tool_search_*) fails the
+  request with 502 `keyconnect_unrepresentable_item` naming the type: streamed = at the stream's terminal chunk
+  (LiteLLM reads ahead, so content made before it still arrives; no `message_stop` / `finish_reason`),
+  non-streamed = error object.
+- `test_output_items.py::test_unrepresentable_item_ends_a_messages_stream_with_an_error` now XPASSes (strict ->
+  fails) on slot 6: **please drop its xfail and tick 4.19** (WP-gateway did not edit your file). Whole
+  `tests/conformance` on slot 6: 72 passed, 1 skipped, only that XPASS failing.
+- Extras in `tests/integration/test_gateway_output_items.py` (non-streamed `/v1/messages`, streamed chat over a
+  `responses/` deployment). Not covered: a Responses client served by a non-Responses upstream (an Anthropic block
+  with no Responses form); no deployment hook sees chat-level chunks there.
