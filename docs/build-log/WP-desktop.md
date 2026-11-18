@@ -8,6 +8,7 @@ Run 3: 12.6, 12.10, 12.11, 12.13, 12.14, 12.21, 12.24, 12.28, 12.31, 12.38, 12.4
 12.52, 12.53, 12.54, 12.59, 12.65, 12.68, 12.70, 12.71, 12.72, 12.74.
 Run 4: 6.11, 6.58 (handed over by WP-accounts), 10.57 (for WP-websec), 12.16, 12.25, 12.32, 12.39. 12.58 copy
 updated (spec "Live sentence under the limit"; unblocks WP-sharing 8.32: remove its `test.fail()` and tick).
+Run 5: 12.1 (every part works: release `.app` builds, launches, startup smoke OK; 12.55 stays manual).
 
 Tests: 39 cargo L1 tests (`flows.rs` 10, `provider_login.rs` 1 (port 1455), `api_client.rs` 7) plus the ignored `codegen.rs`; 15 Playwright view checks (`client/e2e`,
 17 runs over 3 themes); 51 L2 tests: `test_desktop_signin.py` 12, `test_desktop_loopback.py` 4,
@@ -25,21 +26,51 @@ come from WP-sharing's `test_sharing_api.people`; event rows are written in the 
 (`test_desktop_events.PY`) and woken through redis-kc.
 
 ## In progress / not ticked
-- 12.1 shell is built (tray, popover placement, Linux menu, hide on blur, autostart, strict CSP, bundled view). Not
-  ticked until the manual check 12.55 on the three OSes.
-- 12.3 flows are built and now L2-covered against the real routes; 12.16, 12.25, 12.32 are in (run 4); tick together
-  with 12.1 once the updater items 12.35/12.73 are in (it says "verify its tests below").
+- 12.35, 12.73 (updater L2) and 12.3 (its "updates" part): code and tests are in, NOT run yet. Docker was paused
+  (host disk full, Docker FS read-only) right after the bundles were built. Parent rule: tick 12.35/12.73 only when
+  every format in their scenario passed somewhere real; if only Windows .msi is left, leave unticked and write
+  "awaiting Windows CI run: <command>" here. Tick 12.3 together with them.
+- Pieces (run 5): `shell.rs` `--update-check <server>` (the tray's update code once, one JSON line: `version`,
+  `bundle`, `result` none|notice|installed|failed, `detail`, `me`); `build.rs` stamps `KC_APP_VERSION` from the
+  `version` in `TAURI_CONFIG` (FIX: release builds use `tauri build --config '{"version":..}'` and used to report
+  0.0.0 in `X-KeyConnect-App`, so a real `minAppVersion` would 426 them); `client/scripts/update-bundles.sh`,
+  `linux-update-bundles.sh`; `tests/integration/test_desktop_update.py` + `desktop_update_linux.sh`.
+- macOS bundles are built: `/tmp/kc-desktop-update/mac/{0.9.0,0.9.1}` (+ throwaway key). Linux bundles NOT built
+  (the Docker build died on the read-only FS).
 
-## Next, in order
-1. 12.35, 12.73 (updater L2): the release workflow now builds with `createUpdaterArtifacts` and the updater `pubkey`
-   (WP-release `release.yml`), and WP-release serves the manifest (`/updates/latest.json`). Remaining: an L2 harness
-   that installs real bundles (macOS .app, .msi, AppImage, .deb, .rpm at 0.9.0) and a truncated AppImage; the
-   updater plugin needs a running Tauri app, so the `l2_driver` cannot call it. Likely CI-runner only; ask the parent
-   whether these move to the per-OS manual checklist (`client/RELEASE-CHECKLIST.md`).
-2. Manual: 12.55, 12.61, 12.64 (rows in `client/RELEASE-CHECKLIST.md`); then 12.1 and 12.3 (12.3's L2 coverage is
-   now complete apart from the updater items).
+## Next, in order (when Docker is allowed again)
+1. `client/scripts/linux-update-bundles.sh` (AppImage/.deb/.rpm 0.9.0 + 0.9.1, aarch64, ~15-25 min; needs images
+   `kc-tauri-spike-linux` and `kc-tauri-spike-fedora`, rebuild from `tests/spikes/tauri/linux` if deleted).
+   AppImage bundling inside Docker relies on `APPIMAGE_EXTRACT_AND_RUN=1` (set by the script); unproven.
+2. Slot 3 from the clean worktree `/tmp/kc-wt-WP-desktop` (refresh to HEAD): `ops/test-stack.sh 3 up -d --wait --build`.
+3. `eval "$(ops/test-stack.sh env 3)"; KC_STACK_UP=1 uv run pytest tests/integration/test_desktop_update.py -v`
+   (the module recreates keyconnect-api at 0.9.1 and restores it). Unverified guesses to check on first run:
+   the bad-signature error text contains "signature"; AppImage self-replace under extract-and-run (`APPIMAGE` env);
+   deb `/usr/bin` path from `dpkg-deb -c`.
+4. Windows .msi: `test_windows_msi_installs_update` runs only on Windows. Command for a Windows runner with a
+   stack: `bash client/scripts/update-bundles.sh %TEMP%/kc-desktop-update/win msi` then
+   `KC_UPDATE_BUNDLES=%TEMP%/kc-desktop-update KC_STACK_UP=1 uv run pytest tests/integration/test_desktop_update.py -k windows`.
+   No CI job runs it yet (WP-release's `release.yml` would need one).
+5. Manual (human): 12.55, 12.61, 12.64, see checklist below.
+
+## Manual checks for the human (12.55, 12.61, 12.64)
+Rows also in `client/RELEASE-CHECKLIST.md`. Local macOS app to try: `cd client && npm run tauri -- build`
+(from a shell without Finder Automation permission: `CI=true npm run tauri -- build`), then open
+`client/src-tauri/target/release/bundle/macos/KeyConnect.app` (ad-hoc signed, 0.0.0). Server: a running stack, e.g.
+`http://localhost:8480`.
+- [ ] 12.55 Background tray app (macOS, Windows, Linux): Settings > Open at login on; reboot; have a group member
+  create 2 asks; click the tray icon. Pass: tray icon only (no dock/taskbar window), indicator shows 2, popover
+  opens on click (Linux: tray menu > Open KeyConnect).
+- [ ] 12.61 System notifications (each OS): on an ask notification click "Yes, give 10%". Pass: buttons where the OS
+  supports them and the answer arrives; otherwise clicking the notification opens the popover on Asks.
+- [ ] 12.64 Screens not drawn in the mockup (one OS): port busy, .deb/.rpm update notice, version mismatch, weekly
+  budget and fee fields, "Usage unknown, shared use paused", ask-limit messages, "Paused by an admin", device label
+  field. Compare with `openspec/changes/build-keyconnect-gateway/mockups/app`. Pass: existing components and tokens only.
 
 ## Decisions
+- Run 5: local `npm run tauri -- build` keeps `targets: all` (CI needs the .dmg). The dmg step's Finder AppleScript
+  times out (-1712) from an agent shell; `CI=true` makes the bundler skip it. Not changed in config.
+- Run 5: `--update-check` lives in the release binary (like `--smoke`); `KC_ACCESS_TOKEN` is only read there.
 - API client generation: `build.rs` generates serde types and one async method per `/api/app/*`, `/api/public/*`,
   `/updates/latest.json` operation. Breaking change check = `tests/codegen.rs`. Enums kept as `String`.
 - The view never holds a token: every `/api/app/*` call from the view goes through the `api` command.
@@ -84,6 +115,11 @@ come from WP-sharing's `test_sharing_api.people`; event rows are written in the 
 
 ## Mocks to replace
 - None required. `test_desktop_loopback.py` stubs stay by design (see Decisions).
+
+## Requests to other WPs
+- WP-sharing: 8.32 is unblocked since run 4 (`say()` copy); remove `test.fail()` and tick.
+- WP-release: the build-time version fix above is in `client/` (no `release.yml` change needed). An optional
+  Windows job could run `test_desktop_update.py -k windows` (see Next 4).
 
 ## Known failures
 None in WP-desktop paths. The slot 3 test database has `chatgpt` pointed at the fake OAuth server (12.32 test). A slot whose Keycloak volume predates the current realm export gives 401/503 on web

@@ -638,7 +638,7 @@ Implementation tasks first in each group, then one test task per `automated` sce
 
 ## 12. Desktop app
 
-- [ ] 12.1 Build the Tauri 2 shell (tray, popover, tray menu, open at login, bundled mockup view, strict CSP); verify its tests below.
+- [x] 12.1 Build the Tauri 2 shell (tray, popover, tray menu, open at login, bundled mockup view, strict CSP); verify its tests below.
 - [x] 12.2 Generate the Rust API client from the OpenAPI file; verify CI fails on a breaking server change.
 - [ ] 12.3 Implement setup wizard, Keycloak PKCE sign-in with `offline_access`, keychain storage, device label, config check, deep link, events, accounts, asks and updates; verify its tests below.
 - [x] 12.4 Test L3 edge-case (test-plan #E438): desktop-client: Background tray app. input: bundled view in a browser with a fake `/api/app/*`; 0, then 2, then 1 waiting asks; trigger: answer one ask; expect: Asks tab count goes 0 (no badge) to 2 to 1; footer reads "Connected · keyconnect.example.com". Harness: see `tests/e2e/smoke.spec.ts`.
