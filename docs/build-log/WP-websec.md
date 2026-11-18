@@ -1,4 +1,43 @@
 # WP-websec build log
+## Run 4 — state at hand-off
+Ticked this run: 10.13, 10.14, 10.47, 10.54, 10.55, 10.56, 10.33, 10.34, 10.61, 10.59, 10.60, 10.66 (12).
+Full `uv run pytest server` 858 passed. L2 + L3 green on slot 4 (clean worktree `/tmp/kc-wt-WP-websec` at `8e33421`).
+Tests added: L1 `test_websec_app.py` +1 (revoke committed before publish), `test_websec_bff.py` +2 (pool starvation,
+X317 restart); L2 `test_websec_{downloads,events,replicas}.py` (6); L3 `tests/e2e/websec.spec.ts` (3 x 3 projects).
+### Built (run 4)
+- `security/devices.revoke` commits before publishing on `Channel.SESSIONS` (the stream's re-check read an uncommitted
+  `revoked_at` and fell back to the 5-min recheck); callers no longer commit.
+- `auth.web_principal` commits (frees its DB connection) before `fresh_tokens`: >15 parallel requests per replica at
+  expiry starved the pool (waiters held connections, the lock holder needed one) -> 30 s timeouts.
+- `routes/web_auth.callback`: `LoginExpired` (no/foreign/expired login txn) on a browser navigation
+  (`Sec-Fetch-Mode: navigate`) restarts sign-in with `prompt=login` (Keycloak asks the password again; a browser that
+  keeps blocking the cookie cannot loop through the SSO session). Non-navigation stays 401 (E363 unchanged).
+- `tests/integration/websec_replicas.yaml`: `api-c` (profile `api-replica`); run 10.56 with
+  `docker compose -f ops/compose.yaml -f ops/compose.test.yaml -f tests/integration/websec_replicas.yaml --profile replicas --profile api-replica up -d --wait --build`.
+  Refreshes counted by Keycloak (REFRESH_TOKEN events stored only during the test, config restored).
+### Decisions (run 4)
+- Parent approved `tests/e2e/websec.spec.ts` (WP-web's dir) and ticking 10.33/10.34/10.61 on WP-desktop's
+  `client/src-tauri/tests/rules.rs` (`issuer_must_be_same_origin_under_auth`, `open_in_app_link`; checked).
+  10.57 (10 calls x 100 iterations) left to WP-desktop (parent asked them for the loop); tick it when it lands.
+- F310 "rename": no web rename exists (spec: the app's Settings label applies at its next sign-in), so the test
+  re-registers ThinkPad's session via `PUT /api/app/device` with "Work laptop".
+- L3 needs `KC_BASE_URL=http://localhost:$KEYCONNECT_HTTP_PORT` (playwright default is 8480).
+### Next (in order)
+1. 5.60 / 5.61 L3 (gateway host): plan — a Python setup script (clear admins, drop LiteLLM `default_user_id`,
+   6 admins granted in order, `full_sync()`; reuse `test_sync_admin._clear_admins`, `test_websec_gate.make_user`)
+   called from the spec via `execFileSync("uv", ["run", "python", ...])`; run only in the `light` project (seats
+   are global). Browser: `http://gateway.localhost:<port>/ui/` -> gate -> Keycloak form -> CONFIGURE_TOTP (read
+   `input[name=totpSecret]`, RFC 6238 SHA-1 over the raw secret, see `test_websec_gate.totp`) -> 403 text "LiteLLM
+   admin seats are full" for admin 6; then `/metrics` (silent SSO) scope selector has "All groups". 5.61: seated
+   admin, LiteLLM UI logo src light/dark (`/get_image`, `?theme=dark`) and favicon `/get_favicon`; check how the
+   pinned LiteLLM UI picks dark first.
+2. 10.72 still blocked on WP-sync (admin actor from `authDetails.userId`; sync still records `actor="keycloak"`).
+3. 10.57 after WP-desktop's loop; then umbrellas 10.1 / 10.2 / 10.3 (log-scrub half) once the remaining ids are done.
+### Notes (run 4)
+- WP-release is adding `uri path_regexp /{2,} /` and `..` handling to `(guards)` in `ops/caddy/Caddyfile`: re-read
+  the Caddyfile before any edit and keep their lines.
+- `ruff format --check server/api` flags other WPs' files (e.g. `db/models.py`); not touched.
+
 ## Run 3 — state at hand-off
 Ticked this run (tests pass, L2 green on slot 4 built from a clean worktree of HEAD): 10.50, 5.5, 5.15, 5.75, 5.71,
 5.72, 10.48, 3.57 (8). Full `uv run pytest server` 843 passed.
