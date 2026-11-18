@@ -87,7 +87,7 @@ def make_user(admin_api, admin: bool) -> tuple[str, str, str]:
         json={
             "username": name,
             "enabled": True,
-            "email": f"{name}@test.invalid",
+            "email": f"{name}@example.com",  # LiteLLM SSO refuses reserved domains
             "emailVerified": True,
             "firstName": "Gate",
             "lastName": "Admin",
@@ -102,9 +102,9 @@ def make_user(admin_api, admin: bool) -> tuple[str, str, str]:
     return uid, name, password
 
 
-def start_gate(b: HostBrowser, username: str, password: str) -> httpx.Response:
+def start_gate(b: HostBrowser, username: str, password: str, url: str = "") -> httpx.Response:
     """Opens the admin host, follows to Keycloak, submits the password; returns Keycloak's next answer."""
-    r = b.go("GET", f"http://{KA}:{PORT}/auth/admin/{REALM}/console/")
+    r = b.go("GET", url or f"http://{KA}:{PORT}/auth/admin/{REALM}/console/")
     assert r.status_code == 302 and "/api/web/auth/gate/login" in r.headers["location"]
     r = b.go("GET", r.headers["location"])
     assert r.status_code == 302 and "acr_values=mfa" in r.headers["location"]

@@ -7,6 +7,7 @@ blocked LiteLLM login paths). Re-checks role and session against the membership 
 and records the request in `gate_access_log`. WP-websec.
 """
 
+import logging
 from datetime import UTC, datetime
 from urllib.parse import quote
 
@@ -22,6 +23,7 @@ from ..security import gate, runtime, sessions
 
 router = APIRouter(tags=["internal"], responses=ERROR_RESPONSES)
 USER_HEADER = "X-KeyConnect-User"
+log = logging.getLogger("keyconnect.gate")
 
 
 @router.get("/internal/authz", response_model=None)
@@ -49,6 +51,7 @@ async def authz(request: Request) -> Response:
                 await db.commit()
                 raise forbidden("Admin sites are for KeyConnect admins only")
             if host == s.admin_hosts[0] and not await seats.seated(db, who.user_id):
+                log.warning("admin %s refused on %s: LiteLLM admin seats are full", who.user_id, host)
                 raise KeyConnectError(403, Code.ADMIN_SEATS_FULL, "LiteLLM admin seats are full")
             await sessions.touch(rt, row)
             db.add(

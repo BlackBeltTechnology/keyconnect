@@ -112,11 +112,13 @@ async def test_gate_session_lasts_eight_hours(ws, client, keycloak, db, clock):
     assert (await client.get("/internal/authz", headers=authz_headers(sid=sid))).status_code == 302
 
 
-async def test_role_and_seat_rechecked_on_every_request(ws, client, keycloak, db):
+async def test_role_and_seat_rechecked_on_every_request(ws, client, keycloak, db, caplog):
+    """X133 (5.75): an unseated admin is refused on the gateway host, and the refusal is logged."""
     await ws.add_user(db, "u-boss", admin=True)
     sid = ws.cookie_of(await gate_sign_in(ws, client, keycloak), sessions.GATE_COOKIE)["value"]
     r = await client.get("/internal/authz", headers=authz_headers(sid=sid))
     assert r.status_code == 403 and r.json()["error"]["message"] == "LiteLLM admin seats are full"
+    assert any("u-boss" in m and "LiteLLM admin seats are full" in m for m in caplog.messages)
     ka = ws.cookie_of(await gate_sign_in(ws, client, keycloak, host=KA), sessions.GATE_COOKIE)["value"]
     assert (await client.get("/internal/authz", headers=authz_headers(KA, sid=ka))).status_code == 200
     async with db() as s:

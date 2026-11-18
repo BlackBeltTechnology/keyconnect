@@ -39,6 +39,20 @@ services:
       LITELLM_LOG: INFO
       KEYCONNECT_REDIS_URL: redis://redis-kc:6379/0  # WP-gateway: plugin ledger
       LITELLM_MODEL_COST_MAP_URL: http://keyconnect-api:8000/internal/model-cost-map.json  # WP-gateway
+      # WP-websec: admin site SSO (client litellm-admin; id = Keycloak subject, as the admin seats) and branding
+      PROXY_BASE_URL: http://gateway.${KEYCONNECT_DOMAIN:-keyconnect.example.com}:${KEYCONNECT_HTTP_PORT:-8480}
+      GENERIC_CLIENT_ID: litellm-admin
+      GENERIC_CLIENT_SECRET: ${KEYCLOAK_LITELLM_CLIENT_SECRET:?}
+      GENERIC_AUTHORIZATION_ENDPOINT: http://${KEYCONNECT_DOMAIN:-keyconnect.example.com}:${KEYCONNECT_HTTP_PORT:-8480}/auth/realms/keyconnect/protocol/openid-connect/auth
+      GENERIC_TOKEN_ENDPOINT: http://keycloak:8080/auth/realms/keyconnect/protocol/openid-connect/token
+      GENERIC_USERINFO_ENDPOINT: http://keycloak:8080/auth/realms/keyconnect/protocol/openid-connect/userinfo
+      GENERIC_SCOPE: openid email profile
+      GENERIC_USER_ID_ATTRIBUTE: sub
+      UI_LOGO_PATH: /brand/logo-light.png
+      UI_LOGO_PATH_DARK: /brand/logo-dark.png
+      LITELLM_FAVICON_URL: /brand/favicon.ico
+    volumes:
+      - ./brand:/brand:ro  # WP-websec: admin site branding
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
