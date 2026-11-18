@@ -4,16 +4,18 @@ env only. At most 5 admins hold a LiteLLM seat (5.75 X133, 5.15 E1013).
 """
 
 import subprocess
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from kcstack import COMPOSE, ROOT, wait_until
+from kcstack import COMPOSE, LITELLM, PROXY, ROOT, wait_until
 from test_sync_admin import _admin_role, _clear_admins, _litellm_user, rkc  # noqa: F401 (fixture)
 from test_sync_events import admin_client, full_sync
 from test_websec_bff import reset_signin_limit
 from test_websec_gate import DOMAIN, PORT, HostBrowser, enrol_totp, make_user, start_gate
+from test_websec_stack import logs
 
 GW = f"http://gateway.{DOMAIN}:{PORT}"
 BRAND = Path(ROOT) / "ops" / "brand"
@@ -95,9 +97,18 @@ def test_branding_from_env(kc):
         assert r.status_code == 200 and r.content == (BRAND / asset).read_bytes(), path
 
 
+def drop_default_user(stack) -> None:
+    httpx.post(
+        f"{LITELLM['a']}/user/delete",
+        headers={"Authorization": f"Bearer {stack['LITELLM_MASTER_KEY']}"},
+        json={"user_ids": ["default_user_id"]},
+    )
+
+
 @pytest.fixture(scope="module")
-def six_admins(kc, rkc):  # noqa: F811
+def six_admins(kc, rkc, stack):  # noqa: F811
     """Admins granted in order 1..6, each with a gate session on `gateway.`."""
+    drop_default_user(stack)  # LiteLLM's master-key identity row (break-glass logins) would hold a seat
     _clear_admins(kc)
     full_sync()
     out = []
@@ -138,3 +149,54 @@ def test_freed_seat_goes_to_the_sixth_only_after_the_delete(kc, rkc, six_admins,
     assert litellm_users(litellm_admin) == 5
     r = litellm_sso(b6)
     assert "token" in b6.jar and urlsplit(r.headers["location"]).path.startswith("/ui"), r.text[:300]
+
+
+MANAGEMENT = [
+    ("POST", "/key/generate"),
+    ("POST", "/model/new"),
+    ("POST", "/team/new"),
+    ("POST", "/user/new"),
+    ("POST", "/reload/model_cost_map"),
+    ("POST", "/config/update"),
+    ("GET", "/global/spend"),
+    ("GET", "/spend/logs"),
+]
+
+
+def _reached(since: float) -> list[str]:
+    seen = logs(since, "litellm", "litellm-b")
+    return [p for m, p in MANAGEMENT if f'"{m} {p}' in seen]
+
+
+def test_management_paths_reach_litellm_only_on_the_gateway_host(kc, master_key):
+    """X130 (5.72): main host + master key: all blocked, LiteLLM receives none; gateway host + admin session:
+    each reaches LiteLLM (sent without credentials, so LiteLLM itself refuses and nothing changes)."""
+    since = time.time() - 1
+    for m, path in MANAGEMENT:
+        r = httpx.request(m, f"{PROXY}{path}", headers={"Authorization": f"Bearer {master_key}"}, json={})
+        assert r.status_code == 404, path
+    assert _reached(since) == []
+    b, _uid = gate_signed_in(kc)
+    since = time.time() - 1
+    for m, path in MANAGEMENT:
+        r = b.go(m, f"{GW}{path}", json={})
+        assert r.status_code != 302 and "seats are full" not in r.text, path  # the gate let it through
+    assert wait_until(lambda: len(_reached(since)) == len(MANAGEMENT), 10), _reached(since)
+
+
+def test_break_glass_master_key_only_inside_the_container_network(stack):
+    """X129 (5.71): Keycloak down: master key on public `gateway.` refused and never reaches LiteLLM; the same
+    login straight to LiteLLM (SSH tunnel into the container network) signs in."""
+    form = {"username": "admin", "password": stack["LITELLM_MASTER_KEY"]}
+    subprocess.run([*COMPOSE, "stop", "keycloak"], cwd=ROOT, check=True, capture_output=True)
+    try:
+        since = time.time() - 1
+        r = HostBrowser().go("POST", f"{GW}/login", data=form)
+        assert r.status_code == 403 and "token" not in r.cookies
+        assert "POST /login " not in logs(since, "litellm", "litellm-b")
+        r = httpx.post(f"{LITELLM['a']}/login", data=form)
+        assert r.status_code in (302, 303) and "login=success" in r.headers["location"], r.text[:300]
+        assert r.cookies.get("token")
+    finally:
+        subprocess.run([*COMPOSE, "up", "-d", "--wait", "keycloak"], cwd=ROOT, check=True, capture_output=True)
+        drop_default_user(stack)  # the master-key login created it; it would hold an admin seat
