@@ -18,6 +18,10 @@ litellm_settings:
 router_settings:
   num_retries: 1
   retry_after: 0
+  # cooldown rules: 120 s to the first byte of a stream (httpx read timeout, so also a 120 s gap between chunks),
+  # 600 s for a whole answer; the plugin's stream iterator caps a stream at 600 s total (hooks.STREAM_TOTAL_S)
+  timeout: 600
+  stream_timeout: 120
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY

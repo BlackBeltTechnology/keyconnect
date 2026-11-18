@@ -115,6 +115,9 @@ def _answer(dialect: str, body: dict, text: str) -> dict:
 
 async def _replay(events: list[dict]):
     for e in events:
+        if "sleep_ms" in e:  # {"sleep_ms": n}: pause the stream (timeouts, open streams with no tokens)
+            await asyncio.sleep(e["sleep_ms"] / 1000)
+            continue
         prefix = f"event: {e['event']}\n" if e.get("event") else ""
         data = e["data"] if isinstance(e["data"], str) else json.dumps(e["data"])
         yield f"{prefix}data: {data}\n\n"

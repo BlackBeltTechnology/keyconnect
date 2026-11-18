@@ -57,6 +57,7 @@ log = logging.getLogger("keyconnect")
 thinking_guard.install()  # D2: no stripped-thinking retry inside LiteLLM's /v1/messages handler (4.10)
 logscrub.install()  # WP-websec: provider error text (may echo the prompt) out of every log line (E165)
 CTX_MAX_AGE_S = 3600
+STREAM_TOTAL_S = 600  # cooldown rules: a stream longer than this is a provider timeout (first byte: stream_timeout)
 REFRESH_ASK_TTL_S = 60
 RACE_TRIES = 8  # decide + atomic reserve attempts when concurrent holds take the room (7.52)
 
@@ -401,21 +402,24 @@ class KeyConnectHandler(CustomLogger):
             return
         if f.cooldown:
             failure.check_reset(account_id, f.reset_ms, now)
-            until = await self.ledger.cooldown(account_id, now, f.cooldown, f.reset_ms)
-            h = await self.r.hgetall(keys.cooldown(account_id=account_id))
-            await self._signal(
-                Signal(
-                    SignalKind.COOLDOWN,
-                    account_id,
-                    now,
-                    reason=f.cooldown,
-                    until_ms=until,
-                    streak_429=int(h.get("streak_429", 0)),
-                    streak_5xx=int(h.get("streak_5xx", 0)),
-                )
-            )
+            await self._cooldown(account_id, now, f.cooldown, f.reset_ms)
         if f.refresh:
             await self._ask_refresh(account_id, now, "401")
+
+    async def _cooldown(self, account_id: str, now: int, reason: str, reset_ms: int) -> None:
+        until = await self.ledger.cooldown(account_id, now, reason, reset_ms)
+        h = await self.r.hgetall(keys.cooldown(account_id=account_id))
+        await self._signal(
+            Signal(
+                SignalKind.COOLDOWN,
+                account_id,
+                now,
+                reason=reason,
+                until_ms=until,
+                streak_429=int(h.get("streak_429", 0)),
+                streak_5xx=int(h.get("streak_5xx", 0)),
+            )
+        )
 
     async def async_post_call_failure_hook(
         self, request_data, original_exception, user_api_key_dict, traceback_str=None
@@ -442,8 +446,23 @@ class KeyConnectHandler(CustomLogger):
     ) -> AsyncGenerator[Any]:
         ctx = self.ctx.get(str((request_data or {}).get("litellm_call_id") or ""))
         watch = guard.StreamWatch()
+        started = ctx.started if ctx is not None else time.time()
+        it = response.__aiter__()
         try:
-            async for chunk in response:
+            while True:
+                try:
+                    left = max(STREAM_TOTAL_S - (time.time() - started), 0.001)
+                    chunk = await asyncio.wait_for(it.__anext__(), timeout=left)
+                except StopAsyncIteration:
+                    break
+                except TimeoutError:
+                    # 600 s total (cooldown rules): a provider timeout, the account backs off
+                    if ctx is not None and ctx.choice is not None and not ctx.finished:
+                        with contextlib.suppress(Exception):
+                            await self._cooldown(ctx.choice.account.account_id, await self.now_ms(), "timeout", 0)
+                            f = failure.Failure(Origin.PROVIDER, StatusClass.PROVIDER_ERROR, 408, "timeout", "timeout")
+                            await self._finish(ctx, settle=None, f=f)
+                    raise failure.stream_timeout(STREAM_TOTAL_S) from None
                 if ctx is not None and ctx.first_byte is None:
                     ctx.first_byte = time.time()
                 if watch.observe(chunk):

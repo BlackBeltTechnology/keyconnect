@@ -1,5 +1,6 @@
 """L1: the LiteLLM callback end to end against an in-memory redis-kc and a stub router."""
 
+import asyncio
 from types import SimpleNamespace
 
 import litellm
@@ -205,6 +206,42 @@ async def test_client_disconnect_releases(gw):
     assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
     (ev,) = await events(gw.r)
     assert ev.http_status == 499
+
+
+async def test_stream_past_the_total_limit_is_a_timeout_with_backoff(gw, monkeypatch):
+    """Cooldown rules (E1002): a stream still running at the total limit is aborted as a provider timeout, the
+    client gets a stream error, the account backs off 30 s, the reservation is released."""
+    monkeypatch.setattr(hooks, "STREAM_TOTAL_S", 0.3)
+    data, _ = await call(gw, stream=True)
+
+    async def upstream():
+        while True:
+            yield {"choices": [{"delta": {"content": "a"}}]}
+            await asyncio.sleep(0.05)
+
+    got = []
+    with pytest.raises(Exception) as ei:
+        async for chunk in gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data):
+            got.append(chunk)
+    assert got and "Timeout" in type(ei.value).__name__
+    h = await gw.r.hgetall(keys.cooldown(account_id="A"))
+    assert h["reason"] == "timeout" and h["streak_5xx"] == "1"
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+    (ev,) = await events(gw.r)
+    assert ev.http_status == 408
+
+
+async def test_stream_inside_the_total_limit_completes(gw, monkeypatch):
+    monkeypatch.setattr(hooks, "STREAM_TOTAL_S", 5)
+    data, _ = await call(gw, stream=True)
+
+    async def upstream():
+        for _ in range(3):
+            await asyncio.sleep(0.05)
+            yield {"choices": [{"delta": {"content": "a"}}]}
+
+    got = [c async for c in gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data)]
+    assert len(got) == 3 and not await gw.r.exists(keys.cooldown(account_id="A"))
 
 
 async def test_no_room_refusal_and_failure_event(gw):

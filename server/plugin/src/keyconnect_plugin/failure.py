@@ -17,6 +17,13 @@ MAX_COOLDOWN_MS = 31 * 86400 * 1000
 ORIGIN_HEADER = "x-keyconnect-origin"
 
 
+def stream_timeout(total_s: int) -> Exception:
+    """The provider stream ran past the total limit (600 s): a timeout; the client gets a stream error."""
+    from litellm import Timeout
+
+    return Timeout(message=f"provider stream exceeded {total_s} s", model="", llm_provider="")
+
+
 def refusal(status: int, code: str, message: str, retry_after_s: int | None = None) -> Exception:
     """A KeyConnect refusal that keeps its headers on every route, incl. /v1/messages (spike 2.9)."""
     from litellm.proxy._types import ProxyException

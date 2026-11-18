@@ -12,9 +12,11 @@ import uuid
 import httpx
 from kcstack import COMPOSE, PROXY, ROOT
 
+API_B = f"http://127.0.0.1:{os.environ.get('KC_PORT_API_B', '18001')}"
 
-def models(key: str, path: str = "/v1/models") -> httpx.Response:
-    return httpx.get(f"{PROXY}{path}", headers={"Authorization": f"Bearer {key}"}, timeout=10)
+
+def models(key: str, path: str = "/v1/models", base: str = PROXY) -> httpx.Response:
+    return httpx.get(f"{base}{path}", headers={"Authorization": f"Bearer {key}"}, timeout=10)
 
 
 def member(kc, models_: list[str]) -> str:
@@ -78,20 +80,26 @@ def test_deleted_key_unbusted_is_401_after_the_15s_cache(kc):
 
 
 def test_revoked_keys_401_at_once_after_the_bust(kc):
-    """#P109 (one keyconnect-api replica in the test stack): 20 cached keys revoked with the pub/sub bust
-    answer 401 well inside the 15 s bound (here: at once, so the bust and not the TTL did it)."""
+    """#P109 (3.76): 20 keys cached on keyconnect-api replica 2, revoked via replica 1 (LiteLLM delete + the
+    pub/sub bust replica 1 publishes): replica 2 answers 401 within 15 s for 20/20 (here at once, so the bust and
+    not the TTL did it)."""
     me = kc.user("me", "g")
     kc.account("A", me, "g", models=["anthropic/claude-sonnet-4-5"])
     keys_ = [kc.key(me) for _ in range(20)]
     for k in keys_:
-        assert models(k).status_code == 200
+        assert models(k, base=API_B).status_code == 200
     hashes = [hashlib.sha256(k.encode()).hexdigest() for k in keys_]  # LiteLLM hashed token
-    kc.admin.post("/key/delete", json={"keys": keys_}).raise_for_status()
-    for h in hashes:
+    late = []
+    for k, h in zip(keys_, hashes, strict=True):
+        kc.admin.post("/key/delete", json={"keys": [k]}).raise_for_status()
         kc.r.publish("kc:chan:keycache", json.dumps({"key_hash": h}))
-    started = time.monotonic()
-    late = [k for k in keys_ if models(k).status_code != 401]
-    assert late == [] and time.monotonic() - started < 15
+        started = time.monotonic()
+        while models(k, base=API_B).status_code != 401:
+            if time.monotonic() - started > 15:
+                late.append(k)
+                break
+            time.sleep(0.2)
+    assert late == []
 
 
 def test_model_list_p95_under_100ms_with_warm_cache(kc):
