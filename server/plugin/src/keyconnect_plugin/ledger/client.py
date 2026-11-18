@@ -1,0 +1,39 @@
+"""redis-kc connection setup shared by the plugin and keyconnect-api.
+
+`redis` comes from the LiteLLM image in the gateway (the plugin installs `--no-deps`) and from
+keyconnect-api's own dependencies. A command slower than `COMMAND_TIMEOUT_S` counts as "redis-kc
+unavailable" (quota: slow ledger), so the hot path never waits longer. Lua ops listed in `keys.OPS` are
+added by WP-gateway as `ledger/lua/<op>.lua` and loaded with `register_script`.
+"""
+
+import os
+
+import redis
+import redis.asyncio
+
+URL_ENV = "KEYCONNECT_REDIS_URL"
+DEFAULT_URL = "redis://redis-kc:6379/0"
+COMMAND_TIMEOUT_S = 0.5
+
+
+class LedgerUnavailable(Exception):
+    """redis-kc failed or exceeded COMMAND_TIMEOUT_S: run degraded (own accounts only)."""
+
+
+def url(env: dict[str, str] | None = None) -> str:
+    e = os.environ if env is None else env
+    return e.get(URL_ENV) or DEFAULT_URL
+
+
+def connect(redis_url: str | None = None, timeout_s: float = COMMAND_TIMEOUT_S) -> redis.asyncio.Redis:
+    """Async client (strategy, hooks, keyconnect-api request handlers). Strings in, strings out."""
+    return redis.asyncio.Redis.from_url(
+        redis_url or url(), decode_responses=True, socket_timeout=timeout_s, socket_connect_timeout=timeout_s
+    )
+
+
+def connect_sync(redis_url: str | None = None, timeout_s: float = COMMAND_TIMEOUT_S) -> redis.Redis:
+    """Sync client (startup checks, jobs, `clock.now`)."""
+    return redis.Redis.from_url(
+        redis_url or url(), decode_responses=True, socket_timeout=timeout_s, socket_connect_timeout=timeout_s
+    )

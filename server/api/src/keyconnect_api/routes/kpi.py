@@ -1,0 +1,224 @@
+"""Per-user KPI API behind the six metrics tabs (usage-kpis). Browser class. WP-kpi.
+
+Query: `scope` me|group|all (all and `group_id` admin only, else 403), `range` 1h|24h|7d|30d (else 400,
+validated in the handler, not by FastAPI's 422). Buckets: 1h->1 min, 24h->15 min, 7d->1 h, 30d->1 day,
+UTC-aligned, half-open, partial edges marked. Data: `request_events` and the ledger only.
+"""
+
+import uuid
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+from ..auth import WebUser
+from ..errors import ERROR_RESPONSES, not_implemented
+from .common import AccountStatus, Person, Plan
+
+router = APIRouter(prefix="/api/web/kpi", tags=["kpi"], responses=ERROR_RESPONSES)
+
+
+class Meta(BaseModel):
+    scope: str
+    range: str
+    bucket_s: int
+    start: str
+    end: str
+    no_group: bool = False  # admin without a group on me/group: empty data, "You have no group"
+
+
+class Point(BaseModel):
+    t: str  # bucket start, ISO 8601 UTC
+    v: float | None
+    partial: bool = False
+
+
+class Series(BaseModel):
+    name: str  # model, provider or error class
+    points: list[Point]
+
+
+class Ranked(BaseModel):
+    name: str
+    value: float
+
+
+class Overview(BaseModel):
+    meta: Meta
+    requests: int
+    success_rate: float | None
+    total_tokens: int
+    cache_share: float | None  # cache_read / (input + cache_read)
+    cost_usd: float
+    cost_change_pct: float | None  # None when the previous period cost $0
+    ttft_p50_ms: float | None
+    ttft_p95_ms: float | None
+    requests_over_time: list[Point]
+    cost_over_time: list[Point]
+    top_models: list[Ranked]
+    top_people: list[Ranked] | None  # group and all scopes only
+
+
+class ModelCost(BaseModel):
+    model: str
+    requests: int
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cost_usd: float
+    estimate: bool
+
+
+class Cost(BaseModel):
+    meta: Meta
+    cost_usd: float
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_hit_rate: float | None  # share of requests with cache_read > 0
+    tokens_by_model: list[Series]
+    cost_by_provider: list[Ranked]
+    models: list[ModelCost]
+
+
+class Room(BaseModel):
+    account_id: uuid.UUID
+    label: str
+    room: float  # the caller's room on that account, in its unit
+    unit: str  # pct|usd|slot
+
+
+class ModelPerf(BaseModel):
+    model: str
+    ttft_p50_ms: float | None
+    ttft_p95_ms: float | None
+    latency_p50_ms: float | None
+    output_speed_p50_tps: float | None
+    room: list[Room]
+
+
+class Performance(BaseModel):
+    meta: Meta
+    latency_p50_ms: float | None
+    latency_p95_ms: float | None
+    ttft_p50_ms: float | None
+    ttft_p95_ms: float | None
+    output_speed_p50_tps: float | None
+    latency_over_time: list[Point]
+    ttft_over_time: list[Point]
+    models: list[ModelPerf]
+
+
+class Reliability(BaseModel):
+    meta: Meta
+    success_rate: float | None
+    errors: int
+    failover_count: int | None  # None: gateway retry off, the tab hides it
+    sticky_rate: float | None
+    accounts_in_cooldown: int
+    errors_over_time: list[Series]  # provider_quota, keyconnect_no_room, key_limit, overloaded, request_error
+
+
+class WindowSplit(BaseModel):
+    window: str
+    used_pct: float | None
+    reset_at: str | None
+    owner_pct: float
+    gifts_pct: float
+    group_pct: float
+    outside_pct: float  # "outside KeyConnect"
+
+
+class AccountQuota(BaseModel):
+    id: uuid.UUID
+    label: str
+    owner: Person
+    plan: Plan
+    status: AccountStatus
+    windows: list[WindowSplit]
+    spend_7d_usd: float | None  # dollar plans
+    weekly_budget_usd: int | None
+    value_this_month_usd: float
+    fee_usd: float | None  # None: no "value vs fee" line
+
+
+class Accounts(BaseModel):
+    meta: Meta
+    accounts: list[AccountQuota]
+
+
+class PersonUsage(BaseModel):
+    person: Person
+    requests: int
+    tokens: int
+    cost_usd: float
+    own_accounts: int
+    used_from_others_pct: float | None
+
+
+class People(BaseModel):
+    meta: Meta
+    people: list[PersonUsage]
+
+
+class Insight(BaseModel):
+    model: str
+    intelligence_index: float | None
+    median_speed_tps: float | None
+    median_ttft_s: float | None
+    price_input_per_mtok: float | None
+    price_output_per_mtok: float | None
+
+
+class ModelInsight(BaseModel):
+    fetched_at: str | None
+    attribution: str  # "Data from Artificial Analysis"
+    attribution_url: str
+    models: list[Insight]  # mapped models the caller can use only
+
+
+@router.get("/overview")
+def overview(
+    who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None
+) -> Overview:
+    raise not_implemented()
+
+
+@router.get("/cost")
+def cost(
+    who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None
+) -> Cost:
+    raise not_implemented()
+
+
+@router.get("/performance")
+def performance(
+    who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None
+) -> Performance:
+    raise not_implemented()
+
+
+@router.get("/reliability")
+def reliability(
+    who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None
+) -> Reliability:
+    raise not_implemented()
+
+
+@router.get("/accounts")
+def accounts(
+    who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None
+) -> Accounts:
+    raise not_implemented()
+
+
+@router.get("/people")
+def people(
+    who: WebUser, scope: str = "group", range: str = "24h", group_id: str | None = None
+) -> People:
+    """Not available for scope me (400)."""
+    raise not_implemented()
+
+
+@router.get("/model-insight")
+def model_insight(who: WebUser) -> ModelInsight:
+    raise not_implemented()

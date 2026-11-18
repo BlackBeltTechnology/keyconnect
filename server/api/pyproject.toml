@@ -3,7 +3,22 @@ name = "keyconnect-api"
 version = "0.0.0"
 description = "KeyConnect service: web client, KPI API, sessions, provider OAuth, LiteLLM sync."
 requires-python = ">=3.13,<3.14"
-dependencies = ["fastapi>=0.115", "uvicorn[standard]>=0.30"]
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "keyconnect-plugin",
+    "sqlalchemy>=2",
+    "asyncpg>=0.30",
+    "psycopg[binary]>=3.2",
+    "alembic>=1.14",
+    "redis>=5",
+    "httpx>=0.27",
+    "cryptography>=43",
+    "python-multipart>=0.0.9",
+]
+
+[tool.uv.sources]
+keyconnect-plugin = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
