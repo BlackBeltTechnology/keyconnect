@@ -4,6 +4,7 @@
 Run 1: 3.5 (consumer half; producer already in hooks), 3.30, 3.84, 9.2, 9.3, 9.6, 9.8, 9.9, 9.10-9.14,
 9.21-9.23, 9.28, 9.30-9.36, 9.51.
 Run 2: 9.4, 9.17, 9.18, 9.19, 9.20, 9.24, 9.25, 9.26, 9.29, 9.46, 9.47, 9.38 (see the P311 note below).
+Run 3: 9.7, 9.27, 9.48, 9.49, 9.50, 9.39-9.45.
 
 ## Built
 - `kpi/consumer.py`: `kc:stream:requests` -> `request_events`. Insert (ON CONFLICT DO NOTHING) then XACK; own
@@ -26,6 +27,21 @@ Run 2: 9.4, 9.17, 9.18, 9.19, 9.20, 9.24, 9.25, 9.26, 9.29, 9.46, 9.47, 9.38 (se
   from config `modelInsight.map`), `kpi/purge.py` (hourly; deletes rows older than 90 d and rollup buckets
   before the cutoff - 1 d), `kpi/service.py` (job locks `kc:api:job:kpi-purge`, `kc:api:job:aa-fetch`;
   `read_session()` sets `work_mem = 64MB`).
+- Run 3: `kpi/crosscheck.py` daily cost cross-check (hourly loop, lock `kc:api:job:cost-cross-check`): previous UTC
+  day `SUM(spend)` of `LiteLLM_SpendLogs` over `LITELLM_SPEND_DATABASE_URL` (asyncpg) vs `request_events`
+  `cost_list_usd`; tolerance max($0.01, 1%); stored in `settings` `kpi.cost_cross_check` (ok/mismatch/skipped, a
+  skipped day is retried); Cost route field `cost_cross_check` (admin, scope all only; openapi regenerated).
+  Role (parent-approved edit of WP-release files): `ops/postgres/init-databases.sh` creates `litellm_spend_ro`
+  (CONNECT litellm, USAGE public) and an event trigger in the litellm DB that grants SELECT on
+  `LiteLLM_SpendLogs` whenever a CREATE/ALTER TABLE runs (warning, never an error) plus an immediate grant if it
+  exists; skipped when `PG_PASSWORD_LITELLM_SPEND_RO` is empty. New secret in `dev-env.sh`; compose passes it
+  to postgres and `LITELLM_SPEND_DATABASE_URL` to keyconnect-api (both `:-`, so stale `.env` files still boot,
+  the cross-check then reports skipped). Existing pgdata volumes need `down -v` (init scripts run once).
+- L2 run 3: `test_kpi_litellm.py` (`in_api()` runs a script inside keyconnect-api), `test_kpi_insight.py` (C2:
+  real `insight.run_once` + real `outbound.fetch` with a public resolver and a MockTransport fake AA, clock =
+  `now_ms` argument). L3: `tests/e2e/kpi.spec.ts` (parent-approved, WP-web's dir) over `mockApi`; web fixes in
+  `server/web/src/views/accounts.js` (unknown window: "Usage unknown, shared use paused", no segments/no %) and
+  `metrics.js` (null cost change -> "- vs previous period").
 - L2: `tests/integration/test_kpi_scenarios.py` (run 2) maps the kc world onto fresh Keycloak users/groups so
   real gateway requests can be read through the BFF KPI API; `pg_user`/`pg_account`/`seed` helpers (psql).
 
@@ -48,31 +64,30 @@ Run 2: 9.4, 9.17, 9.18, 9.19, 9.20, 9.24, 9.25, 9.26, 9.29, 9.46, 9.47, 9.38 (se
   container's consumer name and inserting them without ack while the container is killed.
 
 ## Next (in order)
-1. 9.1 / 9.7 / 9.48: LiteLLM spend cost cross-check. Planned design (not started): a daily job (`kc:api:job:`
-   lock) sums `"LiteLLM_SpendLogs".spend` by `"startTime"` for the previous UTC day over
-   `LITELLM_SPEND_DATABASE_URL` (setting already exists), compares with `request_events` cost, logs the result
-   and stores it in `settings` key `kpi.cost_cross_check`; unreachable DB or no URL -> logged "skipped". The
-   Cost route (admin, scope all) may return the stored result as an additive field (regenerate openapi.json).
-   Needs the read-only role from WP-release (`ops/postgres/init-databases.sh`), SQL to send:
-   `CREATE ROLE litellm_spend_ro LOGIN PASSWORD '<PG_PASSWORD_LITELLM_SPEND_RO>'; GRANT CONNECT ON DATABASE
-   litellm TO litellm_spend_ro;` and, once LiteLLM has created its tables (as owner `litellm`): `GRANT USAGE ON
-   SCHEMA public TO litellm_spend_ro; GRANT SELECT ON "LiteLLM_SpendLogs" TO litellm_spend_ro;` (no default
-   privileges: the verification-token table must stay unreadable, 9.7). The conformance spend-log contract
-   test is protocol-conformance's.
-2. 9.27/9.49/9.50 (fake Artificial Analysis over https from keyconnect-api: allowlist/resolver injection).
-3. 9.15, 9.16, 9.37 (list price, sibling estimates): needs WP-gateway (hook sets `cost_estimate`, sibling
-   pricing); KPI side already sums `cost_list_usd` and `estimate`.
-4. 9.39-9.45 are WP-web's L3 pages over these routes.
+1. 9.5 (gift giver), 9.15, 9.16, 9.37 (list price, sibling estimates) wait on WP-gateway: `hooks._event` must set
+   `gift_giver_id`, `pinned`, and `cost_estimate` + sibling pricing; `cost_list_usd` is LiteLLM's
+   `response_cost` from the served map, so 9.15/9.16 are pricing tests (gateway map/hook). KPI side already sums
+   `cost_list_usd` and reports `estimate`. When 9.5's strict xfail in `test_kpi_stream.py` flips, drop it, tick.
+2. 9.1: tick once 9.5/9.15/9.16/9.37 pass (every KPI-side behaviour is implemented and tested).
+3. 9.44 decision: with 0 requests the E430 empty state stands in for the tiles (no success-rate tile is rendered);
+   the "-" is asserted on the cost-change tile ($0 previous period) and NaN/Infinity/+100% absence on both.
 
 ## Requests to other WPs
+- WP-web: run 3 changed `views/accounts.js` (unknown window copy, no %) and `views/metrics.js` (cost change "-"),
+  parent-approved; vitest 33 and web.spec/smoke still green.
 - WP-gateway: (a) set `RequestEvent.gift_giver_id` (the gift's giver) in `hooks._event`; L2
   `test_kpi_stream.py::test_sources_own_gift_and_spare` is `xfail(strict)` on exactly that (9.5 stays
   unticked until it flips). (b) set `RequestEvent.pinned=True` for every turn that carried a pin, and
   `cost_estimate` for sibling-priced models.
-- WP-release: read-only spend role (above); config file key `modelInsight.map`.
+- WP-release: the spend role is now in `init-databases.sh` (WP-kpi commit bf1a59d, parent-approved); config file key
+  `modelInsight.map` still open.
 - WP-web: KPI shapes unchanged by the rollups.
 
 ## Known issues
+- Run 3: `web.spec.ts` E419 (Linux verification on /download) fails on slot 3 in all 3 projects: not WP-kpi
+  (download/update files). Ruff: `tests/release/test_release_supply_chain.py` (uncommitted, WP-release) E501 and 6
+  files unformatted (`db/__init__.py`, `db/models.py`, `settings.py`, `test_db.py`, `test_migrations.py`, that test):
+  other WPs' commits. Full `uv run pytest server -q`: 843 passed.
 - P311 measured on slot 2 (shared Docker VM, `KC_PERF=1`, about 4 min: 1M-row insert with the trigger, 200
   reads, delete). Before (raw rows): overview 0.55-0.7 s, performance about 2 s per read. First rollup version
   (daily + raw edge days, 5% bins): p95 2.0-2.8 s (temp-table inserts of about 66k edge rows and 100k bins).
