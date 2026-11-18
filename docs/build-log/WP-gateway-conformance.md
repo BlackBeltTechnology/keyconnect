@@ -22,6 +22,8 @@ Stack: slot 5, built from a clean worktree `/tmp/kc-wt-WP-gateway-conf`.
 - `test_passthrough.claude(kc, name, model=...)` and `PlainLiteLLM(..., params)` take other upstream models.
 
 ### Decisions
+- Family runs deploy each family the way `accounts/providers/*.json` does (Kimi native Responses via `openai/*`,
+  GLM via `anthropic/*`); DeepSeek is the Chat-bridge case (`reasoning_content` merged onto the answering message).
 - Tests that need LiteLLM's model map to know a reasoning/thinking model use real upstream ids
   (`anthropic/claude-sonnet-4-5`, `moonshot/kimi-k2.6`, `deepseek/deepseek-reasoner`): with the account id as the
   upstream model LiteLLM refuses `reasoning_effort`/`thinking` (UnsupportedParamsError, drop_params false).
@@ -48,6 +50,15 @@ Stack: slot 5, built from a clean worktree `/tmp/kc-wt-WP-gateway-conf`.
    log; either way not silent. If allowlisting, that is a `capabilities.IGNORABLE` row (mine) plus the test change.
 4. FYI: `tests/conformance/test_accounts_claude.py` has someone's uncommitted edit (forward_client_headers in
    `PlainLiteLLM`, xfail removed); left untouched.
+
+### For WP-accounts
+- **Kimi (and any `openai/*` / `anthropic/*` deployment of a non-OpenAI/Anthropic model) refuses pi's reasoning
+  requests**: the deployment model `openai/kimi-k2.6` has no cost-map entry (`moonshot/kimi-k2.6` and
+  `moonshotai/kimi-k2.6` do), so LiteLLM raises `UnsupportedParamsError ... lacks supports_reasoning` (400) for
+  every request with `reasoning` (pi always sends it for a reasoning model, `effort: none` at thinking off).
+  Verified fix: the deployment's `model_info.base_model: "moonshot/<id>"` (or `supports_reasoning: true`). Same
+  check needed for GLM (`anthropic/glm-*` at Z.ai -> `zai/glm-*`) and Copilot. `test_families.kimi_family` uses
+  the fixed shape.
 
 ### For WP-release
 - 4.23/4.30: `release.yml` must run the conformance suite (recorded, incl. output-drop tests) and the live suite

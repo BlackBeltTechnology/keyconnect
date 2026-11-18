@@ -3,19 +3,6 @@
  "message": {
   "output": [
    {
-    "content": [
-     {
-      "annotations": [],
-      "text": "I should look it up.",
-      "type": "output_text"
-     }
-    ],
-    "id": "rs_UUID",
-    "role": "assistant",
-    "status": "completed",
-    "type": "reasoning"
-   },
-   {
     "arguments": "{}",
     "call_id": "call_1",
     "id": "fc_call_1",
@@ -27,35 +14,37 @@
   "status": "completed"
  },
  "openai": "3.52.0",
- "path": "/v1/chat/completions",
+ "path": "/v1/messages",
  "upstream": {
+  "max_tokens": 128000,
   "messages": [
    {
-    "content": "Be brief.",
-    "role": "system"
-   },
-   {
-    "content": "Look it up.",
+    "content": [
+     {
+      "text": "Look it up.",
+      "type": "text"
+     }
+    ],
     "role": "user"
    }
   ],
-  "model": "zai-TAG",
+  "model": "Z-TAG",
   "stream": true,
-  "stream_options": {
-   "include_usage": true
-  },
+  "system": [
+   {
+    "text": "Be brief.",
+    "type": "text"
+   }
+  ],
   "tools": [
    {
-    "function": {
-     "description": "Look a thing up.",
-     "name": "lookup",
-     "parameters": {
-      "properties": {},
-      "type": "object"
-     },
-     "strict": false
+    "description": "Look a thing up.",
+    "input_schema": {
+     "properties": {},
+     "type": "object"
     },
-    "type": "function"
+    "name": "lookup",
+    "type": "custom"
    }
   ]
  }

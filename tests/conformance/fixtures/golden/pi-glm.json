@@ -4,11 +4,6 @@
   "api": "openai-responses",
   "content": [
    {
-    "thinking": "I should look it up.",
-    "thinkingSignature": "{\"id\":\"rs_UUID\",\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"I should look it up.\"}]}",
-    "type": "thinking"
-   },
-   {
     "arguments": {},
     "id": "call_1|fc_call_1",
     "name": "lookup",
@@ -31,20 +26,17 @@
     "total": 0,
     "totalFromProvider": false
    },
-   "input": 12,
-   "output": 6,
-   "reasoning": 6,
-   "totalTokens": 18
+   "input": 5,
+   "output": 9,
+   "reasoning": 0,
+   "totalTokens": 14
   }
  },
- "path": "/v1/chat/completions",
+ "path": "/v1/messages",
  "pi_ai": "1.5.2",
  "upstream": {
+  "max_tokens": 128000,
   "messages": [
-   {
-    "content": "Be brief.",
-    "role": "system"
-   },
    {
     "content": [
      {
@@ -55,23 +47,23 @@
     "role": "user"
    }
   ],
-  "model": "zai-TAG",
+  "model": "Z-TAG",
   "stream": true,
-  "stream_options": {
-   "include_usage": true
-  },
+  "system": [
+   {
+    "text": "Be brief.",
+    "type": "text"
+   }
+  ],
   "tools": [
    {
-    "function": {
-     "description": "Look a thing up.",
-     "name": "lookup",
-     "parameters": {
-      "properties": {},
-      "type": "object"
-     },
-     "strict": false
+    "description": "Look a thing up.",
+    "input_schema": {
+     "properties": {},
+     "type": "object"
     },
-    "type": "function"
+    "name": "lookup",
+    "type": "custom"
    }
   ]
  }

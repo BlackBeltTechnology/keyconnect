@@ -54,20 +54,57 @@ def chat_family(provider: str, family: str, model: str = "{aid}") -> Callable:
     return make
 
 
+def kimi_reasoning(n: int) -> dict:
+    return {
+        "type": "reasoning",
+        "id": f"rs_{n}",
+        "summary": [{"type": "summary_text", "text": f"thought {n}"}],
+        "encrypted_content": f"enc-{n}",
+    }
+
+
+KIMI = "kimi-k2.6"
+
+
+def kimi_family(kc, fake) -> tuple[str, list[dict] | None]:
+    """Kimi For Coding as the provider definition deploys it (accounts/providers/kimi.json): `openai/<id>` at Kimi's
+    OpenAI-compatible base, so Responses goes upstream natively. The deployment's `model_info.base_model` names the
+    catalog entry (`moonshot/<id>`): without it LiteLLM finds no `supports_reasoning` for `openai/<id>` and refuses
+    every pi request of a reasoning model (see the build log, "For WP-accounts")."""
+    params = {"model": f"openai/{KIMI}", "api_base": f"{FAKE_ROOT}/v1", "api_key": "fake"}
+    aid = kc.account("K", kc.id("ana"), "platform", litellm_params=params, provider="kimi", family="moonshot")
+    dep = f"dep-{aid}"
+    kc.admin.post("/model/delete", json={"id": dep}).raise_for_status()
+    info = {"id": dep, "base_model": f"moonshot/{KIMI}"}
+    kc.admin.post(
+        "/model/new", json={"model_name": kc.model, "litellm_params": params, "model_info": info}
+    ).raise_for_status()
+    call = {"type": "function_call", "id": "fc_1", "call_id": CALL[0], "name": CALL[1], "arguments": "{}"}
+    return KIMI, responses_sse(KIMI, [kimi_reasoning(0), call])
+
+
+def glm_family(kc, fake) -> tuple[str, list[dict] | None]:
+    # GLM Coding Plan as deployed (accounts/providers/zai_glm.json): `anthropic/*` at Z.ai's Anthropic endpoint
+    params = {"model": "anthropic/{aid}", "api_base": FAKE_ROOT, "api_key": "fake"}
+    aid = kc.account("Z", kc.id("ana"), "platform", litellm_params=params, provider="zai", family="zai")
+    return aid, claude_sse([{"type": "tool_use", "id": CALL[0], "name": CALL[1], "input": {}}])
+
+
+# Deployments as the provider definitions write them (server/api/.../accounts/providers/*.json)
 FAMILIES = {
     "claude": claude_family,
     "openai": openai_family,
     "gemini": gemini_family,
     "deepseek": chat_family("deepseek", "deepseek"),
-    "kimi": chat_family("moonshot", "moonshotai"),
-    "glm": chat_family("zai", "zai"),
+    "kimi": kimi_family,
+    "glm": glm_family,
 }
 
 
 def text_stream(name: str, aid: str) -> list[dict] | None:
-    if name == "openai":
+    if name in ("openai", "kimi"):
         return responses_sse(aid, [responses_text("done")])
-    if name == "claude":
+    if name in ("claude", "glm"):
         return claude_sse([{"type": "text", "text": "done"}], stop="end_turn")
     if name == "gemini":
         return None
@@ -185,13 +222,12 @@ def test_claude_chat_tool_turn_without_thinking_blocks_gets_the_provider_error(k
     assert sent[0] == {"type": "thinking", "thinking": "plan", "signature": sig}, sent
 
 
-@pytest.mark.parametrize(("provider", "model"), [("moonshot", "kimi-k2.6"), ("deepseek", "deepseek-reasoner")])
-def test_reasoning_carried_on_the_answering_message(kc, fake, pi_client, provider, model):
-    # 4.14 (E179): Kimi (and DeepSeek, spec scenario) reasoning model, 3-turn thinking + tool over openai-responses
-    # -> each turn answered; upstream turns 2 and 3 carry the previous reasoning on the answering assistant message
+def test_deepseek_reasoning_carried_on_the_answering_message(kc, fake, pi_client):
+    # spec "Reasoning carried for non-Claude families" (DeepSeek scenario; the 4.14 check on the bridged path):
+    # deepseek/* is a Chat provider, so LiteLLM's Responses bridge must merge the previous reasoning onto the
+    # answering assistant message as `reasoning_content` in turns 2 and 3
     ben = kc.user("ben", "platform")
-    family = "moonshotai" if provider == "moonshot" else "deepseek"
-    aid, _ = chat_family(provider, family, model)(kc, fake)
+    aid, _ = chat_family("deepseek", "deepseek", "deepseek-reasoner")(kc, fake)
     run = {"api": "openai-responses", "baseUrl": f"{PROXY}/v1", "apiKey": kc.key(ben), "modelId": kc.model}
     context: dict = {"messages": [{"role": "user", "content": "Look it up.", "timestamp": 0}], "tools": TOOLS}
     for turn in range(3):
@@ -204,3 +240,26 @@ def test_reasoning_carried_on_the_answering_message(kc, fake, pi_client, provide
             sent = fake.requests()[-1]["body"]["messages"]
             answering = [m for m in sent if m["role"] == "assistant"]
             assert [m.get("reasoning_content") for m in answering] == [f"thought {n}" for n in range(turn)], sent
+
+
+def test_kimi_reasoning_carried_with_the_answering_call(kc, fake, pi_client):
+    # 4.14 (E179): Kimi reasoning model, 3-turn thinking + tool over openai-responses -> each turn answered;
+    # upstream turns 2 and 3 carry every previous reasoning item (byte-identical) right before the call it answered
+    ben = kc.user("ben", "platform")
+    aid, _ = kimi_family(kc, fake)
+    run = {"api": "openai-responses", "baseUrl": f"{PROXY}/v1", "apiKey": kc.key(ben), "modelId": kc.model}
+    context: dict = {"messages": [{"role": "user", "content": "Look it up.", "timestamp": 0}], "tools": TOOLS}
+    for turn in range(3):
+        call = {"type": "function_call", "id": f"fc_{turn}", "call_id": f"call_{turn}", "name": CALL[1]}
+        fake.set(aid, sse=responses_sse(aid, [kimi_reasoning(turn), {**call, "arguments": "{}"}]))
+        message = pi_client(**run, context=context, reasoning=True, options={"reasoningEffort": "low"})
+        assert message["stopReason"] == "toolUse", (turn, message)
+        (tc,) = [c for c in message["content"] if c["type"] == "toolCall"]
+        context["messages"] += [message, tool_result(tc["id"])]
+        if turn:
+            sent = fake.requests()[-1]["body"]["input"]
+            reasoning = [i for i in sent if i.get("type") == "reasoning"]
+            assert [r["encrypted_content"] for r in reasoning] == [f"enc-{n}" for n in range(turn)], sent
+            for n in range(turn):
+                at = next(k for k, i in enumerate(sent) if i.get("type") == "reasoning" and i["id"] == f"rs_{n}")
+                assert sent[at + 1].get("call_id") == f"call_{n}", sent

@@ -4,13 +4,13 @@
   "api": "openai-responses",
   "content": [
    {
-    "thinking": "I should look it up.",
-    "thinkingSignature": "{\"id\":\"rs_UUID\",\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"I should look it up.\"}]}",
+    "thinking": "thought 0",
+    "thinkingSignature": "{\"type\":\"reasoning\",\"id\":\"rs_0\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"thought 0\"}],\"encrypted_content\":\"enc-0\"}",
     "type": "thinking"
    },
    {
     "arguments": {},
-    "id": "call_1|fc_call_1",
+    "id": "call_1|fc_1",
     "name": "lookup",
     "type": "toolCall"
    }
@@ -33,38 +33,38 @@
    },
    "input": 12,
    "output": 6,
-   "reasoning": 6,
+   "reasoning": 0,
    "totalTokens": 18
   }
  },
- "path": "/v1/chat/completions",
+ "path": "/v1/responses",
  "pi_ai": "1.5.2",
  "upstream": {
-  "messages": [
+  "input": [
    {
     "content": "Be brief.",
     "role": "system"
    },
    {
-    "content": "Look it up.",
+    "content": [
+     {
+      "text": "Look it up.",
+      "type": "input_text"
+     }
+    ],
     "role": "user"
    }
   ],
-  "model": "moonshot-TAG",
+  "model": "kimi-k2.6",
+  "store": false,
   "stream": true,
-  "stream_options": {
-   "include_usage": true
-  },
   "tools": [
    {
-    "function": {
-     "description": "Look a thing up.",
-     "name": "lookup",
-     "parameters": {
-      "properties": {},
-      "type": "object"
-     },
-     "strict": false
+    "description": "Look a thing up.",
+    "name": "lookup",
+    "parameters": {
+     "properties": {},
+     "type": "object"
     },
     "type": "function"
    }
