@@ -57,6 +57,10 @@ services:
       KEYCONNECT_REDIS_URL: redis://redis-kc:6379/0
       LITELLM_URL: http://litellm:4000
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}
+      KEYCLOAK_WEB_CLIENT_SECRET: ${KEYCLOAK_WEB_CLIENT_SECRET:?}
+      KEYCLOAK_GATE_CLIENT_SECRET: ${KEYCLOAK_GATE_CLIENT_SECRET:?}
+      KEYCLOAK_SYNC_CLIENT_SECRET: ${KEYCLOAK_SYNC_CLIENT_SECRET:?}
+      KEYCONNECT_EVENTS_HMAC_SECRET: ${KEYCONNECT_EVENTS_HMAC_SECRET:?}
     depends_on:
       migrate: { condition: service_completed_successfully }
       model-map-init: { condition: service_completed_successfully }
@@ -77,6 +81,15 @@ services:
       KC_PROXY_HEADERS: xforwarded
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-bootstrap-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?}
+      KC_REALM_SCHEME: http
+      KC_REALM_HOST: ${KEYCONNECT_DOMAIN:-keyconnect.example.com}:${KEYCONNECT_HTTP_PORT:-8480}
+      KC_REALM_PUBLIC_URL: http://${KEYCONNECT_DOMAIN:-keyconnect.example.com}:${KEYCONNECT_HTTP_PORT:-8480}
+      KEYCLOAK_WEB_CLIENT_SECRET: ${KEYCLOAK_WEB_CLIENT_SECRET:?}
+      KEYCLOAK_GATE_CLIENT_SECRET: ${KEYCLOAK_GATE_CLIENT_SECRET:?}
+      KEYCLOAK_SYNC_CLIENT_SECRET: ${KEYCLOAK_SYNC_CLIENT_SECRET:?}
+      KEYCLOAK_LITELLM_CLIENT_SECRET: ${KEYCLOAK_LITELLM_CLIENT_SECRET:?}
+      KEYCONNECT_EVENTS_HMAC_SECRET: ${KEYCONNECT_EVENTS_HMAC_SECRET:?}
+      KEYCONNECT_EVENTS_URL: http://keyconnect-api:8000/internal/keycloak-events
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:
