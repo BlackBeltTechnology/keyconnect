@@ -121,7 +121,7 @@ None. Effects of the cross-WP calls above wait on the other WPs.
 - Parent decision: L3 ids 8.32-8.37, 8.39 are mine as new files `tests/e2e/sharing-*.spec.ts` (desktop view
   served statically with route interception, as WP-desktop's `client/e2e/view.spec.ts`).
 
-### Next, in order
+### Next, in order (run 2; superseded by "Run 3")
 1. L3 `tests/e2e/sharing-*.spec.ts`: desktop UI is `client/ui/js/app.js` (asks/gifts/queue screens present;
    copy constants `NO_ROOM`, `FIVE_ASKS`); follow `client/e2e/view.spec.ts` + `client/e2e/playwright.config.ts`
    for serving + route interception. 8.36 (web, count + "Answer in the desktop app", 0 Yes/No buttons):
@@ -138,3 +138,36 @@ None. Effects of the cross-WP calls above wait on the other WPs.
   test_kpi_api}.py`; format: 9 files of other WPs.
 - Slot 3 needed `down -v`: its Keycloak had an old realm import (kc-desktop without the `basic` scope ->
   `desktop_token` skips).
+
+## Run 3 (slot 3)
+
+### Done (ticked)
+8.17, 8.18 (L1 `server/api/tests/unit/sharing/test_sharing_release.py` against WP-gateway's `quota.gift_release` /
+`unused_gifts`), 8.24, 8.41 (strict xfails XPASSed at HEAD after WP-sync's `tenancy.remirror` and WP-accounts'
+`account_gone` call: markers removed, 14/14 L2 sharing tests pass twice), 8.33, 8.34, 8.35, 8.36, 8.37, 8.39 (L3).
+5.14 / 5.86 were ticked by WP-sync (sync calls `apply_bounds`); `test_gifts_are_audited` (8.29) no longer calls
+`apply_bounds` itself (the sync does; the `clamp` op of the `_py` helper is gone).
+
+### L3 (`tests/e2e/sharing-*.spec.ts`)
+- Desktop view: `sharing-desktop.ts` serves `client/ui` from disk on the fake origin `http://desktop.kc.test` via
+  `page.route` (no web server, no config change), fake `/api/app/*`; run once (dark project), like client/e2e.
+- Web (8.36): `mockApi` on the stack's web client; needs `KC_BASE_URL=http://localhost:<KEYCONNECT_HTTP_PORT>`
+  (slot 3: 8510; `ops/test-stack.sh env` does not export it) besides `KC_KEYCLOAK_ADMIN_URL` for global-setup.
+- Run: `eval "$(ops/test-stack.sh env 3)"; KC_BASE_URL=http://localhost:8510 npx --prefix tests/e2e playwright test -c tests/e2e sharing-`
+  -> 9 passed, 12 skipped (theme projects).
+- 8.35 reading: the SSE stream and `Last-Event-ID` live in the Rust core (WP-desktop); the view-level test drops
+  (`kc://status` reconnecting), changes server state, resumes and emits the replayed `ask.answered` twice; the view
+  reloads from REST, so one queue entry at the server's position and one "You asked" item.
+
+### Open
+- 8.32 NOT ticked: `test.fail()` in `sharing-settings.spec.ts`. **Request WP-desktop**: `say()` in
+  `client/ui/js/app.js` must read "Others can use your tokens until N% are used. You are never stopped." and, with
+  "Give away what I won't use" on, add " Near the reset, others may also use what you likely won't." (live, on the
+  switch's input too). Today: "The other N% stay yours unless ..." (spec: must not promise a reserve). Their
+  `client/e2e/view.spec.ts` 12.58 asserts the old copy. When fixed, the spec fails (expected failure passes):
+  remove `test.fail()` and tick 8.32.
+- 8.38 manual (OS notification Yes).
+- Every other 8.x task is ticked; WP-sharing is done apart from 8.32 (waits on WP-desktop) and 8.38 (manual).
+
+### Known failures (run 3)
+- None in my area. Full `uv run pytest server -q`: 793 passed (7.5 min).

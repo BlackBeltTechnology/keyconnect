@@ -132,11 +132,6 @@ def ask_status(account_id: str) -> list[str]:
     return [a["status"] for a in _py("state", account=account_id)["asks"]]  # type: ignore[index]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="WP-sync: tenancy.move_owned moves the owner's accounts in Postgres only; the redis-kc account hash "
-    "and kc:group:*:accounts keep the old group, so the gateway still serves Priya from Ana's account",
-)
 def test_group_move_ends_ties_and_pins(keycloak, world, fake):
     """E294 (8.24): Priya has a waiting ask to Ana's account and a pinned conversation on it; Ana moves group:
     the ask is closed and Priya's next turn makes 0 calls on Ana's account."""

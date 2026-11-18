@@ -26,7 +26,6 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from keyconnect_api.db.models import Account, Ask, AuditEvent, Gift
 from keyconnect_api.identity import store
-from keyconnect_api.sharing import apply_bounds, hooks
 op, arg = sys.argv[1], json.loads(sys.argv[2])
 async def main():
     async with store.sessions()() as s:
@@ -57,10 +56,6 @@ async def main():
                 .join(Gift, Gift.account_id == Account.id).where(Account.id.in_(ids)))).all()
             queued = (await s.execute(select(QueueItem.gift_id).where(QueueItem.gift_id.is_not(None)))).scalars()
             out = {"gifts": [list(map(str, r)) for r in rows], "queued": [str(g) for g in queued]}
-        elif op == "clamp":
-            out = await apply_bounds(s, arg["group"])
-            await s.commit()
-            await hooks.settle(s)
         else:
             aid = uuid.UUID(arg["account"])
             a = await s.get(Account, aid)
@@ -263,7 +258,7 @@ def test_gifts_are_audited(team, kc):
         attrs = {"keyconnect.sharing": [json.dumps({"biggestGift": 15})]}
         kc.put(f"/groups/{gid}", json={"name": name, "attributes": attrs}).raise_for_status()
         full_sync()
-        assert _py("clamp", group=gid) >= 1  # WP-sync calls apply_bounds after storing new rules (5.14)
+        # the sync stores the new rules and calls sharing.apply_bounds (5.14)
         rows = [e for e in state(acct)["audit"] if e["id"] > start]
     finally:
         kc.put(f"/groups/{gid}", json={"name": name, "attributes": {}}).raise_for_status()
@@ -329,11 +324,6 @@ def test_approvals_are_checked_transactionally(kc, team, api2):
     assert left == {5.0}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="WP-accounts: disconnect ends gifts in Postgres but does not call sharing.account_gone, so the "
-    "redis-kc mirror keeps the gift in the receiver's queue (kc:queue, kc:gift) and nobody is told",
-)
 def test_yes_racing_disconnect_never_leaves_a_live_gift(team):
     """X216 (8.41): the owner's Yes and the account's disconnect issued together, 100 iterations: never a live
     gift on a disconnected account; either the Yes is rejected or the gift ended and is out of every queue."""

@@ -10,6 +10,7 @@ L1 tests for sharing. Postgres via Docker (skipped without it), fakeredis with L
 | `test_sharing_settings.py` | Sharing settings: plan features, limit and provider bounds, minimum from gifts, owner only, mirror. |
 | `test_sharing_queue.py` | Queue normalize/order rules, reorder route (400, no partial apply), refresh after a new account, stop gift, gift mirror. |
 | `test_sharing_clamp.py` | `apply_bounds`: lowered highest limit / biggest gift clamp limits and newest gifts, audits, notices. |
+| `test_sharing_release.py` | Unused gift released near the reset: `keyconnect_plugin.quota.gift_release` / `unused_gifts` (8.17, 8.18). |
 | `test_sharing_ties.py` | `end_ties` via `identity.tenancy`, `account_gone`, sweeper tick, full re-mirror. |
 | `test_sharing_gifts.py` | Gift labels, gift almost gone (setting, once per window reset). |
 | `test_sharing_gate.py` | Gift/spare lanes through `keyconnect_plugin.quota` / `routing` (rolling dollar gift, duration, reserved lane, spare pick, one lane, last room). |
