@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from keyconnect_plugin.events import AppEventType
+from keyconnect_plugin.ledger import keys
 from sqlalchemy import delete, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -107,6 +108,11 @@ async def _push(deps: Deps, session: AsyncSession, a: Account, cred: AccountCred
     except (LiteLLMError, OSError) as e:
         log.warning("deployment token write failed for %s: %s", a.id, e)
         cred.deployment_synced = False
+        now = deps.now()
+        cred.refresh_failures += 1  # counts failed writes while unsynced (backoff); mirrored as 1
+        cred.first_failure_at = cred.first_failure_at or _dt(now)
+        cred.next_refresh_at = _dt(now + schedule.backoff_s(cred.refresh_failures))
+        cred.last_error = "deployment_write"
 
 
 async def _set_status(deps: Deps, session: AsyncSession, a: Account, status: str) -> None:
@@ -161,7 +167,7 @@ async def _refresh(deps: Deps, account_id: uuid.UUID, requested_at: float | None
             _store(deps, d, cred, new, now)
             await session.execute(delete(PendingRefresh).where(PendingRefresh.account_id == a.id))
             await _push(deps, session, a, cred, new)
-            if a.status == "refresh_failing":
+            if a.status == "refresh_failing" and cred.deployment_synced:
                 await _set_status(deps, session, a, "active")
             await session.flush()
             await store.mirror(deps.redis, a, cred)
@@ -248,6 +254,55 @@ async def check_expiry(deps: Deps, account_id: uuid.UUID) -> bool:
             f"login.expiring:{a.id}:{int(exp or 0)}",
         )
         return True
+
+
+# ---------------------------------------------------------------- unsynced deployment writes (6.57)
+async def push_unsynced(deps: Deps, account_id: uuid.UUID) -> None:
+    """Retry a failed token write when due (30 s doubling to 15 min). Between retries the account turns
+    "refresh failing" once the token the gateway still holds (the mirror's `token_expires_ms`) expired."""
+    exchange = False
+    async with deps.sessions() as session, session.begin():
+        cred = await session.get(AccountCredential, account_id, with_for_update=True)
+        a = await session.get(Account, account_id)
+        if cred is None or a is None or cred.deployment_synced or a.status in NOT_REFRESHED:
+            return
+        now = deps.now()
+        d = await definitions.active(session, a.provider_id)
+        if d is None:
+            return
+        if cred.next_refresh_at is not None and cred.next_refresh_at.timestamp() > now:
+            pass  # not due: only the expiry check below
+        elif d.exchange is not None:
+            exchange = True  # Copilot: the deployment's token is not stored; exchange again below
+        else:
+            secret = deps.ring.open_json(cred.ciphertext, cred.key_id)
+            exp = cred.access_expires_at.timestamp() if cred.access_expires_at else 0.0
+            await _push(deps, session, a, cred, NewToken(secret, secret.get("access") or secret["api_key"], exp, None))
+            if cred.deployment_synced:
+                cred.refresh_failures, cred.first_failure_at, cred.last_error = 0, None, None
+                iv = schedule.keepalive_interval(d.refresh.min_interval_s, d.refresh.refresh_token_lifetime_s)
+                cred.next_refresh_at = _dt(now + schedule.jittered(iv)) if iv else None
+                if a.status == "refresh_failing":
+                    await _set_status(deps, session, a, "active")
+        if not cred.deployment_synced:
+            held = int(await deps.redis.hget(keys.account(account_id=str(a.id)), "token_expires_ms") or 0)
+            if a.status == "active" and held and now * 1000 >= held:
+                await _set_status(deps, session, a, "refresh_failing")
+                await _notice(session, a, AppEventType.LOGIN_REFRESH_FAILING, {}, f"login.refresh_failing:{a.id}")
+        await session.flush()
+        await store.mirror(deps.redis, a, cred)
+    if exchange:
+        await refresh_account(deps, account_id)
+
+
+async def push_unsynced_due(deps: Deps) -> int:
+    """One pass over accounts whose last token write failed; returns how many were looked at."""
+    async with deps.sessions() as session:
+        q = select(AccountCredential.account_id).where(AccountCredential.deployment_synced.is_(False))
+        ids = list((await session.execute(q)).scalars())
+    for aid in ids:
+        await push_unsynced(deps, aid)
+    return len(ids)
 
 
 # ---------------------------------------------------------------- frozen entry point (architecture 3)

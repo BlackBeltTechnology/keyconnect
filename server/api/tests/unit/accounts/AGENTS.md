@@ -13,3 +13,4 @@ L1 tests for accounts. Postgres via Docker (skipped without it), fakeredis, fake
 | `test_accounts_credentials.py` | `credential_for`. |
 | `test_accounts_disconnect.py` | Disconnect: ties end, delete before credentials, backoff 30/60/120 s, owner only. |
 | `test_accounts_routes.py` | `/api/app/providers|accounts|logins` and `/api/web/accounts` over ASGI with the principal overridden: no token in bodies, reopen URL, group scope, 403 without group. |
+| `test_accounts_runner.py` | Runner: 80% in use vs idle, keep-alive and disabled-owner cutoff, startup pending-pair recovery, expired while failing. |

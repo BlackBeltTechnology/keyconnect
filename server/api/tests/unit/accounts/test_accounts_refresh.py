@@ -215,3 +215,52 @@ async def test_6_57_failed_deployment_write_keeps_old_expiry_in_gateway(deps, fa
     _, cred = await _row(deps, aid)
     assert cred.deployment_synced is False
     assert (await deps.redis.hgetall(f"kc:acct:{aid}"))["token_expires_ms"] == old_ms
+
+
+async def test_6_57_unsynced_write_retried_with_backoff_then_failing_at_old_expiry(
+    deps, fake_oauth, fake_litellm, clock, notices
+):
+    fake_oauth.expires_in = 3000  # 50 min tokens: the refresh at 80% leaves the old one 10 min
+    aid = await _claude(deps, fake_oauth)
+    old_ms = int((await deps.redis.hgetall(f"kc:acct:{aid}"))["token_expires_ms"])
+    fake_litellm.fail["/model/update"] = [500] * 5
+    clock.advance(2400)
+    t0 = clock.t
+
+    def pushes() -> int:
+        return sum(1 for p, b in fake_litellm.calls if p == "/model/update" and "api_key" in b["litellm_params"])
+
+    await refresh.refresh_account(deps, aid)
+    h = await deps.redis.hgetall(f"kc:acct:{aid}")
+    assert h["refresh_failures"] == "1" and int(h["token_expires_ms"]) == old_ms and h["status"] == "active"
+    attempts = []
+    for _ in range(25 * 60):
+        clock.advance(1)
+        n = pushes()
+        await refresh.push_unsynced_due(deps)
+        if clock.t - t0 == 601:
+            assert (await _row(deps, aid))[0].status == "refresh_failing"  # old token expired at +600
+        if pushes() > n:
+            attempts.append(round(clock.t - t0))
+    # retries 30 s, 60 s, doubling: +30, +90, +210, +450, +930 (old token expires at +600)
+    assert attempts[:5] == [30, 90, 210, 450, 930]
+    a, cred = await _row(deps, aid)
+    assert a.status == "active" and cred.deployment_synced and cred.refresh_failures == 0
+    upd = [b for p, b in fake_litellm.calls if p == "/model/update" and b["litellm_params"]][-1]
+    assert set(upd["litellm_params"]) == {"api_key"} and upd["model_info"]["kc_token_expires"] > old_ms
+    assert int((await deps.redis.hgetall(f"kc:acct:{aid}"))["token_expires_ms"]) > old_ms
+
+
+async def test_6_57_status_failing_once_old_token_expired(deps, fake_oauth, fake_litellm, clock, notices):
+    fake_oauth.expires_in = 3000
+    aid = await _claude(deps, fake_oauth)
+    fake_litellm.fail["/model/update"] = [500] * 20
+    clock.advance(2400)
+    await refresh.refresh_account(deps, aid)
+    clock.advance(500)  # old token still valid at +500 s
+    await refresh.push_unsynced_due(deps)
+    assert (await _row(deps, aid))[0].status == "active"
+    clock.advance(500)  # +1000 s: old token expired at +600 s
+    await refresh.push_unsynced_due(deps)
+    assert (await _row(deps, aid))[0].status == "refresh_failing"
+    assert (await deps.redis.hgetall(f"kc:acct:{aid}"))["status"] == "refresh_failing"

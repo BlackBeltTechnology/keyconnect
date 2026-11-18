@@ -33,6 +33,9 @@ def _register_all() -> None:
     from .catalog import runtime as catalog  # WP-gateway
 
     register("catalog", catalog.start, catalog.stop)
+    from .accounts import runner as accounts  # WP-accounts
+
+    register("accounts", accounts.start, accounts.stop)
 
 
 @asynccontextmanager

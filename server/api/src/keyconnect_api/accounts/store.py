@@ -56,7 +56,10 @@ async def mirror(r: redis.asyncio.Redis, a: Account, cred: AccountCredential | N
         "weekly_budget_usd": a.weekly_budget_usd or 0,
     }
     if cred is not None and not cred.deployment_synced:
-        del fields["token_expires_ms"]  # the gateway still holds the old token: keep its expiry (6.57)
+        # the gateway still holds the old token: keep its expiry; it serves until then (one failure, so
+        # only the "expired while failing" rule applies, never the 3-failures/15-min one) (6.57)
+        del fields["token_expires_ms"]
+        fields["refresh_failures"] = 1
     p.hset(key, mapping={k: str(v) for k, v in fields.items()})
     mk = keys.account_models(account_id=aid)
     p.delete(mk)

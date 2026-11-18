@@ -1,0 +1,81 @@
+"""Background runner: due refreshes (80% when used, keep-alive when idle), disabled-owner cutoff, startup
+recovery of a pending pair, expired-while-failing status, and the retry passes (6.3)."""
+
+from datetime import UTC, datetime
+
+from keyconnect_api.accounts import runner
+from keyconnect_api.db.models import Account, AccountCredential, PendingRefresh, User
+from keyconnect_plugin.ledger import keys
+
+from .test_accounts_logins import connect
+
+
+async def _claude(deps, fake, account="acct-1", user="ben"):
+    _, done = await connect(deps, fake, user=user, account=account)
+    return done.account_id
+
+
+async def _use(deps, aid, who="priya"):
+    await deps.redis.zadd(keys.active(account_id=str(aid)), {who: int(deps.now() * 1000)})
+
+
+async def test_token_in_use_refreshes_at_80_percent_idle_one_does_not(deps, fake_oauth, clock):
+    used = await _claude(deps, fake_oauth, "acct-1")
+    idle = await _claude(deps, fake_oauth, "acct-2", user="priya")
+    clock.advance(3600)
+    await _use(deps, used)
+    clock.advance(int(0.8 * 28800) - 3600 - 10)
+    await runner.tick(deps)
+    assert fake_oauth.count("refresh") == 0  # 10 s before 80%
+    clock.advance(11)
+    await runner.tick(deps)
+    assert fake_oauth.count("refresh") == 1
+    async with deps.sessions() as s:
+        assert (await s.get(AccountCredential, used)).last_refresh_at.timestamp() == clock.t
+        assert (await s.get(AccountCredential, idle)).last_refresh_at.timestamp() < clock.t - 3600
+    await runner.tick(deps)
+    assert fake_oauth.count("refresh") == 1  # not used since this refresh
+
+
+async def test_idle_account_refreshes_at_keep_alive_unless_owner_disabled_30_days(deps, fake_oauth, clock):
+    ben = await _claude(deps, fake_oauth, "acct-1")
+    ana = await _claude(deps, fake_oauth, "acct-2", user="ana")
+    async with deps.sessions() as s, s.begin():
+        u = await s.get(User, "ana")
+        u.enabled, u.disabled_at = False, datetime.fromtimestamp(clock.t - 31 * 86400, UTC)
+    clock.advance(24 * 86400 + 1)  # 80% of the 30-day refresh token lifetime
+    await runner.tick(deps)
+    async with deps.sessions() as s:
+        assert (await s.get(AccountCredential, ben)).last_refresh_at.timestamp() == clock.t
+        assert (await s.get(AccountCredential, ana)).last_refresh_at.timestamp() < clock.t - 3600
+
+
+async def test_startup_adopts_pending_pair_without_provider_call(deps, fake_oauth, clock):
+    aid = await _claude(deps, fake_oauth)
+    blob, kid = deps.ring.seal_json({"access": "sk-ant-oat01-new", "refresh": "r-new"})
+    async with deps.sessions() as s, s.begin():
+        s.add(PendingRefresh(account_id=aid, ciphertext=blob, key_id=kid))
+    await runner.recover(deps)
+    assert fake_oauth.count("refresh") == 0
+    async with deps.sessions() as s:
+        a, cred = await s.get(Account, aid), await s.get(AccountCredential, aid)
+        assert a.status == "active" and await s.get(PendingRefresh, aid) is None
+        assert deps.ring.open_json(cred.ciphertext, cred.key_id)["refresh"] == "r-new"
+
+
+async def test_expired_while_failing_turns_refresh_failing_between_retries(deps, fake_oauth, clock):
+    aid = await _claude(deps, fake_oauth)
+    fake_oauth.script("refresh", (503, {"error": "temporarily_unavailable"}))
+    clock.advance(60)
+    await _use(deps, aid)
+    clock.advance(int(0.8 * 28800))
+    await runner.tick(deps)
+    async with deps.sessions() as s:
+        assert (await s.get(AccountCredential, aid)).refresh_failures == 1
+        assert (await s.get(Account, aid)).status == "active"
+    async with deps.sessions() as s, s.begin():  # next retry far away; the token expires before it
+        (await s.get(AccountCredential, aid)).next_refresh_at = datetime.fromtimestamp(clock.t + 86400, UTC)
+    clock.advance(0.2 * 28800)
+    await runner.tick(deps)
+    async with deps.sessions() as s:
+        assert (await s.get(Account, aid)).status == "refresh_failing"
