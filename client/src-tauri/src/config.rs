@@ -19,17 +19,27 @@ pub enum ConfigError {
 /// Parse the config body and accept it only if the issuer is `https://<same host[:port]>/auth/...`.
 pub fn check(server: &str, body: &[u8]) -> Result<PublicConfig, ConfigError> {
     let cfg: PublicConfig = serde_json::from_slice(body).map_err(|_| ConfigError::Unreadable)?;
+    check_issuer(server, &cfg)?;
+    Ok(cfg)
+}
+
+/// The issuer must be `https://<same host[:port]>/auth/...`.
+pub fn check_issuer(server: &str, cfg: &PublicConfig) -> Result<(), ConfigError> {
     let issuer = Url::parse(&cfg.issuer).map_err(|_| ConfigError::Issuer)?;
     let server = Url::parse(server).map_err(|_| ConfigError::Issuer)?;
-    let same_origin = issuer.scheme() == "https"
-        && server.scheme() == "https"
+    // https only; plain http is accepted for a loopback server (local dev and test stacks), never typed by users
+    // (`address::normalise` refuses http).
+    let secure = server.scheme() == "https"
+        || (server.scheme() == "http" && matches!(server.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")));
+    let same_origin = secure
+        && issuer.scheme() == server.scheme()
         && issuer.host_str() == server.host_str()
         && issuer.port_or_known_default() == server.port_or_known_default()
         && issuer.username().is_empty();
     if !same_origin || !issuer.path().starts_with("/auth/") {
         return Err(ConfigError::Issuer);
     }
-    Ok(cfg)
+    Ok(())
 }
 
 #[derive(Debug, PartialEq, Eq)]

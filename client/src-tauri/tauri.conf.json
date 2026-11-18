@@ -5,8 +5,33 @@
   "identifier": "com.keyconnect.desktop",
   "build": { "frontendDist": "../ui" },
   "app": {
-    "windows": [{ "title": "KeyConnect", "width": 420, "height": 640 }],
-    "security": { "csp": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" }
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "KeyConnect",
+        "width": 420,
+        "height": 640,
+        "visible": false,
+        "resizable": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "freezePrototype": true
+    }
   },
-  "bundle": { "active": true, "targets": "all", "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"] }
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": false,
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["keyconnect"] } },
+    "updater": { "pubkey": "", "endpoints": [] }
+  }
 }

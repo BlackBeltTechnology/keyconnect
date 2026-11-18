@@ -8,6 +8,9 @@ use std::path::Path;
 pub struct Settings {
     /// Connected server origin (`https://host[:port]`).
     pub server: Option<String>,
+    /// Keycloak issuer and desktop client id of `server` (from its checked public config), for offline starts.
+    pub issuer: Option<String>,
+    pub client_id: Option<String>,
     /// Servers confirmed before: an "Open in app" link for them needs no confirmation.
     pub used_servers: Vec<String>,
     /// Settings device label; `None`/empty means the OS computer name.

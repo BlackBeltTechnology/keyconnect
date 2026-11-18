@@ -94,6 +94,15 @@ impl Api {
         }
     }
 
+    /// Generic `/api/app/*` call for the bundled view (same headers and errors as the generated methods).
+    pub async fn proxy(&self, method: &str, path: &str, body: Option<serde_json::Value>) -> Result<serde_json::Value, ApiError> {
+        if !path.starts_with("/api/app/") || path.contains("..") || path.contains(['?', '#']) {
+            return Err(ApiError::Http { status: 400, detail: None });
+        }
+        let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| ApiError::Http { status: 400, detail: None })?;
+        self.call(m, path, &[], body.as_ref(), true).await
+    }
+
     async fn call<T: DeserializeOwned, B: Serialize>(
         &self,
         method: reqwest::Method,

@@ -10,7 +10,9 @@ pub mod login;
 pub mod loopback;
 pub mod notify;
 pub mod oidc;
+pub mod session;
 pub mod settings;
+pub mod shell;
 pub mod sharing;
 pub mod tokens;
 pub mod tray;
@@ -23,7 +25,5 @@ pub fn app_version() -> &'static str {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .run(tauri::generate_context!())
-        .expect("error while running KeyConnect");
+    shell::run()
 }
