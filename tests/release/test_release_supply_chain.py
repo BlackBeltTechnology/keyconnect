@@ -29,7 +29,8 @@ def test_enterprise_scan_finds_lazy_import(tmp_path):
 
 
 def test_enterprise_scan_finds_import_module(tmp_path):
-    (tmp_path / "dyn.py").write_text("import importlib\n\n\ndef g():\n    importlib.import_module('litellm_enterprise')\n")
+    src = "import importlib\n\n\ndef g():\n    importlib.import_module('litellm_enterprise')\n"
+    (tmp_path / "dyn.py").write_text(src)
     r = scan(tmp_path)
     assert r.returncode == 1 and "dyn.py:5" in r.stdout
 
