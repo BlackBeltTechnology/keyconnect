@@ -118,8 +118,8 @@ def _sums(d: Path) -> dict[str, str]:
     f = d / "SHA256SUMS"
     if not f.is_file():
         return {}
-    pairs = (line.split(maxsplit=1) for line in f.read_text().splitlines() if line.strip())
-    return {name.strip().lstrip("*"): digest for digest, name in pairs}
+    pairs = (line.split(maxsplit=1) for line in f.read_text().splitlines())
+    return {p[1].strip().lstrip("*"): p[0] for p in pairs if len(p) == 2}  # malformed lines ignored
 
 
 @router.get("/updates/latest.json")
