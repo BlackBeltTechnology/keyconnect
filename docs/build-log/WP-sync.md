@@ -4,58 +4,57 @@
 
 5.1, 5.2, 5.12, 5.16, 5.35, 5.36, 5.83, 5.101 (run 1); 5.19, 5.41, 5.42, 5.46, 5.47, 5.74, 5.85, 5.87-5.89,
 5.92, 5.93, 5.96, 5.97, 5.100 (run 2); 5.14, 5.86, 5.76-5.80, 5.82 (run 3); 5.17, 5.18, 5.20, 5.22-5.24,
-5.26-5.33, 5.43-5.45, 5.49, 5.50, 5.81, 5.84, 5.95 (run 4).
+5.26-5.33, 5.43-5.45, 5.49, 5.50, 5.81, 5.84, 5.95 (run 4); 5.6, 5.8, 5.13, 5.34, 5.38, 5.40, 5.53, 5.54,
+5.56-5.59, 5.63-5.67, 5.90, 5.91, 5.94, 5.99, 3.29, 3.31, 3.33, 3.34 (run 5).
 
-## Run 4 state (Docker paused by the user: host disk full, Docker FS read-only)
+## Run 5 state
 
-- Stopped mid-way through an L2 regression run of all `test_sync_*` modules: Keycloak admin calls began to time
-  out (that was the disk, not code). Every module listed above passed individually earlier in the run. Re-run
-  `tests/integration/test_sync_*.py` on a fresh slot once Docker is back (`ops/test-stack.sh 1 down -v` first).
-- Slot 1 was left UP (the user forbade Docker commands); bring it down when Docker works again.
-- `uv run pytest server -q` NOT run at the end of this run: the sync L1 tests start a throwaway postgres
-  container (`docker run`), which was forbidden. L1 of `server/api/tests/unit/sync` passed (90) before the pause.
-- 10.72 (WP-websec request) DONE in commit 61910e5: the SPI adds `actor_id` (admin event `authDetails.userId`)
-  to admin-event bodies; `/internal/keycloak-events` passes it to `Sync.user/groups/group_members_resync(actor=)`;
-  `membership.change` / `group.delete` audit rows get that admin's user id as actor (source `keycloak`), else
-  `keycloak`. Verified on slot 1: a master-admin move audited with the admin's id. WP-websec can write its L2 + tick.
+- Slot 1 rebuilt (`down -v`, fresh build from `/tmp/kc-wt-WP-sync`). Full L2 regression of every `test_sync_*`
+  module passed except two test bugs fixed in this run (5.13 log check, 5.28 ignores Dan's `membership.changed`).
+- Built: `litellm_admin/guard.py` (model group guard, last step of `Sync.reconcile`, own transaction).
+- 5.51, 5.52, 5.55 are written (`tests/integration/test_sync_slow.py`, opt-in `KC_PERF=1`, 10-35 min each,
+  run them in 3 parallel processes) but NOT ticked: their first run was still going at hand-off
+  (logs `/tmp/kc-sync-slow-*.log`). Re-run and tick when green.
+- 10.72 (WP-websec reminder) was already done in run 4 (commit 61910e5, unit tests pass).
 
-## Implemented, tasks not ticked yet (behaviour exists, L2 test still to write)
+## Obsolete after spike 2.12 (spec to amend)
 
-- **5.3** membership store + sync + event handling: `identity/` (store, keycloak client, sync, mirror,
-  tenancy, service, signature, rules, groups), route `/internal/keycloak-events`. L1 halves of 5.19,
-  5.22-5.24, 5.30, 5.94, 5.95, 5.97, 5.47, 5.100 pass in `server/api/tests/unit/sync/`; L2 versions remain.
-- **5.4** reconcile: keys/teams (`litellm_admin/reconcile.py`) and account deployments
-  (`litellm_admin/deployments.py`, run 3, called from `Sync.reconcile` in its own transaction). Still missing
-  for 5.4: cache/guardrail/fallback checks and the model group guard (5.90/5.91).
-- Admin seats `litellm_admin/seats.py` (L1 halves of 5.32, 5.33, 5.74, 5.75 pass).
+Parent decision: the key re-issue fallback is not built. Left unticked: 5.25, 5.39, 3.86, 3.87, and 3.32 (key not
+`sk-kc-` when custom values are refused; the primary `sk-kc-` path is 5.42). Their primary-path parts are covered
+by 5.22-5.24 (suspend/restore by block), 5.96 (team move) and 5.42.
 
-## Next, in order (run 5)
+## Spec to amend (model group guard reading, parent-approved)
 
-0. Remaining open group-5 tasks: 5.3/5.4 (umbrella: tick once 5.90/5.91 land), 5.6, 5.8, 5.13, 5.21 (xfail:
-   WP-accounts must add `who.require_group()` to `GET /api/app/accounts`; request filed here), 5.25 and 5.39
-   (fallback modes: `/key/block` and team move work on the pinned LiteLLM, spike 2.12; ask parent whether to
-   tick as moot or test with a fault proxy), 5.34 (Keycloak admin API as a composite-only admin: needs a token
-   from the admin console client), 5.37, 5.38 (2 api replicas: reuse `test_sharing_api.api2`), 5.40, 5.48,
-   5.51-5.57 (perf), 5.58-5.67 (L3), 5.90, 5.91, 5.94, 5.98, 5.99; extras 3.29, 3.31-3.35, 3.85-3.87.
+- family(name) = provider prefix (`chatgpt`->openai, `gemini`/`kc_gemini_code_assist`->google, `github_copilot`->
+  github-copilot, `moonshot`->moonshotai, else the prefix itself); unknown for bare names.
+- Alias crosses family when both families are known and differ -> removed from `router_settings.model_group_alias`
+  (`/config/update`). A bare alias onto a KeyConnect group is only logged (info). X149's "best" is tested as
+  `anthropic/best` -> `openai/gpt-4.1`.
+- Fallback targets of another family than the source are dropped (entry removed if empty).
+- Content-modifying guardrail = DB guardrail, `default_on`, mode not `logging_only`, presidio or any `MASK` action
+  -> PATCH `{"litellm_params": {"default_on": false}}`. If LiteLLM refuses the PATCH (a guardrail that cannot
+  initialise, e.g. presidio without API bases) -> error log + alert, no audit, rest of the pass kept.
+- Each change: error log, audit `reconcile.guard` (actor `keyconnect`), alert `model_group_guard:<kind>:<name>`.
+- Response cache check NOT built: LiteLLM 1.109.1 turns the cache on through `/cache/settings` (Redis
+  connection row) or `litellm_settings.cache`, and has no API to turn it off live. Simplest robust fix is in
+  WP-gateway's plugin: send `cache: {"no-cache": true, "no-store": true}` on every KeyConnect request. Ask the
+  parent before building either. 5.4 stays unticked until this is settled.
 
-Older list (runs 1-3, partly done above):
+## Next, in order (run 6)
 
-1. `routes/web/keys.py` is DONE (list/create/revoke + `/api/web/access`, holds `Sync.lock`, reconcile after each
-   change, LiteLLM failure -> 503 `keyconnect_unavailable`, audit `key.create`/`key.revoke`). Once WP-websec's
-   `web_principal`/`web_csrf` land, its L2 tests can call the HTTP route instead of the in-container handler
-   (`tests/integration/test_sync_keys.py::route`).
-2. L2 still open (behaviour exists): 5.22-5.24, 5.31 (need gifts/asks/accounts from WP-sharing/WP-accounts and
-   `/v1/responses` routing), 5.29 (KPI part, WP-kpi), 5.30 (50 routed requests), 5.32/5.33/5.75 (gate part,
-   WP-websec; LiteLLM-user half is easy with `_clear_admins` in `test_sync_admin.py`), 5.43/5.44 (rate limits
-   via LiteLLM + fake provider), 5.45 (secret absent in pg_dump/redis dump + every GET route), 5.94, 5.95
-   (notification part = WP-sharing), 5.98 (needs a delay proxy in front of LiteLLM), 5.99 (keyauth, WP-gateway).
-3. 5.81 (admin delete with queues of Ben/Cara/Dan): reconcile calls `sharing.account_gone`; it ends gifts and
-   asks but only re-ensures the OWNER's queue. Ask WP-sharing whether `account_gone` drops the account from
-   other users' queues, then write the L2 test (reuse `tests/integration/test_sync_deployments.py` helpers).
-4. 5.90/5.91 model group guard + guardrail/fallback checks (reconcile), 5.62 (L3, desktop card).
-5. Realm defaults from `KEYCONNECT_CONFIG_FILE` (`identity.rules.DEFAULTS` is a constant now; YAML needs pyyaml).
-6. Remaining tests: 3.29, 3.31-3.35, 3.85-3.87, 5.6-5.11 (some WP-websec's), 5.17-5.18, 5.20-5.21, 5.25-5.28,
-   5.34, 5.37-5.40, 5.48-5.57, 5.58-5.67 (L3, need web), 5.68-5.73 (websec extras).
+1. Re-run `KC_PERF=1` `test_sync_slow.py` (5.51, 5.52, 5.55), tick when green.
+2. Response cache part of 5.4 (see above, ask parent), then tick 5.4. 5.3 umbrella: tick once 5.21 (WP-accounts
+   `require_group()` on `GET /api/app/accounts`, xfail now) and 5.37 are resolved.
+3. 5.37: pin drop + 0 calls to P1 pass; the next turn with `previous_response_id` gets LiteLLM 403 "response id is
+   not associated with the team" because the key changed team (LiteLLM responses-id security). Needs WP-gateway /
+   parent: `general_settings.disable_responses_id_security: true` or the plugin stripping/rewriting
+   `previous_response_id` after a move. The test xfails on exactly that message.
+4. 5.98 (LiteLLM management API delayed 30 s): needs a delay proxy between keyconnect-api and LiteLLM
+   (`fault_litellm.py` is WP-accounts': add a delay fault + an overlay, coordinate).
+5. 3.35 (20 streams in flight during `/model/new`), 3.85 (replica 2 `docker pause`d around a revoke).
+6. 5.48 (ci secret scan of images/installers, WP-release harness), 5.60/5.61 (gateway page, WP-websec SSO
+   harness), 5.62 (desktop card, WP-desktop harness).
+7. Realm defaults from `KEYCONNECT_CONFIG_FILE` (`identity.rules.DEFAULTS` is a constant).
 
 ## Decisions taken
 
@@ -161,3 +160,14 @@ Older list (runs 1-3, partly done above):
 - At handoff, `uv run pytest server` fails 5 in `test_routes.py` (gate/authz stubs, openapi.json) from
   WP-websec's uncommitted work; LiteLLM in a fresh `--build` crashes on WP-gateway's in-flight
   `servedmap.check` (ServedMapMissing); the realm test runs with `up -d --no-deps proxy`.
+
+- Run 5: commit f88317b accidentally included another WP's `tests/integration/AGENTS.md` row edit
+  (`test_desktop_update.py`), and a8eb208 included a staged mode change of `client/scripts/linux-update-bundles.sh`
+  (both other builders' in-flight work; content unchanged by me).
+- Run 5: the api image has no `openai` SDK, so `keyconnect_plugin.capabilities` cannot be imported by keyconnect-api
+  (guard.py has its own prefix fold).
+- Run 5 test counts: `server/api/tests/unit/sync` 94 L1; `tests/integration/test_sync_*` 75 L2 + 3 opt-in slow (78 collected);
+  `tests/e2e/sync.spec.ts` 7 L3 per project.
+- `test_sync_guard.py` creates a default-on presidio guardrail for seconds; run it alone (it fails other traffic
+  until the guard disables it).
+
