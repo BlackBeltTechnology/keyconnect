@@ -75,7 +75,7 @@ When a user ends up in no group or in two or more groups, KeyConnect SHALL suspe
 - **AND** scope "all" returns usage for every group
 
 ### Requirement: Suspended keys are blocked in LiteLLM and restored with one group
-KeyConnect SHALL suspend a key with LiteLLM `/key/block`, so it is rejected within 60 seconds on every LiteLLM replica, and lift it with `/key/unblock`. When the user is back in exactly one group, KeyConnect SHALL unblock the user's suspended keys and resume the user's paused own accounts; ended gifts and closed asks SHALL NOT come back. If the block spike fails on the pinned LiteLLM version, KeyConnect SHALL delete the key and re-issue it later with a notice to the owner.
+KeyConnect SHALL suspend a key with LiteLLM `/key/block`, so it is rejected within 60 seconds on every LiteLLM replica, and lift it with `/key/unblock`. When the user is back in exactly one group, KeyConnect SHALL unblock the user's suspended keys and resume the user's paused own accounts; ended gifts and closed asks SHALL NOT come back. Spike 2.12 verified `/key/block` on the pinned LiteLLM version, so no delete-and-re-issue fallback exists.
 
 #### Scenario: User back in one group
 - **WHEN** Ana, suspended while in groups "platform" and "data", is removed from "data"
@@ -133,12 +133,16 @@ KeyConnect SHALL mirror each Keycloak group, by group id, into exactly one LiteL
 - **AND** LiteLLM has no internal user for Ana
 
 ### Requirement: Deleting a group shuts its tenant down
-When a Keycloak group is deleted, KeyConnect SHALL deny its members, suspend their API keys, end gifts and asks on the group's accounts, pause the group's accounts and notify the account owners.
+When a Keycloak group is deleted, KeyConnect SHALL deny its members, suspend their API keys, end gifts and asks on the group's accounts, pause the group's accounts and notify each account owner once, with one notice listing all of that owner's paused accounts.
 
 #### Scenario: Group deleted
 - **WHEN** an admin deletes group "research" with members Ana and Ben and Ana's Claude Max account
 - **THEN** Ana and Ben get 403 "Your account needs exactly one group" and their API keys are suspended
 - **AND** Ana's account is paused, its gifts and asks end and Ana is notified
+
+#### Scenario: One notice per owner
+- **WHEN** a deleted group holds 2 accounts of Ana and 1 of Ben
+- **THEN** Ana gets 1 notice listing her 2 paused accounts and Ben gets 1 notice
 
 ### Requirement: Only admins are LiteLLM internal users
 Only `keyconnect-admin` users SHALL exist as LiteLLM internal users, with role `proxy_admin`, created and removed by sync, at most 5, taken as the first 5 admins by admin grant time. The sync SHALL create no LiteLLM user for a later admin and SHALL log it. The admin gate SHALL refuse `gateway.<domain>` to that admin with "LiteLLM admin seats are full", so LiteLLM never auto-creates a sixth user. That admin SHALL keep the KeyConnect admin role (All groups).
@@ -186,6 +190,11 @@ On a Keycloak group change or user disable, delivered by the event listener with
 - **WHEN** an admin moves member Ana from "platform" to "data" in Keycloak
 - **THEN** Ana's keys are in the "data" team, her gifts given and received are ended, her open asks are closed, her queue and pins are cleared and her own accounts belong to "data"
 
+#### Scenario: Conversation from the old group after a move
+- **WHEN** Ana, moved from "platform" to "data", sends the next turn with a `previous_response_id` answered in "platform"
+- **THEN** the gateway answers HTTP 409 `keyconnect_conversation_moved` ("This conversation started in another group. Start a new conversation."), the "platform" account receives nothing and no account cools down
+- **AND** a new conversation from Ana is routed to an account of "data"
+
 #### Scenario: Disabled user loses model access
 - **WHEN** an admin disables user Ana in Keycloak
 - **THEN** Ana's API keys are revoked and within 60 seconds model requests with them are rejected with 401 on every LiteLLM replica
@@ -193,13 +202,6 @@ On a Keycloak group change or user disable, delivered by the event listener with
 #### Scenario: Missed event caught by the sync
 - **WHEN** the event for a group change is lost
 - **THEN** the change is applied by the next 5-minute sync
-
-### Requirement: Key team moves fall back to re-issue
-Moving a key's team with `/key/update` depends on a spike on the pinned LiteLLM version. If the spike fails, KeyConnect SHALL re-issue the key with the same secret when LiteLLM accepts a custom key value, and otherwise SHALL issue a new key and notify the owner.
-
-#### Scenario: Team update not supported
-- **WHEN** the pinned LiteLLM version cannot change a key's `team_id`, accepts custom key values, and Ana is moved to "data"
-- **THEN** her key "laptop" is re-issued in the "data" team with the same secret and keeps working
 
 ### Requirement: Model requests use the synced group membership
 The routing strategy SHALL read group membership for model requests only from `redis-kc`, mirrored there by keyconnect-api on every membership change and rehydrated from Postgres at start; `/v1` SHALL never call keyconnect-api. The LiteLLM team on a key SHALL NOT be used for routing decisions. The mirror SHALL be updated within 10 seconds of a Keycloak event in normal operation and within 5 minutes in the worst case.
@@ -225,15 +227,11 @@ Each KeyConnect API key SHALL be exactly one LiteLLM virtual key of the team of 
 - **THEN** the list served by keyconnect-api (see gateway-runtime) contains only models the accounts of that user's group can serve
 
 ### Requirement: API keys use the sk-kc- prefix when supported
-KeyConnect SHALL request LiteLLM virtual key values with the prefix `sk-kc-` if the pinned LiteLLM version accepts custom key values, and otherwise SHALL use LiteLLM's default `sk-` prefix. The prefix shown in the clients SHALL match the issued key.
+KeyConnect SHALL request LiteLLM virtual key values with the prefix `sk-kc-`; spike 2.12 verified that the pinned LiteLLM version accepts custom key values, so no default-prefix fallback exists. The prefix shown in the clients SHALL match the issued key.
 
 #### Scenario: Custom key values accepted
 - **WHEN** the pinned LiteLLM version accepts custom key values and a user creates a key
 - **THEN** the issued key starts with `sk-kc-`
-
-#### Scenario: Custom key values not accepted
-- **WHEN** the pinned LiteLLM version rejects custom key values and a user creates a key
-- **THEN** the issued key starts with `sk-` and the clients show that prefix
 
 ### Requirement: Every API key has default request limits
 Every API key SHALL be created with LiteLLM key limits of 120 requests per minute and at most 8 parallel requests, enforced by LiteLLM on top of plan concurrency. These rejections SHALL be classed as origin `litellm` and SHALL NOT set a cooldown on any account.

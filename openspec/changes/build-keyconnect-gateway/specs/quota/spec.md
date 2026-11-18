@@ -278,8 +278,12 @@ A reservation SHALL be released when its request fails, is cancelled or the clie
 - **THEN** the reaper removes the reservation 10 minutes after its last heartbeat
 
 #### Scenario: Long stream keeps its reservation
-- **WHEN** a streamed answer stays open for 25 minutes
-- **THEN** its reservation is renewed every 2 minutes and still counts in the gate until the stream ends
+- **WHEN** a streamed answer sends only keepalives and no tokens for 9 minutes
+- **THEN** its reservation is renewed every 2 minutes (at least 4 renewals) and still counts in the gate
+
+#### Scenario: Stream reaches the total timeout
+- **WHEN** that stream is still open 600 seconds after the request started (the gateway-runtime total timeout)
+- **THEN** the gateway aborts it as a timeout and its reservation is released
 
 #### Scenario: Long non-streaming request
 - **WHEN** a non-streaming request stays open for 9 minutes 30 seconds before its answer

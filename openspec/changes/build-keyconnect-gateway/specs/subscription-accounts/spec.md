@@ -6,7 +6,7 @@ Let a user connect a subscription they pay for (in v1 Claude, ChatGPT, GitHub Co
 ## ADDED Requirements
 
 ### Requirement: Supported account types
-The system SHALL let a user connect Claude, ChatGPT, GitHub Copilot, Gemini, Kimi and Z.ai GLM subscriptions by provider login, and pay-per-token API keys (OpenAI, Anthropic API, DeepSeek, OpenRouter, Mistral) by pasting a key. This list SHALL be closed for v1; any other 9router provider SHALL come in a later change, one per provider. Provider logins SHALL be delivered in the order Claude Pro/Max, Google AI Pro (Gemini), Kimi Coding, then the rest of this list.
+The system SHALL let a user connect Claude, ChatGPT, GitHub Copilot, Gemini and Kimi subscriptions by provider login, Z.ai GLM by pasting its key (it has no OAuth login), and pay-per-token API keys (OpenAI, Anthropic API, DeepSeek, OpenRouter, Mistral) by pasting a key. This list SHALL be closed for v1; other 9router providers come in later changes, one per provider. Provider logins SHALL be delivered in the order Claude Pro/Max, Google AI Pro (Gemini), Kimi Coding, then the rest.
 
 #### Scenario: Provider list in the connect sheet
 - **WHEN** a user opens "Connect an account" in the desktop app
@@ -19,8 +19,12 @@ The system SHALL let a user connect Claude, ChatGPT, GitHub Copilot, Gemini, Kim
 - **THEN** the account is created with plan type `metered` and a $50 weekly budget
 - **AND** the sheet states "For pay-per-token keys you share a dollar amount per 7 days instead of a percentage."
 
+#### Scenario: Z.ai GLM is a key paste
+- **WHEN** a user connects Z.ai GLM
+- **THEN** no provider login starts; the pasted key creates an account with plan type `subscription_window` served at Z.ai's Anthropic-compatible endpoint
+
 ### Requirement: Who signs in per provider
-keyconnect-api SHALL perform every provider login and write the resulting credential into the account's gateway deployment: Claude Pro/Max by OAuth (access token `sk-ant-oat...`), ChatGPT/Codex by OAuth, GitHub Copilot by device code for the GitHub token followed by keyconnect-api's own Copilot token exchange, Gemini, Kimi and others per provider definition, and API-key accounts by the pasted key. LiteLLM's own logins and token exchanges MUST NOT be used (see `gateway-runtime`).
+keyconnect-api SHALL perform every provider login and write the resulting credential into the account's gateway deployment: Claude Pro/Max by OAuth (access token `sk-ant-oat...`), ChatGPT/Codex by OAuth, GitHub Copilot by device code for the GitHub token followed by keyconnect-api's own Copilot token exchange, Gemini, Kimi and others per provider definition, and API-key accounts and Z.ai GLM by the pasted key. LiteLLM's own logins and token exchanges MUST NOT be used (see `gateway-runtime`).
 
 #### Scenario: Claude token in the deployment
 - **WHEN** a Claude Pro login completes

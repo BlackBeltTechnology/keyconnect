@@ -69,8 +69,10 @@ Facts below are from `docs/research/litellm-extension-points.md` (v1.109.1 image
   request routes elsewhere. KeyConnect refusals carry `x-keyconnect-origin: gateway` and never
   cool an account down; only upstream provider errors do.
 - **LiteLLM features admins own** (aliases, fallbacks, guardrails, MCP, cache) are checked by the
-  reconcile on KeyConnect model groups: response cache, content-modifying guardrails and any alias or
-  fallback that crosses provider family are disabled, logged and alerted.
+  reconcile on KeyConnect model groups: content-modifying guardrails and any alias or fallback that
+  crosses provider family (family = model id prefix) are disabled, logged, audited and alerted. The
+  response cache cannot be turned off live through LiteLLM's API, so the plugin sends every
+  KeyConnect request with `cache: {no-cache, no-store}` instead.
 - **Accounts are deployments** written by `keyconnect-api` through `/model/new`, `/model/update`,
   `/model/delete` on the internal network, one wildcard deployment per account; its allowed model ids
   are kept by KeyConnect (shown as `kc_models`). Refresh writes only a changed `api_key`; `kc_*`
@@ -161,7 +163,7 @@ DeepSeek are proven per family by the conformance suite (D5), not assumed.
   Redis pub/sub on revoke and group move) and lists the models the caller's
   group can reach, with context window, max output, prices, reasoning and input types (Anthropic
   shape when the request has `anthropic-version`). Only these `/v1` paths exist on the main host:
-  `responses`, `chat/completions`, `messages`, `messages/count_tokens` (to LiteLLM) and `models`;
+  `responses`, `chat/completions`, `messages` (to LiteLLM), `messages/count_tokens` and `models`;
   everything else is 404.
 - **Unknown model** (routable, not yet in any source): works; context shown as unknown; its cost is
   the sibling estimate recorded in KeyConnect's request table.
@@ -202,7 +204,8 @@ browser and returns the redirect (D15). Tokens are encrypted at rest. Provider d
 | Claude Pro/Max | keyconnect-api, OAuth + PKCE | access token `sk-ant-oat…` |
 | ChatGPT / Codex | keyconnect-api, OAuth + PKCE | access token |
 | Copilot | keyconnect-api, device code for GitHub, then Copilot token exchange | short-lived Copilot token |
-| Gemini, Kimi, Z.ai GLM | keyconnect-api, per provider definition | per definition |
+| Gemini, Kimi | keyconnect-api, per provider definition | per definition |
+| Z.ai GLM | pasted by the owner (Z.ai has no OAuth login) | the key |
 | API-key accounts | pasted by the owner | the key |
 
 - **Login safety:** S256 PKCE with the verifier held only by `keyconnect-api`; `state` bound to the
@@ -321,7 +324,7 @@ or usage, and routing only uses accounts of the caller's group. Every web, deskt
 request resolves group and role from the synced copy, not from token claims; access tokens live 5
 minutes.
 - **Keys follow membership:** suspension is LiteLLM `/key/block` (unblock on restore) and a move
-  is `/key/update` with the new team (*spikes*; fallback: re-issue with notice). A user with 0 or 2+
+  is `/key/update` with the new team (spike 2.12 passed; no re-issue fallback). A user with 0 or 2+
   groups has keys blocked, gifts and asks ended and own accounts paused until back to one group.
 - **Changes apply at once:** a Keycloak event listener (internal network, HMAC-signed) tells
   `keyconnect-api` about group changes and disabled users (target under 10 s; the 5-minute sync is
@@ -565,7 +568,18 @@ where they differ.
   KeyConnect never calls `/user/new` or `/team/member_add`. The `sk-kc-` prefix, `/key/block` and team
   moves work and reach both replicas in under 0.2 s; key values are checked for collisions because
   LiteLLM silently keeps an existing key. Branding variables work with PNG/ICO; reconcile alerts on any
-  `api_base` change.
+  `api_base` change. Because 2.12 passed, the key fallbacks (default `sk-` prefix, delete and re-issue
+  on suspension, re-issue on a failed team move) are not built; their tasks were removed. The admin
+  site's dark logo follows LiteLLM's own theme toggle, not `prefers-color-scheme`.
+- **Found while building (parent decisions):** LiteLLM runs `async_post_call_success_hook` only for whole
+  answers; streams are guarded by the iterator hook. Output items with no form in the client's dialect
+  are caught by the deployment-level hooks (before the Responses bridge drops them) and end the answer
+  with 502 `keyconnect_unrepresentable_item`. LiteLLM's `/v1/messages` handler re-sends an "invalid
+  thinking signature" 400 with thinking stripped; the plugin patches
+  `should_retry_anthropic_messages_on_http_error` to stop it (second internal touchpoint, D2). A
+  `previous_response_id` answered in another group gets 409 `keyconnect_conversation_moved`. Z.ai GLM is
+  a key-paste subscription (no OAuth source exists). A stream that sends only keepalives is cut at the
+  600 s total timeout, so reservations of long streams are bounded by it.
 - **Desktop (2.15):** the Linux tray menu carries every popover action; notification buttons work on all
   three OSes (register the handler first, unique titles); .deb/.rpm keep the "Update available" link.
 - **count_tokens (2.8):** answered by `keyconnect-api` for the caller's own group (decision after the spike).
@@ -584,6 +598,8 @@ where they differ.
 - KPIs read LiteLLM's spend tables only for a cost cross-check → spend-log contract test per bump.
 - One internal touchpoint (`router.set_custom_routing_strategy`) → conformance test on every bump,
   fail closed, fallback design in D1.
+- A second internal touchpoint, the patched `should_retry_anthropic_messages_on_http_error` (no resend
+  with thinking stripped, D2) → pinned in architecture.md section 5 and tested by conformance on every bump.
 - models.dev is a community catalog → validation bounds, last good copy, LiteLLM baseline, OpenRouter
   gap-filler, logged large changes (D3).
 - Admins can read deployment credentials in the LiteLLM admin site → admin gate with second factor
@@ -610,13 +626,13 @@ Still open, each a spike task in `tasks.md` with the fallback it can trigger:
 - ChatGPT and Copilot token injection (fallback: OpenAI-compatible deployment or `CustomLLM`).
 - LiteLLM free SSO cap and blocking its password/master-key UI login (fallback: LiteLLM UI only over
   the SSH tunnel).
-- Custom key prefix `sk-kc-` (fallback: LiteLLM's default prefix).
+- Custom key prefix `sk-kc-` (resolved: spike 2.12 passed, no fallback).
 - Logo settings on the pinned version (fallback: no branding).
 - Empty-200 answers: an upstream 200 with no output items is turned into an error, never passed as
   success (verify LiteLLM's behaviour).
 - Wildcard deployments with the served model map: a new model id routes and is costed without a
   restart (fallback: KeyConnect registers each new model as its own deployment per account).
-- LiteLLM `/key/block` and `/key/update` team moves (fallback: re-issue keys with notice).
+- LiteLLM `/key/block` and `/key/update` team moves (resolved: spike 2.12 passed, no fallback).
 - Tauri: Linux tray clicks, notification actions, runtime updater endpoint, .deb/.rpm updates.
 - pi + Claude Max end to end (see Risks).
 - Code-signing identities; Artificial Analysis terms for many users; `litellm-enterprise` licence;

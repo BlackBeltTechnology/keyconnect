@@ -128,7 +128,7 @@ The pre-call hook SHALL check every input item and content type against a per-pr
 - **AND** nothing is sent to the provider
 
 ### Requirement: Output items never omitted
-The streaming iterator hook and the post-call success hook SHALL forward output items unchanged. If an output item cannot be represented in the client's dialect, the response MUST end with the dialect's error naming the item type instead of omitting it: a `response.failed` event or error object for Responses, an `error` event for Messages, and a final `data: {"error": {...}}` chunk for Chat Completions.
+The plugin hooks SHALL forward output items unchanged. The deployment-level hooks note an item with no form in the client's dialect before LiteLLM's bridge drops it; the response MUST then end with the dialect's error of type `keyconnect_unrepresentable_item` (HTTP 502 when not streamed) naming the item type: `response.failed` or an error object for Responses, an `error` event for Messages, a final `data: {"error": {...}}` chunk for Chat Completions.
 
 #### Scenario: Unrepresentable item in a Responses stream
 - **WHEN** a provider returns an output item that has no form in the Responses dialect during a stream
@@ -139,9 +139,13 @@ The streaming iterator hook and the post-call success hook SHALL forward output 
 - **WHEN** the same happens on a `/v1/chat/completions` stream
 - **THEN** the last chunk is `data: {"error": {...}}` naming the item type
 
+#### Scenario: Unrepresentable item in a Messages stream
+- **WHEN** a streamed `/v1/messages` answer from a Responses upstream contains 2 content blocks and then an item with no Messages form
+- **THEN** the 2 blocks arrive and the stream ends with `event: error` of type `keyconnect_unrepresentable_item` naming the item type, with no `message_stop`
+
 #### Scenario: Unrepresentable item without streaming
 - **WHEN** a non-streaming `/v1/messages` response contains an item with no form in the Messages dialect
-- **THEN** the client receives an error object naming the item type instead of a response without it
+- **THEN** the client receives HTTP 502 with an error object of type `keyconnect_unrepresentable_item` naming the item type instead of a response without it
 
 ### Requirement: Conformance suite gates every release and LiteLLM update
 The suite SHALL run multi-turn thinking plus tool conversations for every model family over `openai-responses`, driven by pi's own clients through the proxy on the pinned LiteLLM version. Recorded-fixture tests SHALL run on every pull request; the live suite SHALL run before every merge of a LiteLLM bump and before every release. Any failure MUST block the merge or release, except as defined for listed families below.
@@ -198,7 +202,7 @@ The suite SHALL include output-side tests, streaming and non-streaming, that che
 - **THEN** the output-side drop test fails and the release is blocked
 
 ### Requirement: Key management contract tests
-The suite SHALL check on every LiteLLM bump that `/key/block` stops a key and `/key/unblock` restores it on every replica within 60 seconds, and that `/key/update` with a new `team_id` moves a key without changing its secret. A failure MUST block the bump unless the documented fallback (delete and re-issue) is active.
+The suite SHALL check on every LiteLLM bump that `/key/block` stops a key and `/key/unblock` restores it on every replica within 60 seconds, and that `/key/update` with a new `team_id` moves a key without changing its secret. A failure MUST block the bump (spike 2.12 passed, so no delete-and-re-issue fallback exists).
 
 #### Scenario: Block no longer propagates
 - **WHEN** a bumped LiteLLM version still accepts a blocked key on a second replica after 60 seconds

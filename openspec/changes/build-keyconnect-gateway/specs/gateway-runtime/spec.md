@@ -28,12 +28,13 @@ The plugin SHALL be installed with `pip install --no-deps`, with its dependencie
 - **WHEN** a plugin change would upgrade `httpx` inside the gateway image
 - **THEN** the hash check fails and the image is not released
 
-### Requirement: Public extension points with one documented exception
-The plugin SHALL reach LiteLLM through public extension points: callbacks loaded from `litellm_settings.callbacks` (pre-call, success logging, post-call success, post-call failure and streaming iterator hooks). The one documented exception is installing the routing strategy with `router.set_custom_routing_strategy`, an internal touchpoint pinned to the LiteLLM digest and covered by a conformance test (see `protocol-conformance`). All other KeyConnect logic SHALL live in keyconnect-api.
+### Requirement: Public extension points with documented exceptions
+The plugin SHALL reach LiteLLM through public callbacks from `litellm_settings.callbacks` (pre-call, success logging, post-call success, failure, streaming iterator and deployment-level hooks). Documented exceptions, pinned to the LiteLLM digest and covered by conformance: `router.set_custom_routing_strategy`, and a patch of `should_retry_anthropic_messages_on_http_error` so no request is re-sent with thinking stripped (D2). Other logic SHALL live in keyconnect-api.
 
 #### Scenario: Hooks are active after startup
 - **WHEN** the gateway starts with the KeyConnect configuration
-- **THEN** the KeyConnect pre-call, success logging, post-call success, failure and streaming iterator hooks run on every proxied request
+- **THEN** the KeyConnect pre-call, success logging, failure and streaming iterator hooks run on every proxied request
+- **AND** the post-call success hook runs on every non-streamed request (LiteLLM runs it for whole answers only)
 - **AND** the router's routing strategy is the KeyConnect strategy
 
 ### Requirement: One routing locus
@@ -365,10 +366,10 @@ Each Postgres database SHALL be owned by its own service (LiteLLM, KeyConnect, K
 - **THEN** Postgres refuses the statement
 
 ### Requirement: Key format
-API keys SHALL use LiteLLM's virtual key format. KeyConnect SHALL request the `sk-kc-` prefix when the pinned LiteLLM version accepts custom key values, and otherwise use LiteLLM's default `sk-` prefix.
+API keys SHALL use LiteLLM's virtual key format with the `sk-kc-` prefix, requested as a custom key value (spike 2.12: the pinned LiteLLM version accepts it). A key value SHALL be checked free with `/key/info` before it is created, because LiteLLM silently keeps an existing key.
 
-#### Scenario: Custom key values accepted
-- **WHEN** the pinned LiteLLM version accepts a custom key value and a user creates an API key
+#### Scenario: Key created with the KeyConnect prefix
+- **WHEN** a user creates an API key
 - **THEN** the key starts with `sk-kc-`
 
 ### Requirement: Revocation within 60 seconds on every replica
@@ -379,7 +380,7 @@ Revoking a key SHALL delete it in LiteLLM and bust LiteLLM's key cache on every 
 - **THEN** within 60 seconds requests with that key are rejected with HTTP 401 on both replicas
 
 ### Requirement: Key suspension through key block
-A suspended key SHALL be blocked with LiteLLM `/key/block` and unblocked with `/key/unblock` on restore, taking effect within 60 seconds on every replica. A spike SHALL verify the block endpoint on the pinned version; if it fails, suspension deletes the key and restore re-issues it with an owner notice. A user back in exactly one group gets keys unblocked; gifts and asks do not come back.
+A suspended key SHALL be blocked with LiteLLM `/key/block` and unblocked with `/key/unblock` on restore, taking effect within 60 seconds on every replica (verified by spike 2.12 and the key management contract tests). A user back in exactly one group gets keys unblocked; gifts and asks do not come back.
 
 #### Scenario: User leaves every group
 - **WHEN** Ben is removed from his only group and has 2 keys
@@ -390,7 +391,7 @@ A suspended key SHALL be blocked with LiteLLM `/key/block` and unblocked with `/
 - **THEN** his 2 keys are unblocked and his earlier gifts and asks stay ended
 
 ### Requirement: Key moves to a new team
-When a key owner's group changes, keyconnect-api SHALL move the key with `/key/update` setting the new `team_id`. A spike SHALL verify this; if it fails, the key is re-issued with the same secret when LiteLLM accepts a custom key value, else a new key is issued and the owner notified.
+When a key owner's group changes, keyconnect-api SHALL move the key with `/key/update` setting the new `team_id`, keeping its secret (verified by spike 2.12 and the key management contract tests). If the update fails, the error is logged and the next sync retries the move.
 
 #### Scenario: Group move
 - **WHEN** Ben moves from group "platform" to group "research"

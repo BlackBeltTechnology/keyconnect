@@ -25,12 +25,16 @@ Admins SHALL be read-only in KeyConnect. In the LiteLLM admin site the `proxy_ad
 - **THEN** the `me` and `group` scopes show "You have no group" and the All groups scope shows data
 
 ### Requirement: LiteLLM admin site runs unchanged on its own subdomain
-The admin interface SHALL be LiteLLM's own admin site, unmodified, served at `gateway.<domain>` on the configurable KeyConnect domain. It SHALL show the KeyConnect logo for light and dark and the KeyConnect favicon, set only through LiteLLM's configuration.
+The admin interface SHALL be LiteLLM's own admin site, unmodified, served at `gateway.<domain>` on the configurable KeyConnect domain. It SHALL show the KeyConnect logo for LiteLLM's light and dark theme and the KeyConnect favicon, set only through LiteLLM's configuration. The theme follows LiteLLM's own theme toggle (default light), not `prefers-color-scheme`, because an unchanged LiteLLM reads only its toggle.
 
 #### Scenario: Admin site address and branding
 - **WHEN** the domain is `keyconnect.example.com` and an admin opens `https://gateway.keyconnect.example.com`
 - **THEN** LiteLLM's admin site loads with the KeyConnect logo and favicon
 - **AND** the KeyConnect web client at `https://keyconnect.example.com` is unaffected
+
+#### Scenario: Dark theme logo
+- **WHEN** an admin switches LiteLLM's theme toggle to dark
+- **THEN** the visible logo is the KeyConnect dark logo
 
 ### Requirement: Three hosts
 The proxy SHALL serve three hosts: `<domain>` (web client, `/api`, `/auth`, `/v1`), `gateway.<domain>` (LiteLLM admin site) and `kcadmin.<domain>` (Keycloak admin console). Caddy path matchers SHALL be segment-exact (for example `/api/*`).
@@ -328,15 +332,23 @@ Keycloak SHALL own people, groups and sharing rules. KeyConnect SHALL own virtua
 - **THEN** every later reconcile leaves the alias and fallback unchanged
 
 ### Requirement: KeyConnect model group guard
-On KeyConnect model groups the reconcile SHALL disable the response cache, content-modifying guardrails and any alias or fallback that crosses provider family, and SHALL log each change and raise an operator alert. Provider family is the provider that bills the account (Anthropic, OpenAI, Google, GitHub Copilot, Moonshot, Z.ai and so on).
+On KeyConnect model groups the reconcile SHALL disable content-modifying guardrails (default on, not logging-only, presidio or any mask action) and remove any alias or fallback target that crosses provider family, each logged at error, audited and alerted. Family is the model id's provider prefix (`chatgpt` is OpenAI, `gemini` Google); a bare name has none and is only logged. The plugin SHALL send every KeyConnect request with the response cache off (`no-cache`, `no-store`).
 
 #### Scenario: Cross-family fallback
 - **WHEN** an admin adds a fallback from `anthropic/claude-sonnet-4-5` to `openai/gpt-4.1` in the admin site
-- **THEN** the next reconcile disables that fallback, logs it and raises an operator alert
+- **THEN** the next reconcile removes that fallback target, logs it, writes an audit event and raises an operator alert
+
+#### Scenario: Cross-family alias and masking guardrail
+- **WHEN** an admin adds the alias `anthropic/best` to `openai/gpt-4.1`, a default-on PII mask guardrail and a logging-only guardrail
+- **THEN** the next reconcile removes the alias and turns the mask guardrail's `default_on` off, each logged, audited and alerted, and leaves the logging-only guardrail untouched
+
+#### Scenario: Guardrail change refused by LiteLLM
+- **WHEN** LiteLLM refuses to update a content-modifying guardrail
+- **THEN** the reconcile logs an error and raises an alert, writes no audit event and keeps the rest of its pass
 
 #### Scenario: Response cache enabled
-- **WHEN** an admin turns on the response cache for a KeyConnect model group
-- **THEN** the next reconcile turns it off, logs it and raises an operator alert
+- **WHEN** an admin turns on the response cache in LiteLLM
+- **THEN** two identical KeyConnect requests both reach the provider and nothing is stored in the cache
 
 ### Requirement: Reconcile every 5 minutes and after each change
 KeyConnect SHALL reconcile the LiteLLM data it owns every 5 minutes and right after each of its own changes. A conflicting edit made in LiteLLM to a KeyConnect-owned field (key limits, credentials, `kc_*` fields) SHALL be put back to KeyConnect's value and recorded as an audit event, except an admin disable through `kc_status: paused` made outside KeyConnect's write log. A key KeyConnect blocked through `/key/block` is KeyConnect-owned state, not a conflicting edit.
