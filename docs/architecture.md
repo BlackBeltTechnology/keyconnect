@@ -230,6 +230,8 @@ Public extension points (D1): `CustomLogger` hooks from `litellm_settings.callba
 | `/model/update` pop + re-add of one deployment; config-change pub/sub propagation | `router_python_core.py:11991-12045`, `config_sync_pubsub.py` | token refresh, `coordination_redis` set explicitly (2.3) | `test_2_3_router_rebuild.py::test_model_management_calls_keep_router_and_strategy` |
 | Exception attributes `failed_deployment_id`, `litellm_response_headers` | router and exception mapping | failure origin rule (2.9) | `tests/spikes/protocol` (2.9) |
 | `BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error` (patched at hooks import, `thinking_guard.py`) | `llms/base_llm/anthropic_messages/transformation.py:192` | no stripped-thinking resend on "Invalid signature in thinking" (D2) | `server/plugin/tests/unit/test_thinking_guard.py`, `tests/conformance/test_passthrough.py` (4.10) |
+| `log_post_api_call` `kwargs["original_response"]`: the raw answer text, or the Anthropic stream parser (`ModelResponseIterator`, before iteration) | `llms/anthropic/chat/handler.py:253`, `chat/transformation.py:3237`, `vertex_ai/gemini/...gemini.py:3017` | raw provider blocks for "Output items never omitted" on chat-translated providers (Anthropic, Gemini Code Assist) | `server/plugin/tests/unit/test_touchpoints.py::test_raw_anthropic_data_reaches_log_post_api_call`, `test_gemini_code_assist.py::test_raw_events_reach_log_post_api_call` |
+| Anthropic `ModelResponseIterator.chunk_parser(chunk=<raw event dict>)` called through the instance once per raw SSE event (the plugin wraps it per request) | `llms/anthropic/chat/handler.py:1448` | same | same |
 
 Reconcile alerts on any `router_settings.routing_strategy` and any `api_base` change (2.3, 2.13).
 

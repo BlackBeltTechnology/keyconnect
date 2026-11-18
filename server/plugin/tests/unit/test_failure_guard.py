@@ -168,3 +168,29 @@ def test_unrepresentable_items_through_the_responses_bridge():
     assert guard.unrepresentable({"choices": []}, Dialect.MESSAGES) is None  # chat answers carry no items
     e = guard.unrepresentable_refusal("image_generation_call", Dialect.MESSAGES)
     assert (e.type, e.code) == (guard.UNREPRESENTABLE, "502") and "image_generation_call" in e.message
+
+
+def test_unmapped_blocks_in_raw_anthropic_and_gemini_data():
+    # "Output items never omitted" for a Responses / Chat client served by Anthropic or Gemini: LiteLLM's provider
+    # parser drops a block with no chat mapping, so the plugin checks the raw provider data
+    from keyconnect_plugin.events import Dialect
+
+    def start(t):
+        return {"type": "content_block_start", "index": 0, "content_block": {"type": t}}
+
+    for t in guard.ANTHROPIC_MAPPED:
+        assert guard.unmapped_upstream(start(t)) is None
+    assert guard.unmapped_upstream(start("container_upload")) == "container_upload"
+    assert guard.unmapped_upstream(start("web_fetch_tool_result")) == "web_fetch_tool_result"  # hidden fields only
+    assert guard.unmapped_upstream({"type": "content_block_delta", "delta": {"type": "text_delta"}}) is None
+    answer = {"type": "message", "content": [{"type": "text", "text": "a"}, {"type": "mcp_tool_use", "id": "m"}]}
+    assert guard.unmapped_upstream(answer) == "mcp_tool_use"
+    parts = [{"text": "t", "thought": True, "thoughtSignature": "s"}, {"functionCall": {}}, {"inlineData": {}}]
+    assert guard.unmapped_upstream({"candidates": [{"content": {"parts": parts}}]}) is None
+    code = {"candidates": [{"content": {"parts": [{"text": "a"}, {"executableCode": {"code": "1"}}]}}]}
+    assert guard.unmapped_upstream(code) == "executableCode"
+    assert guard.unmapped_upstream({"object": "response", "output": []}) is None  # a Responses upstream
+    assert guard.unmapped_upstream("text") is None
+    e = guard.unrepresentable_refusal("container_upload", Dialect.RESPONSES, from_responses=False)
+    assert "Responses API;" in e.message and "Use the" not in e.message
+    assert "Use the" not in guard.unrepresentable_refusal("x", Dialect.CHAT, from_responses=False).message

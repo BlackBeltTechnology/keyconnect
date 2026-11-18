@@ -10,6 +10,10 @@ Responses upstream goes through LiteLLM's Responses -> chat bridge, which turns 
 for into an empty chunk. `unrepresentable` names such an item in a Responses event or a whole Responses answer;
 the deployment-level hooks (they see the upstream Responses objects) note it, the proxy-level hooks refuse with
 `unrepresentable_refusal`.
+
+The other way round (a Responses or Chat client served by Anthropic or Gemini), LiteLLM's provider parser drops
+every block it has no chat mapping for before any hook sees an answer. `unmapped_upstream` names such a block in
+the raw provider data the plugin reads through `log_post_api_call` (docs/architecture.md section 5).
 """
 
 from typing import Any
@@ -26,7 +30,33 @@ _REPRESENTABLE = {
     Dialect.CHAT: _BRIDGED | {"tool_search_call", "tool_search_output"},  # chat provider_specific_fields
     Dialect.MESSAGES: _BRIDGED,
 }
-_DIALECT_NAME = {Dialect.CHAT: "Chat Completions", Dialect.MESSAGES: "Anthropic Messages"}
+_DIALECT_NAME = {
+    Dialect.CHAT: "Chat Completions",
+    Dialect.MESSAGES: "Anthropic Messages",
+    Dialect.RESPONSES: "Responses",
+}
+# Anthropic content blocks LiteLLM's Anthropic -> chat parser (llms/anthropic/chat) carries on to the chat answer and
+# the chat -> Responses bridge (text, reasoning, tool calls, web_search_call, tool_search_output,
+# code_interpreter_call, compaction). Any other block (container_upload, mcp_tool_use, web_fetch_tool_result,
+# code_execution_tool_result, ...) is dropped by LiteLLM or kept only in hidden fields.
+ANTHROPIC_MAPPED = frozenset(
+    {
+        "text",
+        "thinking",
+        "redacted_thinking",
+        "tool_use",
+        "server_tool_use",
+        "web_search_tool_result",
+        "tool_search_tool_result",
+        "bash_code_execution_tool_result",
+        "compaction",
+    }
+)
+# Gemini part fields LiteLLM's Gemini parser (llms/vertex_ai/gemini) maps; metadata fields carry no content
+GEMINI_MAPPED = frozenset(
+    {"text", "thought", "thoughtSignature", "functionCall", "inlineData", "toolCall", "toolResponse"}
+)
+_GEMINI_METADATA = frozenset({"videoMetadata", "partMetadata", "mediaResolution"})
 
 
 def _dump(obj: Any) -> dict[str, Any]:
@@ -111,12 +141,36 @@ def unrepresentable(obj: Any, dialect: Dialect) -> str | None:
     return None
 
 
-def unrepresentable_refusal(item_type: str, dialect: Dialect) -> Exception:
+def unmapped_upstream(raw: Any) -> str | None:
+    """The first Anthropic block type or Gemini part field in raw provider data (one stream event or a whole
+    answer) that LiteLLM's translation drops."""
+    if not isinstance(raw, dict):
+        return None
+    if raw.get("type") == "content_block_start":  # Anthropic stream event
+        blocks = [raw.get("content_block") or {}]
+    elif raw.get("type") == "message":  # Anthropic answer
+        blocks = raw.get("content") or []
+    else:
+        blocks = []
+    for b in blocks:
+        if isinstance(b, dict) and b.get("type") not in ANTHROPIC_MAPPED:
+            return str(b.get("type"))
+    for cand in raw.get("candidates") or []:  # Gemini answer or stream event
+        for part in ((cand or {}).get("content") or {}).get("parts") or []:
+            for field in part if isinstance(part, dict) else ():
+                if field not in GEMINI_MAPPED and field not in _GEMINI_METADATA:
+                    return str(field)
+    return None
+
+
+def unrepresentable_refusal(item_type: str, dialect: Dialect, from_responses: bool = True) -> Exception:
+    """`from_responses`: the item came from a Responses upstream, so the Responses API would carry it."""
     message = (
         f"The provider returned an output item of type '{item_type}' that has no form in the "
-        f"{_DIALECT_NAME.get(dialect, str(dialect))} API; the response was stopped instead of omitting it. "
-        "Use the Responses API (openai-responses) for this request."
+        f"{_DIALECT_NAME.get(dialect, str(dialect))} API; the response was stopped instead of omitting it."
     )
+    if from_responses and dialect != Dialect.RESPONSES:
+        message += " Use the Responses API (openai-responses) for this request."
     return failure.refusal(502, UNREPRESENTABLE, message)
 
 

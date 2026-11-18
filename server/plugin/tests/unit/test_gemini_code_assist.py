@@ -172,3 +172,27 @@ async def test_reasoning_effort_maps_to_thinking_config(fake):
     (req,) = fake.calls
     gen = json.loads(req.content)["request"]["generationConfig"]
     assert gen["thinkingConfig"] == {"thinkingBudget": 1024, "includeThoughts": True}
+
+
+async def test_raw_events_reach_log_post_api_call(fake, monkeypatch):
+    # "Output items never omitted": the plugin checks raw Gemini parts LiteLLM's parser drops; it reads the answer
+    # body (LiteLLM's transform_response) or wraps the stream parser handed to `log_post_api_call`
+    from litellm.integrations.custom_logger import CustomLogger
+
+    seen: list = []
+
+    class Rec(CustomLogger):
+        def log_post_api_call(self, kwargs, response_obj, start_time, end_time):
+            raw = kwargs.get("original_response")
+            if isinstance(raw, str) and raw.startswith("{"):
+                seen.append(json.loads(raw))
+            elif callable(parse := getattr(raw, "chunk_parser", None)):
+                raw.chunk_parser = lambda chunk, _p=parse: (seen.append(chunk), _p(chunk))[1]
+
+    monkeypatch.setattr(litellm, "callbacks", [Rec()])
+    await call(HI)
+    assert seen and seen[-1]["candidates"][0]["content"]["parts"][0] == THOUGHT
+    seen.clear()
+    async for _ in await call(HI, stream=True):
+        pass
+    assert [e["candidates"][0]["content"]["parts"][0] for e in seen] == [THOUGHT, {"text": "Hello"}, {"text": " world"}]

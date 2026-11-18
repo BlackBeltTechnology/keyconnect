@@ -1,6 +1,8 @@
 """L2 (protocol-conformance "Output items never omitted", 4.19 beyond E184): a Responses upstream item that the
 client's dialect has no form for ends the request with `keyconnect_unrepresentable_item` naming the item type,
 never a response without it. The streamed `/v1/messages` case (E184) is `tests/conformance/test_output_items.py`.
+The other way round, a Responses client on an Anthropic account: LiteLLM's Anthropic parser drops a block with no
+chat mapping; the plugin checks the raw provider data (spec "Unrepresentable item in a Responses stream").
 """
 
 import json
@@ -11,7 +13,7 @@ from kcfixtures import FAKE_INTERNAL
 from kcstack import LITELLM, ROOT
 
 sys.path.insert(0, str(ROOT / "tests/conformance"))
-from streams import responses_sse
+from streams import claude_answer, claude_sse, responses_sse
 
 URL = LITELLM["a"]
 TEXT = {
@@ -92,3 +94,61 @@ def test_unrepresentable_item_ends_a_chat_stream_with_an_error_chunk(kc, fake):
     assert any(c.get("choices") and c["choices"][0]["delta"].get("content") == "first" for c in chunks), chunks
     assert "error" in chunks[-1] and "image_generation_call" in json.dumps(chunks[-1]), chunks[-3:]
     assert not any(c.get("choices") and c["choices"][0].get("finish_reason") for c in chunks), chunks
+
+
+UPLOAD = {"type": "container_upload", "file_id": "file_1"}
+ANTHROPIC = {"model": "anthropic/{aid}", "api_base": FAKE_INTERNAL, "api_key": "fake"}
+
+
+def _claude_account(kc):
+    return kc.account("C", kc.id("ana"), "platform", litellm_params=ANTHROPIC, provider="anthropic", family="anthropic")
+
+
+def test_responses_stream_from_anthropic_with_an_unmapped_block_ends_with_response_failed(kc, fake):
+    ben = kc.user("ben", "platform")
+    aid = _claude_account(kc)
+    sse = claude_sse([{"type": "text", "text": "first"}], stop="end_turn")
+    at = len(sse) - 2  # before message_delta
+    block = [
+        {"event": "content_block_start", "data": {"type": "content_block_start", "index": 1, "content_block": UPLOAD}},
+        {"event": "content_block_stop", "data": {"type": "content_block_stop", "index": 1}},
+    ]
+    fake.set(aid, sse=[*sse[:at], *block, *sse[at:]])
+    body = {"model": kc.model, "stream": True, "input": "upload"}
+    events = []
+    with httpx.stream(
+        "POST", f"{URL}/v1/responses", headers={"Authorization": f"Bearer {kc.key(ben)}"}, json=body, timeout=60
+    ) as r:
+        assert r.status_code == 200, r.read()
+        for line in r.iter_lines():
+            if line.startswith("data:") and line[5:].strip() != "[DONE]":
+                events.append(json.loads(line[5:]))
+    upstream = [x["path"] for x in fake.requests() if x["body"].get("model") == aid]
+    assert upstream and all(p.endswith("/v1/messages") for p in upstream), upstream  # served by Anthropic
+    types = [e.get("type") for e in events]
+    assert "response.output_text.delta" in types, types  # what came before still arrives
+    assert "response.completed" not in types, types
+    assert types[-1] in ("response.failed", "error") and "container_upload" in json.dumps(events[-1]), events[-2:]
+
+
+def test_responses_answer_from_anthropic_with_an_unmapped_block_is_an_error(kc, fake):
+    ben = kc.user("ben", "platform")
+    aid = _claude_account(kc)
+    fake.set(aid, body=claude_answer([{"type": "text", "text": "first"}, UPLOAD], stop="end_turn"))
+    r = httpx.post(
+        f"{URL}/v1/responses",
+        headers={"Authorization": f"Bearer {kc.key(ben)}"},
+        json={"model": kc.model, "input": "upload"},
+        timeout=60,
+    )
+    assert r.status_code == 502 and "container_upload" in r.text, r.text
+    assert r.json()["error"]["type"] == "keyconnect_unrepresentable_item", r.text
+    # mapped blocks answer normally
+    fake.set(aid, body=claude_answer([{"type": "text", "text": "first"}], stop="end_turn"))
+    r = httpx.post(
+        f"{URL}/v1/responses",
+        headers={"Authorization": f"Bearer {kc.key(ben)}"},
+        json={"model": kc.model, "input": "hi"},
+        timeout=60,
+    )
+    assert r.status_code == 200 and "first" in r.text, r.text

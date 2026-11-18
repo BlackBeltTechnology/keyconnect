@@ -185,6 +185,9 @@ class GeminiCodeAssist(CustomLLM):
                 if r.status_code >= 400:
                     _raise_for(r, (await r.aread()).decode(errors="replace"))
                 parser = ModelResponseIterator(streaming_response=None, sync_stream=False, logging_obj=logging_obj)
+                # as LiteLLM's Anthropic provider does: callbacks get the parser that sees every raw event, so the
+                # plugin can refuse a part LiteLLM's parser drops ("Output items never omitted")
+                logging_obj.post_call(input=messages, api_key="", original_response=parser)
                 async for line in r.aiter_lines():
                     if not line.startswith("data:"):
                         continue

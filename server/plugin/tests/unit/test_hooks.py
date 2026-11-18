@@ -1,6 +1,7 @@
 """L1: the LiteLLM callback end to end against an in-memory redis-kc and a stub router."""
 
 import asyncio
+import json
 import time
 from types import SimpleNamespace
 
@@ -830,3 +831,74 @@ async def test_e184_fast_stream_logged_before_the_iterator_hook_still_ends_with_
     assert ei.value.type == "keyconnect_unrepresentable_item"
     (ev,) = await events(gw.r)
     assert (ev.error_type, ev.account_id) == ("keyconnect_unrepresentable_item", "A")  # the provider answered
+
+
+class _RawParser:
+    """Stands in for LiteLLM's Anthropic / Gemini stream parser: `chunk_parser` is called once per raw event."""
+
+    def chunk_parser(self, chunk):
+        return {"parsed": chunk.get("type")}
+
+
+async def test_responses_stream_from_anthropic_with_an_unmapped_block_ends_with_the_error(gw):
+    # spec "Unrepresentable item in a Responses stream": LiteLLM's Anthropic parser drops the block; the plugin sees
+    # the raw events through the parser LiteLLM hands to `log_post_api_call`, the terminal event is never sent
+    data, _ = await call(gw, stream=True)  # /v1/responses
+    parser = _RawParser()
+    gw.h.log_post_api_call({"litellm_call_id": "req-1", "original_response": parser}, None, None, None)
+
+    class Ev:
+        def __init__(self, t):
+            self.type = t
+
+    async def upstream():
+        assert parser.chunk_parser({"type": "content_block_start", "content_block": {"type": "text"}}) == {
+            "parsed": "content_block_start"
+        }
+        yield Ev("response.output_text.delta")
+        parser.chunk_parser({"type": "content_block_start", "content_block": {"type": "container_upload"}})
+        yield Ev("response.output_item.done")
+        yield Ev("response.completed")
+
+    got = []
+    with pytest.raises(Exception) as ei:
+        async for chunk in gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data):
+            got.append(chunk)
+    assert [c.type for c in got] == ["response.output_text.delta", "response.output_item.done"]
+    assert ei.value.type == "keyconnect_unrepresentable_item" and "container_upload" in ei.value.message
+    assert "Use the" not in ei.value.message
+    (ev,) = await events(gw.r)
+    assert (ev.status_class, ev.error_type) == ("gateway_refusal", "keyconnect_unrepresentable_item")
+
+
+async def test_responses_answer_from_anthropic_with_an_unmapped_block_is_an_error_object(gw):
+    data, _ = await call(gw)
+    raw = {"type": "message", "content": [{"type": "text", "text": "a"}, {"type": "container_upload"}]}
+    gw.h.log_post_api_call({"litellm_call_id": "req-1", "original_response": json.dumps(raw)}, None, None, None)
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_post_call_success_hook(data, key(), {"object": "response", "output": [{"type": "message"}]})
+    assert ei.value.type == "keyconnect_unrepresentable_item" and "container_upload" in ei.value.message
+
+
+async def test_mapped_raw_blocks_and_native_messages_clients_pass(gw):
+    data, _ = await call(gw)
+    raw = {"type": "message", "content": [{"type": "text", "text": "a"}, {"type": "thinking"}]}
+    gw.h.log_post_api_call({"litellm_call_id": "req-1", "original_response": json.dumps(raw)}, None, None, None)
+    gw.h.log_post_api_call({"litellm_call_id": "req-1", "original_response": "not json"}, None, None, None)
+    answer = {"object": "response", "output": [{"type": "message", "content": [{"text": "a"}]}]}
+    assert await gw.h.async_post_call_success_hook(data, key(), answer) is answer
+    # a /v1/messages client on Anthropic is passed through natively: every block reaches it
+    data, _ = await call(gw, cid="req-2", path="/v1/messages")
+    raw = {"type": "message", "content": [{"type": "container_upload"}]}
+    gw.h.log_post_api_call({"litellm_call_id": "req-2", "original_response": json.dumps(raw)}, None, None, None)
+    assert "req-2" not in gw.h.dropped and "req-1" not in gw.h.dropped
+
+
+async def test_messages_client_on_gemini_with_an_unmapped_part_is_refused(gw):
+    # LiteLLM serves /v1/messages on Gemini through its chat adapter, which drops the part too
+    data, _ = await call(gw, path="/v1/messages")
+    raw = {"candidates": [{"content": {"parts": [{"text": "a"}, {"codeExecutionResult": {"output": "1"}}]}}]}
+    gw.h.log_post_api_call({"litellm_call_id": "req-1", "original_response": json.dumps(raw)}, None, None, None)
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_post_call_success_hook(data, key(), {"type": "message", "content": [{"type": "text"}]})
+    assert "codeExecutionResult" in ei.value.message

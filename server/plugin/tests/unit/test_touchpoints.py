@@ -3,13 +3,18 @@ the plugin relies on (docs/architecture.md section 5) and every `CustomLogger` h
 installed LiteLLM. A bump that removes one fails here, naming it, and the bump PR cannot merge (CI L1)."""
 
 import inspect
+import json
 import re
 from pathlib import Path
 
+import httpx
+import litellm
 import pytest
 from keyconnect_plugin import hooks
 from litellm.integrations.custom_logger import CustomLogger
+from litellm.llms.anthropic.chat.handler import ModelResponseIterator as AnthropicStreamParser
 from litellm.llms.base_llm.anthropic_messages.transformation import BaseAnthropicMessagesConfig
+from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 from litellm.router import CustomRoutingStrategyBase, Router
 
 TOUCHPOINTS = [
@@ -17,6 +22,8 @@ TOUCHPOINTS = [
     (Router, "_core_async_get_available_deployment"),
     (CustomRoutingStrategyBase, "async_get_available_deployment"),
     (BaseAnthropicMessagesConfig, "should_retry_anthropic_messages_on_http_error"),
+    (CustomLogger, "log_post_api_call"),
+    (AnthropicStreamParser, "chunk_parser"),
 ]
 
 
@@ -40,3 +47,50 @@ def test_every_touchpoint_exists_in_the_installed_litellm():
 def test_a_removed_touchpoint_is_named(monkeypatch, cls, name):
     monkeypatch.setattr(cls, name, None)  # removed upstream (may live on a base class)
     assert missing() == [f"{cls.__name__}.{name}"]
+
+
+def _sse(t: str, **d: object) -> str:
+    return f"event: {t}\ndata: {json.dumps({'type': t, **d})}\n\n"
+
+
+async def test_raw_anthropic_data_reaches_log_post_api_call(monkeypatch):
+    # "Output items never omitted": LiteLLM's Anthropic -> chat parser drops a block it has no mapping for
+    # (container_upload, mcp_tool_use, ...). The plugin sees the raw data through `log_post_api_call`: the answer
+    # body as text, or the stream parser whose `chunk_parser` LiteLLM calls (by instance lookup) per raw event.
+    msg = {"id": "m", "type": "message", "role": "assistant", "model": "x", "usage": {"input_tokens": 1}}
+    upload = {"type": "container_upload", "file_id": "f"}
+    sse = (
+        _sse("message_start", message={**msg, "content": []})
+        + _sse("content_block_start", index=0, content_block=upload)
+        + _sse("content_block_stop", index=0)
+        + _sse("message_delta", delta={"stop_reason": "end_turn"}, usage={"output_tokens": 1})
+        + _sse("message_stop")
+    )
+
+    def upstream(req: httpx.Request) -> httpx.Response:
+        if json.loads(req.content).get("stream"):
+            return httpx.Response(200, content=sse.encode(), headers={"content-type": "text/event-stream"})
+        return httpx.Response(
+            200, json={**msg, "content": [{"type": "text", "text": "a"}, upload], "stop_reason": "end_turn"}
+        )
+
+    seen: list = []
+
+    class Rec(CustomLogger):
+        def log_post_api_call(self, kwargs, response_obj, start_time, end_time):
+            raw = kwargs.get("original_response")
+            if isinstance(raw, str) and raw.startswith("{"):
+                seen.append(json.loads(raw))
+            elif callable(parse := getattr(raw, "chunk_parser", None)):
+                raw.chunk_parser = lambda chunk, _p=parse: (seen.append(chunk), _p(chunk=chunk))[1]
+
+    monkeypatch.setattr(litellm, "callbacks", [Rec()])
+    client = AsyncHTTPHandler()
+    client.client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
+    kw = {"model": "anthropic/x", "messages": [{"role": "user", "content": "hi"}], "api_key": "k", "client": client}
+    await litellm.acompletion(**kw)
+    assert seen[-1]["content"][1] == upload
+    seen.clear()
+    async for _ in await litellm.acompletion(**kw, stream=True):
+        pass
+    assert {"type": "content_block_start", "index": 0, "content_block": upload} in seen

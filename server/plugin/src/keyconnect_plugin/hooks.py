@@ -14,6 +14,7 @@ Request context is process-local, keyed by `litellm_call_id` (one worker per con
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import sys
@@ -152,7 +153,8 @@ class KeyConnectHandler(CustomLogger):
         self.copy = state.Copy()
         self._copy_task: asyncio.Task | None = None
         self.ctx: dict[str, Ctx] = {}
-        self.dropped: dict[str, tuple[str, Dialect, float]] = {}  # call id -> unrepresentable item (4.19)
+        # call id -> (unrepresentable item, client dialect, started, from a Responses upstream) (4.19)
+        self.dropped: dict[str, tuple[str, Dialect, float, bool]] = {}
         self._finishing: set[asyncio.Task] = set()
 
     # ------------------------------------------------------------------ plumbing
@@ -501,8 +503,34 @@ class KeyConnectHandler(CustomLogger):
         if item_type is not None:
             # kept apart from the context: a fast stream can be logged (and its context gone) before the client's
             # iterator hook starts
-            self.dropped[ctx.call_id] = (item_type, ctx.dialect, ctx.started)
+            self.dropped[ctx.call_id] = (item_type, ctx.dialect, ctx.started, True)
             log.warning("unrepresentable output item: call=%s type=%s", ctx.call_id, item_type)
+
+    def _note_unmapped(self, ctx: Ctx, raw: Any) -> None:
+        if ctx.dialect == Dialect.MESSAGES and not (isinstance(raw, dict) and "candidates" in raw):
+            return  # a /v1/messages client on Anthropic is passed through natively: every block reaches it
+        if ctx.call_id not in self.dropped and (item_type := guard.unmapped_upstream(raw)) is not None:
+            self.dropped[ctx.call_id] = (item_type, ctx.dialect, ctx.started, False)
+            log.warning("unmapped upstream block: call=%s type=%s", ctx.call_id, item_type)
+
+    def log_post_api_call(self, kwargs, response_obj, start_time, end_time):
+        """Raw provider data for the chat-translated providers (Anthropic, Gemini; architecture.md section 5):
+        the answer body as text, or the stream parser LiteLLM calls once per raw event (wrapped here, the stream has
+        not started yet)."""
+        ctx = self.ctx.get(str((kwargs or {}).get("litellm_call_id") or ""))
+        if ctx is None:
+            return
+        raw = kwargs.get("original_response")
+        if isinstance(raw, str) and raw.startswith("{"):
+            with contextlib.suppress(ValueError):
+                self._note_unmapped(ctx, json.loads(raw))
+        elif callable(parse := getattr(raw, "chunk_parser", None)):
+
+            def chunk_parser(chunk: Any, _parse: Any = parse) -> Any:
+                self._note_unmapped(ctx, chunk)
+                return _parse(chunk)
+
+            raw.chunk_parser = chunk_parser
 
     async def async_post_call_streaming_deployment_hook(self, request_data, response_chunk, call_type):
         self._note_unrepresentable(request_data, response_chunk)
@@ -514,7 +542,7 @@ class KeyConnectHandler(CustomLogger):
 
     def _check_unrepresentable(self, call_id: str) -> None:
         if (d := self.dropped.get(call_id)) is not None:
-            raise guard.unrepresentable_refusal(d[0], d[1])
+            raise guard.unrepresentable_refusal(d[0], d[1], d[3])
 
     async def async_post_call_success_hook(self, data, user_api_key_dict, response):
         self._check_unrepresentable(str(data.get("litellm_call_id") or ""))
