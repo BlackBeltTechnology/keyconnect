@@ -76,7 +76,8 @@ def test_live_secrets_never_reach_fork_pull_requests():
         for name, job in yaml.safe_load(f.read_text())["jobs"].items():
             if "secrets.KC_LIVE_" in yaml.safe_dump(job):
                 assert job.get("environment") == "conformance-live", (f.name, name)
-                assert "secrets.KC_LIVE_" not in yaml.safe_dump(job["steps"][:-1]), (f.name, name)
+                holders = [s for s in job["steps"] if "secrets.KC_LIVE_" in yaml.safe_dump(s)]
+                assert all("KC_CONFORMANCE_LIVE=1" in s.get("run", "") for s in holders), (f.name, name)
     job = load("conformance-live.yml")["jobs"]["live"]
     guard = job["if"].replace(" ", "")
     assert guard == (

@@ -74,9 +74,16 @@ jobs:
       - run: ./ops/dev-env.sh
       - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
       - run: npm ci --prefix tests/conformance
-      - run: KC_STACK_UP=1 KC_CONFORMANCE_LIVE=1 uv run --with pytest-rerunfailures pytest tests/conformance --reruns 2
+      - run: >-
+          KC_STACK_UP=1 KC_CONFORMANCE_LIVE=1 uv run --with pytest-rerunfailures pytest tests/conformance --reruns 2
+          --junitxml=live.xml
+        continue-on-error: true  # the next step decides: a family's openai-responses failure lists it, others block
         env:  # every dedicated live account the suite reads via live_secret("...")
           KC_LIVE_CLAUDE_OAT: ${{ secrets.KC_LIVE_CLAUDE_OAT }}
+      - name: Families failing openai-responses -> "use chat completions for <family>"; any other failure blocks
+        run: python3 .github/scripts/conformance_families.py live.xml chat-completions-families.json
+      - uses: actions/upload-artifact@v4
+        with: { name: chat-completions-families, path: chat-completions-families.json }
 
   images:
     # nothing is published before the full file set is verified and both conformance suites passed
@@ -101,6 +108,10 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Families on the chat completions fallback (baked into the api image)
+        if: matrix.name == 'api'
+        uses: actions/download-artifact@v4
+        with: { name: chat-completions-families, path: ops/api }
       - name: Seed a CI .env with canary secrets (secrets outside images, X438)
         run: |
           ./ops/dev-env.sh

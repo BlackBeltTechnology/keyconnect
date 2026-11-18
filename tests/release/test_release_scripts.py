@@ -128,3 +128,33 @@ def test_release_set_manifest_or_flipped_byte_fails(tmp_path):
     f.write_bytes(b"X" + f.read_bytes()[1:])
     r = py("check_release_set.py", str(d), "0.9.0")
     assert "unexpected: latest.json" in r.stdout and "SHA256SUMS mismatch: KeyConnect_0.9.0_arm64.AppImage" in r.stdout
+
+
+# ---- chat completions families (4.29)
+
+
+def _junit(tmp_path: Path, failed: list[str]) -> str:
+    names = [f"test_one_openai_responses_entry_answers_every_family[{f}]" for f in ("claude", "kimi", "glm")]
+    names += ["test_gemini_three_tool_turns_over_chat_completions"]
+    cases = "".join(
+        f'<testcase classname="test_families" name="{n}">{"<failure message='x'/>" if n in failed else ""}</testcase>'
+        for n in names
+    )
+    p = tmp_path / "live.xml"
+    p.write_text(f"<testsuites><testsuite>{cases}</testsuite></testsuites>")
+    return str(p)
+
+
+def test_failing_family_responses_run_is_listed_others_block(tmp_path):
+    out = tmp_path / "families.json"
+    kimi = "test_one_openai_responses_entry_answers_every_family[kimi]"
+    r = py("conformance_families.py", _junit(tmp_path, [kimi]), str(out))
+    assert r.returncode == 0 and json.loads(out.read_text()) == ["Kimi"], r.stdout
+    r = py("conformance_families.py", _junit(tmp_path, []), str(out))
+    assert r.returncode == 0 and json.loads(out.read_text()) == []
+    r = py(
+        "conformance_families.py",
+        _junit(tmp_path, [kimi, "test_gemini_three_tool_turns_over_chat_completions"]),
+        str(out),
+    )
+    assert r.returncode == 1 and "gemini_three" in r.stdout and json.loads(out.read_text()) == ["Kimi"]

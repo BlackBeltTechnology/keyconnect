@@ -5,6 +5,7 @@ Docker Compose stack and operator scripts (design D16).
 | File | Purpose |
 |---|---|
 | `api/Dockerfile` | keyconnect-api image: node stage builds `server/web` → `/web`; uv sync `--package keyconnect-api` → `/venv`; non-root uid 10001; healthcheck `/healthz`. |
+| `api/chat-completions-families.json` | Families on the chat completions fallback (`[]` for dev builds; the release overwrites it from live conformance), copied to `/etc/keyconnect/` and read by `/api/web/access`. |
 | `backup/Dockerfile` | `postgres:18-alpine` + `age`; entry `backup.sh`. |
 | `backup/backup.sh` | Nightly `pg_dump -Fc` of litellm/keyconnect/keycloak, encrypted to `BACKUP_AGE_RECIPIENT`; `now` dumps once (set written as `.part`, renamed when complete), `prune` keeps 14 newest + first set of each of the 8 newest other ISO weeks (UTC, awk); failure opens / success resolves the `backup_failure` alert; `purge` (audit rows > 1 year). `BACKUP_DIR` (default `/backups`). |
 | `brand/` | LiteLLM admin site branding (WP-websec), mounted read-only at `/brand` in litellm: `logo-light.png`, `logo-dark.png` (`UI_LOGO_PATH`, `UI_LOGO_PATH_DARK`; PNG, no SVG), `favicon.ico` (`LITELLM_FAVICON_URL`). Placeholders until the KeyConnect artwork exists; keep the names. |

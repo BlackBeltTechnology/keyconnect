@@ -15,6 +15,8 @@ COPY server/plugin server/plugin
 COPY server/api server/api
 RUN uv sync --frozen --no-dev --package keyconnect-api
 COPY --from=web /web/dist /web
+# Families failing their openai-responses conformance run (release workflow; `[]` for dev builds), /api/web/access
+COPY ops/api/chat-completions-families.json /etc/keyconnect/chat-completions-families.json
 RUN useradd --system --uid 10001 kc
 USER kc
 EXPOSE 8000
