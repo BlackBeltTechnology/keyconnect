@@ -73,3 +73,4 @@ def test_app_event_sse_frame():
     assert frame == 'id: 7\nevent: ask.received\ndata: {"ask_id":"k"}\n\n'
     assert json.loads(events.publish_payload(user_id="u", event_id=7)) == {"user_id": "u", "event_id": 7}
     assert all(c.value.startswith("kc:chan:") for c in events.Channel)
+    assert events.AppEventType.ACCOUNTS_PAUSED == "accounts.paused"  # WP-sync, one owner notification

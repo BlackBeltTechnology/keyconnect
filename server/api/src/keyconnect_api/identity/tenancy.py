@@ -21,6 +21,8 @@ from ..db.models import Account, AccountCredential
 
 log = logging.getLogger("keyconnect.identity")
 _TOUCHED = "kc_identity_accounts"
+_BATCH = "kc_identity_batch"
+PAUSED_TEXT = "Your accounts are paused: your account needs exactly one group."
 
 
 def _frozen(module: str, name: str) -> Any:
@@ -84,7 +86,9 @@ async def remirror(session: AsyncSession, redis: aioredis.Redis) -> None:
 
 
 async def pause_owned(session: AsyncSession, user_id: str) -> int:
-    n = 0
+    """Pause the user's accounts: one `account.changed` state event per account and one owner notification
+    (`accounts.paused`) for the batch."""
+    paused: list[str] = []
     for a in await _owned(session, user_id):
         if a.status != "paused":
             a.status, a.paused_by = "paused", "keyconnect"
@@ -94,8 +98,17 @@ async def pause_owned(session: AsyncSession, user_id: str) -> int:
                 AppEventType.ACCOUNT_CHANGED,
                 {"account_id": str(a.id), "status": "paused", "paused_by": "keyconnect"},
             )
-            n += 1
-    return n
+            paused.append(str(a.id))
+    if paused:
+        batch = session.info.setdefault(_BATCH, uuid.uuid4().hex)
+        await notify(
+            session,
+            user_id,
+            AppEventType.ACCOUNTS_PAUSED,
+            {"account_ids": paused, "reason": "group_change", "text": PAUSED_TEXT},
+            dedupe_key=f"accounts.paused:{user_id}:{batch}",
+        )
+    return len(paused)
 
 
 async def resume_owned(session: AsyncSession, user_id: str, group_id: str) -> int:

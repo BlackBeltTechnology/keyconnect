@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from keyconnect_api.accounts import crypto, definitions
 from keyconnect_api.accounts import deployments as acc_dep
-from keyconnect_api.db.models import Account, AccountCredential, AuditEvent, OperatorAlert
+from keyconnect_api.db.models import Account, AccountCredential, AppEventRow, AuditEvent, OperatorAlert
 from keyconnect_api.identity import tenancy
 from keyconnect_api.litellm_admin import deployments as rec
 from keyconnect_api.litellm_admin.client import LiteLLMError
@@ -191,6 +191,20 @@ async def test_own_pause_from_tenancy_is_written_with_paused_by(sync, sessions, 
     assert not (await _acc(sessions, aid)).admin_disabled
     await _run(sync, sessions, ring)  # stays own
     assert not (await _acc(sessions, aid)).admin_disabled
+
+
+async def test_pause_batch_is_one_owner_notification_and_per_account_state_events(sessions, world):
+    """E316 (5.31) L1: Ana's 2 accounts paused -> 2 `account.changed` state events, 1 `accounts.paused`."""
+    ids = {await world(n=0), await world(n=1)}
+    async with sessions() as s:
+        assert await tenancy.pause_owned(s, "ana") == 2
+        assert await tenancy.pause_owned(s, "ana") == 0  # same batch: nothing new, no second notification
+        await s.commit()
+    async with sessions() as s:
+        rows = list((await s.execute(select(AppEventRow).where(AppEventRow.user_id == "ana"))).scalars())
+    assert sorted(r.type for r in rows) == ["account.changed", "account.changed", "accounts.paused"]
+    note = next(r for r in rows if r.type == "accounts.paused")
+    assert set(note.payload["account_ids"]) == {str(i) for i in ids} and note.payload["text"]
 
 
 async def test_two_of_ten_vanish_are_admin_deletes_and_failed_creation_is_retried(

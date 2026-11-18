@@ -182,6 +182,7 @@ class AppEventType(StrEnum):
     GIFT_ALMOST_GONE = "gift.almost_gone"  # {gift_id, window, used_pct}
     QUEUE_CHANGED = "queue.changed"  # {items}
     ACCOUNT_CHANGED = "account.changed"  # {account_id, status, paused_by?}
+    ACCOUNTS_PAUSED = "accounts.paused"  # {account_ids, reason, text}: one owner notification per batch
     LOGIN_REFRESH_FAILING = "login.refresh_failing"  # {account_id}
     LOGIN_EXPIRING = "login.expiring"  # {account_id, expires_ms}
     LOGIN_NEEDED = "login.needed"  # {account_id}
