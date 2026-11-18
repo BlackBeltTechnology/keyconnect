@@ -1,0 +1,121 @@
+"""L1: reconcile of KeyConnect keys and teams (litellm-admin)."""
+
+from datetime import UTC, datetime, timedelta
+
+from keyconnect_api.db.models import ApiKey, AuditEvent, GateAccessLog, Group, OperatorAlert, User
+from keyconnect_api.litellm_admin import keys as api_keys
+from keyconnect_api.litellm_admin.reconcile import UNKNOWN_ADMIN, reconcile
+from sqlalchemy import select
+
+
+async def _setup(sync, keycloak, sessions):
+    keycloak.group("G1", "platform")
+    keycloak.user("ben", "G1")
+    await sync.full()
+    async with sessions() as s:
+        g = await s.get(Group, "G1")
+        row, _ = await api_keys.create(
+            s, sync.ll, user_id="ben", group_id="G1", team_id=g.litellm_team_id, name="laptop"
+        )
+        await s.commit()
+        return row
+
+
+async def _run(sync, sessions):
+    async with sessions() as s:
+        report = await reconcile(s, sync.ll)
+        await s.commit()
+        return report
+
+
+async def _audit(sessions, action):
+    async with sessions() as s:
+        return list((await s.execute(select(AuditEvent).where(AuditEvent.action == action))).scalars())
+
+
+async def test_raised_rpm_is_put_back_with_attributed_actor(sync, keycloak, fake_litellm, sessions):
+    """P106 / X151 L1 halves (5.51, 5.93): restored to 120; actor from the gate log within 2 minutes."""
+    row = await _setup(sync, keycloak, sessions)
+    edit = datetime.now(UTC)
+    fake_litellm.keys[row.token_hash].update(rpm_limit=500, updated_at=edit.isoformat())
+    async with sessions() as s:
+        s.add(
+            GateAccessLog(
+                user_id="adm1",
+                host="gateway.example.com",
+                method="POST",
+                path="/key/update",
+                at=edit - timedelta(seconds=119),
+            )
+        )
+        await s.commit()
+    report = await _run(sync, sessions)
+    assert report.restored == [str(row.id)]
+    assert fake_litellm.keys[row.token_hash]["rpm_limit"] == 120
+    (ev,) = await _audit(sessions, "reconcile.restore")
+    assert (ev.actor, ev.before, ev.after) == ("adm1", {"rpm_limit": 500}, {"rpm_limit": 120})
+
+
+async def test_unmatched_edit_is_unknown_admin(sync, keycloak, fake_litellm, sessions):
+    row = await _setup(sync, keycloak, sessions)
+    edit = datetime.now(UTC)
+    fake_litellm.keys[row.token_hash].update(max_parallel_requests=50, updated_at=edit.isoformat())
+    async with sessions() as s:
+        s.add(
+            GateAccessLog(
+                user_id="adm1", host="gateway.example.com", method="GET", path="/", at=edit - timedelta(seconds=121)
+            )
+        )
+        await s.commit()
+    await _run(sync, sessions)
+    (ev,) = await _audit(sessions, "reconcile.restore")
+    assert ev.actor == UNKNOWN_ADMIN
+
+
+async def test_admin_unblock_of_suspended_key_is_reverted(sync, keycloak, fake_litellm, sessions):
+    """X150 L1 half (5.92)."""
+    row = await _setup(sync, keycloak, sessions)
+    keycloak.user("ben")  # no group -> suspended
+    await sync.user("ben")
+    fake_litellm.keys[row.token_hash]["blocked"] = False
+    await _run(sync, sessions)
+    assert fake_litellm.keys[row.token_hash]["blocked"] is True
+
+
+async def test_admin_deleted_key_is_revoked_not_recreated(sync, keycloak, fake_litellm, sessions):
+    """F108 L1 half (5.63): two reconciles, key stays Revoked, no /key/generate."""
+    row = await _setup(sync, keycloak, sessions)
+    del fake_litellm.keys[row.token_hash]
+    generated = len(fake_litellm.writes("/key/generate"))
+    await _run(sync, sessions)
+    await _run(sync, sessions)
+    async with sessions() as s:
+        assert (await s.get(ApiKey, row.id)).status == "revoked"
+    assert len(fake_litellm.writes("/key/generate")) == generated
+    assert len(await _audit(sessions, "reconcile.key_deleted")) == 1
+
+
+async def test_foreign_key_and_team_are_blocked_audited_alerted(sync, keycloak, fake_litellm, sessions):
+    """X140 L1 half (5.82)."""
+    await _setup(sync, keycloak, sessions)
+    fake_litellm.keys["foreign"] = {"token": "foreign", "team_id": None, "blocked": False, "metadata": {}}
+    fake_litellm.keys["ui"] = {"token": "ui", "team_id": "litellm-dashboard", "blocked": False, "metadata": {}}
+    fake_litellm.teams["t-foreign"] = {"team_id": "t-foreign", "team_alias": "rogue", "metadata": {}}
+    report = await _run(sync, sessions)
+    assert report.foreign_keys == ["foreign"] and report.foreign_teams == ["t-foreign"]
+    assert fake_litellm.keys["foreign"]["blocked"] and not fake_litellm.keys["ui"]["blocked"]
+    assert fake_litellm.teams["t-foreign"]["blocked"]
+    assert len(await _audit(sessions, "reconcile.foreign_key_blocked")) == 1
+    async with sessions() as s:
+        assert len(list((await s.execute(select(OperatorAlert))).scalars())) == 1
+    second = await _run(sync, sessions)
+    assert second.foreign_keys == [] and second.foreign_teams == []
+
+
+async def test_clean_state_changes_nothing(sync, keycloak, fake_litellm, sessions):
+    await _setup(sync, keycloak, sessions)
+    writes = len([c for c in fake_litellm.calls if c[0] == "POST"])
+    report = await _run(sync, sessions)
+    assert report.restored == [] and len([c for c in fake_litellm.calls if c[0] == "POST"]) == writes
+    async with sessions() as s:
+        assert (await s.get(User, "ben")).group_id == "G1"

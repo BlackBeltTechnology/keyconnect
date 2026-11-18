@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from .. import audit
 from ..db.models import Group, Membership, OperatorAlert, User
 from ..litellm_admin import keys as api_keys
+from ..litellm_admin import reconcile as reconcile_mod
 from ..litellm_admin import seats
 from ..litellm_admin.client import LiteLLM
 from ..litellm_admin.teams import ensure_team
@@ -123,6 +124,13 @@ class Sync:
             await session.commit()
         return seated
 
+    async def reconcile(self) -> reconcile_mod.Report:
+        """Keys and teams back to KeyConnect's desired state (litellm-admin)."""
+        async with self._lock, self.sessions() as session:
+            report = await reconcile_mod.reconcile(session, self.ll, self.redis)
+            await session.commit()
+        return report
+
     async def groups(self, report: Report | None = None) -> Report:
         report = report or Report()
         snaps = await self.kc.groups()
@@ -192,6 +200,7 @@ class Sync:
             try:
                 report = await self.full()
                 log.info("membership sync: %d users, %d changed", report.users, len(report.changed))
+                await self.reconcile()
             except KeycloakUnavailable as e:
                 log.warning("membership sync skipped, Keycloak unavailable: %s", e)
                 wait = min(retry_s, interval_s)

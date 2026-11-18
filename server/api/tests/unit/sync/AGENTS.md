@@ -8,3 +8,5 @@ L1 tests for identity and litellm_admin. Postgres via Docker (skipped without it
 | `test_sync_rules.py` | Sharing rules validation (5.12, 5.83), HMAC verify (5.36), `derive_state`. |
 | `test_sync_membership.py` | Teams, keys, suspend/restore, move, disable, replay, subgroup, group delete, rules alert, rehydrate, revoke idempotent / LiteLLM down. |
 | `test_sync_events_route.py` | `/internal/keycloak-events`: signed event re-reads the user, unsigned/tampered 401 + log, group events resync, unset secret rejects. |
+| `test_sync_seats.py` | Seats: 5th admin seated, 6th refused until #2 loses the role, failed delete blocks the next seat (G40), members never users. |
+| `test_sync_reconcile.py` | Reconcile: rpm restore + actor attribution (±2 min / unknown), admin unblock reverted, deleted key revoked not recreated, foreign key/team blocked + alert, clean state no writes. |

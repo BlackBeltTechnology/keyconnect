@@ -142,6 +142,9 @@ class FakeLiteLLM:
         if path == "/team/update":
             self.teams[body["team_id"]].update(body)
             return httpx.Response(200, json=self.teams[body["team_id"]])
+        if path == "/team/block":
+            self.teams[body["team_id"]]["blocked"] = True
+            return httpx.Response(200, json=self.teams[body["team_id"]])
         if path == "/user/list":
             return httpx.Response(200, json={"users": list(self.users.values())})
         if path == "/user/new":
