@@ -1,4 +1,37 @@
 # WP-release build log
+## Run 5 — state at hand-off
+### Ticked (1)
+13.43 (workflow side + local flake-policy run; see below).
+### Built this run (WP-gateway-conformance requests 4.3/4.23/4.30/4.31)
+- `release.yml`: new jobs `conformance` (recorded suite on a fresh CI stack, no secrets, no reruns: output-drop tests
+  included) and `conformance-live` (environment `conformance-live`, same steps as conformance-live.yml, `--reruns 2`,
+  `KC_LIVE_CLAUDE_OAT` from secrets into the pytest step only). Both are in `needs` of `images` and `publish`, so a
+  failed live or recorded suite publishes nothing. Two jobs (not one live job running everything) so a deterministic
+  recorded failure is never masked by reruns; they run in parallel with the desktop builds.
+- `conformance-live.yml` job `live`: fork guard `if: github.event_name != 'pull_request' ||
+  github.event.pull_request.head.repo.full_name == github.repository` (fork PRs never start the job, never reach the
+  environment); `KC_LIVE_CLAUDE_OAT: ${{ secrets.KC_LIVE_CLAUDE_OAT }}` on the pytest step.
+- `tests/release/test_release_workflows.py`: release gates (recorded + live before images/publish), `KC_LIVE_*`
+  secrets only in `conformance-live`-environment jobs and only in their last (pytest) step, exact fork guard, and
+  13.43's flake policy run for real (`uv run --no-project --with pytest-rerunfailures ... --reruns 2` on generated
+  fail-pass / fail-fail-pass / fail-fail-fail tests -> PASSED, PASSED, FAILED, exit 1).
+- `tests/conformance/test_workflow_gates.py` (WP-gateway-conformance's): removed the 4 strict xfails and the now
+  unused `import pytest` (they XPASS = fail otherwise). All 5 pass. Tell WP-gateway-conformance: tick 4.3, 4.23,
+  4.30, 4.31 (their task lines, not ticked by me).
+- actionlint (`docker run --rm rhysd/actionlint:latest`): clean. `tests/release` + workflow gates: 45 passed.
+### Decisions
+- 13.43 ticked on the local evidence: flake outcomes run with the exact rerun plugin/flag; "Renovate PR without
+  approval gets 0 secrets" = secrets only referenced in `conformance-live`-environment jobs + fork guard. Still to
+  observe on GitHub once: environment `conformance-live` has a required reviewer and secret `KC_LIVE_CLAUDE_OAT`; an
+  unapproved PR run stays waiting with no secrets.
+### Next (in order)
+1. GitHub remote needed for the rest of group 13: 13.2 (tag build), 13.32/13.33/13.35 (on the first release),
+   13.42 (branch protection: required `ci / stack` + `conformance-live / live`), 13.4 section 2 (ghcr + cosign
+   verify after the first release). Setup steps in Run 4 "Open, with how to run" below. 14.1/14.2: parent's.
+### Notes
+- Full `uv run pytest server` not rerun: this run touched only `.github/`, `tests/release`, one conformance test file
+  and docs (no server code). No slot used.
+
 ## Run 4 — state at hand-off
 ### Ticked (3)
 13.18, 3.59 (L2 `tests/integration/test_release_compat.py`, green twice on slot 2), 13.1 (local staging). Also:

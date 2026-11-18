@@ -1,7 +1,7 @@
 # Release on a version tag (release-deployment, design D16). The ONLY workflow that sees signing secrets: every
 # signing step runs in the protected `release` environment (secrets: cosign keyless via OIDC, APPLE_*, WINDOWS_*,
 # GPG_*, TAURI_SIGNING_*). Order: version + enterprise scan + dependency audit; desktop builds on native runners ->
-# sign-set (GPG, SHA256SUMS, file-set check) -> images (LiteLLM hash check before push, cosign) -> publish
+# sign-set (GPG, SHA256SUMS, file-set check); conformance recorded (incl. output-drop tests) and live -> images (LiteLLM hash check before push, cosign) -> publish
 # (keyconnect-installers image, GitHub release with rollback notes). Nothing is pushed before sign-set passes. CI builds no update manifest (keyconnect-api builds it).
 name: release
 on:
@@ -45,8 +45,42 @@ jobs:
       - name: Fail on high or critical
         run: python3 .github/scripts/audit_gate.py osv.json
 
+  conformance:
+    # Recorded suite (fake provider; output-drop tests included) on the tagged code. No secrets.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: uv sync --all-packages --all-groups --frozen
+      - run: ./ops/dev-env.sh
+      - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
+      - run: npm ci --prefix tests/conformance
+      - run: KC_STACK_UP=1 uv run pytest tests/conformance
+
+  conformance-live:
+    # Same as conformance-live.yml's job: real providers, dedicated accounts, flake policy (2 reruns).
+    runs-on: ubuntu-24.04
+    environment: conformance-live
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: uv sync --all-packages --all-groups --frozen
+      - run: ./ops/dev-env.sh
+      - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
+      - run: npm ci --prefix tests/conformance
+      - run: KC_STACK_UP=1 KC_CONFORMANCE_LIVE=1 uv run --with pytest-rerunfailures pytest tests/conformance --reruns 2
+        env:  # every dedicated live account the suite reads via live_secret("...")
+          KC_LIVE_CLAUDE_OAT: ${{ secrets.KC_LIVE_CLAUDE_OAT }}
+
   images:
-    needs: [prepare, audit, sign-set, desktop-checklist]  # nothing is published before the full file set is verified
+    # nothing is published before the full file set is verified and both conformance suites passed
+    needs: [prepare, audit, conformance, conformance-live, sign-set, desktop-checklist]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -240,7 +274,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [prepare, images, sign-set, desktop-checklist]
+    needs: [prepare, conformance, conformance-live, images, sign-set, desktop-checklist]
     runs-on: ubuntu-24.04
     environment: release
     permissions:

@@ -1,6 +1,8 @@
 # Live conformance against real providers with dedicated accounts. Runs only in the protected
 # `conformance-live` environment (required reviewer, set in the repository settings), on demand
-# and on Renovate LiteLLM bumps. Secrets live only in that environment.
+# and on Renovate LiteLLM bumps. Secrets live only in that environment and reach only the pytest step. Pull requests
+# from forks never start the job (`if:`), so they never see an environment or its secrets. release.yml runs the same
+# live job before publishing.
 name: conformance-live
 on:
   workflow_dispatch:
@@ -13,6 +15,7 @@ permissions:
 jobs:
   live:
     runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     environment: conformance-live
     timeout-minutes: 60
     steps:
@@ -26,3 +29,5 @@ jobs:
       - run: npm ci --prefix tests/conformance
       # A failing live test is retried twice before it counts as failed (provider flakes).
       - run: KC_STACK_UP=1 KC_CONFORMANCE_LIVE=1 uv run --with pytest-rerunfailures pytest tests/conformance --reruns 2
+        env:  # every dedicated live account the suite reads via live_secret("...")
+          KC_LIVE_CLAUDE_OAT: ${{ secrets.KC_LIVE_CLAUDE_OAT }}

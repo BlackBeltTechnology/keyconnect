@@ -2,6 +2,7 @@
 (13.36), live conformance secrets only behind `conformance-live` with retries (13.43), release on tags only."""
 
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -46,6 +47,68 @@ def test_live_conformance_behind_protected_environment_with_retries():
     wf = load("conformance-live.yml")
     for job in wf["jobs"].values():
         assert job["environment"] == "conformance-live"
+    assert "--reruns 2" in (WORKFLOWS / "conformance-live.yml").read_text()
+
+
+def test_release_runs_recorded_and_live_conformance_before_publishing():
+    """4.23/4.30 (E188, X121): on a release tag the recorded suite (output-drop tests included) and the live suite
+    run before any image or installer is published; a failed live suite blocks `images` and `publish`."""
+    jobs = load("release.yml")["jobs"]
+    recorded, live = jobs["conformance"], jobs["conformance-live"]
+    assert "pytest tests/conformance" in yaml.safe_dump(recorded)
+    assert "KC_CONFORMANCE_LIVE" not in yaml.safe_dump(recorded) and "secrets." not in yaml.safe_dump(recorded)
+    assert "KC_CONFORMANCE_LIVE=1" in yaml.safe_dump(live) and "--reruns 2" in yaml.safe_dump(live)
+    assert live["environment"] == "conformance-live"
+    assert live_step_env(live)["KC_LIVE_CLAUDE_OAT"] == "${{ secrets.KC_LIVE_CLAUDE_OAT }}"
+    for publish in ("images", "publish"):
+        assert {"conformance", "conformance-live"} <= set(jobs[publish]["needs"]), publish
+
+
+def live_step_env(job: dict) -> dict:
+    (step,) = [s for s in job["steps"] if "KC_CONFORMANCE_LIVE=1" in s.get("run", "")]
+    return step.get("env", {})
+
+
+def test_live_secrets_never_reach_fork_pull_requests():
+    """4.31/13.43 (X122, X435): live account secrets exist only in jobs of the protected `conformance-live`
+    environment, are mapped only into the live pytest step, and the PR-triggered live job never starts for a fork."""
+    for f in WORKFLOWS.glob("*.yml"):
+        for name, job in yaml.safe_load(f.read_text())["jobs"].items():
+            if "secrets.KC_LIVE_" in yaml.safe_dump(job):
+                assert job.get("environment") == "conformance-live", (f.name, name)
+                assert "secrets.KC_LIVE_" not in yaml.safe_dump(job["steps"][:-1]), (f.name, name)
+    job = load("conformance-live.yml")["jobs"]["live"]
+    guard = job["if"].replace(" ", "")
+    assert guard == (
+        "github.event_name!='pull_request'||github.event.pull_request.head.repo.full_name==github.repository"
+    )
+    assert live_step_env(job)["KC_LIVE_CLAUDE_OAT"] == "${{ secrets.KC_LIVE_CLAUDE_OAT }}"
+
+
+FLAKY = """
+import pathlib
+import pytest
+
+@pytest.mark.parametrize("failures", [1, 2, 3], ids=["fail-pass", "fail-fail-pass", "fail-fail-fail"])
+def test_live(failures):
+    count = pathlib.Path(__file__).with_name(f"runs-{failures}")
+    n = int(count.read_text()) if count.exists() else 0
+    count.write_text(str(n + 1))
+    assert n >= failures, "provider flake"
+"""
+
+
+def test_live_flake_policy_retries_twice(tmp_path):
+    """13.43 (X435): with the live job's `--reruns 2` a fail-pass and a fail-fail-pass test pass, fail-fail-fail
+    fails (the run fails)."""
+    (tmp_path / "test_flaky.py").write_text(FLAKY)
+    cmd = "uv run --no-project --with pytest --with pytest-rerunfailures pytest -p no:cacheprovider -rA --reruns 2"
+    out = subprocess.run(
+        [*cmd.split(), str(tmp_path)], check=False, capture_output=True, text=True, cwd=tmp_path, timeout=300
+    )
+    assert out.returncode == 1, out.stdout + out.stderr
+    for case, result in (("fail-pass", "PASSED"), ("fail-fail-pass", "PASSED"), ("fail-fail-fail", "FAILED")):
+        assert re.search(rf"^{result} .*\[{case}\]", out.stdout, re.M), (case, out.stdout)
     assert "--reruns 2" in (WORKFLOWS / "conformance-live.yml").read_text()
 
 

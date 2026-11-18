@@ -1,13 +1,11 @@
 """Conformance gates in the GitHub workflows (protocol-conformance "Conformance suite gates every release and LiteLLM
 update", "Output-side drop tests gate releases", "Live suite accounts and flake policy"). No stack: the workflow
-files are read and the job graph checked. `.github/**` is WP-release's; the failing gates are strict xfails until
-the workflows carry them (see docs/build-log/WP-gateway-conformance.md "For WP-release")."""
+files are read and the job graph checked. `.github/**` is WP-release's."""
 
 import json
 import pathlib
 import re
 
-import pytest
 import yaml
 
 WORKFLOWS = pathlib.Path(__file__).parents[2] / ".github" / "workflows"
@@ -48,7 +46,6 @@ def test_recorded_conformance_runs_on_every_pull_request():
     assert conformance_jobs(ci["jobs"], live=False), "ci.yml runs no recorded conformance job"
 
 
-@pytest.mark.xfail(strict=True, reason="release.yml publishes without a conformance job (WP-release)")
 def test_output_drop_tests_gate_release_tags():
     # 4.23 (E188): on a release tag the output-drop tests (streaming and non-streaming) run before anything is
     # published, not only in a nightly job
@@ -59,7 +56,6 @@ def test_output_drop_tests_gate_release_tags():
         assert upstream(jobs, publish) & gate, f"release job {publish} does not need the conformance job"
 
 
-@pytest.mark.xfail(strict=True, reason="release.yml does not need the live suite before images/installers (WP-release)")
 def test_failed_live_suite_blocks_release_artifacts():
     # 4.30 (X121): release tag while the live suite failed -> image and installer jobs do not run
     jobs = load("release.yml")["jobs"]
@@ -69,7 +65,6 @@ def test_failed_live_suite_blocks_release_artifacts():
         assert upstream(jobs, publish) & live, f"release job {publish} does not need the live conformance job"
 
 
-@pytest.mark.xfail(strict=True, reason="conformance-live has no fork guard (WP-release)")
 def test_live_suite_does_not_start_for_fork_pull_requests():
     # 4.31 (X122): LiteLLM-bump PR from a fork -> the live job does not start (no environment secrets)
     jobs = load("conformance-live.yml")["jobs"]
@@ -99,7 +94,6 @@ def test_renovate_litellm_bump_triggers_the_live_suite():
     assert live["jobs"][job].get("environment") == "conformance-live"
 
 
-@pytest.mark.xfail(strict=True, reason="conformance-live does not pass the dedicated accounts' secrets (WP-release)")
 def test_live_job_gets_every_dedicated_account_secret():
     # 4.3: every dedicated live account the suite reads (`live_secret(<name>)`) is mapped from the
     # conformance-live environment's secrets into the live step
