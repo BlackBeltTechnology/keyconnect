@@ -42,12 +42,24 @@ prune() {
 alert() {
   psql -h postgres -U postgres -d keyconnect -qAt -v ON_ERROR_STOP=1 -c "$1" > /dev/null || echo "backup: alert not recorded" >&2
 }
+# WP-release: Postgres itself unreachable -> the row cannot be written, so post the failure straight to the webhook
+# (same JSON shape as keyconnect-api's sender), once per failed run.
+direct_alert() {
+  [ -n "${KEYCONNECT_ALERT_WEBHOOK_URL:-}" ] || return 0
+  body="{\"incident\": \"backup_failure\", \"status\": \"open\", \"title\": \"Nightly backup failed\", \"detail\": {\"job\": \"nightly backup\", \"postgres\": \"unreachable\"}, \"opened_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"resolved_at\": null}"
+  for wait in 1 2 4 0; do
+    wget -q -O /dev/null --header "Content-Type: application/json" --post-data "$body" "$KEYCONNECT_ALERT_WEBHOOK_URL" && return 0
+    sleep "$wait"
+  done
+  echo "backup: alert webhook unreachable" >&2
+}
 run() {
   if dump; then
     prune
     alert "update operator_alerts set resolved_at = now() where incident = 'backup_failure' and resolved_at is null"
   else
     echo "backup FAILED" >&2
+    pg_isready -q -h postgres -U postgres -t 5 || { direct_alert; return 1; }
     alert "insert into operator_alerts (incident, detail, sent_open, sent_resolved) values ('backup_failure', '{\"job\": \"nightly backup\"}', false, false) on conflict (incident) where resolved_at is null do nothing"
     return 1
   fi

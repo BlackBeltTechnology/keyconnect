@@ -175,6 +175,7 @@ services:
       PGPASSWORD: ${PG_PASSWORD_ROOT:?}
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?}
       BACKUP_AT: ${BACKUP_AT:-02:00}  # WP-release: nightly dump time (UTC)
+      KEYCONNECT_ALERT_WEBHOOK_URL: ${KEYCONNECT_ALERT_WEBHOOK_URL:-}  # WP-release: failure alert when Postgres is down
     volumes:
       - backups:/backups
     depends_on:
