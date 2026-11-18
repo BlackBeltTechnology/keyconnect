@@ -525,6 +525,12 @@ async fn check_updates(app: &AppHandle) {
 
 #[tauri::command]
 async fn status(app: AppHandle, shell: State<'_, Shell>) -> Result<Status, ()> {
+    if smoke() {
+        // Startup smoke (desktop-client "Desktop verification split"): the shell started and the bundled view ran
+        // its first command under the strict CSP.
+        println!("KeyConnect startup ok {}", crate::app_version());
+        app.exit(0);
+    }
     Ok(status_of(&app, &*shell.lock().await))
 }
 
@@ -821,6 +827,11 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
 
 /* ---------- app ---------- */
 
+/// `--smoke`: start, show the view, exit 0 once the view asked for its status (release workflow startup smoke).
+fn smoke() -> bool {
+    std::env::args().any(|a| a == "--smoke")
+}
+
 pub fn run() {
     let builder = tauri::Builder::default();
     // Must be first: a second launch with a keyconnect:// link hands it to the running app.
@@ -940,7 +951,7 @@ pub fn run() {
                     let s = shell.lock().await;
                     s.conn.is_none() || !s.settings.setup_done
                 };
-                if first_run || needs_setup {
+                if first_run || needs_setup || smoke() {
                     show(&h, None, None);
                 }
                 // Update check every 6 hours.

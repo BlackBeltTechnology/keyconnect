@@ -10,6 +10,8 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 | File | Purpose |
 |---|---|
 | `scripts/scan-binary.sh` | 12.6: `strings` scan of release binaries for `example.com`, the CI domain and CI group names (CI unit job). |
+| `scripts/startup-smoke.sh` | 12.39: runs a built binary with `--smoke` (exits 0 once the view called `status`), fails on crash or 90 s timeout; xvfb on Linux. |
+| `RELEASE-CHECKLIST.md` | Per-OS manual sign-off (12.55, 12.61, 12.64) gating publish via the `desktop-checklist` environment. |
 | `package.json` / `package-lock.json` | Tauri CLI (`npm run tauri -- build`), Playwright + axe for `e2e/`. |
 | `e2e/playwright.config.ts` | Serves `ui/` statically on 127.0.0.1:4798; projects dark, light, contrast. |
 | `e2e/view.spec.ts` | L3 view checks (12.4, 12.15, 12.17, 12.21, 12.24, 12.34, 12.56, 12.40, 12.44, 12.57, 12.58, 12.60, 12.63, 12.69); `kcBridge.emit` pushes shell events. |
@@ -33,7 +35,7 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 | `src-tauri/src/session.rs` | Flows without Tauri types: `discover`, `resume` (app start, must-update latch), `sign_in` (device label to `PUT /api/app/device`), `sign_out` (revoke retried while offline). |
 | `src-tauri/src/settings.rs` | Settings file in the app config dir (server, issuer, used servers, label, theme, last event id); never a token. |
 | `src-tauri/src/sharing.rs` | Slider and amount rules (limit min/max, snap, round down, give range, ask and dollar options, gift bar). |
-| `src-tauri/src/shell.rs` | Tauri glue: tray + menu (Linux menu carries every action), popover placement, commands for the view, deep link, notifications with actions, updater (deb/rpm notice), autostart. |
+| `src-tauri/src/shell.rs` | Tauri glue (`--smoke`: exit 0 after the view's first `status`): tray + menu (Linux menu carries every action), popover placement, commands for the view, deep link, notifications with actions, updater (deb/rpm notice), autostart. |
 | `src-tauri/src/tokens.rs` | Keychain / memory secret stores, `Tokens` with single-flight refresh and memory-only fallback notice. |
 | `src-tauri/src/tray.rs` | Tray menu model. |
 | `src-tauri/src/updates.rs` | Update decision (numeric, no downgrade) and deb/rpm no-self-update rule. |
