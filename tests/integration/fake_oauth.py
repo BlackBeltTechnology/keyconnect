@@ -154,7 +154,10 @@ class FakeOAuth:
         @app.post("/_control/device")
         async def _device(request: Request) -> dict:
             b = await request.json()
-            fake.device_approve(b["user_code"], b.get("account", "acct-1"), b.get("pending", 0))
+            if "answers" in b:
+                fake.device_script(b["user_code"], b["answers"])
+            else:
+                fake.device_approve(b["user_code"], b.get("account", "acct-1"), b.get("pending", 0))
             return {}
 
         @app.get("/_control/tokens")
@@ -166,8 +169,8 @@ class FakeOAuth:
             }
 
         @app.get("/_control/calls")
-        async def _calls() -> list:
-            return [{k: v for k, v in c.items() if k != "t"} for c in fake.calls]
+        async def _calls(raw: int = 0) -> list:
+            return [c if raw else {k: v for k, v in c.items() if k != "t"} for c in fake.calls]
 
         @app.post("/{path:path}")
         async def post(path: str, request: Request) -> JSONResponse:
@@ -257,6 +260,8 @@ def _tls_files(out: str, host: str) -> tuple[str, str]:
     import ipaddress
     import pathlib
 
+    if all(pathlib.Path(out, f).exists() for f in ("cert.pem", "key.pem", "bundle.pem")):
+        return str(pathlib.Path(out, "cert.pem")), str(pathlib.Path(out, "key.pem"))  # api already trusts it
     import certifi
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization

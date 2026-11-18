@@ -2,7 +2,7 @@
 fake OAuth server over TLS (`accounts_compose.yaml` overlay; skipped without it). Provider definitions
 point at the fake through a higher-version `provider_definitions` row per test run (definitions are data).
 
-Tasks 6.8, 6.9, 6.12, 6.15, 6.35, 6.44.
+Tasks 6.8, 6.9, 6.12, 6.15, 6.35, 6.43, 6.44, 6.52.
 """
 
 import asyncio
@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 import subprocess
+import time
 import uuid
 from urllib.parse import parse_qs, urlsplit
 
@@ -17,7 +18,9 @@ import httpx
 import pytest
 from kcstack import COMPOSE, PROXY, ROOT, wait_until
 from test_sync_events import full_sync
-from test_websec_bff import admin, desktop_token, group, user  # noqa: F401  (fixtures)
+from test_websec_bff import admin as _admin_module
+from test_websec_bff import desktop_token, user  # noqa: F401  (fixture)
+from test_websec_bff import group as _group_module
 
 APP = {"X-KeyConnect-App": "1.0.0"}
 FAKE_OAUTH = "https://fake-oauth:9443"
@@ -88,6 +91,11 @@ async def main():
                           "audits": audits}))
 asyncio.run(main())
 """
+
+
+# websec's admin/group are module-scoped; the Keycloak admin token lasts 60 s, longer than this module
+admin = pytest.fixture(_admin_module.__wrapped__)
+group = pytest.fixture(_group_module.__wrapped__)
 
 
 @pytest.fixture(scope="module")
@@ -223,3 +231,46 @@ def test_6_44_same_redirect_posted_twice_in_parallel(ben, fo):
     assert len(ok) == 1, [r.text for r in rs]
     assert len(_db(ben.uid)["accounts"]) == before + 1
     assert len([c for c in fo.get("/_control/calls").json() if c["kind"] == "code"]) == 1
+
+
+def test_6_43_stalled_code_exchange_aborts_at_30_s(ben, fo):
+    fo.post("/_control/script", json={"kind": "code", "answers": [], "delay_s": 35})
+    st = ben.post("/api/app/logins", json={"provider_id": "claude"}).json()
+    url = _approve(fo, st["authorize_url"], f"acct-{uuid.uuid4().hex[:6]}")
+    t0 = time.monotonic()
+    r = ben.post(f"/api/app/logins/{st['login_id']}/redirect", json={"redirect_url": url})
+    took = time.monotonic() - t0
+    fo.post("/_control/script", json={"kind": "code", "answers": [], "delay_s": 0})
+    assert 29 <= took < 34, (took, r.text)
+    assert r.status_code >= 400 or r.json()["status"] == "failed", r.text
+    assert _db(ben.uid) == {"accounts": [], "ciphertexts": [], "audits": _db(ben.uid)["audits"]}
+    assert "access_token" not in r.text and "sk-ant-oat" not in r.text
+
+
+def _device(ben, fo, answers: list[str]) -> dict:
+    st = ben.post("/api/app/logins", json={"provider_id": "copilot"}).json()
+    fo.post("/_control/device", json={"user_code": st["device"]["user_code"], "answers": answers})
+    return st
+
+
+def _status(ben, st) -> dict:
+    return ben.get(f"/api/app/logins/{st['login_id']}").json()
+
+
+def test_6_52_slow_down_adds_5_s(ben, fo):
+    st = _device(ben, fo, ["slow_down", "access_denied"])
+    assert wait_until(lambda: _status(ben, st)["status"] == "denied", timeout=40, interval=1)
+    polls = [c["t"] for c in fo.get("/_control/calls?raw=1").json() if c["kind"] == "device_poll"]
+    assert len(polls) == 2 and polls[1] - polls[0] >= 10 - 0.5
+    assert _status(ben, st)["message"] == "Sign-in was denied"
+
+
+def test_6_52_expired_code_stops_polling(ben, fo, clock):
+    st = _device(ben, fo, ["authorization_pending"] * 1000)
+    clock.advance(901)
+    assert wait_until(lambda: _status(ben, st)["status"] == "expired", timeout=20, interval=1)
+    assert _status(ben, st)["message"] == "The code expired, start again"
+    n = len([c for c in fo.get("/_control/calls").json() if c["kind"] == "device_poll"])
+    time.sleep(12)
+    assert len([c for c in fo.get("/_control/calls").json() if c["kind"] == "device_poll"]) == n
+    assert _db(ben.uid)["accounts"] == []
