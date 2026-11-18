@@ -584,3 +584,49 @@ gate's sign-in redirect.
   `tests/unit/test_db.py`, `tests/unit/test_migrations.py` (unchanged from run 9).
 - `tasks.md` working tree carries another WP's unticks (3.33, 5.52-5.59, 5.63-5.67, 5.99) - not committed by me;
   my tick commits are built from HEAD + my lines only (`git update-index --cacheinfo`).
+
+## Run 11 (slot 6)
+
+### Done (ticked in tasks.md)
+10.38, 10.39, 10.52, 10.82, 3.65, 3.66, 3.51, 7.44, 7.50 (9). 4.19 built and passing, NOT ticked: its test is
+WP-gateway-conformance's strict xfail (`test_output_items.py`), told in their build log to drop it and tick.
+
+### Built
+- **4.19 output items never omitted (top priority, D2)**: `guard.unrepresentable(event_or_answer, dialect)` +
+  `unrepresentable_refusal` (502 `keyconnect_unrepresentable_item`, names the item type). The plugin now
+  implements `async_post_call_streaming_deployment_hook` (every upstream Responses event, called by LiteLLM's
+  `ResponsesAPIStreamingIterator` before the Responses -> chat bridge turns unknown items into empty chunks) and
+  `async_post_call_success_deployment_hook` (whole Responses answer). Both only note the item in
+  `handler.dropped[call_id]` (LiteLLM swallows exceptions there; the call id is in `request_data.litellm_params`
+  for streams). The proxy-level hooks refuse: success hook (non-streamed: error object), iterator hook at the
+  stream's terminal chunk or end (LiteLLM reads ahead, so content made before the item still arrives; no
+  `message_stop` / `finish_reason`). `dropped` is separate from `Ctx` because a fast stream is logged (context
+  gone) before the client's iterator hook starts. Request event: gateway_refusal, account kept (like empty output).
+  Representable through the bridge: message, function_call, custom_tool_call, reasoning (+ tool_search_* for chat).
+  L2: conformance E184 passes (--runxfail), `test_gateway_output_items.py` (non-streamed Messages, streamed chat over
+  an `openai/responses/...` deployment: last chunk `{"error":...}`). Whole `tests/conformance` on slot 6: 72 passed.
+  **Not covered**: a Responses client served by a non-Responses upstream (an Anthropic block with no Responses
+  form): no deployment hook sees chat-level stream chunks; would need another seam (spec scenario "Unrepresentable
+  item in a Responses stream").
+- SSRF / fetch caps L2 (`test_gateway_fetch_caps.py` + `fake_provider/fetch_probe.py`, piped into the api
+  container): raw HTTP fake on 127.0.0.1 in the container, real policies and callers (`catalog.runtime.run_once`,
+  `kpi.insight.run_once`, `ProviderClient.usage/refresh`); seams: public-address resolver + delivering transport for
+  `outbound.fetch`, an httpx client for `ProviderClient`. Catalog at-cap uses the real models.dev body padded with
+  JSON whitespace to exactly 50,000,000 bytes (needs internet, like the stack start). ~37 s.
+  **For WP-websec:** 10.38/10.39/10.52/10.82 are green; 10.3 can proceed.
+- Unknown model price L2 (`test_gateway_unknown_price.py`): expected prices read from the served map in a fresh
+  interpreter in the LiteLLM container. Anthropic top today: $15/$75 per 1M.
+
+### Next, in order
+1. Responses-client half of "Output items never omitted" (see above) - decide a seam with the parent.
+2. Catalog L2s with the probe pattern: 3.68 (first run 999 then 1000 models: needs a slot DB with no accepted
+   copy - run on a fresh slot volume or in a transaction-scoped copy), 3.90/3.96 (reload 500 on replica 2:
+   `catalog.reconcile` in the api container with a fault proxy, cf. WP-accounts' `litellm-fault`), 3.89, 3.41.
+3. Perf on a quiet host: 3.72, 3.73, 3.77/7.56 (plugin timing log), 3.78, 7.53-7.55.
+4. 3.95 readiness endpoint (WP-websec/WP-release), 3.16/3.67 metadata writes (WP-accounts' deployment writes),
+   3.32, 3.35, 3.86, 3.87, 7.66, 7.57 (L3); 3.58/3.93 are CI (WP-release wiring).
+5. Umbrella implementation tasks 3.1-3.8, 7.2 once their tests are all ticked.
+
+### Known failures (not WP-gateway)
+- `uv run pytest server -q`: 897 passed. `ruff format --check`: api `db/models.py`, `settings.py`,
+  `tests/unit/test_db.py`, `tests/unit/test_migrations.py` (unchanged).
