@@ -9,7 +9,6 @@ mirror is written and caches/sessions are told.
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -21,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from .. import audit
 from ..db.models import Group, Membership, OperatorAlert, User
 from ..litellm_admin import keys as api_keys
+from ..litellm_admin import seats
 from ..litellm_admin.client import LiteLLM
 from ..litellm_admin.teams import ensure_team
 from . import mirror, store, tenancy
@@ -60,10 +60,8 @@ class Sync:
         ll: LiteLLM,
         redis: aioredis.Redis,
         sessions: async_sessionmaker[AsyncSession],
-        on_admin_change: Callable[[], Awaitable[None]] | None = None,
     ):
         self.kc, self.ll, self.redis, self.sessions = kc, ll, redis, sessions
-        self.on_admin_change = on_admin_change
         self._lock = asyncio.Lock()
 
     async def effects(self, session: AsyncSession, t: store.Transition, source: str) -> None:
@@ -115,9 +113,15 @@ class Sync:
             await self.effects(session, t, source)
             await session.commit()
             await self._after_commit(session, t)
-        if t.old_admin != t.new_admin and self.on_admin_change:
-            await self.on_admin_change()
+        if t.old_admin != t.new_admin or (t.old_enabled != t.new_enabled and t.new_admin):
+            await self.seats()
         return t
+
+    async def seats(self) -> list[str]:
+        async with self._lock, self.sessions() as session:
+            seated = await seats.sync_seats(session, self.ll)
+            await session.commit()
+        return seated
 
     async def groups(self, report: Report | None = None) -> Report:
         report = report or Report()
@@ -166,24 +170,19 @@ class Sync:
         async with self.sessions() as session:
             known = set((await session.execute(select(User.id))).scalars())
         ids = known | set(await self.kc.user_ids())
-        hook, self.on_admin_change = self.on_admin_change, None
-        try:
-            for uid in sorted(ids):
-                try:
-                    t = await self.user(uid, source="sync")
-                except KeycloakUnavailable:
-                    raise
-                except Exception as e:  # one bad user must not stop the backstop for everyone else
-                    log.exception("sync of user %s failed", uid)
-                    report.errors.append(f"{uid}: {e}")
-                    continue
-                report.users += 1
-                if t.changed:
-                    report.changed.append(uid)
-        finally:
-            self.on_admin_change = hook
-        if hook:
-            await hook()  # seats are re-checked on every full sync
+        for uid in sorted(ids):
+            try:
+                t = await self.user(uid, source="sync")
+            except KeycloakUnavailable:
+                raise
+            except Exception as e:  # one bad user must not stop the backstop for everyone else
+                log.exception("sync of user %s failed", uid)
+                report.errors.append(f"{uid}: {e}")
+                continue
+            report.users += 1
+            if t.changed:
+                report.changed.append(uid)
+        await self.seats()  # seats are re-checked on every full sync
         return report
 
     async def run_forever(self, interval_s: float = INTERVAL_S, retry_s: float = RETRY_S) -> None:
