@@ -55,7 +55,7 @@ const sharingLine = (a) => {
     .filter(Boolean).join(", ");
 };
 const limitBounds = (a) => ({ min: a.limit_min_pct ?? Math.max(10, Math.ceil((giftSum(a) - 1e-9) / 5) * 5), max: a.limit_max_pct ?? 80 });
-const say = (v) => `Others can use your tokens until ${v}% are used. The other ${100 - v}% stay yours unless you give away what you won't use.`;
+const say = (v, spare) => `Others can use your tokens until ${v}% are used. You are never stopped.${spare ? " Near the reset, others may also use what you likely won't." : ""}`;
 const openAsks = () => state.asks.outgoing.filter((o) => o.status === "open");
 
 /** Usage of a window: split by who used it when the server sends it, else one bar; dynamic widths set after render. */
@@ -138,7 +138,7 @@ function ownRow(a) {
       ${!shareable(a) ? "" : d.open || gives.length ? html`<div class="field">
         <div class="kv"><label for="lim-${a.id}">Don't let others go over</label><span class="mid-pct" data-out="lim-${a.id}">${d.limit}%</span></div>
         <input type="range" id="lim-${a.id}" min="${b.min}" max="${b.max}" step="5" value="${d.limit}" data-bind="limit" data-arg="${a.id}">
-        <p class="say" data-out="say-${a.id}">${say(d.limit)}</p></div>
+        <p class="say" data-out="say-${a.id}">${say(d.limit, d.spare)}</p></div>
       <label class="kv u-start u-gap3"><span><span class="u-text u-block">Give away what I won't use</span><span class="hint">Just before new tokens arrive, others can use what's left over. You couldn't use it anyway.</span></span><input type="checkbox" class="switch" ${d.spare ? "checked" : ""} data-bind="spare" data-arg="${a.id}"></label>` : html`<p class="hint">Only you can use it. Turn this on to let people in ${group()} use some of your tokens.</p>`}
       ${shareable(a) && gives.length ? html`<div class="field"><span class="label">You give</span>
         ${gives.map((g) => html`<div class="kv u-center"><span class="u-text">${g.receiver.name} · ${amt(g.amount, g.unit)} ${every(g.window_label)}</span>${btn({ label: "Stop", kind: "ghost sm", action: "revoke", arg: `${a.id}:${g.gift_id}` })}</div>`)}</div>` : ""}
@@ -285,7 +285,7 @@ function sheet() {
         : p.login === "api_key" ? html`<label class="field"><span class="label">API key</span><input class="input" id="api-key" type="password" placeholder="sk-..." autocomplete="off"></label>${money}
           <p class="hint">For pay-per-token keys you share a dollar amount per week instead of a percentage.</p>${err}
           <div class="actions">${back}${btn({ label: "Connect", kind: "primary", action: "connect-go" })}</div>`
-        : html`${money}<p class="hint">KeyConnect stores the login on the server, never on this computer.</p>${err}<div class="actions">${back}${btn({ label: "Continue", kind: "primary", action: "connect-go" })}</div>`}`;
+        : html`${money}<p class="hint">KeyConnect stores the login on the server, never on this computer.</p>${err}<div class="actions">${back}${s.codeOffer ? btn({ label: "Use a code instead", action: "connect-go", arg: "code" }) : ""}${btn({ label: "Continue", kind: "primary", action: "connect-go" })}</div>`}`;
   }
   return html`<div class="scrim" data-action="close"></div><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-t">${body}</div>`;
 }
@@ -396,7 +396,7 @@ const actions = {
   },
   connect: () => { state.sheet = { type: "connect", provider: "" }; },
   pick: (id) => { state.sheet = { type: "connect", provider: id }; },
-  "connect-go": async () => {
+  "connect-go": async (how) => {
     const s = state.sheet; const p = state.providers.find((x) => x.id === s.provider);
     const budget = dollars(document.getElementById("budget")?.value, { whole: true }); const fee = dollars(document.getElementById("fee")?.value);
     s.budget = document.getElementById("budget")?.value; s.fee = document.getElementById("fee")?.value;
@@ -408,12 +408,12 @@ const actions = {
       if (p.login === "api_key") {
         await api("POST", "/api/app/accounts", { provider_id: p.id, api_key: document.getElementById("api-key")?.value || "", ...money });
       } else {
-        s.phase = p.login; render();
-        const r = await call("connect_login", { body: { provider_id: p.id, ...money } });
+        const code = how === "code"; s.codeOffer = false; s.phase = code ? "" : p.login; render();
+        const r = await call("connect_login", { body: { provider_id: p.id, ...money, ...(code ? { use_device_code: true } : {}) }, deviceCode: !!p.device_code_fallback });
         if (r?.kind === "device") { Object.assign(s, { phase: "device", device: r.device, loginId: r.login_id }); pollDevice(r.login_id, r.device.interval_s); return; }
         if (r?.status && r.status !== "done") { s.error = r.message || "Sign-in did not finish"; return; }
       }
-    } catch (e) { s.phase = ""; s.error = errMsg(e); return; }
+    } catch (e) { s.phase = ""; s.error = errMsg(e); s.codeOffer = !!(e?.port_busy && e?.device_code); return; }
     state.sheet = null; await load(); return `${p.name} connected. Not shared until you choose.`;
   },
   "device-open": () => { navigator.clipboard?.writeText(state.sheet.device.user_code).catch(() => {}); call("open_page", { page: "device", url: state.sheet.device.verification_uri }); return "Code copied"; },
@@ -472,8 +472,8 @@ document.addEventListener("input", (e) => {
   const v = el.type === "range" ? +el.value : el.value;
   const out = (k, t) => document.querySelectorAll(`[data-out="${k}"]`).forEach((n) => { n.textContent = t; });
   const fmt = (x) => (el.dataset.unit === "$" ? `$${x}` : `${x}%`);
-  if (b === "limit") { state.draft[el.dataset.arg].limit = v; out(`lim-${el.dataset.arg}`, `${v}%`); out(`say-${el.dataset.arg}`, say(v)); }
-  if (b === "open" || b === "spare") { state.draft[el.dataset.arg][b] = el.checked; if (b === "open") render(); }
+  if (b === "limit") { state.draft[el.dataset.arg].limit = v; out(`lim-${el.dataset.arg}`, `${v}%`); out(`say-${el.dataset.arg}`, say(v, state.draft[el.dataset.arg].spare)); }
+  if (b === "open" || b === "spare") { const d = state.draft[el.dataset.arg]; d[b] = el.checked; if (b === "open") render(); else out(`say-${el.dataset.arg}`, say(d.limit, d.spare)); }
   if (b === "grant") { state.draft[el.dataset.arg].amount = v; out(`g-${el.dataset.arg}`, fmt(v)); out(`gb-${el.dataset.arg}`, `Yes, give ${fmt(v)}`); }
   if (b === "req") { state.sheet.amount = v; out("rq-pct", fmt(v)); }
   if (b === "note") { state.sheet.note = v; }

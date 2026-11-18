@@ -687,6 +687,7 @@ async fn connect_login(
     app: AppHandle,
     shell: State<'_, Shell>,
     body: Value,
+    device_code: Option<bool>,
 ) -> Result<Value, Value> {
     let api = shell
         .lock()
@@ -706,7 +707,7 @@ async fn connect_login(
             login::ProviderLoginError::Api(e) => err_text(&e),
             login::ProviderLoginError::CouldNotStart => json!({"message": login::COULD_NOT_START}),
             login::ProviderLoginError::PortBusy(busy) => {
-                json!({"message": busy.to_string(), "port_busy": true})
+                login::port_busy_state(&busy, device_code.unwrap_or(false))
             }
             login::ProviderLoginError::TimedOut => {
                 json!({"message": "Sign-in timed out, start again"})

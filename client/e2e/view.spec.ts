@@ -15,7 +15,7 @@ const ask = (id: string, name: string, amount = "10") => ({
   duration: "1w", window_label: "week", message: null, status: "open", created_at: new Date(Date.now() - 600e3).toISOString(), max_give: "50", room_ok: true,
 });
 
-type Fx = { me: any; accounts: any[]; gifts: any; queue: any; askable: any[]; asks: any; writes: string[]; fail?: Record<string, number> };
+type Fx = { me: any; accounts: any[]; gifts: any; queue: any; askable: any[]; asks: any; writes: string[]; fail?: Record<string, number>; providers?: any[] };
 function fixtures(): Fx {
   return {
     me: { user_id: "u-ben", name: "Ben Miller", email: "ben@example.com", group: { id: "g1", name: "platform" }, group_state: "member",
@@ -37,7 +37,7 @@ async function open(page: Page, fx: Fx, status: Record<string, unknown> = {}) {
     if (fail) return json({ error: { type: "keyconnect_internal", message: "Something went wrong", code: fail } }, fail);
     if (m === "GET") {
       const map: Record<string, unknown> = { "/api/app/me": fx.me, "/api/app/accounts": fx.accounts, "/api/app/gifts": fx.gifts, "/api/app/queue": fx.queue,
-        "/api/app/group/accounts": fx.askable, "/api/app/asks": fx.asks, "/api/app/providers": [] };
+        "/api/app/group/accounts": fx.askable, "/api/app/asks": fx.asks, "/api/app/providers": fx.providers ?? [] };
       return json(map[path] ?? {});
     }
     const answer = path.match(/^\/api\/app\/asks\/(.+)\/answer$/);
@@ -211,8 +211,9 @@ test("12.58 unsaved sharing edits are dropped when the popover closes", async ({
   await page.getByRole("button", { name: /Claude Max/ }).click();
   const slider = page.getByRole("slider", { name: "Don't let others go over" });
   await slider.fill("70");
-  await expect(page.getByText("Others can use your tokens until 70% are used. The other 30% stay yours unless you give away what you won't use.")).toBeVisible();
+  await expect(page.getByText("Others can use your tokens until 70% are used. You are never stopped.")).toBeVisible();
   await page.locator('[data-bind="spare"]').check();
+  await expect(page.getByText("Others can use your tokens until 70% are used. You are never stopped. Near the reset, others may also use what you likely won't.")).toBeVisible();
   await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
   await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: false, configurable: true }); });
   await page.getByRole("button", { name: /Claude Max/ }).click();
@@ -272,4 +273,31 @@ test("12.63 every screen passes axe and has no em dash", async ({ page }) => {
     await emit(page, "kc://status", { setup: true, server: step ? "https://keyconnect.example.com" : null, footer: "signed_out", footer_text: "Signed out", notices: [], pending_link: null });
     await check(`wizard ${step}`);
   }
+});
+
+test("12.32 view half: busy loopback port offers a code only for providers that support it", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  const prov = (id: string, name: string, device_code_fallback: boolean) =>
+    ({ id, name, family: id, login: "browser", plan: "subscription", default_fee_usd: null, needs_weekly_budget: false, device_code_fallback });
+  fx.providers = [prov("codex", "ChatGPT Plus", true), prov("other", "Other Plan", false)];
+  await page.addInitScript(() => {
+    (globalThis as any).kcReplies = { connect_login: (a: any) => {
+      if (a.body.use_device_code) return { kind: "device", login_id: "l2", device: { verification_uri: "https://auth.openai.com/codex/device", user_code: "ABCD-EFGH", interval_s: 5, expires_in_s: 900 } };
+      throw { message: "Port 1455 is in use by another program", port_busy: true, device_code: a.deviceCode };
+    } };
+  });
+  await open(page, fx);
+  for (const [name, offered] of [["Other Plan", false], ["ChatGPT Plus", true]] as const) {
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await page.getByRole("button", { name }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("alert")).toHaveText("Port 1455 is in use by another program");
+    await expect(page.getByRole("button", { name: "Use a code instead" })).toHaveCount(offered ? 1 : 0);
+    if (!offered) await page.getByRole("button", { name: "Close" }).click();
+  }
+  await page.getByRole("button", { name: "Use a code instead" }).click();
+  await expect(page.getByLabel("Device code")).toHaveText("ABCD-EFGH");
+  const calls = await page.evaluate(() => (globalThis as any).kcCalls.filter((c: any) => c.cmd === "connect_login").map((c: any) => [c.args.body.use_device_code ?? false, c.args.deviceCode]));
+  expect(calls).toEqual([[false, false], [false, true], [true, true]]);
 });

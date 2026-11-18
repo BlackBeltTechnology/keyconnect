@@ -26,7 +26,7 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 | `src-tauri/src/deeplink.rs` | `keyconnect://open?server=` parsing (server only) and confirm / connect / switch decision. |
 | `src-tauri/src/device.rs` | Device label rules (1..64 chars, empty falls back to the OS name). |
 | `src-tauri/src/events.rs` | SSE parser, connection state machine (90 s silence, 60 s polling, dedupe by id, footer text), `run` driver; a server-closed stream signs out only when `/api/app/me` says so, else reloads and reconnects. |
-| `src-tauri/src/login.rs` | Provider login: authorize URL check (https only), `provider_login` (start, loopback on the provider port, post the redirect, cancel on port busy). |
+| `src-tauri/src/login.rs` | Provider login: authorize URL check (https only), `provider_login` (start, loopback on the provider port, post the redirect, cancel on port busy), `port_busy_state` (message + "Use a code instead" offer). |
 | `src-tauri/src/loopback.rs` | Loopback redirect listener on 127.0.0.1 + ::1 (path + state or 404; port busy message; `late_404()` keeps answering 404 for 2 min after a cancelled Keycloak sign-in). |
 | `src-tauri/src/notify.rs` | Event type to notification kind and per-type switches. |
 | `src-tauri/src/oidc.rs` | Keycloak PKCE (S256, `offline_access`), code exchange, refresh, revoke; public client. |
@@ -38,7 +38,7 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 | `src-tauri/src/tray.rs` | Tray menu model. |
 | `src-tauri/src/updates.rs` | Update decision (numeric, no downgrade) and deb/rpm no-self-update rule. |
 | `src-tauri/examples/l2_driver.rs` | L2 driver: the app's `session`/`tokens`/`api`/`events`/`login` flows as JSON-line commands on stdin/stdout for `tests/integration/test_desktop_*.py` (sign-in, restart, calls, event stream, link switch). |
-| `src-tauri/tests/` | L1: `smoke.rs` (exemplar), `rules.rs`, `api_client.rs`, `flows.rs`, `session.rs`, `codegen.rs` (ignored, slow). |
+| `src-tauri/tests/` | L1: `smoke.rs` (exemplar), `rules.rs`, `api_client.rs`, `flows.rs`, `session.rs`, `provider_login.rs` (busy port 1455, 6.11/6.58), `codegen.rs` (ignored, slow). |
 | `ui/index.html` | Bundled view entry with the CSP meta. |
 | `ui/styles/tokens.css`, `ui/styles/app.css` | 1:1 copies of the mockup styles. |
 | `ui/styles/desktop.css` | Port additions: full-window popover, footer states, `u-*` classes replacing the mockup's inline styles. |

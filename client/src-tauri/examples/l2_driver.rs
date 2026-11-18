@@ -167,6 +167,7 @@ async fn main() {
                     continue;
                 };
                 let body = c["body"].clone();
+                let device_code = c["device_code"].as_bool().unwrap_or(false);
                 // Waits for the redirect beside the command loop; answers when the login ends.
                 tokio::spawn(async move {
                     let open = |url: &str| {
@@ -176,7 +177,9 @@ async fn main() {
                     out(match login::provider_login(&api, body, open).await {
                         Ok(v) => json!({"ok": true, "body": v}),
                         Err(ProviderLoginError::PortBusy(p)) => {
-                            json!({"error": "port_busy", "message": p.to_string()})
+                            let mut v = login::port_busy_state(&p, device_code);
+                            v["error"] = json!("port_busy");
+                            v
                         }
                         Err(ProviderLoginError::Api(e)) => api_error(&e),
                         Err(e) => json!({"error": format!("{e:?}")}),

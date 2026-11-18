@@ -3,7 +3,7 @@
 
 use crate::api::{Api, ApiError, LoginRedirect, LoginStarted};
 use crate::loopback::{self, PortBusy};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::time::Duration;
 use url::Url;
 
@@ -30,6 +30,12 @@ pub enum ProviderLoginError {
     CouldNotStart,
     PortBusy(PortBusy),
     TimedOut,
+}
+
+/// Error state for a busy loopback port (desktop-client "Loopback port in use"): the message, and whether the view
+/// offers "Use a code instead" (the provider's `device_code_fallback`).
+pub fn port_busy_state(busy: &PortBusy, device_code_fallback: bool) -> Value {
+    json!({"message": busy.to_string(), "port_busy": true, "device_code": device_code_fallback})
 }
 
 /// How long the loopback listener waits for the provider redirect.
