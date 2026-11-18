@@ -65,3 +65,70 @@
 
 ### Known failures (not WP-gateway)
 - `ruff format --check` flags 8 files of other WPs (api auth/db/errors/kpi/settings + 2 api tests).
+
+## Run 2 (slot 1)
+
+### Done (ticked in tasks.md)
+3.44, 3.45, 3.46, 3.47, 3.48, 3.49, 3.50, 3.53, 3.54, 3.56, 3.92.
+
+### Built
+- `keyauth.py`: Bearer or `x-api-key`, LiteLLM `/key/info` cached 15 s (monotonic clock), bust listener on
+  `Channel.KEY_CACHE` registered in `services._register_all` as `key-cache-bust` (it clears the whole cache when
+  it reconnects). **LiteLLM 1.109.1 still answers `/key/info` for deleted keys** (`status: deleted`,
+  `deleted_at`), so those count as invalid, the same as `blocked` and expired keys. Group and role come from
+  redis-kc `kc:user:*`; user unknown or disabled = 401.
+- `routes/models_v1.py`: `/v1/models` and `/v1/models/{id:path}`. Reachable = the allow-lists of group accounts
+  with status active or refresh_failing that the caller owns, that have `sharing=1`, or that carry a live
+  gift (`receiver`, `status=active`, `ends_ms` 0 or in the future). Metadata from `catalog.served.lookup`
+  (empty until the catalog installs a map, so the fields show unknown). Anthropic shape on `anthropic-version`.
+  `/internal/model-cost-map.json` still answers 501.
+- `keyconnect_plugin/aliases.py`: bare-id `resolve(model, known)`. `/v1/models/{id}` resolves over the
+  caller's reachable ids for now; the spec wants the catalog alias set (3.7 and 3.55 are still open).
+- `outbound.py`: SSRF guard (`fetch(url, Policy)`), not yet used by any caller.
+- `catalog/rules.py`: pure rules. `catalog/served.py`: in-process map (`install`, `lookup`).
+- `tests/unit/test_routes.py`: the three `/v1` API-key routes moved into `OPEN`; the Anthropic-shape test now
+  expects `keyconnect_unauthenticated`.
+- L2 `tests/integration/test_gateway_models.py`: 5 pass on slot 1.
+
+### Next, in order
+1. Catalog runtime (3.6): hourly fetch through `outbound.fetch` (models.dev cap 50,000,000 bytes, 30 s),
+   `catalog_versions` / `catalog_events` rows, OpenRouter gap filler, served map in `served_maps` with
+   `kc_map_version`, `served.install` on every api process, `/internal/model-cost-map.json`, `model-map-init`
+   job (base extracted from the pinned image, 3.41), reload on every LiteLLM replica (3.43, 3.90, 3.96).
+   Then L1 3.91, L2 3.42, 3.51, 3.65, 3.68, 3.89. Add `LITELLM_MODEL_COST_MAP_URL` to compose only once the
+   endpoint serves. Then tick 3.7 (alias set from the catalog) and 3.55 (bare ids in the plugin strategy).
+2. count_tokens (blocked): the provider forward needs the account's decrypted credential and api_base.
+   WP-accounts has no accessor yet (`accounts/` is in flight). Options: (a) ask WP-accounts for
+   `accounts.store.credential_for(account_id)` (frozen signature); (b) spike LiteLLM's
+   `/v1/messages/count_tokens` pinned to a deployment id with the master key (the strategy may refuse:
+   there is no `kc_user`). Pick routing with `routing.decide` on a `state.load` snapshot, no reservation.
+3. **Queued by the parent:** a LiteLLM CustomLLM provider `kc_gemini_code_assist` in `server/plugin` for
+   Google AI Pro (Code Assist API, `cloudcode-pa`), registered through `custom_provider_map` in
+   `ops/litellm/config.yaml`. WP-accounts writes the deployments with `custom_llm_provider:
+   kc_gemini_code_assist` and documents the request contract in `docs/build-log/WP-accounts.md` under
+   "For WP-gateway". Requirements: streaming, and thinking and signatures passed through without loss (D2).
+   Read that contract first; add conformance tests for thinking signature round trips.
+4. api `gateway/**` (reaper, signal consumer, cooldown rehydrate), as in run 1 "Next" item 4.
+5. Pre-call validation (4.1, 4.17, spike 2.7), readiness without the ledger (3.95), degraded L2 tests.
+6. 3.76: needs a second keyconnect-api replica in `compose.test.yaml` (owner WP-release, append-only: an
+   `api-b` service under the `replicas` profile); the current L2 test proves the bust on one replica.
+7. 3.78: the test exists (`KC_PERF_WINDOW_S`, default 10 s); tick it after a 600 s run on a quiet host. Under
+   host load (load average 11-15 with several stacks running) p95 was 102-131 ms; the handler adds about 6 ms
+   over `/healthz` (43 vs 37 ms p95 measured directly), so the misses come from the host.
+
+### Decisions taken (run 2)
+- The key cache is per process and keyed by key hash. A bust carrying `{user_id}` drops every cached key whose
+  `metadata.kc_user` matches.
+- `/v1/models` errors use the existing envelope (Anthropic shape on `anthropic-version`). An unreachable id
+  gets 404 `keyconnect_model_not_available`; an ambiguous one gets 404 `keyconnect_model_ambiguous`, listing
+  the candidates.
+- The outbound guard caps the decoded body (this also limits gzip bombs) and returns a response without
+  `content-encoding`.
+- Catalog: "changed" = input price, output price or context differs; both thresholds are fractions of the last
+  accepted copy. A field that fails its bounds on a new model is set to None. Big change = strictly more
+  than 50% on input, output or context. The merge writes the served entry under the prefixed id. The
+  cache-read price comes from models.dev only when the base map has none.
+
+### Known failures (not WP-gateway)
+- ruff/mypy flag in-flight files of WP-accounts (`accounts/logins.py`) and WP-websec tests; `ruff format`
+  flags other WPs' files.
