@@ -8,17 +8,18 @@ Postgres facts (account status, gifts, asks, app events, queue rows) are read in
 
 import hashlib
 import json
+import subprocess
 import time
 
 import httpx
 import pytest
 import redis
-from kcstack import LITELLM, REDIS_KC_PORT, wait_until
+from kcstack import LITELLM, REDIS_KC_PORT, ROOT, wait_until
 from test_sharing_api import Person, account, people
 from test_sync_admin import _admin_role
 from test_sync_deployments import connect, dep_id, live, reconcile, settled
 from test_sync_events import admin_client, full_sync, mirror_group, new_group
-from test_sync_keys import _py, route
+from test_sync_keys import _py, models_status, route
 
 FACTS = """
 import asyncio, json, sys, uuid
@@ -268,3 +269,36 @@ def test_two_groups_block_both_keys_and_one_group_unblocks_them(kca, litellm_adm
     kca.delete(f"/users/{ben.id}/groups/{research}").raise_for_status()
     assert wait_until(lambda: blocked() == [False, False], timeout=60)
     assert facts(accounts=[acct])["active_gifts"] == []
+
+
+@pytest.fixture
+def slow_litellm(stack):
+    """The `litellm-fault` proxy of `tests/integration/accounts_compose.yaml` in front of LiteLLM's management API."""
+    from test_accounts_logins import COMPOSE_A
+
+    p = subprocess.run(
+        [*COMPOSE_A, "port", "litellm-fault", "4000"], check=False, cwd=ROOT, capture_output=True, text=True
+    )
+    if p.returncode != 0 or not p.stdout.strip():
+        pytest.skip("litellm-fault not running: start the stack with tests/integration/accounts_compose.yaml")
+    c = httpx.Client(base_url=f"http://{p.stdout.strip().splitlines()[0]}", timeout=30)
+    c.post("/_fault/reset").raise_for_status()
+    yield c
+    c.post("/_fault/reset")
+    c.close()
+
+
+def test_second_group_with_slow_litellm_api_rejects_the_key_within_60s(kca, rkc, slow_litellm):
+    """X305 (5.98): LiteLLM's management API delayed 30 s; Ben added to a second group -> his key is 401 on every
+    LiteLLM replica within 60 s of the event."""
+    _, t = team(kca, "Ben")
+    ben = t["ben"]
+    secret = key(ben)
+    assert models_status(secret, "a") == 200 and models_status(secret, "b") == 200
+    slow_litellm.post("/_fault/delay", json={"seconds": 30}).raise_for_status()
+    research = new_group(kca, "tenancy-slow")
+    kca.put(f"/users/{ben.id}/groups/{research}").raise_for_status()
+    start = time.monotonic()
+    assert wait_until(lambda: models_status(secret, "a") == 401 and models_status(secret, "b") == 401, timeout=60)
+    assert time.monotonic() - start <= 60
+    assert any(c["path"].startswith("/key/") for c in slow_litellm.get("/_fault/calls").json())  # went via the proxy
