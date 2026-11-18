@@ -80,3 +80,21 @@ def test_install_is_idempotent():
     factory = logging.getLogRecordFactory()
     logscrub.install()
     assert logging.getLogRecordFactory() is factory
+
+
+@pytest.mark.parametrize(
+    ("line", "secret"),
+    [
+        ("github token ghu_ABCDEFabcdef0123456789xyz refused", "ghu_ABCDEF"),
+        ("copilot gho_ABCDEFabcdef0123456789xyz", "gho_ABCDEF"),
+        ("gemini AIzaSyABCDEFabcdef0123456789abcdef01234 rejected", "AIzaSy"),
+        ("google ya29.a0ABCDEF-abcdef_0123456789 expired", "ya29.a0"),
+        ('{"detail": "bad api_key tid=abcdef0123456789;exp=1700000000;sku=x:deadbeefcafe"}', "abcdef0123456789"),
+    ],
+)
+def test_provider_token_formats_are_redacted(capture, line, secret):
+    # security review 14.2 L1 (plugin half): the token formats WP-websec's api logscrub redacts, inside LiteLLM
+    log, buf = capture
+    log.warning("upstream said: %s", line)
+    out = buf.getvalue()
+    assert secret not in out and logscrub.TOKEN_REDACTED in out, out

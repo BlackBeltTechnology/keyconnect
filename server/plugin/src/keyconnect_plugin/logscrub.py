@@ -3,7 +3,9 @@
 A provider's error body may echo the prompt; LiteLLM logs it in the exception message and the stacktrace. A log
 record factory (every logger, every handler, also ones attached later; records are never dropped) replaces the
 text after `<Name>Exception - ` / `Error code: NNN - ` up to the next blank line with a placeholder, in the
-message and in a precomputed `exc_text` (LiteLLM's JsonFormatter and the stdlib formatters use it). WP-websec.
+message and in a precomputed `exc_text` (LiteLLM's JsonFormatter and the stdlib formatters use it). Provider token
+formats (GitHub `gh[pousr]_`, Google `AIza` / `ya29.`, Copilot `tid=`) are redacted too, as in keyconnect-api's
+logscrub (security review 14.2 L1). WP-websec.
 """
 
 import logging
@@ -13,10 +15,18 @@ from typing import Any
 
 REDACTED = "[provider message redacted]"
 _PROVIDER_TEXT = re.compile(r"(\b\w*Exception - |Error code: \d{3} - )[^\n]*(?:\n(?!\n)[^\n]*)*")
+TOKEN_REDACTED = "[redacted]"
+_TOKENS = re.compile(
+    r"\bgh[pousr]_[A-Za-z0-9]{20,}|\bAIza[0-9A-Za-z_-]{30,}|\bya29\.[\w.-]+|\b(?P<tid>tid=)[^\s\"',}]+"
+)
+
+
+def _token(m: re.Match[str]) -> str:
+    return (m.group("tid") or "") + TOKEN_REDACTED
 
 
 def scrub(text: str) -> str:
-    return _PROVIDER_TEXT.sub(lambda m: m.group(1) + REDACTED, text)
+    return _TOKENS.sub(_token, _PROVIDER_TEXT.sub(lambda m: m.group(1) + REDACTED, text))
 
 
 def _scrub_record(record: logging.LogRecord) -> logging.LogRecord:
