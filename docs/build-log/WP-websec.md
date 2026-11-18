@@ -1,4 +1,33 @@
 # WP-websec build log
+## Run 5 — state at hand-off (Docker paused by the user mid-run: host disk full, L1 only)
+Ticked this run: none. 10.57 was ticked by WP-desktop (`674b1b5`, their loop); nothing left for it.
+L1 green: api unit websec/security/authz/web_auth (128) + `tests/unit/websec` + plugin logscrub (132).
+### Written, not yet run (commit `44cbe5a`)
+- `tests/e2e/websec.spec.ts` describe "gateway host" (light project only; seats are stack-wide): F104 (5.60) and
+  F105 (5.61). Setup `tests/integration/websec_seats.py N` (clear admins, drop `default_user_id`, N admins granted in
+  order with a full sync each; prints the last as JSON), called with `execFileSync("uv", ...)` from the repo root.
+  Gate sign-in in the browser: `http://gateway.<host>/ui/` -> Keycloak form -> CONFIGURE_TOTP (selectors assumed
+  from Keycloak's default `login-config-totp.ftl`: `input[name=totpSecret]`, `#totp`, `#userLabel`, `#saveTOTPBtn`;
+  the theme does not override it — verify on first run).
+- 5.61: the pinned LiteLLM UI renders BOTH logos in the nav: `<img src="/get_image" class="dark:hidden">` and
+  `<img src="/get_image?theme=dark" class="hidden dark:block">`; the test emulates the colour scheme, takes the
+  visible `nav img`, fetches its src and compares bytes with `ops/brand/logo-{light,dark}.png`. If LiteLLM's `dark:`
+  variant is class-based (not `prefers-color-scheme`), the dark half needs LiteLLM's own theme toggle instead —
+  check on first run. Favicon: `link[rel~=icon]` href bytes = `ops/brand/favicon.ico`.
+- Run: `eval "$(ops/test-stack.sh env 4)"; KC_BASE_URL=http://localhost:$KEYCONNECT_HTTP_PORT npx --prefix tests/e2e
+  playwright test -c tests/e2e websec.spec.ts -g "gateway host" --project light`. The first attempt failed only
+  because the disk filled (Keycloak token 500, postgres on a read-only FS); `websec_seats.py 6` itself worked (40 s).
+### Next (in order)
+1. When Docker is allowed again: rebuild slot 4 from a clean worktree of HEAD, run the two L3 tests above, fix, tick
+   5.60 and 5.61.
+2. Re-run the websec L2 suite (`tests/integration/test_websec_*.py`) + `websec.spec.ts` on slot 4; if green tick the
+   umbrellas 10.1 (BFF/devices: all child tests ticked, 10.57 done) and 10.2 (Caddy/rate limits: all ticked).
+3. 10.3: log-scrub half done (10.48 etc.); the SSRF half's tests 10.38, 10.39, 10.52, 10.82 belong to WP-gateway
+   (architecture section 2) and are still open — tick 10.3 only after those.
+4. 10.72 still blocked on WP-sync: `identity/sync.py` still records `actor="keycloak"` (lines ~100, ~177); needs the
+   admin actor from the admin event's `authDetails.userId`.
+- 10.62 is WP-theme's (manual), not ours.
+
 ## Run 4 — state at hand-off
 Ticked this run: 10.13, 10.14, 10.47, 10.54, 10.55, 10.56, 10.33, 10.34, 10.61, 10.59, 10.60, 10.66 (12).
 Full `uv run pytest server` 858 passed. L2 + L3 green on slot 4 (clean worktree `/tmp/kc-wt-WP-websec` at `8e33421`).
