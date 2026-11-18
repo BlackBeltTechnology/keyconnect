@@ -80,6 +80,13 @@ def test_provider_5xx_overload_401_403():
     assert not f.refresh and f.cooldown is None and f.http_status == 403
     timeout = provider(litellm.Timeout(message="t", model="m", llm_provider="openai"))
     assert failure.classify(timeout, NOW).cooldown == "timeout"
+    # a real provider timeout has no response, so no response headers (3.60 E1001: still a provider timeout)
+    bare = litellm.Timeout(message="t", model="m", llm_provider="openai")
+    f = failure.classify(bare, NOW, deployment_id="dep-A")
+    assert (f.origin, f.cooldown) == (failure.Origin.PROVIDER, "timeout")
+    assert failure.classify(litellm.Timeout(message="t", model="m", llm_provider="openai"), NOW).origin is (
+        failure.Origin.LITELLM
+    )
 
 
 @pytest.mark.parametrize(("extra_ms", "anomaly"), [(0, False), (1000, True)])

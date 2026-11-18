@@ -100,7 +100,9 @@ def classify(e: BaseException, now_ms: int | None = None, deployment_id: str | N
         cls = StatusClass.KEYCONNECT_NO_ROOM if etype == "keyconnect_no_room" else StatusClass.GATEWAY_REFUSAL
         return Failure(Origin.GATEWAY, cls, status, etype)
     called = getattr(e, "failed_deployment_id", None) or deployment_id
-    provider = called and getattr(e, "litellm_response_headers", None) is not None
+    # a provider timeout has no response (no headers) but is still the provider's (cooldown rules)
+    timed_out = "Timeout" in type(e).__name__
+    provider = called and (getattr(e, "litellm_response_headers", None) is not None or timed_out)
     if not provider:
         cls = StatusClass.KEY_LIMIT if status == 429 else StatusClass.REQUEST_ERROR
         return Failure(Origin.LITELLM, cls, status, etype or type(e).__name__)
