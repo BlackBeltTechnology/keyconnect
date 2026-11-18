@@ -124,12 +124,12 @@ def stale(window: str, observed_s: float, now_s: float) -> bool:
     return gate.stale(w, int(now_s * 1000))
 
 
-async def record(deps: Deps, account_id: uuid.UUID, readings: Sequence[WindowReading], source: str) -> None:
-    if not readings:
-        return
-    now = deps.now()
-    now_ms = int(now * 1000)
-    observed = datetime.fromtimestamp(now, UTC)
+async def persist(
+    deps: Deps, account_id: uuid.UUID, readings: Sequence[WindowReading], source: str, observed_ms: int
+) -> None:
+    """Readings -> `quota_snapshots` only (header snapshots: the plugin already applied them in redis-kc).
+    An older observation never replaces a newer one (stream redelivery)."""
+    observed = datetime.fromtimestamp(observed_ms / 1000, UTC)
     async with deps.sessions() as s, s.begin():
         for r in readings:
             row = {
@@ -141,7 +141,20 @@ async def record(deps: Deps, account_id: uuid.UUID, readings: Sequence[WindowRea
                 "observed_at": observed,
             }
             q = insert(QuotaSnapshot).values(**row)
-            await s.execute(q.on_conflict_do_update(index_elements=["account_id", "window"], set_=row))
+            await s.execute(
+                q.on_conflict_do_update(
+                    index_elements=["account_id", "window"],
+                    set_=row,
+                    where=QuotaSnapshot.observed_at <= q.excluded.observed_at,
+                )
+            )
+
+
+async def record(deps: Deps, account_id: uuid.UUID, readings: Sequence[WindowReading], source: str) -> None:
+    if not readings:
+        return
+    now_ms = int(deps.now() * 1000)
+    await persist(deps, account_id, readings, source, now_ms)
     ledger = Ledger(deps.redis)
     for r in readings:
         await ledger.observe_window(str(account_id), r.window, r.used_pct, r.reset_ms, source, now_ms, r.length_s)

@@ -16,7 +16,7 @@ from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
 
 from ..db.models import Account, AccountCredential, PendingRefresh, User
-from . import allowlist, definitions, disconnect, quota, refresh, schedule, store
+from . import allowlist, definitions, disconnect, quota, refresh, schedule, signals, store
 from . import service as service_mod
 from .service import Deps
 
@@ -114,6 +114,7 @@ async def start() -> None:
     async with deps.sessions() as s, s.begin():
         await definitions.sync_to_db(s)
     await recover(deps)
+    signals.register()
     _state["task"] = asyncio.get_running_loop().create_task(_loop(deps))
 
 

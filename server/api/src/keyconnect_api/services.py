@@ -45,6 +45,9 @@ def _register_all() -> None:
     from .security import alerts  # WP-websec
 
     register("alerts", alerts.start, alerts.stop)
+    from .gateway import signals  # signal-stream dispatcher (WP-accounts built, shared; after handler registration)
+
+    register("signals", signals.start, signals.stop)
 
 
 @asynccontextmanager

@@ -16,3 +16,4 @@ L1 tests for accounts. Postgres via Docker (skipped without it), fakeredis, fake
 | `test_accounts_runner.py` | Runner: 80% in use vs idle, keep-alive and disabled-owner cutoff, startup pending-pair recovery, expired while failing, usage poll on tick. |
 | `test_accounts_allowlist.py` | Allow-list: parse/aliases, connect-time list (routable at once, `kc_models`), hourly check writes only on change (304 = none), failure keeps the list, catalog fallback (no list endpoint, failed list at connect). |
 | `test_accounts_quota.py` | Usage formats (Claude, ChatGPT wham, Copilot monthly), malformed bodies, record to DB + `kc:win:*`, poll failure keeps snapshot, 15-min polling of shared unknown-usage accounts, freshness bound, mirror `quota_headers`. |
+| `test_accounts_signals.py` | Signal handlers: refresh ask -> background refresh (non-UUID dropped), window signal -> snapshot row only (no redis write), registration. |

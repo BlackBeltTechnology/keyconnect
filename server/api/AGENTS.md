@@ -24,6 +24,8 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `catalog/rules.py` | Pure catalog rules: `normalise` (models.dev -> `Entry`, `Invalid`), `validate` (first run >= 1000, > 10% gone / > 25% changed rejects, `accept_next`), `apply_bounds` (price 0..<1000 USD/M, tokens <= 10M, last good kept; >50% `big_change`), `merge` (LiteLLM base + models.dev wins, OpenRouter gaps, tiers/cache kept, `tiers_kept`). |
 | `catalog/served.py` | Live served model map in this process: `install(payload)`, `version()`, `body()` (served bytes), `lookup(model_id)` (prefixed, then LiteLLM bare key) (WP-gateway). |
 | `catalog/runtime.py` | Catalog runtime (WP-gateway): `download` (guarded fetch, JSON/schema -> `Rejected`), `run_once` (models.dev validate/bounds, acceptNext once, OpenRouter gaps, merge on the digest's base, live `served_maps` row), `ensure_live`, `sync_live`, `reload_replicas`/`reconcile` (3 retries 10 s, `reconcile_drift`), service `catalog` (hourly under a redis-kc lock, MAP_VERSION listener). |
+| `gateway/__init__.py` | Gateway-side services package marker. |
+| `gateway/signals.py` | Signal-stream dispatcher (shared; built by WP-accounts): `register(kind, handler)`, `Dispatcher` (XREADGROUP `keyconnect-api`, ack after the handler succeeds, failed entries retried on the next pending scan, kinds without a handler stay pending, malformed/newer known kinds logged + acked), `start`/`stop` in `services.py`. |
 | `openapi.py` | `render(app)`, `OUT`; `main()` writes `server/api/openapi.json`. |
 | `services.py` | Shared hook: `register(name, start, stop)`, `lifespan` for `create_app` runs registered background services (identity sync, key-cache bust listener); skipped without `KEYCONNECT_DATABASE_URL`. |
 | `settings.py` | `Settings` dataclass, one field per env var (env name, default, doc; secrets no default, hidden from repr); `load(env)`, `require(name)` -> `MissingSetting`, `VARS`; `origin`, `admin_hosts`. |
@@ -69,4 +71,5 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `tests/unit/test_gateway_attribution.py` | WP-gateway: attribution reconcile scenarios (E245, spec 72/65 and 60/75) against `kpi.ledger.split`. |
 | `tests/unit/test_gateway_catalog_runtime.py` | WP-gateway: catalog runtime with Docker Postgres (size cap, time limit, first run, last good copy, mass disappearance, acceptNext once, digest rebuild, replica reload/retry/alert). |
 | `tests/unit/test_gateway_catalog.py` | WP-gateway: catalog rules E148-E156 (normalise, schema, first run, thresholds, accept-next, bounds, big change, merge). |
+| `tests/unit/test_gateway_signals.py` | Signal dispatcher on fakeredis: dispatch by kind + ack, unknown kinds stay pending, failed handler retried, malformed/newer acked, registry. |
 | `tests/unit/sync/` | WP-sync L1 tests (identity, litellm_admin); see its `AGENTS.md`. |
