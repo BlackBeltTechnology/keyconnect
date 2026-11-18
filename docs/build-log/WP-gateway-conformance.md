@@ -121,3 +121,19 @@ Items 1 and 3 were fixed by main in 84fff82 (xfails flipped; green on slot 5 reb
 - Extras in `tests/integration/test_gateway_output_items.py` (non-streamed `/v1/messages`, streamed chat over a
   `responses/` deployment). Not covered: a Responses client served by a non-Responses upstream (an Anthropic block
   with no Responses form); no deployment hook sees chat-level chunks there.
+
+## Run 3 (slot 3, combined leftovers builder)
+Ticked: 4.29 (parent decision A: results ship with the release).
+- Release: the live conformance step in `release.yml` writes `--junitxml=live.xml` (continue-on-error);
+  `.github/scripts/conformance_families.py live.xml chat-completions-families.json` lists the families whose
+  `test_one_openai_responses_entry_answers_every_family[<f>]` failed (display names) and exits 1 on any other failed
+  test; artifact `chat-completions-families` is copied to `ops/api/` before the api image build. Default
+  `ops/api/chat-completions-families.json` = `[]`; `ops/api/Dockerfile` copies it to `/etc/keyconnect/`.
+  `tests/release/test_release_workflows.py` secret check changed from "secret step is last" to "only the live pytest
+  step holds secrets" (the families steps run after it). Commit 38322fe (WP-release paths, parent-approved).
+- Server: `routes/web/keys.py` `_chat_families()` reads the file per request (missing/malformed -> []), L1 in
+  `test_sync_keys_route.py` (commit bd18efb, WP-sync paths, parent-approved).
+- L3 `tests/e2e/conformance-families.spec.ts` (light only): writes the file in the running api container as root
+  (`["Kimi"]`, then `[]`), real signed-in API access page shows / hides "Use chat completions for Kimi.".
+- Gap left: a listed family's chat completions run is not separately required beyond the rest of the suite
+  (no per-family chat test exists; any other failing test blocks the release).

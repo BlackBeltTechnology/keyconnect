@@ -186,3 +186,11 @@ Group 8 is complete except 8.38 (manual-only).
 - [ ] 8.38 (#F209) share-requests "Ask and answer notifications": on macOS, Windows and Linux, with the tray app
   running and its window closed, have another user ask for 20%; click "Yes, give 20%" in the OS notification.
   Pass: the gift is created without the app window opening; note any per-OS notification difference.
+
+## Run 4 (slot 3, combined leftovers builder)
+- Gift window label: fixed on the accounts side (`accounts/views.py` uses the longest window), see WP-accounts run 8.
+- Clamp audit contradiction resolved per quota spec ("each clamp audited", "both clamps are in the audit log"):
+  test-plan E1012 -> "3 audit rows (1 limit, 2 gifts)", X144 -> "2 audit rows (1 limit, 1 gift)", and the task
+  lines 5.14 / 5.86 the same (E267 was right). `test_sharing_clamp.py` X144 case now asserts its 2 audit actions.
+  build-deviations row updated. Clamp NOTICES stay open: litellm-admin "Gifts exceed the clamped limit" notifies
+  unchanged Ben, "Clamp ends a gift" does not notify Ben; code follows E1012 (changed receivers only).

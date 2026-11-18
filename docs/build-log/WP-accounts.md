@@ -368,3 +368,29 @@ L1 now 118 tests in `server/api/tests/unit/accounts/` (all green).
 ### Known failures
 - Run 2: `server/api/tests/unit/test_routes.py` stub-501 cases for `/api/web/auth/gate/*` and `/internal/authz`
   fail (WP-websec in flight); mypy errors in untracked `catalog/runtime.py` (WP-gateway in flight). Not ours.
+
+## Run 8 (slot 3, combined leftovers builder)
+
+### Ticked this run
+6.4, 7.57.
+
+### Done
+- 6.4: GLM strict xfail dropped (`test_accounts_reasoning.py`, WP-gateway's served-map entry under the backend key);
+  3 passed with the accounts overlay; conformance `test_families.py` + `test_accounts_claude.py` +
+  `test_signatures.py` + `test_gateway_gemini_code_assist.py` 19 passed; `test_accounts_logins.py` 9 passed;
+  contract tests per provider in L1 `test_accounts_providers.py`.
+- Gift label fix (build-deviations "unapproved"): `accounts/views.py` labels percent gifts by the account's LONGEST
+  window (spec; was the shortest); L1 assertion in `test_api_key_account_windows_gifts_and_disconnect` (5h + 7d ->
+  "every week"), saw it fail first. build-deviations row marked RESOLVED.
+- 7.57 (parent decision A): `quota.usage_flips(deps)` runs each runner tick: shared accounts whose usage turns
+  known <-> unknown (any snapshot past min(2 window lengths, 2 h), as `views` computes `known`) get one
+  `account.changed` {account_id, status, usage_known} to the owner and every group member (`refresh.notify_status`
+  now takes extra payload). Last state in redis-kc `kc:api:usage_known:<id>` (30 d TTL), `SET ... GET` so one
+  replica sends each transition; the first look sends nothing. L1 `test_accounts_quota.py::
+  test_usage_flip_tells_owner_and_group_once_per_transition`; L3 `tests/e2e/accounts-usage.spec.ts` (desktop view on
+  the fake origin: "60%" -> "Usage unknown, shared use paused" -> "55%", on the events).
+- Not changed (scope): while unknown, `left_pct` still shows the last value (desktop shows the % next to the
+  unknown line); the web KPI Accounts tab hides it. Open question for the parent if the desktop should show "?".
+
+### Next
+6.42 manual only. Nothing else open for WP-accounts.

@@ -111,3 +111,18 @@ No task closed: every open 9.x task is still blocked on WP-gateway (checked at H
   gateway pricing test, as in run 3.
 - 9.1: tick once the four above pass.
 No manual-only tasks in group 9.
+
+## Run 5 (slot 3; combined leftovers builder for WP-kpi/accounts/sharing/gateway-conformance)
+Ticked: 9.5, 9.15, 9.16, 9.37, 9.1. Group 9 is complete.
+- 9.5: WP-gateway's `hooks._event` now sets `gift_giver_id`/`pinned`; strict xfail dropped from
+  `test_kpi_stream.py::test_sources_own_gift_and_spare`, green on slot 3.
+- 9.15/9.16 L1: `server/api/tests/unit/kpi/test_kpi_pricing.py`: cost from LiteLLM's real `cost_per_token` over a
+  served-map entry ($3/$15/$0.30 per 1M; 1.5M prompt incl. 500k cache read + 200k out = $6.15) and from
+  `keyconnect_plugin.hooks.estimate_cost` (siblings $3/$15/$0, OpenAI $60 -> $15, estimate), summed by the Cost tab.
+- 9.37 L2: `test_kpi_scenarios.py::test_new_family_model_is_costed_at_the_top_price_as_an_estimate` (model
+  `newco<tag>/model-1`, fake answers 1M prompt tokens; `request_events` cost = 1M x top input price of any family in
+  the served map, `cost_estimate` t; Cost tab `cost_usd` includes it, model row `estimate`).
+- For WP-gateway (not fixed, not my path): `hooks.estimate_cost` takes `usage["input"]` = `prompt_tokens`, which
+  already includes cached tokens for chat/Anthropic usage, and adds `cache_read x price` on top: unknown-price
+  models with cache reads are over-counted (no test covers that; E348/E3015 have no cache reads).
+- Full `uv run pytest server -q`: 910 passed. Ruff/format/mypy clean.
