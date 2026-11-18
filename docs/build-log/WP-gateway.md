@@ -569,4 +569,18 @@ gate's sign-in redirect.
 1. 4.19 output items never omitted (conformance `test_output_items.py`): iterator hook ends a stream with the
    dialect's error naming an item type with no form in the client's dialect (Messages: `event: error`, no
    `message_stop`), plus Responses/Chat/non-streamed cases.
+   Finding (run 10, not built): the iterator hook cannot see the item. For `/v1/messages` -> `openai/*`, LiteLLM's
+   Responses->chat bridge (`completion_extras/litellm_responses_transformation/transformation.py` chunk_parser,
+   ~l.2085-2300) turns unknown `output_item.added/done` into an empty chunk and the terminal `response.completed`
+   chunk carries no output list; the hook then sees Anthropic SSE already without it. Options: (a) observe the
+   raw upstream SSE through an httpx transport/event hook on LiteLLM's client (extension point? check
+   `litellm.aclient_session` / per-deployment `client`), (b) pre-call refusal when the request can make such items
+   (hosted tools with no Messages form) + a doubt-driven review of whether E184's unprompted item is realistic,
+   (c) ask the parent to amend E184. Decide with the parent before building.
 2. Run 9 "Next" items 2-5 (perf on a quiet host, catalog L2s, 3.95, 3.16/3.67).
+
+### Known failures (not WP-gateway)
+- `uv run pytest server -q`: 888 passed. `ruff format --check`: api `db/models.py`, `settings.py`,
+  `tests/unit/test_db.py`, `tests/unit/test_migrations.py` (unchanged from run 9).
+- `tasks.md` working tree carries another WP's unticks (3.33, 5.52-5.59, 5.63-5.67, 5.99) - not committed by me;
+  my tick commits are built from HEAD + my lines only (`git update-index --cacheinfo`).
