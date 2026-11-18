@@ -140,6 +140,7 @@ async def test_second_group_suspends_then_one_group_restores(sync, keycloak, fak
     assert all(fake_litellm.keys[k.token_hash]["blocked"] for k in (k1, k2))
     assert (await _get(sessions, ApiKey, k1.id)).status == "suspended"
     assert (await _get(sessions, Account, acc)).status == "paused"
+    assert await redis.hget(keys.account(account_id=str(acc)), "status") == "paused"  # the router's copy (8.24)
     assert ties == [("ben", "group_change")]
     assert (await redis.hgetall(keys.user(user_id="ben")))["group_state"] == "many"
     assert await redis.smembers(keys.group_members(group_id="G1")) == set()
@@ -148,6 +149,7 @@ async def test_second_group_suspends_then_one_group_restores(sync, keycloak, fak
     assert not any(fake_litellm.keys[k.token_hash]["blocked"] for k in (k1, k2))
     assert (await _get(sessions, ApiKey, k2.id)).status == "active"
     assert (await _get(sessions, Account, acc)).status == "active"
+    assert await redis.hget(keys.account(account_id=str(acc)), "status") == "active"
     assert ties == [("ben", "group_change")]  # nothing reopened, nothing ended twice
 
 
@@ -167,6 +169,9 @@ async def test_move_updates_key_team_accounts_and_mirror(sync, keycloak, fake_li
     assert fake_litellm.keys[k.token_hash]["team_id"] == g2.litellm_team_id
     assert not fake_litellm.keys[k.token_hash]["blocked"]
     assert (await _get(sessions, Account, acc)).group_id == "G2"
+    assert await redis.hget(keys.account(account_id=str(acc)), "group") == "G2"  # the router's copy (8.24)
+    assert await redis.smembers(keys.group_accounts(group_id="G2")) == {str(acc)}
+    assert await redis.smembers(keys.group_accounts(group_id="G1")) == set()
     assert ties == [("ana", "group_change")]
     assert await redis.smembers(keys.group_members(group_id="G2")) == {"ana"}
     assert await redis.smembers(keys.group_members(group_id="G1")) == set()

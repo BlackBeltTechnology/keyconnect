@@ -8,15 +8,19 @@ and the `kc:account` mirror and picks the row change up in its reconcile.
 
 import importlib
 import logging
+import uuid
 from typing import Any
 
+import redis.asyncio as aioredis
 from keyconnect_plugin.events import AppEventType
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Account
+from ..accounts import store as account_store
+from ..db.models import Account, AccountCredential
 
 log = logging.getLogger("keyconnect.identity")
+_TOUCHED = "kc_identity_accounts"
 
 
 def _frozen(module: str, name: str) -> Any:
@@ -39,6 +43,15 @@ async def end_ties(session: AsyncSession, user_id: str, reason: str) -> None:
     await _maybe_await(fn(session, user_id, reason))
 
 
+async def apply_bounds(session: AsyncSession, group_id: str) -> None:
+    """A group's new valid sharing rules: lowered bounds clamp stored limits and gifts (5.14, 5.86)."""
+    fn = _frozen("sharing", "apply_bounds")
+    if fn is None:
+        log.warning("sharing.apply_bounds not available; group %s not clamped", group_id)
+        return
+    await _maybe_await(fn(session, group_id))
+
+
 async def notify(
     session: AsyncSession, user_id: str, type_: AppEventType, payload: dict[str, Any], dedupe_key: str | None = None
 ) -> None:
@@ -51,7 +64,18 @@ async def notify(
 
 async def _owned(session: AsyncSession, user_id: str) -> list[Account]:
     q = select(Account).where(Account.owner_id == user_id, Account.status.notin_(("removed", "disconnected")))
-    return list((await session.execute(q)).scalars())
+    accounts = list((await session.execute(q)).scalars())
+    session.info.setdefault(_TOUCHED, set()).update(a.id for a in accounts)
+    return accounts
+
+
+async def remirror(session: AsyncSession, redis: aioredis.Redis) -> None:
+    """After the commit: rewrite the redis-kc copy of every account this session's effects touched."""
+    ids: set[uuid.UUID] = session.info.pop(_TOUCHED, set())
+    for aid in sorted(ids):
+        a = await session.get(Account, aid, populate_existing=True)
+        if a is not None:
+            await account_store.mirror(redis, a, await session.get(AccountCredential, aid, populate_existing=True))
 
 
 async def pause_owned(session: AsyncSession, user_id: str) -> int:

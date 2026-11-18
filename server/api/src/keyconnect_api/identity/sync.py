@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .. import audit
-from ..db.models import Group, Membership, OperatorAlert, User
+from ..db.models import Group, GroupSharingRules, Membership, OperatorAlert, User
 from ..litellm_admin import keys as api_keys
 from ..litellm_admin import reconcile as reconcile_mod
 from ..litellm_admin import seats
@@ -102,6 +102,7 @@ class Sync:
         u = await session.get(User, t.user_id)
         assert u is not None
         await mirror.write_user(self.redis, u, t.old_group)
+        await tenancy.remirror(session, self.redis)
         if t.group_changed or t.old_enabled != t.new_enabled or t.old_admin != t.new_admin:
             await self.redis.publish(Channel.SESSIONS, publish_payload(user_id=t.user_id, reason="membership"))
             await api_keys.bust(self.redis, user_id=t.user_id)
@@ -139,7 +140,11 @@ class Sync:
             changed_rules: dict[str, dict[str, Any]] = {}
             for g in snaps:
                 row, _ = await store.apply_group(session, g)
+                old = await session.get(GroupSharingRules, g.id)
+                old_rules = dict(old.rules) if old is not None and old.valid else None
                 parsed = await store.apply_rules(session, g.id, g.sharing_raw)
+                if parsed.error is None and parsed.rules != old_rules:
+                    await tenancy.apply_bounds(session, g.id)  # lowered bounds clamp stored values
                 changed_rules[g.id] = parsed.rules
                 if parsed.error:
                     report.rule_errors[g.id] = parsed.error
