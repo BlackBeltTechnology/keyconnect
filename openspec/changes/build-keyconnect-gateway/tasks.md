@@ -164,7 +164,7 @@ Implementation tasks first in each group, then one test task per `automated` sce
 - [ ] 4.29 Test L3 frontend-quirk (test-plan #F110): protocol-conformance: One endpoint, openai-responses for every model. input: Kimi's latest `openai-responses` run failing, then passing; trigger: load API access page after each run; expect: "use chat completions for Kimi" shown after the failing run, absent after the passing run. Harness: see `tests/e2e/smoke.spec.ts`.
 - [ ] 4.30 Test ci error-handling (test-plan #X121): protocol-conformance: Conformance suite gates every release and LiteLLM update. input: release tag pushed while the live suite job failed; trigger: release workflow; expect: image and installer jobs do not run; no release artifacts published. Harness: see `.github/workflows/ci.yml`.
 - [ ] 4.31 Test ci error-handling (test-plan #X122): protocol-conformance: Live suite accounts and flake policy. input: LiteLLM-bump PR from a fork; trigger: workflow; expect: `conformance-live` secrets not available; live job does not start. Harness: see `.github/workflows/ci.yml`.
-- [ ] 4.32 Test conf error-handling (test-plan #X123): protocol-conformance: Routing touchpoint tests. input: bumped LiteLLM where `set_custom_routing_strategy` is removed; trigger: touchpoint test; expect: test fails; bump PR merge blocked. Harness: see `tests/conformance/test_smoke.py`.
+- [x] 4.32 Test conf error-handling (test-plan #X123): protocol-conformance: Routing touchpoint tests. input: bumped LiteLLM where `set_custom_routing_strategy` is removed; trigger: touchpoint test; expect: test fails; bump PR merge blocked. Harness: see `tests/conformance/test_smoke.py`.
 
 ## 5. Identity, LiteLLM sync and the admin site
 
