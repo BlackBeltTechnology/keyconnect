@@ -220,7 +220,10 @@ async def cost(who: WebUser, scope: str = "me", range: str = "24h", group_id: st
 async def performance(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Performance:
     sc, w = await _ctx(who, scope, range, group_id)
     async with kpi_service.sessions()() as s:
-        return Performance.model_validate(await queries.performance(s, sc, w))
+        rooms = None
+        if who.group_state == "one" and who.group_id:
+            rooms = await queries.rooms(s, kpi_service.redis(), who.user_id, who.group_id, w.end)
+        return Performance.model_validate(await queries.performance(s, sc, w, rooms))
 
 
 @router.get("/reliability")
@@ -231,8 +234,10 @@ async def reliability(who: WebUser, scope: str = "me", range: str = "24h", group
 
 
 @router.get("/accounts")
-def accounts(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Accounts:
-    raise not_implemented()
+async def accounts(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Accounts:
+    sc, w = await _ctx(who, scope, range, group_id)
+    async with kpi_service.sessions()() as s:
+        return Accounts.model_validate(await queries.accounts(s, kpi_service.redis(), sc, w, w.end))
 
 
 @router.get("/people")

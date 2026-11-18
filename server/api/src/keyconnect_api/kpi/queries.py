@@ -372,3 +372,62 @@ async def people(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
             for u, k, tok, c, o in rows
         ],
     }
+
+
+async def accounts(s: AsyncSession, r: aioredis.Redis, scope: Scope, w: Window, now: float) -> dict[str, Any]:
+    """Accounts in scope (me: own; group: the group's; all: every one) with ledger windows, split and spend; the
+    value this month at list price from `request_events`."""
+    from . import ledger
+
+    q = (
+        select(Account, User.display_name)
+        .join(User, User.id == Account.owner_id)
+        .where(*scope.accounts(), ~Account.admin_removed, Account.status != "removed")
+        .order_by(Account.label, Account.id)
+    )
+    rows = (await s.execute(q)).all()
+    ids = [a.id for a, _ in rows]
+    value: dict[Any, Any] = {}
+    if ids:
+        vq = (
+            select(T.account_id, func.sum(T.cost_list_usd))
+            .where(T.account_id.in_(ids), T.ts >= ledger.month_start(now), T.ts < _dt(now))
+            .group_by(T.account_id)
+        )
+        value = dict((await s.execute(vq)).all())
+    live = await ledger.accounts(r, [str(i) for i in ids], int(now * 1000)) if ids else {}
+    out = []
+    for a, name in rows:
+        led = live.get(str(a.id), {"windows": [], "spend_7d": 0.0})
+        dollar = a.plan in ("metered", "prepaid")
+        out.append(
+            {
+                "id": a.id,
+                "label": a.label,
+                "owner": {"user_id": a.owner_id, "name": name or a.owner_id},
+                "plan": a.plan,
+                "status": a.status,
+                "windows": [] if dollar else led["windows"],
+                "spend_7d_usd": led["spend_7d"] if dollar else None,
+                "weekly_budget_usd": a.weekly_budget_usd,
+                "value_this_month_usd": float(value.get(a.id) or 0),
+                "fee_usd": None if a.subscription_fee_usd is None else float(a.subscription_fee_usd),
+            }
+        )
+    return {"meta": meta(scope, w), "accounts": out}
+
+
+async def rooms(
+    s: AsyncSession, r: aioredis.Redis, user_id: str, group_id: str, now: float
+) -> dict[str, list[dict[str, Any]]]:
+    from . import ledger
+
+    rows = (
+        await s.execute(
+            select(Account.id, Account.label, Account.deployment_id).where(
+                Account.group_id == group_id, Account.deployment_id.is_not(None)
+            )
+        )
+    ).all()
+    labels = {str(i): label for i, label, _ in rows}
+    return await ledger.rooms(r, user_id, group_id, {d for *_, d in rows if d}, labels, int(now * 1000))
