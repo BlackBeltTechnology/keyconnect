@@ -14,3 +14,4 @@ Conformance: pi's own clients through the proxy, recorded fixtures by default, l
 | `schema_coverage.py` | `outcomes()` per schema item type and target class, `gaps(schema, declared, tested)`. |
 | `test_schema_coverage.py` | Meta-test (4.22, E187): fixture case names untested + undeclared types; every SDK Responses item type has an outcome and a test. No stack. |
 | `test_key_contract.py` | Key block/unblock on replica A effective on replica B within 60 s (4.24). |
+| `test_live_policy.py` | Live flake policy (4.21, E186): the `conformance-live` pytest flags (`--reruns N`) on a scripted test: fail,fail,pass exits 0; three failures exit 1 after 3 attempts. No stack. |
