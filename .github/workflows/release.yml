@@ -1,8 +1,8 @@
 # Release on a version tag (release-deployment, design D16). The ONLY workflow that sees signing secrets: every
 # signing step runs in the protected `release` environment (secrets: cosign keyless via OIDC, APPLE_*, WINDOWS_*,
-# GPG_*, TAURI_SIGNING_*). Order: version + enterprise scan + dependency audit -> images (LiteLLM hash check before
-# push) and desktop builds on native runners -> sign installers, SHA256SUMS, file-set check -> keyconnect-installers
-# image -> GitHub release with rollback notes. CI builds no update manifest (keyconnect-api builds it).
+# GPG_*, TAURI_SIGNING_*). Order: version + enterprise scan + dependency audit; desktop builds on native runners ->
+# sign-set (GPG, SHA256SUMS, file-set check) -> images (LiteLLM hash check before push, cosign) -> publish
+# (keyconnect-installers image, GitHub release with rollback notes). Nothing is pushed before sign-set passes. CI builds no update manifest (keyconnect-api builds it).
 name: release
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
         run: python3 .github/scripts/audit_gate.py osv.json
 
   images:
-    needs: [prepare, audit]
+    needs: [prepare, audit, sign-set]  # nothing is published before the full file set is verified
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -162,19 +162,15 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  publish:
-    needs: [prepare, images, desktop]
+  sign-set:
+    # GPG signatures, SHA256SUMS and the file-set check; publishes nothing (a wrong version or set stops here).
+    needs: [prepare, desktop]
     runs-on: ubuntu-24.04
     environment: release
-    permissions:
-      contents: write
-      packages: write
-      id-token: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
       - uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
@@ -200,6 +196,29 @@ jobs:
         run: |
           (cd dist && sha256sum KeyConnect_* | grep -v '\.\(sig\|asc\)$' > SHA256SUMS)
           python3 .github/scripts/check_release_set.py dist "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-set
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, images, sign-set]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-set
+          path: dist
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3

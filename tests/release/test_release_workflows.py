@@ -54,3 +54,13 @@ def test_restore_drill_monthly_and_alerts():
     assert triggers(wf)["schedule"][0]["cron"].split()[2:4] == ["1", "*"]
     assert wf["jobs"]["alert"]["if"] == "failure()"
     assert "ops/restore-check.sh" in yaml.safe_dump(wf["jobs"]["drill"])
+
+
+def test_nothing_published_before_the_set_check_and_audit():
+    jobs = load("release.yml")["jobs"]
+    assert {"audit", "sign-set"} <= set(jobs["images"]["needs"])
+    assert "check_release_set.py" in yaml.safe_dump(jobs["sign-set"])
+    assert "push" not in yaml.safe_dump(jobs["sign-set"]).replace("--pinentry", "")
+    assert {"images", "sign-set"} <= set(jobs["publish"]["needs"])
+    steps = [s.get("name", "") for s in jobs["images"]["steps"]]
+    assert steps.index("LiteLLM files unchanged by the plugin") < steps.index("Build and push amd64 + arm64")
