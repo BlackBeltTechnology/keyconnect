@@ -101,6 +101,7 @@ def test_p407_kpi_overview_p95_under_500ms_with_1m_rows(groups, make_user):  # n
         " 900, 300, 100, false, false, false, 200 + i % 500, 1000 + i % 3000"
         " FROM generate_series(1, 1000000) AS i",
     )
+    _psql("keyconnect", "ANALYZE request_events")
     try:
         b.http.timeout = httpx.Timeout(300)  # the first (cold) call is not measured
         assert _kpi(b, "overview", scope="group", range="30d").json()["requests"] == 1_000_000
@@ -113,6 +114,6 @@ def test_p407_kpi_overview_p95_under_500ms_with_1m_rows(groups, make_user):  # n
             if sum(ms >= 500 for ms in took) > 5:  # more than 5 % of 100 over budget: p95 cannot pass
                 break
         p95 = statistics.quantiles(took, n=20)[-1] if len(took) > 1 else took[0]
-        assert p95 < 500, f"p95 {p95:.0f} ms"
+        assert p95 < 500, f"p95 {p95:.0f} ms over {[round(ms) for ms in took]}"
     finally:
         _psql("keyconnect", f"DELETE FROM request_events WHERE request_id LIKE '{tag}-%'")

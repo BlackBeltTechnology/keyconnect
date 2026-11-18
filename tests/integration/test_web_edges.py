@@ -13,7 +13,7 @@ from kcstack import LITELLM, ROOT
 from test_accounts_logins import COMPOSE_A
 from test_kpi_scenarios import new_group, pg_account, pg_user, seed, world  # noqa: F401 (fixtures)
 from test_kpi_stream import sql
-from test_web_session import _kpi, groups, make_user, signed_in  # noqa: F401 (fixtures)
+from test_web_session import _kpi, admin, groups, make_user, signed_in  # noqa: F401 (fixtures)
 
 SONNET, KIMI = "anthropic/claude-sonnet-4-5", "kimi/k2"
 
