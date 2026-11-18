@@ -38,9 +38,8 @@ test("6.41 F205 Ask Kenji is disabled while his login is revoked and enabled aft
 
 test("6.41 F205 the row says \"Kenji needs to sign in again\"", async ({ page }, info) => {
   onlyDark(info);
-  // Spec text (subscription-accounts, desktop-client "Owner needs sign-in"); today the row shows
-  // "Kenji Watanabe · Needs sign-in" (reason string from WP-sharing, rendering WP-desktop). Flips when fixed.
-  test.fail(true, "row text is the server reason \"Needs sign-in\", not \"Kenji needs to sign in again\"");
+  // Spec text (subscription-accounts, desktop-client "Owner needs sign-in"): the view turns the server reason
+  // "Needs sign-in" into "<first name> needs to sign in again".
   const { fx, row } = await priya(page);
   fx.askable = [kenji(NEEDS_LOGIN)];
   await emit(page, "kc://event", changed(51, "needs_login"));

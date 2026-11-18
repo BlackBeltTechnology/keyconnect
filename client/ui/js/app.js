@@ -161,7 +161,7 @@ function sharedRow(g) {
 function otherRow(x) {
   const pend = state.asks.outgoing.find((o) => o.account_id === x.account_id && o.status === "open");
   const who = first(x.owner.name); const full = openAsks().length >= 5;
-  const reason = full ? FIVE_ASKS : x.can_ask ? "" : x.reason || "";
+  const reason = full ? FIVE_ASKS : x.can_ask ? "" : x.reason === "Needs sign-in" ? `${who} needs to sign in again` : x.reason || "";
   return html`<div class="card"><div class="row">
     <span class="logo" aria-hidden="true">${short(x.label)}</span>
     <span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${x.owner.name}${reason ? ` · ${reason}` : ""}</span></span>

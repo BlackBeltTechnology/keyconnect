@@ -138,6 +138,7 @@ async def providers(who: AppUser) -> list[Provider]:
 
 @router.get("/api/app/accounts")
 async def accounts(who: AppUser) -> list[OwnAccount]:
+    who.require_group()
     async with service.get().sessions() as s:
         return [OwnAccount.model_validate(a) for a in await views.own(s, who.user_id)]
 

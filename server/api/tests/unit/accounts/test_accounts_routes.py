@@ -169,5 +169,13 @@ async def test_web_group_scope(api, deps):
     assert g.status_code == 404 and "zai" not in g.text
     api.who["p"] = Principal("nobody", None, "none", False, "web")
     assert (await api.get("/api/web/accounts")).status_code == 403
-    assert (await api.get("/api/app/accounts")).status_code == 200  # own accounts need no group
+    assert (await api.get("/api/app/accounts")).status_code == 403  # identity spec: no group gets no accounts
     assert (await api.post("/api/app/logins", json={"provider_id": "claude"})).status_code == 403
+
+
+async def test_5_21_app_accounts_needs_exactly_one_group(api):
+    """E306: a member of two groups gets 403 "Your account needs exactly one group" and no `accounts` field."""
+    api.who["p"] = Principal("ben", None, "many", False, "app")
+    r = await api.get("/api/app/accounts")
+    assert r.status_code == 403 and r.json()["error"]["message"] == "Your account needs exactly one group"
+    assert "accounts" not in r.json()
