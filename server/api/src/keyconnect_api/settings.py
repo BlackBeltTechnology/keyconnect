@@ -36,20 +36,28 @@ class Settings:
     min_app_version: str = _v("KEYCONNECT_MIN_APP_VERSION", "0.0.0", "Desktop apps below it get 426.")
     web_dist: str = _v("KEYCONNECT_WEB_DIST", "/web", "Built web client directory.")
     downloads_dir: str = _v("KEYCONNECT_DOWNLOADS_DIR", "/downloads", "Installer and update files volume.")
-    config_file: str = _v("KEYCONNECT_CONFIG_FILE", "/etc/keyconnect/config.yaml",
-                          "Git-managed config: realm default sharing rules, catalog.acceptNext.")
+    config_file: str = _v(
+        "KEYCONNECT_CONFIG_FILE",
+        "/etc/keyconnect/config.yaml",
+        "Git-managed config: realm default sharing rules, catalog.acceptNext.",
+    )
     database_url: str | None = _s("KEYCONNECT_DATABASE_URL", "postgresql:// URL of the keyconnect database.")
     redis_url: str = _v("KEYCONNECT_REDIS_URL", "redis://redis-kc:6379/0", "redis-kc (ledger, streams, locks).")
     test_clock: bool = _v("KEYCONNECT_TEST_CLOCK", False, "Tests only: honour kc:test:clock_offset_ms.")
     # ---- LiteLLM (WP-sync, WP-gateway)
     litellm_url: str = _v("LITELLM_URL", "http://litellm:4000", "LiteLLM management API (internal).")
-    litellm_replicas_host: str = _v("LITELLM_REPLICAS_HOST", "litellm",
-                                    "Compose DNS name resolving to every LiteLLM replica (map reload).")
+    litellm_replicas_host: str = _v(
+        "LITELLM_REPLICAS_HOST", "litellm", "Compose DNS name resolving to every LiteLLM replica (map reload)."
+    )
     litellm_master_key: str | None = _s("LITELLM_MASTER_KEY", "LiteLLM master key (litellm and keyconnect-api only).")
-    litellm_spend_database_url: str | None = _s("LITELLM_SPEND_DATABASE_URL",
-                                                "Read-only role on LiteLLM spend tables (cost cross-check).")
-    model_map_dir: str = _v("KEYCONNECT_MODEL_MAP_DIR", "/model-map",
-                            "Volume with the pinned image's base cost map, keyed by LiteLLM digest.")
+    litellm_spend_database_url: str | None = _s(
+        "LITELLM_SPEND_DATABASE_URL", "Read-only role on LiteLLM spend tables (cost cross-check)."
+    )
+    model_map_dir: str = _v(
+        "KEYCONNECT_MODEL_MAP_DIR",
+        "/model-map",
+        "Volume with the pinned image's base cost map, keyed by LiteLLM digest.",
+    )
     # ---- Keycloak and sessions (WP-sync, WP-websec)
     keycloak_url: str = _v("KEYCLOAK_INTERNAL_URL", "http://keycloak:8080/auth", "Keycloak on the compose network.")
     keycloak_realm: str = _v("KEYCLOAK_REALM", "keyconnect", "Realm name.")
@@ -60,8 +68,11 @@ class Settings:
     gate_client_secret: str | None = _s("KEYCLOAK_GATE_CLIENT_SECRET", "Secret of kc-gate.")
     sync_client_id: str = _v("KEYCLOAK_SYNC_CLIENT_ID", "kc-sync", "Service account for the Keycloak admin API.")
     sync_client_secret: str | None = _s("KEYCLOAK_SYNC_CLIENT_SECRET", "Secret of kc-sync.")
-    sessions_client_id: str = _v("KEYCLOAK_SESSIONS_CLIENT_ID", "kc-sessions",
-                                 "Service account that deletes revoked desktop offline sessions (manage-users).")
+    sessions_client_id: str = _v(
+        "KEYCLOAK_SESSIONS_CLIENT_ID",
+        "kc-sessions",
+        "Service account that deletes revoked desktop offline sessions (manage-users).",
+    )
     sessions_client_secret: str | None = _s("KEYCLOAK_SESSIONS_CLIENT_SECRET", "Secret of kc-sessions.")
     events_hmac_secret: str | None = _s("KEYCONNECT_EVENTS_HMAC_SECRET", "HMAC key of the keyconnect-events SPI.")
     session_secret: str | None = _s("KEYCONNECT_SESSION_SECRET", "HMAC key for session ids and CSRF tokens.")
@@ -71,10 +82,12 @@ class Settings:
     ratelimit_api_per_min: int = _v("KEYCONNECT_RATELIMIT_API_PER_MIN", 120, "API calls per minute per user.")
     ratelimit_keys_per_hour: int = _v("KEYCONNECT_RATELIMIT_KEYS_PER_HOUR", 10, "Key creations per hour per user.")
     # ---- accounts (WP-accounts)
-    encryption_key: str | None = _s("KEYCONNECT_ENCRYPTION_KEY",
-                                    "Current AES-256-GCM key `<key_id>:<base64 32 bytes>` for token blobs.")
-    encryption_keys_old: str | None = _s("KEYCONNECT_ENCRYPTION_KEYS_OLD",
-                                         "Comma list of retired `<key_id>:<base64>` keys, decrypt only.")
+    encryption_key: str | None = _s(
+        "KEYCONNECT_ENCRYPTION_KEY", "Current AES-256-GCM key `<key_id>:<base64 32 bytes>` for token blobs."
+    )
+    encryption_keys_old: str | None = _s(
+        "KEYCONNECT_ENCRYPTION_KEYS_OLD", "Comma list of retired `<key_id>:<base64>` keys, decrypt only."
+    )
     # ---- kpi and alerts (WP-kpi, WP-websec)
     aa_api_key: str | None = _s("ARTIFICIAL_ANALYSIS_API_KEY", "Shared Artificial Analysis key (model insight).")
     alert_webhook_url: str | None = _s("KEYCONNECT_ALERT_WEBHOOK_URL", "Operator alert webhook (may embed a token).")

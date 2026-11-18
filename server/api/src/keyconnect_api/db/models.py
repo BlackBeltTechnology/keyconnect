@@ -186,8 +186,13 @@ class Account(Base):
     updated_at: Mapped[datetime] = _now()
     __table_args__ = (
         # one provider account once per deployment (disconnected rows keep history)
-        Index("uq_accounts_provider_identity", "family", "provider_account_id", unique=True,
-              postgresql_where=text("status <> 'disconnected'")),
+        Index(
+            "uq_accounts_provider_identity",
+            "family",
+            "provider_account_id",
+            unique=True,
+            postgresql_where=text("status <> 'disconnected'"),
+        ),
     )
 
 
@@ -276,8 +281,13 @@ class Ask(Base):
     answered_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = _now()
     __table_args__ = (
-        Index("uq_asks_open_per_asker_account", "asker_id", "account_id", unique=True,
-              postgresql_where=text("status = 'open'")),
+        Index(
+            "uq_asks_open_per_asker_account",
+            "asker_id",
+            "account_id",
+            unique=True,
+            postgresql_where=text("status = 'open'"),
+        ),
     )
 
 
@@ -569,4 +579,3 @@ class Setting(Base):
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     value: Mapped[Json]
     updated_at: Mapped[datetime] = _now()
-

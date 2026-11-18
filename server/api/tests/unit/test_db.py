@@ -5,18 +5,39 @@ from keyconnect_api.db import async_url, models, sync_url
 
 REQUIRED_TABLES = {
     # identity / sync
-    "groups", "users", "memberships", "group_sharing_rules", "api_keys", "litellm_write_log",
+    "groups",
+    "users",
+    "memberships",
+    "group_sharing_rules",
+    "api_keys",
+    "litellm_write_log",
     # accounts
-    "provider_definitions", "accounts", "account_credentials", "pending_refresh", "pending_logins",
+    "provider_definitions",
+    "accounts",
+    "account_credentials",
+    "pending_refresh",
+    "pending_logins",
     "quota_snapshots",
     # sharing
-    "asks", "gifts", "queue_items", "app_events",
+    "asks",
+    "gifts",
+    "queue_items",
+    "app_events",
     # gateway / catalog
-    "cooldowns", "catalog_versions", "served_maps", "catalog_events",
+    "cooldowns",
+    "catalog_versions",
+    "served_maps",
+    "catalog_events",
     # kpi
-    "request_events", "model_insight", "model_insight_map",
+    "request_events",
+    "model_insight",
+    "model_insight_map",
     # websec
-    "web_sessions", "devices", "gate_access_log", "audit_events", "operator_alerts",
+    "web_sessions",
+    "devices",
+    "gate_access_log",
+    "audit_events",
+    "operator_alerts",
     # release
     "settings",
 }

@@ -31,7 +31,8 @@ def pg_url():
     name = f"kc-migr-{uuid.uuid4().hex[:8]}"
     subprocess.run(
         ["docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=pw", "-p", "127.0.0.1::5432", IMAGE],
-        check=True, capture_output=True,
+        check=True,
+        capture_output=True,
     )
     try:
         port = subprocess.run(["docker", "port", name, "5432/tcp"], check=True, capture_output=True, text=True)
