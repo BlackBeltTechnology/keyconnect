@@ -1,6 +1,7 @@
 """L1: the LiteLLM callback end to end against an in-memory redis-kc and a stub router."""
 
 import asyncio
+import time
 from types import SimpleNamespace
 
 import litellm
@@ -206,6 +207,75 @@ async def test_client_disconnect_releases(gw):
     assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
     (ev,) = await events(gw.r)
     assert ev.http_status == 499
+
+
+async def test_client_disconnect_releases_inside_a_cancelled_scope(gw):
+    # 7.63 (X214): Starlette cancels the response task group on disconnect (anyio: every await in the cancelled
+    # scope raises again), so the release must not depend on awaiting inside the cancelled task
+    import anyio
+
+    data, _ = await call(gw, stream=True)
+
+    async def upstream():
+        yield {"choices": [{"delta": {"content": "a"}}]}
+        await asyncio.sleep(30)
+        yield {"choices": [{"delta": {"content": "b"}}]}
+
+    async def consume():
+        async for _ in gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data):
+            pass
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(consume)
+        await asyncio.sleep(0.05)
+        tg.cancel_scope.cancel()
+    for _ in range(50):
+        if await gw.r.hlen(keys.account_reservations(account_id="A")) == 0:
+            break
+        await asyncio.sleep(0.02)
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+    (ev,) = await events(gw.r)
+    assert ev.http_status == 499
+
+
+async def test_stream_without_a_first_chunk_is_aborted_at_the_total_limit(gw, monkeypatch):
+    # 7.26 (E254, adapted to G2): LiteLLM's router reads the first chunk itself, before any plugin hook; a provider
+    # sending only keepalives never delivers one. At the total limit: cooldown, release, 408 event, request cancelled
+    monkeypatch.setattr(hooks, "STREAM_TOTAL_S", 0.3)
+
+    async def request():
+        await call(gw, stream=True)
+        await asyncio.sleep(5)  # the router still waiting for the first chunk
+
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.create_task(request())
+    assert (await gw.r.hgetall(keys.cooldown(account_id="A")))["reason"] == "timeout"
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+    (ev,) = await events(gw.r)
+    assert (ev.http_status, ev.error_type) == (408, "timeout")
+
+
+async def test_stream_with_a_first_chunk_is_left_to_the_iterator(gw, monkeypatch):
+    monkeypatch.setattr(hooks, "STREAM_TOTAL_S", 0.2)
+    await call(gw, stream=True)
+    gw.h.ctx["req-1"].first_byte = time.time()
+    await asyncio.sleep(0.4)
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 1
+    assert not await gw.r.exists(keys.cooldown(account_id="A"))
+
+
+async def test_stream_finished_at_the_total_limit_completes(gw, monkeypatch):
+    # 3.61 (E1002) 599 s: the terminal chunk arrived inside the limit; waiting for the end of the iterator past it
+    # is not a provider timeout
+    monkeypatch.setattr(hooks, "STREAM_TOTAL_S", 0.2)
+    data, _ = await call(gw, stream=True)
+
+    async def upstream():
+        yield {"choices": [{"delta": {"content": "a"}, "finish_reason": "stop"}]}
+        await asyncio.sleep(0.4)
+
+    got = [c async for c in gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data)]
+    assert len(got) == 1 and not await gw.r.exists(keys.cooldown(account_id="A"))
 
 
 async def test_stream_past_the_total_limit_is_a_timeout_with_backoff(gw, monkeypatch):

@@ -6,6 +6,9 @@ Mounted read-only and put on PYTHONPATH, so Python imports it at startup:
   the test creates and removes the file with `docker exec`.
 - `KC_FAULT_REDIS_PROXY=<port>:<host>:<port>`: a TCP proxy on 127.0.0.1 that delays every client->server chunk
   by the milliseconds in `/tmp/kc-redis-delay-ms` (0 when absent); point `KEYCONNECT_REDIS_URL` at it (3.94).
+- `KC_PROBE=1`: counts the plugin's hook calls per `litellm_call_id` and, whenever `/tmp/kc-probe-req` appears,
+  writes the router's state (routing/cooldown/retry attributes, cooldown list) and the counts to
+  `/tmp/kc-probe.json` (3.11, 3.13); read it with `docker exec`.
 """
 
 import importlib.abc
@@ -62,6 +65,98 @@ if _proxy:
         loop.run_forever()
 
     threading.Thread(target=_run, daemon=True, name="kc-redis-delay").start()
+
+if os.environ.get("KC_PROBE") == "1":
+    import functools
+    import inspect
+    import json
+    import threading
+    import time
+
+    _calls: list[list[str]] = []  # [hook, litellm_call_id]
+    _HOOKS = (
+        "async_pre_call_hook",
+        "async_log_success_event",
+        "async_post_call_success_hook",
+        "async_post_call_streaming_iterator_hook",
+    )
+
+    def _call_id(args, kwargs) -> str:
+        for a in (*args, *kwargs.values()):
+            if isinstance(a, dict) and a.get("litellm_call_id"):
+                return str(a["litellm_call_id"])
+        return ""
+
+    def _wrap(name, fn):
+        if inspect.isasyncgenfunction(fn):
+
+            @functools.wraps(fn)
+            async def gen(*args, **kwargs):
+                _calls.append([name, _call_id(args, kwargs)])
+                inner = fn(*args, **kwargs)
+                try:
+                    async for x in inner:
+                        yield x
+                finally:
+                    _calls.append([name + ":closed", _call_id(args, kwargs)])
+                    await inner.aclose()
+
+            return gen
+
+        @functools.wraps(fn)
+        async def coro(*args, **kwargs):
+            _calls.append([name, _call_id(args, kwargs)])
+            return await fn(*args, **kwargs)
+
+        return coro
+
+    def _router_state() -> dict:
+        ps = sys.modules.get("litellm.proxy.proxy_server")
+        r = getattr(ps, "llm_router", None)
+        if r is None:
+            return {}
+        import litellm
+        from litellm.router_utils.cooldown_handlers import get_cooldown_deployments
+
+        out: dict = {
+            "cooldowns": get_cooldown_deployments(r, None),
+            "litellm.disable_cooldowns": repr(litellm.disable_cooldowns),
+        }
+        # set_custom_routing_strategy binds the strategy's methods (wrapped) on the router: name their owner
+        fn = r.__dict__.get("_core_async_get_available_deployment")
+        cells = [c.cell_contents for c in (getattr(fn, "__closure__", None) or ())]
+        for cand in (fn, getattr(fn, "__wrapped__", None), *cells):
+            if hasattr(cand, "__self__"):
+                out["custom_strategy"] = type(cand.__self__).__name__
+                break
+        for k in dir(r):
+            if any(w in k for w in ("strategy", "cooldown", "retries", "fallback", "pre_call", "affinity")):
+                v = getattr(r, k, None)
+                if not callable(v):
+                    out[k] = repr(v)[:300]
+        return out
+
+    def _probe() -> None:
+        patched = False
+        while True:
+            time.sleep(0.2)
+            hooks = sys.modules.get("keyconnect_plugin.hooks")
+            inst = getattr(hooks, "proxy_handler_instance", None)
+            if not patched and inst is not None:
+                for h in _HOOKS:
+                    setattr(inst, h, _wrap(h, getattr(inst, h)))
+                patched = True
+            if os.path.exists("/tmp/kc-probe-req"):
+                os.remove("/tmp/kc-probe-req")
+                try:
+                    state = {"router": _router_state(), "calls": list(_calls), "patched": patched}
+                except Exception as e:  # report, do not crash the probe
+                    state = {"error": repr(e), "calls": list(_calls)}
+                with open("/tmp/kc-probe.tmp", "w") as fh:
+                    json.dump(state, fh)
+                os.replace("/tmp/kc-probe.tmp", "/tmp/kc-probe.json")
+
+    threading.Thread(target=_probe, daemon=True, name="kc-probe").start()
 
 _flag = os.environ.get("KC_FAULT_INSTALL_FLAG")
 if _flag:

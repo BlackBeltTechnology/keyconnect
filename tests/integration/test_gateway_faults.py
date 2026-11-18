@@ -2,6 +2,7 @@
 itself", "Public extension points with one documented exception"). Each test starts a throwaway LiteLLM container
 (`compose run`, same image and config) with `fake_provider/litellm_faults/sitecustomize.py` injecting the fault."""
 
+import json
 import pathlib
 import socket
 import subprocess
@@ -58,6 +59,19 @@ class Faulty:
 
     def exec(self, *cmd: str) -> None:
         subprocess.run(["docker", "exec", self.name, *cmd], check=True, capture_output=True, timeout=30)
+
+    def probe(self) -> dict:
+        """Router state and hook-call log of a `KC_PROBE=1` container (see sitecustomize.py)."""
+        self.exec("rm", "-f", "/tmp/kc-probe.json")
+        self.exec("touch", "/tmp/kc-probe-req")
+        for _ in range(50):
+            p = subprocess.run(
+                ["docker", "exec", self.name, "cat", "/tmp/kc-probe.json"], capture_output=True, text=True, check=False
+            )
+            if p.returncode == 0:
+                return json.loads(p.stdout)
+            time.sleep(0.2)
+        raise AssertionError("KC_PROBE did not answer")
 
     def stop(self) -> None:
         subprocess.run(["docker", "rm", "-f", self.name], capture_output=True, check=False, timeout=60)
@@ -163,3 +177,64 @@ def test_slow_ledger_counts_as_unavailable(kc, fake, faulty):
     assert r.status_code == 200, r.text
     assert [x["body"]["model"] for x in fake.requests()] == [own]
     assert "shared sources disabled" in f.logs()
+
+
+def test_litellm_routing_state_is_off(kc, fake, faulty):
+    # 3.13 (E108): A answers 5 consecutive requests with 500 -> LiteLLM's own cooldown list stays empty; the router
+    # runs with cooldowns off, no affinity checks, no fallbacks and the one gateway retry (num_retries 1)
+    ben = kc.user("ben", "platform")
+    a = kc.account("A", kc.id("ana"), "platform")
+    fake.set(a, status=500)
+    f = faulty("KC_PROBE=1")
+    assert f.wait_ready(), f.logs()[-3000:]
+    key = kc.key(ben)  # after the boot: key sync blocks keys it has not seen for a while
+    for _ in range(5):
+        kc.r.delete(f"kc:cool:{a}")  # KeyConnect's own cooldown would keep A out of the next request
+        assert send(f.url, "/v1/chat/completions", key, kc.model).status_code >= 400  # A's 500, or no room left
+    assert [x["body"]["model"] for x in fake.requests()].count(a) == 5
+    st = f.probe()["router"]
+    assert st["cooldowns"] == [], st
+    assert st["litellm.disable_cooldowns"] == "True", st  # litellm_settings: global, the router has no own value
+    assert st["disable_cooldowns"] in ("True", "None"), st
+    assert st["num_retries"] == "1", st
+    assert st.get("fallbacks") in ("[]", "None"), st
+    checks = st.get("optional_pre_call_checks", "None")
+    for c in ("session_affinity", "responses_api_deployment_check", "deployment_affinity"):
+        assert c not in checks, st
+
+
+def test_hooks_run_once_per_request_on_every_path(kc, fake, faulty):
+    # 3.11 (E104): streamed /v1/messages (r1) and /v1/responses (r2): pre-call, success logging, post-call success
+    # and the streaming iterator hook each run exactly once; the router's strategy is KeyConnect's
+    ben = kc.user("ben", "platform")
+    # /v1/messages is served natively by an Anthropic account, /v1/responses by an OpenAI one
+    anthropic = {"model": "anthropic/{aid}", "api_base": "http://fake-provider:9000", "api_key": "fake"}
+    kc.account("C", kc.id("ana"), "platform", litellm_params=anthropic, provider="anthropic", family="anthropic")
+    kc.account("A", kc.id("kenji"), "platform")
+    f = faulty("KC_PROBE=1")
+    assert f.wait_ready(), f.logs()[-3000:]
+    key = kc.key(ben)
+    ids = {"/v1/messages": f"r1-{kc.tag}", "/v1/responses": f"r2-{kc.tag}"}
+    for path, rid in ids.items():
+        body: dict = {"model": kc.model, "stream": True}
+        if path == "/v1/responses":
+            body["input"] = "hi"
+        else:
+            body |= {"messages": [{"role": "user", "content": "hi"}], "max_tokens": 16}
+        headers = {"Authorization": f"Bearer {key}", "anthropic-version": "2023-06-01", "x-litellm-call-id": rid}
+        with httpx.stream("POST", f"{f.url}{path}", headers=headers, json=body, timeout=60) as r:
+            assert r.status_code == 200, (path, r.read())
+            r.read()
+    time.sleep(3)  # success logging runs after the response
+    st = f.probe()
+    assert st["patched"], st
+    hooks = (
+        "async_pre_call_hook",
+        "async_log_success_event",
+        "async_post_call_success_hook",
+        "async_post_call_streaming_iterator_hook",
+    )
+    for path, rid in ids.items():
+        calls = [h for h, cid in st["calls"] if cid == rid]
+        assert {h: calls.count(h) for h in hooks} == dict.fromkeys(hooks, 1), (path, calls)
+    assert st["router"]["custom_strategy"] == "KeyConnectStrategy", st["router"]

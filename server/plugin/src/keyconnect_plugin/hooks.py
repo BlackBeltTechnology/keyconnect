@@ -81,6 +81,7 @@ class Ctx:
     heartbeat: asyncio.Task | None = None
     first_byte: float | None = None
     no_retry: BaseException | None = None  # provider answer that must reach the client unretried (3.22)
+    deadline: asyncio.TimerHandle | None = None  # stream total limit before the first chunk
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -146,6 +147,7 @@ class KeyConnectHandler(CustomLogger):
         self.copy = state.Copy()
         self._copy_task: asyncio.Task | None = None
         self.ctx: dict[str, Ctx] = {}
+        self._finishing: set[asyncio.Task] = set()
 
     # ------------------------------------------------------------------ plumbing
     @property
@@ -216,7 +218,32 @@ class KeyConnectHandler(CustomLogger):
             streamed=bool(data.get("stream")),
             model=str(data.get("model") or ""),
         )
+        if self.ctx[cid].streamed:
+            # LiteLLM's router reads a stream's first chunk itself, before the iterator hook (which caps the rest):
+            # a provider sending only keepalives would hold the request past the limit
+            task = asyncio.current_task()
+            self.ctx[cid].deadline = asyncio.get_running_loop().call_later(
+                STREAM_TOTAL_S, self._overdue, self.ctx[cid], task
+            )
         return data
+
+    def _overdue(self, ctx: Ctx, task: asyncio.Task | None) -> None:
+        if ctx.finished or ctx.first_byte is not None:
+            return
+        aborting = asyncio.get_running_loop().create_task(self._abort_overdue(ctx, task))
+        self._finishing.add(aborting)
+        aborting.add_done_callback(self._finished)
+
+    async def _abort_overdue(self, ctx: Ctx, task: asyncio.Task | None) -> None:
+        """Cooldown rules: no first chunk at the total limit = provider timeout (cooldown, release, 408 event); the
+        request is cancelled, so the client's connection closes."""
+        if ctx.choice is not None:
+            await self._cooldown(ctx.choice.account.account_id, await self.now_ms(), "timeout", 0)
+        f = failure.Failure(Origin.PROVIDER, StatusClass.PROVIDER_ERROR, 408, "timeout", "timeout")
+        await self._finish(ctx, settle=None, f=f)
+        if task is not None:
+            log.warning("keyconnect: stream %s had no first chunk after %s s, aborted", ctx.call_id, STREAM_TOTAL_S)
+            task.cancel()
 
     async def _conversation(self, data: dict[str, Any], key_hash: str) -> str:
         prev = data.get("previous_response_id")
@@ -456,6 +483,8 @@ class KeyConnectHandler(CustomLogger):
                 except StopAsyncIteration:
                     break
                 except TimeoutError:
+                    if watch.terminal:  # the provider finished inside the limit; only the iterator's end is late
+                        break
                     # 600 s total (cooldown rules): a provider timeout, the account backs off
                     if ctx is not None and ctx.choice is not None and not ctx.finished:
                         with contextlib.suppress(Exception):
@@ -478,8 +507,7 @@ class KeyConnectHandler(CustomLogger):
         finally:
             if ctx is not None and not watch.terminal and not ctx.finished:
                 # client disconnect or a mid-stream error: release now, do not wait for the 10-minute expiry
-                with contextlib.suppress(Exception):
-                    await self._finish(ctx, settle=None, f=None)
+                await self._finish_detached(ctx)
 
     async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):
         ctx = self.ctx.get(str(kwargs.get("litellm_call_id") or ""))
@@ -502,12 +530,28 @@ class KeyConnectHandler(CustomLogger):
             await self._finish(ctx, settle=(kwargs, response_obj), f=None)
 
     # ------------------------------------------------------------------ settle / release + request event
+    async def _finish_detached(self, ctx: Ctx) -> None:
+        """Release in a task of its own: on a client disconnect LiteLLM cancels the task consuming the stream, and a
+        release awaited there would be cancelled half-way (reservation left to the 10-minute expiry, no event)."""
+        task = asyncio.get_running_loop().create_task(self._finish(ctx, settle=None, f=None))
+        self._finishing.add(task)
+        task.add_done_callback(self._finished)
+        with contextlib.suppress(BaseException):  # a cancelled consumer stops waiting; the task still runs
+            await asyncio.shield(task)
+
+    def _finished(self, task: asyncio.Task) -> None:
+        self._finishing.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            log.warning("request finish failed", exc_info=task.exception())
+
     async def _finish(self, ctx: Ctx, settle: tuple[dict[str, Any], Any] | None, f: failure.Failure | None) -> None:
         if ctx.finished:
             return
         ctx.finished = True
         if ctx.heartbeat is not None:
             ctx.heartbeat.cancel()
+        if ctx.deadline is not None:
+            ctx.deadline.cancel()
         self.ctx.pop(ctx.call_id, None)
         now = await self.now_ms()
         ev = self._event(ctx, now)

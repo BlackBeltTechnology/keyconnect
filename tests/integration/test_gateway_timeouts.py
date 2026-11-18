@@ -167,7 +167,8 @@ def test_stream_ending_at_599s_completes_without_back_off(runs):
 def test_stream_ending_at_601s_is_aborted_at_600s(runs):
     # 3.61 (E1002) 601 s: aborted at 600 s, the client gets a stream error, the account backs off 30 s
     sc = runs["s601"].wait()
-    assert sc.end_s < 601, sc.end_s
+    assert sc.end_s < 605, sc.end_s  # client clock: includes routing before the provider's stream starts
+    assert '"finish_reason":"stop"' not in sc.body
     assert '"error"' in sc.body or sc.error is not None, sc.body[-500:]
     assert "[DONE]" not in sc.body
     assert sc.cool.get("reason") == "timeout", sc.cool
@@ -181,7 +182,9 @@ def test_open_stream_without_tokens_keeps_renewing_its_reservation(runs):
     assert sc.held_at(540) is not None
     assert sc.renewals(540) >= 4
     sc.wait()
-    assert sc.end_s < 601
+    assert sc.end_s < 605, sc.end_s
+    assert sc.error is not None or sc.status >= 400 or '"error"' in sc.body, (sc.status, sc.body[-300:])
+    assert sc.cool.get("reason") == "timeout", sc.cool
     assert sc.held_at(sc.end_s + 3) is None
 
 
