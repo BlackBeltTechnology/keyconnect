@@ -1,4 +1,4 @@
-//! L1 tests of the generated API client against a mock keyconnect-api / Keycloak (tasks 12.2, 12.3, 12.51).
+//! L1 tests of the generated API client against a mock keyconnect-api / Keycloak (tasks 12.2, 12.3, 12.51, 10.57).
 
 use keyconnect_desktop::api::{Api, ApiError, SharingSettings};
 use keyconnect_desktop::oidc::{Oidc, TokenResponse};
@@ -173,6 +173,65 @@ async fn refresh_is_single_flight() {
             .count(),
         1
     );
+}
+
+// 10.57 (#P310): 10 concurrent `/api/app/*` calls at expiry, 100 iterations (a fresh expiry each): exactly 1 refresh
+// per expiry, 10 of 10 calls succeed with the new token.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refresh_single_flight_100_iterations() {
+    for i in 0..100 {
+        let server = MockServer::start().await;
+        let fresh = format!("at-new-{i}");
+        Mock::given(method("POST"))
+            .and(path(
+                "/auth/realms/keyconnect/protocol/openid-connect/token",
+            ))
+            .and(body_string_contains("grant_type=refresh_token"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(token_body(&fresh))
+                    .set_delay(Duration::from_millis(50)),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/app/queue"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"items": []})),
+            )
+            .mount(&server)
+            .await;
+        let api = Arc::new(Api::new(
+            &server.uri(),
+            Some(signed_in(&server, "at-old", 0).await),
+        ));
+        let calls: Vec<_> = (0..10)
+            .map(|_| {
+                let api = api.clone();
+                tokio::spawn(async move { api.queue().await })
+            })
+            .collect();
+        for c in calls {
+            c.await.unwrap().unwrap();
+        }
+        let reqs = server.received_requests().await.unwrap();
+        let refreshes = reqs
+            .iter()
+            .filter(|r| r.url.path().ends_with("/token"))
+            .count();
+        assert_eq!(refreshes, 1, "iteration {i}");
+        let bearer = format!("Bearer {fresh}");
+        let app: Vec<&Request> = reqs
+            .iter()
+            .filter(|r| r.url.path() == "/api/app/queue")
+            .collect();
+        assert_eq!(app.len(), 10, "iteration {i}");
+        assert!(
+            app.iter()
+                .all(|r| r.headers.get("authorization").unwrap() == bearer.as_str()),
+            "iteration {i}"
+        );
+    }
 }
 
 // A refused refresh (rotated token replay, revoked session) signs the app out (12.67 client half).
