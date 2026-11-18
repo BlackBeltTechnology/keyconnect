@@ -30,6 +30,13 @@
 	}
 }
 
+# keyconnect-api gets the client IP Caddy determined (never a client-sent or appended chain).
+(to_api) {
+	reverse_proxy keyconnect-api:8000 {
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
 (guards) {
 	@encoded_slash expression `{http.request.orig_uri}.matches('^[^?]*%2[fF]') && !{http.request.orig_uri}.startsWith('/v1/models/')`
 	handle @encoded_slash {
@@ -53,10 +60,10 @@ http://{$KEYCONNECT_DOMAIN}, http://{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT}
 		path /v1/messages/count_tokens
 	}
 	handle @count_tokens {
-		reverse_proxy keyconnect-api:8000
+		import to_api
 	}
 	handle @models {
-		reverse_proxy keyconnect-api:8000
+		import to_api
 	}
 
 	@inference {
@@ -86,7 +93,7 @@ http://{$KEYCONNECT_DOMAIN}, http://{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT}
 	}
 
 	handle {
-		reverse_proxy keyconnect-api:8000
+		import to_api
 	}
 }
 
@@ -94,7 +101,7 @@ http://{$KEYCONNECT_DOMAIN}, http://{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT}
 	import access_log
 	import guards
 	handle /api/web/auth/gate/* {
-		reverse_proxy keyconnect-api:8000
+		import to_api
 	}
 	handle {
 		request_header -X-KeyConnect-User
