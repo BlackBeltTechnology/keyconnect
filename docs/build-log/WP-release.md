@@ -1,4 +1,42 @@
 # WP-release build log
+## Run 3 — state at hand-off
+### Ticked (7)
+13.34, 13.44 (L2 `test_release_upgrade_signed.py` green), 13.51 + 13.3 (all of 13.3's tests green: 13.34, 13.44,
+13.49-13.52), 13.6, 13.46. Totals: run 1 20, run 2 20, run 3 7.
+### Built / fixed this run
+- 13.44 test: Compose RECREATE carries the old container's `/backups` volume over a tmpfs override (config showed tmpfs,
+  container had the volume; the /proc/mounts guard caught it, nothing written). Fix: `compose rm -sfv backup` before
+  `up` with the overlay and again in `finally`. Always use a fresh container for mount overrides.
+- 13.51: `test_release_backup.py::test_restore_check_truncated_dump_fails` (restore-check FAIL on a half dump; the
+  workflow's `alert` job wiring is the existing static test).
+- 13.6: `tests/release/test_release_keycloak_image.py` (build with `--build-context spi=<empty>` replacing the `spi`
+  stage fails on the jar; release builds (load) before the push step) + L2 `test_release_keycloak_events.py`
+  (serverinfo lists `keyconnect-events`, realm enables it). WP-sync's Dockerfile untouched.
+- 13.46: `.github/scripts/image_secret_scan.py` (streams `docker save`, nothing on disk; `.env` secret values + age
+  identity + full private key blocks; generic key pattern skipped only in third-party `site-packages/*/test(s)/`
+  because the official LiteLLM image ships `tornado/test/test.key`). ci.yml `stack` and release.yml `images` seed
+  `KC_SECRET_CANARY` into `ops/.env` before building and scan before any push. All four dev images: 0 findings.
+- PARENT PRIORITY (commit 3c1759b): per-slot image tags. Every built/reused image is
+  `keyconnect/<svc>:${KC_IMAGE_TAG:-dev}` (compose.yaml, compose.test.yaml, and the one-line image refs in
+  WP-accounts' `accounts_compose.yaml` and WP-websec's `websec_compose.yaml`); `ops/test-stack.sh env N` exports
+  `KC_IMAGE_TAG=sN`; `kcstack.IMAGE_TAG` appended; my tests use it; architecture.md section 3 note. Verified: two
+  worktrees built `backup` concurrently as s2/s8 with different code, `:dev` untouched, slot 2 recreate used `:s2`.
+### Next (in order)
+1. 13.18 (CI job: previous release api image on the new schema + smoke suite; a dropped column read by 0.9.0 fails),
+   3.59 (L2: older-minor integration suite against the newer schema).
+2. 13.1/13.2/13.4/14.1 need a staging host + GitHub remote; 13.32/13.33/13.35/13.42/13.43, 3.58/3.93 GitHub-side
+   (tick once observed). 14.2 security review.
+### Notes
+- `tests/conformance/test_accounts_claude.py` (WP-accounts, uncommitted in-flight) still runs `keyconnect/litellm:dev`
+  literally: tell WP-accounts to use `KC_IMAGE_TAG`. `test_desktop_update.py` only mentions `:dev` in a comment.
+- Slots built before 3c1759b run `:dev` images; their next `ops/test-stack.sh N up -d --wait --build` builds `:sN`.
+- `keyconnect/api` image ships `/root/.cache/uv` (uv cache; size only, not a secret) — WP owning ops/api/Dockerfile.
+- `test_release_keycloak_events.py` failed once then passed 3x (not reproduced; maybe Keycloak admin token at load).
+- Full `uv run pytest server -q` at end of run 3: 872 passed, 2 failed, both outside WP-release (no server code
+  changed this run): `test_routes.py::test_committed_openapi_matches_app` (committed openapi.json stale vs a route
+  change at HEAD; owner must regenerate) and WP-accounts' `test_accounts_refresh.py::test_6_41_...`.
+- Slot 2 is DOWN at hand-off.
+
 ## Run 2 — state at hand-off
 ### Ticked (20)
 13.7, 13.8, 13.9, 13.10, 13.11, 13.12, 13.13, 13.14, 13.15, 13.19, 13.20, 13.23, 13.25, 13.26, 13.27, 13.28, 13.29,
