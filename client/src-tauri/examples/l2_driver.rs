@@ -6,7 +6,7 @@
 //! (aborts a pending sign-in), `provider_login {body}` (answers when done), `access`, `call {method, path, body}`,
 //! `stored`, `sign_out {retry_ms}`, `events {last_id, silence_ms, poll_ms, tick_ms}` (runs `events::run`; each
 //! output is an `{"event": "sse", ...}` line), `events_stop`, `label_ok {label}` (Settings check),
-//! `link {url}` then `answer_link {yes, via}` (server switch: sign out, discover, sign in at the new server). `sign_in` takes `label`, or `os_name` and `setting`.
+//! `restart {issuer, client_id}` (app start with the stored session), `link {url}` then `answer_link {yes, via}` (server switch: sign out, discover, sign in at the new server). `sign_in` takes `label`, or `os_name` and `setting`.
 
 use keyconnect_desktop::api::{Api, ApiError, PublicConfig};
 use keyconnect_desktop::deeplink;
@@ -147,6 +147,19 @@ async fn main() {
                     }
                     Err(e) => out(json!({"error": format!("{e:?}")})),
                 }
+            }
+            // App start with the stored session (`session::resume`, as the shell does at launch).
+            "restart" => {
+                let (issuer, client) = (s("issuer"), s("client_id"));
+                let resumed = session::resume(&server, &issuer, &client, store.clone()).await;
+                out(match resumed {
+                    Some(r) => {
+                        let must_update = r.must_update;
+                        *conn.lock().await = Some(r.conn);
+                        json!({"ok": true, "must_update": must_update, "version": keyconnect_desktop::app_version()})
+                    }
+                    None => json!({"error": "signed_out"}),
+                })
             }
             "provider_login" => {
                 let Some(api) = conn.lock().await.as_ref().map(|c| c.api.clone()) else {

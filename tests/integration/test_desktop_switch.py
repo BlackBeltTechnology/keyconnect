@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 import httpx
 import pytest
-from desktop_kit import CaptureProxy, Driver, Keycloak, build_driver, sign_in
+from desktop_kit import DESKTOP_CLIENT, CaptureProxy, Driver, Keycloak, build_driver, sign_in
 from kcstack import PROXY, wait_until
 
 
@@ -44,3 +44,36 @@ def test_switch_server_link(keycloak):
         d.close()
         a.down()
         b.down()
+
+
+def test_min_app_version(keycloak):
+    """12.38 (E481): `minAppVersion` 0.10.0; apps 0.9.9, 0.10.0 and 0.10.1 start and call `/api/app/accounts`:
+    0.9.9 shows must-update and makes 0 `/api/app/*` calls; 0.10.0 and 0.10.1 work."""
+    drivers = {v: build_driver(v) for v in ("0.9.9", "0.10.0", "0.10.1")}
+    build_driver()  # leave the plain driver for the other modules
+    for version, path in drivers.items():
+        server = CaptureProxy()
+        config = httpx.get(f"{PROXY}/api/public/config").json()
+        server.stubs[("GET", "/api/public/config")] = (
+            200,
+            {**config, "issuer": server.issuer, "min_app_version": "0.10.0"},
+        )
+        d = Driver(path)
+        try:
+            assert sign_in(d, server, keycloak.user())["answer"] == {"ok": True}
+            started = d.send("restart", issuer=server.issuer, client_id=DESKTOP_CLIENT)
+            assert started["version"] == version
+            assert started["must_update"] is (version == "0.9.9"), started
+            before = len(server.requests)
+            r = d.send("call", method="GET", path="/api/app/accounts")
+            app_calls = [x for x in server.requests[before:] if x["path"].startswith("/api/app/")]
+            if version == "0.9.9":
+                assert r == {"error": "must_update"} and app_calls == []
+            else:
+                assert (
+                    r.get("ok") is True
+                    and {k.lower(): v for k, v in app_calls[0]["headers"].items()}["x-keyconnect-app"] == version
+                )
+        finally:
+            d.close()
+            server.down()

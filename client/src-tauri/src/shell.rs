@@ -5,8 +5,8 @@ use crate::api::{Api, ApiError};
 use crate::events::{self, Footer, Out};
 use crate::session::{self, ConnectError, SignInError};
 use crate::settings::Settings;
-use crate::tokens::{self, Keychain, SecretStore, Tokens};
-use crate::{address, config, deeplink, device, login, notify, oidc, tray, updates};
+use crate::tokens::{self, Keychain, SecretStore};
+use crate::{address, config, deeplink, device, login, notify, tray, updates};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -269,29 +269,16 @@ async fn resume(app: &AppHandle) {
     let (Some(server), Some(issuer), Some(client_id)) = (server, issuer, client_id) else {
         return;
     };
-    let tokens = Arc::new(Tokens::new(
-        oidc::Oidc::new(&issuer, &client_id),
-        store(),
-        &server,
-    ));
-    if !tokens.has_session().await {
+    let Some(r) = session::resume(&server, &issuer, &client_id, store()).await else {
         return;
-    }
-    let (must_update, features) = match session::discover(&server).await {
-        Ok(d) => (d.must_update, d.config.features),
-        Err(_) => (false, vec![]),
     };
-    let api = Arc::new(Api::new(&server, Some(tokens)));
-    if must_update {
-        api.set_must_update();
-    }
     attach(
         app,
         Conn {
             server,
-            api,
-            must_update,
-            features,
+            api: r.conn.api,
+            must_update: r.must_update,
+            features: r.features,
         },
     )
     .await;

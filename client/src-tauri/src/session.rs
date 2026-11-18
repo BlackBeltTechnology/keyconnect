@@ -55,6 +55,39 @@ pub struct Connected {
     pub tokens: Arc<Tokens>,
 }
 
+pub struct Resumed {
+    pub conn: Connected,
+    pub must_update: bool,
+    pub features: Vec<String>,
+}
+
+/// App start with a stored session: re-read the server's config, and below `minAppVersion` latch the client to
+/// must-update so it makes no `/api/app/*` call. `None` without a stored session.
+pub async fn resume(
+    server: &str,
+    issuer: &str,
+    client_id: &str,
+    store: Arc<dyn SecretStore>,
+) -> Option<Resumed> {
+    let tokens = Arc::new(Tokens::new(Oidc::new(issuer, client_id), store, server));
+    if !tokens.has_session().await {
+        return None;
+    }
+    let (must_update, features) = match discover(server).await {
+        Ok(d) => (d.must_update, d.config.features),
+        Err(_) => (false, vec![]),
+    };
+    let api = Arc::new(Api::new(server, Some(tokens.clone())));
+    if must_update {
+        api.set_must_update();
+    }
+    Some(Resumed {
+        conn: Connected { api, tokens },
+        must_update,
+        features,
+    })
+}
+
 /// Authorization code + PKCE in the system browser, redirect to `http://127.0.0.1:<port>/callback`.
 /// Drop the future to cancel (the listener closes).
 pub async fn sign_in(

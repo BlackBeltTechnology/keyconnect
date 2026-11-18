@@ -5,8 +5,11 @@ login page, and Keycloak admin calls (users, offline sessions).
 
 import html
 import json
+import os
+import pathlib
 import queue
 import re
+import shutil
 import socket
 import subprocess
 import threading
@@ -24,15 +27,22 @@ TAURI = ROOT / "client/src-tauri"
 DRIVER = TAURI / "target/debug/examples/l2_driver"
 
 
-def build_driver() -> None:
-    subprocess.run(["cargo", "build", "--example", "l2_driver"], cwd=TAURI, check=True)
+def build_driver(version: str | None = None) -> pathlib.Path:
+    """Build the driver; with `version`, stamped as that app version (`KC_APP_VERSION`) and copied aside."""
+    env = {**os.environ, "KC_APP_VERSION": version or ""}
+    subprocess.run(["cargo", "build", "--example", "l2_driver"], cwd=TAURI, check=True, env=env)
+    if version is None:
+        return DRIVER
+    path = DRIVER.with_name(f"l2_driver-{version}")
+    shutil.copy2(DRIVER, path)
+    return path
 
 
 class Driver:
     """One app instance. `send` returns the answer line; progress events queue up in `events`."""
 
-    def __init__(self):
-        self.proc = subprocess.Popen([str(DRIVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    def __init__(self, path: pathlib.Path = DRIVER):
+        self.proc = subprocess.Popen([str(path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
         self.lines: queue.Queue[dict] = queue.Queue()
         self.events: queue.Queue[dict] = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
