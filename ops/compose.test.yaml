@@ -18,7 +18,13 @@ services:
     environment: { KEYCONNECT_TEST_CLOCK: "1" }
     ports: ["127.0.0.1:${KC_PORT_LITELLM_A:-14000}:4000"]
   keyconnect-api:
-    environment: { KEYCONNECT_TEST_CLOCK: "1" }
+    environment:
+      KEYCONNECT_TEST_CLOCK: "1"
+      # the whole suite calls from one IP, P111 hammers one key: the `/v1` key limits (security review 14.2 M5)
+      # are tested at L1 (test_websec_v1_hardening.py)
+      KEYCONNECT_RATELIMIT_KEY_PER_MIN: "1000000"
+      KEYCONNECT_RATELIMIT_KEY_IP_PER_MIN: "1000000"
+      KEYCONNECT_RATELIMIT_KEY_FAIL_PER_MIN: "1000000"
     ports: ["127.0.0.1:${KC_PORT_API:-18000}:8000"]
   redis-kc:
     ports: ["127.0.0.1:${KC_PORT_REDIS_KC:-16379}:6379"]
