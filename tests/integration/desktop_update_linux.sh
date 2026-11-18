@@ -42,7 +42,7 @@ case $mode in
     BIN=/home/ana/KeyConnect.AppImage
     cp /bundles/0.9.0/*.AppImage "$BIN" && chmod 755 "$BIN" && chown ana "$BIN" ;;
   deb)
-    dpkg -i /bundles/0.9.0/*.deb >/dev/null && BIN=$(dpkg-deb -c /bundles/0.9.0/*.deb | grep -o '\./usr/bin/[^ ]*' | head -1 | cut -c2-) ;;
+    dpkg -i /bundles/0.9.0/*.deb >/dev/null && BIN=$(dpkg -L "$(dpkg-deb -f /bundles/0.9.0/*.deb Package)" | grep '^/usr/bin/.' | head -1) ;;
   rpm)
     dnf -y -q install /bundles/0.9.0/*.rpm >/dev/null 2>&1 && BIN=$(rpm -qlp /bundles/0.9.0/*.rpm | grep '^/usr/bin/' | head -1) ;;
 esac

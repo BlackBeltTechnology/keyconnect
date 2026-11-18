@@ -9,11 +9,13 @@ Run 3: 12.6, 12.10, 12.11, 12.13, 12.14, 12.21, 12.24, 12.28, 12.31, 12.38, 12.4
 Run 4: 6.11, 6.58 (handed over by WP-accounts), 10.57 (for WP-websec), 12.16, 12.25, 12.32, 12.39. 12.58 copy
 updated (spec "Live sentence under the limit"; unblocks WP-sharing 8.32: remove its `test.fail()` and tick).
 Run 5: 12.1 (every part works: release `.app` builds, launches, startup smoke OK; 12.55 stays manual).
+Run 6: 12.3 (parent: implementation task, updater proven on 4 of 5 formats), 12.73.
 
 Tests: 39 cargo L1 tests (`flows.rs` 10, `provider_login.rs` 1 (port 1455), `api_client.rs` 7) plus the ignored `codegen.rs`; 15 Playwright view checks (`client/e2e`,
-17 runs over 3 themes); 51 L2 tests: `test_desktop_signin.py` 12, `test_desktop_loopback.py` 4,
+17 runs over 3 themes); 58 L2 tests: `test_desktop_signin.py` 12, `test_desktop_loopback.py` 4,
 `test_desktop_accounts.py` 18, `test_desktop_sharing.py` 7, `test_desktop_events.py` 7 (one runs 12 minutes:
-real 30/60/90 s timing), `test_desktop_switch.py` 2. All green on slot 6 (stack with
+real 30/60/90 s timing), `test_desktop_switch.py` 2, `test_desktop_update.py` 7 (6 pass on macOS + Docker, the .msi case skips off
+Windows). All green on slot 6 (update module: slot 3) (stack with
 `tests/integration/accounts_compose.yaml` for the fake OAuth server; without it the connect/device-code tests skip).
 
 L2 harness: `client/src-tauri/examples/l2_driver.rs` (commands: `discover`, `sign_in` with `label` or
@@ -26,32 +28,23 @@ come from WP-sharing's `test_sharing_api.people`; event rows are written in the 
 (`test_desktop_events.PY`) and woken through redis-kc.
 
 ## In progress / not ticked
-- 12.35, 12.73 (updater L2) and 12.3 (its "updates" part): code and tests are in, NOT run yet. Docker was paused
-  (host disk full, Docker FS read-only) right after the bundles were built. Parent rule: tick 12.35/12.73 only when
-  every format in their scenario passed somewhere real; if only Windows .msi is left, leave unticked and write
-  "awaiting Windows CI run: <command>" here. Tick 12.3 together with them.
-- Pieces (run 5): `shell.rs` `--update-check <server>` (the tray's update code once, one JSON line: `version`,
+- 12.35: awaiting Windows CI run. Every other format passed for real on slot 3 (run 6): macOS .app and AppImage
+  install 0.9.1; .deb and .rpm show the notice and fetch no update file. Command for a Windows runner with a stack:
+  `bash client/scripts/update-bundles.sh %TEMP%/kc-desktop-update/win msi` then
+  `KC_UPDATE_BUNDLES=%TEMP%/kc-desktop-update KC_STACK_UP=1 uv run pytest tests/integration/test_desktop_update.py -k windows`.
+  No CI job runs it yet (WP-release's `release.yml` would need one).
+- Updater pieces: `shell.rs` `--update-check <server>` (the tray's update code once, one JSON line: `version`,
   `bundle`, `result` none|notice|installed|failed, `detail`, `me`); `build.rs` stamps `KC_APP_VERSION` from the
-  `version` in `TAURI_CONFIG` (FIX: release builds use `tauri build --config '{"version":..}'` and used to report
-  0.0.0 in `X-KeyConnect-App`, so a real `minAppVersion` would 426 them); `client/scripts/update-bundles.sh`,
-  `linux-update-bundles.sh`; `tests/integration/test_desktop_update.py` + `desktop_update_linux.sh`.
-- macOS bundles are built: `/tmp/kc-desktop-update/mac/{0.9.0,0.9.1}` (+ throwaway key). Linux bundles NOT built
-  (the Docker build died on the read-only FS).
+  `version` in `TAURI_CONFIG`; `client/scripts/update-bundles.sh` (macOS: `<out>/mac app`),
+  `linux-update-bundles.sh` (AppImage/.deb/.rpm aarch64, ~20 min in `kc-tauri-spike-linux`; AppImage bundling under
+  `APPIMAGE_EXTRACT_AND_RUN=1` works); `tests/integration/test_desktop_update.py` + `desktop_update_linux.sh`.
+  Bundles from run 6 are under `/tmp/kc-desktop-update/{mac,linux}` (throwaway keys; rebuild if /tmp was cleared).
 
-## Next, in order (when Docker is allowed again)
-1. `client/scripts/linux-update-bundles.sh` (AppImage/.deb/.rpm 0.9.0 + 0.9.1, aarch64, ~15-25 min; needs images
-   `kc-tauri-spike-linux` and `kc-tauri-spike-fedora`, rebuild from `tests/spikes/tauri/linux` if deleted).
-   AppImage bundling inside Docker relies on `APPIMAGE_EXTRACT_AND_RUN=1` (set by the script); unproven.
-2. Slot 3 from the clean worktree `/tmp/kc-wt-WP-desktop` (refresh to HEAD): `ops/test-stack.sh 3 up -d --wait --build`.
-3. `eval "$(ops/test-stack.sh env 3)"; KC_STACK_UP=1 uv run pytest tests/integration/test_desktop_update.py -v`
-   (the module recreates keyconnect-api at 0.9.1 and restores it). Unverified guesses to check on first run:
-   the bad-signature error text contains "signature"; AppImage self-replace under extract-and-run (`APPIMAGE` env);
-   deb `/usr/bin` path from `dpkg-deb -c`.
-4. Windows .msi: `test_windows_msi_installs_update` runs only on Windows. Command for a Windows runner with a
-   stack: `bash client/scripts/update-bundles.sh %TEMP%/kc-desktop-update/win msi` then
-   `KC_UPDATE_BUNDLES=%TEMP%/kc-desktop-update KC_STACK_UP=1 uv run pytest tests/integration/test_desktop_update.py -k windows`.
-   No CI job runs it yet (WP-release's `release.yml` would need one).
-5. Manual (human): 12.55, 12.61, 12.64, see checklist below.
+## Next, in order
+1. Windows .msi run for 12.35 (above), then tick 12.35.
+2. When WP-release's per-slot image tags (`KC_IMAGE_TAG`) land: drop the `docker commit` image pinning in
+   `test_desktop_update.py`'s `offered` fixture and recreate with the slot's own tag.
+3. Manual (human): 12.55, 12.61, 12.64, see checklist below.
 
 ## Manual checks for the human (12.55, 12.61, 12.64)
 Rows also in `client/RELEASE-CHECKLIST.md`. Local macOS app to try: `cd client && npm run tauri -- build`
@@ -68,6 +61,10 @@ Rows also in `client/RELEASE-CHECKLIST.md`. Local macOS app to try: `cd client &
   field. Compare with `openspec/changes/build-keyconnect-gateway/mockups/app`. Pass: existing components and tokens only.
 
 ## Decisions
+- Run 6: the update module recreates keyconnect-api from a `docker commit` of the slot's running container
+  (`keyconnect/api:update-test-<port>`): `keyconnect/api:dev` is shared by all slots, and with the containerd store
+  the running image vanishes once another builder retags it, so `--no-build` picked up a foreign (broken) build.
+- Run 6: deb probe finds the binary with `dpkg -L <Package>` (`dpkg-deb -c` lists `usr/bin/...` without `./`).
 - Run 5: local `npm run tauri -- build` keeps `targets: all` (CI needs the .dmg). The dmg step's Finder AppleScript
   times out (-1712) from an agent shell; `CI=true` makes the bundler skip it. Not changed in config.
 - Run 5: `--update-check` lives in the release binary (like `--smoke`); `KC_ACCESS_TOKEN` is only read there.

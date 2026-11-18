@@ -76,18 +76,29 @@ def publish(files: dict[str, Path], truncate: str | None = None) -> None:
 
 @pytest.fixture(scope="module")
 def offered(stack, tmp_path_factory):
-    """keyconnect-api at 0.9.1 with every built platform's update files; restored afterwards."""
+    """keyconnect-api at 0.9.1 with every built platform's update files; restored afterwards. Both recreations use a
+    commit of the slot's running container: `keyconnect/api:dev` is shared by every slot and may hold another
+    checkout's build, and the running image itself can be gone once that tag moved (containerd store)."""
     files = update_files()
     if not files:
         pytest.skip(f"no update bundles under {BUNDLES} (client/scripts/update-bundles.sh)")
-    extra = tmp_path_factory.mktemp("update") / "version.yaml"
-    extra.write_text(f'services:\n  keyconnect-api:\n    environment: {{ KEYCONNECT_VERSION: "{NEW}" }}\n')
-    cmd = [*COMPOSE[:-2], "-f", str(extra), *COMPOSE[-2:]]
-    _compose("up", "-d", "--no-deps", "--no-build", "--wait", "keyconnect-api", cmd=cmd)
+    ps = subprocess.run([*COMPOSE, "ps", "-q", "keyconnect-api"], cwd=ROOT, capture_output=True, text=True, check=True)
+    cid = ps.stdout.split()[0]
+    image = f"keyconnect/api:update-test-{PORT}"
+    subprocess.run(["docker", "commit", cid, image], capture_output=True, check=True)
+    tmp = tmp_path_factory.mktemp("update")
+
+    def up(env: str) -> None:
+        extra = tmp / "api.yaml"
+        extra.write_text(f"services:\n  keyconnect-api:\n    image: {image}\n{env}")
+        cmd = [*COMPOSE[:-2], "-f", str(extra), *COMPOSE[-2:]]
+        _compose("up", "-d", "--no-deps", "--no-build", "--wait", "keyconnect-api", cmd=cmd)
+
+    up(f'    environment: {{ KEYCONNECT_VERSION: "{NEW}" }}\n')
     publish(files)
     assert wait_until(lambda: httpx.get(f"{PROXY}/updates/latest.json").status_code == 200, 60)
     yield files
-    _compose("up", "-d", "--no-deps", "--no-build", "--wait", "keyconnect-api")
+    up("")
 
 
 def check(binary: Path, token: str | None = None, timeout: float = 180) -> dict:
