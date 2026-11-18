@@ -63,7 +63,7 @@ Keycloak SHALL run with `KC_HTTP_RELATIVE_PATH=/auth`, public hostname `<domain>
 - **THEN** keyconnect-api answers for the model id `anthropic/claude-sonnet-4-5`
 
 ### Requirement: Path routing on the main host
-On `<domain>` the proxy SHALL route `POST` `/v1/responses`, `/v1/chat/completions`, `/v1/messages` and `/v1/messages/count_tokens` to LiteLLM; `GET /v1/models` and `GET /v1/models/{id}` to keyconnect-api; every other `/v1` path or method to HTTP 404; `/auth/*` to Keycloak; `/internal/*` to HTTP 404; and every other path to keyconnect-api. Matchers MUST be segment-exact (`/api/*`).
+On `<domain>` the proxy SHALL route `POST` `/v1/responses`, `/v1/chat/completions` and `/v1/messages` to LiteLLM; `POST /v1/messages/count_tokens`, `GET /v1/models` and `GET /v1/models/{id}` to keyconnect-api; every other `/v1` path or method to HTTP 404; `/auth/*` to Keycloak; `/internal/*` to HTTP 404; and every other path to keyconnect-api. Matchers MUST be segment-exact (`/api/*`).
 
 #### Scenario: Model list goes to keyconnect-api
 - **WHEN** a client requests `GET https://<domain>/v1/models` and `GET https://<domain>/v1/models/anthropic/claude-sonnet-4-5`

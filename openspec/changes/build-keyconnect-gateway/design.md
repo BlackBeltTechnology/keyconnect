@@ -465,8 +465,10 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
 ### D16. Deployment: one Docker Compose stack, installers shipped with each release
 - **Stack on the remote server (Docker Compose, one `.env`, pinned `KEYCONNECT_VERSION`):**
   - `proxy`: Caddy with automatic TLS. Main host `<domain>`: `GET /v1/models` and `GET /v1/models/{id}` to
-    `keyconnect-api`; only `POST /v1/responses`, `/v1/chat/completions`, `/v1/messages`,
-    `/v1/messages/count_tokens` to LiteLLM; every other `/v1` path and method 404; `/auth` to
+    `keyconnect-api`; `POST /v1/messages/count_tokens` to `keyconnect-api` (spike 2.8: LiteLLM runs no
+    hooks on it, so `keyconnect-api` validates the key, picks an account of the caller's group with the
+    routing rules and forwards it; no quota cost); only `POST /v1/responses`, `/v1/chat/completions`,
+    `/v1/messages` to LiteLLM; every other `/v1` path and method 404; `/auth` to
     Keycloak (`/auth/admin` blocked), everything else (`/`, `/metrics…`, `/api`) to
     `keyconnect-api`. Admin hosts `gateway.<domain>` and `kcadmin.<domain>` behind `forward_auth`
     (D14). Domain set by `KEYCONNECT_DOMAIN` (placeholder `keyconnect.example.com`).
@@ -566,6 +568,7 @@ where they differ.
   `api_base` change.
 - **Desktop (2.15):** the Linux tray menu carries every popover action; notification buttons work on all
   three OSes (register the handler first, unique titles); .deb/.rpm keep the "Update available" link.
+- **count_tokens (2.8):** answered by `keyconnect-api` for the caller's own group (decision after the spike).
 - **2.16** (pi + Claude Max end to end) runs after the Claude login exists (group 6).
 
 ## Risks / Trade-offs

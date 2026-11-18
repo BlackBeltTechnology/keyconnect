@@ -9,13 +9,20 @@ http://{$KEYCONNECT_DOMAIN}, http://{$KEYCONNECT_DOMAIN}:{$KEYCONNECT_HTTP_PORT}
 		method GET
 		path /v1/models /v1/models/*
 	}
+	@count_tokens {
+		method POST
+		path /v1/messages/count_tokens
+	}
+	handle @count_tokens {
+		reverse_proxy keyconnect-api:8000
+	}
 	handle @models {
 		reverse_proxy keyconnect-api:8000
 	}
 
 	@inference {
 		method POST
-		path /v1/responses /v1/chat/completions /v1/messages /v1/messages/count_tokens
+		path /v1/responses /v1/chat/completions /v1/messages
 	}
 	handle @inference {
 		reverse_proxy litellm:4000

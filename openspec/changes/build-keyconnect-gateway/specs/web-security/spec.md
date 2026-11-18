@@ -47,7 +47,7 @@ Routes under `/api/app/*` SHALL authenticate with a Keycloak bearer access token
 - **THEN** the response is 401
 
 ### Requirement: Model routes use an API key and bypass keyconnect-api
-`/v1/*` routes SHALL authenticate with an API key checked by LiteLLM. Caddy SHALL forward only the four allowlisted POST `/v1` paths to LiteLLM, without `forward_auth`; `GET /v1/models` and `GET /v1/models/{id}` go to keyconnect-api; every other `/v1` path or method SHALL get 404 (see gateway-runtime for the allowlist).
+`/v1/*` routes SHALL authenticate with an API key (checked by LiteLLM, or by keyconnect-api through LiteLLM for its routes). Caddy SHALL forward only the three allowlisted POST `/v1` inference paths to LiteLLM, without `forward_auth`; `POST /v1/messages/count_tokens`, `GET /v1/models` and `GET /v1/models/{id}` go to keyconnect-api; every other `/v1` path or method SHALL get 404 (see gateway-runtime for the allowlist).
 
 #### Scenario: Inference does not pass through keyconnect-api
 - **WHEN** a client sends `POST /v1/responses` with a valid API key

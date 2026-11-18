@@ -595,15 +595,19 @@ keyconnect-api SHALL ask each provider's model list with the account's own token
 - **THEN** after the next hourly check that account is no longer used for that model
 
 ### Requirement: Main-host /v1 allowlist
-On the main host the proxy SHALL send exactly `POST /v1/responses`, `POST /v1/chat/completions`, `POST /v1/messages` and `POST /v1/messages/count_tokens` to LiteLLM, and `GET /v1/models` and `GET /v1/models/{id}` to keyconnect-api. Every other `/v1` path and method MUST answer HTTP 404. `count_tokens` MUST take no reservation. An encoded slash `%2F` SHALL be accepted only inside `/v1/models/{id}`, decoded to `/`, and rejected elsewhere.
+On the main host the proxy SHALL send exactly `POST /v1/responses`, `POST /v1/chat/completions`, `POST /v1/messages` to LiteLLM, and `POST /v1/messages/count_tokens`, `GET /v1/models` and `GET /v1/models/{id}` to keyconnect-api. Every other `/v1` path and method MUST answer HTTP 404. `count_tokens` MUST take no reservation. An encoded slash `%2F` SHALL be accepted only inside `/v1/models/{id}`, decoded to `/`, and rejected elsewhere.
 
 #### Scenario: Out-of-scope endpoint
 - **WHEN** a client sends `POST https://keyconnect.example.com/v1/files` with a valid API key
 - **THEN** the response is HTTP 404 and LiteLLM never receives it
 
 #### Scenario: Token counting
-- **WHEN** Claude Code sends `POST /v1/messages/count_tokens`
-- **THEN** LiteLLM answers it and no window reservation is made
+- **WHEN** Claude Code sends `POST /v1/messages/count_tokens` with a key of group A
+- **THEN** keyconnect-api forwards it to an account of group A chosen by the routing rules, answers with the provider's count and makes no window reservation
+
+#### Scenario: Token counting never uses another group's account
+- **WHEN** group A has no account serving the requested Claude model and group B has one
+- **THEN** `POST /v1/messages/count_tokens` with a key of group A answers HTTP 404 `keyconnect_model_not_available` and group B's account receives nothing
 
 #### Scenario: Encoded slash in a model id
 - **WHEN** a client sends `GET /v1/models/anthropic%2Fclaude-sonnet-4-5`
