@@ -1,4 +1,44 @@
 # WP-release build log
+## Run 2 — state at hand-off
+### Ticked (20)
+13.7, 13.8, 13.9, 13.10, 13.11, 13.12, 13.13, 13.14, 13.15, 13.19, 13.20, 13.23, 13.25, 13.26, 13.27, 13.28, 13.29,
+13.30, 13.47, 13.48. By evidence (WP-websec tests, green on slot 2 this run): 13.11/13.12/13.20 = L1
+`unit/websec/test_websec_gate.py` (exact 11h59/12h01, 7h59/8h01, acr 1/2/3/pwd) + L2 `test_websec_gate.py`;
+13.13/13.25 = L2 `test_websec_litellm_sso.py` (X133, E1013 delete held up, <= 5 users).
+### Built this run
+- release.yml (WP-desktop request, 12.39 workflow half): `startup-smoke.sh` per OS build (xvfb on Linux; runs even
+  after a failed scan), per-OS step summary (build+sign / scan / smoke outcomes, `if: always()`), job
+  `desktop-checklist` (protected environment `desktop-checklist`, client/RELEASE-CHECKLIST.md) gating `images` and
+  `publish`. Static test `test_desktop_verification_split`. WP-desktop may tick 12.39 once a release run is observed.
+- Caddyfile (WP-websec's file, parent-approved, commit d5f7dca): `uri path_regexp /{2,} /` and literal dot-segment
+  paths -> 404 (spec "Caddy SHALL clean each request path"). WP-websec's Caddy L2 tests still green.
+- compose.test.yaml: Keycloak access log (`KC_HTTP_ACCESS_LOG_*`, pattern `kc-access %m %U %s`, path only).
+- New L2 modules (all green on slot 2 except the last): test_release_{hosts,masterkey,health,migrate,costmap,
+  appversion,gate}.py; L1 unit/test_release_realm.py. `test_release_upgrade_signed.py` (13.34, 13.44) NOT yet green:
+  first run failed on `ops.mkdir()` (fixed: parents=True) and the disk-full case — see incident.
+### INCIDENT (run 2)
+The first 13.44 attempt merged a tmpfs entry into the backup service's volume list instead of replacing it, so
+`cat /dev/zero > /backups/filler` wrote 316 GB into volume keyconnect-s2_backups, filled the Docker VM disk and made
+containerd read-only for every builder. Parent restarted Docker and deleted the volume. Fix in 69345ad: overlay uses
+`volumes: !override`, the test asserts `/proc/mounts` shows /backups as tmpfs size=64k before writing, and the write
+is bounded (`head -c 1MiB`). The user then PAUSED Docker use (L1 only) — do not run L2 until told it is allowed.
+### Next (in order)
+1. When L2 is allowed: run `test_release_upgrade_signed.py` (needs cosign: /tmp/kc-cosign/cosign v2.5.3 darwin-arm64,
+   `KC_COSIGN=...`; local `registry:2` must publish on all interfaces `-p 0:5000` because Docker Desktop's daemon
+   cannot push to a host-loopback-only port; ~8 min). Green -> tick 13.34, 13.44, then 13.3.
+2. 13.6 (Keycloak image check without the jar: build fails at COPY; listener enabled), 13.46 (canary secrets scan of
+   built images in release.yml), 13.18 (CI job: previous release api on the new schema + smoke suite), 3.59.
+3. 13.1/13.2/13.4/14.1 need a staging host + GitHub remote; 13.32/13.33/13.35/13.42/13.43/13.51, 3.58/3.93 are
+   GitHub-side (tick once observed). 14.2 security review.
+### Notes
+- Shared L2 failures seen (not mine): test_gateway_models revoked-keys test needs `api-b` up; p95 perf test fails
+  under host load (206 ms).
+- `test_release_hosts.py` 13.14 checks the production config's published ports (Docker opens no others) instead of a
+  host port scan (that needs a production host, 13.1/14.1).
+- Realm: Keycloak has no `manage-groups`; 13.15 asserts manage-users + view-users + query-groups and no realm-level
+  admin roles (WP-sync decision).
+- Slot 2 state unknown after the Docker restart; bring it down (`ops/test-stack.sh 2 down`) once Docker use resumes.
+
 
 ## Run 1 — state at hand-off
 
