@@ -96,9 +96,9 @@ function totp(secret: string): string {
 }
 
 /** Opens the gateway host: the gate sends the admin to Keycloak (password, then second-factor enrolment). */
-async function gateSignIn(page: Page, user: User) {
+async function gateSignIn(page: Page, user: User, path = "/ui/") {
   await resetSigninLimit();
-  await page.goto(`${GW}/ui/`);
+  await page.goto(`${GW}${path}`);
   await page.locator("#username").fill(user.username);
   await page.locator("#password").fill(user.password);
   await page.locator("#kc-login").click();
@@ -164,23 +164,28 @@ test.describe("gateway host (LiteLLM admin seats are global: light project only)
 
   test("F105 LiteLLM admin site: KeyConnect logo light then dark, KeyConnect favicon, web client unchanged", async ({ page }) => {
     test.setTimeout(180_000);
-    await gateSignIn(page, admins(1));
-    await page.goto(`${GW}/sso/key/generate`); // LiteLLM's own SSO, silent after the gate sign-in
+    // straight into LiteLLM's own SSO (silent after the gate sign-in): opening /ui/ first races the UI's own
+    // client-side redirect to /ui/login, which aborts any goto
+    await gateSignIn(page, admins(1), "/sso/key/generate");
     await page.waitForURL((u) => u.pathname.startsWith("/ui"));
     const brand = (f: string) => readFileSync(new URL(`ops/brand/${f}`, ROOT));
     const bytes = async (src: string) => Buffer.from(await (await page.request.get(new URL(src, GW).href)).body());
     for (const [scheme, asset] of [["light", "logo-light.png"], ["dark", "logo-dark.png"]] as const) {
+      // LiteLLM's next-themes switches on a `dark` class from its own toggle (localStorage "theme"), not on
+      // prefers-color-scheme alone: set both, as a user with that OS scheme who picked it in LiteLLM would
       await page.emulateMedia({ colorScheme: scheme });
+      await page.evaluate((s) => localStorage.setItem("theme", s), scheme);
       await page.reload();
-      const logo = page.locator("nav img:visible").first();
+      const logo = page.locator(`img[src*="get_image"]:visible`).first();
       await expect(logo).toBeVisible();
       expect((await bytes((await logo.getAttribute("src"))!)).equals(brand(asset)), scheme).toBe(true);
     }
-    const icon = await page.locator("link[rel~=icon]").first().getAttribute("href");
+    // the static Next.js icon link comes first; LiteLLM's /get_favicon is declared last, and the last one wins
+    const icon = await page.locator("link[rel~=icon]").last().getAttribute("href");
     expect((await bytes(icon!)).equals(brand("favicon.ico"))).toBe(true);
     await page.goto(`${BASE}/metrics`);
     await expect(page.locator("main h1")).toBeVisible();
-    expect(await page.locator("link[rel~=icon]").first().getAttribute("href")).not.toContain("get_favicon");
+    await expect(page.locator('link[href*="get_favicon"], img[src*="get_image"]')).toHaveCount(0); // no LiteLLM branding leaks in
   });
 });
 
