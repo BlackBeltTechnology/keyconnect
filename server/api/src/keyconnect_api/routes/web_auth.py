@@ -52,7 +52,7 @@ def clear_cookie(resp: Response, name: str, samesite: str) -> None:
 
 
 async def start_login(
-    kind: str, client_id: str, redirect_uri: str, return_to: str, host: str = "", **extra: str
+    kind: str, client_id: str, redirect_uri: str, return_to: str, host: str = "", step: str = "", **extra: str
 ) -> RedirectResponse:
     rt = runtime.get()
     txn, state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(24)
@@ -68,6 +68,7 @@ async def start_login(
                 "verifier": verifier,
                 "return_to": return_to,
                 "host": host,
+                "step": step,  # "1": the gate's second-factor step-up (a second miss is refused)
                 "created": str(await rt.now()),
             },
         )
@@ -196,16 +197,21 @@ def _gate_host(request: Request) -> str:
 async def gate_login(request: Request, rd: str = "/") -> RedirectResponse:
     """Admin hosts: `max_age` 12 h and second-factor `acr` requested from Keycloak."""
     rt = runtime.get()
-    s = rt.settings
     host = _gate_host(request)
     await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
+    return await _gate_authorize(host, safe_return(rd, "/"))
+
+
+async def _gate_authorize(host: str, return_to: str, step: str = "") -> RedirectResponse:
+    s = runtime.get().settings
     redirect_uri = f"{gate.admin_origin(s, host)}/api/web/auth/gate/callback"
     return await start_login(
         "gate",
         s.gate_client_id,
         redirect_uri,
-        safe_return(rd, "/"),
+        return_to,
         host=host,
+        step=step,
         max_age=str(gate.MAX_AUTH_AGE_S),
         acr_values=gate.GATE_ACR,
     )
@@ -226,7 +232,10 @@ async def gate_callback(
     if txn.get("host") != host:
         raise unauthenticated("Sign-in expired, please try again")
     if not gate.second_factor(claims.get("acr")):
-        raise forbidden("Admin sites need two-step verification")
+        if txn.get("step"):
+            raise forbidden("Admin sites need two-step verification")
+        # no session at level 1: back to Keycloak, which asks for the second factor (step-up, E3006)
+        return await _gate_authorize(host, safe_return(txn.get("return_to"), "/"), step="1")
     if time.time() - float(claims.get("auth_time") or 0) > gate.MAX_AUTH_AGE_S:
         raise unauthenticated("Please sign in again")
     who = await auth.resolve(str(claims["sub"]), "gate", None)

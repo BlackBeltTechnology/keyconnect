@@ -57,24 +57,45 @@ async def test_gate_login_requests_second_factor_and_recent_sign_in(ws, client):
     [
         (True, "mfa", 11 + 59 / 60, 302),
         (True, "mfa", 12 + 1 / 60, 401),
-        (True, "1", 1, 403),
-        (True, "pwd", 1, 403),
+        (True, "1", 1, "step"),
+        (True, "pwd", 1, "step"),
         (True, "2", 1, 302),
         (True, "3", 1, 302),
-        (True, None, 1, 403),
+        (True, None, 1, "step"),
         (False, "mfa", 1, 403),
     ],
 )
 async def test_admin_hosts_need_an_admin_session(ws, client, keycloak, db, admin, acr, age_h, status):
-    """E198 (5.10) / E375 (10.18) / E3006 (10.48): role, second factor, last sign-in within 12 h."""
+    """E198 (5.10) / E375 (10.18) / E3006 (10.48): role, second factor, last sign-in within 12 h; `acr` 1
+    gets no session and is sent to Keycloak's second-factor step."""
     await ws.add_user(db, "u-boss", admin=admin)
     r = await gate_sign_in(ws, client, keycloak, acr=acr, auth_time=int(time.time() - age_h * 3600))
-    assert r.status_code == status, r.text
     c = ws.cookie_of(r, sessions.GATE_COOKIE)
+    if status == "step":
+        assert r.status_code == 302 and c is None, r.text
+        q = {k: v[0] for k, v in parse_qs(urlparse(r.headers["location"]).query).items()}
+        assert q["client_id"] == "kc-gate" and q["acr_values"] == "mfa" and q["max_age"] == "43200"
+        assert ws.cookie_of(r, sessions.LOGIN_COOKIE)
+        return
+    assert r.status_code == status, r.text
     if status == 302:
         assert r.headers["location"] == "/ui" and c and "secure" in c and "httponly" in c and "domain" not in c
     else:
         assert c is None
+
+
+async def test_second_factor_step_answered_without_one_is_refused(ws, client, keycloak, db):
+    """E3006 (10.48): the step-up sign-in still without a second factor -> 403, no loop, no session."""
+    await ws.add_user(db, "u-boss", admin=True)
+    step = await gate_sign_in(ws, client, keycloak, acr="1")
+    login = ws.cookie_of(step, sessions.LOGIN_COOKIE)["value"]
+    code, state = keycloak.authorize(step.headers["location"], "u-boss", acr="1", auth_time=int(time.time()))
+    r = await client.get(
+        "/api/web/auth/gate/callback",
+        params={"code": code, "state": state},
+        headers={"host": GW, "cookie": f"{sessions.LOGIN_COOKIE}={login}"},
+    )
+    assert r.status_code == 403 and ws.cookie_of(r, sessions.GATE_COOKIE) is None
 
 
 async def test_authz_redirects_without_session_and_admits_with_one(ws, client, keycloak, db):

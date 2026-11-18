@@ -39,7 +39,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `routes/common.py` | `StrictBody` (extra=forbid), `Unit`, `Plan`, `AccountStatus`, `Duration`, `Person`, `Group`, `Window`. |
 | `routes/public.py` | `GET /healthz` (live), `GET /api/public/config` (issuer, client ids, `API_VERSION`, `FEATURES`, minAppVersion, manifest URL). |
 | `routes/releases.py` | `/updates/latest.json`, `/updates/{version}/{filename}`, `/downloads/{version}/{filename}`, `/api/web/downloads` (WP-release). |
-| `routes/web_auth.py` | BFF sign-in `/api/web/auth/{login,callback,logout}` (login txn in redis-kc + `__Host-kc-login`, session cookie), `/api/web/auth/gate/{login,callback}`, `POST /api/keycloak/backchannel-logout` (realm-signed logout token). |
+| `routes/web_auth.py` | BFF sign-in `/api/web/auth/{login,callback,logout}` (login txn in redis-kc + `__Host-kc-login`, session cookie), `/api/web/auth/gate/{login,callback}` (`acr` below 2 -> one step-up round to Keycloak, then 403), `POST /api/keycloak/backchannel-logout` (realm-signed logout token). |
 | `routes/web/__init__.py` | Browser-class router assembling `me`, `keys`, `accounts`. |
 | `routes/web/me.py` | `GET /api` 301 to `/api-access`; `/api/web/me` (user, group, csrf, open asks, admin-only `groups`); `/api/web/devices` list and revoke (Keycloak offline session deleted). |
 | `routes/web/keys.py` | `/api/web/access`; `/api/web/keys` list, create (secret once), revoke (WP-sync). |

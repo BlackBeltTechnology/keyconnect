@@ -16,10 +16,12 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 from kcstack import KEYCLOAK_ADMIN, PROXY, wait_until
+from test_websec_bff import reset_signin_limit
 
 U = urlsplit(PROXY)
 DOMAIN, PORT = U.hostname, U.port or 80
 KA = f"kcadmin.{DOMAIN}"
+GW = f"gateway.{DOMAIN}"
 REALM = "keyconnect"
 
 
@@ -143,3 +145,23 @@ def test_member_is_refused_by_the_gate(admin_api):
     done = enrol_totp(b, start_gate(b, name, password))
     cb = b.go("GET", done.headers["location"])
     assert cb.status_code == 403 and "__Host-kc-gate" not in b.jar
+
+
+def test_level_one_keycloak_session_is_sent_to_the_second_factor_step(admin_api):
+    """E3006 (10.48): an admin signed in to the web client with a password only (Keycloak session `acr` 1, the
+    remembered-device case) opens `gateway.`: no admin session, Keycloak asks for the second factor (no password
+    form again); after it the gate session is issued."""
+    reset_signin_limit()
+    _uid, name, password = make_user(admin_api, admin=True)
+    b = HostBrowser()
+    r = b.go("GET", f"http://{DOMAIN}:{PORT}/api/web/auth/login")
+    page = b.go("GET", r.headers["location"])
+    done = b.go("POST", form_action(page.text), data={"username": name, "password": password, "credentialId": ""})
+    assert done.status_code == 302 and "/api/web/auth/callback" in done.headers["location"], done.text[:300]
+    assert b.go("GET", done.headers["location"]).status_code == 302 and "__Host-kc-session" in b.jar
+    r = b.go("GET", f"http://{GW}:{PORT}/ui/")
+    r = b.go("GET", r.headers["location"])  # gate login -> Keycloak with acr_values=mfa
+    answer = b.go("GET", r.headers["location"])
+    assert "kc-form-login" not in answer.text and "__Host-kc-gate" not in b.jar
+    cb = b.go("GET", enrol_totp(b, answer).headers["location"])
+    assert cb.status_code == 302 and "__Host-kc-gate" in b.jar
