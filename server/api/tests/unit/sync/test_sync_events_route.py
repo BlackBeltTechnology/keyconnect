@@ -15,15 +15,19 @@ class Recorder:
         self.users: list[str] = []
         self.group_syncs = 0
         self.group_users: list[str] = []
+        self.actors: list[str | None] = []
 
-    async def user(self, user_id, source="keycloak"):
+    async def user(self, user_id, source="keycloak", actor=None):
         self.users.append(user_id)
+        self.actors.append(actor)
 
-    async def groups(self, report=None):
+    async def groups(self, report=None, actor=None):
         self.group_syncs += 1
+        self.actors.append(actor)
 
-    async def group_members_resync(self, group_id):
+    async def group_members_resync(self, group_id, actor=None):
         self.group_users.append(group_id)
+        self.actors.append(actor)
 
 
 @pytest.fixture
@@ -51,6 +55,18 @@ def test_signed_event_rereads_the_user(rec):
     r = _post(EVENT, signature.sign(SECRET.encode(), raw))
     assert r.status_code == 202, r.text
     assert rec.users == ["ana"]
+
+
+def test_admin_actor_is_passed_to_the_sync(rec):
+    """10.72 (X323) L1: the SPI forwards the Keycloak admin's id (`actor_id`); the sync audits it as actor."""
+    for body in (
+        {**EVENT, "actor_id": "admin-1"},
+        {"type": "group_deleted", "realm": "keyconnect", "time_ms": 1, "group_id": "G1", "actor_id": "admin-1"},
+        EVENT,
+    ):
+        raw = json.dumps(body).encode()
+        assert _post(body, signature.sign(SECRET.encode(), raw)).status_code == 202
+    assert rec.actors == ["admin-1", "admin-1", "admin-1", None]
 
 
 def test_unsigned_or_tampered_event_rejected_and_logged(rec, caplog):

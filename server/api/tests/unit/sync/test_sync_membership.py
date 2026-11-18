@@ -207,6 +207,24 @@ async def test_disable_revokes_keys(sync, keycloak, fake_litellm, sessions, ties
     assert (await _get(sessions, ApiKey, k.id)).status == "revoked"
 
 
+async def test_admin_actor_recorded_on_the_membership_audit(sync, keycloak, sessions, ties):
+    """10.72 (X323) L1: a change made by Keycloak admin "adm-1" is audited with that admin as actor, source
+    keycloak; without an actor (5-minute sync) the actor stays "keycloak"."""
+    keycloak.group("G1", "platform")
+    keycloak.group("G2", "data")
+    keycloak.user("ana", "G1")
+    await sync.full()
+    keycloak.user("ana", "G2")
+    await sync.user("ana", actor="adm-1")
+    async with sessions() as s:
+        q = select(AuditEvent).where(AuditEvent.object_id == "ana").order_by(AuditEvent.id)
+        rows = [
+            (e.actor, e.source, (e.before or {}).get("group_id"), e.after["group_id"])
+            for e in (await s.execute(q)).scalars()
+        ]
+    assert rows == [("keycloak", "sync", None, "G1"), ("adm-1", "keycloak", "G1", "G2")]
+
+
 async def test_replayed_event_rereads_current_state(sync, keycloak, sessions, ties):
     """X331 L1 half (5.101): a replay of "add Ana to platform" keeps her in "data"; one audit per move (X302)."""
     keycloak.group("G1", "platform")

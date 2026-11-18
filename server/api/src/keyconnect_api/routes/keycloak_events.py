@@ -40,6 +40,7 @@ class KeycloakEvent(BaseModel):
     user_id: str | None = None
     group_id: str | None = None
     client_id: str | None = None  # login_error: bursts on kc-gate raise an operator alert
+    actor_id: str | None = None  # admin events: the Keycloak admin's user id (audit actor, 10.72)
     details: dict[str, str] = {}  # admin_event: operation, resource path (audited); never credentials
 
 
@@ -47,13 +48,13 @@ async def _apply(event: KeycloakEvent) -> None:
     sync = service.get()
     try:
         if event.type in USER_EVENTS and event.user_id:
-            await sync.user(event.user_id)
+            await sync.user(event.user_id, actor=event.actor_id)
         elif event.type == "login_error":  # WP-websec (kc-gate burst alert)
             await alerts.login_error(event.client_id, event.time_ms)
         elif event.type in ("group_changed", "group_deleted"):
-            await sync.groups()
+            await sync.groups(actor=event.actor_id)
             if event.type == "group_deleted" and event.group_id:
-                await sync.group_members_resync(event.group_id)
+                await sync.group_members_resync(event.group_id, actor=event.actor_id)
     except Exception:
         log.exception("keycloak event %s not applied; the 5-minute sync will", event.type)
 

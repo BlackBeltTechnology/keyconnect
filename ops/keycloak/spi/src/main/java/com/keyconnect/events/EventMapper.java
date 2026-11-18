@@ -23,6 +23,14 @@ public final class EventMapper {
 
     private EventMapper() {}
 
+    /** Admin event with the acting admin's user id (`actor_id`, the audit actor in keyconnect-api), or empty. */
+    public static Optional<String> admin(String realm, long timeMs, String resourceType, String operation,
+                                         String resourcePath, String representation, String actorId) {
+        Optional<String> b = admin(realm, timeMs, resourceType, operation, resourcePath, representation);
+        if (actorId == null || actorId.isEmpty()) return b;
+        return b.map(json -> "{\"actor_id\":" + quote(actorId) + "," + json.substring(1));  // keys stay sorted
+    }
+
     /** Admin event (resource type and operation names as Keycloak's enums) to a body, or empty. */
     public static Optional<String> admin(String realm, long timeMs, String resourceType, String operation,
                                          String resourcePath, String representation) {

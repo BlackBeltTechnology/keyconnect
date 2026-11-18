@@ -54,7 +54,8 @@ public class KeyConnectEventListener implements EventListenerProvider {
         if (!realmName.equals(realm)) return;
         sendAfterCommit(EventMapper.admin(realm, event.getTime(), event.getResourceTypeAsString(),
                 event.getOperationType().name(), event.getResourcePath(),
-                includeRepresentation ? event.getRepresentation() : null));
+                includeRepresentation ? event.getRepresentation() : null,
+                event.getAuthDetails() == null ? null : event.getAuthDetails().getUserId()));
     }
 
     private void sendAfterCommit(Optional<String> body) {

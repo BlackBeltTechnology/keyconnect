@@ -67,7 +67,8 @@ class Sync:
         self.kc, self.ll, self.redis, self.sessions = kc, ll, redis, sessions
         self.lock = asyncio.Lock()  # serialises LiteLLM writes (sync, reconcile, key routes)
 
-    async def effects(self, session: AsyncSession, t: store.Transition, source: str) -> None:
+    async def effects(self, session: AsyncSession, t: store.Transition, source: str, actor: str | None = None) -> None:
+        """`actor`: the Keycloak admin who made the change (SPI `actor_id`); None -> "keycloak" (sync, self-service)."""
         if not t.changed:
             return
         if t.active:
@@ -97,7 +98,7 @@ class Sync:
             )
         audit.record(
             session,
-            actor="keycloak",
+            actor=actor or "keycloak",
             action="membership.change",
             source=source,
             object_type="user",
@@ -116,12 +117,12 @@ class Sync:
             await self.redis.publish(Channel.SESSIONS, publish_payload(user_id=t.user_id, reason="membership"))
             await api_keys.bust(self.redis, user_id=t.user_id)
 
-    async def user(self, user_id: str, source: str = "keycloak") -> store.Transition:
+    async def user(self, user_id: str, source: str = "keycloak", actor: str | None = None) -> store.Transition:
         """Re-read one user from Keycloak and apply it (events, first sign-in)."""
         snap = await self.kc.user(user_id)
         async with self.lock, self.sessions() as session:
             t = await store.apply_user(session, user_id, snap)
-            await self.effects(session, t, source)
+            await self.effects(session, t, source, actor)
             await session.commit()
             await self._after_commit(session, t)
         if t.old_admin != t.new_admin or (t.old_enabled != t.new_enabled and t.new_admin):
@@ -150,7 +151,7 @@ class Sync:
                 await tenancy.remirror(session, self.redis)
         return report
 
-    async def groups(self, report: Report | None = None) -> Report:
+    async def groups(self, report: Report | None = None, actor: str | None = None) -> Report:
         report = report or Report()
         snaps = await self.kc.groups()
         teams = await self.ll.list_teams()
@@ -174,7 +175,7 @@ class Sync:
             for gid in report.groups_deleted:
                 audit.record(
                     session,
-                    actor="keycloak",
+                    actor=actor or "keycloak",
                     action="group.delete",
                     source="sync",
                     object_type="group",
@@ -188,13 +189,13 @@ class Sync:
             await mirror.drop_group(self.redis, gid)
         return report
 
-    async def group_members_resync(self, group_id: str) -> None:
+    async def group_members_resync(self, group_id: str, actor: str | None = None) -> None:
         """Re-read every user the store has in the group (group deleted: memberships vanished)."""
         async with self.sessions() as session:
             q = select(Membership.user_id).where(Membership.group_id == group_id)
             user_ids = sorted(set((await session.execute(q)).scalars()))
         for uid in user_ids:
-            await self.user(uid)
+            await self.user(uid, actor=actor)
 
     async def full(self) -> Report:
         report = await self.groups()

@@ -8,6 +8,15 @@ import org.junit.jupiter.api.Test;
 
 class EventMapperTest {
     @Test
+    void adminEventCarriesTheActingAdmin() {
+        assertEquals(Optional.of("{\"actor_id\":\"adm1\",\"realm\":\"keyconnect\",\"time_ms\":5,\"type\":\"group_membership\",\"user_id\":\"u1\"}"),
+                EventMapper.admin("keyconnect", 5, "GROUP_MEMBERSHIP", "CREATE", "users/u1/groups/g1", null, "adm1"));
+        assertEquals(EventMapper.admin("r", 1, "GROUP", "DELETE", "groups/g1", null),
+                EventMapper.admin("r", 1, "GROUP", "DELETE", "groups/g1", null, null));
+        assertTrue(EventMapper.admin("r", 1, "USER", "ACTION", "users/u1/reset-password", null, "adm1").isEmpty());
+    }
+
+    @Test
     void groupMembershipNamesTheUser() {
         assertEquals(Optional.of("{\"realm\":\"keyconnect\",\"time_ms\":5,\"type\":\"group_membership\",\"user_id\":\"u1\"}"),
                 EventMapper.admin("keyconnect", 5, "GROUP_MEMBERSHIP", "CREATE", "users/u1/groups/g1", null));
