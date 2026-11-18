@@ -64,3 +64,23 @@ def test_nothing_published_before_the_set_check_and_audit():
     assert {"images", "sign-set"} <= set(jobs["publish"]["needs"])
     steps = [s.get("name", "") for s in jobs["images"]["steps"]]
     assert steps.index("LiteLLM files unchanged by the plugin") < steps.index("Build and push amd64 + arm64")
+
+
+def test_desktop_verification_split():
+    """12.39: every OS build reports build, signing, scan and startup smoke; publishing waits on the per-OS
+    checklist approval (protected environment `desktop-checklist`)."""
+    jobs = load("release.yml")["jobs"]
+    desktop = jobs["desktop"]
+    assert len(desktop["strategy"]["matrix"]["include"]) == 5
+    steps = {s.get("id"): s for s in desktop["steps"] if s.get("id")}
+    assert "client/scripts/scan-binary.sh" in steps["scan"]["run"]
+    assert "client/scripts/startup-smoke.sh" in steps["smoke"]["run"]
+    assert steps["smoke"]["if"] == "always() && steps.build.outcome == 'success'"  # also after a failed scan
+    report = desktop["steps"][-1]
+    assert report["if"] == "always()" and "GITHUB_STEP_SUMMARY" in report["run"]
+    for step in ("build", "scan", "smoke"):
+        assert f"steps.{step}.outcome" in yaml.safe_dump(report)
+    gate = jobs["desktop-checklist"]
+    assert gate["environment"] == "desktop-checklist" and "desktop" in gate["needs"]
+    assert "desktop-checklist" in jobs["publish"]["needs"] and "desktop-checklist" in jobs["images"]["needs"]
+    assert "RELEASE-CHECKLIST.md" in yaml.safe_dump(gate)
