@@ -28,5 +28,8 @@ general_settings:
   database_url: os.environ/LITELLM_DATABASE_URL
   store_prompts_in_spend_logs: false
   store_model_in_db: true
+  # D1: the client's own headers (x-*, anthropic-beta; anthropic-version is forwarded natively) reach the provider;
+  # KeyConnect adds none (the plugin drops the X-Forwarded-* Caddy adds)
+  forward_client_headers_to_llm_api: true
   # WP-websec (spike 2.11): a master-key /team/new must not create `default_user_id`, a row the 5 admin seats count
   disable_auto_add_proxy_admin_to_teams: true

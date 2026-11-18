@@ -690,3 +690,19 @@ async def test_unknown_model_cost_is_recorded_as_estimate(gw, priced, seed):
     (ev,) = await events(gw.r)
     assert (ev.cost_list_usd, ev.cost_estimate) == (pytest.approx(15.0), True)
     assert await gw.r.zrange(keys.spend(account_id="A"), 0, -1) == ["req-u|15"]
+
+
+async def test_client_headers_forwarded_without_the_proxy_hops(gw):
+    # 6.34 (E230) / D1: LiteLLM forwards the client's x-* and anthropic-beta headers
+    # (`forward_client_headers_to_llm_api`); the X-Forwarded-* Caddy adds are the proxy's own and never forwarded
+    data = request()
+    data["headers"] = {
+        "x-pi-session": "abc",
+        "anthropic-beta": "interleaved-thinking-2025-05-14",
+        "X-Forwarded-For": "203.0.113.9",
+        "x-forwarded-proto": "https",
+        "X-Forwarded-Host": "kc.example",
+        "x-real-ip": "203.0.113.9",
+    }
+    out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert out["headers"] == {"x-pi-session": "abc", "anthropic-beta": "interleaved-thinking-2025-05-14"}

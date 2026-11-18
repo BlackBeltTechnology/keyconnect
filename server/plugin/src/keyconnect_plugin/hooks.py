@@ -209,6 +209,7 @@ class KeyConnectHandler(CustomLogger):
         key_hash = str(getattr(user_api_key_dict, "api_key", None) or getattr(user_api_key_dict, "token", ""))
         conv = await self._conversation(data, key_hash)
         _check_input(data)
+        _drop_proxy_hops(data)
         cid = str(data.get("litellm_call_id") or "")
         self._prune()
         self.ctx[cid] = Ctx(
@@ -698,6 +699,17 @@ def estimate_cost(model: str, usage: dict[str, int]) -> float | None:
     p_out = float(top.get("output_cost_per_token") or 0.0)
     p_cache = float(top.get("cache_read_input_token_cost") or p_in)
     return usage["input"] * p_in + usage["output"] * p_out + usage["cache_read"] * p_cache
+
+
+PROXY_HOP_HEADERS = frozenset({"x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-real-ip"})
+
+
+def _drop_proxy_hops(data: dict[str, Any]) -> None:
+    """D1: the client's own headers reach the provider (LiteLLM `forward_client_headers_to_llm_api` forwards x-* and
+    anthropic-beta); the X-Forwarded-* headers Caddy adds are KeyConnect's, not the client's: never forwarded."""
+    h = data.get("headers")
+    if isinstance(h, dict):
+        data["headers"] = {k: v for k, v in h.items() if str(k).lower() not in PROXY_HOP_HEADERS}
 
 
 def _check_input(data: dict[str, Any]) -> None:
