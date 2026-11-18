@@ -9,7 +9,16 @@ import json
 import uuid
 
 import pytest
-from keyconnect_api.db.models import Account, ApiKey, AuditEvent, Group, GroupSharingRules, OperatorAlert, User
+from keyconnect_api.db.models import (
+    Account,
+    ApiKey,
+    AppEventRow,
+    AuditEvent,
+    Group,
+    GroupSharingRules,
+    OperatorAlert,
+    User,
+)
 from keyconnect_api.identity import mirror, store, tenancy
 from keyconnect_api.litellm_admin import keys as api_keys
 from keyconnect_api.litellm_admin.client import LiteLLMError
@@ -57,7 +66,8 @@ def ties(monkeypatch):
     async def end_ties(session, user_id, reason):
         calls.append((user_id, reason))
 
-    monkeypatch.setattr(tenancy, "_frozen", lambda m, n: end_ties if n == "end_ties" else None)
+    real = tenancy._frozen
+    monkeypatch.setattr(tenancy, "_frozen", lambda m, n: end_ties if n == "end_ties" else real(m, n))
     return calls
 
 
@@ -218,6 +228,10 @@ async def test_replayed_event_rereads_current_state(sync, keycloak, sessions, ti
         ).scalar()
     assert moves == 1
     assert ties == [("ana", "group_change")]
+    async with sessions() as s:
+        q = select(AppEventRow).where(AppEventRow.user_id == "ana", AppEventRow.type == "membership.changed")
+        notes = [e.payload for e in (await s.execute(q)).scalars()]
+    assert notes.count({"group_id": "G2", "group_state": "one"}) == 1  # Ana gets 1 notification for the move
 
 
 async def _resolve(sessions, user_id):

@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 import redis.asyncio as aioredis
-from keyconnect_plugin.events import Channel, publish_payload
+from keyconnect_plugin.events import AppEventType, Channel, publish_payload
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -88,6 +88,13 @@ class Sync:
             if t.was_active:
                 await tenancy.end_ties(session, t.user_id, "group_change")
                 await tenancy.pause_owned(session, t.user_id)
+        if not t.created and (t.old_state, t.old_group) != (t.new_state, t.new_group):
+            await tenancy.notify(
+                session,
+                t.user_id,
+                AppEventType.MEMBERSHIP_CHANGED,
+                {"group_id": t.new_group, "group_state": t.new_state},
+            )
         audit.record(
             session,
             actor="keycloak",

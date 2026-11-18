@@ -262,3 +262,28 @@ def test_dropped_group_delete_event_applied_by_backstop(kc, rkc):
     assert wait_until(lambda: mirror_group(rkc, uid)[0] == "none", timeout=300)
     assert route("create", uid, "again") == {"status": 403, "code": "keyconnect_group_required"}
     assert wait_until(lambda: models_status(secret, "a") == 401 and models_status(secret, "b") == 401, timeout=70)
+
+
+def test_duplicate_signed_move_event_applies_once(stack, kc, rkc):
+    """X302 (5.95): the listener delivers the same signed move event twice -> one move, Ana gets 1
+    `membership.changed` notification, 1 audit move record."""
+    from test_kpi_stream import sql
+
+    a, b = new_group(kc, "a"), new_group(kc, "b")
+    full_sync()
+    uid = _member(kc, rkc, "ana", a)
+    kc.delete(f"/users/{uid}/groups/{a}").raise_for_status()
+    kc.put(f"/users/{uid}/groups/{b}").raise_for_status()
+    assert wait_until(lambda: mirror_group(rkc, uid) == ("one", b), timeout=10)
+    _event(stack, uid, b)
+    _event(stack, uid, b)
+    time.sleep(2)
+    notes = sql(
+        f"select count(*) from app_events where user_id = '{uid}' and type = 'membership.changed'"
+        f" and payload->>'group_id' = '{b}' and payload->>'group_state' = 'one'"
+    )
+    moves = sql(
+        f"select count(*) from audit_events where object_id = '{uid}' and action = 'membership.change'"
+        f" and after->>'group_id' = '{b}'"
+    )
+    assert (notes, moves) == ([["1"]], [["1"]])
