@@ -1,0 +1,147 @@
+"""Atomic ledger ops: the Lua scripts in `ledger/lua/<op>.lua`, signatures in `keys.OPS`.
+
+Each script is prefixed with `lua/_lib.lua`. Redis failures and timeouts surface as `LedgerUnavailable`
+(the strategy then runs degraded). Times are epoch ms.
+"""
+
+import json
+from functools import cache
+from importlib import resources
+from typing import Any
+
+import redis.asyncio
+import redis.exceptions
+
+from keyconnect_plugin.ledger import keys
+from keyconnect_plugin.ledger.client import LedgerUnavailable
+
+RESERVATION_TTL_MS = 600_000  # 10 min after the last heartbeat
+HEARTBEAT_EVERY_S = 120
+PIN_TTL_MS = 3_600_000
+NO_GIFT = "-"  # gift id placeholder for the gift_spend key when the hold is not on a gift lane
+
+
+@cache
+def source(op: str) -> str:
+    lua = resources.files("keyconnect_plugin.ledger") / "lua"
+    return (lua / "_lib.lua").read_text() + "\n" + (lua / f"{op}.lua").read_text()
+
+
+class Ledger:
+    """Op wrappers bound to one async redis-kc client."""
+
+    def __init__(self, r: redis.asyncio.Redis):
+        self.r = r
+        self._scripts = {op: r.register_script(source(op)) for op in keys.OPS}
+
+    async def _run(self, op: str, ks: list[str], args: list[Any]) -> Any:
+        assert len(ks) == len(keys.OPS[op].keys) or op == "kc_mirror_apply", op
+        try:
+            return await self._scripts[op](keys=ks, args=args)
+        except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError, TimeoutError, OSError) as e:
+            raise LedgerUnavailable(f"{op}: {type(e).__name__}") from e
+
+    @staticmethod
+    def _resv_keys(request_id: str, account_id: str) -> list[str]:
+        return [
+            keys.reservation(request_id=request_id),
+            keys.account_reservations(account_id=account_id),
+            keys.reservation_expiry(),
+        ]
+
+    async def reserve(
+        self,
+        request_id: str,
+        account_id: str,
+        user_id: str,
+        lane: str,
+        amount: float,
+        unit: str,
+        now_ms: int,
+        ttl_ms: int = RESERVATION_TTL_MS,
+    ) -> bool:
+        ks = [*self._resv_keys(request_id, account_id), keys.inflight(account_id=account_id)]
+        return bool(
+            await self._run(
+                "kc_reserve", ks, [request_id, account_id, user_id, lane, _num(amount), unit, now_ms, ttl_ms]
+            )
+        )
+
+    async def heartbeat(self, request_id: str, account_id: str, now_ms: int, ttl_ms: int = RESERVATION_TTL_MS) -> bool:
+        return bool(
+            await self._run("kc_heartbeat", self._resv_keys(request_id, account_id), [request_id, now_ms, ttl_ms])
+        )
+
+    async def release(self, request_id: str, account_id: str) -> bool:
+        ks = [*self._resv_keys(request_id, account_id), keys.inflight(account_id=account_id)]
+        return bool(await self._run("kc_release", ks, [request_id]))
+
+    async def settle(
+        self,
+        request_id: str,
+        account_id: str,
+        user_id: str,
+        model: str,
+        gift_id: str | None,
+        now_ms: int,
+        cost_pct: float,
+        cost_usd: float,
+        weighted_tokens: float,
+        list_usd: float,
+    ) -> bool:
+        ks = [
+            *self._resv_keys(request_id, account_id),
+            keys.inflight(account_id=account_id),
+            keys.spend(account_id=account_id),
+            keys.gift_spend(gift_id=gift_id or NO_GIFT),
+            keys.cost_history(user_id=user_id, model=model),
+        ]
+        args = [request_id, now_ms, _num(cost_pct), _num(cost_usd), _num(weighted_tokens), _num(list_usd)]
+        return bool(await self._run("kc_settle", ks, args))
+
+    async def reap(self, now_ms: int, limit: int = 500) -> int:
+        return int(await self._run("kc_reap", [keys.reservation_expiry()], [now_ms, limit]))
+
+    async def observe_window(
+        self,
+        account_id: str,
+        window: str,
+        used_pct: float,
+        reset_ms: int,
+        source: str,
+        observed_ms: int,
+        length_s: int,
+        weighted_tokens: float = 0,
+    ) -> bool:
+        ks = [
+            keys.window(account_id=account_id, window=window),
+            keys.account_windows(account_id=account_id),
+            keys.tokens_per_pct(account_id=account_id, window=window),
+        ]
+        args = [window, _num(used_pct), reset_ms, source, observed_ms, length_s, _num(weighted_tokens)]
+        return bool(await self._run("kc_observe_window", ks, args))
+
+    async def cooldown(self, account_id: str, now_ms: int, reason: str, reset_ms: int = 0) -> int:
+        return int(await self._run("kc_cooldown", [keys.cooldown(account_id=account_id)], [now_ms, reason, reset_ms]))
+
+    async def cooldown_clear(self, account_id: str, now_ms: int) -> bool:
+        return bool(await self._run("kc_cooldown_clear", [keys.cooldown(account_id=account_id)], [now_ms]))
+
+    async def pin(
+        self, key_hash: str, conv_hash: str, account_id: str, model: str, now_ms: int, ttl_ms: int = PIN_TTL_MS
+    ) -> bool:
+        ks = [keys.pin(key_hash=key_hash, conv_hash=conv_hash), keys.account_pins(account_id=account_id)]
+        return bool(await self._run("kc_pin", ks, [account_id, model, now_ms, ttl_ms]))
+
+    async def unpin(self, key_hash: str, conv_hash: str, account_id: str) -> bool:
+        ks = [keys.pin(key_hash=key_hash, conv_hash=conv_hash), keys.account_pins(account_id=account_id)]
+        return bool(await self._run("kc_unpin", ks, []))
+
+    async def mirror_apply(self, ops: list[list[Any]]) -> int:
+        touched = list(dict.fromkeys(op[1] for op in ops))
+        return int(await self._run("kc_mirror_apply", [keys.mirror_version(), *touched], [json.dumps(ops)]))
+
+
+def _num(x: float) -> str:
+    """Decimal string without float noise (Lua tonumber reads it back)."""
+    return format(x, ".10g") if isinstance(x, float) else str(x)
