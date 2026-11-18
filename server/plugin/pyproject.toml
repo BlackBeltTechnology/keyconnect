@@ -7,7 +7,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = []
 
 [dependency-groups]
-dev = ["litellm[proxy]==1.109.1"]
+dev = ["litellm[proxy]==1.109.1", "fakeredis[lua]>=2.26"]
 
 [build-system]
 requires = ["hatchling"]
