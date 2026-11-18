@@ -15,3 +15,6 @@ Conformance: pi's own clients through the proxy, recorded fixtures by default, l
 | `test_schema_coverage.py` | Meta-test (4.22, E187): fixture case names untested + undeclared types; every SDK Responses item type has an outcome and a test. No stack. |
 | `test_key_contract.py` | Key block/unblock on replica A effective on replica B within 60 s (4.24). |
 | `test_live_policy.py` | Live flake policy (4.21, E186): the `conformance-live` pytest flags (`--reruns N`) on a scripted test: fail,fail,pass exits 0; three failures exit 1 after 3 attempts. No stack. |
+| `test_spend_log_contract.py` | Spend-log contract (4.25, E190): installed LiteLLM Prisma `LiteLLM_SpendLogs` keeps the cross-check fields (key, model, tokens, spend, startTime); a renamed field is named. No stack. |
+| `golden.py` | `diff` (field paths, `<path>: item order`), `check_replay`, `parity(request_id, direct, proxy)` (item types in order + signature presence; text ignored). |
+| `test_golden_compare.py` | Golden replay diff lists `usage.output_tokens` and item order (4.26); parity ignores text, flags missing signature and reordered reasoning (4.28). No stack. |
