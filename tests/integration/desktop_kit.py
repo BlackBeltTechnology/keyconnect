@@ -1,0 +1,208 @@
+"""WP-desktop L2 helpers: the app's Rust flows as a subprocess (`client/src-tauri/examples/l2_driver.rs`), a
+capturing reverse proxy that plays the app's server (and can go offline), a scripted browser for the Keycloak
+login page, and Keycloak admin calls (users, offline sessions).
+"""
+
+import html
+import json
+import queue
+import re
+import subprocess
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+from kcstack import KEYCLOAK_ADMIN, PROXY, ROOT
+
+REALM = "keyconnect"
+DESKTOP_CLIENT = "kc-desktop"
+TAURI = ROOT / "client/src-tauri"
+DRIVER = TAURI / "target/debug/examples/l2_driver"
+
+
+def build_driver() -> None:
+    subprocess.run(["cargo", "build", "--example", "l2_driver"], cwd=TAURI, check=True)
+
+
+class Driver:
+    """One app instance. `send` returns the answer line; progress events queue up in `events`."""
+
+    def __init__(self):
+        self.proc = subprocess.Popen([str(DRIVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.lines: queue.Queue[dict] = queue.Queue()
+        self.events: queue.Queue[dict] = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        assert self.proc.stdout
+        for line in self.proc.stdout:
+            msg = json.loads(line)
+            (self.events if "event" in msg else self.lines).put(msg)
+
+    def start(self, cmd: str, **args) -> None:
+        assert self.proc.stdin
+        self.proc.stdin.write(json.dumps({"cmd": cmd, **args}) + "\n")
+
+    def answer(self, timeout: float = 30) -> dict:
+        return self.lines.get(timeout=timeout)
+
+    def send(self, cmd: str, timeout: float = 30, **args) -> dict:
+        self.start(cmd, **args)
+        return self.answer(timeout)
+
+    def event(self, timeout: float = 30) -> dict:
+        return self.events.get(timeout=timeout)
+
+    def close(self) -> None:
+        self.proc.kill()
+        self.proc.wait()
+
+
+class CaptureProxy:
+    """Plays the app's server on 127.0.0.1:<port>: forwards everything to the stack's Caddy and records each
+    request (method, path, headers, form). `down()` closes the port (unreachable), `up()` reopens it.
+    `short_tokens` rewrites token responses to `expires_in: 1` so every app call refreshes."""
+
+    def __init__(self, target: str = PROXY):
+        self.target = target.rstrip("/")
+        self.requests: list[dict] = []
+        self.short_tokens = False
+        self.port = 0
+        self._srv: ThreadingHTTPServer | None = None
+        self.up()
+
+    @property
+    def origin(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    @property
+    def issuer(self) -> str:
+        return f"{self.origin}/auth/realms/{REALM}"
+
+    def tokens_sent(self) -> list[dict]:
+        """Form bodies of the app's token requests."""
+        return [r["form"] for r in self.requests if r["path"].endswith("/openid-connect/token")]
+
+    def up(self) -> None:
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _forward(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n) if n else b""
+                ctype = self.headers.get("Content-Type", "")
+                form = (
+                    {k: v[0] for k, v in parse_qs(body.decode()).items()}
+                    if ctype.startswith("application/x-www-form-urlencoded")
+                    else {}
+                )
+                owner.requests.append(
+                    {"method": self.command, "path": self.path, "headers": dict(self.headers), "form": form}
+                )
+                skip = {"host", "content-length", "connection", "accept-encoding"}
+                headers = {k: v for k, v in self.headers.items() if k.lower() not in skip}
+                r = httpx.request(self.command, owner.target + self.path, headers=headers, content=body, timeout=30)
+                data = r.content
+                if owner.short_tokens and self.path.endswith("/openid-connect/token") and r.status_code == 200:
+                    data = json.dumps({**r.json(), "expires_in": 1}).encode()
+                self.send_response(r.status_code)
+                for k, v in r.headers.items():
+                    if k.lower() not in {"content-length", "transfer-encoding", "connection", "content-encoding"}:
+                        self.send_header(k, v)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = do_PUT = do_DELETE = _forward
+
+        srv = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
+        self.port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self._srv = srv
+
+    def down(self) -> None:
+        if self._srv:
+            self._srv.shutdown()
+            self._srv.server_close()
+            self._srv = None
+
+
+class Keycloak:
+    """Admin calls on the `keyconnect` realm (bootstrap admin, test port)."""
+
+    def __init__(self, stack: dict):
+        tok = httpx.post(
+            f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
+            data={
+                "grant_type": "password",
+                "client_id": "admin-cli",
+                "username": stack.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin"),
+                "password": stack["KC_BOOTSTRAP_ADMIN_PASSWORD"],
+            },
+        )
+        tok.raise_for_status()
+        self.admin = httpx.Client(
+            base_url=f"{KEYCLOAK_ADMIN}/admin/realms/{REALM}",
+            headers={"Authorization": f"Bearer {tok.json()['access_token']}"},
+            timeout=15,
+        )
+        self.desktop = self.admin.get("/clients", params={"clientId": DESKTOP_CLIENT}).json()[0]["id"]
+
+    def user(self, prefix: str = "desk") -> tuple[str, str, str]:
+        """New user with a password; returns (id, username, password)."""
+        name, password = f"{prefix}-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+        r = self.admin.post(
+            "/users",
+            json={
+                "username": name,
+                "enabled": True,
+                "email": f"{name}@test.invalid",
+                "emailVerified": True,
+                "firstName": "Ana",
+                "lastName": "Test",
+                "credentials": [{"type": "password", "value": password, "temporary": False}],
+            },
+        )
+        r.raise_for_status()
+        return r.headers["Location"].rsplit("/", 1)[1], name, password
+
+    def offline_sessions(self, user_id: str) -> list[dict]:
+        r = self.admin.get(f"/users/{user_id}/offline-sessions/{self.desktop}")
+        r.raise_for_status()
+        return r.json()
+
+
+def browser_login(authorize_url: str, username: str, password: str) -> httpx.Response:
+    """The system browser: open the authorize URL on the stack's public origin, submit the login form and
+    follow the redirect to the app's loopback listener. Returns the loopback's answer."""
+    u = urlsplit(authorize_url)
+    with httpx.Client(timeout=30, follow_redirects=True) as b:
+        page = b.get(f"{PROXY}{u.path}?{u.query}")
+        page.raise_for_status()
+        m = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', page.text) or re.search(
+            r'action="([^"]*login-actions/authenticate[^"]*)"', page.text
+        )
+        assert m, page.text[:500]
+        # Keycloak marks its cookies Secure; browsers send them to http://localhost anyway, httpx does not.
+        cookie = "; ".join(f"{c.name}={c.value}" for c in b.cookies.jar)
+        done = b.post(
+            html.unescape(m.group(1)),
+            data={"username": username, "password": password, "credentialId": ""},
+            headers={"Cookie": cookie},
+            follow_redirects=False,
+        )
+        assert done.status_code == 302, re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", done.text))[-800:]
+        return httpx.get(done.headers["Location"], timeout=10)
+
+
+def sign_in(driver: Driver, server: CaptureProxy, kc_user: tuple[str, str, str], label: str = "test-mac") -> dict:
+    """Full app sign-in through the browser; returns {'authorize': url, 'loopback': response, 'answer': ...}."""
+    driver.start("sign_in", server=server.origin, issuer=server.issuer, client_id=DESKTOP_CLIENT, label=label)
+    url = driver.event()["url"]
+    loop = browser_login(url, kc_user[1], kc_user[2])
+    return {"authorize": url, "loopback": loop, "answer": driver.answer()}

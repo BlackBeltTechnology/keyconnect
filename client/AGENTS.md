@@ -36,6 +36,7 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 | `src-tauri/src/tokens.rs` | Keychain / memory secret stores, `Tokens` with single-flight refresh and memory-only fallback notice. |
 | `src-tauri/src/tray.rs` | Tray menu model. |
 | `src-tauri/src/updates.rs` | Update decision (numeric, no downgrade) and deb/rpm no-self-update rule. |
+| `src-tauri/examples/l2_driver.rs` | L2 driver: the app's `session`/`tokens`/`api` flows as JSON-line commands on stdin/stdout for `tests/integration/test_desktop_*.py`. |
 | `src-tauri/tests/` | L1: `smoke.rs` (exemplar), `rules.rs`, `api_client.rs`, `flows.rs`, `session.rs`, `codegen.rs` (ignored, slow). |
 | `ui/index.html` | Bundled view entry with the CSP meta. |
 | `ui/styles/tokens.css`, `ui/styles/app.css` | 1:1 copies of the mockup styles. |
