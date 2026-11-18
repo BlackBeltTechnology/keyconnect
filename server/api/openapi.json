@@ -905,6 +905,11 @@
             "title": "Installers",
             "type": "array"
           },
+          "sha256sums_url": {
+            "default": "",
+            "title": "Sha256Sums Url",
+            "type": "string"
+          },
           "version": {
             "title": "Version",
             "type": "string"

@@ -1,0 +1,175 @@
+"""L1: installers and app updates (routes/releases.py): signed 5-minute installer URLs behind a session, the public
+update manifest built with this server's URLs, update files only under /updates (release-deployment)."""
+
+import asyncio
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import fakeredis
+import pytest
+from fastapi.testclient import TestClient
+from keyconnect_api import settings as settings_mod
+from keyconnect_api.app import create_app
+from keyconnect_api.auth import Principal, web_principal
+from keyconnect_api.errors import unauthenticated
+from keyconnect_api.security import runtime
+from keyconnect_api.security.oidc import OIDC
+from keyconnect_plugin.clock import OFFSET_KEY
+
+V = "0.9.0"
+FILES = {
+    f"KeyConnect_{V}_universal.dmg": b"dmg",
+    f"KeyConnect_{V}_universal.app.tar.gz": b"app",
+    f"KeyConnect_{V}_universal.app.tar.gz.sig": b"sig-mac",
+    f"KeyConnect_{V}_x64.msi": b"msi64",
+    f"KeyConnect_{V}_x64.msi.sig": b"sig-win64",
+    f"KeyConnect_{V}_arm64.msi": b"msiarm",
+    f"KeyConnect_{V}_arm64.msi.sig": b"sig-winarm",
+    f"KeyConnect_{V}_x64.AppImage": b"ai64",
+    f"KeyConnect_{V}_x64.AppImage.sig": b"sig-lin64",
+    f"KeyConnect_{V}_x64.AppImage.asc": b"gpg",
+    f"KeyConnect_{V}_arm64.AppImage": b"aiarm",
+    f"KeyConnect_{V}_arm64.AppImage.sig": b"sig-linarm",
+    f"KeyConnect_{V}_arm64.AppImage.asc": b"gpg",
+    f"KeyConnect_{V}_x64.deb": b"deb64",
+    f"KeyConnect_{V}_x64.deb.asc": b"gpg",
+    f"KeyConnect_{V}_arm64.deb": b"debarm",
+    f"KeyConnect_{V}_arm64.deb.asc": b"gpg",
+    f"KeyConnect_{V}_x64.rpm": b"rpm64",
+    f"KeyConnect_{V}_arm64.rpm": b"rpmarm",
+    "keyconnect-gpg.asc": b"-----BEGIN PGP PUBLIC KEY BLOCK-----",
+    "gpg-fingerprint.txt": b"ABCD 1234\n",
+}
+DMG = f"KeyConnect_{V}_universal.dmg"
+
+
+@pytest.fixture
+def env(tmp_path: Path):
+    d = tmp_path / V
+    d.mkdir()
+    for name, data in FILES.items():
+        (d / name).write_bytes(data)
+    import hashlib
+
+    sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {n}\n" for n, data in FILES.items() if "KeyConnect_" in n)
+    (d / "SHA256SUMS").write_text(sums)
+    (tmp_path / "0.8.0").mkdir()
+    (tmp_path / "0.8.0" / DMG.replace(V, "0.8.0")).write_bytes(b"old")
+    s = settings_mod.load(
+        {
+            "KEYCONNECT_DOMAIN": "kc.test",
+            "KEYCONNECT_VERSION": V,
+            "KEYCONNECT_DOWNLOADS_DIR": str(tmp_path),
+            "KEYCONNECT_DOWNLOAD_URL_SECRET": "dl-secret",
+            "KEYCONNECT_TEST_CLOCK": "1",
+            "KEYCONNECT_MIN_APP_VERSION": "1.0.0",
+        }
+    )
+    redis = fakeredis.FakeAsyncRedis(decode_responses=True)
+    runtime.set_runtime(runtime.Runtime(s, redis, OIDC(s)))
+    app = create_app(web_dist=str(tmp_path / "noweb"))
+    signed_in = {"on": True}
+
+    def principal() -> Principal:
+        if not signed_in["on"]:
+            raise unauthenticated()
+        return Principal(user_id="u1", group_id="g1", group_state="one", is_admin=False, kind="web")
+
+    app.dependency_overrides[web_principal] = principal
+    client = TestClient(app, base_url="https://kc.test")
+
+    def shift(seconds: int) -> None:
+        asyncio.run(redis.set(OFFSET_KEY, seconds * 1000))
+
+    yield client, signed_in, shift
+    runtime.set_runtime(None)
+
+
+def _path(url: str) -> str:
+    u = urlsplit(url)
+    return f"{u.path}?{u.query}"
+
+
+def test_downloads_lists_the_nine_installers_with_signed_urls(env):
+    client, _, _ = env
+    body = client.get("/api/web/downloads").json()
+    assert body["version"] == V
+    kinds = sorted((i["os"], i["arch"], i["format"]) for i in body["installers"])
+    assert kinds == sorted(
+        [("macos", "universal", "dmg"), ("windows", "x64", "msi"), ("windows", "arm64", "msi")]
+        + [("linux", a, f) for a in ("x64", "arm64") for f in ("AppImage", "deb", "rpm")]
+    )
+    dmg = next(i for i in body["installers"] if i["format"] == "dmg")
+    assert dmg["url"].startswith(f"https://kc.test/downloads/{V}/{DMG}?expires=") and "&sig=" in dmg["url"]
+    assert dmg["size_bytes"] == 3 and len(dmg["sha256"]) == 64 and dmg["signature_url"] is None
+    deb = next(i for i in body["installers"] if i["format"] == "deb" and i["arch"] == "arm64")
+    assert deb["signature_url"] and f"/downloads/{V}/KeyConnect_{V}_arm64.deb.asc?" in deb["signature_url"]
+    assert body["gpg_fingerprint"] == "ABCD 1234"
+    assert body["gpg_public_key_url"] == f"https://kc.test/updates/{V}/keyconnect-gpg.asc"
+    assert body["sha256sums_url"] == f"https://kc.test/updates/{V}/SHA256SUMS"
+
+
+def test_signed_url_lifetime_and_session(env):
+    client, signed_in, shift = env
+    url = _path(next(i for i in client.get("/api/web/downloads").json()["installers"] if i["format"] == "dmg")["url"])
+    shift(4 * 60 + 59)
+    r = client.get(url)
+    assert r.status_code == 200 and r.content == b"dmg"
+    shift(5 * 60 + 1)
+    assert client.get(url).status_code in (401, 403)
+    shift(60)
+    signed_in["on"] = False
+    assert client.get(url).status_code in (401, 403)
+
+
+def test_tampered_signed_urls_refused(env):
+    client, _, _ = env
+    url = _path(next(i for i in client.get("/api/web/downloads").json()["installers"] if i["format"] == "dmg")["url"])
+    path, query = url.split("?")
+    expires = int(query.split("expires=")[1].split("&")[0])
+    variants = [
+        url.replace(DMG, f"KeyConnect_{V}_x64.msi"),
+        url.replace(f"/{V}/", "/0.8.0/").replace(DMG, DMG.replace(V, "0.8.0")),
+        url.replace(f"expires={expires}", f"expires={expires + 3600}"),
+        url.replace(f"/downloads/{V}/", f"/downloads/{V}/../0.8.0/"),  # the cleaned path names another file
+        path,
+    ]
+    for v in variants:
+        assert client.get(v).status_code in (400, 401, 403, 404, 422), v
+
+
+def test_update_manifest_public_with_own_urls(env):
+    client, signed_in, _ = env
+    signed_in["on"] = False
+    r = client.get("/updates/latest.json", headers={"X-KeyConnect-App": "0.0.1"})
+    assert r.status_code == 200 and r.headers["X-KeyConnect-API"]
+    m = r.json()
+    assert m["version"] == V and m["pub_date"]
+    assert set(m["platforms"]) == {
+        "darwin-aarch64",
+        "darwin-x86_64",
+        "windows-x86_64",
+        "windows-aarch64",
+        "linux-x86_64",
+        "linux-aarch64",
+    }
+    assert m["platforms"]["linux-aarch64"]["signature"] == "sig-linarm"
+    for p in m["platforms"].values():
+        assert p["url"].startswith(f"https://kc.test/updates/{V}/")
+    r = client.get(urlsplit(m["platforms"]["linux-x86_64"]["url"]).path)
+    assert r.status_code == 200 and r.content == b"ai64"
+    assert client.get(f"/updates/{V}/KeyConnect_{V}_x64.AppImage.sig").content == b"sig-lin64"
+    assert client.get(f"/updates/{V}/SHA256SUMS").status_code == 200
+    assert client.get(f"/updates/{V}/{DMG}").status_code == 404  # installers only through signed URLs
+    assert client.get(f"/updates/{V}/KeyConnect_{V}_x64.deb").status_code == 404
+    assert client.get("/updates/0.7.0/x.AppImage").status_code == 404
+
+
+def test_no_release_files_yet(env, tmp_path):
+    client, _, _ = env
+    s = runtime.get().settings
+    import dataclasses
+
+    runtime.get().settings = dataclasses.replace(s, version="dev")
+    assert client.get("/api/web/downloads").json()["installers"] == []
+    assert client.get("/updates/latest.json").status_code == 404

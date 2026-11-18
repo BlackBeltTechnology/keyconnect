@@ -38,7 +38,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `routes/__init__.py` | `ROUTERS` in mount order; route classes. |
 | `routes/common.py` | `StrictBody` (extra=forbid), `Unit`, `Plan`, `AccountStatus`, `Duration`, `Person`, `Group`, `Window`. |
 | `routes/public.py` | `GET /healthz` (live), `GET /api/public/config` (issuer, client ids, `API_VERSION`, `FEATURES`, minAppVersion, manifest URL). |
-| `routes/releases.py` | `/updates/latest.json`, `/updates/{version}/{filename}`, `/downloads/{version}/{filename}`, `/api/web/downloads` (WP-release). |
+| `routes/releases.py` | WP-release. Files in `KEYCONNECT_DOWNLOADS_DIR/<version>/` named `KeyConnect_<v>_<universal|x64|arm64>.<dmg|msi|AppImage|deb|rpm>` (+ `.sig` update signatures, `.asc` GPG, `SHA256SUMS`, `keyconnect-gpg.asc`, `gpg-fingerprint.txt`). Public `/updates/latest.json` (Tauri v2 manifest, own origin, 404 without files) and `/updates/{v}/{f}` (update files, `.sig`, SHA256SUMS, key only); `/downloads/{v}/{f}?expires=&sig=` HMAC (`KEYCONNECT_DOWNLOAD_URL_SECRET`) + web session, 5 min (403 bad/expired, 401 no session); `/api/web/downloads` lists installers with fresh signed URLs + `sha256sums_url`. |
 | `routes/web_auth.py` | BFF sign-in `/api/web/auth/{login,callback,logout}` (login txn in redis-kc + `__Host-kc-login`, session cookie), `/api/web/auth/gate/{login,callback}` (`acr` below 2 -> one step-up round to Keycloak, then 403), `POST /api/keycloak/backchannel-logout` (realm-signed logout token). |
 | `routes/web/__init__.py` | Browser-class router assembling `me`, `keys`, `accounts`. |
 | `routes/web/me.py` | `GET /api` 301 to `/api-access`; `/api/web/me` (user, group, csrf, open asks, admin-only `groups`); `/api/web/devices` list and revoke (Keycloak offline session deleted). |
@@ -56,6 +56,8 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `security/` | WP-websec: OIDC, BFF sessions, app version, headers; see its `AGENTS.md`. |
 | `routes/internal_authz.py` | `GET /internal/authz` forward_auth for the admin hosts: gate session (host-scoped), role and seat re-check (seat refusals logged), blocked LiteLLM logins, `gate_access_log`, `X-KeyConnect-User` (WP-websec). |
 | `tests/unit/test_smoke.py` | L1 exemplar: healthz, job usage error, static web mount. |
+| `tests/unit/test_release_backup.py` | L1 backup retention: runs `ops/backup/backup.sh prune` on a temp dir (13.24). |
+| `tests/unit/test_release_routes.py` | L1 releases routes over a temp downloads dir, fakeredis test clock, overridden web principal. |
 | `tests/unit/test_settings.py` | Defaults, secrets fail at use and stay out of repr, every env var documented. |
 | `tests/unit/test_db.py` | Required tables, secrets as blobs/hashes, URL drivers, migrate job wiring. |
 | `tests/unit/test_migrations.py` | Docker Postgres 18 round trip: upgrade = models, audit append-only, downgrade, upgrade. Skips without Docker. |

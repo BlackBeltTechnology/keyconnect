@@ -93,6 +93,7 @@ OPEN |= {("GET", "/api/public/config"), ("GET", "/api/web/auth/login"), ("POST",
 OPEN |= {("GET", "/api/web/auth/gate/login"), ("GET", "/api/web/auth/gate/callback"), ("GET", "/internal/authz")}
 OPEN |= {("GET", "/v1/models"), ("GET", "/v1/models/{model_id}"), ("POST", "/v1/messages/count_tokens")}  # API key
 OPEN |= {("GET", "/internal/model-cost-map.json")}  # WP-gateway: internal network only (Caddy 404s it)
+OPEN |= {("GET", "/updates/latest.json"), ("GET", "/updates/{version}/{filename}")}  # WP-release: public
 
 
 def _routes(app):
