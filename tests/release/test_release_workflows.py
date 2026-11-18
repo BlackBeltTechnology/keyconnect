@@ -162,3 +162,21 @@ def test_previous_release_api_runs_on_the_new_schema():
     assert names.index("L2 integration") < names.index(step["name"]) < names.index("L3 e2e")
     assert ".github/scripts/previous-api-compat.sh" in step["run"] and "::notice::" in step["run"]
     assert step["env"]["API_REPO"] == "ghcr.io/${{ github.repository_owner }}/keyconnect-api"
+
+
+USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)(.*)$")
+
+
+def test_every_third_party_action_is_pinned_to_a_commit_sha():
+    """Security review 14.2 M7: a moved tag or branch must not run code in a job (signing secrets, packages:
+    write). Every `uses:` is `owner/repo[/path]@<40-hex sha>` with the tag named in a comment; local `./` ok."""
+    bad = []
+    for f in sorted(WORKFLOWS.glob("*.y*ml")):
+        for n, line in enumerate(f.read_text().splitlines(), 1):
+            m = USES.match(line)
+            if not m or m.group(1).startswith("./"):
+                continue
+            ref, comment = m.group(1), m.group(2)
+            if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", ref) or not re.search(r"#\s*\S", comment):
+                bad.append(f"{f.name}:{n}: {line.strip()}")
+    assert not bad, bad
