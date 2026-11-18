@@ -119,6 +119,45 @@ async def test_success_settles_and_writes_one_event(gw):
     assert await gw.r.get(keys.pin_response(response_id="resp_1"))  # follow-ups by previous_response_id
 
 
+async def test_success_observes_quota_headers(gw, seed):
+    # 7.1 passive quota: rate-limit headers of a successful answer -> window snapshot + `window` signal
+    await gw.r.hset(keys.account(account_id="A"), "quota_headers", "anthropic_unified")
+    await call(gw)
+    reset_s = seed.NOW // 1000 + 3600
+    resp = litellm.ModelResponse(choices=[{"message": {"role": "assistant", "content": "hi"}}])
+    resp._hidden_params["additional_headers"] = {
+        "llm_provider-anthropic-ratelimit-unified-5h-utilization": "0.42",
+        "llm_provider-anthropic-ratelimit-unified-5h-reset": str(reset_s),
+        "x-litellm-call-id": "req-1",
+    }
+    await gw.h.async_log_success_event({"litellm_call_id": "req-1", "response_cost": 0.1}, resp, None, None)
+    w = await gw.r.hgetall(keys.window(account_id="A", window="5h"))
+    assert (float(w["used_pct"]), int(w["reset_ms"]), w["source"], w["observed_ms"]) == (
+        42.0,
+        reset_s * 1000,
+        "header",
+        str(seed.NOW),
+    )
+    (sig,) = [s for s in await events(gw.r, SIGNAL_STREAM) if s.kind == "window"]
+    assert (sig.account_id, sig.window, sig.used_pct, sig.reset_ms, sig.length_s) == (
+        "A",
+        "5h",
+        42.0,
+        reset_s * 1000,
+        18000,
+    )
+
+
+async def test_success_without_quota_headers_kind_writes_no_window(gw):
+    await call(gw)
+    before = await gw.r.hgetall(keys.window(account_id="A", window="5h"))
+    resp = litellm.ModelResponse(choices=[{"message": {"role": "assistant", "content": "hi"}}])
+    resp._hidden_params["additional_headers"] = {"llm_provider-anthropic-ratelimit-unified-5h-utilization": "0.9"}
+    await gw.h.async_log_success_event({"litellm_call_id": "req-1"}, resp, None, None)
+    assert await gw.r.hgetall(keys.window(account_id="A", window="5h")) == before
+    assert [s for s in await events(gw.r, SIGNAL_STREAM) if s.kind == "window"] == []
+
+
 async def test_empty_output_non_streamed_is_502(gw):
     # spike 2.14: 200 with no output -> 502 keyconnect_empty_output; reservation released, not settled
     data, _ = await call(gw)

@@ -23,7 +23,7 @@ from typing import Any
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.router import CustomRoutingStrategyBase
 
-from keyconnect_plugin import convkey, failure, guard, quota, routing, servedmap, state, thinking_guard
+from keyconnect_plugin import convkey, failure, guard, quota, quota_headers, routing, servedmap, state, thinking_guard
 from keyconnect_plugin.events import (
     REQUEST_STREAM,
     SIGNAL_STREAM,
@@ -297,6 +297,27 @@ class KeyConnectHandler(CustomLogger):
                 with contextlib.suppress(Exception):
                     await self.ledger.heartbeat(ctx.call_id, ctx.choice.account.account_id, await self.now_ms())
 
+    async def _observe_headers(self, account_id: str, resp: Any, now: int, weighted: float) -> None:
+        """Passive quota (7.1): rate-limit headers of a successful answer -> window snapshot + `window` signal."""
+        kind = await self.r.hget(keys.account(account_id=account_id), "quota_headers")
+        if not kind:
+            return
+        for w in quota_headers.parse(kind, _provider_headers(resp), now):
+            if await self.ledger.observe_window(
+                account_id, w.window, w.used_pct, w.reset_ms, "header", now, w.length_s, weighted
+            ):
+                await self._signal(
+                    Signal(
+                        SignalKind.WINDOW,
+                        account_id,
+                        now,
+                        window=w.window,
+                        used_pct=w.used_pct,
+                        reset_ms=w.reset_ms,
+                        length_s=w.length_s,
+                    )
+                )
+
     async def _ask_refresh(self, account_id: str, now: int, reason: str) -> bool:
         """At most one refresh ask per account per 60 s (SET NX EX 60), sent on the signal stream."""
         if not await self.r.set(keys.refresh_requested(account_id=account_id), str(now), nx=True, ex=REFRESH_ASK_TTL_S):
@@ -489,12 +510,21 @@ class KeyConnectHandler(CustomLogger):
                 p.hincrbyfloat(k, field_name, pct)
                 p.expire(k, keys.SPECS["attribution"].ttl_s or 0)
             await p.execute()
+        await self._observe_headers(a.account_id, resp, now, weighted)
         if await self.ledger.cooldown_clear(a.account_id, now):
             await self._signal(Signal(SignalKind.COOLDOWN, a.account_id, now, until_ms=0, streak_429=0, streak_5xx=0))
         rid = _get(resp, "id")
         if ctx.dialect is Dialect.RESPONSES and rid:
             await self.r.set(keys.pin_response(response_id=str(rid)), ctx.conv, ex=keys.SPECS["pin_response"].ttl_s)
         return ev
+
+
+def _provider_headers(resp: Any) -> dict[str, str]:
+    """Raw provider headers LiteLLM returns as `llm_provider-<name>` in `_hidden_params.additional_headers`."""
+    hp = _get(resp, "_hidden_params") or {}
+    h = (hp.get("additional_headers") if isinstance(hp, dict) else None) or {}
+    p = "llm_provider-"
+    return {str(k)[len(p) :]: str(v) for k, v in h.items() if str(k).lower().startswith(p)}
 
 
 def _get(obj: Any, name: str) -> Any:
