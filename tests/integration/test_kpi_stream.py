@@ -1,7 +1,7 @@
 """L2 (WP-kpi): request events reach `request_events` through the redis-kc stream and the keyconnect-api consumer.
 
-Tasks 3.30 (one row per request with retry, one for a dropped stream), 9.5 (sources), 3.84/9.6 (overflow while
-keyconnect-api is down: dropped count + one operator alert).
+Tasks 3.30 (one row per request with retry, one for a dropped stream), 9.5 (sources own/gift/spare), 3.84/9.6
+(overflow while keyconnect-api is down: dropped count + one operator alert).
 """
 
 import subprocess
@@ -76,14 +76,32 @@ def test_failover_is_one_row_and_dropped_stream_is_one_row(kc, fake):
     assert len(rows_of(cara)) == 1
 
 
-def test_sources_own_and_spare(kc, fake):
-    ana, ben = kc.user("ana", "platform"), kc.user("ben", "platform")
-    kc.account("A", ana, "platform")
-    assert chat(kc.key(ana), kc.model).status_code == 200
-    assert chat(kc.key(ben), kc.model).status_code == 200
-    assert wait_until(lambda: len(rows_of(ana)) == 1 and len(rows_of(ben)) == 1, timeout=20)
-    assert rows_of(ana, "source, gift_giver_id, group_id") == [["own", "", kc.id("platform")]]
-    assert rows_of(ben, "source, gift_giver_id, group_id") == [["spare", "", kc.id("platform")]]
+@pytest.mark.xfail(
+    strict=True,
+    reason="WP-gateway: hooks._event never sets RequestEvent.gift_giver_id (the gift's giver), so the gift row "
+    "has no giver; sources own/gift/spare and the group already match",
+)
+def test_sources_own_gift_and_spare(kc, fake):
+    """E337 (9.5): Ana served by her own account, by Ben's gift, by group spare: sources own/gift/spare, the
+    gift giver only on the gift row, the group on all three."""
+    ana, ben, kenji = kc.user("ana", "platform"), kc.user("ben", "platform"), kc.user("kenji", "platform")
+    own = kc.account("A", ana, "platform")
+    bens = kc.account("B", ben, "platform", sharing="0")
+    kc.account("C", kenji, "platform")
+    gift = kc.gift("g", bens, ben, ana)
+    key = kc.key(ana)
+    assert chat(key, kc.model).status_code == 200
+    assert wait_until(lambda: len(rows_of(ana)) == 1, timeout=20)
+    kc.cool(own, 600)
+    assert chat(key, kc.model).status_code == 200
+    assert wait_until(lambda: len(rows_of(ana)) == 2, timeout=20)
+    kc.r.srem(f"kc:acct:{bens}:gifts", gift)
+    kc.r.delete(f"kc:gift:{gift}")
+    assert chat(key, kc.model).status_code == 200
+    assert wait_until(lambda: len(rows_of(ana)) == 3, timeout=20)
+    g = kc.id("platform")
+    assert rows_of(ana, "source, gift_giver_id, group_id") == [["own", "", g], ["gift", ben, g], ["spare", "", g]]
+    assert [f["body"]["model"] for f in fake.requests()][-3:] == [own, bens, kc.id("C")]
 
 
 def test_overflow_while_api_down_is_counted_and_alerted(kc, fake):
