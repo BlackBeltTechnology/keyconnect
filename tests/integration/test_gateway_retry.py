@@ -135,3 +135,26 @@ def test_provider_429_sets_exactly_one_cooldown(kc, fake):
     fake.set(a, status=429)
     assert chat(kc.key(ben), kc.model).status_code == 200
     assert cooled(kc, a, b) == [a]
+
+
+def test_connection_reset_mid_stream_ends_with_an_error_chunk_and_no_retry(kc, fake):
+    # 3.83 (X106): the provider drops the connection after 3 Chat Completions chunks -> the client's last chunk is
+    # `data: {"error": ...}`; 1 upstream call (no failover after output started: signatures stay valid); failover 0
+    ben, a, _ = two_accounts(kc)
+
+    def chunk(text: str) -> dict:
+        delta = {"index": 0, "delta": {"content": text}}
+        return {"data": {"id": "c1", "object": "chat.completion.chunk", "created": 1, "model": a, "choices": [delta]}}
+
+    fake.set(a, sse=[chunk("a"), chunk("b"), chunk("c"), {"reset": True}])
+    since = int(time.time() * 1000) - 1000
+    body = {"model": kc.model, "messages": [{"role": "user", "content": "hi"}], "stream": True}
+    headers = {"Authorization": f"Bearer {kc.key(ben)}"}
+    with httpx.stream("POST", f"{URL}/v1/chat/completions", headers=headers, json=body, timeout=60) as r:
+        lines = [x for x in r.iter_lines() if x.startswith("data: ") and x != "data: [DONE]"]
+    assert '"error"' in lines[-1], lines
+    assert sum('"content"' in x for x in lines[:-1]) == 3, lines
+    assert upstream(fake) == [a]
+    assert wait_until(lambda: len(_events(kc, ben, since)) == 1, timeout=10, interval=0.2)
+    (ev,) = _events(kc, ben, since)
+    assert ev.get("failover", "0") == "0", ev

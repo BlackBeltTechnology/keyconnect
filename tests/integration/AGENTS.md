@@ -5,7 +5,7 @@ L2: pytest against the compose dev stack (`ops/compose.yaml`) with fake provider
 | File | Purpose |
 |---|---|
 | `conftest.py` | Re-exports `kcfixtures`. |
-| `fake_provider/app.py` | Fake upstream (OpenAI chat, Responses, Anthropic messages, Google Code Assist `/v1internal:*` with thought signature `SIG-<model>`; streaming). `POST /_control` per-model rule {status, delay_ms, headers, body, sse, times}; `GET /_requests` log; `POST /_reset`. |
+| `fake_provider/app.py` | Fake upstream (OpenAI chat, Responses, Anthropic messages, Google Code Assist `/v1internal:*` with thought signature `SIG-<model>`; streaming). `POST /_control` per-model rule {status, delay_ms, headers, body, sse, times} (sse events may be `{"sleep_ms": n}` or `{"reset": true}`); `GET /_requests` log; `POST /_reset`. |
 | `kcfixtures.py` | Session `stack` (starts compose unless `KC_STACK_UP=1`), `master_key`, `fake` (Fake), `clock` (Clock.advance → redis-kc `kc:test:clock_offset_ms`), `litellm_admin` per replica, `fake_deployment`, `kc` (KcWorld: members in redis-kc, keys with `kc_user`, accounts on the fake provider, `litellm_params` override; upstream model = account id). |
 | `fake_provider/litellm_faults/sitecustomize.py` | WP-gateway fault injection for a throwaway LiteLLM (`compose run`, PYTHONPATH): failing hooks import, failing strategy install while a flag file exists, redis-kc delay proxy; `KC_PROBE=1`: hook calls per call id + router state (cooldown list, retries, fallbacks, affinity, custom strategy owner) to `/tmp/kc-probe.json` on request. |
 | `test_gateway_retry.py` | WP-gateway: deployment id of another group (3.12), retry only for 429/5xx (3.22), one reservation after failover (7.64), error origins (3.24). |
