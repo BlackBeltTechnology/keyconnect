@@ -132,3 +132,52 @@
 ### Known failures (not WP-gateway)
 - ruff/mypy flag in-flight files of WP-accounts (`accounts/logins.py`) and WP-websec tests; `ruff format`
   flags other WPs' files.
+
+## Run 3 (slot 1)
+
+### Done (ticked in tasks.md)
+3.91.
+
+### Built
+- `keyconnect_plugin/servedmap.py`: `kc_map_version` sentinel (`{"litellm_provider":"openai","mode":"chat",
+  "kc_version":v}`), `check`, and `model-map-init` (`python -m keyconnect_plugin.servedmap /model-map`, run on
+  `keyconnect/litellm:dev`; `KC_LITELLM_IMAGE` env baked by `ops/litellm/Dockerfile`) writing
+  `<dir>/sha256-<hex>/base.json` + `current.json`.
+- `hooks.check_served_map()` at config load inside the proxy. **Priority fix (WP-sync report): a missing served
+  map is logged as an error, not raised**, so stacks boot when keyconnect-api is late or has no map. Spec 3.42
+  wants a raise and a non-zero exit; 3.42 stays open until the parent decides (e.g. raise only once readiness
+  without the map exists, or a startup wait). Commit 13e0a6a.
+- `catalog/runtime.py` (see server/api/AGENTS.md): real models.dev accepted on slot 1 (9981 models, OpenRouter 478)
+  through `outbound.fetch`. `/internal/model-cost-map.json` serves the live map (503 before one). Service
+  `catalog` registered in `services._register_all`.
+- compose: `model-map-init` now on the LiteLLM image with a `model-map` volume (approved by the parent as
+  WP-release); keyconnect-api mounts it ro; litellm gets `LITELLM_MODEL_COST_MAP_URL` and depends on
+  keyconnect-api healthy. compose.test.yaml: litellm-b has network alias `litellm` (replica discovery).
+- A replica refusing connections is skipped (it loads the live map at boot), so a stack start does not open
+  `reconcile_drift`.
+
+### Next, in order
+1. Decide 3.42 behaviour with the parent, then L2 `tests/integration/test_gateway_catalog.py`: both replicas
+   report the api's live `kc_map_version`; restart litellm-b -> reports it (3.43); LiteLLM with
+   `LITELLM_LOCAL_MODEL_COST_MAP=True` (3.42). L2 3.65/3.68/3.51 need a test seam for the catalog source (the
+   outbound guard requires https + public IP); ask WP-release for a test-only setting, or keep them L1 (the L1
+   halves are in `test_gateway_catalog_runtime.py`). Then tick 3.6, 3.7 (alias set from catalog), 3.55.
+2. count_tokens (`routes/count_tokens.py`): mock `keyconnect_api.accounts.credentials.credential_for(account_id)`
+   (WP-accounts is adding it) behind that signature; `routing.decide` on a `state.load` snapshot, no reservation;
+   404 `keyconnect_model_not_available` when the group has no account (scenarios in gateway-runtime
+   "Main-host /v1 allowlist").
+3. Run 2 items 3-7 (Gemini Code Assist provider once WP-accounts' contract exists; `gateway/**`; pre-call
+   validation; 3.76; 3.78).
+
+### Decisions taken (run 3)
+- Operator alerts: rows inserted directly into `operator_alerts` (`catalog_stale` on a rejected first-run
+  download, `reconcile_drift`), resolved on success; WP-websec has no alert API yet (replace when it lands).
+- `catalog.acceptNext` read from `KEYCONNECT_CONFIG_FILE` (YAML; `pyyaml` added to keyconnect-api); used-once
+  marker = `settings` row `catalog.accept_next_used`, cleared when the flag goes back to false.
+- The test stack downloads the real models.dev/OpenRouter on start (production behaviour); no test seam yet.
+- `tests/unit/test_gateway_catalog_runtime.py` carries its own Docker Postgres fixture (same as WP-accounts';
+  candidate for a shared fixture).
+
+### Known failures (not WP-gateway)
+- `test_routes.py::test_stub_answers_501_with_envelope` for the WP-websec gate routes and `/internal/authz`
+  (their uncommitted OPEN line); ruff flags `sharing/notify.py`.

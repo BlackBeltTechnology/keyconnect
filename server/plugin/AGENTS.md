@@ -17,6 +17,7 @@ Contract rules: `docs/architecture.md`.
 | `src/keyconnect_plugin/ledger/lua/_lib.lua` | Shared Lua helpers (split, hold entry parse, drop a hold on another account), prepended to every op. |
 | `src/keyconnect_plugin/ledger/lua/kc_*.lua` | One atomic op each, KEYS/ARGV as in `keys.OPS` (reservations, cooldown doubling/clamp, window + tokens-per-percent, pins, mirror batch). |
 | `src/keyconnect_plugin/quota.py` | Gate maths, pure: `Account`/`Window`/`Hold`/`Gift` view; estimates, attribution, taper, pace (nearest-rank p90), leftovers, concurrency slots, staleness, refresh failing; gates `owner_may`, `gift_may`, `spare_may`, `pinned_may`; `spare_headroom`, `next_open_ms`. |
+| `src/keyconnect_plugin/servedmap.py` | Served map contract: `sentinel`/`check`/`version_of` (`kc_map_version`), `extract` + `main` = `model-map-init` (bundled map -> `<dir>/<digest>/base.json`, `current.json`). |
 | `src/keyconnect_plugin/aliases.py` | Bare model ids: `candidates`, `resolve(model, known)` -> prefixed id or candidate list. |
 | `src/keyconnect_plugin/routing.py` | `decide(Snapshot, model, deployments, now, degraded, excluded)`: 404 / pin keep-or-move (same family) / queue walk (own, gift, spare by headroom then pins) / 429 with Retry-After. |
 | `src/keyconnect_plugin/state.py` | `load_caller`, `load` (pipelined redis-kc reads -> `Snapshot`), `Copy` (30 s in-memory copy for degraded mode). |
@@ -26,6 +27,7 @@ Contract rules: `docs/architecture.md`.
 | `src/keyconnect_plugin/hooks.py` | `KeyConnectHandler` (`proxy_handler_instance`, `litellm_settings.callbacks`): install check, pre-call context, strategy `route()`, deployment failure cooldowns/refresh asks, settle/release, request events, stream + non-stream guard. |
 | `src/keyconnect_plugin/ledger/client.py` | `connect()` / `connect_sync()` from `KEYCONNECT_REDIS_URL` (default `redis://redis-kc:6379/0`), 500 ms timeout, `LedgerUnavailable`. |
 | `tests/unit/test_smoke.py` | L1 exemplar: imports against the pinned litellm. |
+| `tests/unit/test_servedmap.py` | Served map sentinel, missing map logged at proxy boot, model-map-init extraction keyed by digest. |
 | `tests/unit/conftest.py` | `redis_kc` (fakeredis + Lua), `ledger`, `seed` (write mirror state like keyconnect-api). |
 | `tests/unit/test_ledger_ops.py` | Lua ops: reservations, cooldown rules, tokens per percent, pins, mirror batch. |
 | `tests/unit/test_quota_gate.py` | Gate maths scenarios (group 7) and refresh failing (3.28). |

@@ -14,13 +14,15 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `errors.py` | `KeyConnectError(status, Code, message, headers, extra)`, `Code` (`keyconnect_*`), envelope (OpenAI or Anthropic shape, `extra` fields inside `error`), `x-keyconnect-origin: gateway`, helpers (`unauthenticated`, `forbidden`, `unavailable`, `rate_limited`), `ERROR_RESPONSES`. |
 | `audit.py` | `record(session, *, actor, action, source, object_type, object_id, group_id, before, after)` (frozen): adds one `audit_events` row in the caller's transaction (WP-sync). |
 | `identity/` | Membership store, Keycloak client, sync, mirror (WP-sync); see `identity/AGENTS.md`. |
+| `sharing/` | Asks, gifts, queue, sharing settings, bound clamps, app events outbox, sweeper (WP-sharing); see `sharing/AGENTS.md`. |
 | `litellm_admin/` | LiteLLM client, teams, keys, seats, reconcile (WP-sync); see `litellm_admin/AGENTS.md`. |
 | `jobs.py` | `python -m keyconnect_api.jobs {migrate|model-map-init}`; migrate = `alembic upgrade head` on `KEYCONNECT_DATABASE_URL` (1 if unset); model-map-init still a no-op. |
 | `keyauth.py` | `api_key_principal` / `ApiKeyUser` for keyconnect-api's `/v1` routes: Bearer or `x-api-key`, LiteLLM `/key/info` cached 15 s (deleted/blocked/expired = 401), owner `kc_user`, group from redis-kc `kc:user:*`; `on_bust` + `start`/`stop` listener on `Channel.KEY_CACHE`; `redis_kc()`, `configure`/`set_clock` for tests (WP-gateway). |
 | `outbound.py` | Outbound fetch guard: `fetch(url, Policy(hosts, max_bytes, timeout_s=30))` https only, allowlisted host, all resolved addresses public, connects to the validated IP (Host + SNI keep the name, TLS verified), no redirects, decoded-body cap; `OutboundRefused` (before connecting) / `OutboundFailed`; logs `keyconnect.outbound` (WP-gateway). |
 | `catalog/__init__.py` | Catalog package marker (WP-gateway). |
 | `catalog/rules.py` | Pure catalog rules: `normalise` (models.dev -> `Entry`, `Invalid`), `validate` (first run >= 1000, > 10% gone / > 25% changed rejects, `accept_next`), `apply_bounds` (price 0..<1000 USD/M, tokens <= 10M, last good kept; >50% `big_change`), `merge` (LiteLLM base + models.dev wins, OpenRouter gaps, tiers/cache kept, `tiers_kept`). |
-| `catalog/served.py` | Live served model map in this process: `install(payload)`, `lookup(model_id)` (prefixed, then LiteLLM bare key) (WP-gateway). |
+| `catalog/served.py` | Live served model map in this process: `install(payload)`, `version()`, `body()` (served bytes), `lookup(model_id)` (prefixed, then LiteLLM bare key) (WP-gateway). |
+| `catalog/runtime.py` | Catalog runtime (WP-gateway): `download` (guarded fetch, JSON/schema -> `Rejected`), `run_once` (models.dev validate/bounds, acceptNext once, OpenRouter gaps, merge on the digest's base, live `served_maps` row), `ensure_live`, `sync_live`, `reload_replicas`/`reconcile` (3 retries 10 s, `reconcile_drift`), service `catalog` (hourly under a redis-kc lock, MAP_VERSION listener). |
 | `openapi.py` | `render(app)`, `OUT`; `main()` writes `server/api/openapi.json`. |
 | `services.py` | Shared hook: `register(name, start, stop)`, `lifespan` for `create_app` runs registered background services (identity sync, key-cache bust listener); skipped without `KEYCONNECT_DATABASE_URL`. |
 | `settings.py` | `Settings` dataclass, one field per env var (env name, default, doc; secrets no default, hidden from repr); `load(env)`, `require(name)` -> `MissingSetting`, `VARS`; `origin`, `admin_hosts`. |
@@ -58,5 +60,6 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `tests/unit/test_gateway_models.py` | WP-gateway: keyauth (401/403, cache 15 s, bust by key or user, deleted keys) and `/v1/models*` (reachable list, Anthropic shape, slash/bare/ambiguous ids). |
 | `tests/unit/websec/` | WP-websec L1 tests (BFF, desktop bearer, public, headers); see its `AGENTS.md`. |
 | `tests/unit/test_gateway_outbound.py` | WP-gateway: outbound guard (private/link-local/loopback/ULA refused with 0 connections, http and unlisted hosts, pinned IP + SNI, redirect, TLS failure, size cap, gzip). |
+| `tests/unit/test_gateway_catalog_runtime.py` | WP-gateway: catalog runtime with Docker Postgres (size cap, time limit, first run, last good copy, mass disappearance, acceptNext once, digest rebuild, replica reload/retry/alert). |
 | `tests/unit/test_gateway_catalog.py` | WP-gateway: catalog rules E148-E156 (normalise, schema, first run, thresholds, accept-next, bounds, big change, merge). |
 | `tests/unit/sync/` | WP-sync L1 tests (identity, litellm_admin); see its `AGENTS.md`. |
