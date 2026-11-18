@@ -6,7 +6,8 @@ are seeded in `request_events` / `accounts` with psql.
 Tasks 9.4 (90-day retention), 9.17 (performance per model), 9.18 (cooldowns in scope), 9.19 (both attempts fail:
 one error, no failover), 9.20 (stream fails after 3 chunks), 9.24 (Accounts scope me), 9.25 (People scope all,
 group filter), 9.26 (spare use: used from others, window split "group"), 9.29 (empty results), 9.46 (killed
-between insert and ack: no duplicate), 9.47 (KeyConnect Postgres down: rows arrive after, none dropped).
+between insert and ack: no duplicate), 9.47 (KeyConnect Postgres down: rows arrive after, none dropped), 9.37
+(new-family model costed at the top price of any family, flagged estimate).
 """
 
 import json
