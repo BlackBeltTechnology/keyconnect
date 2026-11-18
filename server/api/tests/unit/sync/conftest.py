@@ -91,6 +91,8 @@ class FakeLiteLLM:
         self.teams: dict[str, dict[str, Any]] = {}
         self.users: dict[str, dict[str, Any]] = {}
         self.models: dict[str, dict[str, Any]] = {}  # deployment id -> {model_name, litellm_params, model_info}
+        self.router_settings: dict[str, Any] = {}  # GET /router/settings current_values, /config/update
+        self.guardrails: dict[str, dict[str, Any]] = {}  # id -> {guardrail_id, guardrail_name, litellm_params}
         self.calls: list[tuple[str, str, Any]] = []
         self.fail: dict[str, int] = {}
 
@@ -163,6 +165,17 @@ class FakeLiteLLM:
         if path == "/model/delete":
             self.models.pop(body["id"], None)
             return httpx.Response(200, json={})
+        if path == "/router/settings":
+            return httpx.Response(200, json={"current_values": self.router_settings})
+        if path == "/config/update":
+            self.router_settings.update(body.get("router_settings") or {})
+            return httpx.Response(200, json={})
+        if path == "/v2/guardrails/list":
+            return httpx.Response(200, json={"guardrails": list(self.guardrails.values())})
+        if path.startswith("/guardrails/") and request.method == "PATCH":
+            g = self.guardrails[path.rsplit("/", 1)[1]]
+            g["litellm_params"]["default_on"] = body["default_on"]
+            return httpx.Response(200, json=g)
         if path == "/user/list":
             return httpx.Response(200, json={"users": list(self.users.values())})
         if path == "/user/new":

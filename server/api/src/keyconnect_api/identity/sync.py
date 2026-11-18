@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from .. import audit
 from ..db.models import Group, GroupSharingRules, Membership, OperatorAlert, User
 from ..litellm_admin import deployments as deployments_mod
+from ..litellm_admin import guard as guard_mod
 from ..litellm_admin import keys as api_keys
 from ..litellm_admin import reconcile as reconcile_mod
 from ..litellm_admin import seats
@@ -136,7 +137,7 @@ class Sync:
         return seated
 
     async def reconcile(self) -> reconcile_mod.Report:
-        """Keys and teams back to KeyConnect's desired state (litellm-admin)."""
+        """Keys and teams, then account deployments, then the model group guard (litellm-admin)."""
         async with self.lock, self.sessions() as session:
             report = await reconcile_mod.reconcile(session, self.ll, self.redis)
             await session.commit()
@@ -149,6 +150,14 @@ class Sync:
             else:
                 await session.commit()
                 await tenancy.remirror(session, self.redis)
+        async with self.lock, self.sessions() as session:
+            try:
+                await guard_mod.guard(session, self.ll)
+            except (LiteLLMError, httpx.HTTPError) as e:
+                log.error("model group guard failed: %s", e)
+                await session.rollback()
+            else:
+                await session.commit()
         return report
 
     async def groups(self, report: Report | None = None, actor: str | None = None) -> Report:
