@@ -244,3 +244,68 @@ project = 403).
 ### Known failures (not WP-gateway)
 - ruff: `tests/integration/fault_litellm.py` (untracked), `test_accounts_refresh.py`, `test_kpi_api.py`;
   ruff format: api `db/`, `settings.py`, `test_db.py`, `test_migrations.py`. `uv run pytest server`: 677 pass.
+
+## Run 5 (slot 1)
+
+### Done (ticked in tasks.md)
+3.12, 3.17, 3.20, 3.22, 3.24, 3.70, 3.71, 3.75, 3.79, 3.80, 3.94, 4.4, 4.7, 4.10, 4.12, 4.24, 7.12, 7.41, 7.60,
+7.61, 7.64 (21).
+
+### Built
+- Retry rule (3.22): LiteLLM retries 401/403 on any multi-deployment group, and its retry loop re-invokes the
+  strategy after a KeyConnect 429/503 refusal. `Ctx.no_retry`: the deployment failure hook stores a
+  non-retryable provider answer (`failure.retryable`: provider 401/408/429/5xx/timeout only); a refusal is stored
+  too; the re-invoked strategy re-raises it. The client gets the provider's own 403/4xx (1 upstream call) and a
+  refusal stays final. A pin is dropped only when another account was chosen (3.70: family kept on no_room).
+- `thinking_guard.py` (parent decision, D2): LiteLLM 1.109's `/v1/messages` Anthropic handler re-sends a 400
+  "Invalid signature in thinking" with every thinking block and the `thinking` param STRIPPED (no setting turns it
+  off). The plugin patches `BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error` at hooks
+  import (False for invalid-thinking errors, LiteLLM's answer otherwise). **For WP-release:** add a row to
+  architecture.md section 5: `BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error` |
+  `llms/base_llm/anthropic_messages/transformation.py:192` | no stripped-thinking resend (D2) |
+  `server/plugin/tests/unit/test_thinking_guard.py`, `tests/conformance/test_passthrough.py` (4.10).
+- Passive quota (queue item from WP-accounts, 7.1 gateway half): `_settle` -> `_observe_headers`:
+  kc:acct field `quota_headers` (WP-accounts writes it from the definition's `quota.headers`) ->
+  `quota_headers.parse(kind, headers, now)` on the `llm_provider-*` headers in `_hidden_params.additional_headers`
+  -> `Ledger.observe_window(source=header, weighted tokens)` -> `SignalKind.WINDOW` {window, used_pct, reset_ms,
+  length_s} on the signal stream (additive, VERSION kept). keyconnect-api must persist the `window` signal
+  (signal consumer not built yet: WP-gateway `gateway/**` or WP-accounts, whoever lands first).
+- Test helpers: `KcWorld.gift()`, `KcWorld.cool()`; `fake_provider/litellm_faults/sitecustomize.py` (throwaway
+  LiteLLM via `compose run` + PYTHONPATH: failing hooks import, failing strategy install while a flag file exists,
+  redis-kc delay proxy). L2 modules: retry, degraded, api_down, pins, concurrency, faults, quota_headers;
+  conformance: passthrough, key_contract (see the AGENTS.md rows).
+
+### Decisions taken (run 5)
+- `/v1/messages` refusals: LiteLLM renders Anthropic's error enum (`error.type` = `api_error` for 503,
+  `rate_limit_error` for 429); the KeyConnect code is in `error.provider_specific_fields.error.type`, the header
+  `x-keyconnect-origin: gateway` is kept. 3.24's "type starts keyconnect_" holds on chat/responses only.
+- 3.75 run as 20 degraded requests in one outage (not 20 separate outages).
+- 4.15 not ticked: the `store: false` allowlist half needs the ignorable-fields pre-call work (4.1, spike 2.7);
+  `logit_bias` 400 with 0 calls and `temperature` unchanged pass in `test_passthrough.py`.
+- 7.59 not ticked: degraded half passes (`test_gateway_degraded.py`), "gifts and limits rehydrated from Postgres
+  after a redis-kc restart" needs rehydration on redis-kc restart (today only at api start, WP-sync/WP-sharing).
+- 7.66 not ticked: a 499 ms delay against a 500 ms command timeout is not deterministic (RTT); 3.94's 400/600 ms
+  version passes. Suggest the test plan use 450/550 ms.
+
+### Gaps found
+- Decide and reserve are two steps: simultaneous requests can all see the same in-flight count (concurrency
+  slots, last-room). The L2 tests stagger requests by 1 s. 7.52 (200 parallel, never exceed) needs an atomic
+  check-and-reserve in `kc_reserve.lua`.
+- L2 flake source: WP-sync's identity sync/reconcile blocks LiteLLM keys whose `kc_user` is not in Postgres
+  (KcWorld users live only in redis-kc); it runs after every keyconnect-api start (and every 5 minutes), so a
+  KcWorld key can turn 401 "Key is blocked" mid-test. Fix: KcWorld users in Postgres, or a test-only reconcile
+  exclusion (ask WP-sync).
+
+### Next, in order
+1. Atomic check-and-reserve (7.52, also strengthens 7.12); 3.13 (LiteLLM cooldown list is not exposed over HTTP:
+   read it through a `litellm_faults` sitecustomize endpoint, or assert behaviourally); 3.11 (hook-invocation
+   log: test-only via sitecustomize wrapping the handler methods).
+2. 3.89, 3.90, 3.96, 3.41 with the throwaway-container pattern (api delay seam / replica answering 500 to
+   `/reload/model_cost_map` via sitecustomize); 3.51/3.65/3.68 need a catalog source seam.
+3. Run 4 "Next" items 2-3 (Gemini conformance, `gateway/**` signal consumer incl. `window` signals, pre-call
+   validation 4.1/4.17/4.15, 3.95, 3.76, 3.78); long-clock tests 3.60, 3.61, 7.26, 7.63, 7.65 need a heartbeat
+   interval seam (HEARTBEAT_EVERY_S is real time).
+
+### Known failures (not WP-gateway)
+- `ruff format --check`: api `db/__init__.py` and 4 other files of other WPs. `uv run pytest server`: 764 pass.
+- `test_gateway_models.py::test_model_list_p95_under_100ms_with_warm_cache` misses under host load (3.78 note).

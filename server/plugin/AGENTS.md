@@ -23,9 +23,10 @@ Contract rules: `docs/architecture.md`.
 | `src/keyconnect_plugin/routing.py` | `decide(Snapshot, model, deployments, now, degraded, excluded)`: 404 / pin keep-or-move (same family) / queue walk (own, gift, spare by headroom then pins) / 429 with Retry-After. |
 | `src/keyconnect_plugin/state.py` | `load_caller`, `load` (pipelined redis-kc reads -> `Snapshot`), `Copy` (30 s in-memory copy for degraded mode). |
 | `src/keyconnect_plugin/convkey.py` | Conversation hash: prompt_cache_key, session headers, metadata.user_id, else key + first user message. |
-| `src/keyconnect_plugin/failure.py` | `refusal()` (ProxyException with `x-keyconnect-origin`), `classify()` origin/status class/cooldown/refresh (spike 2.9), `check_reset` anomaly log. |
+| `src/keyconnect_plugin/failure.py` | `refusal()` (ProxyException with `x-keyconnect-origin`), `classify()` origin/status class/cooldown/refresh (spike 2.9), `retryable()` (gateway retry only for provider 401/408/429/5xx/timeout), `check_reset` anomaly log. |
 | `src/keyconnect_plugin/guard.py` | Output guard: `is_empty(response)`, `StreamWatch` (spike 2.14). |
-| `src/keyconnect_plugin/hooks.py` | `KeyConnectHandler` (`proxy_handler_instance`, `litellm_settings.callbacks`): install check, pre-call context, strategy `route()`, deployment failure cooldowns/refresh asks, settle/release, request events, stream + non-stream guard. |
+| `src/keyconnect_plugin/hooks.py` | `KeyConnectHandler` (`proxy_handler_instance`, `litellm_settings.callbacks`): install check, pre-call context, strategy `route()` (a refusal or a non-retryable provider answer is final: re-raised when LiteLLM's retry re-invokes the strategy), deployment failure cooldowns/refresh asks, settle/release, passive quota from response headers (`quota_headers` -> window snapshot + `window` signal), request events, stream + non-stream guard. Installs `thinking_guard` at import. |
+| `src/keyconnect_plugin/thinking_guard.py` | D2: turns off LiteLLM's /v1/messages strip-thinking-and-resend retry on an invalid-thinking 400 (internal touchpoint `BaseAnthropicMessagesConfig.should_retry_anthropic_messages_on_http_error`). |
 | `src/keyconnect_plugin/ledger/client.py` | `connect()` / `connect_sync()` from `KEYCONNECT_REDIS_URL` (default `redis://redis-kc:6379/0`), 500 ms timeout, `LedgerUnavailable`. |
 | `tests/unit/test_smoke.py` | L1 exemplar: imports against the pinned litellm. |
 | `tests/unit/test_gemini_code_assist.py` | Code Assist CustomLLM via `litellm.acompletion` / `anthropic.messages`: wrapping, unwrapping, stream, project lookup, 429, signatures round-trip (D2). |
@@ -35,5 +36,6 @@ Contract rules: `docs/architecture.md`.
 | `tests/unit/test_quota_gate.py` | Gate maths scenarios (group 7) and refresh failing (3.28). |
 | `tests/unit/test_routing.py` | Routing over redis-kc: group isolation, allow-list, queue, pins, family failover, degraded. |
 | `tests/unit/test_failure_guard.py` | Failure classification, anomaly log, output guard detection. |
-| `tests/unit/test_hooks.py` | Handler end to end with a stub router: reserve, settle, guard, disconnect, refusals, cooldowns, retry. |
+| `tests/unit/test_hooks.py` | Handler end to end with a stub router: reserve, settle, guard, disconnect, refusals, cooldowns, retry rules, passive quota headers. |
+| `tests/unit/test_thinking_guard.py` | `thinking_guard` installed by the hooks import; invalid-thinking 400s not retried, other reasons unchanged. |
 | `tests/unit/test_contracts.py` | Key registry unique and buildable, ops reference known keys, event and signal round trips, version guard, SSE frame. |
