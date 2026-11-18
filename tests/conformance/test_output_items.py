@@ -38,7 +38,6 @@ def messages_stream(key: str, model: str) -> list[tuple[str, dict]]:
     return events
 
 
-@pytest.mark.xfail(strict=True, reason="no unrepresentable-item check in the streaming iterator hook yet (hooks/guard)")
 def test_unrepresentable_item_ends_a_messages_stream_with_an_error(kc, fake):
     # 4.19 (E184): streamed /v1/messages; the provider sends 2 content items then one with no Messages form -> the
     # stream ends with `event: error` naming the item type; no `message_stop`
