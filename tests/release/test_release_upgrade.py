@@ -30,7 +30,8 @@ def run(tmp_path: Path, fail: str = "never-matches", env_extra: str = "") -> tup
     log.touch()
     env = {**os.environ, "PATH": f"{bin_dir}:/usr/bin:/bin", "STUB_LOG": str(log), "STUB_FAIL": fail}
     env.pop("KEYCONNECT_REGISTRY", None)
-    p = subprocess.run(["sh", str(ops / "upgrade.sh")], env=env, capture_output=True, text=True, timeout=30)
+    cmd = ["sh", str(ops / "upgrade.sh")]
+    p = subprocess.run(cmd, check=False, env=env, capture_output=True, text=True, timeout=30)
     return p.returncode, log.read_text().splitlines(), p.stderr
 
 
@@ -38,7 +39,8 @@ def test_verify_backup_pull_restart_in_order(tmp_path):
     code, log, _ = run(tmp_path)
     assert code == 0
     verified = [ln.split()[-1] for ln in log if ln.startswith("cosign verify")]
-    assert verified == [f"reg.test/kc/keyconnect-{n}:0.9.1" for n in ("api", "litellm", "keycloak", "backup", "installers")]
+    names = ("api", "litellm", "keycloak", "backup", "installers")
+    assert verified == [f"reg.test/kc/keyconnect-{n}:0.9.1" for n in names]
     assert all("--certificate-identity-regexp" in ln and "release" in ln for ln in log if ln.startswith("cosign"))
     rest = [ln for ln in log if ln.startswith("docker")]
     assert rest == [
