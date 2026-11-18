@@ -1,5 +1,5 @@
 """WP-desktop L2: the app's sign-in, refresh and sign-out flows against the stack's Keycloak
-(tasks 10.30, 12.9, 12.66, 12.67, 12.75).
+(tasks 10.30, 12.9, 12.56, 12.66, 12.67, 12.75).
 
 The app runs as `l2_driver` (its Rust `session`/`tokens` code without the window). Its server is a capturing
 proxy in front of the stack (`desktop_kit.CaptureProxy`), so the test sees every request the app makes and can
@@ -14,7 +14,16 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 import pytest
-from desktop_kit import DESKTOP_CLIENT, REALM, CaptureProxy, Driver, Keycloak, build_driver, sign_in
+from desktop_kit import (
+    DESKTOP_CLIENT,
+    REALM,
+    CaptureProxy,
+    Driver,
+    Keycloak,
+    browser_login,
+    build_driver,
+    sign_in,
+)
 from kcstack import PROXY, wait_until
 
 
@@ -84,6 +93,19 @@ def test_pkce_sign_in_with_offline_access(keycloak, app, server):
     reqs = [r for r in server.requests if r["path"].endswith("/openid-connect/token")]
     assert "Authorization" not in reqs[0]["headers"]
     assert len(keycloak.offline_sessions(user[0])) == 1
+
+
+def test_cancel_then_late_redirect_gets_404(keycloak, app, server):
+    """12.56 (F411): Cancel on "Finish in your browser", then the browser completes the earlier Keycloak redirect:
+    the listener answers 404, no token is requested or stored. (Wizard steps: client/e2e/view.spec.ts.)"""
+    user = keycloak.user()
+    app.start("sign_in", server=server.origin, issuer=server.issuer, client_id=DESKTOP_CLIENT, label="x")
+    url = app.event()["url"]
+    assert app.send("cancel") == {"ok": True}
+    assert browser_login(url, user[1], user[2]).status_code == 404
+    assert server.tokens_sent() == []
+    assert app.send("stored") == {"refresh": False}
+    assert keycloak.offline_sessions(user[0]) == []
 
 
 def test_replayed_refresh_token_signs_out(keycloak, app, server):

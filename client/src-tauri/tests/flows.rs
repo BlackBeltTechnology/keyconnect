@@ -48,6 +48,30 @@ async fn loopback_accepts_only_expected_path_and_state() {
     );
 }
 
+// 12.56 (#F411) listener half: after Cancel (the wait is dropped) the late redirect gets 404, not a dead port.
+#[tokio::test]
+async fn cancelled_wait_answers_late_redirect_with_404() {
+    let lb = loopback::bind(0).await.unwrap().late_404();
+    let port = lb.port();
+    let waiter = tokio::spawn(lb.wait("/callback".into(), "S".into()));
+    tokio::task::yield_now().await;
+    waiter.abort();
+    let _ = waiter.await;
+    assert!(
+        get(&format!("127.0.0.1:{port}"), "/callback?state=S&code=c")
+            .await
+            .starts_with("HTTP/1.1 404")
+    );
+    // Provider logins (fixed port) do not linger: a retry binds the port again at once.
+    let lb = loopback::bind(0).await.unwrap();
+    let port = lb.port();
+    let waiter = tokio::spawn(lb.wait("/cb".into(), "S".into()));
+    tokio::task::yield_now().await;
+    waiter.abort();
+    let _ = waiter.await;
+    assert!(loopback::bind(port).await.is_ok());
+}
+
 // 12.49 (#E4010) listener half: busy on 127.0.0.1 only or on ::1 only means "Port N is in use".
 #[tokio::test]
 async fn loopback_port_busy_on_either_family() {

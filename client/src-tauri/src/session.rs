@@ -67,7 +67,10 @@ pub async fn sign_in(
     let oidc = Oidc::new(&cfg.issuer, &cfg.desktop_client_id);
     let pkce = oidc::pkce();
     let state = oidc::random_token();
-    let lb = loopback::bind(0).await.map_err(SignInError::Port)?;
+    let lb = loopback::bind(0)
+        .await
+        .map_err(SignInError::Port)?
+        .late_404();
     let redirect_uri = format!("http://127.0.0.1:{}/callback", lb.port());
     open_browser(oidc.authorize_url(&redirect_uri, &state, &pkce.challenge))
         .map_err(SignInError::Browser)?;

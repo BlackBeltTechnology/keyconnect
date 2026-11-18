@@ -1,5 +1,5 @@
 // L3 tests of the bundled desktop view against a fake /api/app/* (tasks 12.4, 12.15, 12.17, 12.34, 12.40, 12.44,
-// 12.57, 12.58, 12.60, 12.63, 12.69). Shell events are pushed with `kcBridge.emit`, shell commands land in `kcCalls`.
+// 12.56, 12.57, 12.58, 12.60, 12.63, 12.69). Shell events are pushed with `kcBridge.emit`, shell commands land in `kcCalls`.
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -145,6 +145,27 @@ test("12.57 declining an Open in app link contacts nothing", async ({ page }, in
   const calls = await page.evaluate(() => (globalThis as any).kcCalls.filter((c: any) => c.cmd === "answer_link"));
   expect(calls).toEqual([{ cmd: "answer_link", args: { yes: false } }]);
   expect([...hosts]).toEqual(["127.0.0.1:4798"]);
+});
+
+test("12.56 cancel on Finish in your browser, then Run setup again", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  // The app's sign-in stays pending until Cancel (the late redirect and the stored token are L2, test_desktop_signin.py).
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { sign_in: () => new Promise(() => {}) }; });
+  await open(page, fixtures(), { setup: true, server: null });
+  await page.getByLabel("Server address").fill("keyconnect.example.com");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Finish in your browser" })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.locator('.steps [aria-current="step"]')).toContainText("Sign in");
+  const calls = await page.evaluate(() => (globalThis as any).kcCalls.map((c: any) => c.cmd).filter((c: string) => c.startsWith("sign_in")));
+  expect(calls).toEqual(["sign_in", "sign_in_cancel"]);
+  await open(page, fixtures());
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: /Run setup again/ }).click();
+  await expect(page.getByRole("heading", { name: "Connect to your server" })).toBeVisible();
+  await expect(page.locator('.steps [aria-current="step"]')).toContainText("Server");
 });
 
 test("12.58 unsaved sharing edits are dropped when the popover closes", async ({ page }, info) => {

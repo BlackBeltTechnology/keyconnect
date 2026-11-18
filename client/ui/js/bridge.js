@@ -1,6 +1,7 @@
 // Transport between the bundled view and the Rust core. In the app, commands go through Tauri `invoke` and every
 // `/api/app/*` call is made by Rust (bearer token, X-KeyConnect-App). In a plain browser (L3 tests, previews) the
-// same calls go to `/api/app/*` on the page origin (a fake API) and shell commands are recorded in `kcCalls`.
+// same calls go to `/api/app/*` on the page origin (a fake API) and shell commands are recorded in `kcCalls`
+// (tests may answer one with `kcReplies[cmd]`).
 const T = globalThis.__TAURI__;
 const listeners = {};
 
@@ -32,6 +33,7 @@ async function webCall(cmd, args) {
     return data;
   }
   globalThis.kcCalls.push({ cmd, args });
+  if (globalThis.kcReplies?.[cmd]) return globalThis.kcReplies[cmd](args);
   if (cmd === "status") return { ...DEFAULT_STATUS, ...globalThis.kcStatus };
   if (cmd === "check_server") return { server: `https://${args.address}`, host: args.address };
   if (cmd === "connect_login") return webCall("api", { method: "POST", path: "/api/app/logins", body: args.body });

@@ -20,6 +20,7 @@ pub struct Loopback {
     v4: TcpListener,
     v6: TcpListener,
     port: u16,
+    late_404: bool,
 }
 
 /// Port 0 picks a free port that is free on both families.
@@ -30,12 +31,49 @@ pub async fn bind(port: u16) -> Result<Loopback, PortBusy> {
             .map_err(|_| PortBusy(port))?;
         let p = v4.local_addr().map_err(|_| PortBusy(port))?.port();
         match TcpListener::bind(("::1", p)).await {
-            Ok(v6) => return Ok(Loopback { v4, v6, port: p }),
+            Ok(v6) => {
+                return Ok(Loopback {
+                    v4,
+                    v6,
+                    port: p,
+                    late_404: false,
+                })
+            }
             Err(_) if port == 0 => continue,
             Err(_) => return Err(PortBusy(port)),
         }
     }
     Err(PortBusy(port))
+}
+
+/// After Cancel the listener stays this long and answers a late redirect with 404 (desktop-client "Setup wizard").
+pub const LATE_404: Duration = Duration::from_secs(120);
+
+/// Owns the sockets during `wait`. Dropped before completion (Cancel aborts the sign-in) with `late_404` set, it
+/// hands them to a task that answers everything with 404 for `LATE_404`, then closes. Provider logins on a fixed
+/// port leave it off so a retry can bind the port again at once.
+struct Waiting(Option<(TcpListener, TcpListener)>, bool);
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let (Some((v4, v6)), true, Ok(rt)) =
+            (self.0.take(), self.1, tokio::runtime::Handle::try_current())
+        else {
+            return;
+        };
+        rt.spawn(async move {
+            let _ = timeout(LATE_404, async {
+                loop {
+                    let accepted = tokio::select! { r = v4.accept() => r, r = v6.accept() => r };
+                    if let Ok((mut sock, _)) = accepted {
+                        let _ = read_target(&mut sock).await;
+                        respond(&mut sock, "404 Not Found", "").await;
+                    }
+                }
+            })
+            .await;
+        });
+    }
 }
 
 const DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>KeyConnect</title><p>Signed in. You can close this window and go back to KeyConnect.</p>";
@@ -73,6 +111,12 @@ impl Loopback {
         self.port
     }
 
+    /// Keep answering 404 for `LATE_404` after a cancelled `wait` (Keycloak sign-in on an ephemeral port).
+    pub fn late_404(mut self) -> Self {
+        self.late_404 = true;
+        self
+    }
+
     pub fn local_addrs(&self) -> Vec<String> {
         [&self.v4, &self.v6]
             .iter()
@@ -83,8 +127,11 @@ impl Loopback {
 
     /// Wait for `GET <path>?state=<state>...`; returns the full redirect URL. Drop the future to cancel.
     pub async fn wait(self, path: String, state: String) -> String {
+        let port = self.port;
+        let mut held = Waiting(Some((self.v4, self.v6)), self.late_404);
         loop {
-            let accepted = tokio::select! { r = self.v4.accept() => r, r = self.v6.accept() => r };
+            let (v4, v6) = held.0.as_ref().expect("sockets held until done");
+            let accepted = tokio::select! { r = v4.accept() => r, r = v6.accept() => r };
             let Ok((mut sock, _)) = accepted else {
                 continue;
             };
@@ -92,7 +139,7 @@ impl Loopback {
                 respond(&mut sock, "400 Bad Request", "").await;
                 continue;
             };
-            let url = Url::parse(&format!("http://localhost:{}{target}", self.port)).ok();
+            let url = Url::parse(&format!("http://localhost:{port}{target}")).ok();
             let ok = url.as_ref().is_some_and(|u| {
                 u.path() == path
                     && u.query_pairs()
@@ -100,7 +147,8 @@ impl Loopback {
             });
             if ok {
                 respond(&mut sock, "200 OK", DONE_PAGE).await;
-                return format!("http://localhost:{}{target}", self.port);
+                held.0 = None;
+                return format!("http://localhost:{port}{target}");
             }
             respond(&mut sock, "404 Not Found", "").await;
         }

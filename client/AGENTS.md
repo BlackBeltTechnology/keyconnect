@@ -11,7 +11,7 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 |---|---|
 | `package.json` / `package-lock.json` | Tauri CLI (`npm run tauri -- build`), Playwright + axe for `e2e/`. |
 | `e2e/playwright.config.ts` | Serves `ui/` statically on 127.0.0.1:4798; projects dark, light, contrast. |
-| `e2e/view.spec.ts` | L3 view checks (12.4, 12.15, 12.17, 12.34, 12.40, 12.44, 12.57, 12.58, 12.60, 12.63, 12.69); `kcBridge.emit` pushes shell events. |
+| `e2e/view.spec.ts` | L3 view checks (12.4, 12.15, 12.17, 12.34, 12.56, 12.40, 12.44, 12.57, 12.58, 12.60, 12.63, 12.69); `kcBridge.emit` pushes shell events. |
 | `src-tauri/Cargo.toml` | Crate `keyconnect-desktop`, lib `keyconnect_desktop`; tauri plugins deep-link, notification, updater, autostart, opener, single-instance (Linux/Windows). |
 | `src-tauri/build.rs` | Tauri build + Rust API client generated from `server/api/openapi.json` (`KC_OPENAPI_JSON` overrides) into `OUT_DIR/api_generated.rs`: reachable schemas as serde structs, one method per `/api/app/*`, `/api/public/*`, `/updates/latest.json` operation. |
 | `src-tauri/capabilities/default.json` | Main-window permissions (`core:default` only; plugins are driven from Rust). |
@@ -26,7 +26,7 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 | `src-tauri/src/device.rs` | Device label rules (1..64 chars, empty falls back to the OS name). |
 | `src-tauri/src/events.rs` | SSE parser, connection state machine (90 s silence, 60 s polling, dedupe by id, footer text), `run` driver. |
 | `src-tauri/src/login.rs` | Provider authorize URL check (https only). |
-| `src-tauri/src/loopback.rs` | Loopback redirect listener on 127.0.0.1 + ::1 (path + state or 404; port busy message). |
+| `src-tauri/src/loopback.rs` | Loopback redirect listener on 127.0.0.1 + ::1 (path + state or 404; port busy message; `late_404()` keeps answering 404 for 2 min after a cancelled Keycloak sign-in). |
 | `src-tauri/src/notify.rs` | Event type to notification kind and per-type switches. |
 | `src-tauri/src/oidc.rs` | Keycloak PKCE (S256, `offline_access`), code exchange, refresh, revoke; public client. |
 | `src-tauri/src/session.rs` | Flows without Tauri types: `discover`, `sign_in` (device label to `PUT /api/app/device`), `sign_out` (revoke retried while offline). |
@@ -42,6 +42,6 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 | `ui/styles/tokens.css`, `ui/styles/app.css` | 1:1 copies of the mockup styles. |
 | `ui/styles/desktop.css` | Port additions: full-window popover, footer states, `u-*` classes replacing the mockup's inline styles. |
 | `ui/js/html.js` | 1:1 copy of the mockup's escaping template. |
-| `ui/js/bridge.js` | Tauri `invoke`/`listen` in the app; same-origin `fetch` + recorded calls in a browser (tests). |
+| `ui/js/bridge.js` | Tauri `invoke`/`listen` in the app; same-origin `fetch` + recorded calls in a browser (tests; `kcReplies[cmd]` answers a command). |
 | `ui/js/app.js` | The view: setup wizard, Accounts, Asks, Settings, sheets, footer; data from `/api/app/*`. |
 | `ui/vendor/` | 1:1 copy: Geist fonts (OFL), Tabler icon sprite (MIT). |

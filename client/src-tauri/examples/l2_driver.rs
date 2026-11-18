@@ -2,8 +2,8 @@
 //! `tests/integration/test_desktop_*.py` can drive them against the stack. One JSON command per stdin line,
 //! one JSON line per answer on stdout; `{"event": ...}` lines report progress (authorize URL, late revoke).
 //!
-//! Commands: `discover {server}`, `sign_in {server, issuer, client_id, label}`, `access`, `call {method, path}`,
-//! `stored`, `sign_out {retry_ms}`.
+//! Commands: `discover {server}`, `sign_in {server, issuer, client_id, label}` (answers when done), `cancel`
+//! (aborts a pending sign-in), `access`, `call {method, path}`, `stored`, `sign_out {retry_ms}`.
 
 use keyconnect_desktop::api::{Api, ApiError, PublicConfig};
 use keyconnect_desktop::session::{self, Connected};
@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
 
 fn out(v: Value) {
     println!("{v}");
@@ -30,7 +32,8 @@ fn api_error(e: &ApiError) -> Value {
 #[tokio::main]
 async fn main() {
     let store = Arc::new(MemoryStore::default());
-    let mut conn: Option<Connected> = None;
+    let conn: Arc<Mutex<Option<Connected>>> = Arc::default();
+    let mut signin: Option<JoinHandle<()>> = None;
     let mut server = String::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
@@ -55,18 +58,29 @@ async fn main() {
                     out(json!({"event": "authorize", "url": url}));
                     Ok(())
                 };
-                let store: Arc<dyn SecretStore> = store.clone();
-                out(
-                    match session::sign_in(&server, &cfg, store, &s("label"), open).await {
-                        Ok(c) => {
-                            conn = Some(c);
-                            json!({"ok": true})
-                        }
-                        Err(e) => json!({"error": format!("{e:?}")}),
-                    },
-                )
+                let (store, conn, server, label): (Arc<dyn SecretStore>, _, _, _) =
+                    (store.clone(), conn.clone(), server.clone(), s("label"));
+                // Runs beside the command loop so `cancel` can abort it like the wizard's Cancel button.
+                signin = Some(tokio::spawn(async move {
+                    out(
+                        match session::sign_in(&server, &cfg, store, &label, open).await {
+                            Ok(c) => {
+                                *conn.lock().await = Some(c);
+                                json!({"ok": true})
+                            }
+                            Err(e) => json!({"error": format!("{e:?}")}),
+                        },
+                    )
+                }));
             }
-            "access" => out(match &conn {
+            "cancel" => {
+                if let Some(t) = signin.take() {
+                    t.abort();
+                    let _ = t.await;
+                }
+                out(json!({"ok": true}))
+            }
+            "access" => out(match &*conn.lock().await {
                 Some(c) => match c.tokens.access_token().await {
                     Ok(_) => json!({"ok": true}),
                     Err(e) => api_error(&e),
@@ -75,6 +89,8 @@ async fn main() {
             }),
             "call" => {
                 let api = conn
+                    .lock()
+                    .await
                     .as_ref()
                     .map(|c| c.api.clone())
                     .unwrap_or_else(|| Arc::new(Api::new(&server, None)));
@@ -86,7 +102,7 @@ async fn main() {
             "stored" => out(json!({"refresh": store.get(&server).ok().flatten().is_some()})),
             "sign_out" => {
                 let every = Duration::from_millis(c["retry_ms"].as_u64().unwrap_or(1000));
-                let Some(signed_in) = conn.take() else {
+                let Some(signed_in) = conn.lock().await.take() else {
                     out(json!({"error": "signed_out"}));
                     continue;
                 };
