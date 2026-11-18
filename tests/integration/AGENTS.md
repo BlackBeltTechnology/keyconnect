@@ -15,6 +15,7 @@ L2: pytest against the compose dev stack (`ops/compose.yaml`) with fake provider
 | `test_gateway_cache.py` | WP-gateway: identical requests on a replica with LiteLLM's response cache on both reach the provider (5.4 KeyConnect half). |
 | `test_gateway_output_items.py` | WP-gateway: an upstream Responses item with no client form ends the request with `keyconnect_unrepresentable_item`: non-streamed `/v1/messages` error object, streamed chat (`responses/` deployment) error chunk last (4.19 extras). |
 | `test_gateway_fetch_caps.py` | WP-gateway: outbound fetch caps (10.38 30 s total, 10.39 catalog 50 MB, 10.52 usage/OAuth 5 MB + catalog/AA 50 MB, 10.82 endless token body) via `fetch_probe.py` in the api container. |
+| `test_gateway_unknown_price.py` | WP-gateway: a model with no served-map price on a `metered` account: costed at the highest-priced family sibling (else any family), `cost_estimate`, counted in the rolling spend, served (7.44, 7.50). |
 | `test_gateway_model_info.py` | WP-gateway: `/model/info` on `gateway.` reaches LiteLLM only for a 2FA admin; member session or key alone stop at the gate; no clear deployment key (3.88). |
 | `test_gateway_pins.py` | WP-gateway: pin dropped on group change (3.20), pinned family closed -> no_room (3.70). |
 | `test_gateway_concurrency.py` | WP-gateway: rate_limited slots per person (7.12), active set shared across replicas (7.41), 200-request bursts over 2 replicas never exceed the limit (7.52). |
