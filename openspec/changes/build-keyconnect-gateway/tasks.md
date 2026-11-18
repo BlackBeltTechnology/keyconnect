@@ -134,7 +134,7 @@ Implementation tasks first in each group, then one test task per `automated` sce
 ## 4. Protocol conformance
 
 - [x] 4.1 Implement the per-provider capability table and its drift test; verify its tests below.
-- [ ] 4.2 Record golden fixtures from pi, Codex, Claude Code and the OpenAI SDK; verify replay passes.
+- [x] 4.2 Record golden fixtures from pi, Codex, Claude Code and the OpenAI SDK; verify replay passes.
 - [ ] 4.3 Wire the live suite into `conformance-live` with dedicated accounts and the flake policy; verify a Renovate test bump runs it.
 - [x] 4.4 Test conf edge-case (test-plan #E169): protocol-conformance: No prompt rewriting. input: Chat Completions request to an OpenAI model with a system message at index 3 between user turns and 2 tool results; trigger: proxy; expect: upstream body messages array equals the client's (same count, order, content). Harness: see `tests/conformance/test_smoke.py`.
 - [x] 4.5 Test conf edge-case (test-plan #E170): protocol-conformance: No client impersonation. input: pi request to ChatGPT account through gateway with plugin on vs. plugin off; trigger: capture upstream request; expect: header sets identical; no KeyConnect-specific header or `user-agent` change. Harness: see `tests/conformance/test_smoke.py`.
