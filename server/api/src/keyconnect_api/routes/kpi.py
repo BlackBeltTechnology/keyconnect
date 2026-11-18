@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from ..auth import Principal, WebUser
 from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden
-from ..kpi import insight, queries
+from ..kpi import crosscheck, insight, queries
 from ..kpi import service as kpi_service
 from ..kpi.buckets import Window, window
 from .common import AccountStatus, Person, Plan
@@ -72,6 +72,18 @@ class ModelCost(BaseModel):
     estimate: bool
 
 
+class CostCrossCheck(BaseModel):
+    """Last daily check of the previous UTC day's list-price cost against LiteLLM's spend logs (admins)."""
+
+    day: str
+    checked_at: str
+    status: str  # ok | mismatch | skipped
+    reason: str | None
+    keyconnect_usd: float
+    litellm_usd: float | None
+    diff_usd: float | None
+
+
 class Cost(BaseModel):
     meta: Meta
     cost_usd: float
@@ -82,6 +94,7 @@ class Cost(BaseModel):
     tokens_by_model: list[Series]
     cost_by_provider: list[Ranked]
     models: list[ModelCost]
+    cost_cross_check: CostCrossCheck | None = None  # admin, scope all only
 
 
 class Room(BaseModel):
@@ -213,7 +226,11 @@ async def overview(who: WebUser, scope: str = "me", range: str = "24h", group_id
 async def cost(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Cost:
     sc, w = await _ctx(who, scope, range, group_id)
     async with kpi_service.read_session() as s:
-        return Cost.model_validate(await queries.cost(s, sc, w))
+        out = Cost.model_validate(await queries.cost(s, sc, w))
+        if sc.kind == "all":
+            check = await crosscheck.stored(s)
+            out.cost_cross_check = CostCrossCheck.model_validate(check) if check else None
+        return out
 
 
 @router.get("/performance")

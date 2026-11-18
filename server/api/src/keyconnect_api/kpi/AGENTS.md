@@ -10,6 +10,7 @@ API behind `routes/kpi.py`, model insight from Artificial Analysis, 90-day reten
 | `buckets.py` | `RANGES`, `window(range, now)` -> `Window` (UTC-aligned half-open buckets, partial edges), `iso`. |
 | `queries.py` | `Scope`, tab computations `overview`/`cost`/`performance`/`reliability`/`people`/`accounts`, `cooldowns`, `rooms`, `usable_models`; `RETRY_ENABLED`; `source` (raw rows, or for 7d/30d group/all reads over `ROLLUP_MIN_ROWS` the rollups + raw edge buckets in temp tables; nearest-rank histogram percentiles). |
 | `ledger.py` | Ledger reads: window views and `split` (owner/gifts/group/outside), rolling spend, `room`/`rooms` per account via `keyconnect_plugin.state.load` + `quota`. |
+| `crosscheck.py` | Daily cost cross-check: previous UTC day `SUM(spend)` of `LiteLLM_SpendLogs` (read-only role) vs `request_events` list cost; stored in `settings` `kpi.cost_cross_check`, "skipped" + logged when unreachable. |
 | `insight.py` | Artificial Analysis: `run_once` (due 24 h / retry 1 h, outbound guard), `normalise`, `build_map` (config `modelInsight.map`), `view`. |
 | `purge.py` | `purge(sessions, now)`: delete rows older than 90 days (trigger subtracts them from the rollups) and rollup buckets before the cutoff. |
-| `service.py` | Lifespan `start`/`stop` (consumer, hourly purge, 5-min insight check, job locks), `sessions()`, `redis()`, `request_now()`, test hooks `set_sessions`/`set_test_deps`. |
+| `service.py` | Lifespan `start`/`stop` (consumer, hourly purge, 5-min insight check, hourly cost cross-check, job locks), `sessions()`, `redis()`, `request_now()`, test hooks `set_sessions`/`set_test_deps`. |

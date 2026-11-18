@@ -665,6 +665,16 @@
             "title": "Cost By Provider",
             "type": "array"
           },
+          "cost_cross_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostCrossCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cost_usd": {
             "title": "Cost Usd",
             "type": "number"
@@ -707,6 +717,71 @@
           "models"
         ],
         "title": "Cost",
+        "type": "object"
+      },
+      "CostCrossCheck": {
+        "description": "Last daily check of the previous UTC day's list-price cost against LiteLLM's spend logs (admins).",
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "diff_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diff Usd"
+          },
+          "keyconnect_usd": {
+            "title": "Keyconnect Usd",
+            "type": "number"
+          },
+          "litellm_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Litellm Usd"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "checked_at",
+          "status",
+          "reason",
+          "keyconnect_usd",
+          "litellm_usd",
+          "diff_usd"
+        ],
+        "title": "CostCrossCheck",
         "type": "object"
       },
       "DeviceCode": {

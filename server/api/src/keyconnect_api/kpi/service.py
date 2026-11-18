@@ -1,5 +1,6 @@
 """Process wiring of WP-kpi background work, registered in `services.py`: the request-stream consumer (every
-replica), the daily 90-day purge and the model insight fetch (one replica each, `kc:api:job:*` lock)."""
+replica), the daily 90-day purge, the model insight fetch and the cost cross-check (one replica each,
+`kc:api:job:*` lock)."""
 
 import asyncio
 import contextlib
@@ -17,13 +18,14 @@ from keyconnect_plugin.ledger import keys
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from . import insight, purge
+from . import crosscheck, insight, purge
 from .consumer import Consumer
 
 log = logging.getLogger("keyconnect.kpi")
 Sessions = async_sessionmaker[AsyncSession]
 PURGE_EVERY_S = 3600.0
 INSIGHT_CHECK_S = 300.0
+CROSS_CHECK_EVERY_S = 3600.0
 WORK_MEM = "64MB"
 _state: dict[str, Any] = {"sessions": None, "tasks": []}
 
@@ -127,6 +129,22 @@ async def _insight_loop(r: aioredis.Redis) -> None:
         await asyncio.sleep(INSIGHT_CHECK_S)
 
 
+async def _cross_check_loop(r: aioredis.Redis) -> None:
+    url = _settings().litellm_spend_database_url
+    while True:
+        try:
+
+            async def run() -> None:
+                await crosscheck.run_once(sessions(), await now(r), url)
+
+            await locked(r, "cost-cross-check", CROSS_CHECK_EVERY_S - 60, run)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("cost cross-check failed")
+        await asyncio.sleep(CROSS_CHECK_EVERY_S)
+
+
 async def start() -> None:
     url = _settings().redis_url
     stream_redis = ledger_client.connect(url, timeout_s=30)
@@ -135,6 +153,7 @@ async def start() -> None:
         asyncio.create_task(Consumer(stream_redis, sessions()).run_forever(), name="kpi-consumer"),
         asyncio.create_task(_purge_loop(r), name="kpi-purge"),
         asyncio.create_task(_insight_loop(r), name="kpi-insight"),
+        asyncio.create_task(_cross_check_loop(r), name="kpi-cost-cross-check"),
     ]
 
 
