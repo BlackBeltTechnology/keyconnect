@@ -19,4 +19,5 @@ RUN useradd --system --uid 10001 kc
 USER kc
 EXPOSE 8000
 HEALTHCHECK --interval=5s --timeout=3s --retries=20 CMD ["/venv/bin/python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz').status==200 else 1)"]
-CMD ["/venv/bin/uvicorn", "keyconnect_api.app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# WP-websec: no proxy headers; keyconnect-api trusts X-Forwarded-For only from Caddy (security/ratelimit.ClientIP)
+CMD ["/venv/bin/uvicorn", "keyconnect_api.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
