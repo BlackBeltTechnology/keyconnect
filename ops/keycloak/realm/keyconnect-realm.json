@@ -1,0 +1,162 @@
+{
+  "realm": "keyconnect",
+  "displayName": "KeyConnect",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "rememberMe": true,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 28800,
+  "ssoSessionMaxLifespan": 2592000,
+  "ssoSessionIdleTimeoutRememberMe": 2592000,
+  "ssoSessionMaxLifespanRememberMe": 2592000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "enabledEventTypes": [
+    "LOGIN_ERROR",
+    "CLIENT_LOGIN_ERROR"
+  ],
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true,
+  "eventsListeners": [
+    "jboss-logging"
+  ],
+  "loginTheme": "keyconnect",
+  "roles": {
+    "realm": [
+      {
+        "name": "keyconnect-admin",
+        "description": "KeyConnect admin: All groups metrics, LiteLLM admin site, people and groups in this realm",
+        "composite": true,
+        "composites": {
+          "client": {
+            "realm-management": [
+              "manage-users",
+              "view-users",
+              "query-groups",
+              "query-users"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "groups": [],
+  "users": [
+    {
+      "username": "service-account-kc-sync",
+      "enabled": true,
+      "serviceAccountClientId": "kc-sync",
+      "clientRoles": {
+        "realm-management": [
+          "view-users",
+          "query-groups",
+          "query-users",
+          "view-realm"
+        ]
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "kc-web",
+      "name": "KeyConnect web",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_WEB_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "redirectUris": [
+        "${KC_REALM_PUBLIC_URL}/api/web/auth/callback"
+      ],
+      "webOrigins": [
+        "${KC_REALM_PUBLIC_URL}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${KC_REALM_PUBLIC_URL}/*",
+        "backchannel.logout.url": "http://keyconnect-api:8000/api/keycloak/backchannel-logout",
+        "backchannel.logout.session.required": "true"
+      }
+    },
+    {
+      "clientId": "kc-desktop",
+      "name": "KeyConnect desktop app",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1/callback",
+        "http://[::1]/callback",
+        "http://localhost/callback"
+      ],
+      "webOrigins": [],
+      "optionalClientScopes": [
+        "offline_access"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://127.0.0.1/*"
+      }
+    },
+    {
+      "clientId": "kc-gate",
+      "name": "KeyConnect admin gate",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_GATE_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "${KC_REALM_SCHEME}://gateway.${KC_REALM_HOST}/api/web/auth/gate/callback",
+        "${KC_REALM_SCHEME}://kcadmin.${KC_REALM_HOST}/api/web/auth/gate/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    },
+    {
+      "clientId": "litellm-admin",
+      "name": "LiteLLM admin site",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_LITELLM_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "${KC_REALM_SCHEME}://gateway.${KC_REALM_HOST}/sso/callback"
+      ],
+      "webOrigins": []
+    },
+    {
+      "clientId": "kc-sync",
+      "name": "KeyConnect membership sync (service account)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SYNC_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    }
+  ]
+}
