@@ -1,7 +1,8 @@
 """Disconnect an account (subscription-accounts "Disconnect an account").
 
 At once, in one transaction: status `disconnected` (the redis-kc mirror drops it, so the strategy stops
-routing to it), gifts given from it end, open asks for it close, queue items for it and its gifts go. Then
+routing to it), then `sharing.account_gone` with the row still locked (gifts end, asks close, queues and
+their redis mirror follow; approvals lock the same row, so a racing yes never leaves a live gift). Then
 LiteLLM `/model/delete`; only after it succeeds are the stored credentials deleted. A failed delete keeps
 the credential row (the account stays listed as "removed") and is retried 30 s doubling to 15 min. The
 retry state lives on the credential row: `refresh_failures` counts failed deletes and `next_refresh_at`
@@ -13,17 +14,16 @@ import uuid
 from datetime import timedelta
 
 import httpx
-from sqlalchemy import delete, select, update
+from sqlalchemy import select
 
-from .. import audit
-from ..db.models import Account, AccountCredential, Ask, Gift, QueueItem
+from .. import audit, sharing
+from ..db.models import Account, AccountCredential
 from ..errors import Code, KeyConnectError
 from ..litellm_admin.client import LiteLLMError
 from . import deployments, schedule, store
 from .service import Deps
 
 log = logging.getLogger(__name__)
-REASON = "account_disconnected"
 
 
 async def disconnect(deps: Deps, user_id: str, account_id: uuid.UUID) -> None:
@@ -33,24 +33,7 @@ async def disconnect(deps: Deps, user_id: str, account_id: uuid.UUID) -> None:
         if a is None or a.owner_id != user_id or a.status in store.GONE:
             raise KeyConnectError(404, Code.NOT_FOUND, "Account not found")
         a.status, a.updated_at = "disconnected", now
-        gifts = (
-            (
-                await s.execute(
-                    update(Gift)
-                    .where(Gift.account_id == account_id, Gift.status != "ended")
-                    .values(status="ended", end_reason=REASON, ended_at=now)
-                    .returning(Gift.id)
-                )
-            )
-            .scalars()
-            .all()
-        )
-        await s.execute(
-            update(Ask)
-            .where(Ask.account_id == account_id, Ask.status == "open")
-            .values(status="closed", close_reason=REASON)
-        )
-        await s.execute(delete(QueueItem).where((QueueItem.account_id == account_id) | QueueItem.gift_id.in_(gifts)))
+        await sharing.account_gone(s, account_id)
         audit.record(
             s,
             actor=user_id,

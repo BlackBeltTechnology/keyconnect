@@ -19,6 +19,8 @@ from keyconnect_api.accounts.service import Deps
 from keyconnect_api.db import async_url, migrate, sync_url
 from keyconnect_api.db.models import Group, User
 from keyconnect_api.litellm_admin.client import LiteLLM
+from keyconnect_api.sharing import hooks as sharing_hooks
+from keyconnect_api.sharing import service as sharing_service
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 IMAGE = "postgres:18-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015"
@@ -160,5 +162,8 @@ async def deps(sessions, provider, ring, fake_litellm, clock):
         await s.flush()
         for uid, g in (("ben", "g-platform"), ("priya", "g-platform"), ("ana", "g-data")):
             s.add(User(id=uid, username=uid, display_name=uid.title(), group_state="one", group_id=g))
+    sharing_service.set_deps(sharing_service.Deps(sessions=sessions, redis=r, clock=clock))  # disconnect -> sharing
     yield Deps(sessions=sessions, redis=r, litellm=ll, provider=provider, ring=ring, clock=clock)
+    await sharing_hooks.drain()
+    sharing_service.set_deps(None)
     await ll.aclose()

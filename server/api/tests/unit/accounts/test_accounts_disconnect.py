@@ -6,8 +6,9 @@ from decimal import Decimal
 
 import pytest
 from keyconnect_api.accounts import disconnect, logins
-from keyconnect_api.db.models import Account, AccountCredential, Ask, Gift, QueueItem
+from keyconnect_api.db.models import Account, AccountCredential, AppEventRow, Ask, Gift, QueueItem
 from keyconnect_api.errors import KeyConnectError
+from keyconnect_api.sharing import hooks, mirror
 from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
 
@@ -56,13 +57,30 @@ async def test_disconnect_ends_ties_then_deletes_deployment_then_credentials(dep
     await disconnect.disconnect(deps, "ben", a.id)
     acc, cred, gift, ask, queue = await _state(deps, a.id)
     assert acc.status == "disconnected" and cred is None
-    assert gift.status == "ended" and gift.end_reason == "account_disconnected" and gift.ended_at is not None
+    assert gift.status == "ended" and gift.end_reason == "account_removed" and gift.ended_at is not None
     assert ask.status == "closed" and ask.close_reason == "account_disconnected"
-    assert queue == [("priya", "spare")]
+    assert sorted(queue) == [("ben", "spare"), ("priya", "spare")]
     assert not await deps.redis.exists(keys.account(account_id=str(a.id)))
     assert not await deps.redis.sismember(keys.group_accounts(group_id="g-platform"), str(a.id))
     assert fake_litellm.paths()[-1] == "/model/delete" and acc.deployment_id not in fake_litellm.deployments
     assert await disconnect.pending(deps) == []
+
+
+async def test_disconnect_goes_through_sharing_account_gone(deps, fake_litellm):
+    """8.41 needs the sharing path: receiver/asker are told (gift.ended, ask.closed) and the redis queues
+    are re-mirrored after the commit."""
+    a = await _setup(deps)
+    async with deps.sessions() as s, s.begin():
+        gift_id = (await s.execute(select(Gift.id))).scalar_one()
+        await mirror.everything(s)
+    await hooks.drain()
+    assert await deps.redis.exists(keys.gift(gift_id=str(gift_id)))
+    await disconnect.disconnect(deps, "ben", a.id)
+    await hooks.drain()
+    async with deps.sessions() as s:
+        events = {(e.user_id, e.type) for e in (await s.execute(select(AppEventRow))).scalars()}
+    assert ("priya", "gift.ended") in events and ("priya", "ask.closed") in events
+    assert not await deps.redis.exists(keys.gift(gift_id=str(gift_id)))
 
 
 async def test_failed_delete_keeps_tokens_listed_and_retries_with_backoff(deps, fake_litellm, clock):

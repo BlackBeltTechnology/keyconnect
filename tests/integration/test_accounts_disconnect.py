@@ -87,7 +87,7 @@ def test_6_30_disconnect_ends_ties_then_deletes(ben, fo, fault):
     r = ben.delete(f"/api/app/accounts/{aid}")
     assert r.status_code == 204, r.text
     t = _ties(aid, seed)
-    assert t["gift"] == ["ended", "account_disconnected"] and t["ask"] == ["closed", "account_disconnected"]
+    assert t["gift"] == ["ended", "account_removed"] and t["ask"] == ["closed", "account_disconnected"]
     assert t["queue"] == 0
     assert ["delete", True] in t["log"]
     s = _state(aid)
