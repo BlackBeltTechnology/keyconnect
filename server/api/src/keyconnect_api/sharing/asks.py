@@ -176,9 +176,13 @@ async def answer(
     amount: Decimal | None,
     now: datetime,
 ) -> tuple[Ask, Gift | None]:
-    ask = (await session.execute(select(Ask).where(Ask.id == ask_id).with_for_update())).scalar_one_or_none()
-    if ask is None or ask.owner_id != owner:
+    peek = (await session.execute(select(Ask.account_id, Ask.owner_id).where(Ask.id == ask_id))).first()
+    if peek is None or peek.owner_id != owner:
         raise Refused(404, "No such ask")
+    # Lock order account -> ask, as disconnect and account_gone take it (else they deadlock with a Yes).
+    await store.lock_account(session, peek.account_id)
+    q = select(Ask).where(Ask.id == ask_id).with_for_update().execution_options(populate_existing=True)
+    ask = (await session.execute(q)).scalar_one()
     if ask.status == "open" and ask.expires_at <= now:
         await close(session, ask, "expired", now)  # the caller commits this even on refusal
     if ask.status != "open":

@@ -40,6 +40,23 @@ async def main():
                 connected_at=datetime.now(UTC)))
             await s.commit()
             out = str(aid)
+        elif op == "accounts":
+            out = []
+            for i in range(arg["n"]):
+                aid = uuid.uuid4()
+                s.add(Account(id=aid, owner_id=arg["owner"], group_id=arg["group"], provider_id="claude",
+                    provider_version=1, family="anthropic", plan="subscription_window", label=f"Race {i}",
+                    provider_account_id=f"l2-{aid.hex[:8]}", limit_pct=60, sharing_enabled=True,
+                    deployment_id=f"dep-l2-{aid.hex[:12]}", connected_at=datetime.now(UTC)))
+                out.append(str(aid))
+            await s.commit()
+        elif op == "gifts":
+            from keyconnect_api.db.models import QueueItem
+            ids = [uuid.UUID(x) for x in arg["accounts"]]
+            rows = (await s.execute(select(Account.id, Account.status, Gift.id, Gift.status)
+                .join(Gift, Gift.account_id == Account.id).where(Account.id.in_(ids)))).all()
+            queued = (await s.execute(select(QueueItem.gift_id).where(QueueItem.gift_id.is_not(None)))).scalars()
+            out = {"gifts": [list(map(str, r)) for r in rows], "queued": [str(g) for g in queued]}
         elif op == "clamp":
             out = await apply_bounds(s, arg["group"])
             await s.commit()
@@ -310,3 +327,40 @@ def test_approvals_are_checked_transactionally(kc, team, api2):
     incoming = ana.req("GET", "/api/app/asks").json()["incoming"]
     left = {float(a["max_give"]) for a in incoming if a["account_id"] == acct and a["status"] == "open"}
     assert left == {5.0}
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="WP-accounts: disconnect ends gifts in Postgres but does not call sharing.account_gone, so the "
+    "redis-kc mirror keeps the gift in the receiver's queue (kc:queue, kc:gift) and nobody is told",
+)
+def test_yes_racing_disconnect_never_leaves_a_live_gift(team):
+    """X216 (8.41): the owner's Yes and the account's disconnect issued together, 100 iterations: never a live
+    gift on a disconnected account; either the Yes is rejected or the gift ended and is out of every queue."""
+    import redis
+    from kcstack import REDIS_KC_PORT
+
+    ben, tomas = team["ben"], team["tomas"]
+    accts = _py("accounts", owner=ben.id, group=ben.group, n=100)
+    assert isinstance(accts, list)
+    rkc = redis.Redis(port=REDIS_KC_PORT, decode_responses=True)
+    outcomes = []
+    with ThreadPoolExecutor(2) as ex:
+        for acct in accts:
+            for p in (ben, tomas):  # 300 calls in a row: stay under the per-user API rate limit
+                rkc.delete(f"kc:api:rate:api:{p.id}:cur")
+            ask = tomas.ask(acct, 10)
+            assert ask.status_code == 201, ask.text
+            yes = ex.submit(ben.answer, ask.json()["ask_id"], amount=10)
+            gone = ex.submit(ben.req, "DELETE", f"/api/app/accounts/{acct}")
+            assert gone.result().status_code == 204, gone.result().text
+            outcomes.append(yes.result().status_code)
+    assert set(outcomes) <= {200, 409}, outcomes
+    st = _py("gifts", accounts=accts)
+    assert isinstance(st, dict)
+    assert [g for g in st["gifts"] if g[1] != "disconnected" or g[3] != "ended"] == []
+    gift_ids = {g[2] for g in st["gifts"]}
+    assert gift_ids.isdisjoint(st["queued"])
+    assert not [i for i in rkc.lrange(f"kc:queue:{tomas.id}", 0, -1) if i[5:] in gift_ids]
+    assert not [g for g in gift_ids if rkc.exists(f"kc:gift:{g}")]
+    assert not [i for i in tomas.req("GET", "/api/app/queue").json()["items"] if i["gift_id"] in gift_ids]
