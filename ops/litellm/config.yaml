@@ -24,3 +24,5 @@ general_settings:
   database_url: os.environ/LITELLM_DATABASE_URL
   store_prompts_in_spend_logs: false
   store_model_in_db: true
+  # WP-websec (spike 2.11): a master-key /team/new must not create `default_user_id`, a row the 5 admin seats count
+  disable_auto_add_proxy_admin_to_teams: true
