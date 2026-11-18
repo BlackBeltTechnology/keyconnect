@@ -31,11 +31,12 @@ op, arg = sys.argv[1], json.loads(sys.argv[2])
 async def main():
     async with store.sessions()() as s:
         if op == "account":
-            aid = uuid.uuid4()
+            aid = uuid.UUID(arg["id"]) if "id" in arg else uuid.uuid4()
             s.add(Account(id=aid, owner_id=arg["owner"], group_id=arg["group"], provider_id="claude",
                 provider_version=1, family="anthropic", plan="subscription_window", label=arg.get("label", "Claude"),
                 provider_account_id=f"l2-{aid.hex[:8]}", status=arg.get("status", "active"),
-                limit_pct=arg.get("limit_pct", 60), sharing_enabled=True, deployment_id=f"dep-l2-{aid.hex[:12]}",
+                limit_pct=arg.get("limit_pct", 60), sharing_enabled=arg.get("sharing", True),
+                deployment_id=arg.get("deployment_id", f"dep-l2-{aid.hex[:12]}"),
                 connected_at=datetime.now(UTC)))
             await s.commit()
             out = str(aid)
