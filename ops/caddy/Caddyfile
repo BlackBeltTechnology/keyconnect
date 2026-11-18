@@ -6,6 +6,8 @@
 # client-sent X-Forwarded-For otherwise. Access logs drop query strings and credential headers.
 {
 	admin off
+	# Local staging only (compose.staging.yaml sets `local_certs`): certificates from Caddy's internal CA, never ACME.
+	{$KEYCONNECT_TLS_LOCAL_CERTS}
 	servers {
 		trusted_proxies static {$KEYCONNECT_TRUSTED_PROXIES:192.0.2.255/32}
 	}

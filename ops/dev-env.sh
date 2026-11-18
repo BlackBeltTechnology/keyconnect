@@ -1,8 +1,11 @@
 #!/bin/sh
 # Writes ops/.env with random dev secrets. Never use these values in production.
 # If ops/.env exists, appends only the template keys it is missing (new secrets added by later WPs).
+# KC_ENV_FILE / KC_IDENTITY_FILE write elsewhere (ops/staging.sh keeps its own secrets outside the repo).
 set -eu
 cd "$(dirname "$0")"
+env_file=${KC_ENV_FILE:-.env}
+identity=${KC_IDENTITY_FILE:-.backup-identity.txt}
 r() { openssl rand -hex 24; }
 template() {
 cat <<ENV
@@ -26,17 +29,17 @@ PG_PASSWORD_LITELLM_SPEND_RO=$(r)
 KEYCONNECT_DOWNLOAD_URL_SECRET=$(r)
 ENV
 }
-if [ -f .env ]; then
+if [ -f "$env_file" ]; then
   added=0
   for line in $(template); do
     k=${line%%=*}
-    grep -q "^$k=" .env || { echo "$line" >> .env; added=$((added + 1)); }
+    grep -q "^$k=" "$env_file" || { echo "$line" >> "$env_file"; added=$((added + 1)); }
   done
-  echo "ops/.env exists; appended $added missing keys"
+  echo "$env_file exists; appended $added missing keys"
   exit 0
 fi
 key=$(docker run --rm --entrypoint sh alpine:3 -c 'apk add -q age >/dev/null && age-keygen 2>/dev/null')
-{ template; echo "BACKUP_AGE_RECIPIENT=$(echo "$key" | grep -o 'age1[0-9a-z]*' | head -1)"; } > .env
-echo "$key" | grep AGE-SECRET-KEY > .backup-identity.txt
-chmod 600 .env .backup-identity.txt
-echo "wrote ops/.env and ops/.backup-identity.txt"
+{ template; echo "BACKUP_AGE_RECIPIENT=$(echo "$key" | grep -o 'age1[0-9a-z]*' | head -1)"; } > "$env_file"
+echo "$key" | grep AGE-SECRET-KEY > "$identity"
+chmod 600 "$env_file" "$identity"
+echo "wrote $env_file and $identity"

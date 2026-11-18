@@ -15,7 +15,7 @@ ONE_SHOT = {"migrate", "model-map-init", "installers-init"}
 OWN_IMAGES = {"litellm", "keyconnect-api", "keycloak", "backup", "migrate", "model-map-init", "installers-init"}
 
 
-def config(**env: str) -> dict:
+def config(*overlays: str, **env: str) -> dict:
     lines = (OPS / ".env.example").read_text().splitlines()
     for k, v in env.items():
         lines = [ln for ln in lines if not ln.startswith(f"{k}=")] + [f"{k}={v}"]
@@ -34,6 +34,7 @@ def config(**env: str) -> dict:
                 str(OPS / "compose.yaml"),
                 "-f",
                 str(OPS / "compose.prod.yaml"),
+                *(a for o in overlays for a in ("-f", str(OPS / o))),
                 "config",
                 "--format",
                 "json",
@@ -103,3 +104,37 @@ def test_production_urls_are_https():
     assert kc["KC_HOSTNAME_ADMIN"] == "https://kcadmin.keyconnect.example.com/auth"
     assert s["litellm"]["environment"]["PROXY_BASE_URL"] == "https://gateway.keyconnect.example.com"
     assert s["keyconnect-api"]["environment"]["KEYCONNECT_HTTP_PORT"] == ""
+
+
+CADDY = "caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
+
+
+def caddy_issuers(**env: str) -> str:
+    env = {"KEYCONNECT_DOMAIN": "kc.localhost", "KEYCONNECT_SCHEME": "https", "KEYCONNECT_HTTP_PORT": "443", **env}
+    args = [a for k, v in env.items() for a in ("-e", f"{k}={v}")]
+    mount = f"{OPS / 'caddy/Caddyfile'}:/etc/caddy/Caddyfile:ro"
+    out = subprocess.run(
+        ["docker", "run", "--rm", *args, "-v", mount, CADDY, "caddy", "adapt", "--config", "/etc/caddy/Caddyfile"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    ).stdout
+    return json.dumps(json.loads(out)["apps"].get("tls", {}))
+
+
+def test_local_staging_overlay():
+    """Local staging (13.1): the production stack on this machine under kc.localhost, published on loopback only,
+    Caddy's internal CA via the env switch; production never sets the switch (ACME)."""
+    prod = config()["services"]["proxy"]
+    assert "KEYCONNECT_TLS_LOCAL_CERTS" not in prod["environment"]
+    s = config("compose.staging.yaml", KEYCONNECT_DOMAIN="kc.localhost")["services"]
+    proxy = s["proxy"]
+    assert proxy["environment"]["KEYCONNECT_TLS_LOCAL_CERTS"] == "local_certs"
+    assert {(p["host_ip"], p["target"], p["published"]) for p in proxy["ports"]} == {
+        ("127.0.0.1", 80, "80"),
+        ("127.0.0.1", 443, "443"),
+    }
+    assert s["keycloak"]["environment"]["KC_HOSTNAME"] == "https://kc.localhost/auth"
+    assert '"internal"' not in caddy_issuers()  # default: automatic HTTPS (ACME)
+    assert '"module": "internal"' in caddy_issuers(KEYCONNECT_TLS_LOCAL_CERTS="local_certs")

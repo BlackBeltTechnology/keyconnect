@@ -1,0 +1,10 @@
+# Local staging (13.1): the production stack (compose.yaml + compose.prod.yaml) on this machine under a `*.localhost`
+# domain, which browsers resolve to 127.0.0.1. Published on loopback 80/443 only; TLS from Caddy's internal CA
+# (no ACME). Start and stop it with ops/staging.sh (project `keyconnect-staging`, own volumes); docs/deploy.md.
+services:
+  proxy:
+    environment:
+      KEYCONNECT_TLS_LOCAL_CERTS: local_certs
+    ports: !override
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
