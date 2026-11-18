@@ -15,8 +15,17 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import anyio
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from keyconnect_api.accounts.oauth import challenge_of
+
+
+class _Dropped(Response):
+    """Scripted status 0: the connection drops mid-answer (declared length never sent), the stand-in for a
+    TCP reset; the client sees a transport error."""
+
+    async def __call__(self, scope, receive, send) -> None:  # type: ignore[no-untyped-def]
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-length", b"100")]})
+        await send({"type": "http.response.body", "body": b"{", "more_body": False})
 
 
 def jwt(claims: dict[str, Any]) -> str:
@@ -120,11 +129,11 @@ class FakeOAuth:
             if fake.delay_s.get(kind):
                 await anyio.sleep(fake.delay_s[kind])
 
-        def _scripted(kind: str) -> JSONResponse | None:
+        def _scripted(kind: str) -> Response | None:
             s = fake.scripts.get(kind)
             if s:
                 status, body = s.pop(0)
-                return JSONResponse(body, status_code=status)
+                return _Dropped() if status == 0 else JSONResponse(body, status_code=status)
             return None
 
         def _err(error: str, status: int = 400) -> JSONResponse:

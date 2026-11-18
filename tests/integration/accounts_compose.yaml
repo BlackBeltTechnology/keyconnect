@@ -18,13 +18,27 @@ services:
       interval: 2s
       retries: 30
 
+  # transparent proxy in front of LiteLLM's management API that fails chosen paths on demand
+  litellm-fault:
+    image: keyconnect/api:dev
+    command: ["/venv/bin/python", "/fake/fault_litellm.py", "http://litellm:4000", "4000"]
+    volumes:
+      - ../tests/integration:/fake:ro
+    ports: ["127.0.0.1::4000"]  # `docker compose port litellm-fault 4000`
+    healthcheck:
+      test: ["CMD", "/venv/bin/python", "-c", "import socket; socket.create_connection(('127.0.0.1', 4000), 2)"]
+      interval: 2s
+      retries: 30
+
   keyconnect-api:
     environment:
       SSL_CERT_FILE: /certs/bundle.pem
+      LITELLM_URL: http://litellm-fault:4000
     volumes:
       - fake-oauth-certs:/certs:ro
     depends_on:
       fake-oauth: { condition: service_healthy }
+      litellm-fault: { condition: service_healthy }
 
 volumes:
   fake-oauth-certs:
