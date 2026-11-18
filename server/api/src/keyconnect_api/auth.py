@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.models import Device
 from .errors import Code, KeyConnectError, group_required, unauthenticated, unavailable
-from .security import appversion, runtime, sessions
+from .security import appversion, ratelimit, runtime, sessions
 from .security.oidc import KeycloakUnavailable, TokenInvalid
 
 GroupState = Literal["one", "none", "many"]
@@ -82,6 +82,9 @@ async def web_principal(request: Request) -> Principal:
             await sessions.touch(rt, row)
             who = await resolve(row.user_id, "web", row.id_hash, db)
             await db.commit()
+        await ratelimit.hit(rt, "api", who.user_id)
+        if request.method == "POST" and request.url.path == "/api/web/keys":  # key creation, before the handler
+            await ratelimit.hit(rt, "keys", who.user_id)
     except (SQLAlchemyError, RedisError, OSError):
         raise unavailable() from None
     return who
@@ -119,7 +122,9 @@ async def app_principal(request: Request) -> Principal:
                 select(Device.id).where(Device.keycloak_session_id == claims["sid"], Device.revoked_at.is_not(None))
             ):
                 raise unauthenticated()  # revoked device: refused now, not at token expiry
-            return await resolve(str(claims["sub"]), "app", claims.get("sid"), db)
+            who = await resolve(str(claims["sub"]), "app", claims.get("sid"), db)
+        await ratelimit.hit(rt, "api", who.user_id)
+        return who
     except (SQLAlchemyError, RedisError, OSError):
         raise unavailable() from None
 

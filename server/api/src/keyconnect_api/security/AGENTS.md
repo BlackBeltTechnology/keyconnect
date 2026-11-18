@@ -14,3 +14,4 @@ these modules, except the routes owned by WP-websec.
 | `gate.py` | Admin hosts: `admin_host`, `admin_origin`, `GATE_ACR` (`mfa`), `MAX_AUTH_AGE_S` (12 h), `blocked_path` (LiteLLM non-SSO logins on the gateway host, spike 2.11). |
 | `logscrub.py` | Log-record factory: access log without query strings; bearer, JWT, `sk-` keys and `name=value` secrets redacted in every logger. |
 | `devices.py` | Device revoke: `delete_offline_session` (kc-sessions service account, admin API `sessions/{sid}?isOffline=true`), `revoke` (mark revoked, `Channel.SESSIONS`). |
+| `ratelimit.py` | `hit(rt, bucket, subject)`: windows from the first request (Lua, KeyConnect clock) for `signin` (IP/min), `api` (user/min), `keys` (user/hour); 429 + `Retry-After`; `client_ip` trusts `X-Forwarded-For` only from the `proxy` container. |

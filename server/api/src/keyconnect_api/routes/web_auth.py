@@ -23,7 +23,7 @@ from redis.exceptions import RedisError
 from .. import auth
 from ..auth import web_csrf
 from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden, unauthenticated, unavailable
-from ..security import gate, runtime, sessions
+from ..security import gate, ratelimit, runtime, sessions
 from ..security.oidc import GrantRejected, KeycloakUnavailable, TokenInvalid, Tokens, pkce_pair
 
 router = APIRouter(tags=["web-auth"], responses=ERROR_RESPONSES)
@@ -121,9 +121,11 @@ async def finish_login(
 
 
 @router.get("/api/web/auth/login", response_class=RedirectResponse)
-async def login(return_to: str = "/metrics") -> RedirectResponse:
+async def login(request: Request, return_to: str = "/metrics") -> RedirectResponse:
     """302 to Keycloak (Authorization Code + PKCE); `return_to` must be a same-site path."""
-    s = runtime.get().settings
+    rt = runtime.get()
+    await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
+    s = rt.settings
     return await start_login("web", s.web_client_id, f"{s.origin}/api/web/auth/callback", safe_return(return_to))
 
 
@@ -193,8 +195,10 @@ def _gate_host(request: Request) -> str:
 @router.get("/api/web/auth/gate/login", response_class=RedirectResponse)
 async def gate_login(request: Request, rd: str = "/") -> RedirectResponse:
     """Admin hosts: `max_age` 12 h and second-factor `acr` requested from Keycloak."""
-    s = runtime.get().settings
+    rt = runtime.get()
+    s = rt.settings
     host = _gate_host(request)
+    await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
     redirect_uri = f"{gate.admin_origin(s, host)}/api/web/auth/gate/callback"
     return await start_login(
         "gate",
