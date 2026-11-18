@@ -9,7 +9,6 @@ import subprocess
 import time
 
 import httpx
-import pytest
 from kcstack import LITELLM, wait_until
 from replica import SOURCE, Replica
 from test_families import gemini_family
@@ -26,7 +25,7 @@ def source_logs(since: float) -> str:
 
 
 # pi's openai-responses request (pi-ai 1.5.2 `buildParams`) with a session id and a reasoning effort, minus the
-# `reasoning` object: the Code Assist CustomLLM refuses `reasoning_effort` (see the xfail below)
+# `reasoning` object (the reasoning case is its own test below)
 PI_SHAPE = {
     "input": [{"role": "user", "content": [{"type": "input_text", "text": "hi"}]}],
     "instructions": "Be brief.",
@@ -79,11 +78,10 @@ def test_include_and_prompt_cache_key_logged_only_at_debug(kc, fake):
     assert len(up) == 2 and "prompt_cache_key" not in json.dumps(up), up
 
 
-@pytest.mark.xfail(strict=True, reason="kc_gemini_code_assist refuses reasoning_effort (UnsupportedParamsError 400)")
 def test_pi_reasoning_request_to_gemini_code_assist(kc, fake, pi_client):
     # pi with a reasoning Gemini model (thinking level set) through a Google AI Pro account: pi sends
-    # `reasoning: {effort, summary}`; LiteLLM maps it to `reasoning_effort`, which the Code Assist CustomLLM does
-    # not declare -> 400. Needs the CustomLLM to take (map to thinkingConfig) reasoning_effort: WP-gateway main.
+    # `reasoning: {effort, summary}`; LiteLLM maps it to `reasoning_effort`; the plugin allows Gemini's own params on
+    # Code Assist groups, so it becomes `thinkingConfig` (not a 400).
     ben = kc.user("ben", "platform")
     gemini_family(kc, fake)
     context = {"messages": [{"role": "user", "content": "hi", "timestamp": 0}]}

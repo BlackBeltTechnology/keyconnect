@@ -70,16 +70,14 @@ def codex_replay(kc, fake, turn: int) -> tuple[dict, dict]:
 @pytest.mark.parametrize("turn", range(len(CODEX["requests"])), ids=lambda t: f"turn{t + 1}")
 def test_codex_request_reaches_openai_unchanged(kc, fake, turn):
     # 4.2: Codex's recorded Responses request (instructions as messages, tools, reasoning, include, store: false,
-    # prompt_cache_key; turn 2 with function_call + output) to an OpenAI account -> unchanged, bar client_metadata
+    # prompt_cache_key; turn 2 with function_call + output) to an OpenAI account -> unchanged, client_metadata too
     expected, sent = codex_replay(kc, fake, turn)
-    expected.pop("client_metadata")
     check_replay(f"codex turn {turn + 1}", expected, sent)
 
 
-@pytest.mark.xfail(strict=True, reason="LiteLLM's openai Responses path silently drops client_metadata (no 400)")
 def test_codex_client_metadata_is_not_dropped_silently(kc, fake):
     # "No parameter dropping in LiteLLM": a field the target does not take is refused with 400 or forwarded;
-    # Codex's `client_metadata` (turn metadata, ChatGPT backend) vanishes on the way. Needs a decision: forward it
-    # (pre-call hook moves it where LiteLLM passes it) or allowlist it as ignorable for openai (WP-gateway main).
+    # Codex's `client_metadata` (turn metadata, ChatGPT backend) is forwarded: the pre-call hook moves it into
+    # `extra_body` (LiteLLM's Responses path drops a top-level one).
     expected, sent = codex_replay(kc, fake, 0)
     assert sent.get("client_metadata") == expected["client_metadata"]
