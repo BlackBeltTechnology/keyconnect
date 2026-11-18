@@ -9,7 +9,7 @@ _SCHEMES = ("postgresql+psycopg://", "postgresql+asyncpg://", "postgresql://", "
 def _with_driver(url: str, driver: str) -> str:
     for scheme in _SCHEMES:
         if url.startswith(scheme):
-            return f"postgresql+{driver}://" + url[len(scheme):]
+            return f"postgresql+{driver}://" + url[len(scheme) :]
     raise ValueError("KEYCONNECT_DATABASE_URL must be a postgresql:// URL")
 
 

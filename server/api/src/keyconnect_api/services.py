@@ -24,6 +24,9 @@ def register(name: str, start: Hook, stop: Hook) -> None:
 
 def _register_all() -> None:
     """One line per WP service (append-only)."""
+    from .db import migrate  # WP-release: rollback guard first, so a refused version starts nothing
+
+    register("rollback-guard", migrate.guard_start, migrate.guard_stop)
     from .identity import service as identity  # WP-sync
 
     register("identity", identity.start, identity.stop)

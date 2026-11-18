@@ -31,7 +31,8 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `settings.py` | `Settings` dataclass, one field per env var (env name, default, doc; secrets no default, hidden from repr); `load(env)`, `require(name)` -> `MissingSetting`, `VARS`; `origin`, `admin_hosts`. |
 | `db/__init__.py` | `sync_url` (psycopg) / `async_url` (asyncpg) from a `postgresql://` URL. |
 | `db/models.py` | SQLAlchemy 2 models of every KeyConnect table, sections per owner WP, naming convention. |
-| `db/migrate.py` | Programmatic Alembic config (`keyconnect_api.db:migrations`), `upgrade_head(url)`, `downgrade_base(url)`. |
+| `db/migrate.py` | Programmatic Alembic config (`keyconnect_api.db:migrations`), `upgrade_head(url, version=KEYCONNECT_VERSION)` (skips an unknown newer revision, records `settings` `schema.release` = newest semver), `check_rollback`/`guard_start` (registered first in `services.py`): more than one minor below `schema.release` -> `RollbackRefused` "rollback beyond one minor; restore the backup"; `dev` never checks. `downgrade_base(url)`. |
+| `tests/unit/test_release_rollback.py` | L1 rollback guard on throwaway Postgres (record, newer revision left as is, -2 minors / major refused, api start guard). |
 | `db/migrations/env.py` | Online-only Alembic env, target `models.Base.metadata`, `compare_type`. |
 | `db/migrations/script.py.mako` | Revision template. |
 | `db/migrations/versions/0001_initial_schema.py` | Initial schema + `audit_events` append-only trigger. Frozen. |
