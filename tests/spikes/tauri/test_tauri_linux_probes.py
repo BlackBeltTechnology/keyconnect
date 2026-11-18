@@ -25,9 +25,11 @@ def _docker_ok(*images: str) -> bool:
     if not shutil.which("docker"):
         return False
     for img in images:
-        if subprocess.run(["docker", "image", "inspect", img], capture_output=True).returncode:
+        if subprocess.run(check=False, args=["docker", "image", "inspect", img], capture_output=True).returncode:
             return False
-    return not subprocess.run(["docker", "volume", "inspect", "kc-tauri-target"], capture_output=True).returncode
+    return not subprocess.run(
+        check=False, args=["docker", "volume", "inspect", "kc-tauri-target"], capture_output=True
+    ).returncode
 
 
 def probe(script: str, image: str = "kc-tauri-spike-linux", env: dict[str, str] | None = None) -> str:
@@ -36,7 +38,9 @@ def probe(script: str, image: str = "kc-tauri-spike-linux", env: dict[str, str] 
     args = ["docker", "run", "--rm", "-v", f"{HERE / 'linux'}:/probe:ro", "-v", "kc-tauri-target:/target"]
     for k, v in (env or {}).items():
         args += ["-e", f"{k}={v}"]
-    proc = subprocess.run([*args, image, "bash", f"/probe/{script}"], capture_output=True, text=True, timeout=600)
+    proc = subprocess.run(
+        check=False, args=[*args, image, "bash", f"/probe/{script}"], capture_output=True, text=True, timeout=600
+    )
     return proc.stdout + proc.stderr
 
 

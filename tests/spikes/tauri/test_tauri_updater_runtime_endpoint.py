@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))  # --import-mode=importlib
-from update_server import make_server  # noqa: E402
+from update_server import make_server
 
 pytestmark = pytest.mark.spike
 
@@ -28,7 +28,7 @@ def run_check(server_url: str, target: str | None = None, mode: str = "update-ch
     env = {**os.environ, "KC_SPIKE_MODE": mode, "KC_SPIKE_SERVER": server_url}
     if target:
         env["KC_SPIKE_TARGET"] = target
-    proc = subprocess.run([str(BIN)], env=env, capture_output=True, text=True, timeout=60)
+    proc = subprocess.run(check=False, args=[str(BIN)], env=env, capture_output=True, text=True, timeout=60)
     return proc.stdout + proc.stderr
 
 

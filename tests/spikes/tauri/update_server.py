@@ -21,7 +21,7 @@ def make_server(mode: str, version: str = "0.1.0"):
         def log_message(self, *_args):  # quiet
             pass
 
-        def do_GET(self):  # noqa: N802
+        def do_GET(self):
             requests.append({"path": self.path, "app": self.headers.get("X-KeyConnect-App")})
             base = f"http://{self.headers['Host']}/downloads"
             if mode == "none":

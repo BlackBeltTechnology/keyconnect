@@ -16,7 +16,7 @@ class Watcher(dbus.service.Object):
         super().__init__(name, "/StatusNotifierWatcher")
 
     @dbus.service.method(IFACE, in_signature="s", sender_keyword="sender")
-    def RegisterStatusNotifierItem(self, service, sender=None):  # noqa: N802
+    def RegisterStatusNotifierItem(self, service, sender=None):
         item = service if service.startswith(":") or "." in service else f"{sender}{service}"
         if service.startswith("/"):
             item = f"{sender}{service}"
@@ -25,19 +25,19 @@ class Watcher(dbus.service.Object):
         self.StatusNotifierItemRegistered(item)
 
     @dbus.service.method(IFACE, in_signature="s")
-    def RegisterStatusNotifierHost(self, service):  # noqa: N802
+    def RegisterStatusNotifierHost(self, service):
         pass
 
     @dbus.service.signal(IFACE, signature="s")
-    def StatusNotifierItemRegistered(self, item):  # noqa: N802
+    def StatusNotifierItemRegistered(self, item):
         pass
 
     @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="ss", out_signature="v")
-    def Get(self, iface, prop):  # noqa: N802
+    def Get(self, iface, prop):
         return self.GetAll(iface)[prop]
 
     @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="s", out_signature="a{sv}")
-    def GetAll(self, iface):  # noqa: N802
+    def GetAll(self, iface):
         return {
             "RegisteredStatusNotifierItems": dbus.Array(self.items, signature="s"),
             "IsStatusNotifierHostRegistered": True,
