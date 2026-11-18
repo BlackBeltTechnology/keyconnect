@@ -8,7 +8,13 @@ Stack: slot 5, built from a clean worktree `/tmp/kc-wt-WP-gateway-conf`.
 ## Run 1 (slot 5)
 
 ### Done (ticked in tasks.md)
-4.2, 4.5, 4.8, 4.9, 4.11, 4.13, 4.14, 4.16 (8).
+4.2, 4.5, 4.8, 4.9, 4.11, 4.13, 4.14, 4.16, 4.27 (9).
+
+### Written, not tickable yet
+- 4.6: `test_live_claude.py`, live only (needs `KC_LIVE_CLAUDE_OAT` in the conformance-live environment); not run.
+- 4.3: `test_workflow_gates.py` Renovate-bump trigger passes; secrets mapping is a strict xfail (WP-release).
+- 4.19: strict xfail (main's iterator hook). 4.23/4.30/4.31: strict xfails (WP-release workflows).
+- 4.29: L3, WP-web's e2e (not started).
 
 ### Built (all in `tests/conformance/`, see its AGENTS.md)
 - `streams.py`: provider streams per dialect for the fake's `sse` replay (Anthropic, Responses, Chat with
@@ -36,7 +42,8 @@ Stack: slot 5, built from a clean worktree `/tmp/kc-wt-WP-gateway-conf`.
   drop is a separate strict xfail (below).
 
 ### For WP-gateway main (needed changes outside my paths; strict xfails mark them)
-1. **Gemini Code Assist refuses `reasoning_effort`** (`test_ignorable_log.py::test_pi_reasoning_request_to_gemini_code_assist`):
+Items 1 and 3 were fixed by main in 84fff82 (xfails flipped; green on slot 5 rebuilt at f44e761).
+1. (done) **Gemini Code Assist refuses `reasoning_effort`** (`test_ignorable_log.py::test_pi_reasoning_request_to_gemini_code_assist`):
    pi with a reasoning Gemini model (any thinking level) through a Google AI Pro account gets 400
    `UnsupportedParamsError: kc_gemini_code_assist does not support parameters: ['reasoning_effort']`.
    `gemini_code_assist.py` should declare/map `reasoning_effort` (-> `thinkingConfig`). High impact for pi users.
@@ -44,7 +51,7 @@ Stack: slot 5, built from a clean worktree `/tmp/kc-wt-WP-gateway-conf`.
    with the dialect's error naming an item type that has no form in the client's dialect (Messages: `event: error`,
    no `message_stop`). Today LiteLLM's Messages adapter drops the `image_generation_call` silently. Same for the
    Responses/Chat/non-streamed scenarios of the requirement.
-3. **Codex `client_metadata` silently dropped** (`test_client_replay.py::test_codex_client_metadata_is_not_dropped_silently`):
+3. (done) **Codex `client_metadata` silently dropped** (`test_client_replay.py::test_codex_client_metadata_is_not_dropped_silently`):
    LiteLLM's openai Responses path removes `client_metadata` (Codex sends it on every turn). Decide: forward it
    (pre-call moves it where LiteLLM passes it, e.g. `extra_body`) or allowlist as ignorable for openai with a debug
    log; either way not silent. If allowlisting, that is a `capabilities.IGNORABLE` row (mine) plus the test change.
@@ -65,6 +72,8 @@ Stack: slot 5, built from a clean worktree `/tmp/kc-wt-WP-gateway-conf`.
 - 4.23/4.30: `release.yml` must run the conformance suite (recorded, incl. output-drop tests) and the live suite
   before `images` and `publish` (`needs:`); 4.31: `conformance-live.yml` live job needs a fork guard
   (`if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository`).
+  4.3: the live step must get every dedicated account secret the suite reads (`live_secret("...")`), today
+  `KC_LIVE_CLAUDE_OAT` (`env: KC_LIVE_CLAUDE_OAT: ${{ secrets.KC_LIVE_CLAUDE_OAT }}`).
   `test_workflow_gates.py` turns green (remove the xfails) once they land.
 
 ### Findings
@@ -72,7 +81,19 @@ Stack: slot 5, built from a clean worktree `/tmp/kc-wt-WP-gateway-conf`.
   serializer warnings in `test_openai_sdk_golden_replay`); harmless for the SDK.
 - `/v1/messages` to an `openai/*` deployment goes upstream as `/v1/responses`.
 
+### State at stop
+- Conformance on slot 5 (rebuilt at f44e761): 68 passed, 1 skipped (live), 5 xfailed (4.19 + 4 workflow gates).
+  Workflow gates and other no-stack tests: `uv run pytest tests/conformance -q` without KC_STACK_UP.
+- Gates: ruff check clean; ruff format --check fails only on other WPs' api files (`db/models.py` ...); mypy clean.
+  No server code touched this run (capabilities.py unchanged), so `pytest server` was not re-run.
+- Test-order note: a deployment's `model_info.supports_reasoning` is registered into the replica's global model
+  map under the bare model name and persists for the replica's life; tests using a real id must not rely on it
+  being absent.
+
 ### Next, in order
-1. 4.27 (catalog drift per replica), 4.6 (live, `KC_CONFORMANCE_LIVE`), 4.3 (live wiring: WP-release workflow).
-2. When main lands the fixes above: drop the strict xfails, tick 4.19 (and 4.23/4.30/4.31 after WP-release).
-3. 4.29 is L3 (WP-web's e2e).
+1. When main lands 4.19 (iterator hook): drop its xfail, tick 4.19; add the Responses/Chat/non-streamed scenarios
+   of "Output items never omitted" to `test_output_items.py`.
+2. When WP-release lands the workflow changes: drop the xfails in `test_workflow_gates.py`, tick 4.3, 4.23, 4.30,
+   4.31. 4.6 after a live run (risk register on refusal).
+3. Optional depth: more Claude Code/Codex recordings (parallel tool calls, redacted_thinking) via
+   `record_clients.py`; Codex/Claude Code bridged to other families.
