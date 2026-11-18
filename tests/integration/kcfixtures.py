@@ -149,7 +149,9 @@ class KcWorld:
         return uid
 
     def key(self, user_id: str) -> str:
-        r = self.admin.post("/key/generate", json={"metadata": {"kc_user": user_id}})
+        # `kc_key_id` marks it KeyConnect's: WP-sync's reconcile blocks keys without one as foreign (every 5 min)
+        meta = {"kc_user": user_id, "kc_key_id": f"kcworld-{self.tag}"}
+        r = self.admin.post("/key/generate", json={"metadata": meta})
         r.raise_for_status()
         self._keys.append(r.json()["key"])
         return r.json()["key"]
