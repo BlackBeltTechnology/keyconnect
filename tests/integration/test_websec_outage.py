@@ -9,7 +9,7 @@ import time
 
 import httpx
 import pytest
-from kcstack import COMPOSE, PROXY, ROOT, wait_until
+from kcstack import COMPOSE, KEYCLOAK_ADMIN, PROXY, ROOT, wait_until
 from test_websec_bff import Browser, admin, group, user  # noqa: F401 (fixtures)
 from test_websec_gate import KA, PORT, REALM, HostBrowser, admin_api, enrol_totp, form_action, make_user  # noqa: F401
 
@@ -106,7 +106,21 @@ def member_session(user):  # noqa: F811
     return b
 
 
-def test_membership_store_down_is_5xx_without_data(member_session):
+def keycloak_db_ok(stack) -> bool:
+    """A master-realm password grant touches Keycloak's DB: its pool holds dead connections after a Postgres restart."""
+    r = httpx.post(
+        f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
+        data={
+            "grant_type": "password",
+            "client_id": "admin-cli",
+            "username": stack.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin"),
+            "password": stack["KC_BOOTSTRAP_ADMIN_PASSWORD"],
+        },
+    )
+    return r.status_code == 200
+
+
+def test_membership_store_down_is_5xx_without_data(member_session, stack):
     """X316: Postgres and redis-kc unreachable -> 5xx, never a 200 with data."""
     compose("stop", "postgres", "redis-kc")
     try:
@@ -117,3 +131,4 @@ def test_membership_store_down_is_5xx_without_data(member_session):
     assert r.status_code >= 500, (r.status_code, r.text[:200])
     assert "accounts" not in r.text.lower() or "error" in r.text.lower()
     assert wait_until(lambda: member_session.get("/api/web/accounts").status_code == 200, 90)
+    assert wait_until(lambda: keycloak_db_ok(stack), 90)  # later modules sign in through Keycloak at once

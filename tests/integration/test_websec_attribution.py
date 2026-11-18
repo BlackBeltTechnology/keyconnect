@@ -18,7 +18,7 @@ from keyconnect_api.db.models import GateAccessLog
 from keyconnect_api.identity import store
 async def main():
     async with store.sessions()() as s:
-        await s.execute(delete(GateAccessLog).where(GateAccessLog.path == "/key/update"))
+        await s.execute(delete(GateAccessLog).where(GateAccessLog.host.like("gateway.%")))
         await s.commit()
     print("ok")
 asyncio.run(main())
@@ -45,7 +45,7 @@ def test_several_admins_in_the_window_audit_unknown_admin(kc, rkc, litellm_admin
     full_sync()
     one = route("create", _member(kc, rkc, "ben", gid), "e3017-b")["body"]
     two = route("create", _member(kc, rkc, "ana", gid), "e3017-a")["body"]
-    assert _py(CLEAR) == "ok"  # gate rows of earlier runs on this slot must not join the windows
+    assert _py(CLEAR) == "ok"  # gateway rows of earlier runs on this slot (e.g. the L3 gate sign-ins) join the windows
     try:
         _cases(litellm_admin, one, two)
     finally:
