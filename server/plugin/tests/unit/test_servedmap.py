@@ -14,16 +14,17 @@ def test_check_accepts_only_a_map_with_the_sentinel():
         servedmap.check({"gpt-4o": {}})
 
 
-def test_plugin_logs_a_missing_served_map_but_boots(monkeypatch, caplog):
-    """LiteLLM on its bundled map (no kc_map_version): logged as missing, startup continues (D3)."""
+def test_plugin_refuses_to_boot_without_the_served_map(monkeypatch, caplog):
+    """LiteLLM on its bundled map (no kc_map_version): logged as missing and raised, LiteLLM does not start."""
     import litellm
 
     monkeypatch.setitem(sys.modules, "litellm.proxy.proxy_server", object())
     monkeypatch.setattr(litellm, "model_cost", {"gpt-4o": {}})
-    assert hooks.check_served_map() is False
+    with pytest.raises(servedmap.ServedMapMissing):
+        hooks.check_served_map()
     assert "served model map is missing" in caplog.text
     monkeypatch.setattr(litellm, "model_cost", {servedmap.KEY: servedmap.sentinel("v1")})
-    assert hooks.check_served_map() is True
+    assert hooks.check_served_map() == "v1"
 
 
 def test_digest_key_is_path_safe():

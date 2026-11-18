@@ -44,6 +44,7 @@ services:
       redis: { condition: service_healthy }
       redis-kc: { condition: service_healthy }  # WP-gateway
       keyconnect-api: { condition: service_healthy }  # WP-gateway: served model map
+      model-map-init: { condition: service_completed_successfully }  # WP-gateway: base map (3.42)
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness').status==200 else 1)"]
       interval: 5s

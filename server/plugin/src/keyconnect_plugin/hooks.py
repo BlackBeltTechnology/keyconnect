@@ -522,20 +522,21 @@ def _usage(resp: Any) -> dict[str, int]:
     }
 
 
-def check_served_map() -> bool:
-    """Inside the proxy (config load imports this module): is the loaded map the served one? A missing map is
-    logged, not fatal (D3: LiteLLM runs without KeyConnect costs until keyconnect-api reloads it), so a stack
-    whose keyconnect-api is late or has no map yet still boots."""
+def check_served_map() -> str | None:
+    """Inside the proxy (config load imports this module): the loaded map must be the served one, else raise so
+    LiteLLM does not boot (3.42). Compose starts LiteLLM only after model-map-init and a healthy keyconnect-api,
+    which serves a map built from the image's base even before the first models.dev download."""
     if "litellm.proxy.proxy_server" not in sys.modules:
-        return True
+        return None
     import litellm
 
     try:
-        log.info("served model map %s", servedmap.check(litellm.model_cost))
-        return True
+        version = servedmap.check(litellm.model_cost)
     except servedmap.ServedMapMissing as e:
-        log.error("%s; running without KeyConnect costs until the next map reload", e)
-        return False
+        log.error("%s; LiteLLM will not start", e)
+        raise
+    log.info("served model map %s", version)
+    return version
 
 
 check_served_map()
