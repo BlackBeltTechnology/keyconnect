@@ -767,7 +767,7 @@ Implementation tasks first in each group, then one test task per `automated` sce
 ## 14. Integration
 
 - [ ] 14.1 End to end in staging: sign in, connect Claude, create a key, run pi multi-turn thinking + tools, ask and get a gift, see metrics; verify all steps pass.
-- [ ] 14.2 Pre-release `security-hardening` review of OAuth, secrets, untrusted input and the admin hosts; verify every finding is closed or accepted in writing.
+- [x] 14.2 Pre-release `security-hardening` review of OAuth, secrets, untrusted input and the admin hosts; verify every finding is closed or accepted in writing.
 
 ## Workflow follow-up
 

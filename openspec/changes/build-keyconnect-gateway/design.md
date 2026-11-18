@@ -608,6 +608,11 @@ where they differ.
   and recent sign-in; LiteLLM's Postgres volume on an encrypted disk.
 - Owners who turn on leftovers can have their reserve used near the reset → stated in the UI (D8).
 - Sharing needs the desktop app → stated in the web client.
+- Rate limits fail open while redis-kc is down or full (security review 14.2 L6) → accepted: Keycloak's brute-force
+  detection still guards passwords, and every request keeps its normal authentication and authorization checks.
+- Admin web sessions read all groups' KPIs without a second factor, and the master realm's endpoints are reachable on
+  the main host (security review 14.2 L11) → accepted: KPI reads are not admin actions (D12), the bootstrap password is
+  48 random hex characters, and the realm password policy and brute-force detection apply.
 
 ## Open Questions
 

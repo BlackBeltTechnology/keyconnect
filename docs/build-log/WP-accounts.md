@@ -1,5 +1,24 @@
 # WP-accounts build log
 
+## Security review 14.2 fix run (slot 4; one builder acting as WP-websec, WP-accounts, WP-sync, WP-release)
+Ticked: 14.2 (all 7 mediums fixed, each with a test written first and seen failing). Per-finding resolution with
+commits: `openspec/changes/build-keyconnect-gateway/reviews/security-review-14.2.md` "Resolution".
+Commits: `3785164` (M7), `fbb6448` (M6), `56a10e1` (M1 M2 M3 M5), `439766b` (M4), `e6b1605` (L1-L5, L9),
+compose.test limits, docs. Full `uv run pytest server` 957 passed. L2 on slot 4 (clean worktree, accounts overlay):
+websec caddy/hardening/bff/logs/gate/keys/events/clientip/downloads/litellm_sso, web_session, sync_realm,
+gateway_models, accounts logins/refresh/identity/quota, gateway_fetch_caps green; `test_revoked_keys_401_at_once_after_the_bust`
+needs `KC_EXTRA_PROFILE=api-replica` (api-b), not run.
+### WP-accounts part
+- `ProviderClient(transport=None, resolver=outbound.system_resolve, private_hosts=frozenset())`: every call via
+  `outbound.fetch` (hosts = `oauth.provider_hosts(d)`; refused -> `retry`/"host refused", body cap -> "answer too
+  large"). `api_base_allowed(d, base)`: Copilot exchange base https on `deployment.apiBaseHosts`; copilot.json v3.
+- Definition URLs `identity.url`, `quota.usageUrl`, `models.url` must be https.
+- L2: `accounts_compose.yaml` sets `KEYCONNECT_TEST_OUTBOUND_PRIVATE_HOSTS=fake-oauth` (honoured only with the test
+  clock, `service._test_private_hosts`). L1 `provider` fixture uses a transport + public resolver.
+- L5: `_dup_attempt` shared by OAuth and pasted-key duplicates (pasted: 409, audited, 6th/hour 429).
+- Body field caps: `provider_id` 100, `api_key` 4096, `redirect_url` 8192.
+- Follow-up for WP-gateway: count_tokens forwards to the credential's `api_base` with plain httpx.
+
 ## Run 7 (slot 2, run by the WP-sync builder)
 
 ### Ticked this run

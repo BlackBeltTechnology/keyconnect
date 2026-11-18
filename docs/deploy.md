@@ -101,6 +101,10 @@ order). Then remove the temporary master admin: `kc delete users/<id> -r master`
    Postgres backup with the running `backup` service, pulls and restarts (`up -d --wait`; `migrate` finishes before
    keyconnect-api starts). If a signature does not verify or the backup fails (for example a full backup path),
    it stops before pulling and the running version stays as it is. KeyConnect has no admin updates page.
+3. Keycloak imports the shipped realm only on first start. Realm settings added in later versions are applied by
+   hand on `kcadmin.<domain>` (realm `keyconnect`): since the security review 14.2 fixes, Authentication → Policies →
+   Password policy `length(12) and notUsername and notEmail and passwordHistory(3)`, and Realm settings → Security
+   defenses → Brute force detection on, temporary lockout, 10 failures.
 
 Desktop apps update themselves from `https://<domain>/updates/latest.json` (signed update files); raise
 `KEYCONNECT_MIN_APP_VERSION` to force older apps to update.

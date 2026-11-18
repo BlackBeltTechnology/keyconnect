@@ -1,5 +1,19 @@
 # WP-sync build log
 
+## Security review 14.2 fix run (slot 4; one builder acting as WP-websec, WP-accounts, WP-sync, WP-release)
+Ticked: 14.2 (all 7 mediums fixed, each with a test written first and seen failing). Per-finding resolution with
+commits: `openspec/changes/build-keyconnect-gateway/reviews/security-review-14.2.md` "Resolution".
+Commits: `3785164` (M7), `fbb6448` (M6), `56a10e1` (M1 M2 M3 M5), `439766b` (M4), `e6b1605` (L1-L5, L9),
+compose.test limits, docs. Full `uv run pytest server` 957 passed. L2 on slot 4 (clean worktree, accounts overlay):
+websec caddy/hardening/bff/logs/gate/keys/events/clientip/downloads/litellm_sso, web_session, sync_realm,
+gateway_models, accounts logins/refresh/identity/quota, gateway_fetch_caps green; `test_revoked_keys_401_at_once_after_the_bust`
+needs `KC_EXTRA_PROFILE=api-replica` (api-b), not run.
+### WP-sync part
+- Realm: `passwordPolicy` `length(12) and notUsername and notEmail and passwordHistory(3)`, brute force 10 failures,
+  temporary lockout. Existing realms need it set by hand (docs/deploy.md section 4). L2 `test_sync_realm.py` user
+  password now `pw-Realm-1-long` (12+).
+- `litellm_admin/client.py`: LiteLLM error text scrubbed (`logscrub.scrub`) before `LiteLLMError` (L1).
+
 ## Done (ticked)
 
 5.1, 5.2, 5.12, 5.16, 5.35, 5.36, 5.83, 5.101 (run 1); 5.19, 5.41, 5.42, 5.46, 5.47, 5.74, 5.85, 5.87-5.89,

@@ -1,4 +1,28 @@
 # WP-websec build log
+
+## Security review 14.2 fix run (slot 4; one builder acting as WP-websec, WP-accounts, WP-sync, WP-release)
+Ticked: 14.2 (all 7 mediums fixed, each with a test written first and seen failing). Per-finding resolution with
+commits: `openspec/changes/build-keyconnect-gateway/reviews/security-review-14.2.md` "Resolution".
+Commits: `3785164` (M7), `fbb6448` (M6), `56a10e1` (M1 M2 M3 M5), `439766b` (M4), `e6b1605` (L1-L5, L9),
+compose.test limits, docs. Full `uv run pytest server` 957 passed. L2 on slot 4 (clean worktree, accounts overlay):
+websec caddy/hardening/bff/logs/gate/keys/events/clientip/downloads/litellm_sso, web_session, sync_realm,
+gateway_models, accounts logins/refresh/identity/quota, gateway_fetch_caps green; `test_revoked_keys_401_at_once_after_the_bust`
+needs `KC_EXTRA_PROFILE=api-replica` (api-b), not run.
+### WP-websec part
+- `security/requestguard.py` (`RequestGuard`, innermost middleware): body caps 1 MB / count_tokens 32 MB (declared or
+  streamed -> 413 `keyconnect_request_too_large`), `/v1/*` API key checked before the body; body replayed to the app.
+- `errors.handle` is public (middleware renders the envelope); `Code.TOO_LARGE`.
+- `ratelimit.count/check` (no Runtime), buckets `key`, `keyip`, `keyfail`, `logins`; `limit_for(settings, bucket)`.
+- `web_auth`: restart path hits `signin`; every `start_login` hits `logins` (all IPs, 10,000 / 10 min); back-channel
+  logout token needs `iat` within 120 s. `gate.blocked_path` decodes. `oidc` JWKS refetch <= 1 per 30 s. Caddyfile:
+  `log default` filter + more deleted headers, `(max_body)` snippet.
+- keyauth.py (WP-gateway's file, M5 only, parent-approved): limits, negative cache, principal memoised in
+  `request.scope["state"]` (RequestGuard + dependency count once). WP-gateway test `test_gateway_count_tokens.py`
+  `reservations()` now ignores `kc:api:rate:*` counters.
+### Next / deferred
+- L3 `jti` store needs a key in `ledger/keys.py` (WP-gateway). L1 plugin-side logscrub patterns (WP-gateway).
+- L10 audit-table owner role (with WP-release; doubt-driven review first).
+
 ## Run 6 — state at hand-off
 Ticked this run: 5.60, 5.61, 10.1, 10.2, 10.72 (5). Commits `621a00f`, `ccae7b9`, `d99e257`, `be5839e`.
 Green on slot 4 (clean worktree `/tmp/kc-wt-WP-websec` at `388a0ea`+): L2 `tests/integration/test_websec_*.py`

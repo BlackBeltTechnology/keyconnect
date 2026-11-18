@@ -1,4 +1,23 @@
 # WP-release build log
+
+## Security review 14.2 fix run (slot 4; one builder acting as WP-websec, WP-accounts, WP-sync, WP-release)
+Ticked: 14.2 (all 7 mediums fixed, each with a test written first and seen failing). Per-finding resolution with
+commits: `openspec/changes/build-keyconnect-gateway/reviews/security-review-14.2.md` "Resolution".
+Commits: `3785164` (M7), `fbb6448` (M6), `56a10e1` (M1 M2 M3 M5), `439766b` (M4), `e6b1605` (L1-L5, L9),
+compose.test limits, docs. Full `uv run pytest server` 957 passed. L2 on slot 4 (clean worktree, accounts overlay):
+websec caddy/hardening/bff/logs/gate/keys/events/clientip/downloads/litellm_sso, web_session, sync_realm,
+gateway_models, accounts logins/refresh/identity/quota, gateway_fetch_caps green; `test_revoked_keys_401_at_once_after_the_bust`
+needs `KC_EXTRA_PROFILE=api-replica` (api-b), not run.
+### WP-release part
+- Workflows: every action pinned by SHA (tag comment), rust toolchain `1.100.0`; test in `test_release_workflows.py`.
+  Desktop build fails on an empty `TAURI_UPDATER_PUBKEY` (L9).
+- Settings (+ architecture 4.5): `KEYCONNECT_RATELIMIT_KEY_PER_MIN` 120, `_KEY_IP_PER_MIN` 1200,
+  `_KEY_FAIL_PER_MIN` 30, `_LOGINS_PER_10MIN` 10000, `KEYCONNECT_TEST_OUTBOUND_PRIVATE_HOSTS`.
+- `compose.test.yaml`: keyconnect-api lifts the three `/v1` key limits (suite from one IP; P111 hammers one key).
+- No `maxmemory` on redis-kc (noeviction would refuse ledger writes); login records bounded by the `logins` cap.
+### Next / deferred
+- L7 redis ACLs + split networks; L8 `upgrade.sh` verify/run by digest; L10 audit owner role (see the review).
+
 ## Run 5 — state at hand-off
 ### Ticked (1)
 13.43 (workflow side + local flake-policy run; see below).
