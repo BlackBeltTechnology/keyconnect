@@ -2,7 +2,7 @@
 
 ## Done (ticked)
 11.1, 11.2, 11.5, 11.7, 11.8, 11.10, 11.11, 11.12, 11.14, 11.15, 11.19, 11.24, 11.25, 11.30, 11.35, 11.37, 11.38, 11.42; run 2: 11.29, 11.39; run 3: 10.24, 11.3, 11.4, 11.6, 11.9, 11.13, 11.18, 11.20, 11.21, 11.23,
-11.27, 11.31, 11.32, 11.33, 11.36 (10.24/11.27 were WP-theme's leftovers).
+11.27, 11.31, 11.32, 11.33, 11.36 (10.24/11.27 were WP-theme's leftovers); run 4: 11.16, 11.17, 11.22, 11.34, 11.41.
 
 - `server/web`: mockup ported 1:1 (tokens, base, components CSS, components, charts, format, html) with history
   routing, an API client (`src/api/client.js`) over every `/api/web/*` route in `server/api/openapi.json`, and a
@@ -12,21 +12,36 @@
   (E401 needs the BFF) over light/dark/contrast, axe wcag2a/aa/21aa/22aa clean on all 8 pages and states;
   `tests/integration/test_web_stack.py` 2 passed, 1 skipped.
 
-## Not done, in order (after run 3)
-1. 11.34 (P407): `tests/integration/test_web_perf.py::test_p407_*` is a strict xfail: Overview (group, 30d) over 1M
-   `request_events` takes ~8 s warm, 75 s cold (cost 5 s, performance 14 s). WP-kpi must speed the queries
-   (rollups / covering indexes); then drop the xfail and tick.
-2. 11.41 (X401, LiteLLM 500 on revoke): use WP-accounts' `tests/integration/fault_litellm.py` (+ `accounts_compose.yaml`
-   overlay, uncommitted at run 3) to fail `/key/delete` with 500; assert 503, key still `active` in `/api/web/keys`,
-   and `/v1/models` with the key still 200. L1/L3 UI half already tested.
-3. 11.22 (E426 model insight + room): needs `accounts` rows (group, deployment_id, models), the redis-kc ledger
-   (`kcfixtures.KcWorld.account`) and a `model_insight` cache row; assert `/api/web/kpi/performance` room on exactly
-   the 2 own-group accounts and `/api/web/kpi/model-insight` nulls for the unmatched model.
-4. 11.16 / 11.17: `/api/web/downloads` and `/updates/<v>/...` still 501 (WP-release).
-5. 11.40 manual review vs `mockups/web` (screens: system requirements, Outside KeyConnect, chat completions list,
-   verify commands, devices list, "You have no group", model insight, Updates line).
-
-## Run 3 notes
+## Run 4
+Ticked: 11.16, 11.17, 11.22, 11.34, 11.41. Group 11 is complete except 11.40 (manual-only, for a human reviewer).
+- `tests/integration/test_web_edges.py` (3): E426 room only on the 2 own-group accounts (ledger via `KcWorld.account`
+  on Postgres `accounts` rows) + model insight from a seeded `model_insight`/`model_insight_map` row, nothing for
+  kimi/k2; X401 `/key/delete` 500 via WP-accounts' `litellm-fault` -> 503 `keyconnect_unavailable`, key stays
+  active and works on both replicas; E418 download list over a 0.8.0 + 0.9.0 volume.
+- `tests/integration/web_release.py`: real installer set (gpg ed25519 key, detached `.asc`, SHA256SUMS, update
+  files + `.sig`) piped as a tar into the `downloads` volume through `installers-init`, keyconnect-api recreated
+  (`up --no-deps --force-recreate`) on `KEYCONNECT_VERSION=0.9.0` + a random `KEYCONNECT_DOWNLOAD_URL_SECRET`;
+  `down` recreates it on `dev`. Keeps the accounts overlay when `litellm-fault` runs.
+- L3 E419 on the real routes is opt-in: `KC_E2E_RELEASE=1` makes `global-setup.ts` run `web_release.py up`
+  (recreating the api in every suite's global setup would disturb other WPs' stacks); skipped otherwise. The
+  mock E419 test keeps the UI checks only. Fingerprint is checked against `gpg --import-options show-only` of the
+  served key in a throwaway `--homedir` (the user's ~/.gnupg trustdb was corrupt).
+- P407: green over WP-kpi's rollups once the seed is followed by `ANALYZE request_events` (without it p95 was
+  2.7 s right after the 1M-row insert; production autovacuum analyzes). Takes ~3 min.
+- E405 flake fixed: the new group reaches keyconnect-api asynchronously (event SPI); the test waits up to 15 s.
+- Slot 6 run: start with the accounts overlay so X401 runs:
+  `docker compose -f ops/compose.yaml -f ops/compose.test.yaml -f tests/integration/accounts_compose.yaml --profile replicas up -d --wait --build`
+  (from the clean worktree, env from `ops/test-stack.sh env 6`); e2e needs `KC_BASE_URL=http://localhost:$KEYCONNECT_HTTP_PORT`.
+- Results: L2 web modules 14 passed (+ P407 1 passed); Playwright all specs 153 passed, 15 skipped (release opt-in
+  off), `sharing-settings.spec.ts` 8.32 [dark] failed once under parallel load and passed on rerun (WP-sharing's).
+  WP-kpi's `kpi.spec.ts` (9.39-9.45) passes; it needed no server/web change.
+## Next
+1. 11.40 manual review vs `mockups/web` (screens: system requirements, Outside KeyConnect, chat completions list,
+   verify commands, devices list, "You have no group", model insight, Updates line). Note: the GPG fingerprint is
+   shown as served (40 hex, no grouping); the mock shows it grouped.
+2. Optional cleanup: e2e `web-api.ts` still substitutes index.html for 404 documents, but WP-websec's `app.py` now
+   has the SPA fallback (`WebClient`); `Me.groups` and `Downloads.sha256sums_url` landed (client already reads both).
+## Run 3 notes (historical)
 - L2: `tests/integration/test_web_session.py` (8), `test_web_perf.py` (2 + 1 xfail), `test_theme_remember_me.py` (2),
   `test_web_stack.py` (3). They import WP-websec's `Browser`/`admin`/`desktop_token` from `test_websec_bff`.
   `reset_signin_limit()` clears `kc:api:rate:signin:*` before each sign-in (one client IP for every test).
