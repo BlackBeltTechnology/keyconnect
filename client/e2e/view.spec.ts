@@ -1,4 +1,4 @@
-// L3 tests of the bundled desktop view against a fake /api/app/* (tasks 12.4, 12.15, 12.17, 12.34, 12.40, 12.44,
+// L3 tests of the bundled desktop view against a fake /api/app/* (tasks 12.4, 12.15, 12.17, 12.24, 12.34, 12.40, 12.44,
 // 12.56, 12.57, 12.58, 12.60, 12.63, 12.69). Shell events are pushed with `kcBridge.emit`, shell commands land in `kcCalls`.
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -87,6 +87,23 @@ test("12.17 no accounts yet only with no own accounts and no gifts", async ({ pa
     await expect(page.getByText(empty)).toHaveCount(shown ? 1 : 0);
     await expect(page.getByRole("button", { name: "Connect account" })).toHaveCount(shown ? 1 : 0);
   }
+});
+
+test("12.24 five open asks disable every Ask button until one is answered", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  const other = (id: string, name: string) => ({ account_id: id, label: `${name.split(" ")[0]} Claude`, owner: person(name), unit: "pct",
+    window_label: "week", max_amount: "50", can_ask: true, reason: null });
+  fx.askable = [other("k1", "Kenji Watanabe"), other("p1", "Priya Raman")];
+  fx.asks.outgoing = [1, 2, 3, 4, 5].map((i) => ({ ...ask(`o${i}`, "Ben Miller"), account_id: `x${i}` }));
+  await open(page, fx);
+  const buttons = [page.getByRole("button", { name: "Ask Kenji" }), page.getByRole("button", { name: "Ask Priya" })];
+  for (const b of buttons) await expect(b).toBeDisabled();
+  await expect(page.getByText("You have 5 open asks. Wait for an answer first.", { exact: false })).toHaveCount(2);
+  fx.asks.outgoing[0].status = "no";
+  await emit(page, "kc://refresh");
+  for (const b of buttons) await expect(b).toBeEnabled();
+  await expect(page.getByText("You have 5 open asks", { exact: false })).toHaveCount(0);
 });
 
 test("12.34 settings without keys or admin", async ({ page }, info) => {

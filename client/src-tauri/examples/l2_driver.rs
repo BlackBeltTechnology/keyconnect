@@ -26,7 +26,9 @@ fn out(v: Value) {
 
 fn api_error(e: &ApiError) -> Value {
     match e {
-        ApiError::Http { status, .. } => json!({"error": "http", "status": status}),
+        ApiError::Http { status, detail } => json!({
+            "error": "http", "status": status, "message": detail.as_ref().map(|d| d.message.clone()),
+        }),
         ApiError::MustUpdate => json!({"error": "must_update"}),
         ApiError::SignedOut => json!({"error": "signed_out"}),
         ApiError::Network(m) => json!({"error": "network", "message": m}),
