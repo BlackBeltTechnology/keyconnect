@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .. import audit
-from ..db.models import Group, OperatorAlert, User
+from ..db.models import Group, Membership, OperatorAlert, User
 from ..litellm_admin import keys as api_keys
 from ..litellm_admin.client import LiteLLM
 from ..litellm_admin.teams import ensure_team
@@ -151,6 +151,14 @@ class Sync:
         for gid in report.groups_deleted:
             await mirror.drop_group(self.redis, gid)
         return report
+
+    async def group_members_resync(self, group_id: str) -> None:
+        """Re-read every user the store has in the group (group deleted: memberships vanished)."""
+        async with self.sessions() as session:
+            q = select(Membership.user_id).where(Membership.group_id == group_id)
+            user_ids = sorted(set((await session.execute(q)).scalars()))
+        for uid in user_ids:
+            await self.user(uid)
 
     async def full(self) -> Report:
         report = await self.groups()

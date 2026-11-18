@@ -9,7 +9,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `pyproject.toml` | Service package; deps fastapi, uvicorn, keyconnect-plugin (workspace), sqlalchemy, asyncpg, psycopg, alembic, redis, httpx, cryptography, python-multipart. |
 | `openapi.json` | Generated HTTP contract (`uv run python -m keyconnect_api.openapi`); test keeps it equal to the app; Rust client source. |
 | `__init__.py` | Package marker, `__version__`. |
-| `app.py` | `create_app(web_dist=None)`: installs the error handler, mounts `routes.ROUTERS`, then the built web client (`KEYCONNECT_WEB_DIST`, default `/web`) if `index.html` exists. |
+| `app.py` | `create_app(web_dist=None)`: installs the error handler, mounts `routes.ROUTERS`, then the built web client (`KEYCONNECT_WEB_DIST`, default `/web`) if `index.html` exists.; lifespan = `services.lifespan`. |
 | `auth.py` | `Principal` (user, group, group_state, is_admin, kind) + `require_group()`; deps `web_principal`, `web_csrf`, `app_principal`; aliases `WebUser`, `AppUser`. 501 stubs (WP-websec). |
 | `errors.py` | `KeyConnectError(status, Code, message, headers)`, `Code` (`keyconnect_*`), envelope (OpenAI or Anthropic shape), `x-keyconnect-origin: gateway`, `ERROR_RESPONSES` for OpenAPI. |
 | `audit.py` | `record(session, *, actor, action, source, object_type, object_id, group_id, before, after)` (frozen): adds one `audit_events` row in the caller's transaction (WP-sync). |
@@ -18,6 +18,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `jobs.py` | `python -m keyconnect_api.jobs {migrate|model-map-init}`; migrate = `alembic upgrade head` on `KEYCONNECT_DATABASE_URL` (1 if unset); model-map-init still a no-op. |
 | `keyauth.py` | `api_key_principal` / `ApiKeyUser` for keyconnect-api's `/v1` routes (501 stub, WP-gateway). |
 | `openapi.py` | `render(app)`, `OUT`; `main()` writes `server/api/openapi.json`. |
+| `services.py` | Shared hook: `register(name, start, stop)`, `lifespan` for `create_app` runs registered background services (identity sync); skipped without `KEYCONNECT_DATABASE_URL`. |
 | `settings.py` | `Settings` dataclass, one field per env var (env name, default, doc; secrets no default, hidden from repr); `load(env)`, `require(name)` -> `MissingSetting`, `VARS`; `origin`, `admin_hosts`. |
 | `db/__init__.py` | `sync_url` (psycopg) / `async_url` (asyncpg) from a `postgresql://` URL. |
 | `db/models.py` | SQLAlchemy 2 models of every KeyConnect table, sections per owner WP, naming convention. |
@@ -42,7 +43,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `routes/app/sharing.py` | `/api/app/accounts/{id}/sharing`, `/gifts`, `/queue`, `/group/accounts`, `/asks`, `/asks/{id}/answer` (WP-sharing). |
 | `routes/models_v1.py` | `GET /v1/models`, `/v1/models/{model_id:path}`, `/internal/model-cost-map.json` (WP-gateway). |
 | `routes/count_tokens.py` | `POST /v1/messages/count_tokens` (WP-gateway). |
-| `routes/keycloak_events.py` | `POST /internal/keycloak-events` (`KeycloakEvent`, HMAC header) (WP-sync). |
+| `routes/keycloak_events.py` | `POST /internal/keycloak-events` (`KeycloakEvent`): HMAC check first (401 `keyconnect_invalid_signature` + log), then 202 and a background re-read via `identity.service` (user events -> `Sync.user`, group events -> `groups()` + member resync) (WP-sync). |
 | `routes/internal_authz.py` | `GET /internal/authz` forward_auth for the admin hosts (WP-websec). |
 | `tests/unit/test_smoke.py` | L1 exemplar: healthz, job usage error, static web mount. |
 | `tests/unit/test_settings.py` | Defaults, secrets fail at use and stay out of repr, every env var documented. |

@@ -87,7 +87,7 @@ ROUTE_CLASSES = [  # (class, path regex); order = first match (web-security "Eve
     ("public", r"^(/healthz|/api/public/config|/updates/.*)$"),
 ]
 
-OPEN = {("GET", "/healthz")}
+OPEN = {("GET", "/healthz"), ("POST", "/internal/keycloak-events")}
 
 
 def _routes(app):

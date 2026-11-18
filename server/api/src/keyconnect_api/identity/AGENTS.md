@@ -14,3 +14,4 @@ litellm-admin). Group and role are always read from here, never from token claim
 | `mirror.py` | redis-kc durable keys `kc:user:*`, `kc:group:*:members`, `kc:group:*:rules` in MULTI/EXEC + `INCR kc:mirror:version` + `kc:chan:membership`; `rehydrate` sets `kc:mirror:ready`. |
 | `tenancy.py` | Effects outside identity: frozen `sharing.end_ties` / `sharing.notify.emit` (skipped while absent); own accounts `pause_owned`/`resume_owned`/`move_owned` on the row (`paused_by=keyconnect`). |
 | `sync.py` | `Sync(kc, litellm, redis, sessions, on_admin_change)`: `user(id)` re-read + effects (keys move/block/unblock/revoke, ties, accounts, audit) then mirror + pub/sub; `groups()` (rules, alerts, teams, deletions); `full()`; `run_forever(300 s)`. |
+| `service.py` | Process wiring: `get()` builds the `Sync` from settings, `set_sync()` for tests, `start()` (rehydrate mirror, then 5-minute loop) / `stop()`, registered in `services.py`. |
