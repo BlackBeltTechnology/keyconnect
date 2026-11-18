@@ -84,6 +84,10 @@ Cross-WP functions frozen now (owner implements first, others call them; until t
   received, closes asks, clears queue and pins (identity group change).
 - `keyconnect_api.accounts.refresh.request_refresh(account_id: uuid.UUID, reason: str) -> None` (WP-accounts):
   background refresh (called by the signal-stream consumer).
+- `keyconnect_api.accounts.credentials.credential_for(account_id: uuid.UUID) -> Credential | None` (WP-accounts):
+  async; the decrypted current credential `Credential(api_base, headers, api_key, custom_llm_provider)` of one
+  account for keyconnect-api's own provider calls (count_tokens forwarding). No refresh in the call; None when
+  the account is not active, the access token has expired, or the provider is Copilot (token only in the deployment).
 - `keyconnect_api.identity.store.resolve(user_id) -> Principal fields` (WP-sync): group and role for `auth.py`.
 
 ## 4. Contracts
