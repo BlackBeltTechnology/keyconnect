@@ -5,9 +5,11 @@ reconcile pass (litellm-admin: reconcile right after each change). A LiteLLM fai
 leaves the key as it was. The 10 creations per hour limit is web-security's (WP-websec).
 """
 
+import json
 import logging
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Literal
 
 import httpx
@@ -82,11 +84,33 @@ async def _reconcile() -> None:
         log.exception("reconcile after key change failed")
 
 
+# Families failing their `openai-responses` conformance run, written by the release workflow and baked into the image
+# (protocol-conformance "One endpoint, openai-responses for every model"; dev builds ship `[]`).
+CHAT_FAMILIES_FILE = Path("/etc/keyconnect/chat-completions-families.json")
+
+
+def _chat_families() -> list[str]:
+    try:
+        got = json.loads(CHAT_FAMILIES_FILE.read_text())
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as e:
+        log.warning("unreadable %s: %s", CHAT_FAMILIES_FILE, e)
+        return []
+    if not isinstance(got, list) or not all(isinstance(x, str) for x in got):
+        log.warning("%s is not a list of family names", CHAT_FAMILIES_FILE)
+        return []
+    return got
+
+
 @router.get("/api/web/access")
 def access(who: WebUser) -> Access:
     # Spike 2.12: the pinned LiteLLM accepts custom key values, so keys are always issued as sk-kc-.
-    # Families on the chat completions fallback come from conformance results (not wired yet).
-    return Access(base_url=settings_mod.load().origin + "/v1", key_prefix=api_keys.PREFIX, chat_completions_families=[])
+    return Access(
+        base_url=settings_mod.load().origin + "/v1",
+        key_prefix=api_keys.PREFIX,
+        chat_completions_families=_chat_families(),
+    )
 
 
 @router.get("/api/web/keys")

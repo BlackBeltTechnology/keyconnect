@@ -102,3 +102,19 @@ async def test_revoke_with_litellm_down_is_5xx_and_stays_active(web, fake_litell
     fake_litellm.fail.clear()
     listed = (await web.get("/api/web/keys")).json()
     assert listed[0]["status"] == "active"
+
+
+async def test_access_lists_families_from_the_release_file(web, tmp_path, monkeypatch):
+    """F110 L1 half (4.29): the release bakes the families failing their `openai-responses` conformance run into the
+    image; the access route lists them, read on every call; a missing or malformed file lists none."""
+    from keyconnect_api.routes.web import keys as keys_route
+
+    f = tmp_path / "chat-completions-families.json"
+    monkeypatch.setattr(keys_route, "CHAT_FAMILIES_FILE", f)
+    assert (await web.get("/api/web/access")).json()["chat_completions_families"] == []  # missing
+    f.write_text('["Kimi"]')
+    assert (await web.get("/api/web/access")).json()["chat_completions_families"] == ["Kimi"]
+    f.write_text("[]")
+    assert (await web.get("/api/web/access")).json()["chat_completions_families"] == []
+    f.write_text('{"Kimi": 1}')
+    assert (await web.get("/api/web/access")).json()["chat_completions_families"] == []
