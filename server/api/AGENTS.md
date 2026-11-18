@@ -16,9 +16,10 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `identity/` | Membership store, Keycloak client, sync, mirror (WP-sync); see `identity/AGENTS.md`. |
 | `litellm_admin/` | LiteLLM client, teams, keys, seats, reconcile (WP-sync); see `litellm_admin/AGENTS.md`. |
 | `jobs.py` | `python -m keyconnect_api.jobs {migrate|model-map-init}`; migrate = `alembic upgrade head` on `KEYCONNECT_DATABASE_URL` (1 if unset); model-map-init still a no-op. |
-| `keyauth.py` | `api_key_principal` / `ApiKeyUser` for keyconnect-api's `/v1` routes (501 stub, WP-gateway). |
+| `keyauth.py` | `api_key_principal` / `ApiKeyUser` for keyconnect-api's `/v1` routes: Bearer or `x-api-key`, LiteLLM `/key/info` cached 15 s (deleted/blocked/expired = 401), owner `kc_user`, group from redis-kc `kc:user:*`; `on_bust` + `start`/`stop` listener on `Channel.KEY_CACHE`; `redis_kc()`, `configure`/`set_clock` for tests (WP-gateway). |
+| `catalog/served.py` | Live served model map in this process: `install(payload)`, `lookup(model_id)` (prefixed, then LiteLLM bare key) (WP-gateway). |
 | `openapi.py` | `render(app)`, `OUT`; `main()` writes `server/api/openapi.json`. |
-| `services.py` | Shared hook: `register(name, start, stop)`, `lifespan` for `create_app` runs registered background services (identity sync); skipped without `KEYCONNECT_DATABASE_URL`. |
+| `services.py` | Shared hook: `register(name, start, stop)`, `lifespan` for `create_app` runs registered background services (identity sync, key-cache bust listener); skipped without `KEYCONNECT_DATABASE_URL`. |
 | `settings.py` | `Settings` dataclass, one field per env var (env name, default, doc; secrets no default, hidden from repr); `load(env)`, `require(name)` -> `MissingSetting`, `VARS`; `origin`, `admin_hosts`. |
 | `db/__init__.py` | `sync_url` (psycopg) / `async_url` (asyncpg) from a `postgresql://` URL. |
 | `db/models.py` | SQLAlchemy 2 models of every KeyConnect table, sections per owner WP, naming convention. |
@@ -41,7 +42,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `routes/app/events.py` | `/api/app/events` SSE or `?since=` JSON page (WP-sharing). |
 | `routes/app/accounts.py` | `/api/app/providers`, `/accounts` (list, API-key add, disconnect), `/logins` start/status/redirect/cancel (WP-accounts). |
 | `routes/app/sharing.py` | `/api/app/accounts/{id}/sharing`, `/gifts`, `/queue`, `/group/accounts`, `/asks`, `/asks/{id}/answer` (WP-sharing). |
-| `routes/models_v1.py` | `GET /v1/models`, `/v1/models/{model_id:path}`, `/internal/model-cost-map.json` (WP-gateway). |
+| `routes/models_v1.py` | `GET /v1/models`, `/v1/models/{model_id:path}` (reachable = own, sharing or live-gift accounts of the group, status active/refresh_failing; metadata from `catalog.served`; Anthropic shape on `anthropic-version`; bare ids via `keyconnect_plugin.aliases`), `/internal/model-cost-map.json` (501, WP-gateway). |
 | `routes/count_tokens.py` | `POST /v1/messages/count_tokens` (WP-gateway). |
 | `routes/keycloak_events.py` | `POST /internal/keycloak-events` (`KeycloakEvent`): HMAC check first (401 `keyconnect_invalid_signature` + log), then 202 and a background re-read via `identity.service` (user events -> `Sync.user`, group events -> `groups()` + member resync) (WP-sync). |
 | `routes/internal_authz.py` | `GET /internal/authz` forward_auth for the admin hosts (WP-websec). |
@@ -50,4 +51,5 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `tests/unit/test_db.py` | Required tables, secrets as blobs/hashes, URL drivers, migrate job wiring. |
 | `tests/unit/test_migrations.py` | Docker Postgres 18 round trip: upgrade = models, audit append-only, downgrade, upgrade. Skips without Docker. |
 | `tests/unit/test_routes.py` | Every spec'd endpoint exists in one route class, stubs 501 with envelope, Anthropic error shape, `/api` redirect, committed openapi.json current. |
+| `tests/unit/test_gateway_models.py` | WP-gateway: keyauth (401/403, cache 15 s, bust by key or user, deleted keys) and `/v1/models*` (reachable list, Anthropic shape, slash/bare/ambiguous ids). |
 | `tests/unit/sync/` | WP-sync L1 tests (identity, litellm_admin); see its `AGENTS.md`. |

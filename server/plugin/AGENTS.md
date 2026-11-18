@@ -17,6 +17,7 @@ Contract rules: `docs/architecture.md`.
 | `src/keyconnect_plugin/ledger/lua/_lib.lua` | Shared Lua helpers (split, hold entry parse, drop a hold on another account), prepended to every op. |
 | `src/keyconnect_plugin/ledger/lua/kc_*.lua` | One atomic op each, KEYS/ARGV as in `keys.OPS` (reservations, cooldown doubling/clamp, window + tokens-per-percent, pins, mirror batch). |
 | `src/keyconnect_plugin/quota.py` | Gate maths, pure: `Account`/`Window`/`Hold`/`Gift` view; estimates, attribution, taper, pace (nearest-rank p90), leftovers, concurrency slots, staleness, refresh failing; gates `owner_may`, `gift_may`, `spare_may`, `pinned_may`; `spare_headroom`, `next_open_ms`. |
+| `src/keyconnect_plugin/aliases.py` | Bare model ids: `candidates`, `resolve(model, known)` -> prefixed id or candidate list. |
 | `src/keyconnect_plugin/routing.py` | `decide(Snapshot, model, deployments, now, degraded, excluded)`: 404 / pin keep-or-move (same family) / queue walk (own, gift, spare by headroom then pins) / 429 with Retry-After. |
 | `src/keyconnect_plugin/state.py` | `load_caller`, `load` (pipelined redis-kc reads -> `Snapshot`), `Copy` (30 s in-memory copy for degraded mode). |
 | `src/keyconnect_plugin/convkey.py` | Conversation hash: prompt_cache_key, session headers, metadata.user_id, else key + first user message. |

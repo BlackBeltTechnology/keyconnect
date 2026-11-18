@@ -88,6 +88,9 @@ ROUTE_CLASSES = [  # (class, path regex); order = first match (web-security "Eve
 ]
 
 OPEN = {("GET", "/healthz"), ("POST", "/internal/keycloak-events")}
+# WP-websec: implemented routes without a credential dependency (own tests in test_websec_*.py)
+OPEN |= {("GET", "/api/public/config"), ("GET", "/api/web/auth/login"), ("POST", "/api/keycloak/backchannel-logout")}
+OPEN |= {("GET", "/v1/models"), ("GET", "/v1/models/{model_id}"), ("POST", "/v1/messages/count_tokens")}  # API key
 
 
 def _routes(app):
@@ -140,9 +143,11 @@ def test_stub_answers_501_with_envelope(method, path):
     elif "application/x-www-form-urlencoded" in content:
         kwargs["data"] = _example(content["application/x-www-form-urlencoded"]["schema"], defs)
     response = TestClient(create_app()).request(method, url, **kwargs, follow_redirects=False)
-    assert response.status_code == 501, response.text
+    # routes behind a credential dependency answer 401 without one (WP-websec), stubs 501
+    assert response.status_code in (401, 501), response.text
     assert response.headers["x-keyconnect-origin"] == "gateway"
-    assert response.json()["error"]["type"] == "keyconnect_not_implemented"
+    expected = "keyconnect_unauthenticated" if response.status_code == 401 else "keyconnect_not_implemented"
+    assert response.json()["error"]["type"] == expected
 
 
 def test_anthropic_callers_get_anthropic_error_shape():
@@ -151,7 +156,7 @@ def test_anthropic_callers_get_anthropic_error_shape():
     )
     assert response.json() == {
         "type": "error",
-        "error": {"type": "keyconnect_not_implemented", "message": "Not implemented yet"},
+        "error": {"type": "keyconnect_unauthenticated", "message": "This API key is not valid"},
     }
 
 
