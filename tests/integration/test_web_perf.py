@@ -7,7 +7,6 @@ import time
 import uuid
 
 import httpx
-import pytest
 from kcstack import LITELLM, PROXY
 from test_web_session import _kpi, _psql, admin, desktop_token, groups, make_user, signed_in  # noqa: F401  (fixtures)
 
@@ -84,10 +83,6 @@ def test_p402_device_revoke_closes_the_app_stream_within_5_min(groups, make_user
         time.sleep(1)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="WP-kpi: Overview (group, 30d) over 1M request_events takes ~8 s warm (75 s cold); needs rollups/indexes",
-)
 def test_p407_kpi_overview_p95_under_500ms_with_1m_rows(groups, make_user):  # noqa: F811
     """11.34 (P407): 1,000,000 request_events in the group over 30 days; repeated Overview loads (My group,
     30d): KPI API p95 < 500 ms."""
