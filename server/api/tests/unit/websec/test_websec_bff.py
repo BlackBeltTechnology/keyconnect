@@ -91,6 +91,19 @@ async def test_callback_without_login_cookie_is_401_and_sets_no_session(ws, clie
     assert r.status_code == 401 and ws.cookie_of(r, sessions.SESSION_COOKIE) is None
 
 
+async def test_browser_without_login_cookie_starts_the_sign_in_again(ws, client, keycloak, db):
+    """X317 (10.66): a browser navigation reaches the callback without `__Host-kc-login`: no session; the sign-in
+    starts over on Keycloak's login form (`prompt=login`, so a cookie-blocking browser cannot loop)."""
+    await ws.add_user(db)
+    nav = {"Sec-Fetch-Mode": "navigate", "Accept": "text/html"}
+    r = await client.get("/api/web/auth/callback", params={"code": "x", "state": "y"}, headers=nav)
+    assert r.status_code == 302 and ws.cookie_of(r, sessions.SESSION_COOKIE) is None
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    assert q["prompt"] == ["login"] and q["client_id"] == ["kc-web"]
+    assert ws.cookie_of(r, sessions.LOGIN_COOKIE) is not None
+    assert "code=x" not in r.headers["location"]
+
+
 async def test_callback_replay_and_foreign_state_fail(ws, client, keycloak, db):
     """E383 (10.26): replaying code C, or a state S' != S, issues no session cookie."""
     await ws.add_user(db)

@@ -29,6 +29,15 @@ from ..security.oidc import GrantRejected, KeycloakUnavailable, TokenInvalid, To
 router = APIRouter(tags=["web-auth"], responses=ERROR_RESPONSES)
 
 LOGIN_TTL_S = 600
+
+
+class LoginExpired(KeyConnectError):
+    """No usable login transaction at the callback (cookie lost or blocked, expired, replayed, foreign state)."""
+
+    def __init__(self) -> None:
+        super().__init__(401, Code.UNAUTHENTICATED, "Sign-in expired, please try again")
+
+
 BACKCHANNEL_EVENT = "http://schemas.openid.net/event/backchannel-logout"
 
 
@@ -94,7 +103,7 @@ async def finish_login(
     rt = runtime.get()
     txn = request.cookies.get(sessions.LOGIN_COOKIE)
     if not txn:
-        raise unauthenticated("Sign-in expired, please try again")
+        raise LoginExpired()
     key = keys.api_login_txn(txn_id=txn)
     async with rt.redis.pipeline(transaction=True) as pipe:
         pipe.hgetall(key)
@@ -107,7 +116,7 @@ async def finish_login(
         or not hmac.compare_digest(data.get("state", ""), state)
         or now - float(data.get("created", 0)) > LOGIN_TTL_S
     ):
-        raise unauthenticated("Sign-in expired, please try again")
+        raise LoginExpired()
     if error or not code:
         raise unauthenticated("Sign-in was not completed")
     try:
@@ -135,16 +144,17 @@ async def callback(request: Request, state: str, code: str | None = None, error:
     """Checks the login transaction, sets the `__Host-` session cookie, 302 to `return_to`."""
     rt = runtime.get()
     s = rt.settings
-    claims, tokens, txn = await finish_login(
-        request,
-        "web",
-        s.web_client_id,
-        "web_client_secret",
-        f"{s.origin}/api/web/auth/callback",
-        state,
-        code,
-        error,
-    )
+    redirect_uri = f"{s.origin}/api/web/auth/callback"
+    try:
+        claims, tokens, txn = await finish_login(
+            request, "web", s.web_client_id, "web_client_secret", redirect_uri, state, code, error
+        )
+    except LoginExpired:
+        if request.headers.get("sec-fetch-mode") != "navigate":
+            raise
+        # a browser lands here: start over on Keycloak's form (`prompt=login`: a browser that keeps blocking
+        # the login cookie cannot loop through Keycloak's SSO session)
+        return await start_login("web", s.web_client_id, redirect_uri, "/metrics", prompt="login")
     await auth.resolve(str(claims["sub"]), "web", None)  # known (or synced now) and enabled, else 401
     async with rt.db() as db:
         sid = await sessions.create(
