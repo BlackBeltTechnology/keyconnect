@@ -99,7 +99,7 @@ export function createMock(overrides = {}) {
   };
   const pick = (key, q, fallback) => {
     const o = overrides[key];
-    if (typeof o === "function") { const r = o(q); if (r !== undefined) return r; return fallback(); }
+    if (typeof o === "function") { const r = o(q); return r?.then ? r.then((x) => x ?? fallback()) : r ?? fallback(); }
     return o !== undefined && key !== "me" && key !== "devices" && key !== "access" && key !== "keys" ? json(200, o) : fallback();
   };
   function handle(method, url, body) {

@@ -64,6 +64,7 @@ const dash = "-";
 const num = (v, fmt) => (v == null ? dash : fmt(v));
 const xs = (pts) => pts.map((p) => Date.parse(p.t) / 1000);
 const tok = (n) => (n >= 1e6 ? [(n / 1e6).toFixed(1), "M"] : n >= 1e3 ? [(n / 1e3).toFixed(1), "k"] : [String(n), ""]);
+const msParts = (v) => (v == null ? [dash, ""] : f.ms(v).split(" "));
 const pct1 = (r) => (r == null ? dash : (r * 100).toFixed(1));
 
 /* ---------------- overview ---------------- */
@@ -111,7 +112,7 @@ const performance = tabView("Performance", () => `How fast ${who()} requests wer
   const ins = (r, fn) => (insight[r.model] ? fn(insight[r.model]) : html`<span class="faint">No data</span>`);
   return html`<div class="stack">
     <div class="grid grid-4">
-      ${[["Latency p50", d.latency_p50_ms], ["Latency p95", d.latency_p95_ms], ["First token p50", d.ttft_p50_ms]].map(([label, v]) => statPanel({ label, value: num(v, f.ms) }))}
+      ${[["Latency p50", d.latency_p50_ms], ["Latency p95", d.latency_p95_ms], ["First token p50", d.ttft_p50_ms]].map(([label, v]) => { const [value, unit] = msParts(v); return statPanel({ label, value, unit }); })}
       ${statPanel({ label: "Output speed p50", value: num(d.output_speed_p50_tps, Math.round), unit: d.output_speed_p50_tps == null ? "" : "tok/s" })}
     </div>
     <div class="grid grid-2">
@@ -124,11 +125,9 @@ const performance = tabView("Performance", () => `How fast ${who()} requests wer
       { label: "First token p95", align: "right", render: (r) => html`<span class="num">${num(r.ttft_p95_ms, f.ms)}</span>` },
       { label: "Latency p50", align: "right", render: (r) => html`<span class="num">${num(r.latency_p50_ms, f.ms)}</span>` },
       { label: "Output speed", align: "right", render: (r) => html`<span class="num">${num(r.output_speed_p50_tps, (v) => `${Math.round(v)} tok/s`)}</span>` },
-      { label: "Intelligence index", align: "right", render: (r) => ins(r, (m) => html`<span class="num">${num(m.intelligence_index, (v) => v.toFixed(0))}</span>`) },
-      { label: "Median speed", align: "right", render: (r) => ins(r, (m) => html`<span class="num">${num(m.median_speed_tps, (v) => `${Math.round(v)} tok/s`)}</span>`) },
-      { label: "Median first token", align: "right", render: (r) => ins(r, (m) => html`<span class="num">${num(m.median_ttft_s, (v) => `${v.toFixed(2)} s`)}</span>`) },
-      { label: "Price per 1M in / out", align: "right", render: (r) => ins(r, (m) => html`<span class="num">${num(m.price_input_per_mtok, f.usd)} / ${num(m.price_output_per_mtok, f.usd)}</span>`) },
-      { label: "Your room", render: (r) => (r.room.length ? html`<div class="cell-main">${r.room.map((x) => html`<small>${x.label}: <b class="num">${roomText(x)}</b></small>`)}</div>` : html`<span class="faint">No account</span>`) }],
+      { label: "Model insight", render: (r) => ins(r, (m) => html`<div class="cell-main"><span>Intelligence index <b class="num">${num(m.intelligence_index, (v) => v.toFixed(0))}</b></span>
+        <small>${num(m.median_speed_tps, (v) => `${Math.round(v)} tok/s`)}, first token ${num(m.median_ttft_s, (v) => `${v.toFixed(2)} s`)}, ${num(m.price_input_per_mtok, f.usd)} / ${num(m.price_output_per_mtok, f.usd)} per 1M tokens</small></div>`) },
+      { label: "Your room", render: (r) => (r.room.length ? html`<div class="cell-main">${r.room.map((x) => html`<small class="nowrap">${x.label}: <b class="num">${roomText(x)}</b></small>`)}</div>` : html`<span class="faint">No account</span>`) }],
       rows: d.models }), foot: d.insight ? html`<span class="faint text-xs">Model insight: <a href="${d.insight.attribution_url}" target="_blank" rel="noopener noreferrer">${d.insight.attribution}</a></span>` : "" })}
   </div>`;
 });

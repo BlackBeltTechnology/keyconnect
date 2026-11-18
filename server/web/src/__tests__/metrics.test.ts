@@ -95,7 +95,8 @@ test("F405 a late 30d answer does not overwrite the 24h panels", async () => {
 test("E426 Performance: insight with attribution and room on the caller's accounts; unmatched model shows no insight", async () => {
   await open("/metrics/performance");
   const row = (m: string) => byText("tbody tr", new RegExp(`^${m}`))!.textContent!;
-  expect(row("anthropic/claude-sonnet-4-5")).toMatch(/63/);
+  expect(row("anthropic/claude-sonnet-4-5")).toMatch(/Intelligence index 63/);
+  expect(row("anthropic/claude-sonnet-4-5")).toContain("$3.00 / $15.00 per 1M tokens");
   expect(row("anthropic/claude-sonnet-4-5")).toContain("Ana's Claude Max: 30%");
   expect(row("anthropic/claude-sonnet-4-5")).toContain("Ben's Claude Pro: 15%");
   expect(row("kimi/k2")).toContain("No data");

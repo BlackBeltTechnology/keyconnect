@@ -69,7 +69,7 @@ export const quotaKey = (items, free) => html`<span class="quota-key">${items.fi
 export const usageTone = (used) => (used >= 90 ? "danger" : used >= 75 ? "warn" : "used");
 
 export const table = ({ columns, rows, empty, caption }) => html`
-  <div class="table-wrap"><table class="table">${caption ? html`<caption class="sr-only">${caption}</caption>` : ""}
+  <div class="table-wrap" tabindex="0" role="region" aria-label="${caption || "Table"}"><table class="table">${caption ? html`<caption class="sr-only">${caption}</caption>` : ""}
     <thead><tr>${columns.map((c) => html`<th scope="col" class="${c.align === "right" ? "r" : ""}">${c.label}</th>`)}</tr></thead>
     <tbody>${rows.length ? rows.map((r) => html`<tr ${r._href ? html`data-href="${r._href}" tabindex="0"` : ""}>${columns.map((c) => html`<td class="${c.align === "right" ? "r" : ""}">${c.render ? c.render(r) : r[c.key]}</td>`)}</tr>`)
       : html`<tr><td colspan="${columns.length}">${empty || emptyState({ title: "Nothing here yet" })}</td></tr>`}</tbody></table></div>`;
