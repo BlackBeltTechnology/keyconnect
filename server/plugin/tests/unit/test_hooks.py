@@ -719,3 +719,12 @@ async def test_code_assist_groups_take_geminis_own_params(gw):
     gw.router.deployments_ = [dep("dep-A")]
     out = await gw.h.async_pre_call_hook(key(), None, request("req-2"), "aresponses")
     assert "allowed_openai_params" not in out
+
+
+async def test_codex_client_metadata_forwarded_through_extra_body(gw):
+    # "No parameter dropping in LiteLLM": LiteLLM's Responses path drops a top-level `client_metadata` (Codex sends
+    # it every turn); the hook moves it into `extra_body`, which LiteLLM merges into the upstream body unchanged
+    meta = {"x-codex-turn-metadata": '{"turn":1}'}
+    data = {**request(), "client_metadata": meta, "extra_body": {"other": 1}}
+    out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert "client_metadata" not in out and out["extra_body"] == {"other": 1, "client_metadata": meta}

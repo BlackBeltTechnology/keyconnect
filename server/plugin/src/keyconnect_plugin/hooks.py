@@ -212,6 +212,8 @@ class KeyConnectHandler(CustomLogger):
         _check_input(data)
         _drop_proxy_hops(data)
         _allow_code_assist_params(data)
+        if "client_metadata" in data:  # LiteLLM's Responses path drops it; extra_body reaches the provider as is
+            data["extra_body"] = {**(data.get("extra_body") or {}), "client_metadata": data.pop("client_metadata")}
         cid = str(data.get("litellm_call_id") or "")
         self._prune()
         self.ctx[cid] = Ctx(
