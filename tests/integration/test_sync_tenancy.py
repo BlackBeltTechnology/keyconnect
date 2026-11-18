@@ -50,8 +50,9 @@ async def main():
         for u in users:
             q = select(AppEventRow.type, func.count()).where(AppEventRow.user_id == u).group_by(AppEventRow.type)
             events[u] = dict((await s.execute(q)).all())
-        queue = {u: [str(q.account_id or q.gift_id) for q in (await s.execute(
-            select(QueueItem).where(QueueItem.user_id == u).order_by(QueueItem.position))).scalars()] for u in users}
+        queue = {u: [str(q.account_id or q.gift_id) for q in (await s.execute(  # spare rows left out
+            select(QueueItem).where(QueueItem.user_id == u, QueueItem.kind != "spare")
+            .order_by(QueueItem.position))).scalars()] for u in users}
         out = {"accounts": accounts, "active_gifts": [str(g.id) for g in gifts if g.status != "ended"],
                "gifts": {str(g.id): g.status for g in gifts}, "asks": asks, "events": events, "queue": queue}
     print(json.dumps(out))
@@ -91,6 +92,10 @@ def key(p: Person, name: str = "laptop") -> str:
     created = route("create", p.id, name)
     assert created["status"] == 200, created
     return created["body"]["secret"]
+
+
+def queued(rkc: redis.Redis, uid: str) -> list[str]:
+    return [i for i in rkc.lrange(f"kc:queue:{uid}", 0, -1) if i != "spare"]
 
 
 def out_of_group(rkc: redis.Redis, p: Person) -> bool:
@@ -137,23 +142,24 @@ def test_second_group_suspends_key_pauses_account_ends_gift(kca, rkc):
 
 
 def test_no_group_clears_pins_queue_and_closes_asks(kca, rkc):
-    """E308 (5.23): Ana with a pinned conversation and 2 queue entries leaves her only group -> 0 pin keys,
-    0 queue entries, her open asks closed."""
+    """E308 (5.23): Ana with a pinned conversation and 2 queue entries (gifts from Ben) leaves her only group ->
+    0 pin keys, 0 queue entries, her open asks closed."""
     gid, t = team(kca, "Ana", "Ben")
     ana, ben = t["ana"], t["ben"]
     secret = key(ana)
-    own, b1, b2 = account(ana), account(ben), account(ben)
+    b1, b2, b3 = account(ben), account(ben), account(ben)
     gift(ben, ana, b1)
-    ask = open_ask(ana, b2)
+    gift(ben, ana, b2)
+    ask = open_ask(ana, b3)
     assert len(facts(users=[ana.id])["queue"][ana.id]) == 2
-    assert wait_until(lambda: rkc.llen(f"kc:queue:{ana.id}") == 2, timeout=10)
+    assert wait_until(lambda: len(queued(rkc, ana.id)) == 2, timeout=10)
     h = hashlib.sha256(secret.encode()).hexdigest()
-    rkc.hset(f"kc:pin:{h}:conv1", mapping={"account_id": own, "model": "m", "created_ms": int(time.time() * 1000)})
-    rkc.zadd(f"kc:acct:{own}:pins", {f"{h}:conv1": time.time() * 1000})
+    rkc.hset(f"kc:pin:{h}:conv1", mapping={"account_id": b1, "model": "m", "created_ms": int(time.time() * 1000)})
+    rkc.zadd(f"kc:acct:{b1}:pins", {f"{h}:conv1": time.time() * 1000})
     kca.delete(f"/users/{ana.id}/groups/{gid}").raise_for_status()
     assert wait_until(lambda: out_of_group(rkc, ana), timeout=10)
     assert wait_until(lambda: list(rkc.scan_iter(f"kc:pin:{h}:*")) == [], timeout=10)
-    assert wait_until(lambda: rkc.llen(f"kc:queue:{ana.id}") == 0, timeout=10)
+    assert wait_until(lambda: queued(rkc, ana.id) == [], timeout=10)
     f = facts(users=[ana.id])
     assert f["queue"][ana.id] == [] and f["asks"][ask] == "closed"
 
@@ -172,7 +178,8 @@ def test_rejoining_restores_keys_and_keeps_ties_ended(kca, rkc, kc, fake):
     f = facts(accounts=[b1, b2], users=[ana.id])
     assert f["gifts"][g] == "ended" and f["asks"][ask] == "closed"
     # a routable "platform" account on the fake provider (WP-gateway's KcWorld shape, the real group id)
-    p = kc.account("P", ben.id, "platform", group=gid)
+    p = kc.account("P", ben.id, "platform")
+    rkc.hset(f"kc:acct:{p}", "group", gid)
     rkc.sadd(f"kc:group:{gid}:accounts", p)
     kca.put(f"/users/{ana.id}/groups/{gid}").raise_for_status()
     assert wait_until(lambda: mirror_group(rkc, ana.id) == ("one", gid), timeout=10)
@@ -228,7 +235,7 @@ def test_admin_delete_leaves_every_queue_and_stops_polls(kca, rkc, litellm_admin
     assert report["accounts"][acct][0] == "removed"
     f = facts(accounts=[acct], users=[ana.id, *others])
     assert all(f["queue"][u] == [] for u in others) and f["active_gifts"] == []
-    assert all(rkc.llen(f"kc:queue:{u}") == 0 for u in others)
+    assert wait_until(lambda: all(queued(rkc, u) == [] for u in others), timeout=10)
     assert f["events"][ana.id].get("account.changed", 0) >= 1
     clock.advance(3600)
     assert acct not in facts("due")

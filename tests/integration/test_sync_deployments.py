@@ -84,6 +84,8 @@ async def main():
             raise LiteLLMError(500, "injected /model/info")
         sync.ll.list_models = boom
     await sync.reconcile()
+    from keyconnect_api.sharing import hooks
+    await hooks.drain()  # after-commit mirror writes finish before this process exits
     async with store.sessions()() as s:
         q = select(Account).where(Account.id.in_([uuid.UUID(i) for i in ids]))
         accs = {str(a.id): [a.status, a.admin_disabled, a.admin_removed, a.paused_by]
