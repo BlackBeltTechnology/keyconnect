@@ -77,6 +77,7 @@ kc() { docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
 kc config credentials --server http://localhost:8080/auth --realm master \
   --user bootstrap-admin --password "$(sed -n 's/^KC_BOOTSTRAP_ADMIN_PASSWORD=//p' .env)"
 kc create users -r keyconnect -s username=alice -s email=alice@example.org -s enabled=true \
+  -s firstName=Alice -s lastName=Admin \
   -s 'requiredActions=["CONFIGURE_TOTP","UPDATE_PASSWORD"]'
 kc set-password -r keyconnect --username alice --new-password '<one-time password>' --temporary
 kc add-roles -r keyconnect --uusername alice --rolename keyconnect-admin
@@ -175,3 +176,49 @@ docker stop litellm-breakglass            # on the server, when done
 
 Changes made this way to KeyConnect-managed teams, keys or deployments are reverted by the reconcile job; use
 break-glass for diagnosis and emergency blocking only.
+
+## 9. Local staging
+
+To try the production stack on your own machine (macOS or Linux with Docker), `ops/staging.sh` runs
+`compose.yaml` + `compose.prod.yaml` + `compose.staging.yaml` as project `keyconnect-staging` (own volumes, own
+images) under `kc.localhost`, which browsers and curl resolve to 127.0.0.1:
+
+| Host | URL |
+|---|---|
+| Web app and sign-in | `https://kc.localhost:8443` |
+| LiteLLM admin (gate) | `https://gateway.kc.localhost:8443` |
+| Keycloak admin (gate) | `https://kcadmin.kc.localhost:8443/auth/admin/keyconnect/console/` |
+
+Differences from production: images are built from your checkout and tagged as release `0.0.0`; the installers
+image is empty; TLS comes from Caddy's internal CA (`KEYCONNECT_TLS_LOCAL_CERTS=local_certs`, never ACME); only
+`127.0.0.1:8443` is published (`KC_STAGING_PORT`; host 443 is often taken, e.g. by Tailscale) and `KEYCONNECT_HTTPS_PORT=8443` puts
+the port into every public URL. Leave `KEYCONNECT_HTTPS_PORT` unset in production. Secrets (`.env`, generated on
+first start), the backup identity, backups and the config directory live in `~/.keyconnect-staging`
+(`KC_STAGING_DIR`).
+
+```bash
+ops/staging.sh up            # build, start, wait healthy (first start takes several minutes)
+ops/staging.sh ca            # writes ~/.keyconnect-staging/root.crt
+# optional, drops the browser warning (macOS; Linux: copy to /usr/local/share/ca-certificates + update-ca-certificates)
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.keyconnect-staging/root.crt
+```
+
+Create the first admin as in section 3, with `ops/staging.sh` in place of `docker compose` and the password from
+`~/.keyconnect-staging/.env`:
+
+```bash
+kc() { ops/staging.sh exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
+kc config credentials --server http://localhost:8080/auth --realm master \
+  --user bootstrap-admin --password "$(sed -n 's/^KC_BOOTSTRAP_ADMIN_PASSWORD=//p' ~/.keyconnect-staging/.env)"
+# then the remaining `kc ...` lines of section 3 unchanged
+```
+
+Sign in at `https://kc.localhost:8443`, create a key under API access and point a tool at
+`https://kc.localhost:8443/v1`. Tools that do not use the system trust store need the CA, e.g.
+`NODE_EXTRA_CA_CERTS=~/.keyconnect-staging/root.crt pi` or `SSL_CERT_FILE=...` for Python.
+
+```bash
+ops/staging.sh ps                     # any compose command: ps, logs -f keyconnect-api, ...
+ops/staging.sh down                   # stop and free the port; volumes stay
+ops/staging.sh down -v                # also delete the staging data (needed after realm changes)
+```

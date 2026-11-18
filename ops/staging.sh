@@ -4,7 +4,7 @@
 # internal CA).
 # Images are built from this checkout and tagged as release images (keyconnect-staging/keyconnect-<svc>:<version>);
 # the installers image is empty. Secrets, backups and config live in $KC_STAGING_DIR (default ~/.keyconnect-staging).
-#   ops/staging.sh up      build images, start, wait healthy
+#   ops/staging.sh up [svc...]   build images, start, wait healthy
 #   ops/staging.sh ca      write the Caddy root certificate to $KC_STAGING_DIR/root.crt (trust it to drop warnings)
 #   ops/staging.sh down    stop (add -v to delete the staging volumes)
 #   ops/staging.sh <compose args...>   e.g. ps, logs -f keyconnect-api
@@ -38,10 +38,11 @@ build() {
 
 case ${1:-} in
   up)
+    shift
     mkdir -p "$dir/backups" "$dir/config"
     KC_ENV_FILE=$dir/.env KC_IDENTITY_FILE=$dir/backup-identity.txt "$ops/dev-env.sh"
     build
-    "${compose[@]}" up -d --wait
+    "${compose[@]}" up -d --wait "$@"
     p=$KEYCONNECT_HTTPS_PORT
     echo "staging up: https://$KEYCONNECT_DOMAIN:$p (gateway.$KEYCONNECT_DOMAIN:$p, kcadmin.$KEYCONNECT_DOMAIN:$p)"
     ;;

@@ -141,5 +141,6 @@ def test_local_staging_overlay():
     assert litellm["PROXY_BASE_URL"] == "https://gateway.kc.localhost:8443"
     assert litellm["GENERIC_AUTHORIZATION_ENDPOINT"].startswith("https://kc.localhost:8443/auth/")
     assert s["keyconnect-api"]["environment"]["KEYCONNECT_HTTPS_PORT"] == "8443"
+    assert s["litellm"]["environment"]["FORWARDED_ALLOW_IPS"] == "*"  # https redirects (staging has no port 80)
     assert '"internal"' not in caddy_issuers()  # default: automatic HTTPS (ACME)
     assert '"module": "internal"' in caddy_issuers(KEYCONNECT_TLS_LOCAL_CERTS="local_certs")
