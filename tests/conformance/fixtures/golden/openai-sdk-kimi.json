@@ -1,0 +1,62 @@
+{
+ "client": "openai-sdk",
+ "message": {
+  "output": [
+   {
+    "content": [
+     {
+      "annotations": [],
+      "text": "I should look it up.",
+      "type": "output_text"
+     }
+    ],
+    "id": "rs_UUID",
+    "role": "assistant",
+    "status": "completed",
+    "type": "reasoning"
+   },
+   {
+    "arguments": "{}",
+    "call_id": "call_1",
+    "id": "fc_call_1",
+    "name": "lookup",
+    "status": "completed",
+    "type": "function_call"
+   }
+  ],
+  "status": "completed"
+ },
+ "openai": "3.52.0",
+ "path": "/v1/chat/completions",
+ "upstream": {
+  "messages": [
+   {
+    "content": "Be brief.",
+    "role": "system"
+   },
+   {
+    "content": "Look it up.",
+    "role": "user"
+   }
+  ],
+  "model": "moonshot-TAG",
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  },
+  "tools": [
+   {
+    "function": {
+     "description": "Look a thing up.",
+     "name": "lookup",
+     "parameters": {
+      "properties": {},
+      "type": "object"
+     },
+     "strict": false
+    },
+    "type": "function"
+   }
+  ]
+ }
+}

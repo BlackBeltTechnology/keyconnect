@@ -1,0 +1,69 @@
+{
+ "client": "openai-sdk",
+ "message": {
+  "output": [
+   {
+    "content": [
+     {
+      "annotations": [],
+      "text": "thinking",
+      "type": "output_text"
+     }
+    ],
+    "encrypted_content": "[{\"type\":\"thinking\",\"thinking\":\"thinking\",\"signature\":\"SIG-G-TAG\"}]",
+    "id": "rs_UUID",
+    "role": "assistant",
+    "status": "completed",
+    "type": "reasoning"
+   },
+   {
+    "content": [
+     {
+      "annotations": [],
+      "text": "fake answer",
+      "type": "output_text"
+     }
+    ],
+    "id": "msg_UUID",
+    "role": "assistant",
+    "status": "completed",
+    "type": "message"
+   }
+  ],
+  "status": "completed"
+ },
+ "openai": "3.52.0",
+ "path": "/v1internal:streamGenerateContent",
+ "upstream": {
+  "model": "G-TAG",
+  "project": "proj-kc",
+  "request": {
+   "contents": [
+    {
+     "parts": [
+      {
+       "text": "Be brief."
+      },
+      {
+       "text": "Look it up."
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "tools": [
+    {
+     "function_declarations": [
+      {
+       "description": "Look a thing up.",
+       "name": "lookup",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

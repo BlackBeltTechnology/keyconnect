@@ -1,0 +1,51 @@
+{
+ "client": "openai-sdk",
+ "message": {
+  "output": [
+   {
+    "arguments": "{}",
+    "call_id": "call_1",
+    "id": "fc_call_1",
+    "name": "lookup",
+    "status": "completed",
+    "type": "function_call"
+   }
+  ],
+  "status": "completed"
+ },
+ "openai": "3.52.0",
+ "path": "/v1/messages",
+ "upstream": {
+  "max_tokens": 128000,
+  "messages": [
+   {
+    "content": [
+     {
+      "text": "Look it up.",
+      "type": "text"
+     }
+    ],
+    "role": "user"
+   }
+  ],
+  "model": "C-TAG",
+  "stream": true,
+  "system": [
+   {
+    "text": "Be brief.",
+    "type": "text"
+   }
+  ],
+  "tools": [
+   {
+    "description": "Look a thing up.",
+    "input_schema": {
+     "properties": {},
+     "type": "object"
+    },
+    "name": "lookup",
+    "type": "custom"
+   }
+  ]
+ }
+}
