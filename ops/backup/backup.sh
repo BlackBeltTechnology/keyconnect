@@ -1,15 +1,42 @@
 #!/bin/sh
-# Nightly encrypted dumps of the three databases (design D16). Retention and alerts: release-deployment group.
+# Nightly encrypted dumps of the three databases (design D16): one set = `<db>-<UTC ts>.dump.age` for litellm,
+# keyconnect and keycloak. A set appears only complete (written as `.part`, renamed when all three succeeded).
+# Retention (`prune`): the 14 newest sets (daily) plus the first set of each ISO week (UTC) for the 8 newest weeks
+# not already kept as daily. Usage: backup.sh [now|prune|purge]; no argument = scheduler at $BACKUP_AT (UTC).
 set -eu
 : "${BACKUP_AGE_RECIPIENT:?set BACKUP_AGE_RECIPIENT}"
 : "${BACKUP_AT:=02:00}"
+: "${BACKUP_DIR:=/backups}"
 set -o pipefail
+DBS="litellm keyconnect keycloak"
 dump() {
   ts=$(date -u +%Y%m%dT%H%M%SZ)
-  for db in litellm keyconnect keycloak; do
-    pg_dump -Fc -h postgres -U postgres "$db" | age -r "$BACKUP_AGE_RECIPIENT" > "/backups/$db-$ts.dump.age" || return 1
+  for db in $DBS; do
+    pg_dump -Fc -h postgres -U postgres "$db" | age -r "$BACKUP_AGE_RECIPIENT" > "$BACKUP_DIR/$db-$ts.dump.age.part" \
+      || { rm -f "$BACKUP_DIR"/*-"$ts".dump.age.part; return 1; }
   done
+  for db in $DBS; do mv "$BACKUP_DIR/$db-$ts.dump.age.part" "$BACKUP_DIR/$db-$ts.dump.age"; done
   echo "backup ok $ts"
+}
+# Prints the timestamps to delete: incomplete sets, then sets outside the daily/weekly windows.
+expired() {
+  ls "$BACKUP_DIR" | sed -nE 's/^(litellm|keyconnect|keycloak)-([0-9]{8}T[0-9]{6}Z)\.dump\.age$/\2/p' | sort | uniq -c \
+    | awk -v want="$(echo $DBS | wc -w)" '
+    function days(y, m, d) { y -= (m <= 2); e = int(y / 400); yoe = y - e * 400
+      doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+      return e * 146097 + yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy - 719468 }
+    $1 != want { print $2; next }
+    { n++; ts[n] = $2; x = days(substr($2, 1, 4) + 0, substr($2, 5, 2) + 0, substr($2, 7, 2) + 0)
+      wk[n] = x - (x + 3) % 7 }  # Monday of the ISO week
+    END {
+      for (i = n; i >= 1 && i > n - 14; i--) keep[i] = 1
+      for (i = 1; i <= n; i++) if (!(wk[i] in first)) first[wk[i]] = i
+      w = 0
+      for (i = n; i >= 1 && w < 8; i--) if (first[wk[i]] == i && !keep[i]) { keep[i] = 1; w++ }
+      for (i = 1; i <= n; i++) if (!keep[i]) print ts[i] }'
+}
+prune() {
+  for ts in $(expired); do rm -f "$BACKUP_DIR"/*-"$ts".dump.age; done
 }
 # Operator alert row (keyconnect-api's alert sender posts it, WP-websec): open on failure, resolved on success.
 alert() {
@@ -17,6 +44,7 @@ alert() {
 }
 run() {
   if dump; then
+    prune
     alert "update operator_alerts set resolved_at = now() where incident = 'backup_failure' and resolved_at is null"
   else
     echo "backup FAILED" >&2
@@ -43,6 +71,7 @@ SQL
 }
 [ "${1:-}" = "now" ] && { run; exit $?; }
 [ "${1:-}" = "purge" ] && { purge; exit $?; }
+[ "${1:-}" = "prune" ] && { prune; exit $?; }
 touch /tmp/healthy
 (for _ in $(seq 60); do purge 2> /dev/null && exit 0; sleep 10; done; echo "audit purge setup failed" >&2) &
 while :; do
