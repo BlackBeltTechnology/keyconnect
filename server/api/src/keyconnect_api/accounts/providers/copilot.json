@@ -1,6 +1,6 @@
 {
   "id": "copilot",
-  "version": 1,
+  "version": 2,
   "name": "GitHub Copilot",
   "family": "github-copilot",
   "login": "device",
@@ -35,6 +35,7 @@
     }
   },
   "deployment": {
+    "modelInfo": {"supports_reasoning": true},
     "modelPrefix": "github-copilot",
     "litellmModel": "openai/*",
     "apiBase": "https://api.githubcopilot.com",

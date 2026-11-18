@@ -6,12 +6,12 @@ deployment writes, redis-kc mirror (specs subscription-accounts, quota; D6).
 | File | Purpose |
 |---|---|
 | `__init__.py` | Package marker. |
-| `providers/*.json` | One versioned definition per v1 provider (camelCase; `unverified` lists fields not checked live). |
+| `providers/*.json` | One versioned definition per v1 provider (camelCase; `unverified` lists fields not checked live); `deployment.modelInfo` = LiteLLM capability flags (`supports_reasoning` on kimi, zai_glm, copilot: their `openai/*`/`anthropic/*` ids lack a cost-map entry). |
 | `allowlist.py` | Per-account model allow-list: `parse` (prefixed ids + aliases of dated ids), `catalog(prefix)` fallback for providers without a list (served map), `initial` at connect (routable at once), `check` (ETag; writes `models`, `kc:acct:*:models`, one `/model/update` of `kc_models` only on change; failure keeps the list), `check_due` (hourly + per-account jitter, runner tick). |
 | `definitions.py` | `Definition` model, `shipped()`, `sync_to_db`, `active(session, id)` (highest active DB version, else shipped; memoises `quota.headers`), `quota_headers(id)` (sync, for the mirror), `offered()`, `V1_*` closed list. |
 | `crypto.py` | `KeyRing` AES-256-GCM `seal/open(_json)`, `from_settings`, `new_key_spec`. |
 | `oauth.py` | PKCE, state hash, `authorize_url`, `check_redirect` (loopback rules), `classify`, `ProviderClient` (code exchange, refresh, device start/poll, Copilot exchange, `account_id`); 30 s, 5 MB cap. |
-| `deployments.py` | Wildcard deployment bodies (`new_body`, `token_body`, `state_body`, `model_info`) and logged `/model/new|update|delete`. |
+| `deployments.py` | Wildcard deployment bodies (`new_body` merges the definition's `modelInfo` flags, `token_body`, `state_body`, `model_info`) and logged `/model/new|update|delete`. |
 | `service.py` | `Deps` (sessions, redis, LiteLLM, provider client, key ring, clock, refresh slots); `get()`/`set_deps()`. |
 | `store.py` | `group_rules`, `provider_highest`, `mirror` to `kc:acct:*` (incl. `quota_headers` kind, absent = none) / group set / `kc:deploy:*` (skips `token_expires_ms` while the deployment is unsynced), `load`, `default_limit`. |
 | `logins.py` | `start`, `status` (reopen URL), `cancel`, `finish_redirect`, device `poll_once`/`run_device_login`/`spawn_device_poller`, `complete` (duplicate check, re-login), `create_account`, `connect_api_key`, `validate_money`.; `start(use_device_code)` = device-code fallback of a browser login (`deviceCodeFallback`, needs `device`). |

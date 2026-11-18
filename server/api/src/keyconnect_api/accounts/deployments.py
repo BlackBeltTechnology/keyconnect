@@ -4,7 +4,8 @@ One wildcard deployment per account: `model_name = <modelPrefix>/*`, `litellm_pa
 definition. The credential goes only in `litellm_params.api_key` (never `extra_headers`, 2.13). ChatGPT
 carries `custom_llm_provider: chatgpt` (2.10); Copilot is an `openai/` deployment with the Copilot headers
 and the exchange's `api_base`. A refresh writes only `api_key` and `kc_token_expires` in one
-`/model/update` (G33); `kc_*` fields change only with account state.
+`/model/update` (G33); `kc_*` fields change only with account state. The definition's `modelInfo` capability flags
+(`supports_reasoning`) go into `model_info` at create.
 """
 
 from typing import Any
@@ -55,7 +56,8 @@ def new_body(d: Definition, api_key: str, info: dict[str, Any], api_base: str | 
         params["api_base"] = base
     if d.deployment.extra_headers:
         params["extra_headers"] = dict(d.deployment.extra_headers)
-    return {"model_name": f"{d.deployment.model_prefix}/*", "litellm_params": params, "model_info": info}
+    model_info = {**d.deployment.model_info, **info}
+    return {"model_name": f"{d.deployment.model_prefix}/*", "litellm_params": params, "model_info": model_info}
 
 
 def token_body(dep_id: str, api_key: str, token_expires_ms: int | None) -> dict[str, Any]:

@@ -5,7 +5,7 @@ L1 tests for accounts. Postgres via Docker (skipped without it), fakeredis, fake
 | File | Purpose |
 |---|---|
 | `conftest.py` | `fake_oauth`, `provider`, `ring`, `pg_base_url`/`pg_url`/`sessions`, `FakeLiteLLM` (`deployments`, `calls`, `fail[path]`), fake `clock`, wired `deps` (users ben/priya in platform, ana in data; also sets sharing's service deps, drains its after-commit hooks). |
-| `test_accounts_providers.py` | One contract test per provider (suite fails without one), copilot native vs fallback, custom provider only where LiteLLM lacks one. |
+| `test_accounts_providers.py` | One contract test per provider (suite fails without one), copilot native vs fallback, custom provider only where LiteLLM lacks one, `supports_reasoning` on kimi/zai_glm/copilot deployments only. |
 | `test_accounts_oauth.py` | Loopback redirect rules, PKCE, error classes, 5 MB cap. |
 | `test_accounts_schedule.py` | Timing rules (80%, keep-alive, jitter, backoff, failing, expiring soon, disabled owner). |
 | `test_accounts_logins.py` | Logins: closed list, TTL, 3 pending, PKCE, reopen, loopback, duplicates + 429, parallel replay, budgets/fees, mirror, defaults, device code. |

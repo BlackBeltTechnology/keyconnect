@@ -91,6 +91,9 @@ class Deployment(_M):
     api_base: str | None = None
     api_base_from_exchange: list[str] | None = None  # Copilot: `endpoints.api` of the exchange answer
     extra_headers: dict[str, str] = {}
+    # LiteLLM capability flags for every model of the deployment (`supports_reasoning`): an `openai/*` or
+    # `anthropic/*` deployment of another vendor's models has no cost-map entry to answer them
+    model_info: dict[str, bool] = {}
 
 
 class Quota(_M):

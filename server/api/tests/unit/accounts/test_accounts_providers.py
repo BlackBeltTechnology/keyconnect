@@ -206,3 +206,17 @@ def test_custom_provider_only_where_litellm_lacks_one():
     custom = {d.deployment.custom_llm_provider for d in DEFS.values()} - {None}
     assert custom <= {"chatgpt", "kc_gemini_code_assist"}
     assert not (custom - {"chatgpt"}) & natives
+
+
+@pytest.mark.parametrize("pid", ["kimi", "zai_glm", "copilot"])
+def test_reasoning_models_deployed_with_supports_reasoning(pid):
+    """Their wildcard deployments (`openai/*`, `anthropic/*`) serve ids LiteLLM's cost map lacks under that provider
+    (`openai/kimi-k2.6`): without the flag LiteLLM refuses reasoning requests with 400 (conformance finding)."""
+    info = _deployment(DEFS[pid], "tok", "https://x.example")["model_info"]
+    assert info["supports_reasoning"] is True and info["id"] == "dep-1" and info["kc_account"] == "a1"
+
+
+def test_providers_of_known_models_add_no_capability_flags():
+    """Claude, Gemini, ChatGPT deploy under their own LiteLLM provider: the cost map answers for them."""
+    for pid in ("claude", "gemini", "chatgpt", "openai_api", "anthropic_api"):
+        assert "supports_reasoning" not in _deployment(DEFS[pid], "tok")["model_info"]
