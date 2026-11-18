@@ -5,20 +5,21 @@ while the grant still works (subscription-accounts "Sign in again only on a revo
 timing"). Accounts overlay (`accounts_compose.yaml`): Claude logins on fake-oauth, answers from the fake provider.
 Real time: the plugin's refresh-ask throttle is a redis-kc `SET NX EX 60`.
 
-Tasks 6.23, 6.40, 6.46.
+Tasks 3.37, 6.23, 6.40, 6.46.
 """
 
 import asyncio
 import itertools
 import os
+import subprocess
 import time
 
 import httpx
 import pytest
 import redis
-from kcstack import LITELLM, REDIS_KC_PORT, wait_until
+from kcstack import LITELLM, REDIS_KC_PORT, ROOT, wait_until
 from test_accounts_identity import priya  # noqa: F401  (fixture)
-from test_accounts_logins import _py, admin, ben, fo, group  # noqa: F401  (fixtures)
+from test_accounts_logins import COMPOSE_A, _py, admin, ben, fo, group  # noqa: F401  (fixtures)
 from test_accounts_refresh import _claude, _state
 from test_accounts_routing import TOKEN, _on, _send, keys  # noqa: F401  (fixture)
 from test_websec_bff import user  # noqa: F401  (fixture)
@@ -178,3 +179,37 @@ def test_6_46_expired_token_served_by_next_item_without_waiting(ben, priya, fo, 
     assert wait_until(lambda: _state(own)["secret"]["access"] != own_token, timeout=30)
     new_token = _state(own)["secret"]["access"]
     assert wait_until(lambda: _send(key).status_code == 200 and len(_on(fake, new_token)) >= 1, timeout=30)
+
+
+def _ips(service: str) -> set[str]:
+    cid = subprocess.run(
+        [*COMPOSE_A, "ps", "-q", service], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split()
+    fmt = "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"
+    out = subprocess.run(["docker", "inspect", "-f", fmt, *cid], capture_output=True, text=True, check=True).stdout
+    return set(out.split())
+
+
+def test_3_37_tokens_come_from_keyconnect_api_only(ben, fo, keys, fake):
+    """E141: a Claude deployment whose token is 1 min from expiry; 5 requests: the token endpoint gets 0 calls
+    from the LiteLLM containers; the refresh comes from keyconnect-api."""
+    fake.reset()
+    fo.post("/_control/script", json={"kind": "token", "answers": [], "expires_in": 70})
+    try:
+        aid = _claude(ben, fo)
+    finally:
+        fo.post("/_control/script", json={"kind": "token", "answers": [], "expires_in": 28800})
+    t0 = time.time()
+    key = keys(ben.uid)
+    time.sleep(10)  # 1 min from expiry: LiteLLM still holds a valid token
+    assert _send(key).status_code == 200
+    time.sleep(62)  # expired: the gateway skips the account and asks keyconnect-api for a refresh
+    for _ in range(4):
+        _send(key)
+    assert wait_until(lambda: len(_refreshes(fo, t0)) >= 1, timeout=60)
+    calls = [c for c in fo.get("/_control/calls", params={"raw": 1}).json() if c["t"] >= t0]
+    litellm = _ips("litellm") | _ips("litellm-b")
+    assert litellm and not [c for c in calls if c["client"] in litellm]
+    api = _ips("keyconnect-api")
+    assert {c["client"] for c in calls if c["kind"] == "refresh"} <= api
+    assert _state(aid)["status"] == "active"
