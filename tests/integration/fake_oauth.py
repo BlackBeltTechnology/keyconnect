@@ -123,6 +123,7 @@ class FakeOAuth:
                     "body": body,
                     "auth": request.headers.get("authorization"),
                     "t": time.time(),
+                    "client": request.client.host if request.client else None,
                 }
             )
             return body
@@ -181,7 +182,7 @@ class FakeOAuth:
 
         @app.get("/_control/calls")
         async def _calls(raw: int = 0) -> list:
-            return [c if raw else {k: v for k, v in c.items() if k != "t"} for c in fake.calls]
+            return [c if raw else {k: v for k, v in c.items() if k not in ("t", "client")} for c in fake.calls]
 
         @app.post("/{path:path}")
         async def post(path: str, request: Request) -> JSONResponse:
