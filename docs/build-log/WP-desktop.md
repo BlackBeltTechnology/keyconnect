@@ -3,10 +3,18 @@
 ## Done (ticked)
 12.2, 12.4, 12.5, 12.7, 12.8, 12.12, 12.15, 12.17, 12.18, 12.19, 12.20, 12.22, 12.23, 12.26, 12.27, 12.29, 12.33,
 12.34, 12.36, 12.37, 12.40, 12.41, 12.44, 12.47, 12.51, 12.57, 12.58, 12.60, 12.63, 12.69, 10.31, 10.68.
+Run 2: 10.30, 12.9, 12.30, 12.49, 12.56, 12.62, 12.66, 12.67, 12.75.
 
-Tests: 34 cargo L1 tests (`rules.rs` 16, `api_client.rs` 6, `flows.rs` 7, `session.rs` 4, `smoke.rs` 1) plus the
-ignored `codegen.rs` (CI runs it with `--ignored`); 11 Playwright view checks (`client/e2e`, 13 runs over 3 themes).
+Tests: 35 cargo L1 tests (`rules.rs` 16, `api_client.rs` 6, `flows.rs` 8, `session.rs` 4, `smoke.rs` 1) plus the
+ignored `codegen.rs` (CI runs it with `--ignored`); 12 Playwright view checks (`client/e2e`, 14 runs over 3 themes);
+16 L2 tests (`tests/integration/test_desktop_signin.py` 12, `test_desktop_loopback.py` 4).
 Startup smoke: the debug binary starts and stays up (macOS).
+
+L2 harness (run 2): `client/src-tauri/examples/l2_driver.rs` runs the app's Rust flows (`session`, `tokens`, `api`,
+`login::provider_login`) as JSON-line commands; `tests/integration/desktop_kit.py` builds it (`cargo build --example
+l2_driver`, so CI's integration job needs cargo), plays the app's server with `CaptureProxy` (records requests,
+`down()`/`up()`, `short_tokens`, `stubs`), scripts the Keycloak login page and reads offline sessions via the admin API.
+New L2 tests extend these two modules or add `test_desktop_<area>.py` on the same kit.
 
 ## In progress / not ticked
 - 12.1 shell is built (tray, popover placement at the icon, Linux menu with "Open KeyConnect", hide on blur,
@@ -16,13 +24,26 @@ Startup smoke: the debug binary starts and stays up (macOS).
   updates). Its L2 tests need the real routes (all `/api/app/*` and `/api/public/config` answer 501 in wave 2).
 
 ## Next, in order
-1. When WP-websec/WP-sharing/WP-accounts land the routes: L2 tests 12.9-12.11, 12.13, 12.14, 12.16, 12.21, 12.24,
-   12.25, 12.28, 12.30-12.32, 12.35, 12.38, 12.42, 12.43, 12.45, 12.46, 12.48-12.50, 12.52-12.54, 12.56, 12.59,
-   12.62, 12.65-12.68, 12.70-12.75, 10.30 (`tests/integration/test_desktop_*.py`, driving the Rust core: either
-   a small `examples/` CLI over `session`/`events`, or the L1-style Rust tests pointed at the stack).
-   Client halves already covered in L1: 12.9 (PKCE/offline_access/no secret), 12.43/12.52/12.68 (heartbeat,
-   polling, dedupe), 12.49 (port busy v4/v6), 12.66 (unusable config), 12.67 (refused refresh signs out),
-   12.75 (offline sign-out retries revoke), 12.38 (426 latch).
+1. Blocked on routes still answering 501 at the end of run 2 (check `grep -c "raise not_implemented"
+   server/api/src/keyconnect_api/routes/app/*.py`):
+   - `/api/app/accounts`, `/api/app/logins*`, `/api/app/providers` (WP-accounts): 12.10, 12.16, 12.28, 12.31,
+     12.32, 12.48, 12.50; then drop the `/api/app/logins*` stubs in `test_desktop_loopback.py` (12.30, 12.49 run
+     against the real routes, needs a provider definition whose loopback port is free).
+   - `/api/web/devices` (WP-websec, `routes/web/me.py`): 12.11, 12.42 (`PUT /api/app/device` already works).
+   - `/api/app/events` (WP-sharing): 12.13, 12.14, 12.43, 12.52-12.54, 12.68, 12.74 (add an `events` command to the
+     driver over `events::run`; `CaptureProxy` can drop/hold the stream to fake heartbeat loss).
+   - sharing routes (WP-sharing): 12.21, 12.24, 12.25, 12.45, 12.46, 12.59, 12.70-12.72.
+   - 12.38: needs `/api/app/accounts` and three app versions. The app version is `CARGO_PKG_VERSION` (0.0.0);
+     options: driver flag that overrides `X-KeyConnect-App` (test-only), or build-time `KC_APP_VERSION`. Server
+     `KEYCONNECT_MIN_APP_VERSION` is not passed through `ops/compose.yaml` yet (append-only env line, WP-release
+     file) and a restart would disturb other tests; `CaptureProxy` can rewrite `/api/public/config` instead.
+   - 12.35, 12.73 (updater): need the signed update manifest (WP-release signing key).
+2. 12.65 (switch server): the switch is shell glue (`answer_link` -> shell `sign_out` -> wizard -> `sign_in`). Either
+   move the sequence into `session.rs` and drive it, or mirror it in the driver (`link`/`answer_link`) and test
+   "no: 0 requests to B; yes: 0 offline sessions at A, authorize URL at B's issuer" with two `CaptureProxy`s.
+3. CI items: 12.6 (`strings` scan of release binaries; note `loopback.rs` legitimately contains
+   `http://localhost:`, so scan for the CI stack domain only if it is not `localhost`), 12.39 (release workflow,
+   WP-release).
 2. CI items: 12.6 (`strings` scan of release binaries; the code holds no `example.com` now), 12.39 (release workflow,
    WP-release).
 3. Manual: 12.55, 12.61, 12.64.
@@ -44,6 +65,14 @@ Startup smoke: the debug binary starts and stays up (macOS).
 - Notification "Yes, give" answers with the asked amount; the server re-checks room; failure shows "Not enough room
   left to give".
 - keyring uses the pure-Rust Secret Service backend (`async-secret-service` + `crypto-rust`): no libdbus in CI.
+- Cancelled Keycloak sign-in: the loopback listener keeps answering 404 for 2 minutes (`Loopback::late_404`, F411);
+  provider logins on a fixed port close at once so a retry can bind the port again.
+- Provider login flow lives in `login::provider_login` (shell keeps only the opener and error-to-JSON mapping).
+- Keycloak revokes the offline session when a rotated refresh token is replayed (verified in 12.67, realm
+  `revokeRefreshToken` true).
+- L2 port for "1455" scenarios is a free port per test (parallel stacks); LAN check uses the host's LAN IP when one
+  exists.
+- `test_desktop_signin.py` imports `Browser` from WP-websec's `test_websec_bff.py` for the BFF sign-in (12.62).
 - `createUpdaterArtifacts` is false and the updater `pubkey` empty: WP-release sets both with the signing key.
 
 ## Contract gaps to raise (need other WPs)
@@ -56,5 +85,11 @@ Startup smoke: the debug binary starts and stays up (macOS).
 - `AppEventType` payload names used for notifications: `asker`/`owner` as Person objects, `account_label`, `amount`,
   `unit`, `room_ok`, `queue_position`, `window_label` (events.py comments list fewer; WP-sharing to include them).
 
+## Mocks to replace
+- `test_desktop_loopback.py`: `CaptureProxy.stubs` answer `POST /api/app/logins`, `POST /api/app/logins/l1/redirect`,
+  `DELETE /api/app/logins/l1` with the frozen OpenAPI shapes until WP-accounts lands them.
+
 ## Known failures
-None in `client/`. Python gates untouched by this WP.
+None in WP-desktop paths. `uv run ruff check server tests` reports 4 findings in WP-accounts / WP-websec in-flight
+files (accounts/logins.py, security/sessions.py, unit/accounts). A slot whose Keycloak volume predates the current
+realm export gives 401/503 on web sign-in: `ops/test-stack.sh <N> down -v` and up again.
