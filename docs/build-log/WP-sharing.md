@@ -45,21 +45,8 @@
   reason}; `gift.almost_gone` {gift_id, account_id, window, used_pct}; `sharing.clamped` {account_id,
   limit_pct}. Control frames `resync` / `session.revoked` carry an id > every event id sent so far.
 
-### Next, in order
-1. L2 module `tests/integration/test_sharing_api.py` on slot 3 (`ops/test-stack.sh 3 up -d --wait --build`):
-   users via Keycloak admin (see `test_websec_bff.py` `user`/`desktop_token`), mirrored by the SPI; Account rows
-   inserted in Postgres through `compose exec keyconnect-api /venv/bin/python -c` (pattern `test_sync_keys._py`)
-   plus `kc` KcWorld deployments with the same account id; then HTTP through Caddy with desktop bearers:
-   8.40 (10 approvals across both api replicas), 8.42 (parallel duplicate ask), 8.9 (other group / unknown id,
-   0 SSE events), 8.46 (refresh failing), 8.44 (expired ask yes), 8.25 (`/api/web/*` sharing actions not 2xx),
-   8.29 (audit rows for "No thanks" and a clamp).
-2. Gateway-integrated L2: 8.3 and 8.45 (settings / stop applied on LiteLLM replica 2 1 s later: 0 calls), 8.22
-   (404 / 429 Retry-After), 8.23 (order survives api + redis-kc restart: rehydrate), 8.24 and 8.43 (group
-   move ends ties; 8.43 with the SPI disabled -> 5-minute sync), 8.41 (needs WP-accounts' disconnect calling
-   `account_gone`).
-3. Then tick 8.1, 8.2; 5.14, 5.86 once WP-sync calls `apply_bounds`.
-4. 8.17, 8.18 after WP-gateway's release maths. L3 8.32-8.37, 8.39 are WP-desktop/WP-web e2e (owned ids are
-   mine: write them in `tests/e2e`? no, `tests/e2e/**` is WP-web's; ask the parent). 8.38 manual.
+### Next, in order (updated in run 2; see "Run 2" below)
+See "Run 2 > Next, in order".
 
 ### Decisions (for review)
 - Clamp audit: one `audit_events` row per changed object (limit, each gift), as quota E267 ("3 audit rows")
@@ -94,3 +81,60 @@ None. Effects of the cross-WP calls above wait on the other WPs.
 - `test_routes.py::test_stub_answers_501_with_envelope` for `/api/web/auth/gate/*` and `/internal/authz`
   answer 403 (WP-websec in flight).
 - ruff: `kpi/queries.py`, `tests/unit/kpi/test_kpi_api.py` (WP-kpi in flight).
+
+## Run 2 (slot 3)
+
+### Done (ticked)
+8.1, 8.2, 8.3, 8.9, 8.22, 8.23, 8.25, 8.29, 8.40, 8.42, 8.43, 8.44, 8.45, 8.46 (L2; 12 pass, 2 strict xfail).
+- `tests/integration/test_sharing_api.py`: Keycloak users via admin REST (`Person`: kc-desktop bearer from
+  `test_websec_bff.desktop_token`, waits for the SPI mirror via `/api/app/me`), accounts/state/clamp/bulk ops
+  via one `compose exec keyconnect-api python -c PY <op> <json>` helper (`_py`), a second api replica via
+  `compose run -d --no-deps -p 127.0.0.1:<api port + 9>:8000 keyconnect-api` (fixture `api2`).
+- `tests/integration/test_sharing_gateway.py`: each account is the Postgres row + `KcWorld` deployment/hash
+  under the same UUID (`World` subclass with ids as given); requests to LiteLLM replica B.
+
+### Fixed
+- Deadlock: `asks.answer` locked ask then account; WP-accounts' `disconnect` locks account then updates asks.
+  Answer now peeks the ask, locks the account row first, then the ask `FOR UPDATE` (populate_existing).
+
+### Strict xfails (flip to pass when the other WP lands; then tick)
+- 8.24 `test_group_move_ends_ties_and_pins`: **WP-sync** `tenancy.move_owned` / `resume_owned` / `pause_owned`
+  change accounts in Postgres only; nobody re-mirrors (`accounts.store.mirror`) after the commit, so the
+  redis-kc hash and `kc:group:*:accounts` keep the old group and the gateway still serves Priya (pinned) from
+  Ana's account. Request: after the sync commit, call `accounts.store.mirror` for each moved/paused account.
+- 8.41 `test_yes_racing_disconnect_never_leaves_a_live_gift`: **WP-accounts** `accounts/disconnect.py` ends
+  gifts/asks/queue rows itself in SQL (Postgres invariant holds: 0 live gifts in 100 races) but does not call
+  `sharing.account_gone`, so `kc:gift:*` and the receiver's `kc:queue:*` keep the gift (1 of 100 left) and no
+  `gift.ended` / `ask.closed` events go out. Request: replace the inline updates with
+  `await keyconnect_api.sharing.account_gone(session, account_id)` after setting the status (row is locked).
+
+### Decisions (run 2)
+- 8.29 clamp trigger: Keycloak attribute `keyconnect.sharing` set (PUT needs the group `name`), `full_sync()`,
+  then `sharing.apply_bounds` called in the container (WP-sync does not call it yet: 5.14/5.86).
+- 8.41 reading: the owner's Yes (asker Tomás) and the owner's disconnect from another device race; the test
+  clears the per-user API rate-limit key (`kc:api:rate:api:<uid>:cur`, 120/min) each iteration.
+- 8.45 "Tomás no longer gets tokens from Claude Max 20x" is app copy: DELETE stays 204 and the giver gets no
+  event on their own stop (`notify_giver=False`); the app composes it from its given-gift row (receiver name +
+  account label, asserted from `GET /api/app/gifts`).
+- 8.43 "5-minute sync" = `identity.service.get().full()` run in the container with `keyconnect-events`
+  removed from the realm's `eventsListeners` (fixture restores it).
+- Parent decision: L3 ids 8.32-8.37, 8.39 are mine as new files `tests/e2e/sharing-*.spec.ts` (desktop view
+  served statically with route interception, as WP-desktop's `client/e2e/view.spec.ts`).
+
+### Next, in order
+1. L3 `tests/e2e/sharing-*.spec.ts`: desktop UI is `client/ui/js/app.js` (asks/gifts/queue screens present;
+   copy constants `NO_ROOM`, `FIVE_ASKS`); follow `client/e2e/view.spec.ts` + `client/e2e/playwright.config.ts`
+   for serving + route interception. 8.36 (web, count + "Answer in the desktop app", 0 Yes/No buttons):
+   `server/web/src/components/ui.js` `asksNote(me.open_asks)` is used in `download.js` / `metrics.js`;
+   `/api/web/me` has `open_asks`; check `tests/e2e/web.spec.ts` fixtures (`tests/e2e/fixtures.ts`).
+2. Tick 8.24 / 8.41 when their xfails start passing (strict xfail fails then: remove the marker).
+3. 5.14, 5.86 once WP-sync calls `apply_bounds` after `store.apply_rules` (logic in `test_sharing_clamp.py`).
+4. 8.17, 8.18 after WP-gateway's release maths in `keyconnect_plugin.quota` (not there yet).
+5. 8.38 manual.
+
+### Known failures (not WP-sharing, run 2)
+- `uv run pytest server -q` did not finish in 15 min (some other WP's unit test hangs); sharing + sync unit
+  suites pass (133). ruff: `tests/integration/{fault_litellm,test_accounts_refresh,test_gateway_degraded,
+  test_kpi_api}.py`; format: 9 files of other WPs.
+- Slot 3 needed `down -v`: its Keycloak had an old realm import (kc-desktop without the `basic` scope ->
+  `desktop_token` skips).
