@@ -48,7 +48,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `routes/app/accounts.py` | `/api/app/providers`, `/accounts` (list, API-key add, disconnect), `/logins` start/status/redirect/cancel (WP-accounts). |
 | `routes/app/sharing.py` | `/api/app/accounts/{id}/sharing`, `/gifts`, `/queue`, `/group/accounts`, `/asks`, `/asks/{id}/answer` (WP-sharing). |
 | `routes/models_v1.py` | `GET /v1/models`, `/v1/models/{model_id:path}` (reachable = own, sharing or live-gift accounts of the group, status active/refresh_failing; metadata from `catalog.served`; Anthropic shape on `anthropic-version`; bare ids via `keyconnect_plugin.aliases`), `/internal/model-cost-map.json` (501, WP-gateway). |
-| `routes/count_tokens.py` | `POST /v1/messages/count_tokens` (WP-gateway). |
+| `routes/count_tokens.py` | `POST /v1/messages/count_tokens` (WP-gateway): `routing.decide` on a read-only `state.load` snapshot (no reservation), `credentials.credential_for`, forward to Anthropic (`anthropic/*` only; OAuth = Bearer + oauth beta); seam `transport`. |
 | `routes/keycloak_events.py` | `POST /internal/keycloak-events` (`KeycloakEvent`): HMAC check first (401 `keyconnect_invalid_signature` + log), then 202 and a background re-read via `identity.service` (user events -> `Sync.user`, group events -> `groups()` + member resync) (WP-sync). |
 | `security/` | WP-websec: OIDC, BFF sessions, app version, headers; see its `AGENTS.md`. |
 | `routes/internal_authz.py` | `GET /internal/authz` forward_auth for the admin hosts: gate session (host-scoped), role and seat re-check, blocked LiteLLM logins, `gate_access_log`, `X-KeyConnect-User` (WP-websec). |
@@ -57,6 +57,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `tests/unit/test_db.py` | Required tables, secrets as blobs/hashes, URL drivers, migrate job wiring. |
 | `tests/unit/test_migrations.py` | Docker Postgres 18 round trip: upgrade = models, audit append-only, downgrade, upgrade. Skips without Docker. |
 | `tests/unit/test_routes.py` | Every spec'd endpoint exists in one route class, stubs 501 (401 behind a credential) with envelope, Anthropic error shape, `/api` redirect, committed openapi.json current. |
+| `tests/unit/test_gateway_count_tokens.py` | WP-gateway: count_tokens forward (own group only, no redis writes, OAuth vs API-key headers, credential skip, 503, provider error pass-through). |
 | `tests/unit/test_gateway_models.py` | WP-gateway: keyauth (401/403, cache 15 s, bust by key or user, deleted keys) and `/v1/models*` (reachable list, Anthropic shape, slash/bare/ambiguous ids). |
 | `tests/unit/websec/` | WP-websec L1 tests (BFF, desktop bearer, public, headers); see its `AGENTS.md`. |
 | `tests/unit/test_gateway_outbound.py` | WP-gateway: outbound guard (private/link-local/loopback/ULA refused with 0 connections, http and unlisted hosts, pinned IP + SNI, redirect, TLS failure, size cap, gzip). |

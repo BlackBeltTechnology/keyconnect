@@ -115,3 +115,18 @@ def test_model_list_p95_under_100ms_with_warm_cache(kc):
         lat = [x for f in [pool.submit(caller) for _ in range(50)] for x in f.result()]
     p95 = statistics.quantiles(lat, n=20)[18]
     assert p95 <= 0.100, f"p95 {p95 * 1000:.0f} ms over {len(lat)} calls (host load affects this; see build log)"
+
+
+def test_count_tokens_never_uses_another_groups_account(kc):
+    """gateway-runtime "Main-host /v1 allowlist": token counting stays inside the caller's group."""
+    me = kc.user("me", "ga")
+    zed = kc.user("zed", "gb")
+    kc.account("B", zed, "gb", models=["anthropic/claude-opus-4-1"], sharing="1")
+    r = httpx.post(
+        f"{PROXY}/v1/messages/count_tokens",
+        json={"model": "claude-opus-4-1", "messages": [{"role": "user", "content": "hi"}]},
+        headers={"Authorization": f"Bearer {kc.key(me)}", "anthropic-version": "2023-06-01"},
+        timeout=10,
+    )
+    assert r.status_code == 404, r.text
+    assert r.json()["error"]["type"] == "keyconnect_model_not_available"
