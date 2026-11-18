@@ -1,0 +1,131 @@
+// Reusable UI components. Each is a pure function (props) => template, matching the
+// React component it becomes in the live app (see ui-contract.md "Component inventory").
+import { html, cls } from "../lib/html.js";
+import { initials } from "../lib/format.js";
+
+export const icon = (name, extra = "") => html`<svg class="${cls("icon", extra)}" aria-hidden="true"><use href="/vendor/icons.svg#i-${name}"/></svg>`;
+
+export const button = ({ label, icon: ic, variant = "", size = "", action, href, attrs = "", disabled, title, type = "button" }) => {
+  const c = cls("btn", variant && `btn-${variant}`, size && `btn-${size}`, !label && "btn-icon");
+  const inner = html`${ic ? icon(ic, size === "sm" ? "icon-sm" : "") : ""}${label ? html`<span>${label}</span>` : ""}`;
+  const aria = !label && title ? html` aria-label="${title}"` : "";
+  if (href) return html`<a class="${c}" href="${href}"${aria} title="${title || ""}">${inner}</a>`;
+  return html`<button type="${type}" class="${c}" ${action ? html`data-action="${action}"` : ""} ${disabled ? "disabled" : ""}${aria} title="${title || ""}" ${html([attrs])}>${inner}</button>`;
+};
+
+
+export const badge = (text, tone = "", ic) => html`<span class="${cls("badge", tone && `badge-${tone}`)}">${ic ? icon(ic) : ""}${text}</span>`;
+
+const STATUS = {
+  active: ["Active", "ok", "circle-check"], healthy: ["Healthy", "ok", "circle-check"], ok: ["OK", "ok", "circle-check"],
+  expiring: ["Expiring soon", "warn", "hourglass"], refresh_failing: ["Refresh failing", "warn", "refresh-alert"],
+  needs_reauth: ["Needs re-login", "danger", "alert-triangle"], disabled: ["Disabled", "", "circle-x"], cooldown: ["Cooldown", "warn", "clock"],
+  revoked: ["Revoked", "danger", "circle-x"], expired: ["Expired", "", "clock"], passed: ["Passed", "ok", "circle-check"],
+  failed: ["Failed", "danger", "circle-x"], pending: ["Pending", "info", "hourglass"], running: ["Running", "info", "refresh"],
+  degraded: ["Degraded", "warn", "alert-triangle"], down: ["Down", "danger", "circle-x"],
+  needs_login: ["Needs login", "danger", "alert-triangle"], paused: ["Paused", "warn", "clock"], admin_disabled: ["Disabled by admin", "", "circle-x"],
+  removed: ["Removed", "", "circle-x"],
+};
+export const status = (key) => { const [t, tone, ic] = STATUS[key] || [key, "", "info-circle"]; return badge(t, tone, ic); };
+
+export const planBadge = (plan) => ({
+  subscription_window: badge("Subscription windows", "", "clock"),
+  subscription_requests: badge("Monthly requests", "", "calendar"),
+  metered: badge("Pay per token", "", "coins"),
+  prepaid: badge("Prepaid balance", "", "wallet"),
+  rate_limited: badge("Rate limited", "", "gauge"),
+  unlimited: badge("Unlimited", "", "bolt"),
+}[plan]);
+
+export const avatar = (name, small) => html`<span class="${cls("avatar", small && "avatar-sm")}" aria-hidden="true">${initials(name)}</span>`;
+export const providerLogo = (p) => html`<span class="provider-logo" aria-hidden="true">${p.short}</span>`;
+
+export const panel = ({ title, sub, actions, body, foot, flush, icon: ic, id, span }) => html`
+  <section class="${cls("panel", span)}" ${id ? html`id="${id}"` : ""} aria-label="${title || ""}">
+    ${title ? html`<header class="panel-head"><div><h3>${ic ? icon(ic, "icon-sm") : ""}${title}</h3>${sub ? html`<div class="panel-sub">${sub}</div>` : ""}</div>
+      ${actions ? html`<div class="row">${actions}</div>` : ""}</header>` : ""}
+    <div class="${cls("panel-body", flush && "flush")}">${body}</div>
+    ${foot ? html`<footer class="panel-foot">${foot}</footer>` : ""}
+  </section>`;
+
+export const stat = ({ label, value, unit, delta, deltaTone, sub, help }) => html`
+  <div class="stat"><span class="stat-label">${label}${help ? html`<span title="${help}" class="faint">${icon("info-circle", "icon-sm")}</span>` : ""}</span>
+  <span class="stat-value">${value}${unit ? html`<small>${unit}</small>` : ""}</span>
+  ${delta ? html`<span class="stat-delta ${deltaTone || "muted"}">${delta}</span>` : ""}${sub ? html`<span class="stat-delta muted">${sub}</span>` : ""}</div>`;
+
+export const statPanel = (props) => panel({ body: html`<div class="pt-4">${stat(props)}</div>` });
+
+/** segments: [{pct, kind:'owner'|'grant'|'public'|'me'|'used'|'warn'|'danger', label}] */
+export const quotaBar = ({ label, right, segments, marker, meta, aria }) => html`
+  <div class="quota">${label || right ? html`<div class="quota-top"><span>${label}</span><span class="num muted">${right || ""}</span></div>` : ""}
+    <div class="quota-track" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(segments.reduce((a, s) => a + s.pct, 0))}" aria-label="${aria || label || (right ? `Usage ${right}` : "Usage")}">
+      ${segments.map((s) => html`<div class="quota-seg ${s.kind}" data-w="${Math.max(0, s.pct)}" title="${s.label || ""}"></div>`)}
+      ${marker != null ? html`<div class="quota-marker" data-left="${marker}" title="Others stop here"></div>` : ""}
+    </div>${meta ? html`<div class="quota-meta">${meta}</div>` : ""}</div>`;
+
+/** Direct-labelled key under a split bar: items [{kind,label,pct}] (zero items dropped) + free remainder. */
+export const quotaKey = (items, free) => html`<span class="quota-key">${items.filter((i) => i.pct > 0 || i.keep).map((i) => html`<span class="quota-key-item"><i class="sw ${i.kind}"></i>${i.label} <b class="num">${Math.round(i.pct)}%</b></span>`)}${free != null ? html`<span class="quota-key-item muted"><i class="sw free"></i>Free <b class="num">${Math.round(free)}%</b></span>` : ""}</span>`;
+
+export const usageTone = (used) => (used >= 90 ? "danger" : used >= 75 ? "warn" : "used");
+
+export const table = ({ columns, rows, empty, caption }) => html`
+  <div class="table-wrap"><table class="table">${caption ? html`<caption class="sr-only">${caption}</caption>` : ""}
+    <thead><tr>${columns.map((c) => html`<th scope="col" class="${c.align === "right" ? "r" : ""}">${c.label}</th>`)}</tr></thead>
+    <tbody>${rows.length ? rows.map((r) => html`<tr ${r._href ? html`data-href="${r._href}" tabindex="0"` : ""}>${columns.map((c) => html`<td class="${c.align === "right" ? "r" : ""}">${c.render ? c.render(r) : r[c.key]}</td>`)}</tr>`)
+      : html`<tr><td colspan="${columns.length}">${empty || emptyState({ title: "Nothing here yet" })}</td></tr>`}</tbody></table></div>`;
+
+export const tabs = (items, current, action) => html`<div class="tabs" role="tablist">${items.map((t) => html`
+  <button class="tab" role="tab" aria-selected="${t.id === current}" data-action="${action}" data-value="${t.id}">${t.label}${t.count != null ? html` <span class="badge">${t.count}</span>` : ""}</button>`)}</div>`;
+
+export const segmented = (items, current, action, label) => html`<div class="segmented" role="group" aria-label="${label || ""}">${items.map((t) => html`
+  <button aria-pressed="${t.id === current}" data-action="${action}" data-value="${t.id}">${t.label}</button>`)}</div>`;
+
+export const field = ({ id, label, hint, error, control, optional }) => html`
+  <div class="field"><label for="${id}">${label}${optional ? html` <span class="faint">(optional)</span>` : ""}</label>${control}
+  ${hint ? html`<span class="hint" id="${id}-hint">${hint}</span>` : ""}${error ? html`<span class="error-text" id="${id}-err">${icon("alert-circle", "icon-sm")}${error}</span>` : ""}</div>`;
+
+export const input = ({ id, value = "", placeholder = "", type = "text", invalid, mono, attrs = "" }) =>
+  html`<input class="input ${mono ? "mono" : ""}" id="${id}" name="${id}" type="${type}" value="${value}" placeholder="${placeholder}" ${invalid ? html`aria-invalid="true" aria-describedby="${id}-err"` : ""} ${html([attrs])}>`;
+
+export const select = ({ id, options, value, label }) => html`<select class="select" id="${id}" name="${id}" ${label ? html`aria-label="${label}"` : ""}>${options.map((o) => {
+  const [v, l] = Array.isArray(o) ? o : [o, o];
+  return html`<option value="${v}" ${v === value ? "selected" : ""}>${l}</option>`;
+})}</select>`;
+
+export const toggle = ({ id, label, checked, action }) => html`<label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}" ${checked ? "checked" : ""} ${action ? html`data-action="${action}"` : ""}><span>${label}</span></label>`;
+
+export const alert = ({ tone = "info", title, body, actions }) => html`<div class="alert alert-${tone}" role="${tone === "danger" ? "alert" : "status"}">
+  ${icon({ warn: "alert-triangle", danger: "alert-circle", info: "info-circle", ok: "circle-check" }[tone])}
+  <div class="grow">${title ? html`<strong>${title}</strong>` : ""}<div>${body}</div></div>${actions ? html`<div class="row">${actions}</div>` : ""}</div>`;
+
+/** Open asks (share requests waiting for you): the web client shows only the count; answering is desktop-only. */
+export const asksNote = (n) => (n ? alert({ tone: "info", title: `${n} open ${n === 1 ? "ask" : "asks"}`, body: "Answer in the desktop app." }) : "");
+
+export const emptyState = ({ icon: ic = "box", title, body, action }) => html`<div class="empty">${icon(ic)}<h3>${title}</h3>${body ? html`<p>${body}</p>` : ""}${action || ""}</div>`;
+
+export const errorState = ({ title = "Could not load this view", body, retry = "retry" }) => html`<div class="empty" role="alert">${icon("alert-triangle")}<h3>${title}</h3>
+  <p>${body || "The KeyConnect API did not answer within 10 seconds. Your data is safe; nothing was changed."}</p>${button({ label: "Try again", icon: "refresh", action: retry })}</div>`;
+
+export const skeletonPanels = (n = 4) => html`<div class="grid grid-4">${Array.from({ length: n }, () => panel({ body: html`<div class="pt-4"><div class="skeleton sk-line w-40"></div><div class="skeleton sk-stat"></div></div>` }))}</div>
+  <div class="grid grid-2 mt-4">${[1, 2].map(() => panel({ body: html`<div class="pt-4"><div class="skeleton sk-line w-30"></div><div class="skeleton sk-block"></div></div>` }))}</div>`;
+
+export const kv = (pairs) => html`<dl class="kv">${pairs.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>`;
+
+export const copyable = (text, label = "Copy") => html`<div class="copyable"><code>${text}</code>${button({ icon: "copy", size: "sm", variant: "ghost", title: label, action: "copy", attrs: `data-copy="${text.replace(/"/g, "&quot;")}"` })}</div>`;
+
+export const pageHead = ({ title, desc, actions }) => html`<header class="page-head"><div><h1>${title}</h1>${desc ? html`<p>${desc}</p>` : ""}</div>${actions ? html`<div class="row wrap">${actions}</div>` : ""}</header>`;
+
+export const modal = ({ title, body, foot, wide }) => html`<div class="overlay" data-action="close-overlay"></div>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" ${wide ? html`data-wide=""` : ""}>
+    <header class="modal-head"><h2 id="modal-title" class="text-lg">${title}</h2>${button({ icon: "x", variant: "ghost", title: "Close", action: "close-overlay" })}</header>
+    <div class="modal-body">${body}</div>${foot ? html`<footer class="modal-foot">${foot}</footer>` : ""}</div>`;
+
+export const drawer = ({ title, sub, body, foot }) => html`<div class="overlay" data-action="close-overlay"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <header class="drawer-head"><div><h2 id="drawer-title" class="text-lg">${title}</h2>${sub ? html`<div class="muted text-sm">${sub}</div>` : ""}</div>
+      ${button({ icon: "x", variant: "ghost", title: "Close", action: "close-overlay" })}</header>
+    <div class="drawer-body">${body}</div>${foot ? html`<footer class="drawer-foot">${foot}</footer>` : ""}</aside>`;
+
+export const steps = (items, current) => html`<ol class="steps">${items.map((s, i) => html`<li data-state="${i < current ? "done" : i === current ? "current" : "todo"}" ${i === current ? html`aria-current="step"` : ""}>${s}</li>`)}</ol>`;
+
+export const timeRange = (current) => segmented([["1h", "1h"], ["24h", "24h"], ["7d", "7d"], ["30d", "30d"]].map(([id, label]) => ({ id, label })), current, "range", "Time range");

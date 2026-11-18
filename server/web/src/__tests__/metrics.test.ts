@@ -1,0 +1,119 @@
+// L1: metrics header, tabs, states and races over the KPI API (spec web-frontend, usage-kpis).
+import { expect, test } from "vitest";
+import { open, text, click, byText, settle } from "./harness";
+
+const scopes = () => [...document.querySelectorAll('[data-action="metrics-scope"]')].map((b) => b.textContent?.trim());
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("member header: Me and My group (platform), note, range and Refresh, no external metrics button", async () => {
+  const mock = await open("/metrics");
+  expect(scopes()).toEqual(["Me", "My group (platform)"]);
+  expect(text()).toContain("You can see only platform.");
+  expect([...document.querySelectorAll('[data-action="range"]')].map((b) => b.textContent)).toEqual(["1h", "24h", "7d", "30d"]);
+  expect(document.querySelector('[data-action="refresh"]')).not.toBeNull();
+  expect(text()).not.toMatch(/Open full metrics/);
+  expect(mock.state.calls).toContain("GET /api/web/kpi/overview?scope=me&range=24h");
+  for (const label of ["Requests", "Tokens", "Cost at list price", "Time to first token, p50", "Top models"]) expect(text()).toContain(label);
+  expect(text()).toContain("1,906");
+});
+
+test("admin: All groups adds a Group filter with every group and sends group_id", async () => {
+  const mock = await open("/metrics/cost", { me: { is_admin: true } });
+  expect(scopes()).toEqual(["Me", "My group (platform)", "All groups"]);
+  expect(text()).toContain("Admins can see every group.");
+  await click(byText('[data-action="metrics-scope"]', "All groups"));
+  const sel = document.getElementById("m-group") as HTMLSelectElement;
+  expect([...sel.options].map((o) => o.text)).toEqual(["All groups", "platform", "data"]);
+  sel.value = "g-data";
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+  expect(mock.state.calls).toContain("GET /api/web/kpi/cost?scope=all&range=24h&group_id=g-data");
+});
+
+test("E427 admin without a group: Me shows You have no group, All groups shows data", async () => {
+  await open("/metrics", { me: { is_admin: true, group: null, group_state: "none" } });
+  expect(text()).toContain("You have no group");
+  expect(text()).not.toContain("1,906");
+  await click(byText('[data-action="metrics-scope"]', "All groups"));
+  expect(text()).not.toContain("You have no group");
+  expect(text()).toContain("1,906");
+});
+
+test("E4013 admin in two groups: My group shows Your account needs exactly one group, All groups works", async () => {
+  await open("/metrics", { me: { is_admin: true, group: null, group_state: "many" } });
+  await click(byText('[data-action="metrics-scope"]', "My group"));
+  expect(text()).toContain("Your account needs exactly one group");
+  await click(byText('[data-action="metrics-scope"]', "All groups"));
+  expect(text()).toContain("1,906");
+});
+
+test("People with scope Me asks to switch; Show my group switches the scope", async () => {
+  const mock = await open("/metrics/people");
+  expect(text()).toContain("Switch to your group");
+  expect(mock.state.calls.some((c) => c.startsWith("GET /api/web/kpi/people"))).toBe(false);
+  await click(byText("button", "Show my group"));
+  expect(mock.state.calls).toContain("GET /api/web/kpi/people?scope=group&range=24h");
+  expect(text()).toContain("Ben Ortiz");
+  expect(text()).toContain("Ana Lima (you)");
+});
+
+test("E430 empty range: Show last 30 days sets 30d and shows the empty state again without looping", async () => {
+  const emptyOverview = (q: Record<string, string>) => ({ status: 200, body: { meta: { scope: q.scope, range: q.range, bucket_s: 60, start: "", end: "", no_group: false },
+    requests: 0, success_rate: null, total_tokens: 0, cache_share: null, cost_usd: 0, cost_change_pct: null, ttft_p50_ms: null, ttft_p95_ms: null,
+    requests_over_time: [], cost_over_time: [], top_models: [], top_people: null } });
+  const mock = await open("/metrics", { overview: emptyOverview });
+  await click(byText('[data-action="range"]', "1h"));
+  expect(text()).toContain("No requests in this time range");
+  await click(byText("button", "Show last 30 days"));
+  expect(document.querySelector('[data-action="range"][aria-pressed="true"]')?.textContent).toBe("30d");
+  expect(text()).toContain("No requests in this time range");
+  await wait(20);
+  expect(mock.state.calls.filter((c) => c.startsWith("GET /api/web/kpi/overview")).length).toBe(3);
+});
+
+test("X403 error state with retry, then data", async () => {
+  let fail = true;
+  await open("/metrics/cost", { cost: (q: Record<string, string>) => (fail ? { status: 500, body: { error: { type: "keyconnect_internal" } } } : undefined) });
+  expect(text()).toContain("Could not load this view");
+  fail = false;
+  // undefined from the override falls back to the fixture
+  await click(byText("button", "Try again"));
+  expect(text()).toContain("Cost by provider");
+});
+
+test("F405 a late 30d answer does not overwrite the 24h panels", async () => {
+  const mock = await open("/metrics");
+  const slow = mock.handle;
+  mock.handle = (m: string, u: string, b: unknown) => (u.includes("range=30d") ? wait(60).then(() => slow(m, u, b)) : slow(m, u, b));
+  (document.querySelector('[data-action="range"][data-value="30d"]') as HTMLElement).click();
+  (document.querySelector('[data-action="range"][data-value="24h"]') as HTMLElement).click();
+  await wait(120);
+  expect(document.querySelector('[data-action="range"][aria-pressed="true"]')?.textContent).toBe("24h");
+  expect(text()).toContain("Last 24h");
+});
+
+test("E426 Performance: insight with attribution and room on the caller's accounts; unmatched model shows no insight", async () => {
+  await open("/metrics/performance");
+  const row = (m: string) => byText("tbody tr", new RegExp(`^${m}`))!.textContent!;
+  expect(row("anthropic/claude-sonnet-4-5")).toMatch(/63/);
+  expect(row("anthropic/claude-sonnet-4-5")).toContain("Ana's Claude Max: 30%");
+  expect(row("anthropic/claude-sonnet-4-5")).toContain("Ben's Claude Pro: 15%");
+  expect(row("kimi/k2")).toContain("No data");
+  expect(byText("a", "Data from Artificial Analysis")?.getAttribute("href")).toBe("https://artificialanalysis.ai");
+});
+
+test("Reliability hides the failover count when retry is off", async () => {
+  await open("/metrics/reliability", { reliability: (q: Record<string, string>) => ({ status: 200, body: { meta: { scope: q.scope, range: q.range, bucket_s: 900, start: "", end: "", no_group: false },
+    success_rate: 0.98, errors: 4, failover_count: null, sticky_rate: 0.9, accounts_in_cooldown: 0, errors_over_time: [] } }) });
+  expect(text()).toContain("Success rate");
+  expect(text()).not.toMatch(/failed over/i);
+});
+
+test("Accounts: split bar labels, Value this month with fee line only when a fee is set", async () => {
+  await open("/metrics/accounts");
+  const row = (l: string) => byText("tbody tr", new RegExp(`^${l}`))!.textContent!.replace(/\s+/g, " ");
+  expect(row("Ana's Claude Max")).toContain("Outside KeyConnect 8%");
+  expect(row("Ana's Claude Max")).toContain("for $200.00 fee");
+  expect(row("Team OpenAI key")).toContain("$96.10");
+  expect(row("Team OpenAI key")).not.toContain("fee");
+});

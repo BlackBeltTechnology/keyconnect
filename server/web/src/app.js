@@ -1,0 +1,220 @@
+// KeyConnect web client: history router, app state, shell, event delegation (ported from mockups/web/js/app.js).
+// Every page needs a session: GET /api/web/me first; a 401 sends the browser to Keycloak (client.signIn).
+import { html, toString } from "./lib/html.js";
+import { mountCharts, destroyCharts } from "./lib/charts.js";
+import { applyStyles } from "./lib/dom.js";
+import { icon, button, avatar, errorState, modal, table, emptyState } from "./components/ui.js";
+import { api, setCsrf, browser } from "./api/client.js";
+import * as metrics from "./views/metrics.js";
+import * as download from "./views/download.js";
+import * as apiAccess from "./views/api.js";
+
+/* Theme preference: "system" (default) follows the OS light/dark setting (and "more contrast" → high contrast). */
+const mqLight = matchMedia("(prefers-color-scheme: light)"), mqMore = matchMedia("(prefers-contrast: more)");
+export const resolveTheme = (pref) => (pref === "system" ? (mqMore.matches ? "contrast" : mqLight.matches ? "light" : "dark") : pref);
+
+export const state = {
+  theme: localStorage.getItem("kc-theme-pref") || "system",
+  me: null, page: { status: "loading" }, range: "24h", nav: "closed", overlay: null, toasts: [], ui: {},
+};
+
+// Built on first use: views import app.js too, so their exports are not ready while this module evaluates.
+let ROUTES = null;
+const routes = () => (ROUTES ??= {
+  "/download": { view: download.view, load: download.load, title: "Desktop app" },
+  "/api-access": { view: apiAccess.view, load: apiAccess.load, title: "API access" },
+  "/metrics": { ...metrics.page("overview"), title: "Overview", section: "Metrics" },
+  "/metrics/cost": { ...metrics.page("cost"), title: "Cost and tokens", section: "Metrics" },
+  "/metrics/performance": { ...metrics.page("performance"), title: "Performance", section: "Metrics" },
+  "/metrics/reliability": { ...metrics.page("reliability"), title: "Reliability", section: "Metrics" },
+  "/metrics/accounts": { ...metrics.page("accounts"), title: "Accounts", section: "Metrics" },
+  "/metrics/people": { ...metrics.page("people"), title: "People", section: "Metrics" },
+});
+const REDIRECTS = { "/": "/metrics", "/api": "/api-access" }; // `/api`: old mockup path (the server also answers 301)
+const NOT_FOUND = {
+  title: "Not found",
+  view: () => html`<div class="empty"><h3>Page not found</h3><p>This address does not exist.</p><a class="btn" href="/metrics">Go to overview</a></div>`,
+};
+
+const NAV_USER = [
+  ["/metrics", "Overview", "layout-dashboard"], ["/metrics/cost", "Cost and tokens", "coins"], ["/metrics/performance", "Performance", "bolt"],
+  ["/metrics/reliability", "Reliability", "shield-check"], ["/metrics/accounts", "Accounts", "gauge"], ["/metrics/people", "People", "users"],
+];
+
+export const path = () => location.pathname.replace(/\/+$/, "") || "/";
+const route = () => routes()[path()] || NOT_FOUND;
+
+function shell(meta, body) {
+  const current = path();
+  const me = state.me;
+  const navLink = ([href, label, ic]) => {
+    const active = href === current;
+    const count = href === "/download" && me.open_asks ? me.open_asks : null; // open asks are answered in the desktop app (web shows the count only)
+    return html`<a class="nav-link" href="${href}" ${active ? html`aria-current="page"` : ""}>${icon(ic)}<span>${label}</span>${count ? html`<span class="count badge badge-accent" title="${count} open asks. Answer in the desktop app">${count}<span class="sr-only"> open asks</span></span>` : ""}</a>`;
+  };
+  const crumbs = html`${meta.section ? html`<span>${meta.section}</span>${icon("chevron-right", "icon-sm")}` : ""}<strong>${meta.title}</strong>`;
+  return html`<a class="skip-link" href="#main">Skip to content</a>
+  <div class="shell" data-nav="${state.nav}">
+    <nav class="sidebar" aria-label="Main">
+      <a class="brand" href="/metrics"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
+      ${navLink(["/api-access", "API access", "key"])}${navLink(["/download", "Desktop app", "device-desktop"])}
+      <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
+      <div class="sidebar-foot stack gap-2">
+        <div class="row p-2">${avatar(me.name)}<div class="grow text-sm"><div>${me.name}</div>
+          <div class="faint text-xs">${me.is_admin ? "Administrator" : "Member"} · Keycloak</div></div>
+          ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", action: "sign-out" })}</div>
+        ${button({ label: "Signed-in devices", icon: "device-desktop", variant: "ghost", size: "sm", action: "devices" })}
+      </div>
+    </nav>
+    <div class="main">
+      <header class="topbar">
+        <button type="button" class="btn btn-ghost btn-icon menu-btn" data-action="toggle-nav" aria-label="Open navigation">${icon("menu-2")}</button>
+        <div class="crumbs">${crumbs}</div>
+        <div class="demo-bar">${themeButton()}</div>
+      </header>
+      <main id="main" class="content" tabindex="-1">${body}</main>
+    </div>
+  </div>`;
+}
+
+const THEME_ORDER = ["system", "light", "dark", "contrast"];
+const THEME_NAME = { system: "System", light: "Light", dark: "Dark", contrast: "High contrast" };
+const THEME_ICON = { system: "device-desktop", light: "sun", dark: "moon", contrast: "palette" };
+/** One button cycles System → Light → Dark → High contrast. Its label says the current and the next theme. */
+export function themeButton() {
+  const next = THEME_ORDER[(THEME_ORDER.indexOf(state.theme) + 1) % THEME_ORDER.length];
+  const now = state.theme === "system" ? `System (${THEME_NAME[resolveTheme("system")].toLowerCase()})` : THEME_NAME[state.theme];
+  return button({ icon: THEME_ICON[state.theme], variant: "ghost", title: `Theme: ${now}. Switch to ${THEME_NAME[next].toLowerCase()}`, action: "cycle-theme" });
+}
+[mqLight, mqMore].forEach((m) => m.addEventListener("change", () => { if (state.theme === "system") render(); }));
+
+export function render() {
+  destroyCharts();
+  document.documentElement.dataset.theme = resolveTheme(state.theme);
+  const root = document.getElementById("app");
+  if (!state.me) { root.innerHTML = ""; return; } // nothing before the session is known
+  const r = route();
+  document.title = `${r.title} · KeyConnect`;
+  root.innerHTML = toString(shell(r, r.view({ state, page: state.page })));
+  document.getElementById("overlay-root").innerHTML = state.overlay ? toString(state.overlay()) : "";
+  document.getElementById("toast-root").innerHTML = toString(html`${state.toasts.map((t) => html`<div class="toast" role="status">${icon(t.icon || "circle-check")}<div class="grow"><strong>${t.title}</strong>${t.body ? html`<div class="muted">${t.body}</div>` : ""}</div></div>`)}`);
+  applyStyles(document.body);
+  requestAnimationFrame(mountCharts);
+  if (state.overlay) document.querySelector(".modal, .drawer")?.querySelector("input, select, button:not([data-action='close-overlay'])")?.focus();
+}
+
+let seq = 0, ctrl = null;
+/** (Re)loads the current page: the user (open asks count on every page load) and the page's data. Late answers are dropped. */
+let loaded = null;
+export async function load() {
+  const r = route();
+  loaded = path();
+  ctrl?.abort();
+  ctrl = new AbortController();
+  const my = ++seq;
+  state.page = { status: "loading" };
+  render();
+  const [me, data] = await Promise.allSettled([api.me(), r.load ? r.load(ctrl.signal) : Promise.resolve(null)]);
+  if (my !== seq) return;
+  if (me.status === "rejected") {
+    if (me.reason.status === 401) return; // on its way to Keycloak
+  } else {
+    state.me = me.value;
+    setCsrf(me.value.csrf_token);
+  }
+  if (!state.me) { document.getElementById("app").innerHTML = toString(errorState({})); return; }
+  if (data.status === "rejected" && data.reason.status === 401) return;
+  state.page = data.status === "fulfilled" ? { status: "ok", data: data.value } : { status: "error", error: data.reason };
+  render();
+}
+
+export function navigate(to, { replace = false } = {}) {
+  history[replace ? "replaceState" : "pushState"](null, "", to);
+  state.nav = "closed"; state.overlay = null;
+  start();
+  window.scrollTo(0, 0);
+}
+
+function start() {
+  const to = REDIRECTS[path()];
+  if (to) { history.replaceState(null, "", to + location.search); }
+  return load();
+}
+
+let onClose = null;
+export const openOverlay = (fn, closed = null) => { state.overlay = fn; onClose = closed; render(); };
+export const closeOverlay = () => { state.overlay = null; const fn = onClose; onClose = null; render(); fn?.(); };
+export const toast = (title, body, ic) => {
+  const t = { title, body, icon: ic }; state.toasts.push(t); render();
+  setTimeout(() => { state.toasts = state.toasts.filter((x) => x !== t); render(); }, 5000);
+};
+
+/** Account menu: desktop app sessions (Keycloak offline sessions of the desktop client): label and last use only. */
+export const ago = (iso) => {
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+};
+const devicesModal = () => modal({ title: "Signed-in devices", wide: true, body: html`<div class="stack">
+  <p class="muted text-sm">Desktop apps signed in to your account. Revoke one you don't recognise or no longer use; it must sign in again.</p>
+  ${state.ui.devices === undefined ? html`<div class="skeleton sk-line w-40"></div>` : state.ui.devices === null ? errorState({ retry: "devices" }) : table({ caption: "Signed-in devices", columns: [
+    { label: "Device", render: (d) => html`<span>${d.label}</span>` },
+    { label: "Last active", render: (d) => ago(d.last_seen_at) },
+    { label: "", align: "right", render: (d) => button({ label: "Revoke", size: "sm", variant: "ghost", action: "device-revoke", attrs: `data-id="${d.id}"` }) },
+  ], rows: state.ui.devices, empty: emptyState({ icon: "device-desktop", title: "No signed-in devices", body: "Sign in from the desktop app to see it here.", action: html`<a class="btn" href="/download">Get the desktop app</a>` }) })}</div>` });
+
+const ACTIONS = {
+  devices: async () => {
+    state.ui.devices = undefined; openOverlay(devicesModal);
+    try { state.ui.devices = await api.devices(); } catch { state.ui.devices = null; }
+    if (state.overlay === devicesModal) render();
+  },
+  "device-revoke": async (el) => {
+    const d = state.ui.devices.find((x) => x.id === el.dataset.id);
+    try { await api.revokeDevice(d.id); } catch { toast("Could not revoke the device", "Nothing was changed. Try again.", "alert-triangle"); return; }
+    state.ui.devices = state.ui.devices.filter((x) => x !== d);
+    toast("Device signed out", `${d.label} stops working within 5 minutes and must sign in again.`, "circle-x");
+  },
+  "toggle-nav": () => { state.nav = state.nav === "open" ? "closed" : "open"; render(); },
+  "cycle-theme": () => { state.theme = THEME_ORDER[(THEME_ORDER.indexOf(state.theme) + 1) % THEME_ORDER.length]; localStorage.setItem("kc-theme-pref", state.theme); render(); },
+  "close-overlay": closeOverlay,
+  range: (el) => { state.range = el.dataset.value; load(); },
+  refresh: () => load(),
+  retry: () => load(),
+  copy: (el) => { navigator.clipboard?.writeText(el.dataset.copy); toast("Copied to clipboard"); },
+  "sign-out": async () => { const r = await api.logout(); browser.go(r.end_session_url); },
+};
+
+/** Same-origin page links are handled by the router; API, download and update paths load normally. */
+const isPageLink = (a, e) => a && !a.hasAttribute("download") && !a.target && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0
+  && /^\/(?!\/|api\/|downloads\/|updates\/|auth\/)/.test(a.getAttribute("href") || "");
+
+/** Page actions are looked up at call time (the view modules finish loading after this one). */
+const action = (name) => ACTIONS[name] || metrics.actions[name] || download.actions[name] || apiAccess.actions[name];
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-action]");
+  if (el) {
+    if (el.tagName === "INPUT" && el.type === "checkbox") return; // handled on change
+    const fn = action(el.dataset.action);
+    if (fn) { e.preventDefault(); fn(el, e); }
+    return;
+  }
+  const a = e.target.closest("a[href]");
+  if (isPageLink(a, e)) { e.preventDefault(); navigate(a.getAttribute("href")); }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.overlay) closeOverlay(); });
+document.addEventListener("submit", (e) => {
+  const form = e.target.closest("form[data-form]"); if (!form) return;
+  e.preventDefault(); action(form.dataset.form)?.(form, e);
+});
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.id === "m-group") { action("metrics-group")(el); return; }
+  const fn = (el.dataset.change && action(el.dataset.change)) || (el.dataset.action && action(el.dataset.action));
+  if (fn) fn(el, e);
+});
+window.addEventListener("popstate", () => { if (path() === loaded) return; state.nav = "closed"; state.overlay = null; start(); }); // same path: in-page #anchor
+let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(render, 200); });
+
+/** Boot: loads the current page. Returns when the first load settles (tests await it). */
+export const boot = () => start();

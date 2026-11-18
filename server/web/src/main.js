@@ -1,2 +1,4 @@
-// Web client entry. The views are ported from mockups/web in the web-frontend group.
-document.getElementById("app").innerHTML = "<h1>KeyConnect</h1>";
+// Web client entry: boots the router (src/app.js).
+import { boot } from "./app.js";
+
+boot();
