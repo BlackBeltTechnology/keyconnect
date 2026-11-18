@@ -146,3 +146,117 @@ def test_unsupported_input_type_refused_with_zero_upstream_calls(kc, fake, bad):
     assert r.status_code == 400, r.text
     assert bad in r.text
     assert fake.requests() == []
+
+
+def _item(t: str, **kw) -> dict:
+    return {"type": t, "id": f"{t}_1", **kw}
+
+
+# One sample per Responses input item type of the dialect schema (schema coverage meta-test, 4.22).
+NATIVE_SHAPES: dict[str, dict] = {
+    "message": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]},
+    "item_reference": {"type": "item_reference", "id": "msg_1"},
+    "function_call": {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "f", "arguments": "{}"},
+    "function_call_output": {"type": "function_call_output", "call_id": "c1", "output": "ok"},
+    "reasoning": _item("reasoning", summary=[], encrypted_content="enc"),
+    "computer_call": _item("computer_call", call_id="c2", action={"type": "screenshot"}, status="completed"),
+    "computer_call_output": {"type": "computer_call_output", "call_id": "c2", "output": {"type": "x"}},
+    "web_search_call": _item("web_search_call", status="completed", action={"type": "search", "query": "q"}),
+    "file_search_call": _item("file_search_call", queries=["q"], status="completed"),
+    "local_shell_call": _item("local_shell_call", call_id="c3", action={"type": "exec", "command": ["ls"]}),
+    "local_shell_call_output": _item("local_shell_call_output", output="ok"),
+    "shell_call": _item("shell_call", call_id="c4", action={"commands": ["ls"]}),
+    "shell_call_output": {"type": "shell_call_output", "call_id": "c4", "output": []},
+    "apply_patch_call": _item("apply_patch_call", call_id="c5", operation={"type": "delete_file", "path": "a"}),
+    "apply_patch_call_output": {"type": "apply_patch_call_output", "call_id": "c5", "status": "completed"},
+    "mcp_call": _item("mcp_call", server_label="s", name="t", arguments="{}"),
+    "mcp_list_tools": _item("mcp_list_tools", server_label="s", tools=[]),
+    "mcp_approval_request": _item("mcp_approval_request", server_label="s", name="t", arguments="{}"),
+    "mcp_approval_response": {"type": "mcp_approval_response", "approval_request_id": "a1", "approve": True},
+    "image_generation_call": _item("image_generation_call", status="completed", result=None),
+    "code_interpreter_call": _item("code_interpreter_call", code="1", container_id="k", status="completed"),
+    "custom_tool_call": _item("custom_tool_call", call_id="c6", name="t", input="x"),
+    "custom_tool_call_output": {"type": "custom_tool_call_output", "call_id": "c6", "output": "ok"},
+    "tool_search_call": _item("tool_search_call", call_id="c7", arguments={}),
+    "tool_search_output": _item("tool_search_output", call_id="c7", tools=[]),
+    "additional_tools": _item("additional_tools", tools=[]),
+    "compaction": _item("compaction", encrypted_content="enc"),
+    "compaction_trigger": {"type": "compaction_trigger"},
+    "configuration_update": _item("configuration_update"),
+    "program": _item("program", call_id="c8"),
+    "program_output": {"type": "program_output", "call_id": "c8", "output": "ok"},
+}
+BRIDGED_SHAPES = dict(NATIVE_SHAPES)
+
+
+def test_native_input_items_reach_the_provider_unchanged(kc, fake):
+    # 4.22: native family (openai/*): every schema item type is forwarded as sent
+    ben = kc.user("ben", "platform")
+    kc.account("A", kc.id("ana"), "platform")
+    for t, item in NATIVE_SHAPES.items():
+        r = post("/v1/responses", kc.key(ben), {"model": kc.model, "input": [{"role": "user", "content": "q"}, item]})
+        assert r.status_code == 200, (t, r.text)
+        assert upstream(fake, "/v1/responses")[-1]["input"][-1] == item, t
+
+
+def test_unbridged_input_items_refused_with_zero_upstream_calls(kc, fake):
+    # 4.22 / 4.17: bridged family (Claude): every type outside the bridge -> 400 naming it, nothing sent
+    ben = kc.user("ben", "platform")
+    claude(kc)
+    for t, item in BRIDGED_SHAPES.items():
+        if t in ("message", "function_call", "function_call_output", "reasoning"):
+            continue
+        r = post("/v1/responses", kc.key(ben), {"model": kc.model, "input": [{"role": "user", "content": "q"}, item]})
+        assert r.status_code == 400 and t in r.text, (t, r.text)
+    assert fake.requests() == []
+
+
+def test_bridged_items_carried_to_claude(kc, fake):
+    # 4.22: message, reasoning (signed thinking), function_call and function_call_output cross the Responses bridge
+    ben = kc.user("ben", "platform")
+    c = claude(kc)
+    tool = {"type": "function", "name": "lookup", "parameters": {"type": "object", "properties": {}}}
+    fake.set(
+        c,
+        body={
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude",
+            "content": [
+                {"type": "thinking", "thinking": "plan", "signature": SIG},
+                {"type": "tool_use", "id": "toolu_1", "name": "lookup", "input": {}},
+            ],
+            "stop_reason": "tool_use",
+            "usage": {"input_tokens": 5, "output_tokens": 5},
+        },
+    )
+    turn1 = [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "q1"}]}]
+    body = {"model": kc.model, "input": turn1, "tools": [tool]}
+    body["include"] = ["reasoning.encrypted_content"]
+    r = post("/v1/responses", kc.key(ben), body)
+    assert r.status_code == 200, r.text
+    out = r.json()["output"]
+    assert {o["type"] for o in out} >= {"reasoning", "function_call"}, out
+    fake.set(c, body={**fake_text_answer()})
+    replay = [*turn1, *out, {"type": "function_call_output", "call_id": "toolu_1", "output": "r1"}]
+    r = post("/v1/responses", kc.key(ben), {**body, "input": replay})
+    assert r.status_code == 200, r.text
+    sent = upstream(fake, "/v1/messages")[-1]["messages"]
+    assistant = next(m for m in sent if m["role"] == "assistant")["content"]
+    assert {"type": "thinking", "thinking": "plan", "signature": SIG} in assistant
+    assert any(b.get("type") == "tool_use" and b.get("id") == "toolu_1" for b in assistant)
+    results = [b for m in sent if m["role"] == "user" and isinstance(m["content"], list) for b in m["content"]]
+    assert any(b.get("type") == "tool_result" and b.get("tool_use_id") == "toolu_1" for b in results)
+
+
+def fake_text_answer() -> dict:
+    return {
+        "id": "msg_2",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude",
+        "content": [{"type": "text", "text": "done"}],
+        "stop_reason": "end_turn",
+        "usage": {"input_tokens": 5, "output_tokens": 5},
+    }

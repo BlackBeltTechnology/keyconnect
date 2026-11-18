@@ -24,11 +24,12 @@ def test_e182_unsupported_content_type_named(bad):
 
 
 def test_unknown_or_unbridged_item_types_refused():
-    for t, family in (("foo_bar", "openai"), ("computer_call_output", "anthropic")):
+    for t, family in (("foo_bar", "anthropic"), ("computer_call_output", "anthropic")):
         with pytest.raises(cap.Unsupported) as ei:
             cap.check({"input": [{"type": t, "call_id": "c"}]}, R, family)
         assert ei.value.type_name == t
-    cap.check({"input": [{"type": "computer_call_output", "call_id": "c"}]}, R, "openai")  # native
+    for t in ("computer_call_output", "foo_bar"):  # native: forwarded as sent
+        cap.check({"input": [{"type": t, "call_id": "c"}]}, R, "openai")
 
 
 def test_pi_shapes_pass():

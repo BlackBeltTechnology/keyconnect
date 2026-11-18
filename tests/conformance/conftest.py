@@ -3,11 +3,13 @@
 import json
 import pathlib
 import subprocess
+import sys
 
 import pytest
 from kcfixtures import *  # noqa: F403  (stack, master_key, fake, fake_deployment, litellm_admin, clock)
 
 HERE = pathlib.Path(__file__).parent
+sys.path.insert(0, str(HERE))  # schema_coverage + shared shapes for the meta-test (importlib mode)
 
 
 @pytest.fixture

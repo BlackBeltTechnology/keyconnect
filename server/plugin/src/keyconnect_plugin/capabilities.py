@@ -4,11 +4,13 @@
 The family is the model prefix (`anthropic/...`). Native families get the client's dialect forwarded as is by
 LiteLLM (OpenAI Responses/Chat to an `openai/*` or `chatgpt/*` deployment), so nothing can be dropped on the way;
 bridged families go through LiteLLM's Responses -> Chat bridge or a Chat transform, which takes only the item and
-content types below. An item or content type outside the table is refused with 400 naming it; nothing is sent.
+content types below. For a bridged family an item or content type outside the table is refused with 400 naming
+it; nothing is sent. Native families are not checked (forwarded as sent; conformance checks every schema type).
 `drift(table, catalog)` keeps the table in line with the catalog's per-model input flags (CI, 4.18).
 """
 
 import logging
+import typing
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -16,30 +18,20 @@ from keyconnect_plugin.events import Dialect
 
 log = logging.getLogger("keyconnect")
 
-# Responses input item types OpenAI documents; anything else is unknown everywhere.
-RESPONSES_ITEMS = frozenset(
-    {
-        "message",
-        "function_call",
-        "function_call_output",
-        "reasoning",
-        "item_reference",
-        "computer_call",
-        "computer_call_output",
-        "web_search_call",
-        "file_search_call",
-        "local_shell_call",
-        "local_shell_call_output",
-        "mcp_call",
-        "mcp_list_tools",
-        "mcp_approval_request",
-        "mcp_approval_response",
-        "image_generation_call",
-        "code_interpreter_call",
-        "custom_tool_call",
-        "custom_tool_call_output",
-    }
-)
+
+def sdk_item_types() -> frozenset[str]:
+    """Responses input item types of the OpenAI SDK pinned with LiteLLM (the dialect schema), plus `item_reference`."""
+    from openai.types.responses import response_input_item_param as m
+
+    out = {"item_reference"}
+    for variant in typing.get_args(m.ResponseInputItemParam):
+        t = typing.get_type_hints(variant).get("type")
+        out.update(x for x in typing.get_args(t) if isinstance(x, str))
+    return frozenset(out)
+
+
+# The dialect schema (schema coverage meta-test). Native families forward every type; bridged ones take BRIDGED_ITEMS.
+RESPONSES_ITEMS = sdk_item_types()
 BRIDGED_ITEMS = frozenset({"message", "function_call", "function_call_output", "reasoning"})
 # Content types (Responses names; Chat parts map onto them through CHAT_PARTS).
 ALL_CONTENT = frozenset({"input_text", "output_text", "refusal", "input_image", "input_file", "input_audio"})
@@ -122,7 +114,8 @@ def check(data: Mapping[str, Any], dialect: Dialect, family: str) -> None:
     """Raise `Unsupported` for the first input item or content type the family's table lacks."""
     if dialect is Dialect.MESSAGES:
         return  # Anthropic-native clients (Claude Code); top-level field guard: see the build log
-    native = family in NATIVE
+    if family in NATIVE:
+        return  # forwarded as sent: the provider answers for its own dialect (conformance proves it per type)
     content_ok = CONTENT.get(family, TEXT)
     if dialect is Dialect.RESPONSES:
         items = data.get("input")
@@ -132,7 +125,7 @@ def check(data: Mapping[str, Any], dialect: Dialect, family: str) -> None:
             if not isinstance(item, dict):
                 continue
             t = str(item.get("type") or ("message" if "role" in item else ""))
-            if t not in (RESPONSES_ITEMS if native else BRIDGED_ITEMS):
+            if t not in BRIDGED_ITEMS:
                 raise Unsupported(t, family)
             for ct in _content_types(item.get("content"), chat=False):
                 if ct not in content_ok:
