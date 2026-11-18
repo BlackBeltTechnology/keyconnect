@@ -17,7 +17,8 @@ def post(path: str, key: str, body: dict, **headers) -> httpx.Response:
     return httpx.post(f"{URL}{path}", headers={"Authorization": f"Bearer {key}", **headers}, json=body, timeout=60)
 
 
-def claude(kc, name: str = "C") -> str:
+def claude(kc, name: str = "C", model: str = "{aid}") -> str:
+    """A Claude account; `model` is the upstream model (default: the account id)."""
     owner = kc.id("ana")
     return kc.account(
         name,
@@ -25,7 +26,7 @@ def claude(kc, name: str = "C") -> str:
         "platform",
         family="anthropic",
         provider="anthropic",
-        litellm_params={"model": "anthropic/{aid}", "api_base": FAKE_ROOT, "api_key": "fake"},
+        litellm_params={"model": f"anthropic/{model}", "api_base": FAKE_ROOT, "api_key": "fake"},
     )
 
 
