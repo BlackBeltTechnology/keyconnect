@@ -25,9 +25,11 @@ from litellm.router import CustomRoutingStrategyBase
 
 from keyconnect_plugin import (
     aliases,
+    capabilities,
     convkey,
     failure,
     guard,
+    logscrub,
     quota,
     quota_headers,
     routing,
@@ -53,6 +55,7 @@ from keyconnect_plugin.ledger.ops import HEARTBEAT_EVERY_S, Ledger, RoomTaken
 
 log = logging.getLogger("keyconnect")
 thinking_guard.install()  # D2: no stripped-thinking retry inside LiteLLM's /v1/messages handler (4.10)
+logscrub.install()  # WP-websec: provider error text (may echo the prompt) out of every log line (E165)
 CTX_MAX_AGE_S = 3600
 REFRESH_ASK_TTL_S = 60
 RACE_TRIES = 8  # decide + atomic reserve attempts when concurrent holds take the room (7.52)
@@ -200,6 +203,7 @@ class KeyConnectHandler(CustomLogger):
             data["model"] = bare_to_prefixed(str(data["model"]), _families())
         key_hash = str(getattr(user_api_key_dict, "api_key", None) or getattr(user_api_key_dict, "token", ""))
         conv = await self._conversation(data, key_hash)
+        _check_input(data)
         cid = str(data.get("litellm_call_id") or "")
         self._prune()
         self.ctx[cid] = Ctx(
@@ -596,6 +600,20 @@ def _weighted(model: str, usage: dict[str, int], cost_usd: float) -> float:
     if cost_usd > 0 and price > 0:
         return cost_usd / price
     return float(usage["input"] + usage["output"] + usage["cache_read"])
+
+
+def _check_input(data: dict[str, Any]) -> None:
+    """No silent drops: input types against the capability table (400 naming the type), then the ignorable-fields
+    allowlist (after the conversation key read `prompt_cache_key`)."""
+    model = str(data.get("model") or "")
+    if "/" not in model:
+        return
+    family, dialect = model.split("/", 1)[0], dialect_of(data)
+    try:
+        capabilities.check(data, dialect, family)
+    except capabilities.Unsupported as e:
+        raise failure.refusal(400, "keyconnect_bad_request", str(e)) from None
+    capabilities.apply_ignorable(data, dialect, family)
 
 
 def _families() -> set[str] | None:

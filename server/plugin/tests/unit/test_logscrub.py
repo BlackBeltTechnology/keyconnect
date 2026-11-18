@@ -1,0 +1,82 @@
+"""Provider error text (which may echo the prompt) never reaches a log line from inside LiteLLM (E165, task 3.57;
+WP-websec, parent-approved file in the plugin)."""
+
+import io
+import json
+import logging
+
+import pytest
+from keyconnect_plugin import logscrub
+
+MARKER = "MARKER-7f3c"
+
+
+class ProviderError(Exception):
+    pass
+
+
+def provider_failure() -> BaseException:
+    try:
+        try:
+            raise ProviderError(f"Error code: 400 - {{'error': {{'message': 'bad request: say {MARKER}'}}}}")
+        except ProviderError as e:
+            raise RuntimeError(
+                f"litellm.BadRequestError: OpenAIException - bad request: say {MARKER}\n"
+                f"more echoed text {MARKER}\n\nLiteLLM: model group 'g' failed"
+            ) from e
+    except RuntimeError as e:
+        return e
+
+
+@pytest.fixture
+def capture():
+    logscrub.install()
+    buf = io.StringIO()
+    handler = logging.StreamHandler(buf)  # attached after install: still covered
+    handler.setFormatter(logging.Formatter("%(name)s %(message)s"))
+    log = logging.getLogger("LiteLLM Proxy")
+    log.addHandler(handler)
+    log.setLevel(logging.DEBUG)
+    yield log, buf
+    log.removeHandler(handler)
+
+
+def test_provider_text_is_redacted_from_message_and_stacktrace(capture):
+    log, buf = capture
+    err = provider_failure()
+    log.error("_handle_llm_api_exception(): Exception occured - litellm_call_id=c1 - %s", err, exc_info=err)
+    out = buf.getvalue()
+    assert MARKER not in out
+    assert "litellm_call_id=c1" in out and "OpenAIException - [provider message redacted]" in out
+    assert "Error code: 400 - [provider message redacted]" in out and "RuntimeError" in out
+    assert "LiteLLM: model group 'g' failed" in out  # text after the provider message is kept
+
+
+def test_json_formatter_reads_the_scrubbed_exc_text(capture):
+    log, _buf = capture
+    seen: list[dict] = []
+
+    class Json(logging.Formatter):  # LiteLLM's JsonFormatter: `record.exc_text or self.formatException(...)`
+        def format(self, record):
+            seen.append({"message": record.getMessage(), "stacktrace": record.exc_text or ""})
+            return json.dumps(seen[-1])
+
+    log.handlers[-1].setFormatter(Json())
+    err = provider_failure()
+    log.error("acompletion(model=m) Exception %s", err, exc_info=err)
+    assert seen and MARKER not in json.dumps(seen) and seen[0]["stacktrace"]
+
+
+def test_records_are_never_dropped_and_other_lines_unchanged(capture):
+    log, buf = capture
+    log.info("routed %s to %s", "req-1", "acct-9")
+    log.warning("quota at %d%%", 80)
+    out = buf.getvalue().splitlines()
+    assert out == ["LiteLLM Proxy routed req-1 to acct-9", "LiteLLM Proxy quota at 80%"]
+
+
+def test_install_is_idempotent():
+    logscrub.install()
+    factory = logging.getLogRecordFactory()
+    logscrub.install()
+    assert logging.getLogRecordFactory() is factory
