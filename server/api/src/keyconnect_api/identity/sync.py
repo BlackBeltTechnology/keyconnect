@@ -193,18 +193,36 @@ class Sync:
         await self.seats()  # seats are re-checked on every full sync
         return report
 
+    async def tick(self, interval_s: float = INTERVAL_S, retry_s: float = RETRY_S) -> float:
+        """One full sync + reconcile; returns the wait before the next one. Keycloak unreachable changes
+        nothing (last state and rules stay) and keeps one `keycloak_unreachable` alert open until a sync works."""
+        try:
+            report = await self.full()
+            log.info("membership sync: %d users, %d changed", report.users, len(report.changed))
+            await self._keycloak_alert(None)
+            await self.reconcile()
+        except KeycloakUnavailable as e:
+            log.error("membership sync skipped, Keycloak unavailable: %s", e)
+            await self._keycloak_alert(str(e))
+            return min(retry_s, interval_s)
+        except Exception:
+            log.exception("membership sync failed")
+            return min(retry_s, interval_s)
+        return interval_s
+
+    async def _keycloak_alert(self, error: str | None) -> None:
+        async with self.sessions() as session:
+            if error is not None:
+                await alert(session, "keycloak_unreachable", {"error": error[:500]})
+            else:
+                q = select(OperatorAlert).where(
+                    OperatorAlert.incident == "keycloak_unreachable", OperatorAlert.resolved_at.is_(None)
+                )
+                for a in (await session.execute(q)).scalars():
+                    a.resolved_at = store.now()
+            await session.commit()
+
     async def run_forever(self, interval_s: float = INTERVAL_S, retry_s: float = RETRY_S) -> None:
         """Full sync every `interval_s`; after a failure (e.g. Keycloak still starting) retry after `retry_s`."""
         while True:
-            wait = interval_s
-            try:
-                report = await self.full()
-                log.info("membership sync: %d users, %d changed", report.users, len(report.changed))
-                await self.reconcile()
-            except KeycloakUnavailable as e:
-                log.warning("membership sync skipped, Keycloak unavailable: %s", e)
-                wait = min(retry_s, interval_s)
-            except Exception:
-                log.exception("membership sync failed")
-                wait = min(retry_s, interval_s)
-            await asyncio.sleep(wait)
+            await asyncio.sleep(await self.tick(interval_s, retry_s))

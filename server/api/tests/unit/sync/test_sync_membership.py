@@ -314,3 +314,28 @@ async def test_revoke_with_litellm_down_keeps_key_active(sync, keycloak, fake_li
 async def test_unknown_user_resolves_none(sessions):
     async with sessions() as s:
         assert await store.resolve(str(uuid.uuid4()), s) is None
+
+
+async def test_keycloak_unreachable_keeps_state_and_opens_one_alert(sync, keycloak, sessions):
+    """X143 L1 half (5.85): Keycloak down during sync -> nothing changes, 1 open alert, resolved once back."""
+    from keyconnect_api.db.models import GroupSharingRules, OperatorAlert
+    from sqlalchemy import select
+
+    keycloak.group("G1", "platform", sharing='{"highestLimit": 70}')
+    keycloak.user("ana", "G1")
+    assert await sync.tick() == 300
+    keycloak.down = True
+    assert await sync.tick() == 30
+    assert await sync.tick() == 30
+
+    async def alerts():
+        async with sessions() as s:
+            q = select(OperatorAlert).where(OperatorAlert.incident == "keycloak_unreachable")
+            return list((await s.execute(q)).scalars())
+
+    assert [a.resolved_at for a in await alerts()] == [None]
+    async with sessions() as s:
+        assert (await s.get(GroupSharingRules, "G1")).rules["highestLimit"] == 70
+    keycloak.down = False
+    await sync.tick()
+    assert all(a.resolved_at is not None for a in await alerts())

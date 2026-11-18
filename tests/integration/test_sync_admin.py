@@ -5,12 +5,13 @@ same code. Admin-role state is reset first so the 5-seat cap is not filled by ea
 """
 
 import json
+import subprocess
 from datetime import datetime, timedelta
 
 import httpx
 import pytest
 import redis
-from kcstack import REDIS_KC_PORT, wait_until
+from kcstack import COMPOSE, REDIS_KC_PORT, ROOT, wait_until
 from test_sync_events import admin_client, full_sync, mirror_group, new_group
 from test_sync_keys import _member, _py, models_status, route
 
@@ -147,3 +148,45 @@ def test_restore_attributes_the_admin_within_two_minutes(kc, rkc, litellm_admin)
     near_audit = json.loads(_py(AUDIT, near["id"], "reconcile.restore"))
     assert near_audit["actors"] == ["adm-near"] and near_audit["refused"] == ["update", "delete"]
     assert json.loads(_py(AUDIT, far["id"], "reconcile.restore"))["actors"] == ["unknown admin (LiteLLM admin site)"]
+
+
+RULES = """
+import asyncio, json, sys
+from sqlalchemy import select
+from keyconnect_api.db.models import GroupSharingRules, OperatorAlert
+from keyconnect_api.identity import service, store
+gid, tick = sys.argv[1:3]
+async def main():
+    if tick == "1":
+        await service.get().tick()
+    async with store.sessions()() as s:
+        row = await s.get(GroupSharingRules, gid)
+        q = select(OperatorAlert.incident).where(OperatorAlert.resolved_at.is_(None))
+        alerts = list((await s.execute(q)).scalars())
+    print(json.dumps({"rules": row.rules if row else None, "alerts": alerts}))
+asyncio.run(main())
+"""
+
+
+def _sharing(kc, gid: str, name: str, raw: str) -> None:
+    kc.put(f"/groups/{gid}", json={"name": name, "attributes": {"keyconnect.sharing": [raw]}}).raise_for_status()
+
+
+def test_unparseable_rules_and_keycloak_down_keep_last_valid_rules(kc):
+    """X143 (5.85): unparseable `keyconnect.sharing` -> last valid rules stay + alert; Keycloak down -> same."""
+    gid = new_group(kc, "platform")
+    name = kc.get(f"/groups/{gid}").json()["name"]
+    _sharing(kc, gid, name, json.dumps({"highestLimit": 70}))
+    full_sync()
+    assert json.loads(_py(RULES, gid, "0"))["rules"]["highestLimit"] == 70
+    _sharing(kc, gid, name, "{not json")
+    full_sync()
+    state = json.loads(_py(RULES, gid, "0"))
+    assert state["rules"]["highestLimit"] == 70 and f"sharing_rules_invalid:{gid}" in state["alerts"]
+    subprocess.run([*COMPOSE, "stop", "keycloak"], cwd=ROOT, check=True, capture_output=True)
+    try:
+        state = json.loads(_py(RULES, gid, "1"))
+        assert state["rules"]["highestLimit"] == 70 and "keycloak_unreachable" in state["alerts"]
+    finally:
+        subprocess.run([*COMPOSE, "up", "-d", "--wait", "keycloak"], cwd=ROOT, check=True, capture_output=True)
+    assert "keycloak_unreachable" not in json.loads(_py(RULES, gid, "1"))["alerts"]
