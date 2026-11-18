@@ -6,10 +6,11 @@ Signal handlers on the shared dispatcher (`gateway.signals`):
 A signal for an unknown account is logged and acked, never retried.
 
 Rehydration (gateway-runtime "Durable ledger state rehydrated from Postgres"): `cooldowns` rows still running are
-written back to `kc:cool:*` (a live key is never overwritten). `watch` polls `kc:mirror:ready`; when it is gone
-(redis-kc restarted empty) it rewrites every durable mirror from Postgres: cooldowns, accounts (`kc:acct`, limits),
-gifts/queues/sharing (WP-sharing), then membership and rules (WP-sync), whose rehydrate sets `kc:mirror:ready`
-last, so the gate state is back before readiness. Pins and reservations are ephemeral and never restored.
+written back to `kc:cool:*` (a live key is never overwritten); at start cooldowns and `kc:acct` are rewritten.
+`watch` polls `kc:mirror:ready`; when it is gone (redis-kc restarted empty) it rewrites every durable mirror from
+Postgres: cooldowns, accounts (`kc:acct`, limits), gifts/queues/sharing (WP-sharing), then membership and rules (WP-
+sync), whose rehydrate sets `kc:mirror:ready` last, so the gate state is back before readiness. Pins and
+reservations are ephemeral and never restored.
 """
 
 import asyncio
@@ -191,7 +192,8 @@ async def start() -> None:
     r = ledger_client.connect(settings.load().redis_url, timeout_s=30)
     register(sessions)
     n = await rehydrate_cooldowns(r, sessions, int(time.time() * 1000))
-    log.info("cooldowns rehydrated: %d", n)
+    m = await rehydrate_accounts(r, sessions)  # identity's start already set ready: redis-kc may have been flushed
+    log.info("rehydrated: %d cooldowns, %d accounts", n, m)
     _state["task"] = asyncio.get_running_loop().create_task(_watch(r, sessions), name="ledger-rehydrate")
 
 
