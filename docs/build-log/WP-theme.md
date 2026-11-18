@@ -9,14 +9,11 @@ Run: `ops/test-stack.sh 3 up -d --wait --build keycloak`, then
 (`ops/test-stack.sh env` does not export `KC_BASE_URL`; set it as above.)
 
 ## Open
-- 10.24, 11.27 (L2 remember-me vs KeyConnect idle timeout): blocked on WP-websec's BFF sessions
-  (`/api/web/auth/*` returns 501) and the test clock. Write them as `tests/integration/test_theme_remember_me.py`
-  once sign-in through `/api/web/auth/login` works: sign in with `rememberMe` checked, advance the test clock
-  8h01m, expect 401 on `/api/web/accounts`, and a re-login through Keycloak that completes without a password prompt.
+- 10.24, 11.27: done by WP-web (run 3) in `tests/integration/test_theme_remember_me.py`.
 - 10.62: manual (human compares light/dark/contrast with `mockups/web/#/keycloak`). Screenshots of all three looked
   right during the build.
-- When the BFF exists, start 10.23's flow at `/api/web/auth/login` instead of the account-console auth URL
-  (`loginUrl` in theme.spec.ts) so the "0 `/api/*` requests carry the password" check covers the real path.
+- 10.23 now starts at `/api/web/auth/login` (canary in the `keyconnect` realm), done by WP-web (run 3). The OTP
+  test waits for `load` before submitting (login.js's client-side check raced).
 
 ## Decisions
 - Dockerfile reserved COPY line: parent approved me adding it; WP-sync's commit 1bb3239 already carries it.
