@@ -1,0 +1,177 @@
+# Deploying KeyConnect
+
+KeyConnect runs as one Docker Compose stack on one server, configured by one `ops/.env` with a pinned
+`KEYCONNECT_VERSION` (design D16). This guide covers install, first admin, upgrade, rollback, backups and restore
+checks, operator alerts and break-glass access.
+
+## 1. Requirements
+
+- A Linux server (amd64 or arm64) with Docker Engine 25+ and the Compose plugin 2.24+, 4 vCPU / 8 GB RAM.
+- A domain you control, `<domain>` below. Three DNS `A`/`AAAA` records pointing at the server:
+  `<domain>`, `gateway.<domain>`, `kcadmin.<domain>`.
+- Inbound TCP 80 and 443 (and UDP 443 for HTTP/3). Nothing else is published. Caddy obtains the three TLS
+  certificates automatically (ACME) on first start; port 80 must be reachable for that.
+- `cosign` on the server is optional (`ops/upgrade.sh` falls back to the cosign container image).
+- On your workstation: `age` (`age-keygen`) for the backup key pair.
+
+## 2. Install
+
+```bash
+git clone https://github.com/keyconnect/keyconnect.git && cd keyconnect
+git checkout v<version>                       # the release you deploy; ops/ must match KEYCONNECT_VERSION
+cp ops/.env.example ops/.env && chmod 600 ops/.env
+```
+
+Edit `ops/.env`:
+
+| Line | Value |
+|---|---|
+| `KEYCONNECT_VERSION` | The release, e.g. `0.9.0` (no `v`). |
+| `KEYCONNECT_DOMAIN` | `<domain>`. Nothing in the images is tied to a domain. |
+| every `CHANGE_ME` | `openssl rand -hex 24` (a different value each). |
+| `KEYCONNECT_ENCRYPTION_KEY` | `k1:` followed by `openssl rand -base64 32`. Encrypts provider tokens; losing it loses every connected account. |
+| `BACKUP_AGE_RECIPIENT` | The public key printed by `age-keygen -o keyconnect-backup.key` **on your workstation**. Keep `keyconnect-backup.key` off the server. |
+| `KEYCONNECT_ALERT_WEBHOOK_URL` | Optional: operator alert webhook (see section 6). |
+| `BACKUP_PATH` | Optional: host directory for dumps, default `/var/backups/keyconnect`. |
+| `KEYCONNECT_MIN_APP_VERSION` | Optional: desktop apps below it must update (HTTP 426). |
+
+`COMPOSE_FILE=compose.yaml:compose.prod.yaml` (already in the template) makes every `docker compose` command in
+`ops/` use the production stack: released images from `ghcr.io/keyconnect`, TLS for the three hosts, health
+checks every 10 s.
+
+Verify and start:
+
+```bash
+cd ops
+KEYCONNECT_VERSION=$(sed -n 's/^KEYCONNECT_VERSION=//p' .env)
+for i in api litellm keycloak backup installers; do
+  cosign verify ghcr.io/keyconnect/keyconnect-$i:$KEYCONNECT_VERSION \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-identity-regexp '^https://github\.com/keyconnect/keyconnect/\.github/workflows/release\.yml@refs/tags/v'
+done
+docker compose up -d --wait
+docker compose ps        # 8 services healthy; migrate, model-map-init, installers-init exited 0
+```
+
+Start order is enforced by Compose: Postgres, then `migrate` (KeyConnect schema) and `model-map-init` (LiteLLM cost
+map of the pinned digest), then keyconnect-api, then LiteLLM (it needs the served map) and Keycloak, then the proxy.
+`installers-init` copies the release's installers into the `downloads` volume.
+
+Open `https://<domain>`; the sign-in page is Keycloak's at `https://<domain>/auth/realms/keyconnect`.
+
+## 3. First admin (bootstrap)
+
+Keycloak creates a temporary master-realm admin `bootstrap-admin` (password `KC_BOOTSTRAP_ADMIN_PASSWORD`) on its
+first start. If it is gone (or you rotated it), create a new temporary one with `kc.sh bootstrap-admin`:
+
+```bash
+docker compose run --rm -e PW='<new password>' keycloak bootstrap-admin user \
+  --username temp-admin --password:env PW --optimized --no-prompt
+```
+
+Create your own KeyConnect admin in the `keyconnect` realm with that account (inside the container; nothing is
+exposed):
+
+```bash
+kc() { docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
+kc config credentials --server http://localhost:8080/auth --realm master \
+  --user bootstrap-admin --password "$(sed -n 's/^KC_BOOTSTRAP_ADMIN_PASSWORD=//p' .env)"
+kc create users -r keyconnect -s username=alice -s email=alice@example.org -s enabled=true \
+  -s 'requiredActions=["CONFIGURE_TOTP","UPDATE_PASSWORD"]'
+kc set-password -r keyconnect --username alice --new-password '<one-time password>' --temporary
+kc add-roles -r keyconnect --uusername alice --rolename keyconnect-admin
+kc create groups -r keyconnect -s name=team                     # every user needs exactly one group
+GID=$(kc get groups -r keyconnect -q search=team --fields id --format csv --noquotes)
+UID_=$(kc get users -r keyconnect -q username=alice --fields id --format csv --noquotes)
+kc update users/$UID_/groups/$GID -r keyconnect -n
+```
+
+Alice signs in at `https://<domain>`, sets her password and an authenticator app (the admin hosts require a
+second factor). From now on admins manage users and groups in the Keycloak console at
+`https://kcadmin.<domain>/auth/admin/keyconnect/console/` and the LiteLLM admin site at `https://gateway.<domain>`,
+both behind KeyConnect's admin gate (`keyconnect-admin` role, second factor, at most 5 LiteLLM admin seats in grant
+order). Then remove the temporary master admin: `kc delete users/<id> -r master`.
+
+## 4. Upgrade
+
+1. Change `KEYCONNECT_VERSION` in `ops/.env` (by hand, or merge the Renovate pull request in your deployment
+   repository) and check out the matching tag of this repository (`git checkout v<version>`).
+2. Run `ops/upgrade.sh`. It verifies the cosign signature of every KeyConnect image of that version, takes a
+   Postgres backup with the running `backup` service, pulls and restarts (`up -d --wait`; `migrate` finishes before
+   keyconnect-api starts). If a signature does not verify or the backup fails (for example a full backup path),
+   it stops before pulling and the running version stays as it is. KeyConnect has no admin updates page.
+
+Desktop apps update themselves from `https://<domain>/updates/latest.json` (signed update files); raise
+`KEYCONNECT_MIN_APP_VERSION` to force older apps to update.
+
+## 5. Rollback
+
+KeyConnect migrations are expand/contract: the previous **minor** version runs on the new schema. Read the release
+notes first:
+
+- "Set `KEYCONNECT_VERSION` back ... and run `ops/upgrade.sh`": do exactly that.
+- "**Rollback: restore the pre-upgrade backup**" (a destructive LiteLLM migration, or a Postgres or Keycloak major
+  change): restore the dump `ops/upgrade.sh` took (section 7), then run the previous version.
+
+A rollback by more than one minor version is refused: keyconnect-api exits with "rollback beyond one minor; restore
+the backup".
+
+## 6. Backups, alerts and health
+
+- The `backup` service writes encrypted (`age`) `pg_dump` sets of the `litellm`, `keyconnect` and `keycloak`
+  databases nightly at `BACKUP_AT` (UTC, default 02:00) into `BACKUP_PATH`, named `<db>-<UTC time>.dump.age`. It
+  keeps the 14 newest sets plus the first set of each of the 8 newest earlier ISO weeks. `docker compose exec
+  backup /usr/local/bin/backup.sh now` takes one immediately.
+- Back up **separately**, off the server: `ops/.env` (all secrets, including `KEYCONNECT_ENCRYPTION_KEY`) and the
+  age identity `keyconnect-backup.key`. Without them the dumps cannot be decrypted or used.
+- Operator alerts go to `KEYCONNECT_ALERT_WEBHOOK_URL` as JSON (`incident`, `status` open/resolved, `title`,
+  `detail`, times): backup failure, model catalog older than 6 h, LiteLLM reconcile drift, token refresh failures
+  above 20% of accounts, admin-host sign-in failure bursts. Without a URL they are only logged.
+- Every service has a health check (`docker compose ps`); an unresponsive service turns unhealthy within 30 s.
+  Logs go to stdout (`docker compose logs`) without prompts, tokens or query strings.
+
+## 7. Restore and restore check
+
+Check that your latest backup restores (monthly is a good habit; CI runs the same drill monthly):
+
+```bash
+ops/restore-check.sh /var/backups/keyconnect ~/keyconnect-backup.key
+```
+
+It restores the newest complete set into a throwaway stack (own project `keyconnect-restorecheck`, own volumes,
+no network egress, no proxy, no backup service), waits until every service is healthy, checks keyconnect-api,
+prints `PASS` or `FAIL` (exit 1) and removes the throwaway stack. The running stack is not touched.
+
+Restore for real (after a failed upgrade that needs it):
+
+```bash
+cd ops
+docker compose stop proxy litellm keyconnect-api keycloak backup
+TS=<UTC time of the set, e.g. 20260301T020000Z>
+for db in litellm keyconnect keycloak; do
+  docker compose run --rm --no-deps -T -v "$BACKUP_PATH:/restore:ro" -v ~/keyconnect-backup.key:/identity:ro \
+    --entrypoint sh backup -c "set -o pipefail; age -d -i /identity /restore/$db-$TS.dump.age \
+      | pg_restore -h postgres -U postgres -d $db --clean --if-exists --exit-on-error"
+done
+docker compose up -d --wait
+```
+
+## 8. Break-glass access to LiteLLM
+
+The LiteLLM admin site and API are never published; only ports 80 and 443 are. If the admin gate or Keycloak is
+unavailable, use the master key from inside the compose network:
+
+```bash
+# Management API from inside the litellm container:
+docker compose exec litellm sh -c 'curl -s -H "Authorization: Bearer $LITELLM_MASTER_KEY" http://127.0.0.1:4000/model/info'
+
+# LiteLLM UI through an SSH tunnel (on the server: a loopback-only relay into the compose network)
+docker run --rm -d --name litellm-breakglass --network keyconnect_default -p 127.0.0.1:14000:4000 \
+  alpine/socat tcp-listen:4000,fork,reuseaddr tcp:litellm:4000
+# on your workstation:
+ssh -L 4000:127.0.0.1:14000 <server>     # then open http://localhost:4000/ui and sign in with the master key
+docker stop litellm-breakglass            # on the server, when done
+```
+
+Changes made this way to KeyConnect-managed teams, keys or deployments are reverted by the reconcile job; use
+break-glass for diagnosis and emergency blocking only.
