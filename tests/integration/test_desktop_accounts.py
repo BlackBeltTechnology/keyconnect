@@ -1,7 +1,7 @@
 """WP-desktop L2: the signed-in app (`l2_driver`) against WP-accounts' and WP-websec's routes: who may call
 `/api/app/*`, the device label in the web devices list, provider connect through the app (fake OAuth overlay,
-skipped without it), API-key budget and fee values, device code states, busy loopback port (tasks 12.10, 12.11,
-12.28, 12.31, 12.32, 12.42, 12.48, 12.50).
+skipped without it), API-key budget and fee values, device code states, busy loopback port, stale usage (tasks
+12.10, 12.11, 12.16, 12.28, 12.31, 12.32, 12.42, 12.48, 12.50).
 
 People are Keycloak users in a fresh group (WP-sharing's `people`); the app signs in through the browser.
 """
@@ -25,7 +25,7 @@ from test_accounts_logins import (
     fo,  # noqa: F401  (fixture)
 )
 from test_accounts_logins import _py as api_py
-from test_sharing_api import Person, people
+from test_sharing_api import Person, account, people
 from test_sync_events import admin_client, new_group
 from test_websec_bff import ISSUER, Browser
 
@@ -287,3 +287,41 @@ def test_busy_port_offers_a_code_only_where_supported(app, fo):  # noqa: F811
     finally:
         for s in held:
             s.close()
+
+
+SNAPSHOT = """
+import asyncio, sys, uuid
+from datetime import UTC, datetime, timedelta
+from sqlalchemy.dialects.postgresql import insert
+from keyconnect_api.db.models import QuotaSnapshot
+from keyconnect_api.identity import store
+async def main():
+    at = datetime.now(UTC) - timedelta(seconds=int(sys.argv[2]))
+    row = {"account_id": uuid.UUID(sys.argv[1]), "window": "5h", "used_pct": 30.0,
+           "reset_at": datetime.now(UTC) + timedelta(hours=3), "source": "header", "observed_at": at}
+    async with store.sessions()() as s, s.begin():
+        await s.execute(insert(QuotaSnapshot).values(**row).on_conflict_do_update(
+            index_elements=["account_id", "window"], set_={"observed_at": at, "used_pct": 30.0}))
+    print("ok")
+asyncio.run(main())
+"""
+
+
+def test_stale_usage_reads_unknown(app, person, clock):
+    """12.16 (E451): own shared Claude account with a 5 h window; snapshot age 1h59m shows the percent left; at 2h01m
+    the window is unknown and the row reads "Usage unknown, shared use paused" (the view's `usageUnknown`: sharing on
+    and a window with `known: false`)."""
+    acct = account(person, label="Claude Max")  # sharing on
+
+    def row() -> dict:
+        (a,) = [x for x in app.send("call", method="GET", path="/api/app/accounts")["body"] if x["id"] == acct]
+        return a
+
+    api_py(SNAPSHOT, acct, str(119 * 60))
+    fresh = row()
+    assert [(w["window"], w["known"]) for w in fresh["windows"]] == [("5h", True)]
+    assert fresh["left_pct"] == 70 and fresh["sharing_enabled"] is True
+    api_py(SNAPSHOT, acct, str(121 * 60))
+    stale = row()
+    assert [(w["window"], w["known"]) for w in stale["windows"]] == [("5h", False)]
+    assert stale["sharing_enabled"] is True  # -> "Usage unknown, shared use paused"
