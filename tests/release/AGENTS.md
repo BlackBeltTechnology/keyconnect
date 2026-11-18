@@ -10,3 +10,4 @@ files. Run by `ci.yml` job `release`: `uv run pytest tests/release`.
 | `test_release_supply_chain.py` | Enterprise scan (3.9); LiteLLM hash check names an overwritten `certifi/cacert.pem` (3.10, 13.31; skipped without local litellm images). |
 | `test_release_scripts.py` | Rollback notes (13.45), audit gate (13.37), release file set (13.32/13.33 file level). |
 | `test_release_workflows.py` | Signing secrets only in `release.yml` jobs with environment `release`; tag-only release; live conformance env + retries; monthly drill alert (13.36); desktop verification split: per-OS scan/smoke/status report, publish gated by `desktop-checklist` (12.39 workflow half). |
+| `test_release_keycloak_image.py` | Keycloak image build with the `spi` stage replaced by a jar-less named context fails on `keyconnect-events.jar`; release `images` job builds (load) before the push step (13.6 without-jar half). |
