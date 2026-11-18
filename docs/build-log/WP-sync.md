@@ -5,7 +5,34 @@
 5.1, 5.2, 5.12, 5.16, 5.35, 5.36, 5.83, 5.101 (run 1); 5.19, 5.41, 5.42, 5.46, 5.47, 5.74, 5.85, 5.87-5.89,
 5.92, 5.93, 5.96, 5.97, 5.100 (run 2); 5.14, 5.86, 5.76-5.80, 5.82 (run 3); 5.17, 5.18, 5.20, 5.22-5.24,
 5.26-5.33, 5.43-5.45, 5.49, 5.50, 5.81, 5.84, 5.95 (run 4); 5.6, 5.8, 5.13, 5.34, 5.38, 5.40, 5.53, 5.54,
-5.52, 5.55-5.59, 5.63-5.67, 5.90, 5.91, 5.94, 5.99, 3.29, 3.31, 3.33, 3.34 (run 5).
+5.52, 5.55-5.59, 5.63-5.67, 5.90, 5.91, 5.94, 5.99, 3.29, 3.31, 3.33, 3.34 (run 5); 5.51, 5.21, 5.37, 5.3, 5.4,
+5.98, 3.35, 3.85, 5.48, 5.62 (run 6, slot 2).
+
+## Run 6 (slot 2, also acting as WP-accounts)
+
+- Found tasks.md in the working tree with 15 of my run-5 ticks reverted (someone's stale whole-file write; the diff
+  held only my lines): restored with `git checkout -- tasks.md` before editing.
+- 5.51 re-run green on slot 2 (44 min, 10 edits). 5.21: `GET /api/app/accounts` now `require_group()` (WP-accounts
+  code; identity spec: no group / 2 groups get no accounts, so the old "own accounts need no group" L1 line flipped
+  to 403); xfail branch removed from `test_sync_web.py`.
+- 5.37: WP-gateway f44e761 answers 409 `keyconnect_conversation_moved` for a `previous_response_id` from the old
+  group; the test asserts it, 0 calls to P1, and a new conversation goes to the "data" account.
+- 5.98: `fault_litellm.py` got `POST /_fault/delay {seconds}` (every forwarded call held); `test_sync_tenancy.py`
+  delays 30 s, adds Ben to a 2nd group -> 401 on both LiteLLM replicas <= 60 s (34 s run). Needs the accounts overlay.
+- 3.35 / 3.85: new `test_sync_live.py` (20 streams + `/model/new`: no restart, all `[DONE]`, next request on Z;
+  litellm-b `docker pause` 30 s around a revoke -> 401 there <= 60 s).
+- 5.48: `test_sync_secrets.py` runs `.github/scripts/image_secret_scan.py` on the slot's 4 images and scans the built
+  desktop bundle (`client/src-tauri/target/release/bundle`, `.app` files raw; dmg is compressed, covered by the `.app`)
+  for every `.env` secret and `sk-` strings; skips without a bundle. Installer payloads of other OSes (AppImage, deb,
+  msi) are scanned raw only if present (compressed ones would need unpacking: not done).
+- 5.62: `tests/e2e/sync-desktop.spec.ts` (fake-origin desktop view; server half is `test_accounts_inactive.py`).
+- 5.4 ticked: response cache is off per request in WP-gateway's plugin (f44e761); reconcile/guard parts were done.
+- 5.60/5.61 were already ticked (another WP).
+- L2 regression on slot 2: test_sync_web/tenancy/scope/secrets + accounts_inactive 28 passed; 1 failed
+  `test_group_move_busts_model_list_on_both_api_replicas` only because slot 2 had no `api-b` (needs
+  `KC_EXTRA_PROFILE=api-replica`), same for 5.99. `uv run pytest server -q`: 897 passed.
+- Slot 2 built with `tests/integration/accounts_compose.yaml` (fake-oauth + litellm-fault) from `/tmp/kc-wt-WP-sync`;
+  brought down at the end.
 
 ## Run 5 state
 
@@ -43,21 +70,12 @@ by 5.22-5.24 (suspend/restore by block), 5.96 (team move) and 5.42.
   WP-gateway's plugin: send `cache: {"no-cache": true, "no-store": true}` on every KeyConnect request. Ask the
   parent before building either. 5.4 stays unticked until this is settled.
 
-## Next, in order (run 6)
+## Next, in order (run 7)
 
-1. Re-run `KC_PERF=1 ... test_sync_slow.py::test_admin_rpm_edits_restored_within_one_loop` (5.51) on slot 2, tick when green.
-2. Response cache part of 5.4 (see above, ask parent), then tick 5.4. 5.3 umbrella: tick once 5.21 (WP-accounts
-   `require_group()` on `GET /api/app/accounts`, xfail now) and 5.37 are resolved.
-3. 5.37: pin drop + 0 calls to P1 pass; the next turn with `previous_response_id` gets LiteLLM 403 "response id is
-   not associated with the team" because the key changed team (LiteLLM responses-id security). Needs WP-gateway /
-   parent: `general_settings.disable_responses_id_security: true` or the plugin stripping/rewriting
-   `previous_response_id` after a move. The test xfails on exactly that message.
-4. 5.98 (LiteLLM management API delayed 30 s): needs a delay proxy between keyconnect-api and LiteLLM
-   (`fault_litellm.py` is WP-accounts': add a delay fault + an overlay, coordinate).
-5. 3.35 (20 streams in flight during `/model/new`), 3.85 (replica 2 `docker pause`d around a revoke).
-6. 5.48 (ci secret scan of images/installers, WP-release harness), 5.60/5.61 (gateway page, WP-websec SSO
-   harness), 5.62 (desktop card, WP-desktop harness).
-7. Realm defaults from `KEYCONNECT_CONFIG_FILE` (`identity.rules.DEFAULTS` is a constant).
+1. Left unticked, obsolete after spike 2.12: 5.25, 5.39, 3.86, 3.87, 3.32 (spec to amend; parent).
+2. Realm defaults from `KEYCONNECT_CONFIG_FILE` (`identity.rules.DEFAULTS` is a constant).
+3. Re-run the full `test_sync_*` L2 on a slot with `KC_EXTRA_PROFILE=api-replica` + the accounts overlay
+   (5.38/5.99 need api-b; 5.98 needs litellm-fault).
 
 ## Decisions taken
 

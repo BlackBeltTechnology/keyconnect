@@ -1,5 +1,37 @@
 # WP-accounts build log
 
+## Run 7 (slot 2, run by the WP-sync builder)
+
+### Ticked this run
+5.21 (WP-sync test of our route), 6.3, 6.23, 6.34, 6.41.
+
+### Built this run
+- `GET /api/app/accounts` calls `who.require_group()` (identity "exactly one group": no group / 2 groups get 403 and
+  no accounts); L1 `test_5_21_app_accounts_needs_exactly_one_group`, `test_web_group_scope` line flipped 200 -> 403.
+- 6.41: `client/ui/js/app.js` `otherRow` maps the server reason "Needs sign-in" to "<first name> needs to sign in
+  again" (the one string); `test.fail` dropped from `tests/e2e/accounts-relogin.spec.ts`, both tests green.
+- 6.23: WP-gateway 83bc6a0 lets the provider 401 reach the client; strict xfail removed, green. 6.34 green (xfail
+  removed by WP-gateway 889b411), conformance `test_accounts_claude.py` 3 passed.
+- `fault_litellm.py`: `POST /_fault/delay {seconds}` (WP-sync 5.98), reset clears it.
+- **Reasoning capability flags (parent bug from conformance)**, commit 845e8c7: definition field
+  `deployment.modelInfo` (dict of bool LiteLLM flags) merged into the deployment `model_info` by `new_body`; kimi,
+  zai_glm, copilot v2 carry `supports_reasoning: true`. L1 2 tests, L2 `test_accounts_reasoning.py`: Kimi (device
+  login on fake-oauth) Responses/Chat/Messages reasoning 200; GLM Messages `thinking` 200.
+  Finding (repro = `test_glm_chat_and_responses_reasoning_reach_the_provider`, strict xfail): GLM Chat
+  `reasoning_effort` / Responses `reasoning` -> 400 "anthropic does not support parameters: ['reasoning_effort'],
+  for model=glm-4.6". The wildcard deployment's model_info registers in LiteLLM's cost map under the backend key
+  `anthropic/*`; the anthropic param check looks up `glm-4.6`/anthropic, so the flag cannot help. Deployment
+  `litellm_params.allowed_openai_params: ["reasoning_effort"]` gives 200 but also sends the raw `reasoning_effort`
+  to Z.ai next to `thinking` (rejected by parent). Parent decision: WP-gateway adds served-map entries under the
+  backend key (e.g. `anthropic/glm-4.6` with supports_reasoning). Kimi in the real wildcard shape passed even
+  without the flag (the conformance 400 needs its exact-name `kc-model` group). Existing deployments get the flag
+  only when recreated (reconcile hashes only `kc_*` fields).
+
+### Next, in order
+1. Tick 6.4 when the GLM strict xfail flips (WP-gateway served map) — then every provider has a passing reasoning
+   conformance path; remove the xfail marker.
+2. 6.42 manual only.
+
 ## Run 6 (slot 5, Docker restarted: slot rebuilt from a clean worktree of HEAD)
 
 ### Ticked this run
