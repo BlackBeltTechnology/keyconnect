@@ -16,11 +16,18 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 import pytest
-from kcstack import KEYCLOAK_ADMIN, PROXY, wait_until
+import redis
+from kcstack import KEYCLOAK_ADMIN, PROXY, REDIS_KC_PORT, wait_until
 
 REALM = "keyconnect"
 ISSUER = f"{PROXY}/auth/realms/{REALM}"
 SESSION, LOGIN = "__Host-kc-session", "__Host-kc-login"
+
+
+def reset_signin_limit() -> None:
+    r = redis.Redis(host="127.0.0.1", port=REDIS_KC_PORT)
+    for key in r.scan_iter("kc:api:rate:signin:*"):
+        r.delete(key)
 
 
 class Browser:
@@ -65,6 +72,7 @@ class Browser:
         return r
 
     def sign_in(self, username: str, password: str, return_to: str = "/metrics") -> httpx.Response:
+        reset_signin_limit()  # every test signs in from the same IP; the limit itself is E3002's test
         start = self.get(f"/api/web/auth/login?{urlencode({'return_to': return_to})}")
         assert start.status_code == 302, start.text
         page = self.get(start.headers["location"])
