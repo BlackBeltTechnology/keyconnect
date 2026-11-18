@@ -467,3 +467,11 @@ async def test_chat_store_popped_for_claude_after_the_conversation_key(gw):
     data["messages"] = [{"role": "user", "content": "hi"}]
     out = await gw.h.async_pre_call_hook(key(), None, data, "acompletion")
     assert "store" not in out
+
+
+async def test_capability_family_from_the_deployment_provider_for_alias_groups(gw):
+    gw.router.deployments_ = [{"model_name": "kc-model-x", "litellm_params": {"model": "anthropic/C-1"}}]
+    assert hooks._family_of("kc-model-x") == "anthropic"
+    assert hooks._family_of("google/gemini-2.5-pro") == "google"
+    gw.router.deployments_ = []
+    assert hooks._family_of("kc-model-y") is None

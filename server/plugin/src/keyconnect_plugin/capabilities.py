@@ -73,6 +73,17 @@ CATALOG_FAMILY = {
     "deepseek": "deepseek",
     "openrouter": "openrouter",
 }
+# Deployment `litellm_params.model` provider -> family (model groups without a family prefix).
+LITELLM_FAMILY = {
+    "anthropic": "anthropic",
+    "openai": "openai",
+    "chatgpt": "openai",
+    "kc_gemini_code_assist": "google",
+    "gemini": "google",
+    "deepseek": "deepseek",
+    "mistral": "mistral",
+    "openrouter": "openrouter",
+}
 CATALOG_FLAGS = {
     "supports_vision": "input_image",
     "supports_pdf_input": "input_file",
