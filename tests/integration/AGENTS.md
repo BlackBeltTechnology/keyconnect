@@ -6,8 +6,9 @@ L2: pytest against the compose dev stack (`ops/compose.yaml`) with fake provider
 |---|---|
 | `conftest.py` | Re-exports `kcfixtures`. |
 | `fake_provider/app.py` | Fake upstream (OpenAI chat, Responses, Anthropic messages; streaming). `POST /_control` per-model rule {status, delay_ms, headers, body, sse, times}; `GET /_requests` log; `POST /_reset`. |
-| `kcfixtures.py` | Session `stack` (starts compose unless `KC_STACK_UP=1`), `master_key`, `fake` (Fake), `clock` (Clock.advance → redis-kc `kc:test:clock_offset_ms`), `litellm_admin` per replica, `fake_deployment`. |
+| `kcfixtures.py` | Session `stack` (starts compose unless `KC_STACK_UP=1`), `master_key`, `fake` (Fake), `clock` (Clock.advance → redis-kc `kc:test:clock_offset_ms`), `litellm_admin` per replica, `fake_deployment`, `kc` (KcWorld: members in redis-kc, keys with `kc_user`, accounts on the fake provider; upstream model = account id). |
+| `test_gateway_routing.py` | WP-gateway core path in real LiteLLM: group isolation, 404, reservation lifecycle, 429 cooldown + retry, empty output 502, one request event. |
 | `kcstack.py` | Constants from env (`KC_BASE_URL`, `KEYCONNECT_HTTP_PORT`, `KC_PORT_*`): `ROOT`, `COMPOSE`, `PROXY`, `LITELLM`, `FAKE`, `FAKE_INTERNAL`, `REDIS_KC_PORT`, `KEYCLOAK_ADMIN`; `wait_until()`. |
-| `test_stack_smoke.py` | L2 exemplar: Caddy health, fake answer through Caddy, status/delay control, replica B serves the deployment, test clock. |
+| `test_stack_smoke.py` | L2 exemplar: Caddy health, fake answer through Caddy (own account via `kc`), status/delay control, replica B serves the deployment, test clock. |
 | `test_sync_realm.py` | WP-sync, 5.1/5.16: realm import (session values, admin composite, clients, kc-sync read-only), password grant refused per client. Bootstrap admin of `master` via `KEYCLOAK_ADMIN`. |
 | `test_web_stack.py` | WP-web, 11.4/11.6: static web assets public and data-free (E402), `/api/web/me` 401 without session (skips while 501), old `/api` 301 to `/api-access` (E405). |

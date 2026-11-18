@@ -7,12 +7,28 @@ Contract rules: `docs/architecture.md`.
 
 | File | Purpose |
 |---|---|
-| `pyproject.toml` | Wheel metadata. No runtime deps; dev group pins `litellm[proxy]==1.109.1` to match the image. |
+| `pyproject.toml` | Wheel metadata. No runtime deps; dev group pins `litellm[proxy]==1.109.1` to match the image, plus `fakeredis[lua]`. |
 | `src/keyconnect_plugin/__init__.py` | Package marker, `__version__`. |
 | `src/keyconnect_plugin/clock.py` | `now(redis_client=None)`; adds redis-kc `kc:test:clock_offset_ms` when `KEYCONNECT_TEST_CLOCK=1`. Shared by plugin and api. |
 | `src/keyconnect_plugin/events.py` | Event contract: streams `kc:stream:requests` / `kc:stream:signals`, group `keyconnect-api`, `RequestEvent` and `Signal` (flat `to_fields`/`from_fields`, `v`), enums `Source`, `Origin`, `StatusClass`, `Dialect`; pub/sub `Channel`; SSE `AppEventType`, `AppEvent.to_sse()`. |
 | `src/keyconnect_plugin/ledger/__init__.py` | Package marker. |
 | `src/keyconnect_plugin/ledger/keys.py` | redis-kc key contract: one builder per key, `SPECS` (pattern, type, TTL, writer, readers, durable, doc), Lua op signatures `OPS`. |
+| `src/keyconnect_plugin/ledger/ops.py` | `Ledger(redis)`: async wrappers of the Lua ops (`reserve`, `heartbeat`, `release`, `settle`, `reap`, `observe_window`, `cooldown`, `cooldown_clear`, `pin`, `unpin`, `mirror_apply`); redis errors -> `LedgerUnavailable`. |
+| `src/keyconnect_plugin/ledger/lua/_lib.lua` | Shared Lua helpers (split, hold entry parse, drop a hold on another account), prepended to every op. |
+| `src/keyconnect_plugin/ledger/lua/kc_*.lua` | One atomic op each, KEYS/ARGV as in `keys.OPS` (reservations, cooldown doubling/clamp, window + tokens-per-percent, pins, mirror batch). |
+| `src/keyconnect_plugin/quota.py` | Gate maths, pure: `Account`/`Window`/`Hold`/`Gift` view; estimates, attribution, taper, pace (nearest-rank p90), leftovers, concurrency slots, staleness, refresh failing; gates `owner_may`, `gift_may`, `spare_may`, `pinned_may`; `spare_headroom`, `next_open_ms`. |
+| `src/keyconnect_plugin/routing.py` | `decide(Snapshot, model, deployments, now, degraded, excluded)`: 404 / pin keep-or-move (same family) / queue walk (own, gift, spare by headroom then pins) / 429 with Retry-After. |
+| `src/keyconnect_plugin/state.py` | `load_caller`, `load` (pipelined redis-kc reads -> `Snapshot`), `Copy` (30 s in-memory copy for degraded mode). |
+| `src/keyconnect_plugin/convkey.py` | Conversation hash: prompt_cache_key, session headers, metadata.user_id, else key + first user message. |
+| `src/keyconnect_plugin/failure.py` | `refusal()` (ProxyException with `x-keyconnect-origin`), `classify()` origin/status class/cooldown/refresh (spike 2.9), `check_reset` anomaly log. |
+| `src/keyconnect_plugin/guard.py` | Output guard: `is_empty(response)`, `StreamWatch` (spike 2.14). |
+| `src/keyconnect_plugin/hooks.py` | `KeyConnectHandler` (`proxy_handler_instance`, `litellm_settings.callbacks`): install check, pre-call context, strategy `route()`, deployment failure cooldowns/refresh asks, settle/release, request events, stream + non-stream guard. |
 | `src/keyconnect_plugin/ledger/client.py` | `connect()` / `connect_sync()` from `KEYCONNECT_REDIS_URL` (default `redis://redis-kc:6379/0`), 500 ms timeout, `LedgerUnavailable`. |
 | `tests/unit/test_smoke.py` | L1 exemplar: imports against the pinned litellm. |
+| `tests/unit/conftest.py` | `redis_kc` (fakeredis + Lua), `ledger`, `seed` (write mirror state like keyconnect-api). |
+| `tests/unit/test_ledger_ops.py` | Lua ops: reservations, cooldown rules, tokens per percent, pins, mirror batch. |
+| `tests/unit/test_quota_gate.py` | Gate maths scenarios (group 7) and refresh failing (3.28). |
+| `tests/unit/test_routing.py` | Routing over redis-kc: group isolation, allow-list, queue, pins, family failover, degraded. |
+| `tests/unit/test_failure_guard.py` | Failure classification, anomaly log, output guard detection. |
+| `tests/unit/test_hooks.py` | Handler end to end with a stub router: reserve, settle, guard, disconnect, refusals, cooldowns, retry. |
 | `tests/unit/test_contracts.py` | Key registry unique and buildable, ops reference known keys, event and signal round trips, version guard, SSE frame. |
