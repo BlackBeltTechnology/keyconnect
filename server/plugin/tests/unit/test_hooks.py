@@ -441,6 +441,23 @@ async def test_retry_after_a_retryable_provider_answer(gw, seed, status):
     assert (await gw.h.route(CLAUDE, retry))["model_info"]["id"] == "dep-B"
 
 
+async def test_e219_provider_401_reaches_the_client_when_no_other_account_serves(gw):
+    # 6.23 (E219) / gateway-runtime "Refresh rate limit": the retry after a 401 finds no other account with room;
+    # the client gets the provider's 401 (refresh asked in the background), not a keyconnect_no_room 429
+    await call(gw)
+    e = litellm.AuthenticationError(message="expired", llm_provider="anthropic", model="m")
+    e.litellm_response_headers = {}
+    await gw.h.async_post_call_failure_deployment_hook(
+        {"litellm_call_id": "req-1", "metadata": {"model_info": {"id": "dep-A"}}}, e, "x"
+    )
+    retry = {"litellm_call_id": "req-1", "metadata": {"previous_models": [{"deployment_id": "dep-A"}]}}
+    for _ in range(2):  # LiteLLM may re-invoke again: still the provider's 401
+        with pytest.raises(litellm.AuthenticationError) as got:
+            await gw.h.route(CLAUDE, retry)
+        assert got.value is e
+    assert [s.kind for s in await events(gw.r, SIGNAL_STREAM)] == ["refresh"]
+
+
 async def test_degraded_when_ledger_unavailable(gw, seed, monkeypatch, caplog):
     await seed.account(gw.r, "OWN", "priya", "platform", [CLAUDE], windows=(("5h", 90.0),))
     gw.router.deployments_.append(dep("dep-OWN"))

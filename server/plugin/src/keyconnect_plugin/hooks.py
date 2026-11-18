@@ -83,6 +83,7 @@ class Ctx:
     no_retry: BaseException | None = None  # provider answer that must reach the client unretried (3.22)
     deadline: asyncio.TimerHandle | None = None  # stream total limit before the first chunk
     pinned: bool = False  # the turn carried a pin (kept or moved)
+    unauthorized: BaseException | None = None  # provider 401 of a failed attempt: answered when no retry is possible
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -279,7 +280,8 @@ class KeyConnectHandler(CustomLogger):
                 decision = self._decide_degraded(ctx, model, set(by_id), now, str(e), frozenset(excluded))
             if decision.refusal is not None:
                 rf = decision.refusal
-                ctx.no_retry = failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
+                # a retry after a provider 401 that finds no other account answers the provider's 401 (6.23)
+                ctx.no_retry = ctx.unauthorized or failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
                 raise ctx.no_retry
             choice = decision.choice
             assert choice is not None
@@ -422,10 +424,11 @@ class KeyConnectHandler(CustomLogger):
         f = failure.classify(exception, now, dep)
         if f.origin is not Origin.PROVIDER or not dep:
             return
-        if not failure.retryable(f):
-            ctx = self.ctx.get(str(request_data.get("litellm_call_id") or ""))
-            if ctx is not None:
-                ctx.no_retry = exception
+        ctx = self.ctx.get(str(request_data.get("litellm_call_id") or ""))
+        if ctx is not None and not failure.retryable(f):
+            ctx.no_retry = exception
+        if ctx is not None and f.refresh:
+            ctx.unauthorized = exception
         account_id = await self.r.get(keys.deployment_account(deployment_id=str(dep)))
         if not account_id:
             return
