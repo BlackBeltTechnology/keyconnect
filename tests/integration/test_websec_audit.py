@@ -55,6 +55,7 @@ def purge_job() -> None:
 
 
 def test_api_role_cannot_truncate_or_delete(stack):
+    purge_job()  # the backup service runs it at start; the stack may predate it
     young = aged(10)
     for sql in (
         "truncate audit_events",
