@@ -1,8 +1,9 @@
 """WP-desktop L2: the provider login loopback listener of the signed-in app (tasks 12.30, 12.49).
 
-`POST /api/app/logins` and its redirect/cancel routes are answered by `CaptureProxy.stubs` with the frozen OpenAPI
-shapes until WP-accounts lands them; everything else (Keycloak sign-in) runs against the stack. The provider's
-fixed port (1455 in the scenarios) is a free port picked per test so parallel stacks do not collide.
+`POST /api/app/logins` and its redirect/cancel routes are answered by `CaptureProxy.stubs` with the OpenAPI shapes
+so the provider's fixed port (1455 in the scenarios) can be a free port picked per test (parallel stacks do not
+collide); everything else (Keycloak sign-in) runs against the stack. The real routes with a shipped definition's
+port are covered by `test_desktop_accounts.py` (12.28).
 """
 
 import json
