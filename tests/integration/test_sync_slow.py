@@ -49,8 +49,12 @@ def test_admin_rpm_edits_restored_within_one_loop(kc, rkc, litellm_admin):
     created = route("create", uid, "laptop")["body"]
     secret = created["secret"]
 
-    def rpm() -> int:
-        return int(litellm_admin["a"].get("/key/info", params={"key": secret}).json()["info"]["rpm_limit"])
+    def rpm() -> int | None:
+        r = litellm_admin["a"].get("/key/info", params={"key": secret})
+        if r.status_code != 200:  # a transient LiteLLM error: not yet
+            print("key/info", r.status_code, r.text[:200])
+            return None
+        return int(r.json()["info"]["rpm_limit"])
 
     assert rpm() == 120
     times = []
@@ -60,6 +64,7 @@ def test_admin_rpm_edits_restored_within_one_loop(kc, rkc, litellm_admin):
         start = time.monotonic()
         ok = wait_until(lambda: rpm() == 120, timeout=LOOP_S + 30, interval=2)
         times.append(time.monotonic() - start if ok else float("inf"))
+        print("edit", i, times[-1])
         assert len(json.loads(_py(AUDIT, created["id"], "reconcile.restore"))["actors"]) == i + 1
     assert max(times) <= LOOP_S, times
 

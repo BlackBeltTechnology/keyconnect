@@ -5,16 +5,19 @@
 5.1, 5.2, 5.12, 5.16, 5.35, 5.36, 5.83, 5.101 (run 1); 5.19, 5.41, 5.42, 5.46, 5.47, 5.74, 5.85, 5.87-5.89,
 5.92, 5.93, 5.96, 5.97, 5.100 (run 2); 5.14, 5.86, 5.76-5.80, 5.82 (run 3); 5.17, 5.18, 5.20, 5.22-5.24,
 5.26-5.33, 5.43-5.45, 5.49, 5.50, 5.81, 5.84, 5.95 (run 4); 5.6, 5.8, 5.13, 5.34, 5.38, 5.40, 5.53, 5.54,
-5.56-5.59, 5.63-5.67, 5.90, 5.91, 5.94, 5.99, 3.29, 3.31, 3.33, 3.34 (run 5).
+5.52, 5.55-5.59, 5.63-5.67, 5.90, 5.91, 5.94, 5.99, 3.29, 3.31, 3.33, 3.34 (run 5).
 
 ## Run 5 state
 
 - Slot 1 rebuilt (`down -v`, fresh build from `/tmp/kc-wt-WP-sync`). Full L2 regression of every `test_sync_*`
   module passed except two test bugs fixed in this run (5.13 log check, 5.28 ignores Dan's `membership.changed`).
 - Built: `litellm_admin/guard.py` (model group guard, last step of `Sync.reconcile`, own transaction).
-- 5.51, 5.52, 5.55 are written (`tests/integration/test_sync_slow.py`, opt-in `KC_PERF=1`, 10-35 min each,
-  run them in 3 parallel processes) but NOT ticked: their first run was still going at hand-off
-  (logs `/tmp/kc-sync-slow-*.log`). Re-run and tick when green.
+- 5.52 and 5.55 passed and are ticked (`tests/integration/test_sync_slow.py`, opt-in `KC_PERF=1`, 20-35 min each;
+  run them in parallel processes). 5.51 NEEDS RERUN: the first try hit a transient `/key/info` error (now treated
+  as "not yet"), the second was broken after 3 edits (93 s, 59 s, 144 s) because WP-gateway was also given slot 1
+  and restarted LiteLLM. Next run uses slot 2 (parent).
+- Slot 1 was left UP at hand-off (parent: WP-gateway is using it too).
+- Full `uv run pytest server -q`: 874 passed (run 5 end).
 - 10.72 (WP-websec reminder) was already done in run 4 (commit 61910e5, unit tests pass).
 
 ## Obsolete after spike 2.12 (spec to amend)
@@ -42,7 +45,7 @@ by 5.22-5.24 (suspend/restore by block), 5.96 (team move) and 5.42.
 
 ## Next, in order (run 6)
 
-1. Re-run `KC_PERF=1` `test_sync_slow.py` (5.51, 5.52, 5.55), tick when green.
+1. Re-run `KC_PERF=1 ... test_sync_slow.py::test_admin_rpm_edits_restored_within_one_loop` (5.51) on slot 2, tick when green.
 2. Response cache part of 5.4 (see above, ask parent), then tick 5.4. 5.3 umbrella: tick once 5.21 (WP-accounts
    `require_group()` on `GET /api/app/accounts`, xfail now) and 5.37 are resolved.
 3. 5.37: pin drop + 0 calls to P1 pass; the next turn with `previous_response_id` gets LiteLLM 403 "response id is
