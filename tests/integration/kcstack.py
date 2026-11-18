@@ -38,3 +38,15 @@ def wait_until(predicate, timeout: float = 30, interval: float = 0.5):
 
 # Image tag of the stack under test (`ops/test-stack.sh env N` exports sN; plain compose builds `dev`).
 IMAGE_TAG = _E("KC_IMAGE_TAG", "dev")
+PROJECT = _E("COMPOSE_PROJECT_NAME", "keyconnect")
+
+
+def replica_class():
+    """tests/conformance `Replica` (throwaway clone of the slot's LiteLLM container), loaded by path."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("kc_replica", ROOT / "tests/conformance/replica.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.Replica

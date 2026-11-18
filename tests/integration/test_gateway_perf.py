@@ -4,7 +4,6 @@ replicas (P104), KeyConnect's added latency under load (P110 / P207). Windows fo
 
 import asyncio
 import concurrent.futures
-import importlib.util
 import os
 import pathlib
 import statistics
@@ -16,7 +15,7 @@ import uuid
 from collections import Counter
 
 import httpx
-from kcstack import LITELLM, ROOT, wait_until
+from kcstack import LITELLM, PROJECT, replica_class, wait_until
 from keyconnect_plugin.events import REQUEST_STREAM, RequestEvent
 
 SCALE = float(os.environ.get("KC_PERF_SCALE", "1"))
@@ -96,17 +95,15 @@ def test_one_reservation_per_request_id_across_replicas(kc, fake):
 def _plugin_off_replicas(n: int) -> list:
     """`n` clones of the slot's LiteLLM container (conformance `Replica`: same image, env, database, redis) whose
     config has no KeyConnect callback: LiteLLM's own router, no KeyConnect hooks."""
-    spec = importlib.util.spec_from_file_location("kc_replica", ROOT / "tests/conformance/replica.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
     src = subprocess.run(
-        ["docker", "exec", mod.SOURCE, "cat", CONFIG], capture_output=True, text=True, check=True
+        ["docker", "exec", f"{PROJECT}-litellm-1", "cat", CONFIG], capture_output=True, text=True, check=True
     ).stdout
     off = "\n".join(line for line in src.splitlines() if not line.strip().startswith("callbacks:"))
     assert "keyconnect_plugin.hooks" not in off
     path = pathlib.Path(tempfile.mkdtemp()) / "config.yaml"
     path.write_text(off)
-    return [mod.Replica(files={str(path): CONFIG}) for _ in range(n)]
+    replica = replica_class()
+    return [replica(files={str(path): CONFIG}) for _ in range(n)]
 
 
 def _cpu_ms(containers: list[str]) -> float:
@@ -126,16 +123,17 @@ def test_added_latency_under_load(kc, fake):
     saturation, where latency = concurrency x CPU per request and phase noise is +-300 ms). KeyConnect's ADDED
     latency, against 2 plugin-off clones of the LiteLLM container (same image, database, deployments; no KeyConnect
     callback), phases alternated on/off (`KC_PERF_ROUNDS`) to beat host noise:
-    - loaded: open loop at 70% of the measured plugin-off capacity, at most 50 in flight per replica, 10 min per
-      mode in total (`KC_PERF_WINDOW_S`): p95(on) - p95(off) <= 10 ms, p99(on) - p99(off) <= 25 ms, and the plugin's
-      CPU cost (cgroup CPU per request, on - off) <= 3 ms;
+    - loaded, at equal utilization: each mode's capacity measured (closed loop, 50 per replica, 30 s), then an open
+      loop at 70% of that mode's own capacity (an operator sizes replicas for the gateway they run), at most 50 in
+      flight per replica, 10 min per mode in total (`KC_PERF_WINDOW_S`): p95(on) - p95(off) <= 10 ms,
+      p99(on) - p99(off) <= 25 ms, and the plugin's CPU cost (cgroup CPU per request, on - off) <= 3 ms; the
+      plugin's capacity cost (1 - capacity on / off) is reported;
     - concurrency 1 per replica (closed loop): p95 added <= 10 ms, p99 added <= 25 ms.
     The plugin's own strategy + reservation time (`RequestEvent.route_ms`) is reported."""
     me = kc.user("me", "g")
     for i in range(4):  # the caller's own accounts: no limit, no gift maths in the way of the measurement
         kc.account(f"A{i}", me, "g", used_pct=0.0)
     keys_ = [kc.key(me) for _ in range(25)]
-    project = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")
     rounds = int(os.environ.get("KC_PERF_ROUNDS", "4"))
 
     async def send(c: httpx.AsyncClient, n: int, lat: list[float] | None, codes: Counter) -> None:
@@ -206,22 +204,25 @@ def test_added_latency_under_load(kc, fake):
     def mode() -> dict:
         return {"lat": [], "cpu": [], "codes": Counter()}
 
-    on_urls, on_names = [LITELLM["a"], LITELLM["b"]], [f"{project}-litellm-1", f"{project}-litellm-b-1"]
+    on_urls, on_names = [LITELLM["a"], LITELLM["b"]], [f"{PROJECT}-litellm-1", f"{PROJECT}-litellm-b-1"]
     sec, usec = kc.r.time()  # stream ids are redis-kc's clock: read events after this one
     replicas = _plugin_off_replicas(2)
     try:
         for rep in replicas:
             assert wait_until(rep.ready, timeout=400, interval=3), "plugin-off replica did not start"
         off_urls, off_names = [rep.url for rep in replicas], [rep.name for rep in replicas]
-        cap = mode()
-        asyncio.run(run(off_urls, off_names, "closed", CONC, 30, cap))
-        rps = 0.7 * len(cap["lat"]) / 30 / len(off_urls)  # per replica
+        phases = (("on", on_urls, on_names), ("off", off_urls, off_names))
+        cap: dict[str, float] = {}
+        for name, urls, names in phases:  # capacity: closed loop, CONC per replica, 30 s
+            sat = mode()
+            asyncio.run(run(urls, names, "closed", CONC, 30, sat))
+            cap[name] = len(sat["lat"]) / 30 / len(urls)  # per replica
         c1 = {"on": mode(), "off": mode()}
         loaded = {"on": mode(), "off": mode()}
         for _ in range(rounds):
-            for name, urls, names in (("on", on_urls, on_names), ("off", off_urls, off_names)):
+            for name, urls, names in phases:
                 asyncio.run(run(urls, names, "c1", 1, max(10.0, WINDOW_S / rounds / 4), c1[name]))
-                asyncio.run(run(urls, names, "open", rps, WINDOW_S / rounds, loaded[name]))
+                asyncio.run(run(urls, names, "open", 0.7 * cap[name], WINDOW_S / rounds, loaded[name]))
     finally:
         for rep in replicas:
             rep.stop()
@@ -246,7 +247,11 @@ def test_added_latency_under_load(kc, fake):
     a_load, a_c1 = added(loaded), added(c1)
     cpu_cost = statistics.mean(loaded["on"]["cpu"]) - statistics.mean(loaded["off"]["cpu"])
     qr = q(route)
-    print(f"P110/P207 capacity(off) {rps / 0.7:.1f} rps/replica, open loop {rps:.1f} rps/replica, {rounds} rounds")
+    cost_pct = 100 * (1 - cap["on"] / cap["off"])
+    print(
+        f"P110/P207 capacity on {cap['on']:.1f} off {cap['off']:.1f} rps/replica (plugin capacity cost "
+        f"{cost_pct:.1f}%), open loop at 70% of each, {rounds} rounds"
+    )
     print(f"  loaded: {line(loaded)} added p95 {a_load[0]:.1f} p99 {a_load[1]:.1f} ms, CPU cost {cpu_cost:.2f} ms")
     print(f"  conc 1: {line(c1)} added p95 {a_c1[0]:.1f} p99 {a_c1[1]:.1f} ms")
     print(f"  route_ms {len(route)} p50 {qr[49]:.2f} p95 {qr[94]:.2f} p99 {qr[98]:.2f} ms")
