@@ -76,11 +76,6 @@ def test_failover_is_one_row_and_dropped_stream_is_one_row(kc, fake):
     assert len(rows_of(cara)) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="WP-gateway: hooks._event never sets RequestEvent.gift_giver_id (the gift's giver), so the gift row "
-    "has no giver; sources own/gift/spare and the group already match",
-)
 def test_sources_own_gift_and_spare(kc, fake):
     """E337 (9.5): Ana served by her own account, by Ben's gift, by group spare: sources own/gift/spare, the
     gift giver only on the gift row, the group on all three."""

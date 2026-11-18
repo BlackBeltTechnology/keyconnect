@@ -152,6 +152,7 @@ async def test_api_key_account_windows_gifts_and_disconnect(api, deps):
     assert {w["window"]: w["used_pct"] for w in z["windows"]} == {"5h": 30.0, "7d": 60.0}
     assert z["left_pct"] == 40.0 and z["limit_min_pct"] == 15
     assert z["gifts_given"][0]["receiver"] == {"user_id": "priya", "name": "Priya"}
+    assert z["gifts_given"][0]["window_label"] == "every week"  # gifts follow the longest window (5h, 7d)
     web = (await api.get("/api/web/accounts")).json()
     assert {x["id"] for x in web} == {a["id"], zid} and web[0]["owner"]["user_id"] == "ben"
 

@@ -28,6 +28,6 @@ tasks are not reused; other tasks keep their numbers.
 | `disable_env_credential_login` NOT set (keeps the break-glass master-key login); approved by the parent, design Spike results updated | WP-websec.md:119-120 |
 | count_tokens serves `anthropic/*` only; redis-kc down = 503 | WP-gateway.md:236-239 |
 | 6.19 run 1 uses a 4 s provider delay (lock also covers `/model/update`) instead of 9.9 s | WP-accounts.md:228-230 |
-| Gift window label: views use the shortest window, spec says the longest | WP-sharing.md:32-33; WP-accounts.md:169 |
+| Gift window label: views used the shortest window, spec says the longest. RESOLVED: `accounts/views.py` now labels by the longest window (test `test_api_key_account_windows_gifts_and_disconnect`) | WP-sharing.md:32-33; WP-accounts.md:169 |
 | Output items: a Responses client served by a non-Responses upstream is not covered (no seam) | WP-gateway.md:605-607 |
-| Clamp audit rows (E267 vs E1012/X144) and clamp notices: test-plan contradiction | WP-sharing.md:52-55 |
+| Clamp audit rows (E267 vs E1012/X144) and clamp notices: test-plan contradiction. Audit rows RESOLVED per quota spec "each clamp audited": E1012/X144 (tasks 5.14/5.86) corrected to one row per changed object (3 and 2 rows). Notices still open (litellm-admin scenarios notify unchanged Ben in one case, not in the other) | WP-sharing.md:52-55 |

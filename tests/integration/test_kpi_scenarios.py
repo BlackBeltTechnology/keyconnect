@@ -421,3 +421,37 @@ def test_keyconnect_postgres_down_rows_arrive_after_restart(world, fake):
     time.sleep(3)
     assert count(f"user_id = '{uid}'") == 600
     assert int(kc.r.get("kc:stream:requests:dropped") or 0) == dropped
+
+
+# ------------------------------------------------------------------------------------------------ 9.37
+def test_new_family_model_is_costed_at_the_top_price_as_an_estimate(new_group, make_user, world, fake):
+    """E3015: a model of a new provider family (no priced model); 1M input tokens: served (200), the row costs the
+    highest input price of any family (the scenario's $75) flagged estimate, the cost total includes it."""
+    from test_gateway_unknown_price import top_price
+
+    gid = new_group()
+    ana = make_user(gid)
+    b = signed_in(ana)
+    pg_user(ana["id"], gid, "Ana")
+    kc = world(ana=ana["id"], platform=gid)
+    kc.model = f"newco{kc.tag}/model-1"
+    uid = kc.user("ana", "platform")
+    aid = kc.account("A", uid, "platform")
+    usage = {"prompt_tokens": 1_000_000, "completion_tokens": 0, "total_tokens": 1_000_000}
+    answer = {
+        "id": "chatcmpl-e3015",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": aid,
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+        "usage": usage,
+    }
+    fake.set(aid, body=answer)
+    assert chat(kc.key(uid), kc.model).status_code == 200
+    assert wait_until(lambda: count(f"user_id = '{uid}'") == 1, timeout=30)
+    expected = 1_000_000 * top_price("")["in"]
+    ((cost, estimate),) = sql(f"select cost_list_usd, cost_estimate from request_events where user_id = '{uid}'")
+    assert abs(float(cost) - expected) < 1e-6 and estimate == "t", (cost, estimate, expected)
+    body = kpi(b, "cost", scope="me", range="1h")
+    assert abs(body["cost_usd"] - expected) < 1e-6, body
+    assert [(m["model"], m["estimate"]) for m in body["models"]] == [(kc.model, True)]

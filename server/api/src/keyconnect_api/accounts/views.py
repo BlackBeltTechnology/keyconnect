@@ -97,7 +97,7 @@ async def own(session: AsyncSession, user_id: str) -> list[dict[str, Any]]:
             r = rules[a.group_id]
             phl = store.provider_highest(r, a.provider_id, a.family)
             hi = int(r["highestLimit"]) if phl is None else min(int(r["highestLimit"]), phl)
-        shortest = WINDOW_LABEL.get(ws[0]["window"], "every week") if ws else "every week"
+        longest = max((w["window"] for w in ws if w["window"] in WINDOW_LABEL), key=WINDOW_ORDER.index, default="7d")
         out.append(
             {
                 **_base(a, ws),
@@ -113,7 +113,7 @@ async def own(session: AsyncSession, user_id: str) -> list[dict[str, Any]]:
                         "receiver": people[g.receiver_id],
                         "amount": g.amount,
                         "unit": g.unit,
-                        "window_label": "every week" if g.unit == "usd" else shortest,
+                        "window_label": "every week" if g.unit == "usd" else WINDOW_LABEL[longest],
                         "ends_at": _iso(g.ends_at),
                     }
                     for g in gifts[a.id]

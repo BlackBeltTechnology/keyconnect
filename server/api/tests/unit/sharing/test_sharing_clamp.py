@@ -53,8 +53,9 @@ async def test_lowered_highest_ends_newest_and_shrinks_next(world):
 async def test_lowered_highest_shrinks_newest_to_five(world):
     a, ids = await _setup(world, 75, [("ben", 30), ("cara", 20), ("dan", 15)])
     await _clamp(world, highestLimit=55, defaultLimit=50, biggestGift=50)
-    limit, amounts, _, events = await _state(world, a, ids)
+    limit, amounts, audits, events = await _state(world, a, ids)
     assert limit == 55 and amounts == {"ben": 30, "cara": 20, "dan": 5}
+    assert sorted(x.action for x in audits) == ["gift.change", "sharing.clamp"]  # X144: the limit and Dan's gift
     assert {e.user_id for e in events} >= {"ana", "dan"}
 
 

@@ -2,7 +2,8 @@
 """WP-accounts L2: reasoning requests reach Kimi and Z.ai GLM accounts. Their deployments (`openai/*` at Kimi,
 `anthropic/*` at Z.ai) serve model ids LiteLLM's cost map does not know under that provider (`openai/kimi-k2.6`),
 so LiteLLM may refuse requests carrying `reasoning` with 400 (conformance finding, WP-gateway-conformance build
-log). Kimi passes in the real wildcard shape; GLM over Chat/Responses needs WP-gateway's served-map entry (xfail).
+log). Kimi passes in the real wildcard shape; GLM over Chat/Responses works through WP-gateway's served-map
+entry under the backend key.
 Accounts overlay (`accounts_compose.yaml`): Kimi's device login runs against the fake OAuth server, both
 deployments point at the fake provider.
 """
@@ -11,7 +12,6 @@ import json
 import uuid
 
 import httpx
-import pytest
 from kcstack import LITELLM, wait_until
 from test_accounts_logins import FAKE_OAUTH, _py, admin, ben, fo, group  # noqa: F401  (fixtures)
 from test_accounts_routing import keys  # noqa: F401  (fixture)
@@ -128,12 +128,6 @@ def test_glm_messages_thinking_reaches_the_provider(ben, fake, keys):
     assert len(sent) == 1 and sent[0]["thinking"] == THINK, sent
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="WP-gateway: LiteLLM's anthropic check looks up `glm-4.6` under anthropic (no cost-map entry; a wildcard "
-    "deployment's model_info registers under `anthropic/*`) -> 400 'anthropic does not support parameters: "
-    "[reasoning_effort]'. Fix: served model map entry `anthropic/glm-*` with supports_reasoning (parent decision).",
-)
 def test_glm_chat_and_responses_reasoning_reach_the_provider(ben, fake, keys):
     """Chat Completions `reasoning_effort` and Responses `reasoning` (pi's openai-responses) to a GLM account -> 200
     each, the provider got `thinking`."""
