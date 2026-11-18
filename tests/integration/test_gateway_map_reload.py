@@ -1,0 +1,51 @@
+"""L2 (gateway-runtime "Model map reload reaches every replica": 3.90 / X116, 3.96 / X154): a catalog change reloads
+the served map on every LiteLLM replica; replica 2 failing its reload is retried. Runs inside the slot's
+keyconnect-api container with the real code (`fake_provider/catalog_probe.py`: the HTTP transport answers 500 to
+replica 2's reload, everything else reaches the real replicas; the live map is restored afterwards).
+"""
+
+import itertools
+import json
+import subprocess
+
+from kcstack import COMPOSE, ROOT
+
+PROBE = (ROOT / "tests/integration/fake_provider/catalog_probe.py").read_text()
+
+
+def probe(case: str) -> dict:
+    p = subprocess.run(
+        [*COMPOSE, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-", case],
+        cwd=ROOT,
+        input=PROBE,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+    )
+    assert p.returncode == 0, p.stderr[-3000:]
+    return json.loads(p.stdout.strip().splitlines()[-1])
+
+
+def test_x116_reload_500_once_on_replica_2_is_retried_and_both_replicas_load_the_map(stack):
+    out = probe("once")
+    one, two = out["replicas"]
+    assert out["lagging"] == [] and out["versions"] == [out["new"], out["new"]], out
+    assert [st for ip, _, st in out["reloads"] if ip == two] == [500, 200], out  # retried on replica 2
+    assert [st for ip, _, st in out["reloads"] if ip == one] == [200], out
+    assert out["warnings"] and not out["drift_open"], out  # failure logged, no alert
+    assert out["restored"], out
+
+
+def test_x154_reload_500_every_time_retries_3_times_10_s_apart_then_alerts_and_next_reconcile_retries(stack):
+    out = probe("always")
+    two = out["replicas"][-1]
+    tries = [at for ip, at, _ in out["reloads"] if ip == two]
+    assert len(tries) == 4, out  # 1 + 3 retries
+    gaps = [b - a for a, b in itertools.pairwise(tries)]
+    assert all(9.5 <= g <= 13 for g in gaps), gaps
+    assert out["lagging"] == [two] and out["drift_open"], out  # operator alert (reconcile drift)
+    assert len(out["warnings"]) >= 4, out
+    assert out["next_lagging"] == [] and out["next_versions"] == [out["new"]] * 2, out  # the next run reloads it
+    assert not out["next_drift_open"], out
+    assert out["restored"], out
