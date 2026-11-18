@@ -146,8 +146,8 @@ class FakeLiteLLM:
         if path == "/team/block":
             self.teams[body["team_id"]]["blocked"] = True
             return httpx.Response(200, json=self.teams[body["team_id"]])
-        if path == "/model/info":
-            return httpx.Response(200, json={"data": list(self.models.values())})
+        if path == "/v2/model/info":
+            return httpx.Response(200, json={"data": list(self.models.values()), "total_pages": 1})
         if path == "/model/new":
             mid = body["model_info"]["id"]
             self.models[mid] = {**body, "model_info": {**body["model_info"], "db_model": True}}

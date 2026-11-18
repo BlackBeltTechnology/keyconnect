@@ -102,9 +102,16 @@ class LiteLLM:
         return list(r if isinstance(r, list) else r.get("teams", []))
 
     async def list_models(self) -> list[dict[str, Any]]:
-        """Every deployment (`/model/info`): {model_name, litellm_params, model_info{id, kc_*...}}."""
-        r = await self.call("GET", "/model/info")
-        return list(r.get("data", []) if isinstance(r, dict) else r)
+        """Every deployment once (`/v2/model/info`, paged; `/model/info` lists each model a wildcard serves):
+        {model_name, litellm_params, model_info{id, db_model, kc_*...}}."""
+        out: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            r = await self.call("GET", "/v2/model/info", params={"page": page, "size": 100})
+            out.extend(r.get("data", []))
+            if page >= int(r.get("total_pages") or 1):
+                return out
+            page += 1
 
     async def list_users(self) -> list[dict[str, Any]]:
         r = await self.call("GET", "/user/list", params={"page": 1, "page_size": 100})

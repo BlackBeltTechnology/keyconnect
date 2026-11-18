@@ -234,7 +234,7 @@ async def test_model_info_down_changes_nothing(sync, sessions, ring, world, fake
     """X138 L1 half (5.80): `/model/info` 500 -> the pass raises before any change; Sync logs it."""
     ids = [await world(n=i) for i in range(3)]
     fake_litellm.models.clear()
-    fake_litellm.fail["/model/info"] = 500
+    fake_litellm.fail["/v2/model/info"] = 500
     await sync.reconcile()  # logs, does not raise
     for aid in ids:
         assert not (await _acc(sessions, aid)).admin_removed
