@@ -29,7 +29,7 @@
 }
 
 (guards) {
-	@encoded_slash expression `{http.request.orig_uri.path}.lowerAscii().contains('%2f') && !{http.request.orig_uri.path}.startsWith('/v1/models/')`
+	@encoded_slash expression `{http.request.orig_uri}.matches('^[^?]*%2[fF]') && !{http.request.orig_uri}.startsWith('/v1/models/')`
 	handle @encoded_slash {
 		respond 400
 	}
