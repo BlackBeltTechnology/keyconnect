@@ -1,0 +1,256 @@
+"""Reconcile of account deployments (litellm-admin: desired state per account, admin disable/delete detection,
+foreign deployments). Desired state is the `accounts` row (+ credential expiry); KeyConnect's writes are in
+`litellm_write_log` (`model_info.kc_status` is logged per field, see `client.LiteLLM.write`).
+
+- `kc_*` drift is put back (one `/model/update`, audited), except `kc_status` of an admin-disabled account.
+- Live `kc_status: paused` that KeyConnect did not write last = admin disable (`admin_disabled`, paused by
+  admin); `active` again on an admin-disabled account = admin re-enable.
+- Missing deployment after KeyConnect's last successful write = admin delete (`removed`, `admin_removed`,
+  `sharing.account_gone`, owner notified); last write failed (creation 500) = recreated. More than 20 % of
+  KeyConnect's deployments missing at once = restore/crash: all recreated, operator alert, none removed.
+- Deployments without a KeyConnect account are foreign: `kc_status: disabled` once, audited, alerted (the
+  strategy routes only to accounts in redis-kc, so they get no traffic).
+A `/model/info` failure raises before any change (caller logs it).
+"""
+
+import logging
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from keyconnect_plugin.events import AppEventType
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import audit
+from ..accounts import definitions
+from ..accounts import deployments as acc_dep
+from ..accounts import store as acc_store
+from ..accounts.crypto import KeyRing
+from ..db.models import Account, AccountCredential, LitellmWriteLog
+from ..identity import tenancy
+from .client import LiteLLM, LiteLLMError, value_hash
+from .reconcile import _alert, _when, attribute
+
+log = logging.getLogger("keyconnect.litellm_admin")
+MASS_SHARE = 0.2  # more than this share missing at once is a restore, not admin deletes
+NOT_DEPLOYED = ("disconnected", "removed")
+FOREIGN_STATUS = "disabled"
+STATUS_FIELD = "model_info.kc_status"
+
+
+@dataclass
+class DeploymentReport:
+    restored: list[str] = field(default_factory=list)
+    admin_disabled: list[str] = field(default_factory=list)
+    admin_enabled: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    recreated: list[str] = field(default_factory=list)
+    foreign: list[str] = field(default_factory=list)
+
+
+def desired_info(a: Account, cred: AccountCredential | None) -> dict[str, Any]:
+    assert a.deployment_id
+    return acc_dep.model_info(
+        dep_id=a.deployment_id,
+        account_id=str(a.id),
+        owner=a.owner_id,
+        group=a.group_id,
+        plan=a.plan,
+        status=a.status,
+        models=list(a.models or []),
+        token_expires_ms=acc_store.ms(cred.access_expires_at) if cred else 0,
+        paused_by=a.paused_by,
+    )
+
+
+async def _last_write(session: AsyncSession, dep_id: str, status_only: bool = False) -> LitellmWriteLog | None:
+    q = select(LitellmWriteLog).where(LitellmWriteLog.object_type == "deployment", LitellmWriteLog.object_id == dep_id)
+    if status_only:
+        q = q.where(LitellmWriteLog.ok.is_(True), LitellmWriteLog.fields.has_key(STATUS_FIELD))
+    return (await session.execute(q.order_by(LitellmWriteLog.id.desc()).limit(1))).scalar_one_or_none()
+
+
+async def _own_pause(session: AsyncSession, dep_id: str) -> bool:
+    """Did KeyConnect's last successful `kc_status` write set `paused`?"""
+    w = await _last_write(session, dep_id, status_only=True)
+    return w is not None and w.fields.get(STATUS_FIELD) == value_hash("paused")
+
+
+async def _notify_status(session: AsyncSession, a: Account) -> None:
+    payload = {"account_id": str(a.id), "status": a.status}
+    if a.paused_by:
+        payload["paused_by"] = a.paused_by
+    await tenancy.notify(session, a.owner_id, AppEventType.ACCOUNT_CHANGED, payload)
+
+
+async def _admin_state(session: AsyncSession, a: Account, live_status: Any, dep: dict[str, Any]) -> str | None:
+    """Admin disable / re-enable through `kc_status`; returns the change made, if any."""
+    assert a.deployment_id
+    if not a.admin_disabled and live_status == "paused" and a.status != "paused":
+        if await _own_pause(session, a.deployment_id):
+            return None  # KeyConnect's own pause still showing: the restore below puts the row state back
+        before = {"status": a.status, "admin_disabled": False}
+        a.admin_disabled, a.status, a.paused_by = True, "paused", "admin"
+        change = "account.admin_disable"
+    elif a.admin_disabled and live_status == "active":
+        before = {"status": a.status, "admin_disabled": True}
+        a.admin_disabled, a.status, a.paused_by = False, "active", None
+        change = "account.admin_enable"
+    else:
+        return None
+    audit.record(
+        session,
+        actor=await attribute(session, _when(dep.get("model_info") or {})),
+        action=change,
+        source="litellm",
+        object_type="account",
+        object_id=str(a.id),
+        group_id=a.group_id,
+        before=before,
+        after={"status": a.status, "admin_disabled": a.admin_disabled},
+    )
+    await _notify_status(session, a)
+    return change
+
+
+async def _restore(session: AsyncSession, ll: LiteLLM, a: Account, live: dict[str, Any], want: dict[str, Any]) -> bool:
+    """Put KeyConnect's `kc_*` values back (never `kc_status` of an admin-disabled account)."""
+    assert a.deployment_id
+    skip = {"id"} | ({"kc_status", "kc_paused_by"} if a.admin_disabled else set())
+    diff = {k: v for k, v in want.items() if k not in skip and live.get(k) != v}
+    if not a.admin_disabled and "kc_paused_by" in live and "kc_paused_by" not in want:
+        diff["kc_paused_by"] = None
+    if not diff:
+        return False
+    await acc_dep.update(session, ll, a.deployment_id, acc_dep.state_body(a.deployment_id, diff))
+    audit.record(
+        session,
+        actor=await attribute(session, _when(live)) if set(diff) - {"kc_status", "kc_paused_by"} else "keyconnect",
+        action="deployment.restore",
+        source="reconcile",
+        object_type="account",
+        object_id=str(a.id),
+        group_id=a.group_id,
+        before={k: live.get(k) for k in diff},
+        after=diff,
+    )
+    return True
+
+
+async def _remove(session: AsyncSession, a: Account) -> None:
+    a.status, a.admin_removed, a.paused_by = "removed", True, None
+    audit.record(
+        session,
+        actor="unknown admin (LiteLLM admin site)",
+        action="account.admin_remove",
+        source="reconcile",
+        object_type="account",
+        object_id=str(a.id),
+        group_id=a.group_id,
+        after={"status": "removed", "admin_removed": True},
+    )
+    gone = tenancy._frozen("sharing", "account_gone")
+    if gone is not None:
+        await gone(session, a.id, "account_removed")
+    await _notify_status(session, a)
+
+
+async def _recreate(session: AsyncSession, ll: LiteLLM, ring: KeyRing, a: Account) -> bool:
+    cred = await session.get(AccountCredential, a.id)
+    d = await definitions.active(session, a.provider_id)
+    if cred is None or d is None or d.exchange is not None or not a.deployment_id:
+        # Copilot holds an exchanged token: the next refresh writes it (WP-accounts); nothing to rebuild here
+        log.error("deployment %s of account %s cannot be recreated by reconcile", a.deployment_id, a.id)
+        return False
+    secret = ring.open_json(cred.ciphertext, cred.key_id)
+    body = acc_dep.new_body(d, secret.get("access") or secret["api_key"], desired_info(a, cred))
+    await acc_dep.create(session, ll, a.deployment_id, body)
+    return True
+
+
+async def _foreign(session: AsyncSession, ll: LiteLLM, dep_id: str, dep: dict[str, Any]) -> bool:
+    info = dep.get("model_info") or {}
+    if info.get("kc_status") == FOREIGN_STATUS:
+        return False
+    await acc_dep.update(session, ll, dep_id, acc_dep.state_body(dep_id, {"kc_status": FOREIGN_STATUS}))
+    audit.record(
+        session,
+        actor=await attribute(session, _when(info)),
+        action="deployment.foreign_disable",
+        source="reconcile",
+        object_type="deployment",
+        object_id=dep_id,
+        after={"model_name": dep.get("model_name"), "kc_status": FOREIGN_STATUS},
+    )
+    await _alert(session, f"foreign_deployment:{dep_id}", {"deployment_id": dep_id, "model": dep.get("model_name")})
+    return True
+
+
+async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRing | None = None) -> DeploymentReport:
+    """One pass over account deployments. Caller commits, then `tenancy.remirror`s the touched accounts."""
+    report = DeploymentReport()
+    live = {str((d.get("model_info") or {}).get("id")): d for d in await ll.list_models()}
+    q = select(Account).where(
+        Account.deployment_id.is_not(None), Account.status.notin_(NOT_DEPLOYED), Account.admin_removed.is_(False)
+    )
+    ours = list((await session.execute(q.order_by(Account.connected_at, Account.id).with_for_update())).scalars())
+    touched: list[uuid.UUID] = []
+    missing: list[Account] = []
+    for a in ours:
+        assert a.deployment_id
+        dep = live.pop(a.deployment_id, None)
+        if dep is None:
+            missing.append(a)
+            continue
+        info = dep.get("model_info") or {}
+        change = await _admin_state(session, a, info.get("kc_status"), dep)
+        if change:
+            touched.append(a.id)
+            (report.admin_disabled if change == "account.admin_disable" else report.admin_enabled).append(str(a.id))
+        cred = await session.get(AccountCredential, a.id)
+        want = desired_info(a, cred)
+        if cred is not None and not cred.deployment_synced:
+            want.pop("kc_token_expires")  # the deployment still holds the old token (WP-accounts retries)
+        if await _restore(session, ll, a, info, want):
+            report.restored.append(str(a.id))
+    deleted: list[Account] = []
+    retry: list[Account] = []
+    for a in missing:
+        assert a.deployment_id
+        w = await _last_write(session, a.deployment_id)
+        (deleted if w is not None and w.ok else retry).append(a)
+    if ours and len(deleted) > MASS_SHARE * len(ours):
+        await _alert(
+            session,
+            "deployments_vanished",
+            {"missing": [a.deployment_id for a in deleted], "of": len(ours)},
+        )
+        log.error("%d of %d KeyConnect deployments vanished: recreating", len(deleted), len(ours))
+        retry, deleted = retry + deleted, []
+    for a in deleted:
+        await _remove(session, a)
+        touched.append(a.id)
+        report.removed.append(str(a.id))
+    if retry:
+        ring = ring or _ring()
+        for a in retry:
+            if await _recreate(session, ll, ring, a):
+                report.recreated.append(str(a.id))
+    for dep_id, dep in live.items():
+        info = dep.get("model_info") or {}
+        if info.get("kc_account") or not info.get("db_model"):
+            continue  # ours (another status) or from the config file (operator's, not editable)
+        try:
+            if await _foreign(session, ll, dep_id, dep):
+                report.foreign.append(dep_id)
+        except LiteLLMError as e:
+            log.error("foreign deployment %s not disabled: %s", dep_id, e)
+    tenancy.touch(session, touched)
+    return report
+
+
+def _ring() -> KeyRing:
+    from ..accounts import service
+
+    return service.get().ring

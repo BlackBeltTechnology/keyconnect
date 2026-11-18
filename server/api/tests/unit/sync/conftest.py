@@ -90,6 +90,7 @@ class FakeLiteLLM:
         self.keys: dict[str, dict[str, Any]] = {}
         self.teams: dict[str, dict[str, Any]] = {}
         self.users: dict[str, dict[str, Any]] = {}
+        self.models: dict[str, dict[str, Any]] = {}  # deployment id -> {model_name, litellm_params, model_info}
         self.calls: list[tuple[str, str, Any]] = []
         self.fail: dict[str, int] = {}
 
@@ -145,6 +146,23 @@ class FakeLiteLLM:
         if path == "/team/block":
             self.teams[body["team_id"]]["blocked"] = True
             return httpx.Response(200, json=self.teams[body["team_id"]])
+        if path == "/model/info":
+            return httpx.Response(200, json={"data": list(self.models.values())})
+        if path == "/model/new":
+            mid = body["model_info"]["id"]
+            self.models[mid] = {**body, "model_info": {**body["model_info"], "db_model": True}}
+            return httpx.Response(200, json={"model_id": mid})
+        if path == "/model/update":
+            mid = body["model_info"]["id"]
+            if mid not in self.models:
+                return httpx.Response(404, json={"error": "nf"})
+            m = self.models[mid]
+            m["model_info"].update(body["model_info"])
+            m["litellm_params"].update(body.get("litellm_params") or {})
+            return httpx.Response(200, json=m)
+        if path == "/model/delete":
+            self.models.pop(body["id"], None)
+            return httpx.Response(200, json={})
         if path == "/user/list":
             return httpx.Response(200, json={"users": list(self.users.values())})
         if path == "/user/new":

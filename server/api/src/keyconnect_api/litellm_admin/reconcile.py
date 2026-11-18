@@ -5,7 +5,7 @@ rpm 120 / parallel 8. Drift is put back and audited with the actor attributed fr
 log (an admin request on `gateway.<domain>` within 2 minutes of the edit, else "unknown admin (LiteLLM
 admin site)"). A KeyConnect key missing in LiteLLM was deleted by an admin: it is marked Revoked, never
 recreated. Keys and teams created outside KeyConnect are blocked, audited and alerted.
-Deployments (accounts) are reconciled by WP-accounts' desired-state records.
+Deployments (accounts) are reconciled in `deployments.py`.
 """
 
 import logging

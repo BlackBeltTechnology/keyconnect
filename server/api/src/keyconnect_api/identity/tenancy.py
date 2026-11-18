@@ -65,8 +65,13 @@ async def notify(
 async def _owned(session: AsyncSession, user_id: str) -> list[Account]:
     q = select(Account).where(Account.owner_id == user_id, Account.status.notin_(("removed", "disconnected")))
     accounts = list((await session.execute(q)).scalars())
-    session.info.setdefault(_TOUCHED, set()).update(a.id for a in accounts)
+    touch(session, [a.id for a in accounts])
     return accounts
+
+
+def touch(session: AsyncSession, account_ids: list[uuid.UUID]) -> None:
+    """Note accounts whose redis-kc copy must be rewritten after the commit (`remirror`)."""
+    session.info.setdefault(_TOUCHED, set()).update(account_ids)
 
 
 async def remirror(session: AsyncSession, redis: aioredis.Redis) -> None:

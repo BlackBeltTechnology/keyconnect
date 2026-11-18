@@ -12,6 +12,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
 import redis.asyncio as aioredis
 from keyconnect_plugin.events import Channel, publish_payload
 from sqlalchemy import select
@@ -19,10 +20,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .. import audit
 from ..db.models import Group, GroupSharingRules, Membership, OperatorAlert, User
+from ..litellm_admin import deployments as deployments_mod
 from ..litellm_admin import keys as api_keys
 from ..litellm_admin import reconcile as reconcile_mod
 from ..litellm_admin import seats
-from ..litellm_admin.client import LiteLLM
+from ..litellm_admin.client import LiteLLM, LiteLLMError
 from ..litellm_admin.teams import ensure_team
 from . import mirror, store, tenancy
 from .keycloak import KeycloakAdmin, KeycloakUnavailable
@@ -130,6 +132,15 @@ class Sync:
         async with self.lock, self.sessions() as session:
             report = await reconcile_mod.reconcile(session, self.ll, self.redis)
             await session.commit()
+        async with self.lock, self.sessions() as session:
+            try:
+                await deployments_mod.reconcile_deployments(session, self.ll)
+            except (LiteLLMError, httpx.HTTPError) as e:  # nothing changed: the next pass retries
+                log.error("deployment reconcile failed: %s", e)
+                await session.rollback()
+            else:
+                await session.commit()
+                await tenancy.remirror(session, self.redis)
         return report
 
     async def groups(self, report: Report | None = None) -> Report:

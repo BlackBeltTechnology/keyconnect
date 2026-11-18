@@ -62,6 +62,9 @@ class LiteLLM:
     ) -> Any:
         """A logged write: one `litellm_write_log` row, ok or not; errors re-raised."""
         fields = {k: value_hash(v) for k, v in body.items() if k not in SECRET_FIELDS}
+        info = body.get("model_info")
+        if isinstance(info, dict):  # per `kc_*` field: reconcile tells KeyConnect's own pause from an admin's
+            fields.update({f"model_info.{k}": value_hash(v) for k, v in info.items() if k.startswith("kc_")})
         try:
             result = await self.call(method, path, body)
         except (LiteLLMError, httpx.HTTPError) as e:
@@ -97,6 +100,11 @@ class LiteLLM:
     async def list_teams(self) -> list[dict[str, Any]]:
         r = await self.call("GET", "/team/list")
         return list(r if isinstance(r, list) else r.get("teams", []))
+
+    async def list_models(self) -> list[dict[str, Any]]:
+        """Every deployment (`/model/info`): {model_name, litellm_params, model_info{id, kc_*...}}."""
+        r = await self.call("GET", "/model/info")
+        return list(r.get("data", []) if isinstance(r, dict) else r)
 
     async def list_users(self) -> list[dict[str, Any]]:
         r = await self.call("GET", "/user/list", params={"page": 1, "page_size": 100})
