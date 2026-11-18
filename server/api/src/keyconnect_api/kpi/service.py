@@ -39,6 +39,27 @@ def set_sessions(made: Sessions | None) -> None:
     _state["sessions"] = made
 
 
+def redis() -> aioredis.Redis:
+    """redis-kc for request handlers (the web-security runtime's client unless a test installed one)."""
+    r = _state.get("redis")
+    if r is None:
+        from ..security import runtime
+
+        return runtime.get().redis
+    return cast(aioredis.Redis, r)
+
+
+def set_test_deps(redis_client: aioredis.Redis | None, clock: Callable[[], float] | None) -> None:
+    """Tests: install redis-kc and a clock (or clear them)."""
+    _state["redis"], _state["clock"] = redis_client, clock
+
+
+async def request_now() -> float:
+    """Now for KPI requests (test clock aware)."""
+    clock = _state.get("clock")
+    return clock() if clock is not None else await now(redis())
+
+
 def _settings() -> Any:
     from .. import settings
 

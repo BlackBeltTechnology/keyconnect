@@ -130,13 +130,30 @@ async def add_rows(sessions, rows: list[dict[str, Any]]) -> None:
         await s.execute(sa.insert(RequestEventRow), rows)
 
 
+NOW = datetime(2027, 3, 10, 14, 20, tzinfo=UTC).timestamp()
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.t = NOW
+
+    def __call__(self) -> float:
+        return self.t
+
+
 @pytest.fixture
-async def api(sessions):
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+async def api(sessions, redis, clock):
     from keyconnect_api.app import create_app
     from keyconnect_api.auth import Principal, web_principal
     from keyconnect_api.kpi import service
 
     service.set_sessions(sessions)
+    service.set_test_deps(redis, clock)
     app = create_app()
     who = {"p": Principal("ana", "g-platform", "one", False, "web")}
     app.dependency_overrides[web_principal] = lambda: who["p"]
@@ -148,3 +165,4 @@ async def api(sessions):
         c.as_ = as_  # type: ignore[attr-defined]
         yield c
     service.set_sessions(None)
+    service.set_test_deps(None, None)

@@ -10,11 +10,15 @@ import uuid
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from ..auth import WebUser
-from ..errors import ERROR_RESPONSES, not_implemented
+from ..auth import Principal, WebUser
+from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden, not_implemented
+from ..kpi import queries
+from ..kpi import service as kpi_service
+from ..kpi.buckets import Window, window
 from .common import AccountStatus, Person, Plan
 
 router = APIRouter(prefix="/api/web/kpi", tags=["kpi"], responses=ERROR_RESPONSES)
+SCOPES = ("me", "group", "all")
 
 
 class Meta(BaseModel):
@@ -176,47 +180,69 @@ class ModelInsight(BaseModel):
     models: list[Insight]  # mapped models the caller can use only
 
 
+async def _ctx(who: Principal, scope: str, range_: str, group_id: str | None) -> tuple[queries.Scope, Window]:
+    """Validate in the handler (400/403 as specified, never 422); group and role come from `who` only."""
+    if scope not in SCOPES:
+        raise KeyConnectError(400, Code.BAD_REQUEST, "Unsupported scope, use one of me, group, all")
+    try:
+        w = window(range_, await kpi_service.request_now())
+    except ValueError as e:
+        raise KeyConnectError(400, Code.BAD_REQUEST, str(e)) from None
+    if scope == "all":
+        if not who.is_admin:
+            raise forbidden()
+        return queries.Scope("all", who.user_id, group_id), w
+    if group_id and not who.is_admin and group_id != who.group_id:
+        raise forbidden()
+    if who.is_admin and who.group_state == "none":
+        return queries.Scope(scope, who.user_id, empty=True), w
+    own = who.require_group()
+    if scope == "group":
+        return queries.Scope("group", who.user_id, group_id if who.is_admin and group_id else own), w
+    return queries.Scope("me", who.user_id), w
+
+
 @router.get("/overview")
-def overview(
-    who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None
-) -> Overview:
-    raise not_implemented()
+async def overview(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Overview:
+    sc, w = await _ctx(who, scope, range, group_id)
+    async with kpi_service.sessions()() as s:
+        return Overview.model_validate(await queries.overview(s, sc, w))
 
 
 @router.get("/cost")
-def cost(
-    who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None
-) -> Cost:
-    raise not_implemented()
+async def cost(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Cost:
+    sc, w = await _ctx(who, scope, range, group_id)
+    async with kpi_service.sessions()() as s:
+        return Cost.model_validate(await queries.cost(s, sc, w))
 
 
 @router.get("/performance")
-def performance(
-    who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None
-) -> Performance:
-    raise not_implemented()
+async def performance(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Performance:
+    sc, w = await _ctx(who, scope, range, group_id)
+    async with kpi_service.sessions()() as s:
+        return Performance.model_validate(await queries.performance(s, sc, w))
 
 
 @router.get("/reliability")
-def reliability(
-    who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None
-) -> Reliability:
-    raise not_implemented()
+async def reliability(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Reliability:
+    sc, w = await _ctx(who, scope, range, group_id)
+    async with kpi_service.sessions()() as s:
+        return Reliability.model_validate(await queries.reliability(s, sc, w, kpi_service.redis()))
 
 
 @router.get("/accounts")
-def accounts(
-    who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None
-) -> Accounts:
+def accounts(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Accounts:
     raise not_implemented()
 
 
 @router.get("/people")
-def people(
-    who: WebUser, scope: str = "group", range: str = "24h", group_id: str | None = None
-) -> People:
+async def people(who: WebUser, scope: str = "group", range: str = "24h", group_id: str | None = None) -> People:
     """Not available for scope me (400)."""
-    raise not_implemented()
+    if scope == "me":
+        raise KeyConnectError(400, Code.BAD_REQUEST, "People KPIs need a group scope (group or all)")
+    sc, w = await _ctx(who, scope, range, group_id)
+    async with kpi_service.sessions()() as s:
+        return People.model_validate(await queries.people(s, sc, w))
 
 
 @router.get("/model-insight")
