@@ -15,6 +15,7 @@ import pytest
 import redis
 from kcstack import COMPOSE, LITELLM, REDIS_KC_PORT, ROOT, wait_until
 from keyconnect_api.identity.signature import HEADER, sign
+from test_gateway_models import API_B
 from test_sync_events import API, admin_client, full_sync, mirror_group, new_group, new_user
 
 
@@ -287,3 +288,25 @@ def test_duplicate_signed_move_event_applies_once(stack, kc, rkc):
         f" and after->>'group_id' = '{b}'"
     )
     assert (notes, moves) == ([["1"]], [["1"]])
+
+
+NO_BUST = "from keyconnect_api.litellm_admin import keys as _k\nasync def _nobust(*a, **kw): pass\n_k.bust = _nobust\n"
+
+
+def test_revoke_without_pubsub_is_401_on_every_replica_within_the_cache_ttl(kc, rkc, platform):
+    """X306 (5.99): the `kc:chan:keycache` bust is lost (publish dropped) -> `GET /v1/models` with the revoked key
+    is 401 on both keyconnect-api replicas within 15 s (cache TTL) and on both LiteLLM replicas within 60 s."""
+    uid = _member(kc, rkc, "ben", platform)
+    created = route("create", uid, "laptop")["body"]
+    secret = created["secret"]
+    apis = (API, API_B)
+
+    def api_models(base: str) -> int:
+        return httpx.get(f"{base}/v1/models", headers={"Authorization": f"Bearer {secret}"}, timeout=10).status_code
+
+    assert [api_models(b) for b in apis] == [200, 200]  # cached on both replicas
+    assert json.loads(_py(NO_BUST + ROUTE, "revoke", uid, created["id"]))["status"] == 200
+    start = time.monotonic()  # the route returns right after the LiteLLM delete
+    assert wait_until(lambda: all(api_models(b) == 401 for b in apis), timeout=15, interval=0.2)
+    assert wait_until(lambda: models_status(secret, "a") == 401 and models_status(secret, "b") == 401, timeout=60)
+    assert time.monotonic() - start <= 60

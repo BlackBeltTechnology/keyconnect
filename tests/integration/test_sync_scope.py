@@ -1,10 +1,11 @@
-"""L2: tenant and admin scope on the real stack (identity). WP-sync, tasks 5.27-5.30, 5.38, 5.40.
+"""L2: tenant and admin scope on the real stack (identity). WP-sync, tasks 5.27-5.30, 5.37, 5.38, 5.40.
 
 People are Keycloak users (`test_sharing_api.Person`); keys come from the key route handler in the api container
 (`test_sync_tenancy.key`). A routable account is WP-gateway's KcWorld account (fake provider) moved into a real
 synced group.
 """
 
+import hashlib
 import os
 import time
 
@@ -211,3 +212,38 @@ def test_group_move_busts_model_list_on_both_api_replicas(kca, kc, rkc):
     finally:
         for gid, aid in added:
             rkc.srem(f"kc:group:{gid}:accounts", aid)
+
+
+def test_group_move_drops_the_pin_and_next_turn_goes_to_the_new_group(kca, kc, fake, rkc, routable):
+    """E322 (5.37): Ana pinned (previous_response_id R1) to "platform" account P1; moved to "data" -> the pin for
+    R1 is gone before the next turn, which is routed to a "data" account (P1 gets 0 calls)."""
+    platform, data = new_group(kca, "scope-platform"), new_group(kca, "scope-data")
+    full_sync()
+    ana = people(kca, platform, "Ana")[0]
+    dan = people(kca, data, "Dan")[0]
+    p1 = routable("P1", dan.id, platform)
+    d1 = routable("D1", dan.id, data)
+    secret = key(ana)
+    first = responses(secret, kc.model)
+    assert first.status_code == 200, first.text
+    r1 = first.json()["id"]
+    h = hashlib.sha256(secret.encode()).hexdigest()
+    assert wait_until(lambda: rkc.exists(f"kc:pinresp:{r1}"), timeout=5), (r1, list(rkc.scan_iter("kc:pinresp:*"))[:5])
+    conv = rkc.get(f"kc:pinresp:{r1}")
+    assert rkc.hget(f"kc:pin:{h}:{conv}", "account_id") == p1
+    kca.delete(f"/users/{ana.id}/groups/{platform}").raise_for_status()
+    kca.put(f"/users/{ana.id}/groups/{data}").raise_for_status()
+    assert wait_until(lambda: mirror_group(rkc, ana.id) == ("one", data), timeout=10)
+    assert wait_until(lambda: not rkc.exists(f"kc:pin:{h}:{conv}"), timeout=10)
+    fake.reset()
+    nxt = httpx.post(
+        f"{LITELLM['a']}/v1/responses",
+        headers={"Authorization": f"Bearer {secret}"},
+        json={"model": kc.model, "input": "next", "previous_response_id": r1},
+        timeout=60,
+    )
+    upstream = [q["body"].get("model") for q in fake.requests()]
+    assert p1 not in upstream, upstream
+    if nxt.status_code == 403 and "response id is not associated with the team" in nxt.text:
+        pytest.xfail("LiteLLM responses-id team check refuses R1 after the key's team move (WP-gateway config)")
+    assert nxt.status_code == 200 and upstream == [d1], (nxt.text, upstream)

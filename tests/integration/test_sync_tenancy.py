@@ -1,5 +1,5 @@
 """L2: a member's shared state follows the synced membership (identity) and an admin delete ends an account's
-ties (litellm-admin). WP-sync, tasks 5.22-5.24, 5.31, 5.81.
+ties (litellm-admin). WP-sync, tasks 5.22-5.24, 5.31, 5.81, 3.33.
 
 People are Keycloak users with kc-desktop bearers (`test_sharing_api.Person`); gifts come from real asks answered
 yes through Caddy. Keys are created by the key route handler in the api container (`test_sync_keys.route`).
@@ -245,3 +245,26 @@ def test_admin_delete_leaves_every_queue_and_stops_polls(kca, rkc, litellm_admin
     clock.advance(3600)
     assert acct not in facts("due")
     assert all(dep_id(i) in live(litellm_admin) for i in ids[1:])
+
+
+def test_two_groups_block_both_keys_and_one_group_unblocks_them(kca, litellm_admin):
+    """E136 (3.33): Ben in "platform" with 2 keys and 1 gift received; added to "research" -> both keys
+    `blocked` in LiteLLM; removed from "research" -> both unblocked; the gift stays ended."""
+    _, t = team(kca, "Ben", "Cid")
+    ben, cid = t["ben"], t["cid"]
+    secrets = [key(ben, "laptop"), key(ben, "ci")]
+    acct = account(cid)
+    gift(cid, ben, acct)
+    assert len(facts(accounts=[acct])["active_gifts"]) == 1
+
+    def blocked() -> list[bool]:
+        infos = [litellm_admin["a"].get("/key/info", params={"key": s}).json()["info"] for s in secrets]
+        return [bool(i.get("blocked")) for i in infos]
+
+    assert blocked() == [False, False]
+    research = new_group(kca, "tenancy-research")
+    kca.put(f"/users/{ben.id}/groups/{research}").raise_for_status()
+    assert wait_until(lambda: blocked() == [True, True], timeout=60)
+    kca.delete(f"/users/{ben.id}/groups/{research}").raise_for_status()
+    assert wait_until(lambda: blocked() == [False, False], timeout=60)
+    assert facts(accounts=[acct])["active_gifts"] == []
