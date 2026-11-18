@@ -27,8 +27,7 @@
 - Verified on staging (browser + curl, Caddy internal CA): sign-in with forced TOTP + password change, web app,
   kcadmin gate (MFA) -> Keycloak console, gateway gate -> LiteLLM UI SSO as alice (Admin), key created in the web
   app, `/v1/models` 200 (empty: no provider account), `/internal/*` and `/auth/admin` 404 on the main host.
-  Staging state: alice / `Staging-Alice-Pass-2`, TOTP secret `MF2V IN3V GBFU 24KR KV5H U6DU INWG WVKR`, group
-  `team`; staging is DOWN (volumes kept; `ops/staging.sh up` resumes, `down -v` wipes).
+  Staging state: admin alice (group `team`; credentials + TOTP secret in `~/.keyconnect-staging/alice.txt`); staging is DOWN (volumes kept; `ops/staging.sh up` resumes, `down -v` wipes).
 ### Open, with how to run (need GitHub or a first release)
 - 13.2 tag build: push to GitHub, set repo vars `TAURI_UPDATER_PUBKEY`, environment `release` secrets (APPLE_*,
   WINDOWS_*, GPG_*, TAURI_SIGNING_*), environment `desktop-checklist` (required reviewer), then
