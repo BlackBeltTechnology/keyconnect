@@ -1,0 +1,120 @@
+"""Failure origin and class (spike 2.9), KeyConnect refusals, and the cooldown a failure sets.
+
+origin = provider  <=> the exception has `failed_deployment_id` and `litellm_response_headers` (LiteLLM's
+mapping of an upstream answer; `{}` for a transport failure); `gateway` for KeyConnect refusals
+(`keyconnect_*`); else `litellm` (its own key limits). Only provider failures cool an account down.
+"""
+
+import logging
+import time
+from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
+
+from keyconnect_plugin.events import Origin, StatusClass
+
+log = logging.getLogger("keyconnect.failure")
+MAX_COOLDOWN_MS = 31 * 86400 * 1000
+ORIGIN_HEADER = "x-keyconnect-origin"
+
+
+def refusal(status: int, code: str, message: str, retry_after_s: int | None = None) -> Exception:
+    """A KeyConnect refusal that keeps its headers on every route, incl. /v1/messages (spike 2.9)."""
+    from litellm.proxy._types import ProxyException
+
+    headers = {ORIGIN_HEADER: "gateway"}
+    if retry_after_s is not None:
+        headers["retry-after"] = str(retry_after_s)
+    return ProxyException(
+        message=message,
+        type=code,
+        param=None,
+        code=status,
+        headers=headers,
+        provider_specific_fields={"error": {"type": code, "message": message}},
+    )
+
+
+@dataclass(frozen=True)
+class Failure:
+    origin: Origin
+    status_class: StatusClass
+    http_status: int
+    error_type: str | None
+    cooldown: str | None = None  # 429 | 5xx | timeout
+    reset_ms: int = 0
+    refresh: bool = False  # provider 401: ask keyconnect-api for one refresh
+
+
+def _headers(e: BaseException) -> dict[str, str]:
+    h = getattr(e, "litellm_response_headers", None) or {}
+    try:
+        return {str(k).lower(): str(v) for k, v in dict(h).items()}
+    except (TypeError, ValueError):
+        return {}
+
+
+def reset_from_headers(h: dict[str, str], now_ms: int) -> int:
+    """Provider reset time (epoch ms) from rate-limit headers, 0 when none."""
+    ra = h.get("retry-after")
+    if ra:
+        try:
+            return now_ms + int(float(ra) * 1000)
+        except ValueError:
+            try:
+                return int(parsedate_to_datetime(ra).timestamp() * 1000)
+            except (TypeError, ValueError):
+                pass
+    for name in ("anthropic-ratelimit-unified-reset", "x-ratelimit-reset"):
+        v = h.get(name)
+        if v:
+            try:
+                return int(float(v) * 1000)
+            except ValueError:
+                continue
+    return 0
+
+
+def _status(e: BaseException) -> int:
+    for attr in ("status_code", "code"):
+        try:
+            return int(getattr(e, attr, None))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            continue
+    return 500
+
+
+def classify(e: BaseException, now_ms: int | None = None) -> Failure:
+    now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+    status = _status(e)
+    etype = getattr(e, "type", None)
+    etype = etype if isinstance(etype, str) else None
+    if (etype or "").startswith("keyconnect_") or (getattr(e, "headers", None) or {}).get(ORIGIN_HEADER) == "gateway":
+        cls = StatusClass.KEYCONNECT_NO_ROOM if etype == "keyconnect_no_room" else StatusClass.GATEWAY_REFUSAL
+        return Failure(Origin.GATEWAY, cls, status, etype)
+    provider = getattr(e, "failed_deployment_id", None) and getattr(e, "litellm_response_headers", None) is not None
+    if not provider:
+        cls = StatusClass.KEY_LIMIT if status == 429 else StatusClass.REQUEST_ERROR
+        return Failure(Origin.LITELLM, cls, status, etype or type(e).__name__)
+    name = type(e).__name__
+    if status == 429:
+        reset = reset_from_headers(_headers(e), now_ms)
+        return Failure(Origin.PROVIDER, StatusClass.PROVIDER_QUOTA, 429, "rate_limit_error", "429", reset)
+    if "Timeout" in name or status == 408:
+        return Failure(Origin.PROVIDER, StatusClass.PROVIDER_ERROR, status, "timeout", "timeout")
+    if status >= 500:
+        if status == 529 or "overloaded" in str(getattr(e, "message", e)).lower():
+            return Failure(Origin.PROVIDER, StatusClass.OVERLOADED, status, "overloaded_error")
+        return Failure(Origin.PROVIDER, StatusClass.PROVIDER_ERROR, status, "api_error", "5xx")
+    if status == 401:
+        return Failure(Origin.PROVIDER, StatusClass.REQUEST_ERROR, 401, "authentication_error", refresh=True)
+    return Failure(Origin.PROVIDER, StatusClass.REQUEST_ERROR, status, etype or name)
+
+
+def check_reset(account_id: str, reset_ms: int, now_ms: int) -> None:
+    """Log resets beyond the 31-day clamp as anomalies (the Lua op clamps)."""
+    if reset_ms - now_ms > MAX_COOLDOWN_MS:
+        log.warning(
+            "keyconnect: cooldown anomaly account=%s reset_in_s=%d clamped to 31 d",
+            account_id,
+            (reset_ms - now_ms) // 1000,
+        )

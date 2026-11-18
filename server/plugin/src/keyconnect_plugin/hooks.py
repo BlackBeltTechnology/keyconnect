@@ -1,0 +1,512 @@
+"""KeyConnect callback for LiteLLM (`litellm_settings.callbacks: keyconnect_plugin.hooks.proxy_handler_instance`).
+
+- pre-call hook: checks the routing strategy is installed (re-installs; 503 `keyconnect_routing_unavailable`
+  when that fails), validates and remembers the request context (caller, key hash, conversation). It never
+  routes (gateway-runtime "Pre-call hook does not route").
+- routing strategy (`route`): redis-kc view -> `routing.decide` -> reserve, pin, active set, heartbeat.
+- deployment failure hook: provider-origin cooldowns and refresh asks (spike 2.9).
+- success / failure hooks: settle or release, observe nothing else, write one `RequestEvent`.
+- output guard: non-streamed in the success hook, streamed in the iterator hook (spike 2.14).
+Request context is process-local, keyed by `litellm_call_id` (one worker per container).
+"""
+
+import asyncio
+import contextlib
+import logging
+import os
+import time
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass, field
+from typing import Any
+
+from litellm.integrations.custom_logger import CustomLogger
+from litellm.router import CustomRoutingStrategyBase
+
+from keyconnect_plugin import convkey, failure, guard, quota, routing, state
+from keyconnect_plugin.events import (
+    REQUEST_STREAM,
+    SIGNAL_STREAM,
+    STREAM_RETENTION_MS,
+    Dialect,
+    Origin,
+    RequestEvent,
+    Signal,
+    SignalKind,
+    Source,
+    StatusClass,
+)
+from keyconnect_plugin.ledger import client, keys
+from keyconnect_plugin.ledger.client import LedgerUnavailable
+from keyconnect_plugin.ledger.ops import HEARTBEAT_EVERY_S, Ledger
+
+log = logging.getLogger("keyconnect")
+CTX_MAX_AGE_S = 3600
+REFRESH_ASK_TTL_S = 60
+
+
+@dataclass
+class Ctx:
+    call_id: str
+    user_id: str
+    key_hash: str
+    dialect: Dialect
+    conv: str
+    started: float = field(default_factory=time.time)
+    streamed: bool = False
+    group_id: str = ""
+    model: str = ""
+    choice: routing.Choice | None = None
+    degraded: bool = False
+    failover: bool = False
+    finished: bool = False
+    empty: bool = False
+    heartbeat: asyncio.Task | None = None
+    first_byte: float | None = None
+
+
+def dialect_of(data: dict[str, Any]) -> Dialect:
+    url = str((data.get("proxy_server_request") or {}).get("url") or "")
+    if "/messages" in url:
+        return Dialect.MESSAGES
+    if "/chat/completions" in url:
+        return Dialect.CHAT
+    return Dialect.RESPONSES
+
+
+def previous_deployments(request_kwargs: dict[str, Any]) -> set[str]:
+    """Deployments that already failed this request (spike 2.2: LiteLLM re-invokes without excluding them)."""
+    out = set(request_kwargs.get("_retry_skipped_deployment_ids") or ())
+    for bucket in ("litellm_metadata", "metadata"):
+        for crumb in (request_kwargs.get(bucket) or {}).get("previous_models") or ():
+            if isinstance(crumb, dict) and crumb.get("deployment_id"):
+                out.add(crumb["deployment_id"])
+    return out
+
+
+def _deployment_id(d: dict[str, Any]) -> str:
+    return str((d.get("model_info") or {}).get("id") or "")
+
+
+def _router() -> Any:
+    from litellm.proxy import proxy_server
+
+    return proxy_server.llm_router
+
+
+class KeyConnectStrategy(CustomRoutingStrategyBase):
+    def __init__(self, handler: "KeyConnectHandler"):
+        self.handler = handler
+
+    async def async_get_available_deployment(  # type: ignore[override]
+        self, model, messages=None, input=None, specific_deployment=False, request_kwargs=None
+    ):
+        return await self.handler.route(model, request_kwargs or {})
+
+    def get_available_deployment(  # type: ignore[override]
+        self, model, messages=None, input=None, specific_deployment=False, request_kwargs=None
+    ):
+        raise failure.refusal(503, "keyconnect_routing_unavailable", "Synchronous routing is not supported")
+
+
+class KeyConnectHandler(CustomLogger):
+    def __init__(self, redis_url: str | None = None):
+        super().__init__()
+        self.strategy = KeyConnectStrategy(self)
+        self.installed_on: tuple[int, Any] | None = None
+        self.redis_url = redis_url
+        self._r: Any = None
+        self._ledger: Ledger | None = None
+        self.copy = state.Copy()
+        self._copy_task: asyncio.Task | None = None
+        self.ctx: dict[str, Ctx] = {}
+
+    # ------------------------------------------------------------------ plumbing
+    @property
+    def r(self) -> Any:
+        if self._r is None:
+            self._r = client.connect(self.redis_url)
+        return self._r
+
+    @property
+    def ledger(self) -> Ledger:
+        if self._ledger is None:
+            self._ledger = Ledger(self.r)
+        return self._ledger
+
+    async def now_ms(self) -> int:
+        t = time.time()
+        if os.environ.get("KEYCONNECT_TEST_CLOCK") == "1":
+            with contextlib.suppress(Exception):
+                t += int(await self.r.get(keys.test_clock()) or 0) / 1000
+        return int(t * 1000)
+
+    def _start_copy(self) -> None:
+        if self._copy_task is None or self._copy_task.done():
+            self._copy_task = asyncio.get_running_loop().create_task(self.copy.run(self.r))
+
+    def installed(self, router: Any) -> bool:
+        fn = router._core.__dict__.get("_core_async_get_available_deployment")
+        return self.installed_on is not None and self.installed_on[0] == id(router) and fn is self.installed_on[1]
+
+    def ensure_installed(self) -> None:
+        """Per-request check (spikes 2.1, 2.3); no router yet = not serving yet."""
+        router = _router()
+        if router is None or self.installed(router):
+            return
+        try:
+            router.set_custom_routing_strategy(self.strategy)
+            self.installed_on = (id(router), router._core.__dict__["_core_async_get_available_deployment"])
+        except Exception as e:
+            log.error("keyconnect: routing strategy install failed: %s", type(e).__name__)
+            raise failure.refusal(503, "keyconnect_routing_unavailable", "KeyConnect routing is unavailable") from e
+
+    def _prune(self) -> None:
+        cutoff = time.time() - CTX_MAX_AGE_S
+        for cid in [c for c, x in self.ctx.items() if x.started < cutoff]:
+            self.ctx.pop(cid, None)
+
+    # ------------------------------------------------------------------ pre-call (validate only)
+    async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+        self.ensure_installed()
+        self._start_copy()
+        meta = getattr(user_api_key_dict, "metadata", None) or {}
+        user_id = meta.get("kc_user") if isinstance(meta, dict) else None
+        if not user_id:
+            raise failure.refusal(403, "keyconnect_forbidden", "This key does not belong to a KeyConnect user")
+        key_hash = str(getattr(user_api_key_dict, "api_key", None) or getattr(user_api_key_dict, "token", ""))
+        conv = await self._conversation(data, key_hash)
+        cid = str(data.get("litellm_call_id") or "")
+        self._prune()
+        self.ctx[cid] = Ctx(
+            cid,
+            user_id,
+            key_hash,
+            dialect_of(data),
+            conv,
+            streamed=bool(data.get("stream")),
+            model=str(data.get("model") or ""),
+        )
+        return data
+
+    async def _conversation(self, data: dict[str, Any], key_hash: str) -> str:
+        prev = data.get("previous_response_id")
+        if prev:
+            with contextlib.suppress(Exception):
+                known = await self.r.get(keys.pin_response(response_id=str(prev)))
+                if known:
+                    return str(known)
+        return convkey.conv_hash(data, key_hash)
+
+    # ------------------------------------------------------------------ the strategy
+    async def route(self, model: str, request_kwargs: dict[str, Any]) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        ctx = self.ctx.get(str(request_kwargs.get("litellm_call_id") or ""))
+        if ctx is None:
+            raise failure.refusal(503, "keyconnect_routing_unavailable", "Request did not pass the KeyConnect hook")
+        router = _router()
+        candidates = list(router.registry().deployments(model) or []) if router is not None else []
+        excluded = previous_deployments(request_kwargs)
+        by_id = {_deployment_id(d): d for d in candidates if _deployment_id(d) not in excluded}
+        ctx.failover = ctx.failover or bool(excluded)
+        ctx.model = model
+        now = await self.now_ms()
+        try:
+            decision = await self._decide(ctx, model, set(by_id), now)
+        except LedgerUnavailable as e:
+            decision = self._decide_degraded(ctx, model, set(by_id), now, str(e))
+        if decision.refusal is not None:
+            rf = decision.refusal
+            raise failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
+        choice = decision.choice
+        assert choice is not None
+        ctx.choice = choice
+        if not ctx.degraded:
+            await self._commit(ctx, choice, decision, now)
+        log.debug("keyconnect: routed in %.1f ms", (time.perf_counter() - t0) * 1000)
+        return by_id[choice.account.deployment_id]
+
+    async def _decide(self, ctx: Ctx, model: str, deployments: set[str], now: int) -> routing.Decision:
+        caller = await state.load_caller(self.r, ctx.user_id)
+        self._check_caller(caller)
+        assert caller is not None
+        ctx.group_id = caller.group_id
+        snap = await state.load(self.r, caller, model, deployments, ctx.key_hash, ctx.conv, now)
+        decision = routing.decide(snap, model, deployments, now)
+        if decision.drop_pin and snap.pin_account:
+            await self.ledger.unpin(ctx.key_hash, ctx.conv, snap.pin_account)
+        for account_id in decision.refresh:
+            await self._ask_refresh(account_id, now, "expired")
+        return decision
+
+    def _decide_degraded(self, ctx: Ctx, model: str, deployments: set[str], now: int, why: str) -> routing.Decision:
+        log.warning("keyconnect: redis-kc unavailable (%s); shared sources disabled, own accounts only", why)
+        ctx.degraded = True
+        snap = self.copy.snapshot(ctx.user_id)
+        if snap is None:
+            raise failure.refusal(503, "keyconnect_routing_unavailable", "KeyConnect routing is unavailable")
+        self._check_caller(self.copy.users.get(ctx.user_id))
+        ctx.group_id = snap.group_id
+        return routing.decide(snap, model, deployments, now, degraded=True)
+
+    @staticmethod
+    def _check_caller(caller: state.Caller | None) -> None:
+        if caller is None or not caller.enabled:
+            raise failure.refusal(403, "keyconnect_forbidden", "This key does not belong to an active KeyConnect user")
+        if caller.group_state != "one" or not caller.group_id:
+            raise failure.refusal(403, "keyconnect_group_required", "Your account needs exactly one group")
+
+    async def _commit(self, ctx: Ctx, choice: routing.Choice, decision: routing.Decision, now: int) -> None:
+        a = choice.account
+        try:
+            await self.ledger.reserve(ctx.call_id, a.account_id, ctx.user_id, choice.lane, choice.amount, a.unit, now)
+            await self.ledger.pin(ctx.key_hash, ctx.conv, a.account_id, ctx.model, now)
+            if choice.lane == routing.SPARE:
+                k = keys.active(account_id=a.account_id)
+                await self.r.zadd(k, {ctx.user_id: now})
+                await self.r.zremrangebyscore(k, "-inf", now - quota.ACTIVE_MS)
+        except LedgerUnavailable:
+            log.warning("keyconnect: reservation not written (redis-kc unavailable)")
+            return
+        if ctx.heartbeat is None:
+            ctx.heartbeat = asyncio.get_running_loop().create_task(self._heartbeat(ctx))
+
+    async def _heartbeat(self, ctx: Ctx) -> None:
+        while True:
+            await asyncio.sleep(HEARTBEAT_EVERY_S)
+            if ctx.choice is not None:
+                with contextlib.suppress(Exception):
+                    await self.ledger.heartbeat(ctx.call_id, ctx.choice.account.account_id, await self.now_ms())
+
+    async def _ask_refresh(self, account_id: str, now: int, reason: str) -> bool:
+        """At most one refresh ask per account per 60 s (SET NX EX 60), sent on the signal stream."""
+        if not await self.r.set(keys.refresh_requested(account_id=account_id), str(now), nx=True, ex=REFRESH_ASK_TTL_S):
+            return False
+        await self._signal(Signal(SignalKind.REFRESH, account_id, now, reason=reason))
+        return True
+
+    async def _signal(self, s: Signal) -> None:
+        await self.r.xadd(SIGNAL_STREAM, s.to_fields(), minid=s.ts_ms - STREAM_RETENTION_MS, approximate=True)
+
+    # ------------------------------------------------------------------ failures
+    async def async_post_call_failure_deployment_hook(self, request_data, exception, call_type, fallback_depth=None):
+        """Per failed deployment call (also each retried attempt): provider-origin cooldowns and refresh asks."""
+        with contextlib.suppress(Exception):
+            await self._deployment_failure(exception)
+        return None
+
+    async def _deployment_failure(self, exception: BaseException) -> None:
+        now = await self.now_ms()
+        f = failure.classify(exception, now)
+        dep = getattr(exception, "failed_deployment_id", None)
+        if f.origin is not Origin.PROVIDER or not dep:
+            return
+        account_id = await self.r.get(keys.deployment_account(deployment_id=str(dep)))
+        if not account_id:
+            return
+        if f.cooldown:
+            failure.check_reset(account_id, f.reset_ms, now)
+            until = await self.ledger.cooldown(account_id, now, f.cooldown, f.reset_ms)
+            h = await self.r.hgetall(keys.cooldown(account_id=account_id))
+            await self._signal(
+                Signal(
+                    SignalKind.COOLDOWN,
+                    account_id,
+                    now,
+                    reason=f.cooldown,
+                    until_ms=until,
+                    streak_429=int(h.get("streak_429", 0)),
+                    streak_5xx=int(h.get("streak_5xx", 0)),
+                )
+            )
+        if f.refresh:
+            await self._ask_refresh(account_id, now, "401")
+
+    async def async_post_call_failure_hook(
+        self, request_data, original_exception, user_api_key_dict, traceback_str=None
+    ):
+        ctx = self.ctx.get(str((request_data or {}).get("litellm_call_id") or ""))
+        if ctx is None or ctx.empty:
+            return None
+        f = failure.classify(original_exception)
+        with contextlib.suppress(Exception):
+            await self._finish(ctx, settle=None, f=f)
+        return None
+
+    # ------------------------------------------------------------------ success and output guard
+    async def async_post_call_success_hook(self, data, user_api_key_dict, response):
+        if guard.is_empty(response):
+            ctx = self.ctx.get(str(data.get("litellm_call_id") or ""))
+            if ctx is not None:
+                ctx.empty = True
+            raise failure.refusal(502, guard.EMPTY_OUTPUT, guard.EMPTY_MESSAGE)
+        return response
+
+    async def async_post_call_streaming_iterator_hook(
+        self, user_api_key_dict, response, request_data
+    ) -> AsyncGenerator[Any]:
+        ctx = self.ctx.get(str((request_data or {}).get("litellm_call_id") or ""))
+        watch = guard.StreamWatch()
+        try:
+            async for chunk in response:
+                if ctx is not None and ctx.first_byte is None:
+                    ctx.first_byte = time.time()
+                if watch.observe(chunk):
+                    if ctx is not None:
+                        ctx.empty = True
+                    raise failure.refusal(502, guard.EMPTY_OUTPUT, guard.EMPTY_MESSAGE)
+                yield chunk
+        except Exception as e:
+            if ctx is not None and not ctx.empty and not ctx.finished:
+                with contextlib.suppress(Exception):
+                    await self._finish(ctx, settle=None, f=failure.classify(e))
+            raise
+        finally:
+            if ctx is not None and not watch.terminal and not ctx.finished:
+                # client disconnect or a mid-stream error: release now, do not wait for the 10-minute expiry
+                with contextlib.suppress(Exception):
+                    await self._finish(ctx, settle=None, f=None)
+
+    async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):
+        ctx = self.ctx.get(str(kwargs.get("litellm_call_id") or ""))
+        if ctx is None or ctx.finished:
+            return
+        with contextlib.suppress(Exception):
+            if ctx.empty or guard.is_empty(response_obj):
+                f = failure.Failure(Origin.GATEWAY, StatusClass.GATEWAY_REFUSAL, 502, guard.EMPTY_OUTPUT)
+                if ctx.choice is not None:
+                    await self._signal(
+                        Signal(
+                            SignalKind.EMPTY_OUTPUT,
+                            ctx.choice.account.account_id,
+                            await self.now_ms(),
+                            request_id=ctx.call_id,
+                        )
+                    )
+                await self._finish(ctx, settle=None, f=f)
+                return
+            await self._finish(ctx, settle=(kwargs, response_obj), f=None)
+
+    # ------------------------------------------------------------------ settle / release + request event
+    async def _finish(self, ctx: Ctx, settle: tuple[dict[str, Any], Any] | None, f: failure.Failure | None) -> None:
+        if ctx.finished:
+            return
+        ctx.finished = True
+        if ctx.heartbeat is not None:
+            ctx.heartbeat.cancel()
+        self.ctx.pop(ctx.call_id, None)
+        now = await self.now_ms()
+        ev = self._event(ctx, now)
+        choice = ctx.choice
+        if settle is not None and choice is not None:
+            ev = await self._settle(ctx, choice, settle[0], settle[1], now, ev)
+        else:
+            if choice is not None and not ctx.degraded:
+                await self.ledger.release(ctx.call_id, choice.account.account_id)
+            if f is not None:
+                ev.update(
+                    status_class=f.status_class, origin=f.origin, http_status=f.http_status, error_type=f.error_type
+                )
+            else:
+                ev.update(status_class=StatusClass.REQUEST_ERROR, http_status=499, error_type="client_disconnect")
+            if f is not None and f.origin is Origin.GATEWAY and f.error_type != guard.EMPTY_OUTPUT:
+                ev.update(source=Source.NONE, account_id=None, deployment_id=None)
+        event = RequestEvent(**ev)
+        await self.r.xadd(REQUEST_STREAM, event.to_fields(), minid=now - STREAM_RETENTION_MS, approximate=True)
+
+    def _event(self, ctx: Ctx, now: int) -> dict[str, Any]:
+        c = ctx.choice
+        return dict(
+            request_id=ctx.call_id,
+            ts_ms=int(ctx.started * 1000),
+            user_id=ctx.user_id,
+            group_id=ctx.group_id,
+            model=ctx.model,
+            dialect=ctx.dialect,
+            status_class=StatusClass.SUCCESS,
+            key_hash=ctx.key_hash,
+            account_id=c.account.account_id if c else None,
+            deployment_id=c.account.deployment_id if c else None,
+            provider_family=c.account.family if c else None,
+            source=c.source if c else Source.NONE,
+            gift_id=c.gift_id if c else None,
+            streamed=ctx.streamed,
+            failover=ctx.failover,
+            sticky=bool(c and c.sticky),
+            latency_ms=now - int(ctx.started * 1000),
+            ttft_ms=int((ctx.first_byte - ctx.started) * 1000) if ctx.first_byte else None,
+        )
+
+    async def _settle(
+        self, ctx: Ctx, choice: routing.Choice, kwargs: dict[str, Any], resp: Any, now: int, ev: dict[str, Any]
+    ) -> dict[str, Any]:
+        a = choice.account
+        usage = _usage(resp)
+        cost = float(kwargs.get("response_cost") or 0.0)
+        weighted = _weighted(ctx.model, usage, cost)
+        rate = min(a.windows, key=lambda w: w.length_s).rate if a.windows else None
+        pct = quota.attribute_pct(weighted, rate) if a.unit == "pct" else None
+        ev.update(
+            input_tokens=usage["input"],
+            output_tokens=usage["output"],
+            cache_read_tokens=usage["cache_read"],
+            cost_list_usd=cost,
+            window_pct=pct,
+        )
+        if ctx.degraded:
+            return ev
+        await self.ledger.settle(
+            ctx.call_id, a.account_id, ctx.user_id, ctx.model, choice.gift_id, now, pct or 0.0, cost, weighted, cost
+        )
+        if pct:
+            field_name = "own" if choice.lane == "own" else choice.lane if choice.gift_id else f"spare:{ctx.user_id}"
+            p = self.r.pipeline(transaction=False)
+            for w in a.windows:
+                k = keys.attribution(account_id=a.account_id, window=w.name, reset_ms=str(w.reset_ms))
+                p.hincrbyfloat(k, field_name, pct)
+                p.expire(k, keys.SPECS["attribution"].ttl_s or 0)
+            await p.execute()
+        if await self.ledger.cooldown_clear(a.account_id, now):
+            await self._signal(Signal(SignalKind.COOLDOWN, a.account_id, now, until_ms=0, streak_429=0, streak_5xx=0))
+        rid = _get(resp, "id")
+        if ctx.dialect is Dialect.RESPONSES and rid:
+            await self.r.set(keys.pin_response(response_id=str(rid)), ctx.conv, ex=keys.SPECS["pin_response"].ttl_s)
+        return ev
+
+
+def _get(obj: Any, name: str) -> Any:
+    return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
+
+def _weighted(model: str, usage: dict[str, int], cost_usd: float) -> float:
+    """Price-weighted tokens: the list cost in units of the model's input price, else plain tokens."""
+    import litellm
+
+    info = litellm.model_cost.get(model) or litellm.model_cost.get(model.split("/", 1)[-1]) or {}
+    price = float(info.get("input_cost_per_token") or 0)
+    if cost_usd > 0 and price > 0:
+        return cost_usd / price
+    return float(usage["input"] + usage["output"] + usage["cache_read"])
+
+
+def _usage(resp: Any) -> dict[str, int]:
+    u = _get(resp, "usage")
+    if u is None:
+        return {"input": 0, "output": 0, "cache_read": 0}
+
+    def n(*names: str) -> int:
+        for name in names:
+            v = _get(u, name)
+            if isinstance(v, int | float):
+                return int(v)
+        return 0
+
+    details = _get(u, "prompt_tokens_details") or _get(u, "input_tokens_details")
+    cached = int(_get(details, "cached_tokens") or 0) if details is not None else 0
+    return {
+        "input": n("prompt_tokens", "input_tokens"),
+        "output": n("completion_tokens", "output_tokens"),
+        "cache_read": cached or n("cache_read_input_tokens"),
+    }
+
+
+proxy_handler_instance = KeyConnectHandler()

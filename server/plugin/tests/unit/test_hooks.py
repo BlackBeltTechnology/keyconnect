@@ -1,0 +1,261 @@
+"""L1: the LiteLLM callback end to end against an in-memory redis-kc and a stub router."""
+
+from types import SimpleNamespace
+
+import litellm
+import pytest
+from keyconnect_plugin import hooks
+from keyconnect_plugin.events import REQUEST_STREAM, SIGNAL_STREAM, RequestEvent, Signal
+from keyconnect_plugin.ledger import keys
+
+CLAUDE = "anthropic/claude-sonnet-4-5"
+
+
+class StubCore:
+    async def _core_async_get_available_deployment(self, *a, **kw):  # LiteLLM default selector
+        return None
+
+
+class StubRouter:
+    def __init__(self, deployments, fail_install=False):
+        self._core = StubCore()
+        self.deployments_ = deployments
+        self.fail_install = fail_install
+        self.installs = 0
+
+    def registry(self):
+        return SimpleNamespace(deployments=lambda model: self.deployments_)
+
+    def set_custom_routing_strategy(self, strategy):
+        if self.fail_install:
+            raise RuntimeError("touchpoint moved")
+        self.installs += 1
+        self._core.__dict__["_core_async_get_available_deployment"] = strategy.async_get_available_deployment
+
+
+def dep(dep_id, model="anthropic/*"):
+    return {"model_name": model, "litellm_params": {"model": model}, "model_info": {"id": dep_id}}
+
+
+@pytest.fixture
+async def gw(redis_kc, seed, monkeypatch):
+    router = StubRouter([dep("dep-A"), dep("dep-R")])
+    monkeypatch.setattr(hooks, "_router", lambda: router)
+    h = hooks.KeyConnectHandler()
+    h._r = redis_kc
+    monkeypatch.setattr(h, "_start_copy", lambda: None)
+
+    async def now_ms():
+        return seed.NOW
+
+    monkeypatch.setattr(h, "now_ms", now_ms)
+    await seed.user(redis_kc, "priya", "platform")
+    await seed.account(redis_kc, "A", "ben", "platform", [CLAUDE])
+    await seed.account(redis_kc, "R", "cara", "research", [CLAUDE])
+    return SimpleNamespace(h=h, r=redis_kc, router=router)
+
+
+def key(user="priya"):
+    return SimpleNamespace(metadata={"kc_user": user} if user else {}, api_key="hashed-key")
+
+
+def request(cid="req-1", stream=False, path="/v1/responses"):
+    return {
+        "model": CLAUDE,
+        "litellm_call_id": cid,
+        "stream": stream,
+        "input": [{"role": "user", "content": "hi"}],
+        "proxy_server_request": {"url": f"http://litellm:4000{path}", "headers": {}},
+    }
+
+
+async def call(gw, cid="req-1", **kw):
+    data = request(cid, **kw)
+    await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    return data, await gw.router._core.__dict__["_core_async_get_available_deployment"](
+        CLAUDE, request_kwargs={"litellm_call_id": cid}
+    )
+
+
+async def events(r, stream=REQUEST_STREAM):
+    return [
+        RequestEvent.from_fields(f) if stream == REQUEST_STREAM else Signal.from_fields(f)
+        for _, f in await r.xrange(stream)
+    ]
+
+
+async def test_routes_only_to_the_callers_group_and_reserves(gw):
+    _, chosen = await call(gw)
+    assert chosen["model_info"]["id"] == "dep-A"
+    assert gw.router.installs == 1
+    held = await gw.r.hgetall(keys.account_reservations(account_id="A"))
+    assert list(held) == ["req-1"] and held["req-1"].startswith("priya|spare|0.5|")
+    assert await gw.r.zscore(keys.active(account_id="A"), "priya") is not None
+    assert await gw.r.hlen(keys.account_reservations(account_id="R")) == 0
+
+
+async def test_success_settles_and_writes_one_event(gw):
+    data, _ = await call(gw)
+    resp = {
+        "id": "resp_1",
+        "output": [{"type": "message", "content": [{"type": "output_text", "text": "hi"}]}],
+        "usage": {"input_tokens": 10, "output_tokens": 5},
+    }
+    kwargs = {"litellm_call_id": "req-1", "response_cost": 0.42}
+    assert await gw.h.async_post_call_success_hook(data, key(), resp) is resp
+    await gw.h.async_log_success_event(kwargs, resp, None, None)
+    await gw.h.async_log_success_event(kwargs, resp, None, None)  # once per request
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+    assert await gw.r.zrange(keys.spend(account_id="A"), 0, -1) == ["req-1|0.42"]
+    (ev,) = await events(gw.r)
+    assert (ev.user_id, ev.group_id, ev.account_id, ev.status_class, ev.input_tokens, ev.cost_list_usd) == (
+        "priya",
+        "platform",
+        "A",
+        "success",
+        10,
+        0.42,
+    )
+    assert await gw.r.get(keys.pin_response(response_id="resp_1"))  # follow-ups by previous_response_id
+
+
+async def test_empty_output_non_streamed_is_502(gw):
+    # spike 2.14: 200 with no output -> 502 keyconnect_empty_output; reservation released, not settled
+    data, _ = await call(gw)
+    empty = {"id": "resp_2", "output": []}
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_post_call_success_hook(data, key(), empty)
+    assert ei.value.type == "keyconnect_empty_output" and ei.value.code == "502"
+    assert ei.value.headers["x-keyconnect-origin"] == "gateway"
+    await gw.h.async_post_call_failure_hook(data, ei.value, key())  # skipped: success logging records it
+    await gw.h.async_log_success_event({"litellm_call_id": "req-1", "response_cost": 0.1}, empty, None, None)
+    (ev,) = await events(gw.r)
+    assert (ev.status_class, ev.http_status, ev.error_type) == ("gateway_refusal", 502, "keyconnect_empty_output")
+    assert await gw.r.zcard(keys.spend(account_id="A")) == 0
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+    (sig,) = await events(gw.r, SIGNAL_STREAM)
+    assert sig.kind == "empty_output"
+
+
+async def test_empty_stream_raises_at_the_terminal_chunk(gw):
+    data, _ = await call(gw, stream=True, path="/v1/chat/completions")
+
+    async def upstream():
+        yield {"choices": [{"delta": {"role": "assistant"}}]}
+        yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+
+    got = []
+    with pytest.raises(Exception) as ei:
+        async for chunk in gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data):
+            got.append(chunk)
+    assert len(got) == 1 and ei.value.type == "keyconnect_empty_output"
+
+
+async def test_client_disconnect_releases(gw):
+    data, _ = await call(gw, stream=True)
+
+    async def upstream():
+        yield {"choices": [{"delta": {"content": "a"}}]}
+        yield {"choices": [{"delta": {"content": "b"}}]}
+
+    it = gw.h.async_post_call_streaming_iterator_hook(key(), upstream(), data)
+    await it.__anext__()
+    await it.aclose()
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+    (ev,) = await events(gw.r)
+    assert ev.http_status == 499
+
+
+async def test_no_room_refusal_and_failure_event(gw):
+    await gw.r.hset(keys.window(account_id="A", window="5h"), "used_pct", "99.9")
+    data = request()
+    await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    with pytest.raises(Exception) as ei:
+        await gw.h.route(CLAUDE, {"litellm_call_id": "req-1"})
+    assert ei.value.type == "keyconnect_no_room" and ei.value.headers["retry-after"]
+    await gw.h.async_post_call_failure_hook(data, ei.value, key())
+    (ev,) = await events(gw.r)
+    assert (ev.status_class, ev.origin, ev.account_id) == ("keyconnect_no_room", "gateway", None)
+    assert await gw.r.exists(keys.cooldown(account_id="A")) == 0  # a refusal never cools an account down
+
+
+async def test_key_without_owner_or_group_refused(gw, seed):
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_pre_call_hook(key(user=None), None, request(), "aresponses")
+    assert ei.value.type == "keyconnect_forbidden"
+    await seed.user(gw.r, "ben", "", state="many")
+    data = request("req-9")
+    await gw.h.async_pre_call_hook(key("ben"), None, data, "aresponses")
+    with pytest.raises(Exception) as ei:
+        await gw.h.route(CLAUDE, {"litellm_call_id": "req-9"})
+    assert ei.value.type == "keyconnect_group_required"
+
+
+async def test_reinstall_failure_is_503(gw):
+    # gateway-runtime "Re-install fails"
+    gw.router.fail_install = True
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_pre_call_hook(key(), None, request(), "aresponses")
+    assert ei.value.type == "keyconnect_routing_unavailable" and ei.value.code == "503"
+
+
+async def test_strategy_replaced_in_place_is_reinstalled(gw):
+    # spike 2.3: a routing_strategy write resets the selector without a new Router object
+    await call(gw)
+    gw.router._core.__dict__.pop("_core_async_get_available_deployment")
+    await call(gw, cid="req-2")
+    assert gw.router.installs == 2
+
+
+async def test_provider_429_cools_down_and_signals(gw):
+    _, _ = await call(gw)
+    e = litellm.RateLimitError(message="x", llm_provider="anthropic", model="m")
+    e.failed_deployment_id, e.litellm_response_headers = "dep-A", {}
+    await gw.h.async_post_call_failure_deployment_hook({}, e, "aresponses")
+    until = int(await gw.r.hget(keys.cooldown(account_id="A"), "until_ms"))
+    (sig,) = await events(gw.r, SIGNAL_STREAM)
+    assert sig.kind == "cooldown" and sig.until_ms == until and sig.streak_429 == 1
+
+
+async def test_refresh_asked_once_per_60s(gw):
+    # 3.27 (E129): second 401 inside 60 s -> no new ask (the NX key expires after 60 s)
+    e = litellm.AuthenticationError(message="expired", llm_provider="anthropic", model="m")
+    e.failed_deployment_id, e.litellm_response_headers = "dep-A", {}
+    await gw.h.async_post_call_failure_deployment_hook({}, e, "aresponses")
+    await gw.h.async_post_call_failure_deployment_hook({}, e, "aresponses")
+    sigs = await events(gw.r, SIGNAL_STREAM)
+    assert [s.kind for s in sigs] == ["refresh"]
+    assert 59 <= await gw.r.ttl(keys.refresh_requested(account_id="A")) <= 60
+    await gw.r.delete(keys.refresh_requested(account_id="A"))  # 61 s later the key has expired
+    await gw.h.async_post_call_failure_deployment_hook({}, e, "aresponses")
+    assert len(await events(gw.r, SIGNAL_STREAM)) == 2
+
+
+async def test_retry_excludes_failed_deployment_and_moves_the_hold(gw, seed):
+    # spike 2.2 + quota "Strategy picks another account"
+    await seed.account(gw.r, "B", "kenji", "platform", [CLAUDE], windows=(("5h", 50.0),))
+    gw.router.deployments_.append(dep("dep-B"))
+    await call(gw)
+    retry = {"litellm_call_id": "req-1", "metadata": {"previous_models": [{"deployment_id": "dep-A"}]}}
+    chosen = await gw.h.route(CLAUDE, retry)
+    assert chosen["model_info"]["id"] == "dep-B"
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+    assert list(await gw.r.hgetall(keys.account_reservations(account_id="B"))) == ["req-1"]
+
+
+async def test_degraded_when_ledger_unavailable(gw, seed, monkeypatch, caplog):
+    await seed.account(gw.r, "OWN", "priya", "platform", [CLAUDE], windows=(("5h", 90.0),))
+    gw.router.deployments_.append(dep("dep-OWN"))
+    await gw.h.copy.refresh(gw.r)
+    from keyconnect_plugin import state
+    from keyconnect_plugin.ledger.client import LedgerUnavailable
+
+    async def down(*a, **kw):
+        raise LedgerUnavailable("TimeoutError")
+
+    monkeypatch.setattr(state, "load_caller", down)
+    data = request()
+    await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    chosen = await gw.h.route(CLAUDE, {"litellm_call_id": "req-1"})
+    assert chosen["model_info"]["id"] == "dep-OWN"
+    assert "shared sources disabled" in caplog.text

@@ -1,0 +1,139 @@
+"""L1: failure origin/class (spike 2.9 rule), cooldown anomaly log (3.25), output guard detection (spike 2.14)."""
+
+import logging
+
+import httpx
+import litellm
+import pytest
+from keyconnect_plugin import failure, guard
+from keyconnect_plugin.events import Origin, StatusClass
+
+NOW = 1_700_000_000_000
+DAY = 86_400_000
+
+
+def provider(exc, headers=None, dep="dep-A"):
+    exc.failed_deployment_id = dep
+    exc.litellm_response_headers = headers or {}
+    return exc
+
+
+def rate_limit(**kw):
+    return litellm.RateLimitError(message="slow down", llm_provider="anthropic", model="m", **kw)
+
+
+def test_gateway_refusal():
+    e = failure.refusal(429, "keyconnect_no_room", "no room", 1200)
+    f = failure.classify(e, NOW)
+    assert (f.origin, f.status_class, f.http_status, f.cooldown) == (
+        Origin.GATEWAY,
+        StatusClass.KEYCONNECT_NO_ROOM,
+        429,
+        None,
+    )
+    assert e.headers == {"x-keyconnect-origin": "gateway", "retry-after": "1200"}
+    assert failure.classify(failure.refusal(404, "keyconnect_model_not_available", "x")).status_class is (
+        StatusClass.GATEWAY_REFUSAL
+    )
+
+
+def test_litellm_key_limit_is_not_provider():
+    # spike 2.9: ProxyRateLimitError-like 429 without failed_deployment_id -> litellm, no cooldown
+    f = failure.classify(rate_limit(), NOW)
+    assert (f.origin, f.status_class, f.cooldown) == (Origin.LITELLM, StatusClass.KEY_LIMIT, None)
+
+
+def test_provider_429_with_and_without_reset():
+    f = failure.classify(provider(rate_limit(), {"retry-after": "3000"}), NOW)
+    assert (f.origin, f.status_class, f.cooldown, f.reset_ms) == (
+        Origin.PROVIDER,
+        StatusClass.PROVIDER_QUOTA,
+        "429",
+        NOW + 3_000_000,
+    )
+    assert failure.classify(provider(rate_limit()), NOW).reset_ms == 0
+    unified = {"anthropic-ratelimit-unified-reset": str((NOW + 50 * 60_000) // 1000)}
+    assert failure.classify(provider(rate_limit(), unified), NOW).reset_ms == NOW + 50 * 60_000
+
+
+def test_provider_5xx_overload_401_403():
+    e5 = provider(litellm.InternalServerError(message="boom", llm_provider="openai", model="m"))
+    assert failure.classify(e5, NOW).cooldown == "5xx"
+    over = provider(
+        litellm.InternalServerError(
+            message='{"type":"overloaded_error"} Overloaded', llm_provider="anthropic", model="m"
+        )
+    )
+    f = failure.classify(over, NOW)
+    assert f.status_class is StatusClass.OVERLOADED and f.cooldown is None
+    auth = provider(litellm.AuthenticationError(message="expired", llm_provider="anthropic", model="m"))
+    assert failure.classify(auth, NOW).refresh
+    denied = provider(
+        litellm.PermissionDeniedError(
+            message="region",
+            llm_provider="anthropic",
+            model="m",
+            response=httpx.Response(403, request=httpx.Request("POST", "http://x")),
+        )
+    )
+    f = failure.classify(denied, NOW)
+    assert not f.refresh and f.cooldown is None and f.http_status == 403
+    timeout = provider(litellm.Timeout(message="t", model="m", llm_provider="openai"))
+    assert failure.classify(timeout, NOW).cooldown == "timeout"
+
+
+@pytest.mark.parametrize(("extra_ms", "anomaly"), [(0, False), (1000, True)])
+def test_cooldown_anomaly_log(caplog, extra_ms, anomaly):
+    # 3.25 (E127)
+    with caplog.at_level(logging.WARNING, logger="keyconnect.failure"):
+        failure.check_reset("A", NOW + 31 * DAY + extra_ms, NOW)
+    assert ("anomaly" in caplog.text) is anomaly
+
+
+# ------------------------------------------------------------------ output guard
+@pytest.mark.parametrize(
+    ("resp", "empty"),
+    [
+        ({"object": "response", "output": []}, True),
+        ({"output": [{"type": "message", "content": [{"type": "output_text", "text": ""}]}]}, True),
+        ({"output": [{"type": "function_call", "name": "f"}]}, False),
+        ({"choices": [{"message": {"content": None}}]}, True),
+        ({"choices": [{"message": {"content": "hi"}}]}, False),
+        ({"choices": [{"message": {"content": None, "tool_calls": [{"id": "1"}]}}]}, False),
+        ({"type": "message", "content": []}, True),
+        ({"type": "message", "content": [{"type": "text", "text": "x"}]}, False),
+    ],
+)
+def test_is_empty(resp, empty):
+    assert guard.is_empty(resp) is empty
+
+
+def test_stream_watch_messages_raw():
+    w = guard.StreamWatch()
+    assert not w.observe(b"event: message_start\ndata: {}\n\n")
+    assert w.observe(b"event: message_delta\ndata: {}\n\nevent: message_stop\ndata: {}\n\n")
+    w = guard.StreamWatch()
+    w.observe(b"event: content_block_start\ndata: {}\n\n")
+    assert not w.observe(b"event: message_stop\ndata: {}\n\n") and w.terminal
+
+
+def test_stream_watch_chat_chunks():
+    w = guard.StreamWatch()
+    assert w.observe({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+    w = guard.StreamWatch()
+    w.observe({"choices": [{"delta": {"content": "x"}}]})
+    assert not w.observe({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+
+
+def test_stream_watch_responses_events():
+    class Ev:
+        def __init__(self, t, item=None):
+            self.type, self.item = t, item
+
+    w = guard.StreamWatch()
+    w.observe(Ev("response.created"))
+    w.observe(Ev("response.output_item.done", {"type": "message", "content": []}))
+    assert w.observe(Ev("response.completed"))
+    w = guard.StreamWatch()
+    w.observe(Ev("response.output_text.delta"))
+    assert not w.observe(Ev("response.completed"))

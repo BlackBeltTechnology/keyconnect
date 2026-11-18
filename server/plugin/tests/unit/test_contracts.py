@@ -33,10 +33,21 @@ def test_shared_constants_agree():
 
 def test_request_event_round_trip():
     ev = events.RequestEvent(
-        request_id="c1", ts_ms=1_700_000_000_000, user_id="u1", group_id="g1", model="anthropic/claude-sonnet-4-5",
-        dialect=events.Dialect.RESPONSES, status_class=events.StatusClass.SUCCESS, account_id="a1",
-        source=events.Source.GIFT, gift_id="gf1", streamed=True, input_tokens=10, cost_list_usd=0.25,
-        cost_estimate=True, ttft_ms=120,
+        request_id="c1",
+        ts_ms=1_700_000_000_000,
+        user_id="u1",
+        group_id="g1",
+        model="anthropic/claude-sonnet-4-5",
+        dialect=events.Dialect.RESPONSES,
+        status_class=events.StatusClass.SUCCESS,
+        account_id="a1",
+        source=events.Source.GIFT,
+        gift_id="gf1",
+        streamed=True,
+        input_tokens=10,
+        cost_list_usd=0.25,
+        cost_estimate=True,
+        ttft_ms=120,
     )
     fields = ev.to_fields()
     assert fields["v"] == "1" and fields["streamed"] == "1" and "cost_actual_usd" not in fields
