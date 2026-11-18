@@ -329,6 +329,17 @@ pin_response = _spec(
     False,
     "Response id KeyConnect routed -> conv_hash (only such `previous_response_id` values are conversation keys).",
 )
+pin_response_group = _spec(
+    "pin_response_group",
+    "kc:pinrespgrp:{response_id}",
+    KeyType.STRING,
+    3600,
+    "hooks",
+    "hooks",
+    False,
+    "Response id KeyConnect routed -> group_id of the caller then: a later turn from another group gets a 409 "
+    "`keyconnect_conversation_moved` (identity: group changes propagate), never LiteLLM's 403.",
+)
 account_pins = _spec(
     "account_pins",
     "kc:acct:{account_id}:pins",

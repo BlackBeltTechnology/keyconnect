@@ -208,7 +208,10 @@ class KeyConnectHandler(CustomLogger):
         if data.get("model") and "/" not in str(data["model"]):
             data["model"] = bare_to_prefixed(str(data["model"]), _families())
         key_hash = str(getattr(user_api_key_dict, "api_key", None) or getattr(user_api_key_dict, "token", ""))
+        await self._check_moved(data, str(user_id))
         conv = await self._conversation(data, key_hash)
+        # LiteLLM's response cache cannot be turned off at runtime: no cached answer served or stored (5.4)
+        data["cache"] = {**(data.get("cache") or {}), "no-cache": True, "no-store": True}
         _check_input(data)
         _drop_proxy_hops(data)
         _allow_code_assist_params(data)
@@ -251,6 +254,21 @@ class KeyConnectHandler(CustomLogger):
         if task is not None:
             log.warning("keyconnect: stream %s had no first chunk after %s s, aborted", ctx.call_id, STREAM_TOTAL_S)
             task.cancel()
+
+    async def _check_moved(self, data: dict[str, Any], user_id: str) -> None:
+        """A `previous_response_id` answered while the caller was in another group: a clear 409 (identity "Group
+        changes propagate immediately"), never dropped or rewritten, and not LiteLLM's 403."""
+        prev = data.get("previous_response_id")
+        if not prev:
+            return
+        try:
+            was = await self.r.get(keys.pin_response_group(response_id=str(prev)))
+            caller = await state.load_caller(self.r, user_id) if was else None
+        except Exception:
+            return  # redis-kc down: LiteLLM's own check still applies
+        if caller is not None and was != caller.group_id:
+            msg = "This conversation started in another group. Start a new conversation."
+            raise failure.refusal(409, "keyconnect_conversation_moved", msg)
 
     async def _conversation(self, data: dict[str, Any], key_hash: str) -> str:
         prev = data.get("previous_response_id")
@@ -654,7 +672,11 @@ class KeyConnectHandler(CustomLogger):
             await self._signal(Signal(SignalKind.COOLDOWN, a.account_id, now, until_ms=0, streak_429=0, streak_5xx=0))
         rid = _get(resp, "id")
         if ctx.dialect is Dialect.RESPONSES and rid:
-            await self.r.set(keys.pin_response(response_id=str(rid)), ctx.conv, ex=keys.SPECS["pin_response"].ttl_s)
+            ttl = keys.SPECS["pin_response"].ttl_s
+            p = self.r.pipeline(transaction=False)
+            p.set(keys.pin_response(response_id=str(rid)), ctx.conv, ex=ttl)
+            p.set(keys.pin_response_group(response_id=str(rid)), ctx.group_id, ex=ttl)
+            await p.execute()
         return ev
 
 

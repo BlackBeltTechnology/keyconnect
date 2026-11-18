@@ -728,3 +728,27 @@ async def test_codex_client_metadata_forwarded_through_extra_body(gw):
     data = {**request(), "client_metadata": meta, "extra_body": {"other": 1}}
     out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
     assert "client_metadata" not in out and out["extra_body"] == {"other": 1, "client_metadata": meta}
+
+
+async def test_response_cache_off_on_every_request(gw):
+    # 5.4: LiteLLM's response cache cannot be turned off at runtime; every KeyConnect request carries the
+    # request-level controls (no cached answer served, none stored), whatever the client sent
+    data = {**request(), "cache": {"no-cache": False, "ttl": 60}}
+    out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert out["cache"] == {"ttl": 60, "no-cache": True, "no-store": True}
+
+
+async def test_e322_previous_response_of_another_group_is_refused_409(gw, seed):
+    # 5.37 (E322): R1 was answered in "platform"; after priya moves to "data" a turn naming R1 gets a clear 409
+    # (never dropped or rewritten silently; LiteLLM would answer its own 403)
+    await call(gw)
+    await settle(gw)
+    assert await gw.r.get(keys.pin_response_group(response_id="resp_req-1")) == "platform"
+    data = {**request("req-2"), "previous_response_id": "resp_req-1"}
+    await gw.h.async_pre_call_hook(key(), None, dict(data), "aresponses")  # same group: fine
+    await seed.user(gw.r, "priya", "data")
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_pre_call_hook(key(), None, {**data, "litellm_call_id": "req-3"}, "aresponses")
+    assert (ei.value.code, ei.value.type) == ("409", "keyconnect_conversation_moved")
+    assert ei.value.message == "This conversation started in another group. Start a new conversation."
+    assert await gw.r.exists(keys.cooldown(account_id="A")) == 0
