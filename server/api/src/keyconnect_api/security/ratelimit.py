@@ -4,7 +4,7 @@ window starting at its first request (value `"<start>:<count>"`, KeyConnect cloc
 Buckets: `signin` per client IP per minute, `api` per signed-in user per minute, `keys` (API key creation) per
 user per hour; limits from settings (operator-configurable). Over the limit: 429 with `Retry-After`, and the
 request has no effect (checked before the handler). Client IP: `X-Forwarded-For` only when the TCP peer is
-Caddy (`proxy` on the compose network), else the peer address.
+Caddy (`proxy` on the compose network), else the peer address; `ClientIP` applies it to every request (logs).
 """
 
 import ipaddress
@@ -14,6 +14,7 @@ import time
 from fastapi import Request
 from keyconnect_plugin.ledger import keys
 from redis.exceptions import RedisError
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ..errors import rate_limited
 from .runtime import Runtime
@@ -46,15 +47,35 @@ def _proxy_ips() -> frozenset[str]:
     return _proxy["ips"]  # type: ignore[return-value]
 
 
-def client_ip(request: Request) -> str:
-    peer = request.client.host if request.client else "unknown"
+def _from_proxy(peer: str, forwarded_for: str) -> str:
     if peer in _proxy_ips():
-        forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
         try:
-            return str(ipaddress.ip_address(forwarded))
+            return str(ipaddress.ip_address(forwarded_for.split(",")[-1].strip()))
         except ValueError:
             return peer
     return peer
+
+
+def client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    return _from_proxy(peer, request.headers.get("x-forwarded-for", ""))
+
+
+class ClientIP:
+    """ASGI middleware: the client is Caddy's `X-Forwarded-For` when the TCP peer is Caddy, else the peer (uvicorn
+    runs without proxy headers). Rewrites the scope in place, so uvicorn's access log shows that address too."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        client = scope.get("client")
+        if scope["type"] in ("http", "websocket") and client:
+            xff = next((v.decode("latin-1") for k, v in scope["headers"] if k == b"x-forwarded-for"), "")
+            ip = _from_proxy(client[0], xff)
+            if ip != client[0]:
+                scope["client"] = (ip, 0)
+        await self.app(scope, receive, send)
 
 
 def limit_for(rt: Runtime, bucket: str) -> int:

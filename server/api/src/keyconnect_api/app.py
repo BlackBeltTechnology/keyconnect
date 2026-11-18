@@ -19,7 +19,7 @@ from starlette.types import Scope
 from . import __version__, errors, services, settings
 from .routes import ROUTERS
 from .routes.public import API_VERSION
-from .security import logscrub
+from .security import logscrub, ratelimit
 from .security.headers import SecurityHeaders
 
 _NOT_PAGES = re.compile(r"^/(api|v1|internal|updates|downloads|auth)(/|$)")
@@ -59,6 +59,7 @@ def create_app(web_dist: str | None = None) -> FastAPI:
         allow_headers=["Content-Type", "X-CSRF-Token"],
     )
     app.add_middleware(SecurityHeaders, hsts_preload=s.hsts_preload, api_version=API_VERSION)
+    app.add_middleware(ratelimit.ClientIP)  # outermost: logs and limits see the client from Caddy
     return app
 
 
