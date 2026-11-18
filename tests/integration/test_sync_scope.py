@@ -216,7 +216,8 @@ def test_group_move_busts_model_list_on_both_api_replicas(kca, kc, rkc):
 
 def test_group_move_drops_the_pin_and_next_turn_goes_to_the_new_group(kca, kc, fake, rkc, routable):
     """E322 (5.37): Ana pinned (previous_response_id R1) to "platform" account P1; moved to "data" -> the pin for
-    R1 is gone before the next turn, which is routed to a "data" account (P1 gets 0 calls)."""
+    R1 is gone before the next turn; that turn gets 409 `keyconnect_conversation_moved` (P1 gets 0 calls) and a new
+    conversation is routed to a "data" account."""
     platform, data = new_group(kca, "scope-platform"), new_group(kca, "scope-data")
     full_sync()
     ana = people(kca, platform, "Ana")[0]
@@ -244,6 +245,10 @@ def test_group_move_drops_the_pin_and_next_turn_goes_to_the_new_group(kca, kc, f
     )
     upstream = [q["body"].get("model") for q in fake.requests()]
     assert p1 not in upstream, upstream
-    if nxt.status_code == 403 and "response id is not associated with the team" in nxt.text:
-        pytest.xfail("LiteLLM responses-id team check refuses R1 after the key's team move (WP-gateway config)")
-    assert nxt.status_code == 200 and upstream == [d1], (nxt.text, upstream)
+    # R1 belongs to the old group: a clear 409 (WP-gateway), never LiteLLM's 403 nor a silent drop; a new
+    # conversation goes to the "data" account
+    assert nxt.status_code == 409 and nxt.json()["error"]["type"] == "keyconnect_conversation_moved", nxt.text
+    assert upstream == []
+    fresh = responses(secret, kc.model)
+    assert fresh.status_code == 200, fresh.text
+    assert [q["body"].get("model") for q in fake.requests()] == [d1]

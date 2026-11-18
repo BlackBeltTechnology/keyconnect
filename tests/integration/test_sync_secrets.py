@@ -1,17 +1,18 @@
 """L2: API key secrets are shown once, the LiteLLM master key stays in two services (identity).
-WP-sync, tasks 5.45, 5.49.
+WP-sync, tasks 5.45, 5.48, 5.49.
 
 A real web session (`Browser.sign_in`) and kc-desktop bearer (`Person`) GET every `/api/web/*` and `/api/app/*`
 read route; Postgres is dumped with `pg_dump` and redis-kc read key by key.
 """
 
 import json
+import re
 import subprocess
 
 import httpx
 import pytest
 import redis
-from kcstack import COMPOSE, PROXY, REDIS_KC_PORT, ROOT
+from kcstack import COMPOSE, IMAGE_TAG, PROXY, REDIS_KC_PORT, ROOT
 from test_sharing_api import account, people
 from test_sync_events import admin_client, full_sync, new_group
 from test_websec_bff import Browser
@@ -116,3 +117,62 @@ def test_master_key_only_in_litellm_and_keyconnect_api(ana, stack):
     texts = {path: httpx.get(f"{PROXY}{path}").text for path in ("/healthz", "/api/public/config")}
     texts |= bodies(p, b)
     assert [path for path, t in texts.items() if master in t] == []
+
+
+BUNDLE = ROOT / "client/src-tauri/target/release/bundle"
+
+
+def _env_secrets() -> dict[str, bytes]:
+    """The test secrets of `ops/.env` (OIDC client secrets, DB passwords, encryption key, HMAC secret, ...)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("image_secret_scan", ROOT / ".github/scripts/image_secret_scan.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.secrets([str(ROOT / "ops/.env"), str(ROOT / "ops/.backup-identity.txt")])
+
+
+def test_images_hold_no_test_secret(stack):
+    """E333 (5.48, images): the stack's images built with the known test secrets -> 0 matches in every layer, the
+    environment and the history (the ci.yml scan, `.github/scripts/image_secret_scan.py`)."""
+    tag = IMAGE_TAG
+    p = subprocess.run(
+        [
+            "python3",
+            ".github/scripts/image_secret_scan.py",
+            "--env",
+            "ops/.env",
+            "--env",
+            "ops/.backup-identity.txt",
+            *(f"keyconnect/{i}:{tag}" for i in ("api", "litellm", "keycloak", "backup")),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p.returncode == 0, p.stdout[-2000:] + p.stderr[-2000:]
+    assert "0 findings in 4 images" in p.stdout + p.stderr
+
+
+def test_desktop_bundle_holds_no_secret_and_no_sk_string():
+    """E333 (5.48, desktop): the built desktop app bundle -> 0 test secret values and no string starting `sk-`.
+    Scans the unpacked bundle files (`.app` tree, AppImage/deb/rpm/msi/exe as raw bytes); a dmg is compressed and
+    is covered by the `.app` it packs."""
+    files = [
+        f
+        for f in BUNDLE.rglob("*")
+        if f.is_file() and f.suffix not in (".dmg", ".icns", ".sh") and "share" not in f.relative_to(BUNDLE).parts
+    ]
+    if not files:
+        pytest.skip("no desktop bundle: `npx --prefix client tauri build` first (WP-desktop)")
+    values = _env_secrets()
+    assert values
+    sk = re.compile(rb"sk-[A-Za-z0-9_-]{3,}")
+    found = []
+    for f in files:
+        data = f.read_bytes()
+        found += [f"{f.name}: {name}" for name, v in values.items() if v in data]
+        found += [f"{f.name}: sk- string" for _ in sk.finditer(data)][:1]
+    assert found == []
