@@ -1,0 +1,139 @@
+"""L2: LiteLLM fails closed when KeyConnect's routing cannot run (gateway-runtime "Routing strategy re-installs
+itself", "Public extension points with one documented exception"). Each test starts a throwaway LiteLLM container
+(`compose run`, same image and config) with `fake_provider/litellm_faults/sitecustomize.py` injecting the fault."""
+
+import pathlib
+import socket
+import subprocess
+import time
+import uuid
+
+import httpx
+import pytest
+from kcstack import COMPOSE, ROOT
+
+FAULTS = pathlib.Path(__file__).parent / "fake_provider" / "litellm_faults"
+FLAG = "/tmp/kc-fault-install"
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Faulty:
+    def __init__(self, *env: str):
+        self.name = f"kc-gwfault-{uuid.uuid4().hex[:6]}"
+        self.port = _free_port()
+        self.url = f"http://127.0.0.1:{self.port}"
+        args = [a for e in env for a in ("-e", e)]
+        run = [*COMPOSE, "run", "-d", "--no-deps", "--name", self.name, "-p", f"127.0.0.1:{self.port}:4000"]
+        run += ["-v", f"{FAULTS}:/kcfaults:ro", "-e", "PYTHONPATH=/kcfaults", *args, "litellm"]
+        subprocess.run(run, cwd=ROOT, check=True, capture_output=True, timeout=120)
+
+    def running(self) -> bool:
+        p = subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.Running}}", self.name], capture_output=True, text=True, check=False
+        )
+        return p.stdout.strip() == "true"
+
+    def logs(self) -> str:
+        p = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True, check=False)
+        return p.stdout + p.stderr
+
+    def wait_ready(self, timeout: float = 400) -> bool:
+        """True once /health/liveliness answers; False if the container exited first."""
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            if not self.running():
+                return False
+            try:
+                if httpx.get(f"{self.url}/health/liveliness", timeout=3).status_code == 200:
+                    return True
+            except httpx.HTTPError:
+                pass
+            time.sleep(3)
+        raise AssertionError(f"faulty LiteLLM neither ready nor exited:\n{self.logs()[-3000:]}")
+
+    def exec(self, *cmd: str) -> None:
+        subprocess.run(["docker", "exec", self.name, *cmd], check=True, capture_output=True, timeout=30)
+
+    def stop(self) -> None:
+        subprocess.run(["docker", "rm", "-f", self.name], capture_output=True, check=False, timeout=60)
+
+
+@pytest.fixture
+def faulty():
+    made: list[Faulty] = []
+
+    def start(*env: str) -> Faulty:
+        f = Faulty(*env)
+        made.append(f)
+        return f
+
+    yield start
+    for f in made:
+        f.stop()
+
+
+def send(base: str, path: str, key: str, model: str) -> httpx.Response:
+    body = {"model": model}
+    if path == "/v1/responses":
+        body["input"] = "hi"
+    else:
+        body["messages"] = [{"role": "user", "content": "hi"}]
+        if path == "/v1/messages":
+            body["max_tokens"] = 16
+    return httpx.post(
+        f"{base}{path}",
+        headers={"Authorization": f"Bearer {key}", "anthropic-version": "2023-06-01"},
+        json=body,
+        timeout=60,
+    )
+
+
+PATHS = ("/v1/responses", "/v1/chat/completions", "/v1/messages")
+
+
+def test_strategy_install_failure_is_503_until_it_installs(kc, fake, faulty):
+    # 3.79 (X101): set_custom_routing_strategy raises -> 503 keyconnect_routing_unavailable in each dialect,
+    # gateway origin, 0 upstream calls; once the patch is gone the next request routes
+    ben = kc.user("ben", "platform")
+    a = kc.account("A", kc.id("ana"), "platform")
+    key = kc.key(ben)
+    f = faulty(f"KC_FAULT_INSTALL_FLAG={FLAG}")
+    assert f.wait_ready(), f.logs()[-3000:]
+    f.exec("touch", FLAG)
+    for path in PATHS:
+        r = send(f.url, path, key, kc.model)
+        assert r.status_code == 503, (path, r.text)
+        assert r.headers.get("x-keyconnect-origin") == "gateway", path
+        body = r.json()
+        if path == "/v1/messages":
+            # Anthropic shape: LiteLLM maps error.type to Anthropic's enum (503 -> api_error); the KeyConnect code
+            # rides in provider_specific_fields, the origin header is kept
+            assert body.get("type") == "error", body
+            assert body["error"]["provider_specific_fields"]["error"]["type"] == "keyconnect_routing_unavailable"
+        else:
+            assert body["error"]["type"] == "keyconnect_routing_unavailable", (path, body)
+    assert fake.requests() == []
+    f.exec("rm", FLAG)
+    r = send(f.url, "/v1/chat/completions", key, kc.model)
+    assert r.status_code == 200, r.text
+    assert [x["body"]["model"] for x in fake.requests()] == [a]
+
+
+def test_callback_import_failure_routes_nothing(kc, fake, faulty):
+    # 3.80 (X102): the KeyConnect callback module raises on import -> gateway serves no model request
+    # (no fallback to LiteLLM's default routing): 0 upstream calls for 10 requests
+    ben = kc.user("ben", "platform")
+    kc.account("A", kc.id("ana"), "platform")
+    key = kc.key(ben)
+    f = faulty("KC_FAULT_IMPORT=1")
+    if f.wait_ready():
+        for _ in range(10):
+            assert send(f.url, "/v1/chat/completions", key, kc.model).status_code >= 400
+    else:
+        assert "keyconnect_plugin.hooks fails to import" in f.logs()
+    assert fake.requests() == []
