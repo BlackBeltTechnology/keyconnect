@@ -163,3 +163,12 @@ async def test_anthropic_messages_stream_keeps_the_signature(fake):
         raw += event if isinstance(event, bytes) else json.dumps(event, default=str).encode()
     text = raw.decode()
     assert "Let me think." in text and "SIG-1" in text and "Hello" in text
+
+
+async def test_reasoning_effort_maps_to_thinking_config(fake):
+    # conformance request (pi reasoning on a Google AI Pro account): LiteLLM checks a custom provider's params
+    # against OpenAI's list, which lacks reasoning_effort for Gemini ids; the gateway allows Gemini's own list
+    await call(HI, reasoning_effort="low", allowed_openai_params=gca.openai_params("gemini-2.5-pro"))
+    (req,) = fake.calls
+    gen = json.loads(req.content)["request"]["generationConfig"]
+    assert gen["thinkingConfig"] == {"thinkingBudget": 1024, "includeThoughts": True}

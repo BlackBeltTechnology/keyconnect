@@ -706,3 +706,16 @@ async def test_client_headers_forwarded_without_the_proxy_hops(gw):
     }
     out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
     assert out["headers"] == {"x-pi-session": "abc", "anthropic-beta": "interleaved-thinking-2025-05-14"}
+
+
+async def test_code_assist_groups_take_geminis_own_params(gw):
+    # pi reasoning through a Google AI Pro account: Gemini's params (reasoning_effort, thinking) are allowed
+    gw.router.deployments_ = [
+        {"model_name": "google/*", "litellm_params": {"model": "kc_gemini_code_assist/gemini-2.5-pro"}}
+    ]
+    data = {**request(), "model": "google/gemini-2.5-pro", "allowed_openai_params": ["seed"]}
+    out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert {"reasoning_effort", "thinking", "seed"} <= set(out["allowed_openai_params"])
+    gw.router.deployments_ = [dep("dep-A")]
+    out = await gw.h.async_pre_call_hook(key(), None, request("req-2"), "aresponses")
+    assert "allowed_openai_params" not in out

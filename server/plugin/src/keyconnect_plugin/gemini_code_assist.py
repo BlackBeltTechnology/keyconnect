@@ -39,6 +39,13 @@ def clear_projects() -> None:
     _projects.clear()
 
 
+def openai_params(model: str) -> list[str]:
+    """OpenAI params the provider takes (LiteLLM's Gemini list): LiteLLM checks a custom provider against OpenAI's
+    list for the model id, which lacks `reasoning_effort` and `thinking` for Gemini ids; the plugin passes this as
+    `allowed_openai_params` (unknown params are still refused, never dropped)."""
+    return list(VertexGeminiConfig().get_supported_openai_params(model))
+
+
 def _headers(api_key: str) -> dict[str, str]:
     return {"authorization": f"Bearer {api_key}", "content-type": "application/json"}
 

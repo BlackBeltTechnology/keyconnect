@@ -28,6 +28,7 @@ from keyconnect_plugin import (
     capabilities,
     convkey,
     failure,
+    gemini_code_assist,
     guard,
     logscrub,
     quota,
@@ -210,6 +211,7 @@ class KeyConnectHandler(CustomLogger):
         conv = await self._conversation(data, key_hash)
         _check_input(data)
         _drop_proxy_hops(data)
+        _allow_code_assist_params(data)
         cid = str(data.get("litellm_call_id") or "")
         self._prune()
         self.ctx[cid] = Ctx(
@@ -710,6 +712,21 @@ def _drop_proxy_hops(data: dict[str, Any]) -> None:
     h = data.get("headers")
     if isinstance(h, dict):
         data["headers"] = {k: v for k, v in h.items() if str(k).lower() not in PROXY_HOP_HEADERS}
+
+
+def _allow_code_assist_params(data: dict[str, Any]) -> None:
+    """A model group served by Google AI Pro accounts (`kc_gemini_code_assist`) takes Gemini's own params."""
+    router = _router()
+    model = str(data.get("model") or "")
+    if router is None or not model:
+        return
+    for d in router.registry().deployments(model) or []:
+        target = str((d.get("litellm_params") or {}).get("model") or "")
+        if target.startswith(f"{gemini_code_assist.PROVIDER}/"):
+            allowed = list(data.get("allowed_openai_params") or [])
+            extra = gemini_code_assist.openai_params(target.split("/", 1)[1])
+            data["allowed_openai_params"] = allowed + [p for p in extra if p not in allowed]
+            return
 
 
 def _check_input(data: dict[str, Any]) -> None:
