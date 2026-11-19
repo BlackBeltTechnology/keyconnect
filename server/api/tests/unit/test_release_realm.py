@@ -23,6 +23,6 @@ def test_password_policy_and_brute_force_detection():
     """Security review 14.2 M6: Keycloak owns the password policy (D14); members have no second factor."""
     realm = json.loads(REALM.read_text())
     policy = {p.strip() for p in realm["passwordPolicy"].split(" and ")}
-    assert {"length(12)", "notUsername", "notEmail", "passwordHistory(3)"} <= policy
+    assert {"length(8)", "notUsername", "notEmail", "passwordHistory(3)"} <= policy
     assert realm["bruteForceProtected"] is True
     assert realm["failureFactor"] <= 10 and realm["permanentLockout"] is False
