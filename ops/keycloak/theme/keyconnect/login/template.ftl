@@ -8,6 +8,44 @@
 <#assign glyph = ({"error": "alert-circle", "warning": "alert-triangle", "success": "circle-check", "info": "info-circle"}[type])!"info-circle">
 <div class="alert alert-${kind}" role="alert"><@icon glyph/><div>${kcSanitize(text)?no_esc}</div></div></#macro>
 
+<#-- Form pieces for every page (mockup components; the ids and names Keycloak reads stay). -->
+<#macro fieldError id name>
+<#if messagesPerField.existsError(name)><span class="error-text" id="${id}-err" aria-live="polite"><@icon "alert-circle" "icon-sm"/><span>${kcSanitize(messagesPerField.get(name))?no_esc}</span></span></#if></#macro>
+
+<#macro textField id label name="" error="" value="" type="text" autocomplete="off" autofocus=false required=false inputmode="" disabled=false mono=false>
+<#local field = name?has_content?then(name, id)>
+<#local key = error?has_content?then(error, field)>
+<#local bad = messagesPerField.existsError(key)>
+<div class="field"><label for="${id}">${label}<#if required> <span class="faint" aria-hidden="true">*</span></#if></label>
+  <input class="input<#if mono> mono</#if>" id="${id}" name="${field}" type="${type}" value="${value}" autocomplete="${autocomplete}" dir="ltr"<#if inputmode?has_content> inputmode="${inputmode}"</#if><#if autofocus> autofocus</#if><#if required> required</#if><#if disabled> disabled</#if><#if bad> aria-invalid="true" aria-describedby="${id}-err"</#if>>
+  <@fieldError id key/></div></#macro>
+
+<#macro passwordField id label autocomplete name="" error="" autofocus=false>
+<#local field = name?has_content?then(name, id)>
+<#local key = error?has_content?then(error, field)>
+<#local bad = messagesPerField.existsError(key)>
+<div class="field"><label for="${id}">${label}</label>
+  <div class="input-affix-end"><input class="input" id="${id}" name="${field}" type="password" autocomplete="${autocomplete}" dir="ltr"<#if autofocus> autofocus</#if><#if bad> aria-invalid="true" aria-describedby="${id}-err"</#if>>
+    <button type="button" class="btn btn-ghost btn-sm btn-icon" data-password-toggle aria-controls="${id}" aria-pressed="false"
+            aria-label="${msg("showPassword")}" data-label-show="${msg("showPassword")}" data-label-hide="${msg("hidePassword")}"><@icon "eye"/></button></div>
+  <@fieldError id key/></div></#macro>
+
+<#macro submit label id="kc-submit" name="" value="" glyph="">
+<button type="submit" class="btn btn-primary lg-submit" id="${id}"<#if name?has_content> name="${name}" value="${value}"</#if>><#if glyph?has_content><@icon glyph/></#if><span>${label}</span></button></#macro>
+
+<#-- Cancel of an app-initiated action (kc_action): Keycloak returns to the app without the change. -->
+<#macro cancelAction id="kc-cancel">
+<#if isAppInitiatedAction??><button type="submit" class="btn btn-ghost lg-submit" id="${id}" name="cancel-aia" value="true" formnovalidate>${msg("doCancel")}</button></#if></#macro>
+
+<#macro logoutOtherSessions>
+<label class="row lg-check"><input type="checkbox" id="logout-sessions" name="logout-sessions" value="on"> ${msg("logoutOtherSessions")}</label></#macro>
+
+<#macro backToLogin>
+<p class="lg-small"><a class="lg-a" id="kc-back-to-login" href="${url.loginUrl}">${msg("backToLogin")}</a></p></#macro>
+
+<#macro backToApplication href id="backToApplication">
+<a class="btn lg-wide" id="${id}" href="${href}"><@icon "arrow-back-up"/><span>${msg("backToApplication")}</span></a></#macro>
+
 <#macro registrationLayout bodyClass="" displayInfo=false displayMessage=true displayRequiredFields=false showUser=true anotherWayInline=false>
 <!DOCTYPE html>
 <html lang="${lang}" data-theme="dark">

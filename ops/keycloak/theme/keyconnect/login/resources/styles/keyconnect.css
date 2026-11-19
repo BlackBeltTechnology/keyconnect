@@ -31,3 +31,20 @@
 .lg-bg > g:nth-child(13) .kc-bar { animation-duration: 8.8s; animation-delay: -5.28s; }
 .lg-bg > g:nth-child(14) .kc-bar { animation-duration: 11.1s; animation-delay: -1.00s; }
 
+/* Keycloak's other pages (templates in this theme; every page the realm can show uses the KeyConnect layout). */
+.lg-card a.btn { text-decoration: none; }
+.kc-steps { margin: 0; padding-left: var(--space-5); font-size: var(--text-sm); }
+.kc-steps > li + li { margin-top: var(--space-3); }
+.kc-steps > li > * { display: block; width: fit-content; }
+.kc-steps > li > * + * { margin-top: var(--space-2); }
+.kc-steps > li::marker { color: var(--text-muted); font-weight: var(--weight-medium); }
+/* QR codes need a light quiet zone in every theme to scan */
+.kc-qr { width: 160px; height: 160px; padding: var(--space-2); background: hsl(0 0% 100%); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.kc-secret { white-space: normal; overflow-wrap: anywhere; user-select: all; }
+.kc-choice { width: 100%; height: auto; min-height: 56px; justify-content: flex-start; text-align: left; gap: var(--space-3); padding: var(--space-3); white-space: normal; }
+.kc-choice > .icon:last-child { margin-left: auto; }
+.kc-choice-body { flex: 1; gap: 2px; min-width: 0; align-items: flex-start; }
+.kc-choice-body .muted { font-weight: var(--weight-regular); }
+.kc-choice .icon-badge, .kc-choices .icon-badge { width: 30px; height: 30px; border-radius: var(--radius-md); display: grid; place-items: center; background: var(--surface-2); flex: none; }
+.kc-choices { border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.kc-terms { max-height: 320px; overflow-y: auto; font-size: var(--text-sm); }

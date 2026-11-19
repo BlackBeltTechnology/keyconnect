@@ -115,5 +115,14 @@ document.addEventListener("click", (event) => {
   link.setAttribute("aria-disabled", "true");
 });
 
+// Front-channel logout: continue to the redirect once the page and the clients' logout frames loaded (base
+// Keycloak does this with an inline script).
+const logoutNext = document.querySelector("a[data-logout-redirect]");
+if (logoutNext) {
+  const go = () => window.location.replace(logoutNext.href);
+  if (document.readyState === "complete") go();
+  else window.addEventListener("load", go, { once: true });
+}
+
 if (body.ssoPollUrl) startSessionPolling(body.ssoPollUrl);
 if (body.authSessionHash) checkAuthSession(body.authSessionHash);

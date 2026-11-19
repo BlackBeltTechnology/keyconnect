@@ -1,71 +1,14 @@
 // L3: the KeyConnect Keycloak login theme (ops/keycloak/theme/keyconnect, mockups/web #/keycloak).
 // Runs once per theme project (light, dark, contrast). Its realms are created here through the admin REST API
 // (idempotent; users are recreated per project so the projects never share state).
-import { createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type { Page, Request } from "@playwright/test";
 import { expect, expectAccessible, resetSigninLimit, test } from "./fixtures";
+import { admin, ensureRealm, loginUrl, PASSWORD, recreateUser, totp } from "./keycloak-admin";
 
-const KC = process.env.KC_KEYCLOAK_ADMIN_URL ?? "http://127.0.0.1:18081/auth";
 const REALM = "kc-theme";
-const PASSWORD = "theme-e2e-password";
 const WRONG = "That email and password don't match. Check them and try again.";
 const OTP_SECRET = "kc-theme-otp-secret-0123456789"; // Keycloak keys HMAC with the secret's UTF-8 bytes
 const THEME: Record<string, string> = { light: "light", dark: "dark", contrast: "contrast" };
-
-function env(name: string): string {
-  const line = readFileSync(new URL("../../ops/.env", import.meta.url), "utf8").split("\n").find((l) => l.startsWith(`${name}=`));
-  if (!line) throw new Error(`${name} missing in ops/.env`);
-  return line.slice(name.length + 1);
-}
-
-async function admin(): Promise<(method: string, path: string, body?: unknown) => Promise<Response>> {
-  const res = await fetch(`${KC}/realms/master/protocol/openid-connect/token`, {
-    method: "POST",
-    body: new URLSearchParams({ grant_type: "password", client_id: "admin-cli", username: "bootstrap-admin", password: env("KC_BOOTSTRAP_ADMIN_PASSWORD") }),
-  });
-  if (!res.ok) throw new Error(`keycloak admin token: ${res.status}`);
-  const { access_token } = await res.json();
-  return (method, path, body) =>
-    fetch(`${KC}/admin/realms${path}`, { method, headers: { Authorization: `Bearer ${access_token}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-}
-
-async function ensureRealm(api: Awaited<ReturnType<typeof admin>>, realm: string, idps: { alias: string; providerId: string; enabled: boolean }[] = []) {
-  const res = await api("POST", "", { realm, enabled: true, loginTheme: "keyconnect", rememberMe: true, resetPasswordAllowed: true });
-  if (![201, 409].includes(res.status)) throw new Error(`create realm ${realm}: ${res.status}`);
-  for (const idp of idps) {
-    const body = { ...idp, config: { clientId: "kc-theme-e2e", clientSecret: "not-a-secret" } };
-    const r = await api("POST", `/${realm}/identity-provider/instances`, body);
-    if (r.status === 409) await api("PUT", `/${realm}/identity-provider/instances/${idp.alias}`, body);
-    else if (r.status !== 201) throw new Error(`create idp ${idp.alias}: ${r.status} ${await r.text()}`);
-  }
-}
-
-async function recreateUser(api: Awaited<ReturnType<typeof admin>>, username: string, extra: Record<string, unknown> = {}, realm = REALM) {
-  const found = await (await api("GET", `/${realm}/users?exact=true&username=${encodeURIComponent(username)}`)).json();
-  for (const u of found) await api("DELETE", `/${realm}/users/${u.id}`);
-  const res = await api("POST", `/${realm}/users`, {
-    username, email: `${username}@example.com`, firstName: "Theme", lastName: "Test", enabled: true, emailVerified: true,
-    ...extra, credentials: [{ type: "password", value: PASSWORD, temporary: false }, ...((extra.credentials as unknown[]) ?? [])],
-  });
-  if (res.status !== 201) throw new Error(`create user ${username}: ${res.status} ${await res.text()}`);
-}
-
-function totp(secret: string, at = Date.now()): string {
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
-  const h = createHmac("sha1", Buffer.from(secret, "utf8")).update(counter).digest();
-  const o = h[h.length - 1] & 0xf;
-  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
-}
-
-// Keycloak's own account console starts the login (PKCE, fixed challenge; the test never redeems the code).
-const loginUrl = (realm: string) =>
-  `/auth/realms/${realm}/protocol/openid-connect/auth?` +
-  new URLSearchParams({
-    client_id: "account-console", response_type: "code", scope: "openid", code_challenge_method: "S256",
-    code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", redirect_uri: `${process.env.KC_BASE_URL ?? "http://localhost:8480"}/auth/realms/${realm}/account/`,
-  });
 
 // The web client's sign-in (web BFF, `keyconnect` realm, KeyConnect theme).
 const webLogin = "/api/web/auth/login?return_to=%2Fmetrics";
@@ -219,7 +162,7 @@ test("passwords go only to Keycloak under /auth during sign-in and password rese
   await signIn(page, user("canary", info.project.name), PASSWORD);
   await page.getByLabel("New Password").fill(CANARY);
   await page.getByLabel("Confirm password").fill(CANARY);
-  await page.getByRole("button", { name: /submit/i }).click();
+  await page.getByRole("button", { name: "Save password" }).click();
   await page.waitForURL(inWebClient);
   const again = await (await browser.newContext()).newPage();
   again.context().on("request", (r) => seen.push(r));

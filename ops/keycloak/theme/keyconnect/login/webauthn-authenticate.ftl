@@ -1,92 +1,36 @@
-<#-- Keycloak base webauthn-authenticate.ftl with its inline script moved to js/webauthn.js (inputs as data-* attributes). -->
+<#-- Security key sign-in. Keycloak's inline script lives in js/webauthn.js (inputs as data-* on the button); the
+     hidden form ids are the ones js/webauthnAuthenticate.js fills and submits. -->
 <#import "template.ftl" as layout>
-<@layout.registrationLayout displayInfo=(realm.registrationAllowed && !registrationDisabled??); section>
-    <#if section = "title">
-     title
-    <#elseif section = "header">
-        ${msg("webauthn-login-title")}
-    <#elseif section = "form">
-        <div id="kc-form-webauthn" class="${properties.kcFormClass!}">
-            <form id="webauth" action="${url.loginAction}" method="post">
-                <input type="hidden" id="clientDataJSON" name="clientDataJSON"/>
-                <input type="hidden" id="authenticatorData" name="authenticatorData"/>
-                <input type="hidden" id="signature" name="signature"/>
-                <input type="hidden" id="credentialId" name="credentialId"/>
-                <input type="hidden" id="userHandle" name="userHandle"/>
-                <input type="hidden" id="error" name="error"/>
-            </form>
-
-            <div class="${properties.kcFormGroupClass!} no-bottom-margin">
-                <#if authenticators??>
-                    <form id="authn_select" class="${properties.kcFormClass!}">
-                        <#list authenticators.authenticators as authenticator>
-                            <input type="hidden" name="authn_use_chk" value="${authenticator.credentialId}"/>
-                        </#list>
-                    </form>
-
-                    <#if shouldDisplayAuthenticators?? && shouldDisplayAuthenticators>
-                        <#if authenticators.authenticators?size gt 1>
-                            <p class="${properties.kcSelectAuthListItemTitle!}">${msg("webauthn-available-authenticators")}</p>
-                        </#if>
-
-                        <div class="${properties.kcFormClass!}">
-                            <#list authenticators.authenticators as authenticator>
-                                <div id="kc-webauthn-authenticator-item-${authenticator?index}" class="${properties.kcSelectAuthListItemClass!}">
-                                    <div class="${properties.kcSelectAuthListItemIconClass!}">
-                                        <i class="${(properties['${authenticator.transports.iconClass}'])!'${properties.kcWebAuthnDefaultIcon!}'} ${properties.kcSelectAuthListItemIconPropertyClass!}"></i>
-                                    </div>
-                                    <div class="${properties.kcSelectAuthListItemBodyClass!}">
-                                        <div id="kc-webauthn-authenticator-label-${authenticator?index}"
-                                             class="${properties.kcSelectAuthListItemHeadingClass!}">
-                                            ${authenticator.label}
-                                        </div>
-
-                                        <#if authenticator.transports?? && authenticator.transports.displayNameProperties?has_content>
-                                            <div id="kc-webauthn-authenticator-transport-${authenticator?index}"
-                                                 class="${properties.kcSelectAuthListItemDescriptionClass!}">
-                                                <#list authenticator.transports.displayNameProperties as nameProperty>
-                                                    <span>${msg(nameProperty)}</span>
-                                                    <#if nameProperty?has_next>
-                                                        <span>, </span>
-                                                    </#if>
-                                                </#list>
-                                            </div>
-                                        </#if>
-
-                                        <div class="${properties.kcSelectAuthListItemDescriptionClass!}">
-                                            <span id="kc-webauthn-authenticator-createdlabel-${authenticator?index}">
-                                                ${msg('webauthn-createdAt-label')}
-                                            </span>
-                                            <span id="kc-webauthn-authenticator-created-${authenticator?index}">
-                                                ${authenticator.createdAt}
-                                            </span>
-                                        </div>
-                                    </div>
-                                    <div class="${properties.kcSelectAuthListItemFillClass!}"></div>
-                                </div>
-                            </#list>
-                        </div>
-                    </#if>
-                </#if>
-
-                <div id="kc-form-buttons" class="${properties.kcFormButtonsClass!}">
-                    <input id="authenticateWebAuthnButton" type="button" autofocus="autofocus"
-                           value="${msg("webauthn-doAuthenticate")}"
-                           data-user-identified="${isUserIdentified}" data-challenge="${challenge}"
-                           data-user-verification="${userVerification}" data-rp-id="${rpId}"
-                           data-create-timeout="${createTimeout?c}" data-errmsg="${msg("webauthn-unsupported-browser-text")}"
-                           class="${properties.kcButtonClass!} ${properties.kcButtonPrimaryClass!} ${properties.kcButtonBlockClass!} ${properties.kcButtonLargeClass!}"/>
-                </div>
-            </div>
-        </div>
-
+<@layout.registrationLayout showUser=true; section>
+  <#if section = "header">${msg("webauthn-login-title")}
+  <#elseif section = "subtitle"><p class="muted">${msg("keyconnectWebauthnHint")}</p>
+  <#elseif section = "form">
+    <div class="stack-lg" id="kc-form-webauthn">
+      <form id="webauth" action="${url.loginAction}" method="post">
+        <input type="hidden" id="clientDataJSON" name="clientDataJSON">
+        <input type="hidden" id="authenticatorData" name="authenticatorData">
+        <input type="hidden" id="signature" name="signature">
+        <input type="hidden" id="credentialId" name="credentialId">
+        <input type="hidden" id="userHandle" name="userHandle">
+        <input type="hidden" id="error" name="error">
+      </form>
+      <#if authenticators??>
+      <form id="authn_select"><#list authenticators.authenticators as a><input type="hidden" name="authn_use_chk" value="${a.credentialId}"></#list></form>
+      <#if shouldDisplayAuthenticators?? && shouldDisplayAuthenticators>
+      <ul class="list kc-choices" aria-label="${msg("webauthn-available-authenticators")}">
+        <#list authenticators.authenticators as a>
+        <li id="kc-webauthn-authenticator-item-${a?index}"><span class="icon-badge"><@layout.icon "key"/></span>
+          <span class="stack kc-choice-body"><strong id="kc-webauthn-authenticator-label-${a?index}">${a.label}</strong>
+            <#if a.transports?? && a.transports.displayNameProperties?has_content><span class="muted lg-small" id="kc-webauthn-authenticator-transport-${a?index}"><#list a.transports.displayNameProperties as p>${msg(p)}<#sep>, </#list></span></#if>
+            <span class="faint lg-xs"><span id="kc-webauthn-authenticator-createdlabel-${a?index}">${msg('webauthn-createdAt-label')}</span> <span id="kc-webauthn-authenticator-created-${a?index}">${a.createdAt}</span></span></span></li>
+        </#list>
+      </ul>
+      </#if>
+      </#if>
+      <button type="button" class="btn btn-primary lg-submit" id="authenticateWebAuthnButton" autofocus
+              data-user-identified="${isUserIdentified}" data-challenge="${challenge}" data-user-verification="${userVerification}"
+              data-rp-id="${rpId}" data-create-timeout="${createTimeout?c}" data-errmsg="${msg("webauthn-unsupported-browser-text")}"><@layout.icon "key"/><span>${msg("webauthn-doAuthenticate")}</span></button>
+    </div>
     <script type="module" src="${url.resourcesPath}/js/webauthn.js"></script>
-
-    <#elseif section = "info">
-        <#if realm.registrationAllowed && !registrationDisabled??>
-            <div id="kc-registration">
-                <span>${msg("noAccount")} <a tabindex="6" href="${url.registrationUrl}">${msg("doRegister")}</a></span>
-            </div>
-        </#if>
-    </#if>
+  </#if>
 </@layout.registrationLayout>
