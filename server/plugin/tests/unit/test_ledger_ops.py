@@ -41,6 +41,22 @@ async def test_reserve_refuses_when_holds_grew_past_the_slack(ledger, redis_kc):
     assert await ledger.reserve("r4", "A", "lee", "spare", 0.5, "pct", T0 + 10 * MIN, base_held=0.0, slack=0.0)
 
 
+async def test_reserve_refuses_a_slot_over_the_callers_share(ledger, redis_kc):
+    # 7.55 (P206): concurrent decisions of one person (several requests, two replicas) each saw 1 slot held; the
+    # reserve re-checks the caller's in-flight count against their share atomically
+    from keyconnect_plugin.ledger.ops import RoomTaken
+
+    assert await ledger.reserve("r1", "X", "u1", "spare", 1, "slot", T0, user_cap=2)
+    assert await ledger.reserve("r2", "X", "u1", "spare", 1, "slot", T0, user_cap=2)
+    with pytest.raises(RoomTaken):
+        await ledger.reserve("r3", "X", "u1", "spare", 1, "slot", T0, user_cap=2)
+    assert await redis_kc.hget(keys.inflight(account_id="X"), "u1") == "2"
+    assert await ledger.reserve("r3", "X", "u2", "spare", 1, "slot", T0, user_cap=2)  # per person
+    assert await ledger.reserve("r4", "X", "u1", "own", 1, "slot", T0)  # no cap: unchanged
+    await ledger.release("r1", "X")
+    assert await ledger.reserve("r5", "X", "u1", "spare", 1, "slot", T0, user_cap=3)
+
+
 async def test_release_and_settle(ledger, redis_kc):
     await ledger.reserve("r1", "A", "priya", "gift:g1", 0.6, "usd", T0)
     assert await ledger.settle("r1", "A", "priya", "openai/gpt-5", "g1", T0 + S, 0.0, 0.42, 1000, 0.42)

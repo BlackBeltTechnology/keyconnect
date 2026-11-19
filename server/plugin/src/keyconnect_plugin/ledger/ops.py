@@ -65,11 +65,15 @@ class Ledger:
         ttl_ms: int = RESERVATION_TTL_MS,
         base_held: float = 0.0,
         slack: float | None = None,
+        user_cap: int | None = None,
     ) -> bool:
-        """True reserved, False already held here; `RoomTaken` when holds grew past `slack` since the read."""
+        """True reserved, False already held here; `RoomTaken` when holds grew past `slack` since the read, or the
+        caller already has `user_cap` requests in flight on the account."""
         ks = [*self._resv_keys(request_id, account_id), keys.inflight(account_id=account_id)]
         check = -1.0 if slack is None else slack
+        cap = -1 if user_cap is None else user_cap
         args = [request_id, account_id, user_id, lane, _num(amount), unit, now_ms, ttl_ms, _num(base_held), _num(check)]
+        args.append(cap)
         got = await self._run("kc_reserve", ks, args)
         if got == -1:
             raise RoomTaken(account_id)

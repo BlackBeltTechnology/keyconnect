@@ -187,6 +187,18 @@ def test_hold_slack_spare_lane():
     assert routing.hold_slack(routing.Choice(a, "spare", 0.5), "priya", now) == pytest.approx(8.5, abs=1e-3)
 
 
+def test_slot_cap_is_the_callers_share_on_spare_slots():
+    # 7.55 (P206): 7 slots, owner keeps 1, 3 others active -> 2 each; re-checked atomically by the reserve
+    now = 10**13
+    import dataclasses
+
+    a = _acct(parallel_limit=7, active={"u1": now, "u2": now, "u3": now})
+    a = dataclasses.replace(a, plan="rate_limited")
+    assert routing.slot_cap(routing.Choice(a, "spare", 1), "u1", now) == 2
+    assert routing.slot_cap(routing.Choice(a, "own", 1), "ben", now) is None
+    assert routing.slot_cap(routing.Choice(_acct(), "spare", 0.5), "u1", now) is None  # percent plan
+
+
 def test_hold_slack_owner_and_gift_lanes():
     from keyconnect_plugin.quota import Gift
 

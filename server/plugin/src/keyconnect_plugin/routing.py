@@ -109,6 +109,15 @@ def hold_slack(c: Choice, caller: str, now_ms: int) -> float | None:
     return lo
 
 
+def slot_cap(c: Choice, caller: str, now_ms: int) -> int | None:
+    """The caller's share of a concurrency plan's spare slots, re-checked atomically by the reserve (7.55: several
+    requests of one person, on several replicas, could each see the same in-flight count). None = no slot cap."""
+    a = c.account
+    if c.lane != SPARE or a.plan not in q.CONCURRENCY_PLANS:
+        return None
+    return q.concurrency_slots(a.parallel_limit, q.spare_people(a, caller, now_ms), a.inflight.get(a.owner, 0))
+
+
 def default_queue(snap: Snapshot) -> tuple[str, ...]:
     own = sorted(a.account_id for a in snap.accounts.values() if a.owner == snap.user_id)
     gifts = sorted(

@@ -394,6 +394,7 @@ class KeyConnectHandler(CustomLogger):
                 now,
                 base_held=quota.held(a),
                 slack=slack,
+                user_cap=routing.slot_cap(choice, ctx.user_id, now),
             )
             await self.ledger.pin(ctx.key_hash, ctx.conv, a.account_id, ctx.model, now)
             if choice.lane == routing.SPARE:
