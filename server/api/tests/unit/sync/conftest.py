@@ -97,6 +97,7 @@ class FakeLiteLLM:
         self.calls: list[tuple[str, str, Any]] = []
         self.fail: dict[str, int] = {}
         self.fail_n: dict[str, int] = {}
+        self.deleted: set[str] = set()
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -109,7 +110,10 @@ class FakeLiteLLM:
             return httpx.Response(503, json={"error": "injected"})
         h = body.get("key")
         if path == "/key/info":
-            k = self.keys.get(request.url.params["key"])
+            kh = request.url.params["key"]
+            k = self.keys.get(kh)
+            if kh in self.deleted:  # LiteLLM answers its deleted-key record
+                k = {"token": None, "deleted_at": "2026-01-01T00:00:00Z", "status": "deleted", "blocked": True}
             return httpx.Response(200, json={"info": k}) if k else httpx.Response(404, json={"error": "nf"})
         if path == "/key/generate":
             import hashlib
@@ -136,9 +140,13 @@ class FakeLiteLLM:
                 self.keys[h]["blocked"] = path == "/key/block"
             return httpx.Response(200, json=self.keys[h])
         if path == "/key/delete":
-            for k in body["keys"]:
-                self.keys.pop(k, None)
-            return httpx.Response(200, json={"deleted_keys": body["keys"]})
+            found = [k for k in body["keys"] if k in self.keys]
+            if not found:
+                return httpx.Response(404, json={"error": "No keys found"})
+            for k in found:
+                del self.keys[k]
+                self.deleted.add(k)
+            return httpx.Response(200, json={"deleted_keys": found})
         if path == "/key/list":
             return httpx.Response(200, json={"keys": list(self.keys.values()), "total_pages": 1})
         if path == "/team/list":

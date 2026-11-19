@@ -80,8 +80,12 @@ async def create(
 
 
 async def _gone_on(e: LiteLLMError, ll: LiteLLM, khash: str) -> bool:
-    """A 400/404 for a key LiteLLM no longer has: the key is already deleted."""
-    return e.status in (400, 404) and await ll.key_info(khash) is None
+    """A 400/404 for a key LiteLLM no longer has: the key is already deleted (`/key/info` answers nothing, or the
+    deleted-key record LiteLLM keeps: `deleted_at` / status `deleted`)."""
+    if e.status not in (400, 404):
+        return False
+    info = await ll.key_info(khash)
+    return info is None or bool(info.get("deleted_at")) or info.get("status") == "deleted"
 
 
 async def revoke(session: AsyncSession, ll: LiteLLM, r: aioredis.Redis | None, key: ApiKey) -> None:

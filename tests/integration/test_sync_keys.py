@@ -65,7 +65,8 @@ async def main():
         a = await s.scalar(select(func.count()).select_from(AuditEvent).where(
             AuditEvent.action == "key.revoke", AuditEvent.object_id == kid))
         d = await s.scalar(select(func.count()).select_from(LitellmWriteLog).where(
-            LitellmWriteLog.object_type == "key", LitellmWriteLog.op == "delete", LitellmWriteLog.object_id == h))
+            LitellmWriteLog.object_type == "key", LitellmWriteLog.op == "delete", LitellmWriteLog.object_id == h,
+            LitellmWriteLog.ok.is_(True)))  # a reconcile racing the background delete may log one 404
         print(a, d)
 asyncio.run(main())
 """

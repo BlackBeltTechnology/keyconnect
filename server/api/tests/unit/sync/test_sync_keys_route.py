@@ -131,6 +131,21 @@ async def test_revoke_blocks_first_and_answers_before_a_slow_delete(web, fake_li
     assert secret_hash not in fake_litellm.keys
 
 
+async def test_background_delete_of_an_already_deleted_key_is_done_at_once(web, fake_litellm, sync, sessions):
+    """A second delete (reconcile racing the route's task) gets 404 and LiteLLM's deleted-key record from
+    `/key/info`: done, no retries."""
+    from keyconnect_api.litellm_admin import keys as api_keys
+
+    kid = (await web.post("/api/web/keys", json={"name": "laptop"})).json()["id"]
+    assert (await web.delete(f"/api/web/keys/{kid}")).status_code == 204
+    await sync.drain()
+    async with sessions() as s:
+        key = await s.get(ApiKey, uuid.UUID(kid))
+        deletes = len(fake_litellm.writes("/key/delete"))
+        await api_keys.delete_revoked(s, sync.ll, key.token_hash)  # no raise
+    assert len(fake_litellm.writes("/key/delete")) == deletes + 1
+
+
 async def test_failed_background_delete_is_retried(web, fake_litellm, sync, sessions):
     """The delete after the block is retried with backoff; each attempt leaves a write-log row."""
     from keyconnect_api.db.models import LitellmWriteLog
@@ -143,7 +158,8 @@ async def test_failed_background_delete_is_retried(web, fake_litellm, sync, sess
     assert fake_litellm.keys == {}
     async with sessions() as s:
         rows = (await s.execute(select(LitellmWriteLog).where(LitellmWriteLog.op == "delete"))).scalars().all()
-    assert [r.ok for r in rows].count(False) == 2 and rows[-1].ok  # a reconcile may add one idempotent delete
+    assert sum("503" in (r.error or "") for r in rows) == 2  # a racing reconcile may add one 404 (already gone)
+    assert [r.ok for r in rows].count(True) == 1
 
 
 async def test_access_lists_families_from_the_release_file(web, tmp_path, monkeypatch):
