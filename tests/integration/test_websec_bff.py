@@ -172,6 +172,49 @@ def test_callback_without_login_cookie(user):
     assert r.status_code == 401 and SESSION not in b.last_set
 
 
+@pytest.mark.parametrize("first", ["B", "A"])
+def test_two_tabs_sign_in_at_once(user, first):
+    """E3020 (10.84): two tabs of one browser start sign-in (one `__Host-kc-login`, one Keycloak auth session);
+    one submits Keycloak's form, the other reloads it (what Keycloak's page does once the other tab signed in):
+    both land signed in on their own `return_to`. A third tab's callback carried by another browser's login
+    cookie creates no session, and that tab still finishes in its own browser."""
+    reset_signin_limit()
+    b = Browser()
+    starts = {
+        "A": b.get("/api/web/auth/login?return_to=/metrics/cost"),
+        "B": b.get("/api/web/auth/login?return_to=/api-access"),
+    }
+    binding = b.jar[LOGIN]
+    pages = {tab: b.get(start.headers["location"]) for tab, start in starts.items()}
+    assert b.jar[LOGIN] == binding and all(p.status_code == 200 for p in pages.values())
+    second = "A" if first == "B" else "B"
+    landed = {}
+    for tab in (first, second):
+        if tab == first:
+            kc = b.keycloak_login(pages[tab], user["username"], user["password"])
+        else:  # Keycloak SSO session exists now: the reload goes straight back with a code
+            kc = b.get(starts[tab].headers["location"])
+            assert kc.status_code == 302, kc.text[:300]
+        assert kc.headers["location"].startswith(f"{PROXY}/api/web/auth/callback?"), kc.headers["location"]
+        done = b.get(kc.headers["location"], headers={"Sec-Fetch-Mode": "navigate"})
+        assert done.status_code == 302 and SESSION in b.last_set, done.text
+        landed[tab] = done.headers["location"]
+        assert b.get("/api/web/me").status_code == 200
+    assert landed == {"A": "/metrics/cost", "B": "/api-access"}
+    assert LOGIN not in b.jar  # cleared with the last pending sign-in
+
+    other = Browser()
+    other.get("/api/web/auth/login")  # its own binding
+    assert other.jar[LOGIN] != binding
+    tab_c = b.get("/api/web/auth/login?return_to=/download")
+    kc = b.get(tab_c.headers["location"])  # SSO: straight back with a code
+    assert kc.status_code == 302 and "/api/web/auth/callback?" in kc.headers["location"]
+    stolen = other.get(kc.headers["location"])
+    assert stolen.status_code == 401 and SESSION not in other.last_set and SESSION not in other.jar
+    own = b.get(kc.headers["location"])
+    assert own.status_code == 302 and own.headers["location"] == "/download" and SESSION in b.last_set
+
+
 def test_csrf_foreign_token(user, admin, group):
     """E364 (10.7): GET without CSRF 200; POST with another session's CSRF 403, no key created."""
     a, other = Browser(), Browser()
