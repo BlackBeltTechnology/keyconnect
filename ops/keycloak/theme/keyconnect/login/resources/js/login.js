@@ -34,6 +34,11 @@ if (themeBtn) themeBtn.hidden = false;
 
 // Show password: one button per password field, label and icon follow the state.
 document.querySelectorAll("[data-password-toggle]").forEach((btn) => {
+  if (!btn.querySelector("use")) {
+    // Keycloak's own pages (update password, register) render the button with an icon-font <i>: use our sprite
+    btn.innerHTML = `<svg class="icon" aria-hidden="true"><use href="${body.sprite}#i-eye"/></svg>`;
+    btn.setAttribute("aria-pressed", "false");
+  }
   btn.addEventListener("click", () => {
     const input = document.getElementById(btn.getAttribute("aria-controls"));
     const show = input.type === "password";

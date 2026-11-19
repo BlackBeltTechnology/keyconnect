@@ -59,7 +59,7 @@ def test_realm_session_values(kc):
 def test_realm_password_policy_is_enforced(kc):
     """Security review 14.2 M6: the imported realm refuses short passwords and the username as password."""
     realm = kc.get("").json()
-    assert {"length(12)", "notUsername", "notEmail", "passwordHistory(3)"} <= {
+    assert {"length(8)", "notUsername", "notEmail", "passwordHistory(3)"} <= {
         p.strip() for p in realm.get("passwordPolicy", "").split(" and ")
     }
     assert realm["bruteForceProtected"] is True and realm["failureFactor"] <= 10

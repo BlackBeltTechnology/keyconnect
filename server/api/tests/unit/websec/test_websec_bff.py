@@ -28,11 +28,47 @@ async def test_login_redirects_to_keycloak_with_pkce_and_sets_lax_login_cookie(w
     assert "secure" in c and "httponly" in c
 
 
+async def test_two_tabs_of_one_browser_both_finish_sign_in(ws, client, keycloak, db):
+    """Two tabs start sign-in; Keycloak's login page reloads the other tab once one finishes. Each tab's
+    transaction is its own (keyed by state), both bound to the browser's one login cookie: neither cancels the other."""
+    await ws.add_user(db)
+    a = await client.get("/api/web/auth/login", params={"return_to": "/metrics/cost"})
+    login = ws.cookie_of(a, sessions.LOGIN_COOKIE)["value"]
+    b = await client.get("/api/web/auth/login", headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}"})
+    assert ws.cookie_of(b, sessions.LOGIN_COOKIE)["value"] == login  # same browser binding, not replaced
+    for start, target in ((b, "/metrics"), (a, "/metrics/cost")):
+        code, state = keycloak.authorize(start.headers["location"], "u-ana")
+        done = await client.get(
+            "/api/web/auth/callback",
+            params={"code": code, "state": state},
+            headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}", "sec-fetch-mode": "navigate"},
+        )
+        assert done.status_code == 302 and done.headers["location"] == target
+        assert ws.cookie_of(done, sessions.SESSION_COOKIE)
+
+
+async def test_another_browsers_login_cookie_cannot_finish_the_sign_in(ws, client, keycloak, db):
+    await ws.add_user(db)
+    start = await client.get("/api/web/auth/login")
+    client.cookies.clear()  # a second browser: no login cookie yet
+    other = ws.cookie_of(await client.get("/api/web/auth/login"), sessions.LOGIN_COOKIE)["value"]
+    assert other != ws.cookie_of(start, sessions.LOGIN_COOKIE)["value"]
+    client.cookies.clear()
+    code, state = keycloak.authorize(start.headers["location"], "u-ana")
+    r = await client.get(
+        "/api/web/auth/callback",
+        params={"code": code, "state": state},
+        headers={"cookie": f"{sessions.LOGIN_COOKIE}={other}"},
+    )
+    assert r.status_code == 401 and ws.cookie_of(r, sessions.SESSION_COOKIE) is None
+
+
 async def test_return_to_must_be_a_same_site_path(ws, client, keycloak, db, redis):
     for bad in ("https://evil.example/", "//evil.example/x", "/\\evil.example"):
         r = await client.get("/api/web/auth/login", params={"return_to": bad})
         txn = ws.cookie_of(r, sessions.LOGIN_COOKIE)["value"]
-        assert await redis.hget(keys.api_login_txn(txn_id=txn), "return_to") == "/metrics"
+        state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+        assert await redis.hget(keys.api_login_txn(txn_id=f"{txn}.{state}"), "return_to") == "/metrics"
 
 
 async def test_callback_sets_strict_session_cookie_and_no_token_reaches_the_browser(ws, client, keycloak, db):
@@ -48,7 +84,7 @@ async def test_callback_sets_strict_session_cookie_and_no_token_reaches_the_brow
     assert done.status_code == 302 and done.headers["location"] == "/metrics/cost"
     s = ws.cookie_of(done, sessions.SESSION_COOKIE)
     assert s and s["samesite"].lower() == "strict" and "secure" in s and "httponly" in s and s["path"] == "/"
-    assert ws.cookie_of(done, sessions.LOGIN_COOKIE)["max-age"] == "0"  # login cookie cleared
+    assert ws.cookie_of(done, sessions.LOGIN_COOKIE) is None  # kept: another tab's sign-in may still finish
     everything = done.headers.get("location", "") + str(done.headers.get_list("set-cookie")) + done.text
     assert "eyJ" not in everything  # no JWT anywhere the browser sees
     async with db() as session:
@@ -182,7 +218,7 @@ async def test_missing_pkce_verifier_creates_no_session(ws, client, keycloak, db
     start = await client.get("/api/web/auth/login")
     login = ws.cookie_of(start, sessions.LOGIN_COOKIE)["value"]
     code, state = keycloak.authorize(start.headers["location"], "u-ana")
-    await redis.hset(keys.api_login_txn(txn_id=login), "verifier", "wrong")
+    await redis.hset(keys.api_login_txn(txn_id=f"{login}.{state}"), "verifier", "wrong")
     r = await client.get(
         "/api/web/auth/callback",
         params={"code": code, "state": state},
