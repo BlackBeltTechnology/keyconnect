@@ -16,7 +16,8 @@ import uuid
 
 import httpx
 import pytest
-from kcstack import COMPOSE, ROOT, wait_until
+import redis
+from kcstack import COMPOSE, REDIS_KC_PORT, ROOT, wait_until
 
 COMPOSE_W = [*COMPOSE[:-2], "-f", str(ROOT / "tests/integration/websec_compose.yaml"), *COMPOSE[-2:]]
 API = f"http://127.0.0.1:{os.environ.get('KC_PORT_API', '18000')}"
@@ -60,13 +61,21 @@ def hook(stack):
     return h
 
 
+BURST_KEY = "kc:api:alerts:gate_login_errors"  # the api's sliding window of kc-gate LOGIN_ERRORs (keeps 1 h)
+
+
+def reset_state(hook: Hook) -> None:
+    sql("delete from operator_alerts")
+    with redis.Redis(port=REDIS_KC_PORT) as r:
+        r.delete(BURST_KEY)  # else a re-run within the hour counts the previous run's login errors
+    hook.reset()
+
+
 @pytest.fixture
 def clean(hook):
-    sql("delete from operator_alerts")
-    hook.reset()
+    reset_state(hook)
     yield hook
-    sql("delete from operator_alerts")
-    hook.reset()
+    reset_state(hook)
 
 
 def quiet(seconds: float = 3 * TICK) -> None:
