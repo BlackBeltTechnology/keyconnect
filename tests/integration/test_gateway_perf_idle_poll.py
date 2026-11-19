@@ -3,11 +3,12 @@
 
 Ben's shared Claude account (accounts overlay, `accounts_compose.yaml`, fake OAuth provider) has unknown usage: its
 usage endpoint keeps failing, so it stays closed to others. Priya, in Ben's group, sends 12 requests a minute that
-skip it (they ask for a refresh each time). Over 2 h on the test clock (one minute per >= 6 s of real time, so the
-5 s accounts tick sees every minute): at most 9 usage-endpoint calls, consecutive calls >= 15 min apart.
+skip it (they ask for a refresh each time). Over 2 h on the test clock (one test-clock minute per >= 6 s of real
+time, so the 5 s accounts tick sees every minute): at most 9 usage-endpoint calls, consecutive calls >= 15 min apart.
 Runs only with `KC_PERF_LONG=1` (about 15 minutes); needs the accounts overlay (skips without it).
 """
 
+import concurrent.futures
 import itertools
 import os
 import time
@@ -42,26 +43,31 @@ def test_p203_idle_account_polled_every_15_min_while_others_wait(ben, fo, user, 
     key = kc.key(priya)
     offsets: list[tuple[float, float]] = [(time.time(), clock.offset_ms() / 1000)]
     codes: dict[int, int] = {}
-    with httpx.Client(base_url=LITELLM["a"], headers={"Authorization": f"Bearer {key}"}, timeout=60) as c:
+
+    def send(c: httpx.Client, minute: int, i: int) -> int:
+        body = {"model": models[0], "messages": [{"role": "user", "content": f"p203 {minute} {i}"}]}
+        return c.post("/v1/chat/completions", json=body).status_code
+
+    with (
+        httpx.Client(base_url=LITELLM["a"], headers={"Authorization": f"Bearer {key}"}, timeout=60) as c,
+        concurrent.futures.ThreadPoolExecutor(PER_MINUTE) as pool,
+    ):
         for minute in range(MINUTES):
             t0 = time.monotonic()
-            for i in range(PER_MINUTE):
-                r = c.post(
-                    "/v1/chat/completions",
-                    json={"model": models[0], "messages": [{"role": "user", "content": f"p203 {minute} {i}"}]},
-                )
-                codes[r.status_code] = codes.get(r.status_code, 0) + 1
+            for code in pool.map(lambda i, m=minute: send(c, m, i), range(PER_MINUTE)):
+                codes[code] = codes.get(code, 0) + 1
             if minute % 5 == 4:  # WP-sync's reconcile blocks KcWorld keys every 5 minutes (real time)
                 kc.admin.post("/key/unblock", json={"key": key})
             time.sleep(max(0.0, 6.0 - (time.monotonic() - t0)))
-            clock.advance(60)
+            clock.advance(60 - (time.monotonic() - t0))  # one test-clock minute per iteration (real time counts too)
             offsets.append((time.time(), clock.offset_ms() / 1000))
     time.sleep(8)
 
     def test_time(t: float) -> float:
         return t + max((o for real, o in offsets if real <= t), default=offsets[0][1])
 
-    at = sorted(test_time(p["t"]) for p in polls())
+    every = sorted(test_time(p["t"]) for p in polls())
+    at = [t for t in every if t <= every[0] + MINUTES * 60 + 30]  # the 2 h window from the first poll
     gaps = [round((b - a) / 60, 1) for a, b in itertools.pairwise(at)]
     print(f"P203 codes {codes}; {len(at)} usage calls, gaps (min) {gaps}")
     assert 8 <= len(at) <= 9, (len(at), gaps)  # polled while Priya waits, never more than every 15 min
