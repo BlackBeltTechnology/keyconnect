@@ -4321,7 +4321,7 @@
     },
     "/api/keycloak/backchannel-logout": {
       "post": {
-        "description": "Accepts only a realm-signed, fresh (`iat` within 2 minutes) logout token (iss, aud, alg) and ends the\nmatching session.",
+        "description": "Accepts only a realm-signed, fresh (`iat` within 2 minutes) logout token (iss, aud, alg) whose `jti` was not\nseen before (`kc:api:logoutjti:{jti}`, SET NX EX 300; replay -> 400) and ends the matching session.",
         "operationId": "backchannel_logout_api_keycloak_backchannel_logout_post",
         "requestBody": {
           "content": {
@@ -5073,7 +5073,7 @@
     },
     "/api/web/keys/{key_id}": {
       "delete": {
-        "description": "Deletes the LiteLLM key, busts every replica's /key/info cache; the key stays listed as Revoked.",
+        "description": "Blocks the LiteLLM key and busts every replica's /key/info cache, then answers (the key stays listed as\nRevoked); the LiteLLM delete runs in the background (slow with a large spend table).",
         "operationId": "revoke_key_api_web_keys__key_id__delete",
         "parameters": [
           {
