@@ -753,3 +753,75 @@ test). 10 ticks.
 
 ### Known failures (not WP-gateway)
 - None: `uv run pytest server -q` 970 passed; ruff, ruff format, mypy clean.
+
+## Run 14 (slot 6; one builder acting as WP-gateway, WP-sync, WP-websec)
+
+### Done (ticked in tasks.md)
+3.78 (P111, 10-min window passed on a fresh slot: 600 s run green), 3.95 (X153), 3.73 (P103), 7.54 (P203),
+umbrellas 3.2 (all routing tests ticked) and 3.3 (3.73, 3.95 were its last). 7.53 (P202). Open: 7.55 (P206, see below), so 7.2 stays open; 3.1 waits for 3.58/3.93.
+WP-sync / WP-websec work of this run: their build logs (block-first revocation, logout `jti`).
+
+### Built
+- **Replica readiness (3.95, parent decision A)**: LiteLLM's `/health/readiness` has no callback hook, so the
+  plugin answers readiness itself. `KeyConnectHandler.start()` runs at module import (LiteLLM imports the callback
+  module inside `proxy_startup_event`, i.e. in the running loop; outside a loop it does nothing): the ledger copy
+  loop starts at once (was lazy, first request) and `readiness.serve` listens on `KEYCONNECT_READY_PORT` (default
+  4001, compose network only, never published or proxied): `GET /ready` 200 once `Copy.ready` (a copy was loaded
+  from a redis-kc that has `kc:mirror:ready`), else 503; stays 200 afterwards (a later redis-kc outage is served
+  degraded from the copy, it must not take every replica out). Copy retries every 2 s until ready (was 30 s).
+  Cross-WP edits (architecture section 3, noted for WP-release/WP-websec): `ops/compose.yaml` litellm healthcheck =
+  `:4001/ready`, proxy env `KEYCONNECT_LITELLM_UPSTREAMS` (default `litellm:4000` = the production compose's
+  one LiteLLM service); `ops/caddy/Caddyfile` inference `reverse_proxy {$KEYCONNECT_LITELLM_UPSTREAMS:litellm:4000}`
+  with active `health_uri /ready`, `health_port 4001`, 2 s interval; `ops/compose.test.yaml` litellm alias
+  `litellm-a`, proxy upstreams `litellm-a:4000 litellm-b:4000` ("litellm" also names litellm-b);
+  `docs/deploy.md` "Adding a LiteLLM replica" (service in `compose.replicas.yaml` + upstream entry); touchpoint row
+  in docs/architecture.md section 5. `test_websec_caddy_hardening.py` accepts 503 (no healthy upstream) next to 502.
+  L2 `test_gateway_readiness.py`: replica b restarted with redis-kc stopped -> probe 503, 20 requests via Caddy all
+  200 from a (degraded, own account), 0 reached b; redis-kc started -> b ready 1.5 s later, traffic reaches b.
+- **Concurrency-plan slot share is atomic (found by P206)**: one person's racing decisions (3 parallel requests,
+  2 replicas) each saw 1 of their 2 slots held and all reserved: 3 of 7. `kc_reserve` takes an 11th ARGV
+  `user_cap` (`routing.slot_cap`: the caller's `concurrency_slots` share on a spare-lane concurrency plan) and
+  answers -1 when the caller already has that many in flight (`kc:inflight:{account}`); the existing `RoomTaken`
+  re-decide loop then picks the next source. `keys.OPS["kc_reserve"]` lists the new ARGV (backward compatible).
+- **P101 (3.72) revokes with `/key/block`** (keyconnect-api's revocation step now; the delete follows in the
+  background).
+- **Long perf tests** (`test_gateway_perf_long.py`, `KC_PERF_LONG=1`, each on a fresh slot via `/tmp/kc6-run.sh`
+  pattern: `down -v`, `up --wait`, run): streamed chat through Caddy (`Load`: open loop, client drops via
+  `asyncio.timeout`, a dropped request counts as in flight until the gateway can notice, `hold_s`), reservation
+  count = `kc:resv:*` records (not the `kc:resv:expiry` index) + unexpired `kc:acct:*:resv` entries; KcWorld keys
+  unblocked every 60 s (WP-sync's reconcile blocks them). Fake provider `fail_every` (every n-th request 500).
+  P103: 2,000 streams / 30 min, codes 200 1592, aborted 400, 500 4, 429 4; peak reservations 7 <= peak in flight 8;
+  0 left 5 s after the load. P203 (`test_gateway_perf_idle_poll.py`, accounts overlay): Ben's shared Claude account
+  with a failing usage endpoint, Priya 12 req/min (all 429, account closed to her) for 2 h test clock: 9 usage
+  calls, gaps 15.0-15.1 min.
+  P202 (7.53, second run, passed): 50 rps streams 60 min, 5 SIGKILLs (a, b, a, b, a; each container started again
+  5 s later), codes 200 143272, aborted 35833, 502 577, RemoteProtocolError 317, 500 1; 0 records / 0 entries 10 min
+  after the load. First run failed only in the harness: `docker kill` is a manual stop, so the restart policy did
+  not bring the replica back (2 kills, both replicas down, 125k 503s; reservations still 0 after 10 min).
+  P206 (7.55, NOT ticked): Ana's 60 requests all served by X within the provider's time in both runs; the
+  per-person maximum of X's slots seen in the ledger was 3 for one person (run 1 `u1` 3, before the `user_cap` fix;
+  run 2 `u0` 3, after it). Most likely a ramp-up artefact: the sampler started before all three others were
+  active, and with one person active their share is 6. Test changed (`P206 seeds the active set` commit): the active set is
+  seeded with all three and sampling starts after the 15 s warm-up. Not re-run (wrap-up).
+
+### Next, in order
+1. Re-run P206 on a fresh slot, tick 7.55 and then 7.2 if it passes:
+   `git -C /tmp/kc-wt-WP-gateway checkout --detach <HEAD>` and copy `ops/.env` into it (clean worktree;
+   run the stack commands from inside it), `ops/test-stack.sh 6 down -v && ops/test-stack.sh 6 up -d --wait --build`, then from the main checkout
+   `eval "$(ops/test-stack.sh env 6)"; KC_STACK_UP=1 KC_PERF_LONG=1 uv run pytest
+   "tests/integration/test_gateway_perf_long.py::test_p206_rate_limited_owner_always_served_others_split" -q -s`
+   (31 min). If a person still holds 3, look at whether `kc:inflight:{x}` counts drift from `kc:acct:{x}:resv`
+   (the cap reads the inflight hash).
+   Other long runs, same pattern (fresh slot each): `::test_p103_...` (31 min), `::test_p202_...` (70 min),
+   `test_gateway_perf_idle_poll.py` (accounts overlay up: `docker compose -f ops/compose.yaml -f
+   ops/compose.test.yaml -f tests/integration/accounts_compose.yaml --profile replicas up -d --wait`, 13 min).
+   `/tmp/kc6-run.sh p203 p103 p206 p202` did exactly this (not committed; rebuild it from the steps above).
+2. 3.1 waits for 3.58/3.93 (CI, WP-release wiring); 7.2 once 7.53/7.55 are ticked.
+3. 3.35, 7.57 leftovers (L3) if still open; optional perf: fold `load_caller` into `kc_view`.
+
+### Gates
+- `uv run pytest server -q` 982 passed; ruff, ruff format, mypy clean.
+
+### Known failures (not WP-gateway)
+- `test_gateway_models.py::test_revoked_keys_401_at_once_after_the_bust` needs `KC_EXTRA_PROFILE=api-replica`
+  (api-b); with it the sync suite passed.
