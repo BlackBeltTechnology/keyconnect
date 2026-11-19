@@ -22,6 +22,7 @@ from keyconnect_plugin.routing import Snapshot
 
 log = logging.getLogger("keyconnect.state")
 COPY_REFRESH_S = 30
+FIRST_RETRY_S = 2
 REDIS_ERRORS = (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError, TimeoutError, OSError)
 
 
@@ -187,6 +188,7 @@ class Copy:
     accounts: dict[str, q.Account] = field(default_factory=dict)
     queues: dict[str, tuple[str, ...]] = field(default_factory=dict)
     loaded_at: float = 0.0
+    ready: bool = False  # a copy was loaded from a rehydrated redis-kc (`kc:mirror:ready`): replica readiness
 
     @property
     def loaded(self) -> bool:
@@ -203,6 +205,7 @@ class Copy:
         users: dict[str, Caller] = {}
         accounts: dict[str, q.Account] = {}
         queues: dict[str, tuple[str, ...]] = {}
+        mirror_ready = bool(await r.exists(keys.mirror_ready()))
         user_keys = [k async for k in r.scan_iter(match="kc:user:*", count=1000)]
         acct_keys = [k async for k in r.scan_iter(match="kc:acct:*", count=1000) if k.count(":") == 2]
         p = r.pipeline(transaction=False)
@@ -227,11 +230,15 @@ class Copy:
             if h:
                 accounts[k[8:]] = parse_account(k[8:], h, models, cooldown_until_ms=int(float(until or 0)))
         self.users, self.accounts, self.queues, self.loaded_at = users, accounts, queues, time.time()
+        self.ready = self.ready or mirror_ready
 
-    async def run(self, r: redis.asyncio.Redis, every_s: float = COPY_REFRESH_S) -> None:
+    async def run(
+        self, r: redis.asyncio.Redis, every_s: float = COPY_REFRESH_S, first_retry_s: float = FIRST_RETRY_S
+    ) -> None:
+        """Refresh every `every_s`; every `first_retry_s` until the first ready copy (cold start, readiness)."""
         while True:
             try:
                 await self.refresh(r)
             except Exception as e:  # keep the last copy; next round retries
                 log.warning("keyconnect: ledger copy refresh failed: %s", type(e).__name__)
-            await asyncio.sleep(every_s)
+            await asyncio.sleep(every_s if self.ready else first_retry_s)

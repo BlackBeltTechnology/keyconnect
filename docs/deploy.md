@@ -134,6 +134,32 @@ the backup".
   above 20% of accounts, admin-host sign-in failure bursts. Without a URL they are only logged.
 - Every service has a health check (`docker compose ps`); an unresponsive service turns unhealthy within 30 s.
   Logs go to stdout (`docker compose logs`) without prompts, tokens or query strings.
+- A LiteLLM replica is healthy (and gets traffic from Caddy) only once the KeyConnect plugin has loaded its first
+  copy of the ledger from `redis-kc`: its readiness listener `http://<replica>:4001/ready` (compose network only,
+  never published or proxied) answers 503 until then. A replica started while `redis-kc` is down stays out of
+  rotation until `redis-kc` is back.
+
+### Adding a LiteLLM replica
+
+One LiteLLM container runs one worker; scale by replicas. Each replica is its own compose service, and Caddy lists
+each one as an inference upstream:
+
+1. Add a file `compose.replicas.yaml` next to `compose.yaml`, append it to `COMPOSE_FILE` in `ops/.env`
+   (`COMPOSE_FILE=compose.yaml:compose.prod.yaml:compose.replicas.yaml`), and define each extra replica under a new
+   service name with the release image:
+
+   ```yaml
+   services:
+     litellm-2:
+       extends: { file: compose.yaml, service: litellm }
+       build: !reset null
+       image: ${KEYCONNECT_REGISTRY:-ghcr.io/keyconnect}/keyconnect-litellm:${KEYCONNECT_VERSION:?}
+   ```
+
+2. In `ops/.env` list every replica (space-separated, `<service>:4000`):
+   `KEYCONNECT_LITELLM_UPSTREAMS=litellm:4000 litellm-2:4000`. The default is the single `litellm:4000`.
+3. `docker compose up -d` (Caddy is recreated with the new list). Caddy checks each upstream's readiness port
+   every 2 s and only sends requests to ready replicas.
 
 ## 7. Restore and restore check
 

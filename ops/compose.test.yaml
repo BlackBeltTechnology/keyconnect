@@ -17,6 +17,12 @@ services:
   litellm:
     environment: { KEYCONNECT_TEST_CLOCK: "1" }
     ports: ["127.0.0.1:${KC_PORT_LITELLM_A:-14000}:4000"]
+    networks:  # WP-gateway (3.95): a name for replica a alone ("litellm" also names litellm-b, below)
+      default:
+        aliases: [litellm-a]
+  proxy:
+    environment:  # WP-gateway (3.95): one health-checked upstream per replica
+      KEYCONNECT_LITELLM_UPSTREAMS: "litellm-a:4000 litellm-b:4000"
   keyconnect-api:
     environment:
       KEYCONNECT_TEST_CLOCK: "1"

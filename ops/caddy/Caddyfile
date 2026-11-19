@@ -119,7 +119,14 @@
 	}
 	handle @inference {
 		import max_body 32MB
-		reverse_proxy litellm:4000
+		# One upstream per LiteLLM replica (compose sets the list). A replica gets traffic only while the plugin's
+		# readiness listener (port 4001, never proxied) answers 200: not before its first ledger copy (3.95).
+		reverse_proxy {$KEYCONNECT_LITELLM_UPSTREAMS:litellm:4000} {
+			health_uri /ready
+			health_port 4001
+			health_interval 2s
+			health_timeout 2s
+		}
 	}
 
 	handle /v1/* {

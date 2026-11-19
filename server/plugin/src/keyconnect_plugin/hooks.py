@@ -36,6 +36,7 @@ from keyconnect_plugin import (
     logscrub,
     quota,
     quota_headers,
+    readiness,
     routing,
     servedmap,
     state,
@@ -153,6 +154,7 @@ class KeyConnectHandler(CustomLogger):
         self._ledger: Ledger | None = None
         self.copy = state.Copy()
         self._copy_task: asyncio.Task | None = None
+        self._ready_task: asyncio.Task | None = None
         self.ctx: dict[str, Ctx] = {}
         # call id -> (unrepresentable item, client dialect, started, from a Responses upstream) (4.19)
         self.dropped: dict[str, tuple[str, Dialect, float, bool]] = {}
@@ -181,6 +183,18 @@ class KeyConnectHandler(CustomLogger):
     def _start_copy(self) -> None:
         if self._copy_task is None or self._copy_task.done():
             self._copy_task = asyncio.get_running_loop().create_task(self.copy.run(self.r))
+
+    def start(self) -> None:
+        """At LiteLLM start (the callback module is imported inside the proxy's running loop): the copy loop and
+        the readiness listener (`KEYCONNECT_READY_PORT`, 0 = none). Imported elsewhere (tests, tools): nothing."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._start_copy()
+        port = int(os.environ.get("KEYCONNECT_READY_PORT", str(readiness.DEFAULT_PORT)))
+        if port and self._ready_task is None:
+            self._ready_task = loop.create_task(readiness.serve(self.copy, port))
 
     def installed(self, router: Any) -> bool:
         fn = router._core.__dict__.get("_core_async_get_available_deployment")
@@ -983,3 +997,4 @@ def check_served_map() -> str | None:
 
 check_served_map()
 proxy_handler_instance = KeyConnectHandler()
+proxy_handler_instance.start()

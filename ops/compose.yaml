@@ -13,6 +13,9 @@ services:
       KEYCONNECT_DOMAIN: ${KEYCONNECT_DOMAIN:-keyconnect.example.com}
       KEYCONNECT_HTTP_PORT: ${KEYCONNECT_HTTP_PORT:-8480}
       KEYCONNECT_TRUSTED_PROXIES: ${KEYCONNECT_TRUSTED_PROXIES:-}  # WP-websec: operator CIDRs, default none
+      # WP-gateway (3.95): inference upstreams, one per LiteLLM service, health-checked on the plugin's readiness
+      # port (docs/deploy.md "Adding a LiteLLM replica")
+      KEYCONNECT_LITELLM_UPSTREAMS: ${KEYCONNECT_LITELLM_UPSTREAMS:-litellm:4000}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
     ports:
@@ -60,7 +63,9 @@ services:
       keyconnect-api: { condition: service_healthy }  # WP-gateway: served model map
       model-map-init: { condition: service_completed_successfully }  # WP-gateway: base map (3.42)
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness').status==200 else 1)"]
+      # WP-gateway (3.95): the plugin's readiness listener (KEYCONNECT_READY_PORT 4001, compose network only):
+      # 200 once the first ledger copy is loaded from a rehydrated redis-kc; LiteLLM liveliness alone is not enough
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4001/ready').status==200 else 1)"]
       interval: 5s
       timeout: 5s
       retries: 60
