@@ -283,8 +283,8 @@ def _fresh(iat: object, now: float) -> bool:
 
 @router.post("/api/keycloak/backchannel-logout", status_code=200, response_model=None)
 async def backchannel_logout(logout_token: Annotated[str, Form()]) -> None:
-    """Accepts only a realm-signed, fresh (`iat` within 2 minutes) logout token (iss, aud, alg) and ends the
-    matching session."""
+    """Accepts only a realm-signed, fresh (`iat` within 2 minutes) logout token (iss, aud, alg) whose `jti` was not
+    seen before (`kc:api:logoutjti:{jti}`, SET NX EX 300; replay -> 400) and ends the matching session."""
     rt = runtime.get()
     s = rt.settings
     bad = KeyConnectError(400, Code.INVALID_SIGNATURE, "Logout token not accepted")
@@ -304,7 +304,12 @@ async def backchannel_logout(logout_token: Annotated[str, Form()]) -> None:
         or BACKCHANNEL_EVENT not in events
         or not (claims.get("sid") or claims.get("sub"))
         or not _fresh(claims.get("iat"), await rt.now())
+        or not isinstance(claims.get("jti"), str)
+        or not claims["jti"]
     ):
+        raise bad
+    # outlives the 120 s freshness window, so a replayed token is either stale or a seen jti
+    if not await rt.redis.set(keys.api_logout_jti(jti=claims["jti"]), "1", nx=True, ex=300):
         raise bad
     async with rt.db() as db:
         await sessions.revoke_keycloak(rt, db, keycloak_sid=claims.get("sid"), user_id=claims.get("sub"))

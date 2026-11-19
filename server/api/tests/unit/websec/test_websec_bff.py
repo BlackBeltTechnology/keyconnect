@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlparse
 from keyconnect_api.db import async_url, models
 from keyconnect_api.security import sessions
 from keyconnect_plugin.ledger import keys
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 
 async def test_login_redirects_to_keycloak_with_pkce_and_sets_lax_login_cookie(ws, client):
@@ -337,6 +337,7 @@ async def test_backchannel_logout_validates_the_token(ws, client, keycloak, db):
         # security review 14.2 L3: stale (captured, replayed later) or undated tokens
         keycloak.sign({**base, "iat": int(time.time()) - 600}),
         keycloak.sign({k: v for k, v in base.items() if k != "iat"}),
+        keycloak.sign({k: v for k, v in base.items() if k != "jti"}),  # 14.2 L3: jti required (replay check)
     ]
     for token in bad:
         r = await client.post("/api/keycloak/backchannel-logout", data={"logout_token": token})
@@ -344,6 +345,37 @@ async def test_backchannel_logout_validates_the_token(ws, client, keycloak, db):
         assert (await client.get("/api/web/me", headers=ws.web(sid))).status_code == 200
     r = await client.post("/api/keycloak/backchannel-logout", data={"logout_token": keycloak.sign(base)})
     assert r.status_code == 200
+    assert (await client.get("/api/web/me", headers=ws.web(sid))).status_code == 401
+
+
+async def test_backchannel_logout_token_replay_is_refused(ws, client, keycloak, db, redis):
+    """Security review 14.2 L3: a logout token's `jti` is accepted once (`kc:api:logoutjti:{jti}`, SET NX EX 300);
+    the same token posted again is 400 and ends nothing."""
+    await ws.add_user(db)
+    sid = await ws.sign_in(client, keycloak)
+    async with db() as s:
+        kc_sid = (await s.execute(select(models.WebSession.keycloak_sid))).scalar_one()
+    token = keycloak.sign(
+        {
+            "iss": ws.ISSUER,
+            "sub": "u-ana",
+            "aud": "kc-web",
+            "sid": kc_sid,
+            "iat": int(time.time()),
+            "jti": "jti-replay-1",
+            "events": {"http://schemas.openid.net/event/backchannel-logout": {}},
+        }
+    )
+    assert (await client.post("/api/keycloak/backchannel-logout", data={"logout_token": token})).status_code == 200
+    key = keys.api_logout_jti(jti="jti-replay-1")
+    assert await redis.exists(key) and 0 < await redis.ttl(key) <= 300
+    sid2 = await ws.sign_in(client, keycloak)  # a new session that happens to carry the same Keycloak sid
+    async with db() as s:
+        await s.execute(update(models.WebSession).values(keycloak_sid=kc_sid))
+        await s.commit()
+    r2 = await client.post("/api/keycloak/backchannel-logout", data={"logout_token": token})
+    assert r2.status_code == 400
+    assert (await client.get("/api/web/me", headers=ws.web(sid2))).status_code == 200
     assert (await client.get("/api/web/me", headers=ws.web(sid))).status_code == 401
 
 
