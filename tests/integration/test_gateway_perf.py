@@ -30,7 +30,8 @@ def _n(full: int) -> int:
 
 def test_revocation_within_60s_on_every_replica(kc):
     """P101 (3.72): 2 LiteLLM replicas; 20 keys revoked one after another; each replica sends 1 request/s per key;
-    every key answers 401 on both replicas within 60 s of its revoke."""
+    every key answers 401 on both replicas within 60 s of its revoke. A revoke is `/key/block` (what keyconnect-api
+    does first; its `/key/delete` follows in the background and can take > 60 s with a large spend table)."""
     me = kc.user("me", "g")
     kc.account("A", me, "g")
     keys_ = [kc.key(me) for _ in range(_n(20))]
@@ -51,7 +52,7 @@ def test_revocation_within_60s_on_every_replica(kc):
         futs = [pool.submit(poll, k, rep) for k in keys_ for rep in ("a", "b")]
         time.sleep(2)  # every key cached on both replicas
         for k in keys_:
-            kc.admin.post("/key/delete", json={"keys": [k]}).raise_for_status()
+            kc.admin.post("/key/block", json={"key": k}).raise_for_status()
             revoked[k] = time.monotonic()
             time.sleep(1)
         deadline = time.monotonic() + 65
@@ -60,7 +61,6 @@ def test_revocation_within_60s_on_every_replica(kc):
         stop.set()
         for f in futs:
             f.result()
-    kc._keys.clear()
     late = {(k[-6:], rep): round(first_401.get((k, rep), float("inf")) - revoked[k], 1) for k in keys_ for rep in "ab"}
     assert all(v <= 60 for v in late.values()), late
 
