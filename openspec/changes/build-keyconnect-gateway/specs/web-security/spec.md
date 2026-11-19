@@ -242,6 +242,11 @@ The web client SHALL sign in with the OIDC Authorization Code flow with PKCE, ru
 - **WHEN** an authorization code is redeemed without the matching PKCE verifier
 - **THEN** the token exchange fails and no session is created
 
+#### Scenario: Two tabs sign in at once
+- **WHEN** two tabs of one browser start sign-in and both finish on Keycloak's form, in either order
+- **THEN** both callbacks create a session and neither tab is sent back to sign in again
+- **AND** the same callback URL with another browser's `__Host-kc-login` cookie creates no session
+
 ### Requirement: Keycloak realm session values are fixed
 The realm SHALL be deployed with access token lifetime 5 minutes, SSO session idle 8 hours, SSO session max 30 days, remember-me idle 30 days and max 30 days, and "Revoke refresh token" on realm-wide.
 

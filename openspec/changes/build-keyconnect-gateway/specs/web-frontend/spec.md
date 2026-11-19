@@ -283,6 +283,14 @@ Keycloak's login page SHALL use the KeyConnect theme under `/auth`: a brand pane
 - **WHEN** the user submits without an email
 - **THEN** an alert reads "Enter your email and password." and focus moves to the email field
 
+### Requirement: Every Keycloak page uses the KeyConnect layout
+Every page the realm can show under `/auth` SHALL render with the KeyConnect login layout and components, as the sign-in page does: sign-in, reset password, two-step code, security key, required actions (update password, set up OTP or a security key, update profile, verify email), select authenticator, error, info, page expired and logout confirm. No page SHALL show Keycloak's default look, icon fonts or unstyled markup.
+
+#### Scenario: Update password after a temporary password
+- **WHEN** an admin set a temporary password and the user signs in with it
+- **THEN** the "Update password" page shows the KeyConnect card, inputs and buttons in light and dark themes
+- **AND** no element uses an icon font or Keycloak's default PatternFly classes
+
 ### Requirement: Identity provider buttons follow configuration
 The login theme SHALL show a "Continue with <name>" button only for each identity provider configured in the Keycloak realm, and none when no identity provider is configured.
 

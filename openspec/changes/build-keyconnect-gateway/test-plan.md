@@ -338,6 +338,8 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 | E3017 | web-security: LiteLLM-side edits are audited with the best known actor | decision-table (candidate admins) | L2 | automated | LiteLLM key edit at t; gate log entries | (a) Ben at t-1:00 and Ana at t+0:30; (b) Ben at t-1:59, Ana at t-2:01 | (a) actor "unknown admin (LiteLLM admin site)"; (b) actor Ben |
 | E3018 | web-security: Desktop calls carry the app version | decision-table (header) | L2 | automated | `minAppVersion` 1.0.0 | `GET /api/app/accounts` with header missing, `abc`, `1.0.0-rc.1`, `1.0.0`, `1.0.1-rc.1`; update manifest with header missing | 426 with update info for missing, `abc`, `1.0.0-rc.1`; 200 for `1.0.0` and `1.0.1-rc.1`; manifest 200 |
 | E3019 | web-security: External fetches are SSRF-guarded | BVA (size caps) | L2 | automated | fake provider usage, OAuth and catalog, AA endpoints | bodies of 5,000,000 and 5,000,001 bytes (usage/OAuth); 50,000,000 and 50,000,001 bytes (catalog/AA) | at-cap bodies accepted; cap+1 bodies aborted and counted as failed fetches |
+| E3020 | web-security: Web client uses Authorization Code with PKCE through a backend-for-frontend | state-transition (two tabs, foreign cookie) | L2 | automated | one browser (one `__Host-kc-login` jar) starts sign-in in tab A, then tab B; a second browser with its own login cookie | finish B on Keycloak's form, then A (and the reverse order); replay A's callback URL with the second browser's cookie | both tabs get a session cookie and land on their `return_to`, none is sent to sign in again; the foreign-cookie callback creates no session (401 or a restart) |
+| E3021 | web-security: Web client uses Authorization Code with PKCE through a backend-for-frontend | decision-table (id-token checks) | L1 | automated | id tokens from a fake token endpoint: valid; wrong nonce; wrong `aud`; `aud` list without `azp`; wrong `iss`; expired; `alg` none and HS256; unknown `kid`; `at_hash` not matching the access token | callback redeems the code | valid: session created; every other case: 401 "Sign-in failed, please try again", no session, login record consumed |
 | E401 | web-frontend: Everything is behind sign-in | EP (no session, every page class) | L3 | automated | browser with no cookies; seeded user "ana" in group "platform" | open `/download`, `/api-access`, `/metrics/people`, `/metrics/nothing-here` and `/` | every one ends on Keycloak's login page via a `/api/web/auth/*` redirect (unknown path too: no "Page not found" before sign-in); no rendered text contains "ana", "platform" or a number from the KPI fixtures |
 | E402 | web-frontend: Everything is behind sign-in | EP (public vs data routes) | L2 | automated | no session | GET `/js/app.js`, every stylesheet and font the shell references, and `GET /api/web/me` | static assets HTTP 200 and their bodies contain no seeded user email, group name or group id; `/api/web/me` HTTP 401 with no user data |
 | E404 | web-frontend: Real page paths with history routing | invariant (call surface) | L3 | automated | signed-in member; Playwright request log | visit all 8 paths and click every tab, range and scope control | every XHR/fetch path starts with `/api/web/`; every asset URL is root-absolute; 0 responses are 404 |
@@ -531,6 +533,7 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 | F419 | desktop-client: Themes follow the system | invariant (a11y and copy) | L3 | automated | every popover tab, sheet, wizard step and message in light, dark, high contrast | run axe and scan `innerText` | 0 WCAG 2.2 AA violations; 0 U+2014 |
 | F420 | desktop-client: Screens not drawn in the mockup | visual/subjective | — | manual-only | port-busy, .deb/.rpm update, version mismatch, budget and fee fields, usage unknown, ask-limit messages, "Paused by an admin", device label field | reviewer compares with `mockups/app` | [judgment: existing components and tokens only] |
 | F421 | desktop-client: Switching to another server | state-transition (switch yes / no) | L2 | automated | app signed in to server A; link for server B | answer no; then receive the link again and answer yes | no: still on A, 0 requests to B; yes: Keycloak at A shows 0 offline sessions for the device and sign-in starts at B's issuer |
+| F422 | web-frontend: Every Keycloak page uses the KeyConnect layout | rendering (every login page x light/dark) | L3 | automated | realm with reset password, remember-me, OTP, WebAuthn, required actions set by kcadm (temporary password, CONFIGURE_TOTP, webauthn-register, UPDATE_PROFILE, VERIFY_EMAIL), expired action link, logout without id token | open each page Keycloak can show (sign-in, reset password, OTP, select authenticator, update password, configure OTP, security key setup, update profile, verify email, error, info, page expired, logout confirm) in light and dark | each page shows the KeyConnect card; 0 `i[class*="fa"]` and 0 `[class*="pf-"]` elements; every button and input carries KeyConnect classes; 0 serious axe violations; screenshots attached |
 
 ### Error-handling
 
@@ -693,11 +696,11 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 
 ## Coverage summary
 
-- Requirements covered: 401/401 (gateway-runtime "Key format" and "Key moves to a new team" lost their fallback-only rows E135/X112; their primary path is tested by identity E327 and X303)
-- Scenarios by class: edge 421 · perf 35 · frontend 51 · error 152
-- Scenarios by level: L1 167 · L2 372 · L3 65 · ci 27 · conf 21 · — 7
-- Scenarios by disposition: automated 652 · manual-only 7
-- Per part: A (gateway-runtime, protocol-conformance, litellm-admin) 115/115 requirements; B (subscription-accounts, quota, share-requests) 87/87 requirements; C (identity, usage-kpis, web-security) 83/83 requirements; D (web-frontend, desktop-client, release-deployment) 116/116 requirements
+- Requirements covered: 402/402 (gateway-runtime "Key format" and "Key moves to a new team" lost their fallback-only rows E135/X112; their primary path is tested by identity E327 and X303)
+- Scenarios by class: edge 423 · perf 35 · frontend 52 · error 152
+- Scenarios by level: L1 168 · L2 373 · L3 66 · ci 27 · conf 21 · — 7
+- Scenarios by disposition: automated 655 · manual-only 7
+- Per part: A (gateway-runtime, protocol-conformance, litellm-admin) 115/115 requirements; B (subscription-accounts, quota, share-requests) 87/87 requirements; C (identity, usage-kpis, web-security) 83/83 requirements; D (web-frontend, desktop-client, release-deployment) 117/117 requirements
 
 ## New infra needed
 

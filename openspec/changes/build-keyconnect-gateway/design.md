@@ -394,9 +394,20 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
   (shown only for configured providers), `webauthn-authenticate`. "Keep me signed in" is Keycloak
   remember-me and doesn't change KeyConnect's session timeouts. KeyConnect code never receives
   passwords or OTP codes; no password grant. Brute-force detection, lockout and password policy are
-  Keycloak's. Sign-out ends the Keycloak session (RP-initiated logout).
+  Keycloak's. Sign-out ends the Keycloak session (RP-initiated logout). Every page the realm can show
+  (required actions such as update password, OTP and security-key setup, reset password, error, info,
+  page expired, logout confirm, select authenticator) renders with the KeyConnect layout and components:
+  the theme keeps `parent=base` with its own `template.ftl` and overrides each page whose base markup the
+  `kc*Class` hooks cannot restyle (Keycloak's `keycloak.v2` look and Keycloakify do not fit a plain JS
+  web client). An L3 test visits each page.
 - **Sessions:** Authorization Code + PKCE through a backend-for-frontend; tokens stay on the server.
-  A separate `__Host-kc-login` cookie (SameSite=Lax, 10 minutes) carries only the login transaction.
+  The BFF uses Authlib's OIDC client (httpx `AsyncOAuth2Client`, `authlib.jose`, `CodeIDToken`) for the
+  authorize redirect, state, nonce and PKCE generation, the code exchange, refresh and every id-token and
+  JWT check (RS256 only; iss, aud, azp, exp, iat, nonce, at_hash); KeyConnect code keeps only the login
+  record, the cookies, JWKS caching and the session and gate logic. Authlib's Starlette integration is not
+  used: it keeps state in a client-side signed session cookie, which our cookie rules forbid.
+  A separate `__Host-kc-login` cookie (SameSite=Lax, 10 minutes) carries only an opaque browser binding;
+  login records live in Redis keyed by binding and state, so several tabs may sign in at once.
   Idle timeout 8 h, absolute 30 days, access tokens 5 minutes, rotating refresh tokens refreshed
   single-flight per session through a Redis lock shared by every `keyconnect-api` replica, back-channel logout. Realm values are part of the deployment: SSO idle
   8 h, SSO max 30 days, remember-me 30 days, "Revoke refresh token" on.
