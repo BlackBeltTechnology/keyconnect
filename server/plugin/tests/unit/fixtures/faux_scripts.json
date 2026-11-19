@@ -1,0 +1,715 @@
+{
+ "generated_by": "tests/conformance/faux_cases.py plugin_fixture()",
+ "scenarios": [
+  {
+   "name": "text",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "Hello from the faux model."
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "stop",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "two_texts",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "First paragraph."
+     },
+     {
+      "type": "text",
+      "text": "Second paragraph."
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "stop",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "thinking",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "Let me think about it.",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQyTK9QzeB02GUMHmlkq+NAfjZURxboq0WCTcX8uWfvJDJMr1DN4HTYZQweaWSr40B+NlRHFuirRYJNxfy5Z+8kMkyvUM3gdNhlDB5pZKvjQH42VEcW6KtFgk3F/Lln7yQ/+=="
+     },
+     {
+      "type": "text",
+      "text": "The answer is 42."
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "stop",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "three_thinking_tool",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "thought 0",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQyTK9QzeB02GUMHmlkq+NAfjZURxboq0WCTcX8uWfvJDJMr1DN4HTYZQweaWSr40B+NlRHFuirRYJNxfy5Z+8kMkyvUM3gdNhlDB5pZKvjQH42VEcW6KtFgk3F/Lln7yQ/+=="
+     },
+     {
+      "type": "thinking",
+      "thinking": "thought 1",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQ5c0WkpmupduU6vpw/+7tU6Hv/HdIVlPSbWXc1jPOW2jlzRaSma6l25Tq+nD/7u1Toe/8d0hWU9JtZdzWM85baOXNFpKZrqXblOr6cP/u7VOh7/x3SFZT0m1l3NYzzlto/+=="
+     },
+     {
+      "type": "thinking",
+      "thinking": "thought 2",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQUd2kIkrdpPjt8EvDyySw3hngEq6AReksEXDgMjEcZHdR3aQiSt2k+O3wS8PLJLDeGeASroBF6SwRcOAyMRxkd1HdpCJK3aT47fBLw8sksN4Z4BKugEXpLBFw4DIxHGR3/+=="
+     },
+     {
+      "type": "toolCall",
+      "id": "call_0",
+      "name": "lookup",
+      "arguments": {
+       "q": "q0"
+      }
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "toolUse",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "empty_thinking",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQyTK9QzeB02GUMHmlkq+NAfjZURxboq0WCTcX8uWfvJDJMr1DN4HTYZQweaWSr40B+NlRHFuirRYJNxfy5Z+8kMkyvUM3gdNhlDB5pZKvjQH42VEcW6KtFgk3F/Lln7yQ/+=="
+     },
+     {
+      "type": "text",
+      "text": "Answer without visible thinking."
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "stop",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "long_thinking",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning reasoning ",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQyTK9QzeB02GUMHmlkq+NAfjZURxboq0WCTcX8uWfvJDJMr1DN4HTYZQweaWSr40B+NlRHFuirRYJNxfy5Z+8kMkyvUM3gdNhlDB5pZKvjQH42VEcW6KtFgk3F/Lln7yQ/+=="
+     },
+     {
+      "type": "text",
+      "text": "Long thought, short answer."
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "stop",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "redacted_thinking",
+   "needs": [
+    "anthropic",
+    "responses"
+   ],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQqM9oCOUnRQ3ovaOF9dLuPwYt+EuZH3XcL1AgG4qZmzCoz2gI5SdFDei9o4X10u4/Bi34S5kfddwvUCAbipmbMKjPaAjlJ0UN6L2jhfXS7j8GLfhLmR913C9QIBuKmZsw/+==",
+      "redacted": true
+     },
+     {
+      "type": "text",
+      "text": "Redacted before me."
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "stop",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "redacted_tool_replay",
+   "needs": [
+    "anthropic",
+    "responses"
+   ],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQqM9oCOUnRQ3ovaOF9dLuPwYt+EuZH3XcL1AgG4qZmzCoz2gI5SdFDei9o4X10u4/Bi34S5kfddwvUCAbipmbMKjPaAjlJ0UN6L2jhfXS7j8GLfhLmR913C9QIBuKmZsw/+==",
+      "redacted": true
+     },
+     {
+      "type": "thinking",
+      "thinking": "and plain",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQ5c0WkpmupduU6vpw/+7tU6Hv/HdIVlPSbWXc1jPOW2jlzRaSma6l25Tq+nD/7u1Toe/8d0hWU9JtZdzWM85baOXNFpKZrqXblOr6cP/u7VOh7/x3SFZT0m1l3NYzzlto/+=="
+     },
+     {
+      "type": "toolCall",
+      "id": "call_0",
+      "name": "lookup",
+      "arguments": {
+       "q": "q0"
+      }
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "toolUse",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "tool",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "Calling the tool."
+     },
+     {
+      "type": "toolCall",
+      "id": "call_0",
+      "name": "lookup",
+      "arguments": {
+       "q": "q0"
+      }
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "toolUse",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "parallel_tools",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "toolCall",
+      "id": "call_0",
+      "name": "lookup",
+      "arguments": {
+       "q": "q0"
+      }
+     },
+     {
+      "type": "toolCall",
+      "id": "call_1",
+      "name": "fetch",
+      "arguments": {
+       "q": "q1"
+      }
+     },
+     {
+      "type": "toolCall",
+      "id": "call_2",
+      "name": "store",
+      "arguments": {
+       "q": "q2"
+      }
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "toolUse",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "unicode_args",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "toolCall",
+      "id": "call_0",
+      "name": "lookup",
+      "arguments": {
+       "q": "naïve café ✓ 漢字 עברית 🦀👩‍💻",
+       "esc": "line\nbreak\ttab \"quote\" \\ back / slash",
+       "nested": {
+        "list": [
+         1,
+         2.5,
+         -3,
+         null,
+         true,
+         false,
+         {
+          "k": "v"
+         }
+        ],
+        "empty": {},
+        "emptyList": []
+       },
+       "zero_width": "a​b c"
+      }
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "toolUse",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "length",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "This answer was cut at the token lim"
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "length",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "multiturn_2",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "first I look it up",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQyTK9QzeB02GUMHmlkq+NAfjZURxboq0WCTcX8uWfvJDJMr1DN4HTYZQweaWSr40B+NlRHFuirRYJNxfy5Z+8kMkyvUM3gdNhlDB5pZKvjQH42VEcW6KtFgk3F/Lln7yQ/+=="
+     },
+     {
+      "type": "toolCall",
+      "id": "call_0",
+      "name": "lookup",
+      "arguments": {
+       "q": "q0"
+      }
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "toolUse",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "multiturn_5",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "step 0: look up part 0.",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQyTK9QzeB02GUMHmlkq+NAfjZURxboq0WCTcX8uWfvJDJMr1DN4HTYZQweaWSr40B+NlRHFuirRYJNxfy5Z+8kMkyvUM3gdNhlDB5pZKvjQH42VEcW6KtFgk3F/Lln7yQ/+=="
+     },
+     {
+      "type": "toolCall",
+      "id": "call_0",
+      "name": "lookup",
+      "arguments": {
+       "q": "q0"
+      }
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "toolUse",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "multiturn_parallel",
+   "needs": [],
+   "raw": false,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "two calls at once",
+      "thinkingSignature": "EqQBCkgIBhABGAIiQyTK9QzeB02GUMHmlkq+NAfjZURxboq0WCTcX8uWfvJDJMr1DN4HTYZQweaWSr40B+NlRHFuirRYJNxfy5Z+8kMkyvUM3gdNhlDB5pZKvjQH42VEcW6KtFgk3F/Lln7yQ/+=="
+     },
+     {
+      "type": "toolCall",
+      "id": "call_0",
+      "name": "lookup",
+      "arguments": {
+       "q": "q0"
+      }
+     },
+     {
+      "type": "toolCall",
+      "id": "call_1",
+      "name": "fetch",
+      "arguments": {
+       "q": "q1"
+      }
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "toolUse",
+    "timestamp": 0
+   }
+  },
+  {
+   "name": "unrepresentable",
+   "needs": [
+    "anthropic",
+    "gemini",
+    "responses"
+   ],
+   "raw": true,
+   "script": {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "before the item"
+     },
+     {
+      "type": "raw",
+      "raw": {
+       "name": {
+        "anthropic": "mcp_tool_use",
+        "responses": "image_generation_call",
+        "gemini": "executableCode"
+       },
+       "anthropic": {
+        "type": "mcp_tool_use",
+        "id": "mcptoolu_1",
+        "name": "search",
+        "server_name": "faux",
+        "input": {}
+       },
+       "responses": {
+        "type": "image_generation_call",
+        "id": "ig_1",
+        "status": "completed",
+        "result": "aGVsbG8="
+       },
+       "gemini": {
+        "executableCode": {
+         "language": "PYTHON",
+         "code": "print(1)"
+        }
+       }
+      }
+     }
+    ],
+    "api": "faux",
+    "provider": "faux",
+    "model": "faux-1",
+    "usage": {
+     "input": 12,
+     "output": 7,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "totalTokens": 19,
+     "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "total": 0
+     }
+    },
+    "stopReason": "stop",
+    "timestamp": 0
+   }
+  }
+ ]
+}

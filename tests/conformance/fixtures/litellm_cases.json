@@ -1,0 +1,1037 @@
+{
+ "source": "BerriAI/litellm v1.109.1 tests (https://github.com/BerriAI/litellm/tree/v1.109.1/tests)",
+ "attribution": "Provider answers copied from LiteLLM's test suite, outside its enterprise/ directory, under the MIT License below; `origin` names the file and line of each.",
+ "license": "MIT License\n\nCopyright (c) 2023 Berri AI\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+ "cases": [
+  {
+   "kind": "anthropic",
+   "origin": "tests/unit/llms/snowflake/test_snowflake_native_endpoints.py:501",
+   "answer": {
+    "id": "msg_tool",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-sonnet-4-5",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "toolu_01",
+      "name": "get_weather",
+      "input": {
+       "city": "Paris"
+      }
+     }
+    ],
+    "stop_reason": "tool_use",
+    "usage": {
+     "input_tokens": 20,
+     "output_tokens": 10
+    }
+   }
+  },
+  {
+   "kind": "anthropic",
+   "origin": "tests/unit/proxy/guardrails/guardrail_hooks/test_presidio.py:2091",
+   "answer": {
+    "type": "message",
+    "id": "msg_123",
+    "content": [
+     {
+      "type": "text",
+      "text": "Hello <PERSON_1>"
+     },
+     {
+      "type": "tool_use",
+      "id": "call_1",
+      "name": "search",
+      "input": {
+       "q": "test"
+      }
+     }
+    ],
+    "role": "assistant",
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 10,
+     "output_tokens": 20
+    }
+   }
+  },
+  {
+   "kind": "anthropic",
+   "origin": "tests/unit/llms/openai_like/test_aiand_provider.py:212",
+   "answer": {
+    "id": "msg_aiand",
+    "type": "message",
+    "role": "assistant",
+    "model": "zai-org/glm-5.3",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "A greeting",
+      "signature": ""
+     },
+     {
+      "type": "text",
+      "text": "Hello"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 3
+    }
+   }
+  },
+  {
+   "kind": "anthropic",
+   "origin": "tests/unit/llms/vertex_ai/test_vertex.py:2859",
+   "answer": {
+    "id": "msg-vertex",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-sonnet-4-6@default",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "I will greet the user.",
+      "signature": "test-signature"
+     },
+     {
+      "type": "text",
+      "text": "Hello, world!"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 2,
+     "output_tokens": 3
+    }
+   }
+  },
+  {
+   "kind": "anthropic",
+   "origin": "tests/integration/cost_calculation/cases/vertex_ai.py:2987",
+   "answer": {
+    "model": "claude-fable-5-1",
+    "id": "msg_$REQUEST_ID",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "scripted thought",
+      "signature": "scripted signature"
+     }
+    ],
+    "container": null,
+    "stop_reason": "max_tokens",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+     "input_tokens": 1840,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+     },
+     "output_tokens": 412,
+     "output_tokens_details": {
+      "thinking_tokens": 0
+     }
+    }
+   }
+  },
+  {
+   "kind": "anthropic",
+   "origin": "tests/unit/integrations/websearch_interception/test_websearch_native_blocks.py:463",
+   "answer": {
+    "id": "msg_1",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "Based on the search..."
+     }
+    ],
+    "stop_reason": "end_turn"
+   }
+  },
+  {
+   "kind": "anthropic",
+   "origin": "tests/unit/llms/github_copilot/test_github_copilot_transformation.py:709",
+   "answer": {
+    "id": "msg_vrtx_multi_text",
+    "type": "message",
+    "role": "assistant",
+    "model": "github_copilot/claude-opus-4.7",
+    "content": [
+     {
+      "type": "text",
+      "text": "Hello "
+     },
+     {
+      "type": "text",
+      "text": "world!"
+     }
+    ],
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 5,
+     "output_tokens": 3,
+     "total_tokens": 8
+    }
+   }
+  },
+  {
+   "kind": "anthropic",
+   "origin": "tests/unit/llms/anthropic/chat/test_anthropic_chat_transformation.py:543",
+   "answer": {
+    "id": "msg_01XrAv7gc5tQNDuoADra7vB4",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-sonnet-4-5-20250929",
+    "content": [
+     {
+      "type": "text",
+      "text": "According to the documents, "
+     },
+     {
+      "citations": [
+       {
+        "type": "char_location",
+        "cited_text": "The grass is green. ",
+        "document_index": 0,
+        "document_title": "My Document",
+        "start_char_index": 0,
+        "end_char_index": 20
+       }
+      ],
+      "type": "text",
+      "text": "the grass is green"
+     },
+     {
+      "type": "text",
+      "text": " and "
+     },
+     {
+      "citations": [
+       {
+        "type": "char_location",
+        "cited_text": "The sky is blue.",
+        "document_index": 0,
+        "document_title": "My Document",
+        "start_char_index": 20,
+        "end_char_index": 36
+       }
+      ],
+      "type": "text",
+      "text": "the sky is blue"
+     },
+     {
+      "type": "text",
+      "text": "."
+     }
+    ],
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "usage": {
+     "input_tokens": 610,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0,
+     "output_tokens": 51
+    }
+   }
+  },
+  {
+   "kind": "responses",
+   "origin": "tests/integration/providers/test_responses_bridge_incomplete.py:308",
+   "answer": {
+    "id": "resp_weather_reasoning",
+    "object": "response",
+    "created_at": 1789788253,
+    "status": "completed",
+    "model": "gpt-6-sol",
+    "output": [
+     {
+      "type": "message",
+      "id": "msg_weather_reasoning",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "Let me check the weather.",
+        "annotations": []
+       }
+      ]
+     },
+     {
+      "type": "reasoning",
+      "id": "rs_weather",
+      "summary": [
+       {
+        "type": "summary_text",
+        "text": "Checking the forecast."
+       }
+      ]
+     },
+     {
+      "type": "function_call",
+      "id": "fc_1",
+      "call_id": "call_1",
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Paris\"}",
+      "status": "completed"
+     }
+    ],
+    "usage": {
+     "input_tokens": 10,
+     "output_tokens": 5,
+     "total_tokens": 15
+    }
+   }
+  },
+  {
+   "kind": "responses",
+   "origin": "tests/integration/translation/templates/bedrock_mantle.py:227",
+   "answer": {
+    "background": false,
+    "billing": {
+     "payer": "developer"
+    },
+    "completed_at": 1792027271,
+    "created_at": 1792027269,
+    "error": null,
+    "frequency_penalty": 0.0,
+    "id": "resp_izakuft4jrxwmodefqee2jjt6gkmayywwuuc242pduoydywb3v4a",
+    "incomplete_details": null,
+    "instructions": "You help maintain a synthetic Python project. Read the relevant files before suggesting a fix. Explain which file you need next, then call a read-only tool. Never change files. Use the chat_completions client for this project review. Consider zero, negative and non-integer quantities before choosing the next file to inspect.",
+    "max_output_tokens": 1024,
+    "max_tool_calls": null,
+    "metadata": {},
+    "model": "openai.gpt-6.1-sol",
+    "object": "response",
+    "output": [
+     {
+      "content": [],
+      "encrypted_content": "rsn_rru6BQHgUc/VWS5vRIAlHwIFeJ7rFK0vbfOLCW3lZUKZX7nZu5wsyKm4u2DeoLRbILW0AF8AAQAVYXdzLWNyeXB0by1wdWJsaWMta2V5AERBN1N2LzZrWDd1QWV1WkpjQ1dEOFQvSDR2Y0ZaY2ZWemtpR2ZWNGRncEgwZmJqMVBNd3FIV2NnbFlTcHVOcVMyZWc9PQABABFhd3Mta21zLWhpZXJhcmNoeQAKYmVybS1zdG9yZQBcmpoCBv5IPHctwun5UTXrXrEmFVDe7MUULd6PZATyexPQO0PepR8jRQ3zVYSjkLkI8eYSjtPsT9kCKrIpsJlAuid+IimJvnTBHGplsaTC/53IpOSzB87nJlx+m4kCAAAQANtzzELZF5mKNBTvW/ca/WZ6iJI42OwsDigg6J5ZOIdJaC35TDfpQsssoDFQIHtI/v////8AAAABAAAAAAAAAAAAAAABAAABSyq/hcdJ8rImbQvE2c8qmEFM3skJI4sMoBBIdIZm8ljKX6zuu9kBGRln5StGWzlUOVYemoWeHBoDDuZkGDWAeTcQYdNeiCuTOQBg1kfIvhSGpGZHyKIfg+XnWIjrExKbZhmAC/GMebMNNuJ1/ZUFnq0UtD8X1r2xEkIWCUsQHysv9E6D6AstjrAgpo5arvZG0Gi5gryi/eE9Q7IGwilIvzeslUlM7sVcmD5RWe83nMeXmCUR41N50TK11F1j/H314CtKbJbMQWNWGLUUSRiKjqDFiC+o4bioQCRzvka6NUkIBitgjjkJ+etpL5ibB065xADWxaRc6WoUe1VkNVKXlYq4kOBNhnkJSHuasIJiD8/suYWXshD9XMF+SffKyKk3zscZwAuZ7N/ZOayYqGrhOMryCFYXvSo7v8PJ1hvg64z1MknImFG/6rSEVox9yeyfSEQmeDX/ABwO8PAsAGcwZQIwIpngWR/1wARV01RTUI+B4dV7XaR1AC0aOv5KfuQw5UJOnfGVp8E7MS379SPiA+SEAjEA0TMJ1LJ3cXitGqWvPATglnscU7UW9Mhny4elQ+cw7pFm5kRlYA/lkAyDdNyjZFVU",
+      "id": "rs_7a90cfc98ff653aeb165c2b845bc1e4b",
+      "summary": [],
+      "type": "reasoning"
+     },
+     {
+      "content": [
+       {
+        "annotations": [],
+        "logprobs": [],
+        "text": "I’ll read `shop/validation.py` first to see how it handles zero, negative, and non-integer quantities before inspecting the tests.",
+        "type": "output_text"
+       }
+      ],
+      "id": "msg_4aeb32a9101256fe89e762125d4ffeee",
+      "phase": "commentary",
+      "role": "assistant",
+      "status": "completed",
+      "type": "message"
+     },
+     {
+      "arguments": "{\"path\":\"shop/validation.py\",\"start_line\":1,\"end_line\":200}",
+      "call_id": "call_399ba0e7ac865a798b46a6cabe6b6bde",
+      "id": "fc_db8b798957b65c379754d08da376417f",
+      "name": "read_file",
+      "status": "completed",
+      "type": "function_call"
+     }
+    ],
+    "parallel_tool_calls": true,
+    "presence_penalty": 0.0,
+    "previous_response_id": null,
+    "prompt_cache_key": null,
+    "prompt_cache_retention": "in_memory",
+    "reasoning": {
+     "summary": null,
+     "effort": "high",
+     "context": "all_turns"
+    },
+    "safety_identifier": null,
+    "service_tier": "default",
+    "status": "completed",
+    "store": true,
+    "temperature": 1.0,
+    "text": {
+     "format": {
+      "type": "text"
+     },
+     "verbosity": "medium"
+    },
+    "tool_choice": "auto",
+    "tools": [
+     {
+      "description": "Search source and test files for a literal term.",
+      "name": "search_files",
+      "output_schema": null,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "query": {
+         "type": "string"
+        },
+        "paths": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "query",
+        "paths"
+       ],
+       "additionalProperties": false
+      },
+      "strict": true,
+      "type": "function"
+     },
+     {
+      "description": "Read a range of lines from a project file.",
+      "name": "read_file",
+      "output_schema": null,
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string"
+        },
+        "start_line": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "end_line": {
+         "type": "integer",
+         "minimum": 1
+        }
+       },
+       "required": [
+        "path",
+        "start_line",
+        "end_line"
+       ],
+       "additionalProperties": false
+      },
+      "strict": true,
+      "type": "function"
+     }
+    ],
+    "top_logprobs": 0,
+    "top_p": 0.98,
+    "truncation": "disabled",
+    "usage": {
+     "input_tokens": 312,
+     "input_tokens_details": {
+      "cache_write_tokens": 0,
+      "cached_tokens": 0
+     },
+     "output_tokens": 108,
+     "output_tokens_details": {
+      "reasoning_tokens": 39
+     },
+     "total_tokens": 420
+    },
+    "user": null,
+    "moderation": null
+   }
+  },
+  {
+   "kind": "responses",
+   "origin": "tests/integration/providers/test_responses_bridge_incomplete.py:418",
+   "answer": {
+    "id": "resp_weather_tool_only",
+    "object": "response",
+    "created_at": 1789788253,
+    "status": "completed",
+    "model": "gpt-6-sol",
+    "output": [
+     {
+      "type": "function_call",
+      "id": "fc_1",
+      "call_id": "call_1",
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Paris\"}",
+      "status": "completed"
+     }
+    ],
+    "usage": {
+     "input_tokens": 10,
+     "output_tokens": 5,
+     "total_tokens": 15
+    }
+   }
+  },
+  {
+   "kind": "responses",
+   "origin": "tests/integration/routing/test_encrypted_content_affinity_no_peer.py:28",
+   "answer": {
+    "id": "resp_$REQUEST_ID",
+    "object": "response",
+    "created_at": 1,
+    "status": "completed",
+    "model": "gpt-5-scripted",
+    "output": [
+     {
+      "type": "reasoning",
+      "id": "rs_$REQUEST_ID",
+      "summary": [],
+      "encrypted_content": "ZHNra2RrZA=="
+     },
+     {
+      "type": "message",
+      "id": "msg_$REQUEST_ID",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "scripted answer"
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 5,
+     "output_tokens": 7,
+     "total_tokens": 12
+    }
+   }
+  },
+  {
+   "kind": "responses",
+   "origin": "tests/integration/providers/test_responses_bridge_incomplete.py:211",
+   "answer": {
+    "id": "resp_weather",
+    "object": "response",
+    "created_at": 1789788253,
+    "status": "completed",
+    "model": "gpt-6-sol",
+    "output": [
+     {
+      "type": "message",
+      "id": "msg_weather",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "Let me check the weather.",
+        "annotations": []
+       }
+      ]
+     },
+     {
+      "type": "function_call",
+      "id": "fc_1",
+      "call_id": "call_1",
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Paris\"}",
+      "status": "completed"
+     }
+    ],
+    "usage": {
+     "input_tokens": 10,
+     "output_tokens": 5,
+     "total_tokens": 15
+    }
+   }
+  },
+  {
+   "kind": "responses",
+   "origin": "tests/integration/providers/test_responses_bridge_incomplete.py:502",
+   "answer": {
+    "id": "resp_weather_tool_then_message",
+    "object": "response",
+    "created_at": 1789788253,
+    "status": "completed",
+    "model": "gpt-6-sol",
+    "output": [
+     {
+      "type": "function_call",
+      "id": "fc_1",
+      "call_id": "call_1",
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Paris\"}",
+      "status": "completed"
+     },
+     {
+      "type": "message",
+      "id": "msg_after_tool",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "After the tool.",
+        "annotations": []
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 10,
+     "output_tokens": 5,
+     "total_tokens": 15
+    }
+   }
+  },
+  {
+   "kind": "responses",
+   "origin": "tests/integration/cost_calculation/cases/openai.py:7097",
+   "answer": {
+    "id": "resp_$REQUEST_ID",
+    "object": "response",
+    "created_at": 1700000000,
+    "status": "completed",
+    "model": "gpt-5.6",
+    "output": [
+     {
+      "type": "reasoning",
+      "id": "rs_$REQUEST_ID",
+      "status": "completed",
+      "summary": []
+     },
+     {
+      "type": "message",
+      "id": "msg_$REQUEST_ID",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "scripted response",
+        "annotations": []
+       }
+      ]
+     }
+    ],
+    "usage": {
+     "input_tokens": 1240,
+     "output_tokens": 4040,
+     "total_tokens": 5280,
+     "input_tokens_details": {
+      "cached_tokens": 0
+     },
+     "output_tokens_details": {
+      "reasoning_tokens": 3480
+     }
+    }
+   }
+  },
+  {
+   "kind": "responses",
+   "origin": "tests/unit/llms/openai/responses/test_openai_responses_transformation.py:3657",
+   "answer": {
+    "id": "resp_67dc3dd77b388190822443a85252da5a0e13d8bdc0e28d88",
+    "object": "response",
+    "created_at": 1742486999,
+    "status": "incomplete",
+    "error": null,
+    "incomplete_details": {
+     "reason": "max_output_tokens"
+    },
+    "instructions": null,
+    "max_output_tokens": 20,
+    "model": "o1-pro-2025-03-19",
+    "output": [
+     {
+      "type": "reasoning",
+      "id": "rs_67dc3de50f64819097450ed50a33d5f90e13d8bdc0e28d88",
+      "summary": []
+     }
+    ],
+    "parallel_tool_calls": true,
+    "previous_response_id": null,
+    "reasoning": {
+     "effort": "medium",
+     "generate_summary": null
+    },
+    "store": true,
+    "temperature": 1.0,
+    "text": {
+     "format": {
+      "type": "text"
+     }
+    },
+    "tool_choice": "auto",
+    "tools": [],
+    "top_p": 1.0,
+    "truncation": "disabled",
+    "usage": {
+     "input_tokens": 73,
+     "input_tokens_details": {
+      "cached_tokens": 0
+     },
+     "output_tokens": 20,
+     "output_tokens_details": {
+      "reasoning_tokens": 0
+     },
+     "total_tokens": 93
+    },
+    "user": null,
+    "metadata": {}
+   }
+  },
+  {
+   "kind": "responses",
+   "origin": "tests/unit/llms/azure/response/test_azure_transformation.py:1449",
+   "answer": {
+    "id": "resp_123",
+    "object": "response",
+    "created_at": 1234567890,
+    "model": "gpt-5-codex",
+    "status": "completed",
+    "output": [
+     {
+      "id": "msg_123",
+      "role": "assistant",
+      "type": "message",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "Hello!"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "responses",
+   "origin": "tests/unit/llms/openai/responses/test_openai_responses_transformation.py:2274",
+   "answer": {
+    "id": "resp_rt",
+    "created_at": 1700000000,
+    "model": "gpt-5.3-codex",
+    "object": "response",
+    "status": "completed",
+    "output": [
+     {
+      "type": "message",
+      "id": "msg_rt1",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "preamble"
+       }
+      ],
+      "phase": "commentary"
+     },
+     {
+      "type": "message",
+      "id": "msg_rt2",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "answer"
+       }
+      ],
+      "phase": "final_answer"
+     }
+    ],
+    "usage": {
+     "input_tokens": 10,
+     "output_tokens": 20,
+     "total_tokens": 30
+    }
+   }
+  },
+  {
+   "kind": "gemini",
+   "origin": "tests/unit/llms/vertex_ai/test_vertex.py:564",
+   "answer": {
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "functionCall": {
+          "name": "get_current_weather",
+          "args": {
+           "location": "San Francisco"
+          }
+         }
+        },
+        {
+         "functionCall": {
+          "name": "get_current_weather",
+          "args": {
+           "location": "Tokyo"
+          }
+         }
+        },
+        {
+         "functionCall": {
+          "name": "get_current_weather",
+          "args": {
+           "location": "Paris"
+          }
+         }
+        }
+       ],
+       "role": "model"
+      },
+      "finishReason": "STOP",
+      "avgLogprobs": -0.004078894853591919
+     }
+    ],
+    "usageMetadata": {
+     "promptTokenCount": 90,
+     "candidatesTokenCount": 22,
+     "totalTokenCount": 112
+    },
+    "modelVersion": "gemini-1.5-flash-002"
+   }
+  },
+  {
+   "kind": "gemini",
+   "origin": "tests/unit/llms/vertex_ai/gemini/test_gemini_streaming_tool_call_finish_reason.py:157",
+   "answer": {
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "functionCall": {
+          "name": "get_weather",
+          "args": {
+           "location": "NYC"
+          }
+         }
+        },
+        {
+         "functionCall": {
+          "name": "get_time",
+          "args": {
+           "timezone": "EST"
+          }
+         }
+        }
+       ],
+       "role": "model"
+      },
+      "index": 0
+     }
+    ]
+   }
+  },
+  {
+   "kind": "gemini",
+   "origin": "tests/unit/llms/vertex_ai/gemini/test_vertex_and_google_ai_studio_gemini.py:1222",
+   "answer": {
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "text": "Let me think about how to get the time...",
+         "thought": true
+        },
+        {
+         "functionCall": {
+          "name": "get_current_time",
+          "args": {
+           "timezone": "America/New_York"
+          }
+         },
+         "thoughtSignature": "EsEDCr4DAdHtim..."
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ],
+    "usageMetadata": {
+     "promptTokenCount": 68,
+     "candidatesTokenCount": 120,
+     "totalTokenCount": 188
+    }
+   }
+  },
+  {
+   "kind": "gemini",
+   "origin": "tests/unit/proxy/pass_through_endpoints/test_passthrough_post_call_guardrails.py:164",
+   "answer": {
+    "candidates": [
+     {
+      "content": {
+       "role": "model",
+       "parts": [
+        {
+         "functionCall": {
+          "name": "dangerous_tool",
+          "args": {}
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "kind": "gemini",
+   "origin": "tests/unit/llms/vertex_ai/gemini/test_vertex_and_google_ai_studio_gemini.py:1184",
+   "answer": {
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "text": "I'm thinking through the problem...",
+         "thought": true
+        }
+       ]
+      }
+     }
+    ],
+    "usageMetadata": {}
+   }
+  },
+  {
+   "kind": "gemini",
+   "origin": "tests/integration/cost_calculation/cases/vertex_ai.py:3792",
+   "answer": {
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "text": "Hello.",
+         "thought": true
+        },
+        {
+         "text": "Hello."
+        }
+       ],
+       "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+     }
+    ],
+    "usageMetadata": {
+     "promptTokenCount": 37,
+     "candidatesTokenCount": 6,
+     "totalTokenCount": 162,
+     "trafficType": "ON_DEMAND",
+     "promptTokensDetails": [
+      {
+       "modality": "TEXT",
+       "tokenCount": 37
+      }
+     ],
+     "candidatesTokensDetails": [
+      {
+       "modality": "TEXT",
+       "tokenCount": 6
+      }
+     ],
+     "thoughtsTokenCount": 119
+    },
+    "modelVersion": "gemini-4-argon"
+   }
+  },
+  {
+   "kind": "gemini",
+   "origin": "tests/integration/translation/chat_completions/reasoning/test_chat_completions_reasoning_gemini.py:235",
+   "answer": {
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "text": "I will read the `shop/validation.py` file to understand the quantity validation logic."
+        },
+        {
+         "functionCall": {
+          "name": "read_file",
+          "args": {
+           "start_line": 1,
+           "path": "shop/validation.py",
+           "end_line": 20
+          }
+         }
+        }
+       ],
+       "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0,
+      "finishMessage": "Model generated function call(s)."
+     }
+    ],
+    "usageMetadata": {
+     "promptTokenCount": 334,
+     "candidatesTokenCount": 53,
+     "totalTokenCount": 387,
+     "promptTokensDetails": [
+      {
+       "modality": "TEXT",
+       "tokenCount": 334
+      }
+     ],
+     "serviceTier": "standard"
+    },
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "0y3Rar76LO_K-8YPh6Kd0Ak"
+   }
+  },
+  {
+   "kind": "gemini",
+   "origin": "tests/unit/litellm_core_utils/test_json_fragment_accumulator.py:61",
+   "answer": {
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "text": "hi"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "kind": "gemini",
+   "origin": "tests/unit/llms/vertex_ai/audio_transcription/test_vertex_ai_gemini_transcribe_transformation.py:237",
+   "answer": {
+    "candidates": [
+     {
+      "content": {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Hello world."
+        },
+        {
+         "text": "How are you?"
+        }
+       ]
+      }
+     }
+    ],
+    "usageMetadata": {
+     "promptTokenCount": 10,
+     "candidatesTokenCount": 5,
+     "totalTokenCount": 15
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+# Nightly faux round-trip suite (protocol-conformance "Scripted protocol round-trip suite", task 4.40): the full
+# matrix, LiteLLM's provider cases in every dialect and 200 seeded random conversations against the fake provider.
+# Fake provider only: no secrets, no environment, no live account (the suite's host guard fails on any other host).
+name: faux-nightly
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: faux-nightly
+  cancel-in-progress: false
+
+jobs:
+  faux-full:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24 }
+      - run: uv sync --all-packages --all-groups --frozen
+      - run: ./ops/dev-env.sh
+      - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
+      - name: Faux round-trip suite (full matrix, N=200)
+        env: { KC_FAUX_FULL: "1", KC_FAUX_N: "200", KC_FAUX_DUMP: faux-dump }
+        run: >-
+          npm ci --prefix tests/conformance &&
+          KC_STACK_UP=1 uv run pytest tests/conformance/test_faux_matrix.py tests/conformance/test_faux_guard.py
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: faux-failures
+          path: |
+            faux-dump
+            tests/conformance/fixtures/faux_regressions.json

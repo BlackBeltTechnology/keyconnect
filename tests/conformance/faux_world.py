@@ -1,9 +1,9 @@
 """Family deployments for the faux round-trip suite, all aimed at the fake provider (no real model is ever called).
 
-Each family gets its own model group (one `KcWorld`), a caller (ben), his key and two accounts he owns (own lane:
-the sharing gate's spare-capacity pacing stays out of a protocol test; a 429/529 on one fails over to the other). Deployments are written as the provider
-definitions write them (see test_families.py) with `model_info.supports_reasoning` so LiteLLM accepts pi's
-reasoning parameters for the fake's model ids."""
+Each family gets its own model group (one `KcWorld`), a caller (ben), his key and two accounts he owns (own lane: the
+sharing gate's spare-capacity pacing stays out of a protocol test; a 429/529 on one fails over to the other).
+Deployments are written as the provider definitions write them (see test_families.py) with
+`model_info.supports_reasoning` so LiteLLM accepts pi's reasoning parameters for the fake's model ids."""
 
 import urllib.parse
 from dataclasses import dataclass, field
@@ -37,6 +37,12 @@ FAMILIES: dict[str, tuple[str, str, dict, str]] = {
 }
 
 
+def check_target(deployment: dict, where: str = "") -> None:
+    """Fails naming the deployment when its `api_base` is not the fake provider (X502)."""
+    host = urllib.parse.urlsplit(deployment.get("api_base") or "").netloc
+    assert host == FAKE_HOST, f"{where}deployment aimed at {host or 'no api_base'}, not {FAKE_HOST}: {deployment}"
+
+
 @dataclass
 class Family:
     name: str
@@ -67,8 +73,7 @@ def build(admin: httpx.Client, name: str) -> Family:
         aid = world.account(acct, ben, "platform", litellm_params=p, provider=provider, family=family)
         dep = f"dep-{aid}"
         deployed = {**p, "model": p["model"].format(aid=aid)}
-        # user rule: no real model calls; a deployment aimed anywhere but the fake stops the suite here
-        assert urllib.parse.urlsplit(deployed["api_base"]).netloc == FAKE_HOST, deployed
+        check_target(deployed)  # user rule: no real model calls; anything but the fake stops the suite here
         admin.post("/model/delete", json={"id": dep}).raise_for_status()
         info = {"id": dep, "supports_reasoning": True}
         admin.post(

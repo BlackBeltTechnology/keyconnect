@@ -49,4 +49,6 @@ Contract rules: `docs/architecture.md`.
 | `tests/unit/test_thinking_guard.py` | `thinking_guard` installed by the hooks import; invalid-thinking 400s not retried, other reasons unchanged. |
 | `tests/unit/test_logscrub.py` | `logscrub`: provider text redacted from message and stacktrace (later-attached handler, JSON-style formatter), provider token formats redacted, other lines unchanged, idempotent install. |
 | `tests/unit/test_capabilities.py` | Capability table: unsupported/unknown types named (E182), pi shapes pass, chat parts, ignorable fields, drift (E183) incl. against the pinned catalog. |
+| `tests/unit/test_faux_roundtrip.py` | Plugin-level faux round trip (E5004, 4.37): the matrix's pi-ai scripts served in process by the fake provider app (uvicorn on 127.0.0.1), LiteLLM SDK per dialect (`acompletion`, `aresponses`, `anthropic.messages`) for Claude, OpenAI, DeepSeek, Code Assist with the plugin callback: hooks change no answer, the answer carries the script, the guard names only the unrepresentable item. |
+| `tests/unit/fixtures/faux_scripts.json` | First turn of every fault-free matrix scenario as pi-ai built it (written by `tests/conformance/test_faux_guard.py`). |
 | `tests/unit/test_contracts.py` | Key registry unique and buildable, ops reference known keys, event and signal round trips, version guard, SSE frame. |

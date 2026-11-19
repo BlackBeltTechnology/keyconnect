@@ -163,7 +163,8 @@ def _responses_items(turn: dict) -> list[dict]:
                 [] if b.get("redacted") or not b["thinking"] else [{"type": "summary_text", "text": b["thinking"]}]
             )
             items.append(
-                {"type": "reasoning", "id": f"rs_{n}", "summary": summary, "encrypted_content": b["thinkingSignature"]}
+                {"type": "reasoning", "id": f"rs_{n}", "summary": summary}
+                | ({"encrypted_content": b["thinkingSignature"]} if b.get("thinkingSignature") else {})
             )
         elif b["type"] == "toolCall":
             items.append(
@@ -375,7 +376,8 @@ def _gemini_parts(turn: dict) -> list[dict]:
         if b["type"] == "text":
             parts.append({"text": b["text"]})
         elif b["type"] == "thinking":
-            parts.append({"text": b["thinking"], "thought": True, "thoughtSignature": b["thinkingSignature"]})
+            sig = {"thoughtSignature": b["thinkingSignature"]} if b.get("thinkingSignature") else {}
+            parts.append({"text": b["thinking"], "thought": True, **sig})
         elif b["type"] == "toolCall":
             parts.append({"functionCall": {"name": b["name"], "args": b["arguments"]}})
         else:
@@ -465,7 +467,8 @@ def provider_view(turn: dict, wire: str, family: str) -> View:
                 v.redacted.append(b["thinkingSignature"])
                 continue
             v.thinking.append(b["thinking"])
-            v.signatures.append(b["thinkingSignature"])
+            if b.get("thinkingSignature"):  # LiteLLM's cases include unsigned thinking
+                v.signatures.append(b["thinkingSignature"])
         elif b["type"] == "toolCall":
             v.calls.append((b["name"], b["arguments"], None if wire == "gemini" else b["id"]))
         else:
@@ -647,7 +650,8 @@ def history_atoms(context: dict, held_signatures: list[str]) -> dict[str, list]:
             for c in m["content"]:
                 if c["type"] == "text" and c["text"]:
                     atoms["text"].append(c["text"])
-                elif c["type"] == "thinking" and c["thinking"] and not c.get("redacted"):
+                elif c["type"] == "thinking" and c["thinking"].strip("\n") and not c.get("redacted"):
+                    # pi keeps an empty Responses reasoning summary as "\n\n" (its own separator, no content)
                     atoms["thinking"].append(c["thinking"])
                 elif c["type"] == "toolCall":
                     atoms["call"].append((c["name"], c["arguments"]))

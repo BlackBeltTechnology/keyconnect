@@ -208,6 +208,7 @@ class Case:
     mode: str  # stream | nonstream
     scenario: Scenario
     reasoning: bool = True  # pi's model.reasoning (False: pi sends `system`, not `developer`)
+    raw_body: dict | None = None  # non-streamed first answer sent as-is (LiteLLM's own provider cases, E5003)
 
     @property
     def wire(self) -> str:
@@ -328,6 +329,14 @@ def driver_case(case: Case, scripts: list[dict], fam) -> dict:
     for turn, script in zip(case.scenario.turns, scripts, strict=True):
         fault = turn.fault if turn.fault in ("cut", "error") else None
         ok = {"model": "*", "by_path": faux.render(script, case.wire, "faux-model", case.family, fault)}
+        if case.raw_body is not None and not turns:
+            # LiteLLM's fixtures are partial answers: fields they lack come from the rendered answer
+            def raw(rendered: dict) -> dict:
+                if case.wire == "gemini":
+                    return {"response": {**rendered["response"], **case.raw_body}}
+                return {**rendered, **case.raw_body}
+
+            ok["by_path"] = {p: {**r, "body": raw(r["body"])} for p, r in ok["by_path"].items()}
         if turn.fault in ("429", "529"):
             fail = {"status": int(turn.fault), "body": ERRORS[turn.fault]}
             rules = [{"model": "*", "queue": [fail, {"by_path": ok["by_path"]}]}]
@@ -403,7 +412,7 @@ def held_signatures(script: dict, case: Case) -> list[str]:
     """Signatures (and redacted data) pi holds after receiving `script`, in block order."""
     if case.wire == "chat" or (case.dialect, "signature") in faux.CARRIAGE:
         return []
-    return [b["thinkingSignature"] for b in script["content"] if b["type"] == "thinking"]
+    return [b["thinkingSignature"] for b in script["content"] if b["type"] == "thinking" and b.get("thinkingSignature")]
 
 
 def follow(context: dict, message: dict, then: dict | None) -> None:
@@ -545,3 +554,22 @@ def _nonstream(case: Case, expected: faux.View, rec: dict, last: bool) -> list[s
             problems.append(f"{item} missing from the native answer")
     got = faux.client_view(case.dialect, answer)
     return problems + faux.compare(expected, got, text, None, text)
+
+
+# ---------------------------------------------------------------- plugin-level subset (E5004)
+
+PLUGIN_FIXTURE = HERE.parents[1] / "server/plugin/tests/unit/fixtures/faux_scripts.json"
+
+
+def plugin_fixture() -> dict:
+    """The first turn of every fault-free matrix scenario as pi-ai built it, for the in-process L1 round trip
+    (`server/plugin/tests/unit/test_faux_roundtrip.py` has no node): `KC_FAUX_WRITE=1` rewrites it."""
+    # huge_args (200 kB) stays in the matrix only: the fixture is committed
+    picked = [s for s in scenarios("l1") if not any(t.fault for t in s.turns) and s.name != "huge_args"]
+    scripts = make_scripts([s.turns[0].spec for s in picked])
+    out = []
+    for s, script in zip(picked, scripts, strict=True):
+        out.append(
+            {"name": s.name, "needs": sorted(s.needs), "raw": s.raw, "script": with_raw(script) if s.raw else script}
+        )
+    return {"generated_by": "tests/conformance/faux_cases.py plugin_fixture()", "scenarios": out}

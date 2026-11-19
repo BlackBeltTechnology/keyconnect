@@ -104,3 +104,19 @@ def test_live_job_gets_every_dedicated_account_secret():
     assert names, "no live_secret() use found"
     missing = sorted(n for n in names if f"secrets.{n}" not in text)
     assert not missing, f"conformance-live does not pass {missing}"
+
+
+def test_faux_suite_fast_subset_on_every_pr_and_full_run_nightly():
+    # 4.40: PR CI runs the plugin-level subset (`pytest server`), the matrix slice and N=8; the nightly runs the full
+    # matrix and N=200, fake provider only (no secrets, no environment)
+    ci = load("ci.yml")["jobs"]
+    assert "uv run pytest server" in runs(ci["unit"])
+    (conf,) = [s for s in ci["stack"]["steps"] if "pytest tests/conformance" in str(s.get("run", ""))]
+    assert conf["env"]["KC_FAUX_N"] == "8" and "KC_FAUX_FULL" not in conf["env"]
+    nightly = load("faux-nightly.yml")
+    assert "schedule" in nightly["on"]
+    (job,) = nightly["jobs"].values()
+    (step,) = [s for s in job["steps"] if "test_faux_matrix.py" in str(s.get("run", ""))]
+    assert step["env"]["KC_FAUX_FULL"] == "1" and int(step["env"]["KC_FAUX_N"]) >= 200
+    text = (WORKFLOWS / "faux-nightly.yml").read_text()
+    assert "secrets." not in text and "environment" not in job and "KC_CONFORMANCE_LIVE" not in text

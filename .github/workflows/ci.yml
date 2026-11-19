@@ -86,7 +86,10 @@ jobs:
       # WP-release: LiteLLM hash check against the freshly built litellm image (rest of tests/release runs in `release`).
       - name: Release supply-chain checks on the built images
         run: uv run pytest tests/release/test_release_supply_chain.py
+      # Faux round-trip suite (4.33-4.40): the fast slice of the matrix, 8 seeded random conversations, saved
+      # regressions and LiteLLM's provider cases on one dialect; fake provider only. Full matrix + N=200: faux-nightly.
       - name: Conformance (recorded)
+        env: { KC_FAUX_N: "8" }
         run: npm ci --prefix tests/conformance && KC_STACK_UP=1 uv run pytest tests/conformance
       # WP-release (13.18, E498): expand/contract. The previous release's api on the schema this build migrated.
       - name: Previous release keyconnect-api on this schema (expand/contract)
