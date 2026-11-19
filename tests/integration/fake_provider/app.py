@@ -4,7 +4,11 @@ Control per model with POST /_control: {"model", "status", "delay_ms", "headers"
 "fail_every"}.
 `sse` is a recorded stream, a list of {"event", "data"}, replayed as-is for streamed requests.
 `times` (default unlimited) limits how many requests the rule answers; then the default 200 applies.
-GET /_requests returns every request received (path, headers, body); POST /_reset clears rules and log.
+`by_path` ({path: {status, body, sse}}) answers per upstream path (the faux round-trip suite renders one script in
+every wire format; the path LiteLLM picks decides which one is sent). `queue` (a list of rules) answers one request
+per entry in order; the last entry stays.
+GET /_requests returns every request received (path, headers, body), also to unknown paths (answered 404); POST
+/_reset clears rules and log.
 """
 
 import asyncio
@@ -61,13 +65,21 @@ def _rule_for(model: str) -> dict | None:
         if rule["times"] <= 0:
             return None
         rule["times"] -= 1
+    if rule.get("queue"):
+        queue = rule["queue"]
+        return queue.pop(0) if len(queue) > 1 else queue[0]
     return rule
+
+
+def _for_path(rule: dict, path: str) -> dict:
+    """The rule with its `by_path` entry for `path` applied."""
+    return {**rule, **(rule.get("by_path") or {}).get(path, {})}
 
 
 async def _apply(request: Request, dialect: str):
     body = await request.json()
     LOG.append({"path": request.url.path, "headers": dict(request.headers), "body": body, "at": time.time()})
-    rule = _rule_for(body.get("model", "")) or {}
+    rule = _for_path(_rule_for(body.get("model", "")) or {}, request.url.path)
     if rule.get("delay_ms"):
         await asyncio.sleep(rule["delay_ms"] / 1000)
     headers = rule.get("headers", {})
@@ -198,6 +210,7 @@ async def responses(request: Request):
 
 
 @app.post("/v1/messages")
+@app.post("/anthropic/v1/messages")  # DeepSeek's Anthropic endpoint (LiteLLM `deepseek/*` on /v1/messages)
 async def messages(request: Request):
     return await _apply(request, "anthropic")
 
@@ -224,10 +237,14 @@ async def code_assist(request: Request):
     body = await request.json()
     LOG.append({"path": request.url.path, "headers": dict(request.headers), "body": body, "at": time.time()})
     model = body.get("model", "")
-    rule = _rule_for(model) or {}
+    rule = _for_path(_rule_for(model) or {}, request.url.path)
     status = rule.get("status", 200)
     if status != 200:
         return JSONResponse(rule.get("body") or {"error": {"code": status, "message": f"fake {status}"}}, status)
+    if request.url.path.endswith(":streamGenerateContent") and rule.get("sse"):
+        return StreamingResponse(_replay(rule["sse"]), media_type="text/event-stream")
+    if request.url.path.endswith(":generateContent") and rule.get("body"):
+        return JSONResponse(rule["body"])
     thought = {"text": "thinking", "thought": True, "thoughtSignature": f"SIG-{model}"}
     text = rule.get("text", "fake answer")
     if request.url.path.endswith(":streamGenerateContent"):
@@ -235,3 +252,15 @@ async def code_assist(request: Request):
         sse = "".join(f"data: {json.dumps(e)}\r\n\r\n" for e in events)
         return StreamingResponse(iter([sse]), media_type="text/event-stream")
     return _gemini(model, thought, {"text": text})
+
+
+@app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+async def unknown(path: str, request: Request):
+    """Any other path: logged (the round-trip suite's host guard accounts for every request), answered 404."""
+    raw = await request.body()
+    try:
+        body = json.loads(raw) if raw else None
+    except ValueError:
+        body = raw.decode(errors="replace")
+    LOG.append({"path": request.url.path, "headers": dict(request.headers), "body": body, "at": time.time()})
+    return JSONResponse({"error": {"message": f"fake provider: no route {request.url.path}"}}, 404)
