@@ -89,8 +89,10 @@ Facts below are from `docs/research/litellm-extension-points.md` (v1.109.1 image
 - **Keys and admins:** member API keys are LiteLLM team keys (team = group) with `kc_user`
   metadata; members are not LiteLLM users. Only `keyconnect-admin` users exist in LiteLLM, as
   `proxy_admin`, so LiteLLM's free SSO cap (5) covers them (*spike:* what the cap counts). Keys get a
-  default 120 requests per minute and 8 parallel requests. Revocation deletes the key and
-  invalidates LiteLLM's key cache; it stops working within 60 seconds on every replica. The plugin is
+  default 120 requests per minute and 8 parallel requests. Revocation blocks the key (`/key/block`) and
+  invalidates LiteLLM's key cache; it stops working within 60 seconds on every replica. The key shows
+  Revoked only after the block succeeded; `/key/delete` follows in the background with retries (it can
+  take minutes under load), and the reconcile finishes deletes left over by restarts or outages. The plugin is
   installed with `--no-deps`; a hash check proves LiteLLM's files are unchanged. KeyConnect
   asks for an `sk-kc-` prefix if the pinned version accepts custom key values (*spike*).
 - **No content in logs:** `store_prompts_in_spend_logs: false`, no body logging; no prompt,
@@ -476,7 +478,10 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
     `keyconnect-api`. Admin hosts `gateway.<domain>` and `kcadmin.<domain>` behind `forward_auth`
     (D14). Domain set by `KEYCONNECT_DOMAIN` (placeholder `keyconnect.example.com`).
   - `litellm`: `FROM` the official image by digest plus only the `keyconnect-plugin` package and
-    config, one worker per container.
+    config, one worker per container. LiteLLM's `/health/readiness` has no hook, so the plugin serves
+    its own `GET /ready` on an internal port (compose network only): 503 until the first ledger copy
+    is loaded, then 200 for good (a later `redis-kc` outage is served degraded). Caddy load-balances
+    the LiteLLM replicas with active health checks on `/ready` and answers 503 when none is ready.
   - `keyconnect-api`: Python (uv, FastAPI). Web client, KPI API, BFF sessions, auth gate, catalog
     job and map serving, provider OAuth, LiteLLM sync and reconcile, events, installers.
   - `keycloak`: `FROM` the official image plus the KeyConnect login theme and the `keyconnect-events`

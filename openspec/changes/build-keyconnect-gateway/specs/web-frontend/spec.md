@@ -110,7 +110,7 @@ The API access page SHALL list the user's own API keys with name, key prefix, mo
 - **AND** later views show only the key prefix
 
 ### Requirement: Revoking a key
-Revoking a key SHALL delete it in LiteLLM and invalidate LiteLLM's key cache so the key stops working on every LiteLLM replica within 60 seconds. The page MUST say the key stops working within a minute.
+Revoking a key SHALL block it in LiteLLM at once and invalidate LiteLLM's key cache so the key stops working on every LiteLLM replica within 60 seconds; the key is deleted in LiteLLM in the background. The page MUST show the key as Revoked only after the server confirmed the block and MUST say the key stops working within a minute.
 
 #### Scenario: Revoke a key
 - **WHEN** the user clicks Revoke on the key "laptop"

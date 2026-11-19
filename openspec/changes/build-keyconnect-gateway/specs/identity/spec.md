@@ -258,12 +258,16 @@ The full API key SHALL be shown to its owner exactly once, at creation, with the
 - **THEN** the response contains the key prefix and metadata but never the full key
 
 ### Requirement: Users can revoke their API keys
-A user SHALL be able to revoke any of their own active API keys. Revoking SHALL delete the key in LiteLLM, invalidate LiteLLM's key cache and bust KeyConnect's 15-second `/key/info` cache on every keyconnect-api replica through Redis pub/sub, so the key stops working within 60 seconds everywhere. The key SHALL remain listed with status "Revoked".
+A user SHALL be able to revoke any of their own active API keys. Revoking SHALL block the key in LiteLLM (`/key/block`) at once, invalidate LiteLLM's key cache and bust KeyConnect's 15-second `/key/info` cache on every keyconnect-api replica through Redis pub/sub, so the key stops working within 60 seconds everywhere; the key is deleted in LiteLLM in the background. The key SHALL be listed as "Revoked" only after the block succeeded.
 
 #### Scenario: Revoked key stops working on every replica
 - **WHEN** a user revokes the key named "laptop" in a stack with 2 LiteLLM replicas
 - **THEN** within 60 seconds model requests with that key are rejected with 401 on both replicas and `GET /v1/models` with it is rejected with 401
 - **AND** the key list shows "laptop" with status "Revoked" and no Revoke button
+
+#### Scenario: Block fails during revocation
+- **WHEN** a user revokes a key while LiteLLM answers `/key/block` with an error
+- **THEN** the revocation fails with HTTP 503 and the key stays listed as "Active"
 
 ### Requirement: Secrets stay out of images, clients and responses
 Provider credentials and API keys SHALL be encrypted at rest in KeyConnect's database and never returned by KeyConnect after creation. Deployment secrets (OIDC client secrets, database passwords, encryption keys, the event-listener HMAC secret, the benchmark key) SHALL come from the environment file or Docker secrets and SHALL NOT be built into images or installers. The desktop app SHALL hold no API keys.

@@ -57,11 +57,15 @@ The KeyConnect routing strategy SHALL be the only place that selects a deploymen
 - **THEN** no request is made from LiteLLM to keyconnect-api for that request
 
 ### Requirement: Routing latency budget
-The KeyConnect strategy plus its reservation round trips to `redis-kc` SHALL add at most 10 ms at p95 and 25 ms at p99 to a request, measured at 50 concurrent requests per LiteLLM replica. `GET /v1/models` SHALL answer within 100 ms at p95 with a warm `/key/info` cache.
+KeyConnect SHALL add at most 10 ms at p95 and 25 ms at p99 to a model request, measured against plugin-off clones of the same LiteLLM replicas at 70% of each mode's own measured capacity (at most 50 in flight per replica) and at concurrency 1. The plugin SHALL cost at most 3 ms of CPU per request; its capacity cost SHALL be reported. `GET /v1/models` SHALL answer within 100 ms at p95 with a warm `/key/info` cache.
 
 #### Scenario: Routing overhead under load
-- **WHEN** a load test sends 50 concurrent requests per replica to a stubbed provider
-- **THEN** the time spent in the strategy and reservation is at most 10 ms at p95 and 25 ms at p99
+- **WHEN** each mode's capacity is measured and an open-loop load at 70% of it runs for 10 minutes per mode, plugin on and off alternated, against a stubbed provider
+- **THEN** p95 with the plugin minus p95 without it is at most 10 ms, the p99 difference at most 25 ms, the CPU per request difference at most 3 ms, and the capacity difference is reported
+
+#### Scenario: Routing overhead at concurrency 1
+- **WHEN** one request at a time per replica is sent with the plugin on and off
+- **THEN** the added latency is at most 10 ms at p95 and 25 ms at p99
 
 #### Scenario: Model list latency
 - **WHEN** a load test calls `GET /v1/models` with keys whose `/key/info` result is cached
@@ -176,7 +180,7 @@ Each replica SHALL keep an in-memory copy of the ledger, membership included, re
 - **THEN** the response is HTTP 429 `keyconnect_no_room` with `x-keyconnect-origin: gateway` and `Retry-After` set to the earliest reset among the caller's own accounts
 
 ### Requirement: Replica not ready without the ledger
-A LiteLLM replica's readiness check SHALL fail until `redis-kc` is reachable and its first in-memory copy is loaded, so a replica that starts while `redis-kc` is down gets no traffic. When no eligible account remains because of the family or degraded rules, the strategy SHALL return HTTP 429 `keyconnect_no_room` with `Retry-After` set to the earliest reset among the eligible (same-family or own) accounts.
+A LiteLLM replica's readiness check (the plugin's internal `/ready`; Caddy health-checks it actively) SHALL fail until its first in-memory copy is loaded from `redis-kc`, so a replica that starts while `redis-kc` is down gets no traffic; once ready it stays ready. When no eligible account remains because of the family or degraded rules, the strategy SHALL return HTTP 429 `keyconnect_no_room` with `Retry-After` set to the earliest reset among the eligible (same-family or own) accounts.
 
 #### Scenario: Cold start with the ledger down
 - **WHEN** a replica starts while `redis-kc` is unreachable
@@ -373,11 +377,15 @@ API keys SHALL use LiteLLM's virtual key format with the `sk-kc-` prefix, reques
 - **THEN** the key starts with `sk-kc-`
 
 ### Requirement: Revocation within 60 seconds on every replica
-Revoking a key SHALL delete it in LiteLLM and bust LiteLLM's key cache on every replica, so the key stops working within 60 seconds on every LiteLLM replica.
+Revoking a key SHALL block it in LiteLLM with `/key/block` at once and bust LiteLLM's key cache on every replica, so the key stops working within 60 seconds on every LiteLLM replica. The key is deleted in LiteLLM in the background afterwards; a slow or failed delete does not delay the revocation.
 
 #### Scenario: Revoked key across replicas
 - **WHEN** a key is revoked while two LiteLLM replicas have it cached
 - **THEN** within 60 seconds requests with that key are rejected with HTTP 401 on both replicas
+
+#### Scenario: Slow key delete does not delay revocation
+- **WHEN** a key is revoked while LiteLLM's `/key/delete` for it takes 90 seconds
+- **THEN** the revocation answers at once after the block, requests with the key are rejected with HTTP 401 on both replicas within 60 seconds, and the key is deleted in LiteLLM once the delete finishes
 
 ### Requirement: Key suspension through key block
 A suspended key SHALL be blocked with LiteLLM `/key/block` and unblocked with `/key/unblock` on restore, taking effect within 60 seconds on every replica (verified by spike 2.12 and the key management contract tests). A user back in exactly one group gets keys unblocked; gifts and asks do not come back.

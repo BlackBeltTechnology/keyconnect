@@ -110,11 +110,15 @@ Installers on the Desktop app page SHALL be served at `/downloads/<version>/` on
 - **THEN** the download is refused with 401
 
 ### Requirement: Back-channel logout validates the logout token
-`/api/keycloak/backchannel-logout` SHALL accept only a logout token signed by the realm with the expected issuer and audience, and SHALL then end the matching KeyConnect session.
+`/api/keycloak/backchannel-logout` SHALL accept only a logout token signed by the realm with the expected issuer and audience and a non-empty `jti`, and SHALL then end the matching KeyConnect session. Each `jti` SHALL be accepted once: KeyConnect remembers it longer than the token's accepted `iat` window, and a replayed token is rejected with HTTP 400 and ends nothing.
 
 #### Scenario: Forged logout token
 - **WHEN** a request to `/api/keycloak/backchannel-logout` carries a logout token with an invalid signature
 - **THEN** it is rejected and no session ends
+
+#### Scenario: Replayed logout token
+- **WHEN** a valid logout token that already ended a session is posted to `/api/keycloak/backchannel-logout` again
+- **THEN** it is rejected with HTTP 400 and no session ends
 
 ### Requirement: Internal routes are unreachable from outside
 Routes under `/internal/*` SHALL be reachable only on the compose network; Caddy SHALL answer 404 for them on every host.
