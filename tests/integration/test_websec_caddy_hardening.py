@@ -20,6 +20,9 @@ from kcstack import ROOT
 IMAGE = "caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"  # = compose proxy
 HOST = "kc.test"
 MB = 1024 * 1024
+# 502 = the upstream was dialled and failed; 503 = inference upstreams marked down by the active readiness health
+# check (WP-gateway 3.95), Caddy answers itself. Either way the request passed Caddy's own checks.
+UPSTREAM_FAILED = (502, 503)
 
 pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker")
 
@@ -92,7 +95,7 @@ def test_access_and_error_logs_carry_no_key_header_or_query(caddy):
         ("GET", "/auth/realms/keyconnect/protocol/openid-connect/auth"),
     ):
         r = httpx.request(method, f"{base}{path}?key={query}&code={query}", headers=headers, timeout=10)
-        assert r.status_code == 502, (path, r.status_code)
+        assert r.status_code in UPSTREAM_FAILED, (path, r.status_code)
     time.sleep(0.5)
     text = logs()
     assert "http.log.error" in text and "/v1/messages" in text  # both loggers ran
@@ -124,7 +127,7 @@ def test_bodies_over_the_route_cap_get_413_before_the_upstream(caddy, path, cap)
     from Caddy itself (no upstream dialled). Chunked bodies: `test_websec_caddy.py` (needs a reading upstream)."""
     base, _ = caddy
     h = {"Host": HOST, "Content-Type": "application/json"}
-    assert httpx.post(f"{base}{path}", headers=h, content=b"{}", timeout=30).status_code == 502
+    assert httpx.post(f"{base}{path}", headers=h, content=b"{}", timeout=30).status_code in UPSTREAM_FAILED
     big = cap + MB
     r = httpx.post(f"{base}{path}", headers=h | {"Content-Length": str(big)}, content=_body(big), timeout=60)
     assert r.status_code == 413, (path, r.status_code)
