@@ -1,10 +1,13 @@
 """OIDC sign-in class (`/api/web/auth/*`, login-transaction cookie `__Host-kc-login`) and the Keycloak
 back-channel logout (logout-token class). WP-websec.
 
-Sign-in is Authorization Code + PKCE run by this backend-for-frontend: the login transaction (state, nonce,
-PKCE verifier, return path) lives 10 minutes in redis-kc under the id in `__Host-kc-login` (SameSite=Lax) and
-is used once. Every start counts toward the per-IP `signin` limit and the deployment-wide `logins` cap (redis-kc
-runs `noeviction` for the ledger, so these records are bounded by count, not by maxmemory).
+Sign-in is Authorization Code + PKCE run by this backend-for-frontend; the protocol (state, nonce, PKCE, code
+exchange, ID-token checks) is Authlib's (`security/oidc.py`). Each sign-in's record (state, nonce, PKCE verifier,
+return path) lives 10 minutes in redis-kc under `{binding}.{state}` and is used once; `__Host-kc-login`
+(SameSite=Lax) holds only the browser binding, so several tabs sign in at once. The callback clears the cookie
+when no other sign-in of the browser is pending. Every start counts toward the per-IP `signin` limit and the
+deployment-wide `logins` cap (redis-kc runs `noeviction` for the ledger, so these records are bounded by count,
+not by maxmemory).
 Tokens stay on the server; the browser gets only the `__Host-kc-session` cookie (SameSite=Strict).
 
 The admin-gate login (`/api/web/auth/gate/*`, client `kc-gate`) is served on the admin hosts too: Caddy
@@ -12,8 +15,10 @@ routes it to keyconnect-api before `forward_auth`, and its cookie is scoped to t
 """
 
 import hmac
+import re
 import secrets
 import time
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Request, Response
@@ -26,11 +31,12 @@ from .. import auth
 from ..auth import web_csrf
 from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden, unauthenticated, unavailable
 from ..security import gate, ratelimit, runtime, sessions
-from ..security.oidc import GrantRejected, KeycloakUnavailable, TokenInvalid, Tokens, pkce_pair
+from ..security.oidc import GrantRejected, KeycloakUnavailable, TokenInvalid, Tokens
 
 router = APIRouter(tags=["web-auth"], responses=ERROR_RESPONSES)
 
 LOGIN_TTL_S = 600
+BINDING_RE = re.compile(r"[A-Za-z0-9_-]{32}")  # secrets.token_urlsafe(24): only ids we issued key a record
 
 
 class LoginExpired(KeyConnectError):
@@ -67,6 +73,19 @@ def _txn_key(binding: str, state: str) -> str:
     return keys.api_login_txn(txn_id=f"{binding}.{state}")
 
 
+@dataclass(frozen=True)
+class Finished:
+    claims: dict
+    tokens: Tokens
+    txn: dict[str, str]
+    pending: int  # other sign-ins of this browser still pending (0: the login cookie can go)
+
+
+def finish_cookies(resp: Response, done: Finished) -> None:
+    if not done.pending:
+        clear_cookie(resp, sessions.LOGIN_COOKIE, "lax")
+
+
 async def start_login(
     request: Request,
     kind: str,
@@ -79,29 +98,35 @@ async def start_login(
 ) -> RedirectResponse:
     rt = runtime.get()
     await ratelimit.hit(rt, "logins", "all")  # bounds the login records in redis-kc (the ledger's instance)
-    txn = request.cookies.get(sessions.LOGIN_COOKIE) or secrets.token_urlsafe(24)  # reuse: other tabs keep theirs
-    state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
-    verifier, challenge = pkce_pair()
-    key = _txn_key(txn, state)
+    binding = request.cookies.get(sessions.LOGIN_COOKIE) or ""
+    if not BINDING_RE.fullmatch(binding):  # absent or not one we issued: a new browser binding
+        binding = secrets.token_urlsafe(24)
+    auth = rt.oidc.authorization(client_id, redirect_uri, **extra)
+    key, pending = _txn_key(binding, auth.state), keys.api_login_binding(binding=binding)
+    created = str(await rt.now())
     try:
-        await rt.redis.hset(
-            key,
-            mapping={  # type: ignore[misc]
-                "kind": kind,
-                "state": state,
-                "nonce": nonce,
-                "verifier": verifier,
-                "return_to": return_to,
-                "host": host,
-                "step": step,  # "1": the gate's second-factor step-up (a second miss is refused)
-                "created": str(await rt.now()),
-            },
-        )
-        await rt.redis.expire(key, LOGIN_TTL_S)
+        async with rt.redis.pipeline(transaction=True) as pipe:
+            pipe.hset(
+                key,
+                mapping={
+                    "kind": kind,
+                    "state": auth.state,
+                    "nonce": auth.nonce,
+                    "verifier": auth.verifier,
+                    "return_to": return_to,
+                    "host": host,
+                    "step": step,  # "1": the gate's second-factor step-up (a second miss is refused)
+                    "created": created,
+                },
+            )
+            pipe.expire(key, LOGIN_TTL_S)
+            pipe.sadd(pending, auth.state)
+            pipe.expire(pending, LOGIN_TTL_S)
+            await pipe.execute()
     except RedisError:
         raise unavailable() from None
-    resp = RedirectResponse(rt.oidc.authorize_url(client_id, redirect_uri, state, nonce, challenge, **extra), 302)
-    set_cookie(resp, sessions.LOGIN_COOKIE, txn, LOGIN_TTL_S, "lax")
+    resp = RedirectResponse(auth.url, 302)
+    set_cookie(resp, sessions.LOGIN_COOKIE, binding, LOGIN_TTL_S, "lax")
     return resp
 
 
@@ -114,17 +139,20 @@ async def finish_login(
     state: str,
     code: str | None,
     error: str | None,
-) -> tuple[dict, Tokens, dict[str, str]]:
-    """Checks and consumes the login transaction, redeems the code; returns (id-token claims, tokens, txn)."""
+    max_age: int | None = None,
+) -> Finished:
+    """Checks and consumes the login record, redeems the code (Authlib: PKCE verifier, ID-token checks)."""
     rt = runtime.get()
-    txn = request.cookies.get(sessions.LOGIN_COOKIE)
-    if not txn:
+    binding = request.cookies.get(sessions.LOGIN_COOKIE) or ""
+    if not BINDING_RE.fullmatch(binding) or not state:
         raise LoginExpired()
-    key = _txn_key(txn, state)
+    key, pending = _txn_key(binding, state), keys.api_login_binding(binding=binding)
     async with rt.redis.pipeline(transaction=True) as pipe:
         pipe.hgetall(key)
         pipe.delete(key)
-        data, _ = await pipe.execute()
+        pipe.srem(pending, state)
+        pipe.scard(pending)
+        data, _, _, others = await pipe.execute()
     now = await rt.now()
     if (
         not data
@@ -137,13 +165,20 @@ async def finish_login(
         raise unauthenticated("Sign-in was not completed")
     try:
         secret = rt.settings.require(secret_name)
-        body = await rt.oidc.exchange(client_id, secret, code, data["verifier"], redirect_uri)
-        claims = await rt.oidc.verify(body.get("id_token", ""), audience=client_id, nonce=data["nonce"])
+        claims, body = await rt.oidc.redeem(
+            client_id,
+            secret,
+            code,
+            verifier=data["verifier"],
+            nonce=data["nonce"],
+            redirect_uri=redirect_uri,
+            max_age=max_age,
+        )
     except (GrantRejected, TokenInvalid):
         raise unauthenticated("Sign-in failed, please try again") from None
     except KeycloakUnavailable:
         raise unavailable() from None
-    return claims, Tokens.from_response(body, now), data
+    return Finished(claims, Tokens.from_response(body, now), data, int(others))
 
 
 @router.get("/api/web/auth/login", response_class=RedirectResponse)
@@ -164,7 +199,7 @@ async def callback(request: Request, state: str, code: str | None = None, error:
     s = rt.settings
     redirect_uri = f"{s.origin}/api/web/auth/callback"
     try:
-        claims, tokens, txn = await finish_login(
+        done = await finish_login(
             request, "web", s.web_client_id, "web_client_secret", redirect_uri, state, code, error
         )
     except LoginExpired:
@@ -174,6 +209,7 @@ async def callback(request: Request, state: str, code: str | None = None, error:
         # the login cookie cannot loop through Keycloak's SSO session); anonymous, so limited like `login`
         await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
         return await start_login(request, "web", s.web_client_id, redirect_uri, "/metrics", prompt="login")
+    claims = done.claims
     await auth.resolve(str(claims["sub"]), "web", None)  # known (or synced now) and enabled, else 401
     async with rt.db() as db:
         sid = await sessions.create(
@@ -182,15 +218,16 @@ async def callback(request: Request, state: str, code: str | None = None, error:
             kind="web",
             host=s.domain,
             user_id=str(claims["sub"]),
-            tokens=tokens,
+            tokens=done.tokens,
             keycloak_sid=claims.get("sid"),
             auth_time=claims.get("auth_time"),
             acr=claims.get("acr"),
         )
         await db.commit()
-    resp = RedirectResponse(safe_return(txn.get("return_to")), 302)
+    resp = RedirectResponse(safe_return(done.txn.get("return_to")), 302)
     set_cookie(resp, sessions.SESSION_COOKIE, sid, sessions.ABSOLUTE_S, "strict")
-    return resp  # login cookie kept (expires in 10 min): another tab's sign-in may still finish
+    finish_cookies(resp, done)  # kept while another tab's sign-in is pending
+    return resp
 
 
 @router.post("/api/web/auth/logout", dependencies=[Depends(web_csrf)])
@@ -255,9 +292,18 @@ async def gate_callback(
     s = rt.settings
     host = _gate_host(request)
     redirect_uri = f"{gate.admin_origin(s, host)}/api/web/auth/gate/callback"
-    claims, tokens, txn = await finish_login(
-        request, "gate", s.gate_client_id, "gate_client_secret", redirect_uri, state, code, error
+    done = await finish_login(
+        request,
+        "gate",
+        s.gate_client_id,
+        "gate_client_secret",
+        redirect_uri,
+        state,
+        code,
+        error,
+        max_age=gate.MAX_AUTH_AGE_S,
     )
+    claims, txn = done.claims, done.txn
     if txn.get("host") != host:
         raise unauthenticated("Sign-in expired, please try again")
     if not gate.second_factor(claims.get("acr")):
@@ -277,7 +323,7 @@ async def gate_callback(
             kind="gate",
             host=host,
             user_id=who.user_id,
-            tokens=tokens,
+            tokens=done.tokens,
             keycloak_sid=claims.get("sid"),
             auth_time=claims.get("auth_time"),
             acr=claims.get("acr"),
@@ -285,7 +331,8 @@ async def gate_callback(
         await db.commit()
     resp = RedirectResponse(safe_return(txn.get("return_to"), "/"), 302)
     set_cookie(resp, sessions.GATE_COOKIE, sid, sessions.GATE_S, "lax")
-    return resp  # login cookie kept, as on the web callback
+    finish_cookies(resp, done)
+    return resp
 
 
 LOGOUT_TOKEN_MAX_AGE_S = 120  # Keycloak posts at once; an older token is a replay

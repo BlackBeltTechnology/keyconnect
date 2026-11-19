@@ -18,13 +18,7 @@ from .runtime import Runtime
 
 async def delete_offline_session(rt: Runtime, keycloak_sid: str) -> None:
     s = rt.settings
-    tok = await rt.oidc.token(
-        {
-            "grant_type": "client_credentials",
-            "client_id": s.sessions_client_id,
-            "client_secret": s.require("sessions_client_secret"),
-        }
-    )
+    tok = await rt.oidc.client_credentials(s.sessions_client_id, s.require("sessions_client_secret"))
     url = f"{s.keycloak_url.rstrip('/')}/admin/realms/{s.keycloak_realm}/sessions/{keycloak_sid}"
     try:
         r = await rt.oidc.http.delete(

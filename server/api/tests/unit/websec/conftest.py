@@ -19,10 +19,12 @@ from urllib.parse import parse_qs, urlparse
 
 import fakeredis
 import httpx
-import jwt
 import pytest
 import sqlalchemy as sa
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from joserfc import jwt as jose_jwt
+from joserfc.jwk import OctKey, RSAKey
 from keyconnect_api import settings as settings_mod
 from keyconnect_api.app import create_app
 from keyconnect_api.db import async_url, migrate, models, sync_url
@@ -120,13 +122,26 @@ class FakeKeycloak:
     down: bool = False
     deleted_offline: list[str] = field(default_factory=list)  # admin API deletes (kc-sessions)
 
+    id_alg: str = "RS256"  # alg of the next ID tokens ("none", "HS256": forged)
+    id_kid: str | None = None  # kid of the next ID tokens (signed by another key when set)
+
     def sign(self, claims: dict, alg: str = "RS256", key: Any = None, kid: str | None = None) -> str:
         if alg == "none":
-            return jwt.encode(claims, None, algorithm="none")
-        return jwt.encode(claims, key or self.key, algorithm=alg, headers={"kid": kid or self.kid})
+            part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()  # noqa: E731
+            return f"{part({'alg': 'none', 'typ': 'JWT'})}.{part(claims)}."
+        header = {"alg": alg, "kid": kid or self.kid}
+        if alg.startswith("HS"):
+            return jose_jwt.encode(header, claims, OctKey.import_key(b"x" * 32), algorithms=[alg])
+        pem = (key or self.key).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        )
+        return jose_jwt.encode(header, claims, RSAKey.import_key(pem), algorithms=[alg])
 
     def jwks(self) -> dict:
-        jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key()))
+        pem = self.key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        jwk = RSAKey.import_key(pem).as_dict(private=False)
         return {"keys": [{**jwk, "kid": self.kid, "use": "sig", "alg": "RS256"}]}
 
     def access_token(
@@ -163,21 +178,30 @@ class FakeKeycloak:
             "aud": client_id,
             "azp": client_id,
             "sid": sid,
-            "iat": now,
-            "exp": now + 300,
+            "iat": int(now),  # NumericDate in whole seconds, as Keycloak issues it
+            "exp": int(now) + 300,
             "auth_time": int(now),
             "acr": "1",
             "typ": "ID",
         }
         if nonce:
             id_claims["nonce"] = nonce
+        access = self.access_token(sub, client_id, sid=sid)
+        digest = hashlib.sha256(access.encode()).digest()[:16]  # at_hash as Keycloak sets it
+        id_claims["at_hash"] = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
         id_claims.update(extra or {})
+        if self.id_kid:
+            other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+            id_token = self.sign(id_claims, key=other, kid=self.id_kid)
+        else:
+            id_token = self.sign(id_claims, alg=self.id_alg)
         return {
-            "access_token": self.access_token(sub, client_id, sid=sid),
+            "access_token": access,
+            "token_type": "Bearer",
             "expires_in": 300,
             "refresh_token": refresh,
             "refresh_expires_in": 28800,
-            "id_token": self.sign(id_claims),
+            "id_token": id_token,
         }
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
@@ -248,7 +272,7 @@ async def rt(db, redis, keycloak, monkeypatch):
     for k, v in ENV.items():
         monkeypatch.setenv(k, v)
     s = settings_mod.load()
-    oidc = OIDC(s, httpx.AsyncClient(transport=httpx.MockTransport(keycloak.handle)))
+    oidc = OIDC(s, transport=httpx.MockTransport(keycloak.handle))
     made = runtime.Runtime(s, redis, oidc, db)
     runtime.set_runtime(made)
     yield made

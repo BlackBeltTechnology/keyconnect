@@ -432,7 +432,18 @@ api_login_txn = _spec(
     "api (WP-websec)",
     "api",
     False,
-    "BFF login transaction: state, nonce, PKCE verifier, return_to (cookie `__Host-kc-login` holds txn_id).",
+    "BFF login record `{binding}.{state}`: kind, state, nonce, PKCE verifier, return_to (cookie `__Host-kc-login`"
+    " holds the binding).",
+)
+api_login_binding = _spec(
+    "api_login_binding",
+    "kc:api:loginbind:{binding}",
+    KeyType.SET,
+    600,
+    "api (WP-websec)",
+    "api",
+    False,
+    "States of the sign-ins still pending for one browser binding; the callback clears `__Host-kc-login` when empty.",
 )
 api_rate = _spec(
     "api_rate",

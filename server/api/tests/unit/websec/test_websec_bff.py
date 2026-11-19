@@ -9,6 +9,7 @@ import dataclasses
 import time
 from urllib.parse import parse_qs, urlparse
 
+import pytest
 from keyconnect_api.db import async_url, models
 from keyconnect_api.security import sessions
 from keyconnect_plugin.ledger import keys
@@ -36,7 +37,7 @@ async def test_two_tabs_of_one_browser_both_finish_sign_in(ws, client, keycloak,
     login = ws.cookie_of(a, sessions.LOGIN_COOKIE)["value"]
     b = await client.get("/api/web/auth/login", headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}"})
     assert ws.cookie_of(b, sessions.LOGIN_COOKIE)["value"] == login  # same browser binding, not replaced
-    for start, target in ((b, "/metrics"), (a, "/metrics/cost")):
+    for start, target, last in ((b, "/metrics", False), (a, "/metrics/cost", True)):
         code, state = keycloak.authorize(start.headers["location"], "u-ana")
         done = await client.get(
             "/api/web/auth/callback",
@@ -45,6 +46,9 @@ async def test_two_tabs_of_one_browser_both_finish_sign_in(ws, client, keycloak,
         )
         assert done.status_code == 302 and done.headers["location"] == target
         assert ws.cookie_of(done, sessions.SESSION_COOKIE)
+        cleared = ws.cookie_of(done, sessions.LOGIN_COOKIE)
+        # kept while the other tab's sign-in is pending; cleared with the last one
+        assert (cleared is not None and cleared["max-age"] == "0") if last else cleared is None
 
 
 async def test_another_browsers_login_cookie_cannot_finish_the_sign_in(ws, client, keycloak, db):
@@ -84,7 +88,7 @@ async def test_callback_sets_strict_session_cookie_and_no_token_reaches_the_brow
     assert done.status_code == 302 and done.headers["location"] == "/metrics/cost"
     s = ws.cookie_of(done, sessions.SESSION_COOKIE)
     assert s and s["samesite"].lower() == "strict" and "secure" in s and "httponly" in s and s["path"] == "/"
-    assert ws.cookie_of(done, sessions.LOGIN_COOKIE) is None  # kept: another tab's sign-in may still finish
+    assert ws.cookie_of(done, sessions.LOGIN_COOKIE)["max-age"] == "0"  # no other sign-in pending: cleared
     everything = done.headers.get("location", "") + str(done.headers.get_list("set-cookie")) + done.text
     assert "eyJ" not in everything  # no JWT anywhere the browser sees
     async with db() as session:
@@ -225,6 +229,51 @@ async def test_missing_pkce_verifier_creates_no_session(ws, client, keycloak, db
         headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}"},
     )
     assert r.status_code == 401 and ws.cookie_of(r, sessions.SESSION_COOKIE) is None
+
+
+ID_TOKEN_CASES = {
+    "nonce": {"claims": {"nonce": "another-sign-in"}},
+    "aud": {"claims": {"aud": "kc-other"}},
+    "azp": {"claims": {"aud": ["kc-web", "kc-other"], "azp": "kc-other"}},
+    "iss": {"claims": {"iss": "https://evil.example/auth/realms/keyconnect"}},
+    "expired": {"claims": {"exp": time.time() - 1}},
+    "issued in the future": {"claims": {"iat": time.time() + 3600}},
+    "no sub": {"claims": {"sub": None}},
+    "alg none": {"alg": "none"},
+    "alg HS256": {"alg": "HS256"},
+    "unknown kid": {"kid": "k-unknown"},
+    "at_hash": {"claims": {"at_hash": "AAAAAAAAAAAAAAAAAAAAAA"}},
+}
+
+
+@pytest.mark.parametrize("case", list(ID_TOKEN_CASES))
+async def test_id_token_checks(ws, client, keycloak, db, redis, case):
+    """E3021 (10.85): every ID-token check (Authlib `CodeIDToken` over a realm-signed RS256 JWS) refuses the
+    sign-in with one generic 401; the login record is used up either way."""
+    await ws.add_user(db)
+    bad = ID_TOKEN_CASES[case]
+    keycloak.id_alg, keycloak.id_kid = bad.get("alg", "RS256"), bad.get("kid")
+    start = await client.get("/api/web/auth/login")
+    login = ws.cookie_of(start, sessions.LOGIN_COOKIE)["value"]
+    code, state = keycloak.authorize(start.headers["location"], "u-ana")
+    keycloak.codes[code]["claims"].update(bad.get("claims", {}))
+    r = await client.get(
+        "/api/web/auth/callback",
+        params={"code": code, "state": state},
+        headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}"},
+    )
+    assert r.status_code == 401, (case, r.text)
+    assert r.json()["error"]["message"] == "Sign-in failed, please try again"
+    assert ws.cookie_of(r, sessions.SESSION_COOKIE) is None
+    assert not await redis.exists(keys.api_login_txn(txn_id=f"{login}.{state}"))
+    async with db() as s:
+        assert (await s.execute(select(models.WebSession))).first() is None
+
+
+async def test_valid_id_token_with_at_hash_signs_in(ws, client, keycloak, db):
+    """E3021 (10.85) valid row: Keycloak's real claims (at_hash of the access token, aud = azp) pass."""
+    await ws.add_user(db)
+    assert await ws.sign_in(client, keycloak)
 
 
 async def test_csrf_needed_on_changes_and_foreign_token_refused(ws, client, keycloak, db):
@@ -445,3 +494,23 @@ async def test_disabled_user_cannot_sign_in(ws, client, keycloak, db):
         headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}"},
     )
     assert r.status_code == 401 and ws.cookie_of(r, sessions.SESSION_COOKIE) is None
+
+
+def test_authlib_hooks_overridden_by_oidc_client_still_exist():
+    """`security.oidc._Client` overrides Authlib's two HTTP hooks; fail loudly if an Authlib upgrade renames them,
+    changes their parameters or stops calling them (the base would then post synchronously on our async client)."""
+    import inspect
+
+    from authlib.oauth2.client import OAuth2Client
+    from keyconnect_api.security.oidc import _Client
+
+    for hook, params in {
+        "_fetch_token": ["self", "url", "body", "headers", "auth", "method"],
+        "_refresh_token": ["self", "url", "refresh_token", "body", "headers", "auth"],
+    }.items():
+        assert list(inspect.signature(getattr(OAuth2Client, hook)).parameters)[: len(params)] == params, hook
+        assert getattr(_Client, hook) is not getattr(OAuth2Client, hook)
+    assert "self._fetch_token(" in inspect.getsource(OAuth2Client.fetch_token)
+    assert "self._refresh_token(" in inspect.getsource(OAuth2Client.refresh_token)
+    for used in ("create_authorization_url", "parse_response_token", "client_auth"):
+        assert callable(getattr(OAuth2Client, used, None)), used
