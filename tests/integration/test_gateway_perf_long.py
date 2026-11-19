@@ -238,11 +238,18 @@ def test_p206_rate_limited_owner_always_served_others_split(kc, fake):
     fake.set(x, delay_ms=delay_ms)
     fake.set(y, delay_ms=delay_ms)
     ana_key, other_keys = kc.key(ana), {u: kc.key(u) for u in others}
+    now = kc.now_ms()  # all three active from the start (the split counts people active in the last 15 min)
+    kc.r.zadd(f"kc:active:{x}", dict.fromkeys(others, now))
     seconds, stop = 1800 * SCALE, threading.Event()
     per_person: Counter = Counter()  # max slots of X held by each person at any sample
 
+    measuring = threading.Event()  # after the warm-up: every other person active, shares settled
+
     def sample() -> None:
         while not stop.is_set():
+            if not measuring.is_set():
+                stop.wait(0.2)
+                continue
             now = Counter(v.split("|", 1)[0] for v in kc.r.hvals(f"kc:acct:{x}:resv"))
             for u, held in now.items():
                 per_person[u] = max(per_person[u], held)
@@ -272,6 +279,7 @@ def test_p206_rate_limited_owner_always_served_others_split(kc, fake):
     ana_results: list[tuple[int, float, str]] = []
     try:
         time.sleep(15)  # the others are active and saturating
+        measuring.set()
         start = time.monotonic()
         i = 0
         while time.monotonic() < start + seconds:
