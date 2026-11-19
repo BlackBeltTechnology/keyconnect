@@ -42,3 +42,9 @@ def test_other_retry_reasons_keep_litellm_behaviour():
     ) is thinking_guard.ORIGINAL(Cfg(), err("Too many strict tools (30)"), {"drop_params": True}, body)
     thinking_guard.install()  # idempotent
     assert thinking_guard.installed()
+
+
+def test_signature_guard_installed_by_the_hooks_import():
+    from keyconnect_plugin import signature_guard
+
+    assert signature_guard.installed()

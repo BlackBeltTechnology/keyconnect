@@ -39,6 +39,7 @@ from keyconnect_plugin import (
     readiness,
     routing,
     servedmap,
+    signature_guard,
     state,
     thinking_guard,
 )
@@ -60,6 +61,7 @@ from keyconnect_plugin.ledger.ops import HEARTBEAT_EVERY_S, Ledger, RoomTaken
 
 log = logging.getLogger("keyconnect")
 thinking_guard.install()  # D2: no stripped-thinking retry inside LiteLLM's /v1/messages handler (4.10)
+signature_guard.install()  # D2: a /v1/messages thinking block opens unsigned, its signature sent once (GEM-6)
 logscrub.install()  # WP-websec: provider error text (may echo the prompt) out of every log line (E165)
 CTX_MAX_AGE_S = 3600
 STREAM_TOTAL_S = 600  # cooldown rules: a stream longer than this is a provider timeout (first byte: stream_timeout)
@@ -191,6 +193,7 @@ class KeyConnectHandler(CustomLogger):
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
+        gemini_code_assist.bind_loop()
         self._start_copy()
         port = int(os.environ.get("KEYCONNECT_READY_PORT", str(readiness.DEFAULT_PORT)))
         if port and self._ready_task is None:

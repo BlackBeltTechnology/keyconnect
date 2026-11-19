@@ -13,6 +13,8 @@ it the project comes from `:loadCodeAssist` (cached per token). Remote media URL
 inlined and Gemini context caching is not used.
 """
 
+import asyncio
+import base64
 import hashlib
 import json
 from collections.abc import AsyncIterator
@@ -33,6 +35,9 @@ LOAD_METADATA = {"ideType": "IDE_UNSPECIFIED", "platform": "PLATFORM_UNSPECIFIED
 TIMEOUT_S = 600.0
 transport: httpx.AsyncBaseTransport | None = None  # test seam
 _projects: dict[str, str] = {}  # sha256(token) -> project
+_loop: asyncio.AbstractEventLoop | None = None  # the proxy's loop (`bind_loop`)
+# LiteLLM's placeholder for a function call without a thought signature; never sent (no fabricated signature)
+FABRICATED = base64.b64encode(b"skip_thought_signature_validator").decode()
 
 
 def clear_projects() -> None:
@@ -73,31 +78,100 @@ async def _project(c: httpx.AsyncClient, base: str, api_key: str, given: Any) ->
     return _projects[h]
 
 
-def _carry_signatures(messages: list) -> list:
-    """LiteLLM's Gemini body reads replayed signatures only from `provider_specific_fields.thought_signatures`;
-    the Anthropic `/v1/messages` adapter hands them over as `thinking_blocks[].signature`. Copy them across so a
-    Claude Code turn sends the same `thoughtSignature` back (D2)."""
-    out = []
+def bind_loop() -> None:
+    """Records the running loop (the proxy's, at plugin start) so `astreaming`, which LiteLLM calls from its executor
+    thread, can open the stream on it before LiteLLM's call returns (GEM-5)."""
+    global _loop  # noqa: PLW0603 (one loop per process, set once at plugin start)
+    _loop = asyncio.get_running_loop()
+
+
+def _developer_as_system(messages: list, model: str) -> list:
+    """LiteLLM's Gemini dialect turns `developer` into `system` (its provider configs do it before the transform);
+    the custom provider path skips that step, so the provider runs the same conversion (GEM-1)."""
+    return list(
+        VertexGeminiConfig().translate_developer_role_to_system_role(
+            messages, model=model, custom_llm_provider="gemini", api_base=None, model_info=None
+        )
+    )
+
+
+def _thinking_runs(messages: list) -> list[list[dict]]:
+    """The thinking blocks of each run of consecutive assistant messages (LiteLLM merges a run into one `model`
+    content)."""
+    runs: list[list[dict]] = []
+    prev = False
     for m in messages:
-        if isinstance(m, dict) and m.get("role") == "assistant" and m.get("thinking_blocks"):
-            psf = dict(m.get("provider_specific_fields") or {})
-            sigs = [b["signature"] for b in m["thinking_blocks"] if isinstance(b, dict) and b.get("signature")]
-            if sigs and not psf.get("thought_signatures"):
-                out.append({**m, "provider_specific_fields": {**psf, "thought_signatures": sigs}})
+        assistant = isinstance(m, dict) and m.get("role") == "assistant"
+        if assistant:
+            if not prev:
+                runs.append([])
+            runs[-1] += [
+                b for b in m.get("thinking_blocks") or [] if isinstance(b, dict) and b.get("type") == "thinking"
+            ]
+        prev = assistant
+    return runs
+
+
+def _replay_thoughts(messages: list, body: dict) -> None:
+    """Every replayed thinking block goes back as its own thought part with its own `thoughtSignature`, byte-exact
+    and in order (LiteLLM's body merges them into one unsigned thought part and reads signatures only from
+    `provider_specific_fields`); a signature LiteLLM fabricates for a function call is removed (GEM-3, D2)."""
+    model_contents = [c for c in body.get("contents") or [] if c.get("role") == "model"]
+    runs = _thinking_runs(messages)
+    if len(runs) == len(model_contents):
+        for content, blocks in zip(model_contents, runs, strict=True):
+            if not any(b.get("signature") for b in blocks):
                 continue
-        out.append(m)
-    return out
+            parts = content["parts"]
+            at = next((n for n, p in enumerate(parts) if p.get("thought")), 0)
+            rest = [p for p in parts if not p.get("thought")]
+            thoughts = [
+                {
+                    "text": b.get("thinking") or "",
+                    "thought": True,
+                    **({"thoughtSignature": b["signature"]} if b.get("signature") else {}),
+                }
+                for b in blocks
+            ]
+            content["parts"] = rest[:at] + thoughts + rest[at:]
+    for content in model_contents:
+        for part in content["parts"]:
+            if part.get("thoughtSignature") == FABRICATED:
+                del part["thoughtSignature"]
 
 
-def _stream_signatures(chunk: Any) -> None:
-    """LiteLLM's Gemini stream parser puts a thought's signature only in `provider_specific_fields`; the
-    `/v1/messages` adapter emits `signature_delta` only from `thinking_blocks`. Mirror it there (D2)."""
-    for choice in chunk.choices or []:
-        d = choice.delta
-        sigs = (getattr(d, "provider_specific_fields", None) or {}).get("thought_signatures")
-        if sigs and not getattr(d, "thinking_blocks", None):
+class _Thoughts:
+    """Per stream: LiteLLM's Gemini stream parser puts a thought's signature only in `provider_specific_fields`; the
+    `/v1/messages` adapter emits `signature_delta` only from `thinking_blocks` and opens a new thinking block when
+    the block `index` changes. Each signed thought part gets its own index, so every signature stays on its own
+    block (GEM-2, D2)."""
+
+    def __init__(self) -> None:
+        self.index = 0
+        self.signed = False
+
+    def mark(self, chunk: Any) -> None:
+        for choice in chunk.choices or []:
+            d = choice.delta
+            if getattr(d, "thinking_blocks", None):
+                continue
+            sigs = (getattr(d, "provider_specific_fields", None) or {}).get("thought_signatures")
             text = getattr(d, "reasoning_content", None) or ""
-            d.thinking_blocks = [{"type": "thinking", "thinking": text, "signature": s} for s in sigs]
+            if sigs:
+                d.thinking_blocks = [
+                    {"type": "thinking", "thinking": text if n == 0 else "", "signature": s, "index": self.index + n}
+                    for n, s in enumerate(sigs)
+                ]
+                self.index += len(sigs)
+                self.signed = True
+            elif text and self.signed:  # the next thought after a signed one: its own block
+                d.thinking_blocks = [{"type": "thinking", "thinking": text, "signature": None, "index": self.index}]
+
+
+def _stream_error(error: Any) -> CustomLLMError:
+    code = error.get("code") if isinstance(error, dict) else None
+    status = code if isinstance(code, int) and 400 <= code < 600 else 500
+    return CustomLLMError(status_code=status, message=json.dumps({"error": error})[:2000])
 
 
 class GeminiCodeAssist(CustomLLM):
@@ -111,10 +185,10 @@ class GeminiCodeAssist(CustomLLM):
         mapped = VertexGeminiConfig().map_openai_params(
             non_default_params=params, optional_params={}, model=model, drop_params=True
         )
-        body = transform_request_body(
-            _carry_signatures(messages), model, mapped, "gemini", dict(litellm_params or {}), None
-        )
-        return dict(body), mapped, project
+        messages = _developer_as_system(messages, model)
+        body = dict(transform_request_body(messages, model, mapped, "gemini", dict(litellm_params or {}), None))
+        _replay_thoughts(messages, body)
+        return body, mapped, project
 
     def _client(self, timeout: Any) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=transport, timeout=timeout or TIMEOUT_S)
@@ -157,7 +231,26 @@ class GeminiCodeAssist(CustomLLM):
             encoding=encoding,
         )
 
-    async def astreaming(  # type: ignore[override]
+    async def _open(
+        self, model: str, body: dict, given: Any, api_base: str, api_key: str, timeout: Any
+    ) -> tuple[httpx.AsyncClient, httpx.Response]:
+        """Sends the streamed request and checks its status; the open answer is read by `_events`."""
+        base = (api_base or DEFAULT_BASE).rstrip("/")
+        c = self._client(timeout)
+        try:
+            wrapped = {"model": model, "project": await _project(c, base, api_key, given), "request": body}
+            url = f"{base}/v1internal:streamGenerateContent?alt=sse"
+            r = await c.send(c.build_request("POST", url, json=wrapped, headers=_headers(api_key)), stream=True)
+            if r.status_code >= 400:
+                text = (await r.aread()).decode(errors="replace")
+                await r.aclose()
+                _raise_for(r, text)
+            return c, r
+        except BaseException:
+            await c.aclose()
+            raise
+
+    def astreaming(  # type: ignore[override]
         self,
         model: str,
         messages: list,
@@ -176,31 +269,59 @@ class GeminiCodeAssist(CustomLLM):
         timeout: Any = None,
         client: Any = None,
     ) -> AsyncIterator[Any]:
+        """LiteLLM calls this from its executor thread and returns the stream at once. The request is opened on the
+        proxy's loop before that, so an error before the first chunk (429, 5xx) is raised by LiteLLM's call and the
+        router fails over in every dialect; over `/v1/responses` nothing reads the first chunk early (GEM-5)."""
         body, _, given = self._prepare(model, messages, optional_params, litellm_params)
-        base = (api_base or DEFAULT_BASE).rstrip("/")
-        async with self._client(timeout) as c:
-            wrapped = {"model": model, "project": await _project(c, base, api_key, given), "request": body}
-            url = f"{base}/v1internal:streamGenerateContent?alt=sse"
-            async with c.stream("POST", url, json=wrapped, headers=_headers(api_key)) as r:
-                if r.status_code >= 400:
-                    _raise_for(r, (await r.aread()).decode(errors="replace"))
-                parser = ModelResponseIterator(streaming_response=None, sync_stream=False, logging_obj=logging_obj)
-                # as LiteLLM's Anthropic provider does: callbacks get the parser that sees every raw event, so the
-                # plugin can refuse a part LiteLLM's parser drops ("Output items never omitted")
-                logging_obj.post_call(input=messages, api_key="", original_response=parser)
-                async for line in r.aiter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    event = json.loads(line[5:].strip()).get("response") or {}
-                    chunk = parser.chunk_parser(event)
-                    if chunk is None:
-                        continue
-                    if chunk.choices and not any(c.get("finishReason") for c in event.get("candidates") or []):
-                        # the parser reports "stop" on every chunk; LiteLLM's wrapper would then drop a
-                        # reasoning-only chunk as a content-free finish (thinking lost, D2)
-                        chunk.choices[0].finish_reason = None
-                    _stream_signatures(chunk)
-                    yield chunk
+        opening = self._open(model, body, given, api_base, api_key, timeout)
+        loop = _loop
+        if loop is not None and loop.is_running() and not _on(loop):
+            wait = timeout if isinstance(timeout, int | float) else TIMEOUT_S
+            opened = asyncio.run_coroutine_threadsafe(opening, loop).result(timeout=wait)
+            return self._events(opened, messages, logging_obj)
+        return self._events(opening, messages, logging_obj)
+
+    async def _events(self, opened: Any, messages: list, logging_obj: Any) -> AsyncIterator[Any]:
+        c, r = await opened if asyncio.iscoroutine(opened) else opened
+        try:
+            parser = ModelResponseIterator(streaming_response=None, sync_stream=False, logging_obj=logging_obj)
+            # as LiteLLM's Anthropic provider does: callbacks get the parser that sees every raw event, so the
+            # plugin can refuse a part LiteLLM's parser drops ("Output items never omitted")
+            logging_obj.post_call(input=messages, api_key="", original_response=parser)
+            thoughts = _Thoughts()
+            finished = False
+            async for line in r.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                payload = json.loads(line[5:].strip())
+                if "error" in payload and "response" not in payload:
+                    raise _stream_error(payload["error"])  # provider error event mid-stream (GEM-4)
+                event = payload.get("response") or {}
+                ended = any(cand.get("finishReason") for cand in event.get("candidates") or [])
+                finished = finished or ended
+                chunk = parser.chunk_parser(event)
+                if chunk is None:
+                    continue
+                if chunk.choices and not ended:
+                    # the parser reports "stop" on every chunk; LiteLLM's wrapper would then drop a
+                    # reasoning-only chunk as a content-free finish (thinking lost, D2)
+                    chunk.choices[0].finish_reason = None
+                thoughts.mark(chunk)
+                yield chunk
+            if not finished:  # connection ended before the provider finished: never a complete reply (GEM-4)
+                raise CustomLLMError(
+                    status_code=502, message="Code Assist stream ended without a finishReason (cut off)"
+                )
+        finally:
+            await r.aclose()
+            await c.aclose()
+
+
+def _on(loop: asyncio.AbstractEventLoop) -> bool:
+    try:
+        return asyncio.get_running_loop() is loop
+    except RuntimeError:
+        return False
 
 
 handler = GeminiCodeAssist()  # litellm_settings.custom_provider_map (ops/litellm/config.yaml)

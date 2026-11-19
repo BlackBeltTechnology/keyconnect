@@ -1,0 +1,342 @@
+{
+ "cases": [
+  {
+   "id": "gen-s83392183-83-gemini-anthropic-messages-stream",
+   "family": "gemini",
+   "dialect": "anthropic-messages",
+   "mode": "stream",
+   "scenario": {
+    "name": "gen-s83392183-83",
+    "turns": [
+     {
+      "spec": {
+       "blocks": [
+        [
+         "text",
+         "a b"
+        ],
+        [
+         "text",
+         "a b"
+        ],
+        [
+         "toolCall",
+         "fetch",
+         {
+          "u0": {
+           "q": "naïve café ✓ 漢字 עברית 🦀👩‍💻",
+           "esc": "line\nbreak\ttab \"quote\" \\ back / slash",
+           "nested": {
+            "list": [
+             1,
+             2.5,
+             -3,
+             null,
+             true,
+             false,
+             {
+              "k": "v"
+             }
+            ],
+            "empty": {},
+            "emptyList": []
+           },
+           "zero_width": "a​b c"
+          },
+          "u1": {
+           "q": "naïve café ✓ 漢字 עברית 🦀👩‍💻",
+           "esc": "line\nbreak\ttab \"quote\" \\ back / slash",
+           "nested": {
+            "list": [
+             1,
+             2.5,
+             -3,
+             null,
+             true,
+             false,
+             {
+              "k": "v"
+             }
+            ],
+            "empty": {},
+            "emptyList": []
+           },
+           "zero_width": "a​b c"
+          },
+          "o2": {}
+         },
+         "call_0"
+        ],
+        [
+         "toolCall",
+         "lookup",
+         {
+          "s0": "Hello.",
+          "n1": 0,
+          "s2": "emoji 🦀👩‍💻"
+         },
+         "call_1"
+        ],
+        [
+         "toolCall",
+         "lookup",
+         {
+          "n0": true,
+          "l1": [
+           "Zwei Wörter ✓",
+           3,
+           {}
+          ],
+          "u2": {
+           "q": "naïve café ✓ 漢字 עברית 🦀👩‍💻",
+           "esc": "line\nbreak\ttab \"quote\" \\ back / slash",
+           "nested": {
+            "list": [
+             1,
+             2.5,
+             -3,
+             null,
+             true,
+             false,
+             {
+              "k": "v"
+             }
+            ],
+            "empty": {},
+            "emptyList": []
+           },
+           "zero_width": "a​b c"
+          }
+         },
+         "call_2"
+        ]
+       ]
+      },
+      "then": {
+       "toolResults": [
+        "emoji 🦀👩‍💻",
+        "emoji 🦀👩‍💻",
+        "漢字とかな"
+       ]
+      },
+      "fault": null
+     },
+     {
+      "spec": {
+       "blocks": [
+        [
+         "thinking",
+         "",
+         {
+          "signature": "EqQBCkgIBhABGAIiQnkmGuY4zILfFQj9s0jZV1v1pynf4z4qIT1I8Cq/WXMeeSYa5jjMgt8VCP2zSNlXW/WnKd/jPiohPUjwKr9Zcx55JhrmOMyC3xUI/bNI2Vdb9acp3+M+KiE9SPAqv1lzH/+=="
+         }
+        ],
+        [
+         "thinking",
+         "Step two: compare.",
+         {
+          "signature": "EqQBCkgIBhABGAIiQcPGpRXydAHpnatHksQDFgBhDvwNiDKqKup2wWhEzfitw8alFfJ0Aemdq0eSxAMWAGEO/A2IMqoq6nbBaETN+K3DxqUV8nQB6Z2rR5LEAxYAYQ78DYgyqirqdsFoRM34r/+=="
+         }
+        ],
+        [
+         "thinking",
+         "naïve ✓",
+         {
+          "signature": "EqQBCkgIBhABGAIiQilDD3NdRkl18kb+i2GPxaadVVlzBW7nEBaclP9ADoFqKUMPc11GSXXyRv6LYY/Fpp1VWXMFbucQFpyU/0AOgWopQw9zXUZJdfJG/othj8WmnVVZcwVu5xAWnJT/QA6Ba/+=="
+         }
+        ],
+        [
+         "toolCall",
+         "lookup",
+         {
+          "n0": false,
+          "s1": "quote \" and \\ back",
+          "u2": {
+           "q": "naïve café ✓ 漢字 עברית 🦀👩‍💻",
+           "esc": "line\nbreak\ttab \"quote\" \\ back / slash",
+           "nested": {
+            "list": [
+             1,
+             2.5,
+             -3,
+             null,
+             true,
+             false,
+             {
+              "k": "v"
+             }
+            ],
+            "empty": {},
+            "emptyList": []
+           },
+           "zero_width": "a​b c"
+          }
+         },
+         "call_3"
+        ]
+       ]
+      },
+      "then": {
+       "toolResults": [
+        "Zwei Wörter ✓"
+       ]
+      },
+      "fault": null
+     },
+     {
+      "spec": {
+       "blocks": [
+        [
+         "text",
+         "Hello."
+        ],
+        [
+         "text",
+         "Hello."
+        ],
+        [
+         "toolCall",
+         "fetch",
+         {
+          "l0": [
+           "line\nbreak",
+           4,
+           {}
+          ],
+          "n1": 0,
+          "l2": [
+           "a b",
+           5,
+           {}
+          ]
+         },
+         "call_4"
+        ],
+        [
+         "toolCall",
+         "store",
+         {
+          "s0": "Zwei Wörter ✓"
+         },
+         "call_5"
+        ]
+       ]
+      },
+      "then": {
+       "toolResults": [
+        "Hello.",
+        "Zwei Wörter ✓"
+       ]
+      },
+      "fault": null
+     },
+     {
+      "spec": {
+       "blocks": [
+        [
+         "thinking",
+         "",
+         {
+          "signature": "EqQBCkgIBhABGAIiQ7VaQBcCpGblRi4U1yuVXEufmWZfdKTXAiTHJGlfKLebtVpAFwKkZuVGLhTXK5VcS5+ZZl90pNcCJMckaV8ot5u1WkAXAqRm5UYuFNcrlVxLn5lmX3Sk1wIkxyRpXyi3m/+=="
+         }
+        ],
+        [
+         "text",
+         "漢字とかな"
+        ]
+       ]
+      },
+      "then": null,
+      "fault": null
+     }
+    ],
+    "expect": "ok",
+    "needs": [],
+    "raw": false
+   },
+   "reasoning": true,
+   "raw_body": null
+  },
+  {
+   "id": "gen-s83392183-151-gemini-anthropic-messages-stream",
+   "family": "gemini",
+   "dialect": "anthropic-messages",
+   "mode": "stream",
+   "scenario": {
+    "name": "gen-s83392183-151",
+    "turns": [
+     {
+      "spec": {
+       "blocks": [
+        [
+         "thinking",
+         "",
+         {
+          "signature": "EqQBCkgIBhABGAIiQ0Ahfwj5JecAy66Lg8hVYLtQWusmjqS3UtojBHI9s2fjQCF/CPkl5wDLrouDyFVgu1Ba6yaOpLdS2iMEcj2zZ+NAIX8I+SXnAMuui4PIVWC7UFrrJo6kt1LaIwRyPbNn4/+=="
+         }
+        ],
+        [
+         "thinking",
+         "",
+         {
+          "signature": "EqQBCkgIBhABGAIiQuiXwMrP5bxCxo7/gDumOsVMWJ3Wu16fSXWtjI3a3yha6JfAys/lvELGjv+AO6Y6xUxYnda7Xp9Jda2MjdrfKFrol8DKz+W8QsaO/4A7pjrFTFid1rten0l1rYyN2t8oW/+=="
+         }
+        ],
+        [
+         "text",
+         "emoji 🦀👩‍💻"
+        ]
+       ]
+      },
+      "then": {
+       "user": "Go on ✓"
+      },
+      "fault": null
+     },
+     {
+      "spec": {
+       "blocks": [
+        [
+         "thinking",
+         "",
+         {
+          "signature": "EqQBCkgIBhABGAIiQuQoqtBRdfSA8jTbqUBiEzY1bsrz/+8pgb35At+7r5aa5Ciq0FF19IDyNNupQGITNjVuyvP/7ymBvfkC37uvlprkKKrQUXX0gPI026lAYhM2NW7K8//vKYG9+QLfu6+Wm/+=="
+         }
+        ],
+        [
+         "thinking",
+         "Let me think.",
+         {
+          "signature": "EqQBCkgIBhABGAIiQ44dFzGpJR9pBl+/wT0BhYFREdk3fZRYQ15cQAZYyVefjh0XMaklH2kGX7/BPQGFgVER2Td9lFhDXlxABljJV5+OHRcxqSUfaQZfv8E9AYWBURHZN32UWENeXEAGWMlXn/+=="
+         }
+        ],
+        [
+         "toolCall",
+         "lookup",
+         {
+          "o0": {
+           "n0": true
+          },
+          "n1": null,
+          "o2": {
+           "s0": "漢字とかな",
+           "s1": "emoji 🦀👩‍💻"
+          }
+         },
+         "call_0"
+        ]
+       ]
+      },
+      "then": null,
+      "fault": null
+     }
+    ],
+    "expect": "ok",
+    "needs": [],
+    "raw": false
+   },
+   "reasoning": true,
+   "raw_body": null
+  }
+ ]
+}

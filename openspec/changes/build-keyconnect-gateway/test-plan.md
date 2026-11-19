@@ -93,6 +93,7 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 | E5002 | protocol-conformance: Scripted protocol round-trip suite | property-based (seeded generator) | conf | automated | seeded random valid faux conversations (CI N=8, nightly N=200 via `KC_FAUX_N`) | same harness as E5001 | same invariants; a failing seed is written to `fixtures/faux_regressions.json` and replayed on every run |
 | E5003 | protocol-conformance: Scripted protocol round-trip suite | EP (upstream fixture classes) | conf | automated | mocked Anthropic, Responses and Gemini provider answers extracted from LiteLLM's own tests at the pinned version (MIT, attributed) | `litellm_cases.py --refresh`, then replay through KeyConnect and pi-ai | pi's message carries every text, thinking, signature and tool call of the fixture |
 | E5004 | protocol-conformance: Scripted protocol round-trip suite | decision-table | L1 | automated | the E5001 faux scripts served in process to LiteLLM with the plugin callback installed | `litellm.acompletion` / `aresponses` / `anthropic_messages` | the plugin hooks change no chunk or answer; the translated output equals the script; guard flags only the unrepresentable item |
+| E5005 | protocol-conformance: Scripted protocol round-trip suite | EP (bug classes GEM-1..6) | L1 | automated | the exact Code Assist wire pi sent in the faux suite: `developer` system message, 3 signed thought parts, a signed empty thought, a replay of 2 signed thoughts + a tool call (Messages and Responses), an error event and a cut mid-stream, 429 on account A | LiteLLM SDK / Router with the Code Assist provider | system instruction sent; one thinking block per thought with its own signature, sent once; signatures back on their own thought parts, none fabricated; error raised; account B serves over `/v1/responses` too |
 | E194 | litellm-admin: Admins are read-only in KeyConnect | EP | L2 | automated | admin session cookie | `DELETE` Ben's key and `PUT` Ben's limit via `/api/web/*` | non-2xx responses; Ben's key active and limit unchanged |
 | E195 | litellm-admin: Three hosts | EP | L2 | automated | `/auth/admin`, `/auth/admin/master/console/`, `/v1x/responses` on `<domain>` | request | `/auth/admin*` blocked; `/v1x/responses` not routed to LiteLLM |
 | E196 | litellm-admin: Keycloak admin console for admins | EP | L2 | automated | `keyconnect-admin` user with gate session at `kcadmin.<domain>` | try to add a user in the `master` realm | refused (role scoped to `keyconnect` realm only) |
@@ -704,9 +705,9 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 ## Coverage summary
 
 - Requirements covered: 403/403 (gateway-runtime "Key format" and "Key moves to a new team" lost their fallback-only rows E135/X112; their primary path is tested by identity E327 and X303)
-- Scenarios by class: edge 427 · perf 35 · frontend 52 · error 155
-- Scenarios by level: L1 169 · L2 373 · L3 66 · ci 27 · conf 27 · — 7
-- Scenarios by disposition: automated 662 · manual-only 7
+- Scenarios by class: edge 428 · perf 35 · frontend 52 · error 155
+- Scenarios by level: L1 170 · L2 373 · L3 66 · ci 27 · conf 27 · — 7
+- Scenarios by disposition: automated 663 · manual-only 7
 - Per part: A (gateway-runtime, protocol-conformance, litellm-admin) 115/115 requirements; B (subscription-accounts, quota, share-requests) 87/87 requirements; C (identity, usage-kpis, web-security) 83/83 requirements; D (web-frontend, desktop-client, release-deployment) 117/117 requirements
 
 ## New infra needed

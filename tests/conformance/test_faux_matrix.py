@@ -48,7 +48,9 @@ def all_cases() -> list[Case]:
         for s in scenarios(f"{fam}-{dialect}-{mode}"):
             if applicable(s, fam, dialect, mode):
                 out.append(Case(f"{fam}-{dialect}-{mode}-{s.name}", fam, dialect, mode, s))
-                if fam == "gemini" and dialect != "anthropic-messages":  # past GEM-1: pi without reasoning
+                if (
+                    fam == "gemini" and dialect != "anthropic-messages"
+                ):  # pi without reasoning sends `system` (GEM-1 hid these)
                     out.append(Case(f"{fam}-{dialect}-{mode}-{s.name}-plain", fam, dialect, mode, s, reasoning=False))
     return out
 

@@ -245,6 +245,15 @@ The suite SHALL replay scripted pi-ai faux replies from the fake provider throug
 - **WHEN** a scripted reply holds an item with no form in pi's dialect
 - **THEN** pi receives the documented `keyconnect_unrepresentable_item` error instead of a reply without the item
 
+#### Scenario: Gemini thought signatures never fabricated
+- **WHEN** pi replays 2 signed thinking blocks and a tool call to a Gemini Code Assist account
+- **THEN** each thought part the provider receives carries its own signature byte-identical, in order
+- **AND** no part carries a signature pi did not send
+
+#### Scenario: Code Assist stream ends early
+- **WHEN** a Code Assist stream sends an error event, or ends without a finish reason
+- **THEN** pi receives an error, never a complete reply
+
 #### Scenario: Request aimed at a real provider
 - **WHEN** a suite deployment's `api_base` names a host other than the fake provider, or the fake's call log lacks a request the suite made
 - **THEN** the guard test fails

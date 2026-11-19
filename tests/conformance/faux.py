@@ -681,3 +681,22 @@ def check_sent(atoms: dict[str, list], upstream_body: dict, skip: dict[str, str]
             if args and not any(o == args for o in objects):
                 problems.append(f"tool call args pi sent are missing or changed upstream: {_short(args, 80)}")
     return problems
+
+
+def fabricated(upstream_body: Any, held: list[str]) -> list[str]:
+    """Gemini `thoughtSignature`s in an upstream request that pi never held (a signature made up on the way, e.g.
+    LiteLLM's `skip_thought_signature_validator` placeholder): no signature may be fabricated."""
+    found: list[str] = []
+
+    def walk(o: Any) -> None:
+        if isinstance(o, dict):
+            if isinstance(o.get("thoughtSignature"), str):
+                found.append(o["thoughtSignature"])
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    walk(upstream_body)
+    return [f"fabricated thoughtSignature upstream: {_short(s, 60)}" for s in found if s not in held]

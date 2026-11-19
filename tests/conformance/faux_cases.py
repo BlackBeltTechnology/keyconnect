@@ -12,6 +12,7 @@ import os
 import pathlib
 import subprocess
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -215,29 +216,10 @@ class Case:
         return wire_for(self.family, self.dialect)
 
 
-# Product bugs found by this suite (docs/build-log/faux-suite.md), not fixed yet: the cases are strict xfails, so a
-# fix turns them into XPASS, which fails the run until the entry is removed. The invariant is unchanged.
-BUGS = {
-    "GEM-1": "pi's `developer` system message -> LiteLLM 500 'Invalid Message passed in' for Gemini (no upstream call)",
-    "GEM-2": "Gemini thought parts with their own signatures merged into one thinking block on /v1/messages; "
-    "all but the last signature dropped",
-    "GEM-3": "replayed Gemini thought signature not sent back on its part; fabricated "
-    "`skip_thought_signature_validator` signature put on the functionCall part",
-    "GEM-4": "Code Assist stream: provider error event and a stream cut without finishReason reach pi as complete "
-    "replies (gemini_code_assist.astreaming)",
-    "GEM-5": "Gemini over /v1/responses: 429/529 on account A not failed over to account B",
-}
-
-
-# what each bug looks like in `evaluate`'s problems: a known-bug case fails as KnownBug only when one problem shows
-# its bug; any other difference fails the test outright (strict xfail with `raises=KnownBug`)
-BUG_SIGNS = {
-    "GEM-1": "Invalid Message passed in - {'role': 'developer'",
-    "GEM-2": "signature: signature missing",
-    "GEM-3": "upstream signature missing",
-    "GEM-4": "reached pi as a complete reply",
-    "GEM-5": "failover: 1 upstream request",
-}
+# Open product bugs found by this suite (docs/build-log/faux-suite.md): id -> (what, the text one of `evaluate`'s
+# problems shows, the cases it hits). Their cases are strict xfails (`raises=KnownBug`): a fix turns them into XPASS,
+# which fails the run until the entry is removed; any other difference fails outright. GEM-1..5 are fixed.
+BUGS: dict[str, tuple[str, str, Callable[["Case"], bool]]] = {}
 
 
 class KnownBug(AssertionError):
@@ -249,7 +231,7 @@ def xfail(case: Case):
     import pytest
 
     bug = known_bug(case)
-    return pytest.mark.xfail(strict=True, raises=KnownBug, reason=f"{bug}: {BUGS[bug]}") if bug else None
+    return pytest.mark.xfail(strict=True, raises=KnownBug, reason=f"{bug}: {BUGS[bug][0]}") if bug else None
 
 
 def assert_case(case: Case, problems: list[str]) -> None:
@@ -258,33 +240,14 @@ def assert_case(case: Case, problems: list[str]) -> None:
         return
     text = "\n".join([f"{case.id} ({case.wire} wire):", *problems])
     bug = known_bug(case)
-    if bug and any(BUG_SIGNS[bug] in p for p in problems):
+    if bug and any(BUGS[bug][1] in p for p in problems):
         raise KnownBug(f"{bug}: {text}")
     raise AssertionError(text)
 
 
-def _signed(spec: dict) -> int:
-    return sum(1 for b in spec["blocks"] if b[0] == "thinking" and (b[2] if len(b) > 2 else {}).get("signature"))
-
-
 def known_bug(case: Case) -> str | None:
     """The open bug id a case runs into first, if any."""
-    if case.family != "gemini":
-        return None
-    turns = case.scenario.turns
-    if case.dialect != "anthropic-messages" and case.reasoning:
-        return "GEM-1"
-    if any(t.fault in ("cut", "error") for t in turns) and case.mode == "stream":
-        return "GEM-4"
-    if case.dialect == "openai-responses" and any(t.fault in ("429", "529") for t in turns):
-        return "GEM-5"
-    if case.mode != "stream":
-        return None
-    if case.dialect == "anthropic-messages" and any(_signed(t.spec) > 1 for t in turns):
-        return "GEM-2"
-    if case.dialect != "openai-completions" and any(_signed(t.spec) for t in turns[:-1]):
-        return "GEM-3"
-    return None
+    return next((bug for bug, (_, _, hits) in BUGS.items() if hits(case)), None)
 
 
 def applicable(s: Scenario, family: str, dialect: str, mode: str) -> bool:
@@ -484,6 +447,9 @@ def evaluate(case: Case, scripts: list[dict], result: dict, driver: dict) -> lis
                 problems += [
                     f"turn {k}: {p}" for p in faux.check_sent(atoms, u["body"], sent_skips(case.dialect, case.wire))
                 ]
+            if case.wire == "gemini":  # every signature on its own part, never a made-up one (GEM-3)
+                for u in upstream:
+                    problems += [f"turn {k}: {p}" for p in faux.fabricated(u["body"], held)]
         if turn.fault in ("429", "529"):
             problems += [f"turn {k}: {p}" for p in _failover(upstream)]
         if s.expect == "error" and last:
@@ -512,6 +478,15 @@ def evaluate(case: Case, scripts: list[dict], result: dict, driver: dict) -> lis
             problems.append(f"turn {k}: pi got an error: {(msg.get('errorMessage') or '')[:600]}")
             break
         problems += [f"turn {k}: {p}" for p in faux.check_received(expected, msg, case.dialect, wire_text)]
+        # pi keeps a Claude or Gemini signature as sent: equal, not merely contained (GEM-6). A Responses upstream's
+        # `encrypted_content` rides as LiteLLM's `litellm_encrypted_reasoning:` form (check_sent sees it go back)
+        if case.dialect == "anthropic-messages" and case.wire in ("anthropic", "gemini"):
+            sent = {b.get("thinkingSignature") for b in script["content"] if b["type"] == "thinking"}
+            for c in msg["content"]:
+                if c["type"] == "thinking" and c.get("thinkingSignature") and c["thinkingSignature"] not in sent:
+                    problems.append(
+                        f"turn {k}: signature changed on the way: {faux._short(c['thinkingSignature'], 60)}"
+                    )
         held += held_signatures(script, case)
         follow(context, msg, turn.then)
     return problems

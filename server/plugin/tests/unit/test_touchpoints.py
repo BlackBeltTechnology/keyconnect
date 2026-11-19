@@ -13,8 +13,10 @@ import pytest
 from keyconnect_plugin import hooks
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.llms.anthropic.chat.handler import ModelResponseIterator as AnthropicStreamParser
+from litellm.llms.anthropic.messages.adapters.transformation import LiteLLMAnthropicMessagesAdapter
 from litellm.llms.base_llm.anthropic_messages.transformation import BaseAnthropicMessagesConfig
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
+from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import VertexGeminiConfig
 from litellm.router import CustomRoutingStrategyBase, Router
 
 TOUCHPOINTS = [
@@ -24,6 +26,8 @@ TOUCHPOINTS = [
     (BaseAnthropicMessagesConfig, "should_retry_anthropic_messages_on_http_error"),
     (CustomLogger, "log_post_api_call"),
     (AnthropicStreamParser, "chunk_parser"),
+    (VertexGeminiConfig, "translate_developer_role_to_system_role"),
+    (LiteLLMAnthropicMessagesAdapter, "translate_streaming_openai_chunk_to_anthropic_content_block"),
 ]
 
 
