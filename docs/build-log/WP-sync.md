@@ -1,5 +1,32 @@
 # WP-sync build log
 
+## Production fix: revocation not waiting for `/key/delete` (slot 6; one builder acting as WP-gateway, WP-sync, WP-websec)
+Problem: after heavy usage (~300k LiteLLM spend rows) `/key/delete` took > 60 s (and our client timed out at 30 s),
+breaking "revoked within 60 s on every replica". No ticks (fix of ticked behaviour). Commits `8c90d9b`, `cd4e2c0`,
+`187e7cb`, `8938d9d`, `804c87d` (openapi).
+- `keys.revoke` = `/key/block` (spike 2.12: reaches every replica at once) then Revoked + `kc:chan:keycache` bust;
+  a LiteLLM failure leaves the key Active (503). `keys.delete_revoked`: `/key/delete` (client timeout 600 s,
+  `DELETE_TIMEOUT_S`); 404 + `/key/info` answering nothing or LiteLLM's deleted-key record (`deleted_at` /
+  status `deleted`, which LiteLLM now returns for deleted keys) = done. `revoke_user` returns the hashes.
+- `Sync.purge(*hashes)`: background delete outside `sync.lock`, 5 attempts, backoff 5 s doubling
+  (`purge_backoff_s`), one task per key per process, `drain()`. Called after the commit by the revoke route and
+  `Sync.user` (disable), and by `Sync.reconcile` for `Report.pending_delete` (revoked rows whose key is still in
+  LiteLLM: re-blocked if an admin unblocked it): restarts and LiteLLM outages are finished by the 5-minute pass.
+- The web UI already reports "revoked" only after a 204 and reloads from the server (no change).
+- L1 (sync/): block first, answers before a slow delete, background retries, already-deleted done, reconcile
+  re-block + delete, disable deletes after the block. Fake LiteLLM: `fail_n`, deleted-key record, 404 delete.
+- L2 `test_sync_revoke_slow_delete.py`: 300k spend rows (one bounded INSERT ... generate_series, ~190 MB, size
+  asserted < 2 GB, host free space asserted, rows deleted after) + the key's row held `FOR KEY SHARE` for 90 s
+  (lets the block's UPDATE through, makes the DELETE wait): revoke answered 0.9 s, 401 on both replicas 2.1 s,
+  delete done 90 s. Note: plain spend rows alone did not slow `/key/delete` here (LiteLLM's delete does not touch
+  the spend table); the production slowness was load/lock related, so the lock makes it deterministic.
+- `test_sync_keys.py`: the route script drains the background delete; E332 counts successful deletes (a racing
+  reconcile may log one 404). With `api-b`: 12 passed.
+### Spec to amend
+- identity "Users can revoke their API keys" / gateway-runtime "Revocation within 60 seconds": "Revoking SHALL
+  delete the key in LiteLLM" -> "block it in LiteLLM at once (the key stops working within 60 s everywhere) and
+  delete it in the background; Revoked is shown only after the block succeeded".
+
 ## Security review 14.2 fix run (slot 4; one builder acting as WP-websec, WP-accounts, WP-sync, WP-release)
 Ticked: 14.2 (all 7 mediums fixed, each with a test written first and seen failing). Per-finding resolution with
 commits: `openspec/changes/build-keyconnect-gateway/reviews/security-review-14.2.md` "Resolution".

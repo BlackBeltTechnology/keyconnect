@@ -1,5 +1,16 @@
 # WP-websec build log
 
+## Logout `jti` run (slot 6; one builder acting as WP-gateway, WP-sync, WP-websec)
+- Security review 14.2 L3 finished (`c12484c`): `backchannel_logout` requires a non-empty `jti` and accepts it
+  once (`keys.api_logout_jti(jti=...)` = `kc:api:logoutjti:{jti}`, `SET NX EX 300`, outlives the 2-minute `iat`
+  window); a replay is 400 and ends nothing. L1 `test_websec_bff.py` (missing `jti` in the bad list, new replay
+  test, seen failing first); L2 `test_websec_bff.py` 23 passed with `test_websec_caddy_hardening.py` (Keycloak's
+  real logout tokens carry `jti`).
+- 14.2 Resolution rows updated (`37f0b86`): L1 plugin half (`f8a8ac6`), L3 jti, M4 count_tokens follow-up (`bfc63b2`).
+- `test_websec_caddy_hardening.py` accepts 503 next to 502 (`9126c8e`): WP-gateway 3.95 made inference upstreams
+  health-checked, so Caddy answers 503 itself when none is ready.
+- Next for WP-websec: unchanged (10.3 after WP-gateway's SSRF tests; L10 owner role with WP-release).
+
 ## Security review 14.2 fix run (slot 4; one builder acting as WP-websec, WP-accounts, WP-sync, WP-release)
 Ticked: 14.2 (all 7 mediums fixed, each with a test written first and seen failing). Per-finding resolution with
 commits: `openspec/changes/build-keyconnect-gateway/reviews/security-review-14.2.md` "Resolution".
