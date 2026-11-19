@@ -1,6 +1,7 @@
 """Fake upstream provider for L2 tests: OpenAI Chat, OpenAI Responses and Anthropic Messages.
 
-Control per model with POST /_control: {"model", "status", "delay_ms", "headers", "body", "sse", "times"}.
+Control per model with POST /_control: {"model", "status", "delay_ms", "headers", "body", "sse", "times",
+"fail_every"}.
 `sse` is a recorded stream, a list of {"event", "data"}, replayed as-is for streamed requests.
 `times` (default unlimited) limits how many requests the rule answers; then the default 200 applies.
 GET /_requests returns every request received (path, headers, body); POST /_reset clears rules and log.
@@ -71,6 +72,10 @@ async def _apply(request: Request, dialect: str):
         await asyncio.sleep(rule["delay_ms"] / 1000)
     headers = rule.get("headers", {})
     status = rule.get("status", 200)
+    if rule.get("fail_every"):  # every n-th request of the rule fails with 500 (perf mixes, e.g. 20 = 5%)
+        rule["_n"] = rule.get("_n", 0) + 1
+        if rule["_n"] % rule["fail_every"] == 0:
+            status = 500
     if status != 200:
         return JSONResponse(
             rule.get("body") or {"error": {"message": f"fake {status}", "type": "fake"}}, status, headers
