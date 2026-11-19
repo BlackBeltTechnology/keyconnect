@@ -174,7 +174,7 @@ def test_p103_reservations_released_after_disconnects_and_errors(kc, fake):
 
 def test_p202_reservations_expire_with_replicas_killed(kc, fake):
     """P202 (7.53): 50 streamed requests/s for 60 min, 20% aborted by the client, one LiteLLM replica SIGKILLed every
-    10 min (a, b alternately; restarted by its restart policy): no live reservation 10 min after the load stops."""
+    10 min (a, b alternately; started again 5 s later): no live reservation 10 min after the load stops."""
     me = kc.user("me", "g")
     accounts = [kc.account(f"A{i}", me, "g", used_pct=0.0) for i in range(4)]
 
@@ -196,6 +196,9 @@ def test_p202_reservations_expire_with_replicas_killed(kc, fake):
             name = replicas[len(kills) % 2]
             subprocess.run(["docker", "kill", "--signal", "KILL", name], check=True, capture_output=True)
             kills.append(name)
+            # `docker kill` counts as a manual stop (no restart policy): the orchestrator's restart, 5 s later
+            time.sleep(5)
+            subprocess.run(["docker", "start", name], check=True, capture_output=True)
 
     def trim_fake_log() -> None:  # the fake provider keeps every request: reset it (and its rules) every 5 min
         while not stop.wait(300):
