@@ -233,6 +233,22 @@ The suite SHALL test the catalog conversion to LiteLLM's schema and SHALL check 
 - **WHEN** `/v1/models` reports a context window different from the one a LiteLLM replica uses for that model
 - **THEN** the drift test fails
 
+### Requirement: Scripted protocol round-trip suite
+The suite SHALL replay scripted pi-ai faux replies from the fake provider through KeyConnect to pi-ai in every routed dialect and family, plus seeded random conversations, LiteLLM's pinned-version provider cases and a fast plugin-level subset, and SHALL fail when what pi or the provider receives differs from what the other side sent, unless a documented clear error is returned. Every request MUST reach only the fake provider, never a real one.
+
+#### Scenario: Signed thinking over several turns
+- **WHEN** a scripted Claude reply with 3 signed thinking blocks and a tool call reaches pi over `openai-responses` and pi sends the next turn
+- **THEN** pi holds the 3 signatures byte-identical
+- **AND** the fake provider receives them byte-identical and in order
+
+#### Scenario: Item the client dialect cannot carry
+- **WHEN** a scripted reply holds an item with no form in pi's dialect
+- **THEN** pi receives the documented `keyconnect_unrepresentable_item` error instead of a reply without the item
+
+#### Scenario: Request aimed at a real provider
+- **WHEN** a suite deployment's `api_base` names a host other than the fake provider, or the fake's call log lacks a request the suite made
+- **THEN** the guard test fails
+
 ### Requirement: Nightly direct-versus-proxy parity
 A nightly job SHALL send the same requests directly to each provider and through the proxy and report any difference in returned items, reasoning or signatures.
 
