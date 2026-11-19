@@ -10,6 +10,7 @@ import time
 
 import httpx
 from kcstack import COMPOSE, LITELLM, PROXY, ROOT, wait_until
+from keyconnect_plugin.state import COPY_REFRESH_S
 
 N = 20
 INFERENCE = '"POST /v1/chat/completions'
@@ -31,6 +32,13 @@ def ready(service: str) -> int:
     return int(p.stdout.strip() or 0) if p.returncode == 0 else 0
 
 
+def alive(url: str) -> bool:
+    try:
+        return httpx.get(f"{url}/health/liveliness", timeout=3).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
 def served_by_b(since: float) -> int:
     logs = compose("logs", "--no-log-prefix", "--since", str(int(since)), "litellm-b", timeout=60).stdout
     return logs.count(INFERENCE)
@@ -50,12 +58,12 @@ def test_replica_started_without_the_ledger_gets_no_traffic_until_its_first_copy
     kc.account("A", me, "g")  # own account: replica a keeps serving it in degraded mode
     key = kc.key(me)
     assert ready("litellm") == 200 and ready("litellm-b") == 200
+    assert chat_via_caddy(key, kc.model) == 200
+    time.sleep(COPY_REFRESH_S + 2)  # replica a's in-memory copy now holds me and A (degraded mode serves from it)
     assert compose("stop", "redis-kc").returncode == 0
     try:
         assert compose("restart", "litellm-b").returncode == 0  # cold start while the ledger is down
-        assert wait_until(
-            lambda: httpx.get(f"{LITELLM['b']}/health/liveliness", timeout=3).status_code == 200, timeout=180
-        )
+        assert wait_until(lambda: alive(LITELLM["b"]), timeout=180)
         assert ready("litellm-b") == 503
         time.sleep(5)  # Caddy's 2 s health interval marks it down
         since = time.time() - 1
