@@ -401,7 +401,7 @@ paths where the mockup uses hash routes. The UI never names internal tooling.
   `kc*Class` hooks cannot restyle (Keycloak's `keycloak.v2` look and Keycloakify do not fit a plain JS
   web client). An L3 test visits each page.
 - **Sessions:** Authorization Code + PKCE through a backend-for-frontend; tokens stay on the server.
-  The BFF uses Authlib's OIDC client (httpx `AsyncOAuth2Client`, `authlib.jose`, `CodeIDToken`) for the
+  The BFF uses Authlib (its `OAuth2Client` sending through our httpx client, joserfc, `CodeIDToken`) for the
   authorize redirect, state, nonce and PKCE generation, the code exchange, refresh and every id-token and
   JWT check (RS256 only; iss, aud, azp, exp, iat, nonce, at_hash); KeyConnect code keeps only the login
   record, the cookies, JWKS caching and the session and gate logic. Authlib's Starlette integration is not

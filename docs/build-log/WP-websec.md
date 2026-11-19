@@ -1,5 +1,43 @@
 # WP-websec build log
 
+## Authlib sign-in run (slot 6; parent decisions: Authlib option 1, then option a)
+Ticked: 10.83, 10.84 (E3020 L2), 10.85 (E3021 L1). Commits `57dc0a1` (spec), `e35b138`, `b99d2db`, `bc38f5e`.
+- `security/oidc.py`: protocol and token checks are Authlib 1.9 (`authlib>=1.9,<1.10`, `joserfc>=1.8,<2`; PyJWT
+  dropped from keyconnect-api): `_Client` subclasses Authlib's framework-agnostic `OAuth2Client` and overrides only
+  `_fetch_token`/`_refresh_token` to send through our one `httpx.AsyncClient` (Authlib's own httpx integration
+  imports `httpx2` when present: only in the dev venv via litellm, so tests and the image would run different
+  HTTP stacks; `authlib.jose` is deprecated in 1.9, Authlib itself uses joserfc + `CodeIDToken`). Starlette
+  integration rejected: it keeps sign-in state in a client-side signed session cookie (our cookie rules forbid it).
+  State/nonce/PKCE (S256) generation, authorize URL, code/refresh/client-credentials requests (client_secret_post),
+  token-response and OAuth-error parsing, `CodeIDToken` (iss, aud contains client, azp, real-time exp, iat not in the
+  future, nonce, at_hash, auth_time when max_age) and joserfc RS256-only JWS are Authlib's. Ours: JWKS cache +
+  refetch throttle, login records, cookies, gate, back-channel logout. Unit test
+  `test_authlib_hooks_overridden_by_oidc_client_still_exist` fails if an Authlib upgrade renames the hooks.
+- `routes/web_auth.py`: record `kc:api:logintxn:{binding}.{state}` + pending set `kc:api:loginbind:{binding}` (new
+  key spec); `__Host-kc-login` holds only the binding (must look like one we issued) and is cleared by the callback
+  that ends the browser's last pending sign-in (L2 `test_sign_in_sets_only_the_session_cookie` asserted this and was
+  red since `998c7bb`).
+- Security review (security-hardening skill, STRIDE over the callback): spoofing/login CSRF: a foreign browser's
+  cookie never reaches another browser's record (E3020 L2/L1); tampering: PKCE S256 + nonce + at_hash bind code,
+  ID token and access token; new checks that the old code missed and now fail closed: `azp` mismatch with a
+  multi-audience token, `iat` in the future, `at_hash` mismatch (seen failing on the old code); `alg` none/HS256,
+  unknown kid, wrong iss/aud/nonce, expiry still refused (E3021, 11 cases, one generic 401, record consumed);
+  information disclosure: tokens still only in the sealed blob, no token in URLs/cookies (L1/L2 asserts); DoS:
+  one extra short-lived set per binding, still bounded by the `logins` cap; no new secrets or endpoints.
+- Results: `uv run pytest server` 997 passed, 1 failed (`test_release_realm.py::test_password_policy_and_brute_force_detection`
+  expects `length(12)`; pre-existing since `998c7bb` set the realm minimum to 8, not touched). ruff, ruff format,
+  mypy clean. L2 on slot 6 (`tests/integration/test_websec_*.py test_theme_*.py`, websec overlay): 82 passed,
+  1 skipped, 7 failed: `test_websec_downloads::test_installer_url_lives_five_minutes` and
+  `test_websec_perf::test_role_removal_reaches_kpi_scope_within_10s` fail only after `test_websec_outage` (pass alone),
+  the 5 `test_websec_alerts` fail even alone with the overlay env present (webhook receives nothing; not looked into,
+  no change of mine touches alerts). L3 `web.spec.ts websec.spec.ts` 95 passed / 7 skipped, `theme.spec.ts` 36 passed.
+- Staging: `ops/staging.sh up keycloak keyconnect-api`, sign-in with a throwaway user (deleted) lands on /metrics,
+  `/api/web/me` 200, only `__Host-kc-session` (Strict) left.
+### Re-run
+- `eval "$(ops/test-stack.sh env 6)"; docker compose -f ops/compose.yaml -f ops/compose.test.yaml -f tests/integration/websec_compose.yaml --profile replicas up -d --wait --build`
+- alerts alone: `docker compose ... up -d --wait --force-recreate keyconnect-api` (a test recreates api without the
+  overlay), then `uv run pytest tests/integration/test_websec_alerts.py`; downloads/perf: run them before `test_websec_outage.py`.
+
 ## Logout `jti` run (slot 6; one builder acting as WP-gateway, WP-sync, WP-websec)
 - Security review 14.2 L3 finished (`c12484c`): `backchannel_logout` requires a non-empty `jti` and accepts it
   once (`keys.api_logout_jti(jti=...)` = `kc:api:logoutjti:{jti}`, `SET NX EX 300`, outlives the 2-minute `iat`

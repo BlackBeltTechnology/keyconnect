@@ -1,5 +1,21 @@
 # WP-theme build log
 
+## Every Keycloak page run (slot 6, with WP-websec's Authlib run)
+Ticked: 11.44, 11.45 (F422). Commit `029e787`.
+- Overrides (parent=base kept): login-reset-password, login-update-password, login-config-totp, login-update-profile
+  (+ user-profile-commons), login-verify-email, terms, login-reset-otp, select-authenticator, webauthn-authenticate,
+  webauthn-register (inline script -> `js/webauthn-register.js` + base `webauthnRegister.js` copy), webauthn-error
+  (plain form), error, info, login-page-expired, logout-confirm, frontchannel-logout (redirect in login.js, hidden
+  iframes), code, delete-credential. Copy overrides (errorTitle, Sign out, Back to sign in, ...). Not reachable in
+  this realm and left to the class hooks: register, login-username/password, oauth-grant, IdP link pages, device
+  code, recovery codes, organizations, passkeys conditional, x509, saml-post-form, update-email.
+- Keycloak itself injects one inline `history.replaceState` script after POSTs (server-side, not the theme); the L3
+  allows exactly that one. VERIFY_EMAIL without SMTP first shows our error page; the page itself is reached by
+  re-opening the required action (L3 does both).
+- L3 `keycloak-pages.spec.ts`: 15 passed in 3 consecutive runs (light, dark, contrast), with theme.spec 51 passed.
+  Screenshots: test output dir per test (`tests/e2e/test-results/keycloak-pages-*/<page>.png`).
+- Re-run: `eval "$(ops/test-stack.sh env 6)"; KC_BASE_URL=http://localhost:$KEYCONNECT_HTTP_PORT npx --prefix tests/e2e playwright test -c tests/e2e keycloak-pages.spec.ts theme.spec.ts`
+
 ## Done (ticked)
 10.4, 10.23, 10.58, 11.26, 11.28, 11.43. Theme in `ops/keycloak/theme/keyconnect/` (see its `AGENTS.md`),
 L3 in `tests/e2e/theme.spec.ts`: 12 tests x 3 theme projects = 36 passing on slot 3.
