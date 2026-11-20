@@ -40,6 +40,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `db/migrations/versions/0002_wp_kpi_pinned.py` | WP-kpi: `request_events.pinned` (sticky hit rate denominator). |
 | `db/migrations/versions/0003_wp_kpi_rollup.py` | WP-kpi: `request_rollup` / `request_rollup_hist` (3600 s and 86400 s buckets), `kc_rollup_bin`, statement triggers on `request_events` insert/delete, backfill (P311). |
 | `db/migrations/versions/0004_api_key_names.py` | API keys: listed duplicate names per user renamed " (2)", " (3)"…, then partial unique index `uq_api_keys_user_name` (user_id, name) WHERE status <> 'revoked'. |
+| `db/migrations/versions/0005_account_plan.py` | Accounts: `plan_name` (detected plan; NULL not read yet, backfilled by the runner), `fee_by_owner`, `provider_email` (owner only). Expand only. |
 | `routes/__init__.py` | `ROUTERS` in mount order; route classes. |
 | `routes/common.py` | `StrictBody` (extra=forbid), `Unit`, `Plan`, `AccountStatus`, `Duration`, `Person`, `Group`, `Window`. |
 | `routes/public.py` | `GET /healthz` (live), `GET /api/public/config` (issuer, client ids, `API_VERSION`, `FEATURES`, minAppVersion, manifest URL). |
