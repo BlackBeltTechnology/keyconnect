@@ -217,6 +217,17 @@ Accounts SHALL list the user's own accounts, each with name, how it is shared in
 - **WHEN** an own account is shared with the group up to 60% and gives Ana 10%
 - **THEN** the row reads "Group can use it up to 60%, Ana gets 10%"
 
+### Requirement: Popover numbers stay current
+Besides reloading on server events, the popover SHALL reload its data every 60 seconds while it is shown, and at once when it is shown again after 60 seconds or more. It MUST NOT reload while hidden, during setup, or while a sheet, an expanded account, a rename or a focused field is open (a reload redraws the view); it reloads once that ends.
+
+#### Scenario: Usage changes while the popover is open
+- **WHEN** the server's 15-minute usage poll lowers an own account to 20% left while the popover stays open
+- **THEN** the row shows "20% left" within 60 seconds without any action
+
+#### Scenario: Sheet open
+- **WHEN** the Connect sheet is open for 3 minutes
+- **THEN** the popover does not reload until the sheet closes
+
 ### Requirement: No accounts yet
 With no own accounts and no gifts received, Accounts SHALL show "No accounts yet. Connect a subscription you pay for, or ask someone in <group> for some of their tokens." with one "Connect account" button.
 
