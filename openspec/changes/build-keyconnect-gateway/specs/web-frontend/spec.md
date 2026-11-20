@@ -285,7 +285,7 @@ For an admin in no group, the scopes "Me" and "My group" SHALL show "You have no
 - **THEN** the tab shows "Your account needs exactly one group" and selecting "All groups" shows every group's KPIs
 
 ### Requirement: Accounts tab split and value
-The Accounts tab usage bar SHALL split each window into owner, Gifts, Group and Outside KeyConnect with direct labels. Value this month SHALL be shown beside the subscription fee when the owner set one; when the fee is empty there is no "value vs fee" line.
+The Accounts tab usage bar SHALL split each window into owner, Gifts, Group and Outside KeyConnect with direct labels. Each row SHALL be titled with the account name, with the provider and the owner under it. Value this month SHALL be shown with "for $X fee" when the monthly fee is known (the detected plan's price or the owner's plan fee); when the fee is unknown it SHALL show "Value this month" alone.
 
 #### Scenario: Accounts tab split bar
 - **WHEN** the user opens the Accounts tab
@@ -295,9 +295,13 @@ The Accounts tab usage bar SHALL split each window into owner, Gifts, Group and 
 - **WHEN** a window's provider total is 40% and KeyConnect attributed 32% to the owner, gifts and group
 - **THEN** the Outside KeyConnect segment shows 8%
 
-#### Scenario: No fee set
-- **WHEN** the owner left the subscription fee empty at connect
+#### Scenario: No fee known
+- **WHEN** the account's plan is unknown and the owner set no plan fee
 - **THEN** the account shows Value this month with no "value vs fee" line
+
+#### Scenario: Fee from the detected plan
+- **WHEN** Ana's account named "Work" is a Claude Max plan
+- **THEN** its row reads "Work" with "Claude · Ana Lima" under it and its value shows "for $100.00 fee"
 
 ### Requirement: Loading, empty and error states
 Each metrics tab SHALL show skeleton panels while loading, an error state with a retry action when loading fails, and, when no requests exist in range, "No requests in this time range" with a "Show last 30 days" button.

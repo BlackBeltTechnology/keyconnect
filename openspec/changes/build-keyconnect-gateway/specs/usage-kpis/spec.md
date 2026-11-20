@@ -191,7 +191,7 @@ When the gateway retry spike passes, a request that failed on one account and su
 - **THEN** the API reports 41 errors and a failover count of 0, and the Reliability tab shows no failover count
 
 ### Requirement: Account quota KPIs
-For each account in scope the API SHALL return the owner, plan, status, every quota window with used percent, the split of that use between owner, gifts, group and outside KeyConnect, and the reset time. For dollar-plan accounts it SHALL return spend in the rolling 7 days against the weekly budget. It SHALL return list-price value used this month beside the subscription fee when the owner entered one; the fee is optional, and with no fee no value against fee line SHALL be returned.
+For each account in scope the API SHALL return the account and provider names, owner, plan, status, every quota window with used percent, the split of that use between owner, gifts, group and outside KeyConnect, and the reset time; for dollar-plan accounts the rolling 7-day spend against the weekly budget. It SHALL return list-price value used this month beside the monthly fee when known (detected plan price or owner's plan fee); with an unknown fee, no value against fee line.
 
 #### Scenario: Window split
 - **WHEN** a member requests Accounts KPIs for their Claude Max account whose 5h window is 72% used
@@ -209,8 +209,8 @@ For each account in scope the API SHALL return the owner, plan, status, every qu
 - **WHEN** a subscription account with a $200 monthly fee served requests worth $612 at list price this month
 - **THEN** the response reports value this month $612 for the $200 fee
 
-#### Scenario: Fee left empty at connect
-- **WHEN** the owner left the fee empty at connect
+#### Scenario: Unknown fee
+- **WHEN** the account's plan is unknown and the owner set no plan fee
 - **THEN** the response carries no value against fee line for that account
 
 #### Scenario: Dollar-plan account
