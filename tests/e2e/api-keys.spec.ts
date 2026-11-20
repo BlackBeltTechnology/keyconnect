@@ -3,6 +3,7 @@
 // list, also after a reload), and copy buttons flip in place without re-rendering the page.
 import { expect, signInAs, test } from "./fixtures";
 import type { Page } from "@playwright/test";
+import { env } from "./keycloak-admin";
 
 const keyPosts = (page: Page) => {
   const seen: string[] = [];
@@ -15,8 +16,8 @@ const modelsStatus = async (page: Page, secret: string) =>
 
 /** LiteLLM still has the key (`/key/info` with the master key on the test port; a deleted key is 404 or a deleted record). */
 async function inLiteLLM(secret: string): Promise<boolean> {
-  const r = await fetch(`http://127.0.0.1:${process.env.KC_PORT_LITELLM_A}/key/info?key=${encodeURIComponent(secret)}`, {
-    headers: { Authorization: `Bearer ${process.env.LITELLM_MASTER_KEY}` },
+  const r = await fetch(`http://127.0.0.1:${process.env.KC_PORT_LITELLM_A ?? 14000}/key/info?key=${encodeURIComponent(secret)}`, {
+    headers: { Authorization: `Bearer ${process.env.LITELLM_MASTER_KEY ?? env("LITELLM_MASTER_KEY")}` },
   });
   if (r.status !== 200) return false;
   const info = ((await r.json()) as { info?: { deleted_at?: string; status?: string } }).info ?? {};

@@ -64,7 +64,7 @@ def test_realm_password_policy_is_enforced(kc):
     }
     assert realm["bruteForceProtected"] is True and realm["failureFactor"] <= 10
     name = f"realm-pw-{uuid.uuid4().hex[:6]}"
-    for weak in ("short-pw-1", name):
+    for weak in ("short-1", name):  # 7 chars: under length(8)
         r = kc.post(
             "/users",
             json={

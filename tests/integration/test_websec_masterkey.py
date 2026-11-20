@@ -9,7 +9,7 @@ import subprocess
 
 from kcstack import COMPOSE, ROOT
 
-ALLOWED = {"litellm", "litellm-b", "keyconnect-api"}
+ALLOWED = {"litellm", "litellm-b", "keyconnect-api", "api-b", "api-c"}  # api-b/api-c: keyconnect-api replicas
 
 
 def run(*cmd: str) -> str:

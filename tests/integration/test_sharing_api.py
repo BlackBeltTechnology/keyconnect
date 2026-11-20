@@ -177,7 +177,8 @@ def test_asks_stay_inside_the_group(team, outsider):
         r = priya.ask(target)
         assert r.status_code == 404, r.text
         assert r.json()["error"]["type"] == "keyconnect_not_found"
-    assert outsider.events() == []
+    # its own membership.changed (joining its group) is not from the ask
+    assert [e for e in outsider.events() if e["type"] != "membership.changed"] == []
     assert state(foreign)["asks"] == []
 
 
