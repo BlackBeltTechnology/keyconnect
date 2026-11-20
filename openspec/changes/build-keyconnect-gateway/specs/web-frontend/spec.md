@@ -89,7 +89,7 @@ The API access page SHALL show the endpoint `https://<server>/v1` with a copy bu
 
 #### Scenario: Copy base URL
 - **WHEN** the user clicks "Copy base URL"
-- **THEN** `https://<server>/v1` is copied and a "Copied to clipboard" toast appears
+- **THEN** `https://<server>/v1` is copied and that button alone shows "Copied" for about 1.5 seconds (see "Copy feedback in place")
 
 #### Scenario: Model id format explained
 - **WHEN** the user reads the model list section
@@ -107,19 +107,35 @@ The API access page SHALL list each family that fails the `openai-responses` con
 - **THEN** the page shows "use chat completions for Kimi"
 
 ### Requirement: Personal API keys
-The API access page SHALL list the user's own API keys with name, key prefix, models, last used, status (Active or Revoked) and a Revoke action for active keys. "New key" MUST show the full key once, starting with `sk-kc-` (or LiteLLM's default `sk-` when the pinned version refuses custom key values, see identity), with "Copy it now, it won't be shown again."; afterwards only the prefix is shown.
+The API access page SHALL list the user's own API keys with name, key prefix, models, last used, status (Active or Suspended) and a Revoke action; revoked keys are deleted and MUST NOT be listed. "New key" MUST show the full key once, starting with `sk-kc-` (or LiteLLM's default `sk-` when the pinned version refuses custom key values, see identity), with "Copy it now, it won't be shown again."; afterwards only the prefix is shown.
 
 #### Scenario: Create a key
 - **WHEN** the user clicks "New key"
 - **THEN** a "Key created" message shows the full key starting with `sk-kc-` once with "Copy it now, it won't be shown again."
 - **AND** later views show only the key prefix
 
+### Requirement: One key per submit and unique key names
+One activation of the "New key" form (Enter, a click, a double click, Enter followed by a click) MUST create exactly one key: "Create key" is disabled and reads "Creating…" while the request is in flight. Key names SHALL be unique per user among listed keys, compared case-insensitively; a name in use MUST be refused with HTTP 409 (`keyconnect_conflict`) and the inline message "You already have a key with this name.", and nothing is issued.
+
+#### Scenario: Double submit creates one key
+- **WHEN** the user presses Enter in the Name field and then clicks "Create key" before the first answer arrives
+- **THEN** exactly one `POST /api/web/keys` is sent, "Create key" is disabled while it is pending, and one key is created
+
+#### Scenario: Name already in use
+- **WHEN** the user creates a key named "boti2" while a listed key "Boti2" exists
+- **THEN** the server answers 409 `keyconnect_conflict` without issuing a key and the dialog shows "You already have a key with this name." with "Create key" enabled again
+
 ### Requirement: Revoking a key
-Revoking a key SHALL block it in LiteLLM at once and invalidate LiteLLM's key cache so the key stops working on every LiteLLM replica within 60 seconds; the key is deleted in LiteLLM in the background. The page MUST show the key as Revoked only after the server confirmed the block and MUST say the key stops working within a minute.
+Revoking a key deletes it. Revoke SHALL first ask "Revoke key <name>? Tools using it stop working immediately." with Cancel and "Revoke key". Confirming SHALL block the key in LiteLLM at once and invalidate LiteLLM's key cache so it stops working on every LiteLLM replica within 60 seconds; the LiteLLM key is then deleted in the background. The page MUST remove the key from the list only after the server confirmed the block; a failure keeps it listed as Active.
 
 #### Scenario: Revoke a key
-- **WHEN** the user clicks Revoke on the key "laptop"
-- **THEN** the message "laptop stops working within a minute." appears and the key's status becomes Revoked
+- **WHEN** the user clicks Revoke on the key "laptop" and confirms "Revoke key laptop? Tools using it stop working immediately."
+- **THEN** the message "laptop no longer works and is deleted." appears and "laptop" is no longer listed
+- **AND** the LiteLLM key is deleted, not only blocked
+
+#### Scenario: Revoke cancelled
+- **WHEN** the user clicks Revoke on "laptop" and then Cancel
+- **THEN** no request is sent and "laptop" stays listed as Active
 
 #### Scenario: Revoked key refused on every replica
 - **WHEN** 60 seconds have passed since "laptop" was revoked and requests with it reach each of 2 LiteLLM replicas
@@ -135,6 +151,13 @@ Revoking a key SHALL block it in LiteLLM at once and invalidate LiteLLM's key ca
 #### Scenario: Claude Code snippet
 - **WHEN** the user selects Claude Code
 - **THEN** the snippet sets ANTHROPIC_BASE_URL to the server address without `/v1` and ANTHROPIC_AUTH_TOKEN to `$KEYCONNECT_API_KEY`
+
+### Requirement: Copy feedback in place
+Every copy button (copyable values on the API access and Desktop app pages, the new key in its dialog, the tool snippets) SHALL show its feedback in place: only that button switches its icon (and label, where it has one) to "Copied" for about 1.5 seconds. Copying MUST NOT re-render the page or dialog, shift the layout or move the focus; no toast is shown. A refused clipboard shows "Could not copy" and no "Copied".
+
+#### Scenario: Copy without re-render
+- **WHEN** the user clicks the "Set up a tool" Copy button
+- **THEN** the snippet is copied, that button alone reads "Copied" for about 1.5 seconds at the same size and position, the page's DOM nodes are kept and the focus stays on the button
 
 ### Requirement: Desktop app download page
 The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch, a "Download for <OS>" button with system requirements, and an "All downloads" table listing every installer of the current version (set in release-deployment) with file name, size and Download. Installer downloads on this page MUST use short-lived signed URLs from this server under `/downloads/<version>/`.

@@ -240,7 +240,7 @@ A KeyConnect API key deleted in LiteLLM SHALL be marked revoked in KeyConnect an
 
 #### Scenario: Admin deletes a member's key
 - **WHEN** an admin deletes Ben's key "laptop" in the admin site
-- **THEN** KeyConnect lists "laptop" as Revoked, notifies Ben and does not recreate the key
+- **THEN** KeyConnect marks "laptop" revoked (no longer listed), notifies Ben and does not recreate the key
 
 ### Requirement: Foreign objects are disabled
 Keys, teams or deployments created in LiteLLM outside KeyConnect SHALL be disabled at the next reconcile, logged and reported as an operator alert.

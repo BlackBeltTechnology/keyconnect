@@ -655,6 +655,11 @@ Implementation tasks first in each group, then one test task per `automated` sce
 - [x] 11.44 Restyle every Keycloak page the realm can show (required actions, reset password, select authenticator, error, info, page expired, logout confirm, security key setup) with the KeyConnect layout and components: override each `.ftl` the `kc*Class` hooks cannot restyle, no icon fonts, no PatternFly markup, no inline script or style; verify its tests below.
 - [x] 11.45 Test L3 frontend-quirk (test-plan #F422): web-frontend: Every Keycloak page uses the KeyConnect layout. input: realm with reset password, remember-me, OTP, WebAuthn and required actions set by kcadm; trigger: open each page Keycloak can show in light and dark; expect: KeyConnect card on each; 0 `i[class*="fa"]` and 0 `[class*="pf-"]` elements; every button and input has KeyConnect classes; 0 serious axe violations; screenshots attached. Harness: see `tests/e2e/theme.spec.ts`.
 
+<!-- fix/api-keys block -->
+- [x] 11.K1 Fix double key creation (root cause: no in-flight guard; the new-key form stayed submittable while `POST /api/web/keys` was pending, so Enter + click or a double click sent 2 POSTs): guard + disabled "Creating…" button; names unique per user (409 `keyconnect_conflict`, unique index `uq_api_keys_user_name`, migration 0004 renames existing duplicates). Tests: test-plan #FK01, #FK02, #FK03 (L1 web + API, L3 `api-keys.spec.ts`).
+- [x] 11.K2 Revoke = delete: confirm dialog, the key leaves the list (API excludes revoked rows; row + audit kept for reconcile and KPI history), LiteLLM `/key/delete` in the background, leftovers deleted by reconcile `pending_delete`. Tests: test-plan #FK04, F108, F302 updated.
+- [x] 11.K3 Copy feedback in place: copy buttons flip to "Copied" for 1.5 s without re-render (root cause of the blink: the "Copied to clipboard" toast called the full `render()`; toasts now redraw only `#toast-root`). Tests: test-plan #FK05, E411 updated.
+
 ## 12. Desktop app
 
 - [x] 12.1 Build the Tauri 2 shell (tray, popover, tray menu, open at login, bundled mockup view, strict CSP); verify its tests below.

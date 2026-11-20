@@ -110,7 +110,7 @@ A `keyconnect-admin` user SHALL be read-only in KeyConnect across groups: the "A
 
 #### Scenario: Admin edits in the LiteLLM admin site
 - **WHEN** an admin deletes Ben's key "laptop" of group "data" in the LiteLLM admin site
-- **THEN** LiteLLM accepts the deletion and KeyConnect lists "laptop" as Revoked at the next reconcile
+- **THEN** LiteLLM accepts the deletion and KeyConnect marks "laptop" revoked at the next reconcile (no longer listed)
 
 ### Requirement: An admin without a group can only read all groups
 An admin in no group SHALL get empty results with the message "You have no group" for usage scopes "me" and "group", SHALL be able to use scope "all", and SHALL NOT be able to create API keys or send model requests.
@@ -258,16 +258,23 @@ The full API key SHALL be shown to its owner exactly once, at creation, with the
 - **THEN** the response contains the key prefix and metadata but never the full key
 
 ### Requirement: Users can revoke their API keys
-A user SHALL be able to revoke any of their own active API keys. Revoking SHALL block the key in LiteLLM (`/key/block`) at once, invalidate LiteLLM's key cache and bust KeyConnect's 15-second `/key/info` cache on every keyconnect-api replica through Redis pub/sub, so the key stops working within 60 seconds everywhere; the key is deleted in LiteLLM in the background. The key SHALL be listed as "Revoked" only after the block succeeded.
+A user SHALL be able to revoke any of their own active API keys. Revoking SHALL block the key in LiteLLM (`/key/block`) at once, invalidate LiteLLM's key cache and bust KeyConnect's 15-second `/key/info` cache on every keyconnect-api replica through Redis pub/sub, so the key stops working within 60 seconds everywhere; the key is then deleted in LiteLLM in the background (reconcile deletes leftovers). It SHALL leave the user's key list only after the block succeeded.
 
 #### Scenario: Revoked key stops working on every replica
 - **WHEN** a user revokes the key named "laptop" in a stack with 2 LiteLLM replicas
 - **THEN** within 60 seconds model requests with that key are rejected with 401 on both replicas and `GET /v1/models` with it is rejected with 401
-- **AND** the key list shows "laptop" with status "Revoked" and no Revoke button
+- **AND** "laptop" is no longer in the key list and LiteLLM no longer has the key
 
 #### Scenario: Block fails during revocation
 - **WHEN** a user revokes a key while LiteLLM answers `/key/block` with an error
 - **THEN** the revocation fails with HTTP 503 and the key stays listed as "Active"
+
+### Requirement: Revoked keys keep their record
+KeyConnect SHALL keep a revoked key's row (name, hash, revoked time, status revoked) and its `key.revoke` audit event, so reconcile still recognises the key in LiteLLM and usage history stays attributed; KPIs read `request_events`, which carry the user, not the key. A revoked key's name MAY be used again.
+
+#### Scenario: Usage of a revoked key stays attributed
+- **WHEN** Ben revokes the key "laptop" after using it for requests
+- **THEN** the key is not listed, the `key.revoke` audit event exists, and Ben's KPIs still count those requests
 
 ### Requirement: Secrets stay out of images, clients and responses
 Provider credentials and API keys SHALL be encrypted at rest in KeyConnect's database and never returned by KeyConnect after creation. Deployment secrets (OIDC client secrets, database passwords, encryption keys, the event-listener HMAC secret, the benchmark key) SHALL come from the environment file or Docker secrets and SHALL NOT be built into images or installers. The desktop app SHALL hold no API keys.
