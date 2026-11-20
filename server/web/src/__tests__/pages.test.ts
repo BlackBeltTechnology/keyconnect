@@ -4,18 +4,75 @@ import { detectOS, verifyCommands } from "../views/download.js";
 import { DOWNLOADS } from "../api/mock.js";
 import { open, text, click, byText } from "./harness";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const stubClipboard = (writeText: (t: string) => Promise<void>) => Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 
-test("E411 Copy base URL copies https://<domain>/v1 and shows the toast", async () => {
-  const writeText = vi.fn();
-  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+test("E411 Copy base URL copies https://<domain>/v1 and only that button says Copied (no re-render)", async () => {
+  const writeText = vi.fn((_t: string) => Promise.resolve());
+  stubClipboard(writeText);
   await open("/api-access", { access: { base_url: "https://kc.test.example/v1", key_prefix: "sk-kc-", chat_completions_families: [] } });
-  await click(document.querySelector('[title="Copy base URL"]'));
+  const btn = document.querySelector('[title="Copy base URL"]') as HTMLButtonElement;
+  const main = document.querySelector("#app")!.firstElementChild;
+  const snippet = byText("button", /^Copy/) as HTMLButtonElement; // the tool snippet's labelled copy button
+  btn.focus();
+  await click(btn);
   expect(writeText).toHaveBeenCalledWith("https://kc.test.example/v1");
-  expect(text()).toContain("Copied to clipboard");
+  expect(document.querySelector("#app")!.firstElementChild).toBe(main); // same DOM nodes: nothing re-rendered
+  expect(document.querySelector('[title="Copied"]')).toBe(btn);
+  expect(btn.hasAttribute("data-copied")).toBe(true);
+  expect(btn.getAttribute("aria-label")).toBe("Copied");
+  expect(document.activeElement).toBe(btn); // focus kept
+  expect(snippet.hasAttribute("data-copied")).toBe(false); // the other copy buttons are untouched
+  expect(document.querySelectorAll("[data-copied]").length).toBe(1);
+  expect(document.querySelector(".toast")).toBeNull(); // no toast (a toast used to re-render the whole page)
   expect(text()).toContain("GET /v1/models");
-  expect(text()).toContain("anthropic/claude-sonnet-4-5");
-  vi.unstubAllGlobals();
+  await new Promise((r) => setTimeout(r, 1600));
+  expect(btn.hasAttribute("data-copied")).toBe(false);
+  expect(btn.getAttribute("aria-label")).toBe("Copy base URL");
+  expect(document.querySelector("#app")!.firstElementChild).toBe(main);
+});
+
+test("copy: tool snippet, the new key in its dialog and the Desktop app page copy in place", async () => {
+  const writeText = vi.fn((_t: string) => Promise.resolve());
+  stubClipboard(writeText);
+  await open("/api-access");
+  const main = document.querySelector("#app")!.firstElementChild;
+  const snippet = byText("button", /^Copy/) as HTMLButtonElement;
+  await click(snippet);
+  expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('"baseUrl": "https://keyconnect.example.com/v1"'));
+  expect(snippet.hasAttribute("data-copied")).toBe(true);
+  expect(snippet.getAttribute("aria-label")).toBe("Copied");
+  expect(document.querySelector("#app")!.firstElementChild).toBe(main);
+
+  await click(byText("button", "New key"));
+  (document.getElementById("key-name") as HTMLInputElement).value = "tablet";
+  document.getElementById("new-key-form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await new Promise((r) => setTimeout(r, 10));
+  const modal = document.querySelector(".modal");
+  const keyBtn = document.querySelector('[title="Copy key"]') as HTMLButtonElement;
+  keyBtn.focus();
+  await click(keyBtn);
+  expect(writeText).toHaveBeenLastCalledWith("sk-kc-N3w9xTqL2vR8mZ4pB7cY1dF6");
+  expect(document.querySelector(".modal")).toBe(modal);
+  expect(document.activeElement).toBe(keyBtn);
+  expect(keyBtn.hasAttribute("data-copied")).toBe(true);
+
+  await open("/download");
+  const page = document.querySelector("#app")!.firstElementChild;
+  const server = document.querySelector('[title="Copy server address"]') as HTMLButtonElement;
+  await click(server);
+  expect(server.hasAttribute("data-copied")).toBe(true);
+  expect(document.querySelectorAll("[data-copied]").length).toBe(1);
+  expect(document.querySelector("#app")!.firstElementChild).toBe(page);
+});
+
+test("copy: a refused clipboard says so and does not claim Copied", async () => {
+  stubClipboard(() => Promise.reject(new Error("denied")));
+  await open("/api-access");
+  const btn = document.querySelector('[title="Copy base URL"]') as HTMLButtonElement;
+  await click(btn);
+  expect(btn.hasAttribute("data-copied")).toBe(false);
+  expect(text()).toContain("Could not copy");
 });
 
 test("E412 families failing openai-responses are listed for chat completions and excluded from the recommendation", async () => {
@@ -30,7 +87,7 @@ test("E412 families failing openai-responses are listed for chat completions and
 test("E413 new key: full key shown once in the dialog, the list shows only prefixes afterwards", async () => {
   const mock = await open("/api-access");
   await click(byText("button", "New key"));
-  (document.getElementById("key-name") as HTMLInputElement).value = "ci";
+  (document.getElementById("key-name") as HTMLInputElement).value = "build-server";
   document.getElementById("new-key-form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   await new Promise((r) => setTimeout(r, 10));
   const dialog = document.querySelector(".modal")!.textContent!;
@@ -45,21 +102,81 @@ test("E413 new key: full key shown once in the dialog, the list shows only prefi
   expect(mock.state.calls.filter((c) => c === "GET /api/web/keys").length).toBe(2);
 });
 
-test("revoke: success says within a minute and shows Revoked; X401 failure keeps the key Active", async () => {
-  const mock = await open("/api-access");
-  const row = () => byText("tr", /^laptop/)!;
-  await click(row().querySelector('[data-action="api-revoke"]'));
-  await new Promise((r) => setTimeout(r, 10));
-  expect(text()).toContain("laptop stops working within a minute.");
-  expect(row().textContent).toContain("Revoked");
-  expect(mock.state.calls).toContain("DELETE /api/web/keys/k-1");
+const submitNewKey = (name: string) => {
+  (document.getElementById("key-name") as HTMLInputElement).value = name;
+  document.getElementById("new-key-form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+};
+const createBtn = () => document.querySelector('button[form="new-key-form"]') as HTMLButtonElement;
+const posts = (mock: { state: { calls: string[] } }) => mock.state.calls.filter((c) => c === "POST /api/web/keys").length;
 
-  await open("/api-access", { revokeKey: () => ({ status: 502, body: { error: { type: "keyconnect_upstream", message: "LiteLLM 500" } } }) });
-  await click(row().querySelector('[data-action="api-revoke"]'));
+test("new key: one submit = one POST; Create key is disabled while pending, a second submit or click is ignored", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const mock = await open("/api-access", { createKey: () => gate.then(() => undefined) });
+  await click(byText("button", "New key"));
+  submitNewKey("Boti2");
+  await new Promise((r) => setTimeout(r, 0));
+  expect(posts(mock)).toBe(1);
+  expect(createBtn().disabled).toBe(true);
+  expect(createBtn().textContent).toContain("Creating");
+  submitNewKey("Boti2"); // Enter again
+  createBtn().click(); // and a click on the (disabled) button
+  await new Promise((r) => setTimeout(r, 0));
+  expect(posts(mock)).toBe(1);
+  release();
   await new Promise((r) => setTimeout(r, 10));
-  expect(text()).not.toContain("laptop stops working within a minute.");
+  expect(posts(mock)).toBe(1);
+  expect(document.querySelector(".modal")!.textContent).toContain("Key created");
+});
+
+test("new key: a name already in use answers 409 and shows an inline message; the button is enabled again", async () => {
+  const mock = await open("/api-access");
+  await click(byText("button", "New key"));
+  submitNewKey("CI");
+  await new Promise((r) => setTimeout(r, 10));
+  expect(posts(mock)).toBe(1);
+  expect(document.querySelector(".modal")!.textContent).toContain("You already have a key with this name.");
+  expect(createBtn().disabled).toBe(false);
+  expect((document.getElementById("key-name") as HTMLInputElement).value).toBe("CI");
+});
+
+test("keys list: revoked keys are not listed", async () => {
+  await open("/api-access"); // the mock still serves a revoked key (an older server)
+  expect(text()).toContain("laptop");
+  expect(text()).not.toContain("old-desktop");
+  expect(text()).not.toContain("Revoked");
+});
+
+test("revoke: confirm dialog first; Cancel changes nothing; Revoke deletes and the key leaves the list", async () => {
+  const mock = await open("/api-access");
+  const row = () => byText("tr", /^laptop/);
+  await click(row()!.querySelector('[data-action="api-revoke"]'));
+  const dialog = document.querySelector(".modal")!;
+  expect(dialog.textContent).toContain("Revoke key laptop?");
+  expect(dialog.textContent).toContain("Tools using it stop working immediately.");
+  expect(mock.state.calls.some((c) => c.startsWith("DELETE"))).toBe(false);
+  await click(byText(".modal button", "Cancel"));
+  expect(document.querySelector(".modal")).toBeNull();
+  expect(mock.state.calls.some((c) => c.startsWith("DELETE"))).toBe(false);
+
+  await click(row()!.querySelector('[data-action="api-revoke"]'));
+  await click(byText(".modal button", "Revoke key"));
+  await new Promise((r) => setTimeout(r, 10));
+  expect(mock.state.calls.filter((c) => c === "DELETE /api/web/keys/k-1").length).toBe(1);
+  expect(document.querySelector(".modal")).toBeNull();
+  expect(text()).toContain("Key revoked");
+  expect(row()).toBeNull();
+  expect(text()).toContain("ci");
+});
+
+test("revoke: X401 failure keeps the key listed and says nothing changed", async () => {
+  await open("/api-access", { revokeKey: () => ({ status: 502, body: { error: { type: "keyconnect_upstream", message: "LiteLLM 500" } } }) });
+  const row = () => byText("tr", /^laptop/);
+  await click(row()!.querySelector('[data-action="api-revoke"]'));
+  await click(byText(".modal button", "Revoke key"));
+  await new Promise((r) => setTimeout(r, 10));
   expect(text()).toContain("Could not revoke the key");
-  expect(row().textContent).toContain("Active");
+  expect(row()!.textContent).toContain("Active");
 });
 
 test("E417/E4012 OS detection: macOS both CPUs, Windows ARM64, Linux aarch64, phones and ChromeOS", () => {

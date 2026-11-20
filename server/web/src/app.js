@@ -99,7 +99,7 @@ export function render() {
   document.title = `${r.title} · KeyConnect`;
   root.innerHTML = toString(shell(r, r.view({ state, page: state.page })));
   document.getElementById("overlay-root").innerHTML = state.overlay ? toString(state.overlay()) : "";
-  document.getElementById("toast-root").innerHTML = toString(html`${state.toasts.map((t) => html`<div class="toast" role="status">${icon(t.icon || "circle-check")}<div class="grow"><strong>${t.title}</strong>${t.body ? html`<div class="muted">${t.body}</div>` : ""}</div></div>`)}`);
+  renderToasts();
   applyStyles(document.body);
   requestAnimationFrame(mountCharts);
   if (state.overlay) document.querySelector(".modal, .drawer")?.querySelector("input, select, button:not([data-action='close-overlay'])")?.focus();
@@ -146,9 +146,28 @@ function start() {
 let onClose = null;
 export const openOverlay = (fn, closed = null) => { state.overlay = fn; onClose = closed; render(); };
 export const closeOverlay = () => { state.overlay = null; const fn = onClose; onClose = null; render(); fn?.(); };
+/** Toasts redraw only #toast-root: a full render() would rebuild the page (flicker, focus and scroll lost). */
+function renderToasts() {
+  document.getElementById("toast-root").innerHTML = toString(html`${state.toasts.map((t) => html`<div class="toast" role="status">${icon(t.icon || "circle-check")}<div class="grow"><strong>${t.title}</strong>${t.body ? html`<div class="muted">${t.body}</div>` : ""}</div></div>`)}`);
+}
 export const toast = (title, body, ic) => {
-  const t = { title, body, icon: ic }; state.toasts.push(t); render();
-  setTimeout(() => { state.toasts = state.toasts.filter((x) => x !== t); render(); }, 5000);
+  const t = { title, body, icon: ic }; state.toasts.push(t); renderToasts();
+  setTimeout(() => { state.toasts = state.toasts.filter((x) => x !== t); renderToasts(); }, 5000);
+};
+
+/** Copy feedback in place (components/ui.js copyButton): only this button flips to "Copied" for 1.5 s. */
+const COPIED_MS = 1500;
+const copy = async (el) => {
+  try {
+    if (!navigator.clipboard) throw new Error("no clipboard");
+    await navigator.clipboard.writeText(el.dataset.copy);
+  } catch {
+    toast("Could not copy", "Select the text and copy it yourself.", "alert-triangle"); return;
+  }
+  const label = el.dataset.label ?? (el.dataset.label = el.getAttribute("aria-label") || "Copy");
+  clearTimeout(el.copiedTimer);
+  el.setAttribute("data-copied", ""); el.setAttribute("aria-label", "Copied"); el.title = "Copied";
+  el.copiedTimer = setTimeout(() => { el.removeAttribute("data-copied"); el.setAttribute("aria-label", label); el.title = label; }, COPIED_MS);
 };
 
 /** Account menu: desktop app sessions (Keycloak offline sessions of the desktop client): label and last use only. */
@@ -173,7 +192,7 @@ const ACTIONS = {
   "device-revoke": async (el) => {
     const d = state.ui.devices.find((x) => x.id === el.dataset.id);
     try { await api.revokeDevice(d.id); } catch { toast("Could not revoke the device", "Nothing was changed. Try again.", "alert-triangle"); return; }
-    state.ui.devices = state.ui.devices.filter((x) => x !== d);
+    state.ui.devices = state.ui.devices.filter((x) => x !== d); render();
     toast("Device signed out", `${d.label} stops working within 5 minutes and must sign in again.`, "circle-x");
   },
   "toggle-nav": () => { state.nav = state.nav === "open" ? "closed" : "open"; render(); },
@@ -182,7 +201,7 @@ const ACTIONS = {
   range: (el) => { state.range = el.dataset.value; load(); },
   refresh: () => load(),
   retry: () => load(),
-  copy: (el) => { navigator.clipboard?.writeText(el.dataset.copy); toast("Copied to clipboard"); },
+  copy,
   "sign-out": async () => { const r = await api.logout(); browser.go(r.end_session_url); },
 };
 

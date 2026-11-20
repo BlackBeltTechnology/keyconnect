@@ -118,15 +118,19 @@ export function createMock(overrides = {}) {
     }
     if (method === "GET" && p === "/api/web/access") return json(200, state.access);
     if (method === "GET" && p === "/api/web/keys") return json(200, state.keys);
-    if (method === "POST" && p === "/api/web/keys") {
+    if (method === "POST" && p === "/api/web/keys") return pick("createKey", body, () => {
+      // names are unique per user among listed (non-revoked) keys, case-insensitive (server: 409 keyconnect_conflict)
+      if (state.keys.some((k) => k.status !== "revoked" && k.name.toLowerCase() === body.name.toLowerCase())) {
+        return err(409, "keyconnect_conflict", `You already have a key named ${body.name}`);
+      }
       const k = { id: `k-${state.keys.length + 1}`, name: body.name, prefix: "sk-kc-N3w9", status: "active", models: "All models of your group", created_at: iso(0), last_used_at: null };
       state.keys = [k, ...state.keys];
       return json(201, { ...k, secret: "sk-kc-N3w9xTqL2vR8mZ4pB7cY1dF6" });
-    }
+    });
     if (method === "DELETE" && p.startsWith("/api/web/keys/")) {
       const o = overrides.revokeKey; if (o) return o(q);
       const id = decodeURIComponent(p.split("/").pop());
-      state.keys = state.keys.map((k) => (k.id === id ? { ...k, status: "revoked" } : k));
+      state.keys = state.keys.filter((k) => k.id !== id); // revoke deletes the key; it leaves the list
       return json(204, null);
     }
     if (method === "GET" && p === "/api/web/downloads") return pick("downloads", q, () => json(200, DOWNLOADS));
