@@ -271,3 +271,38 @@ is bounded (`head -c 1MiB`). The user then PAUSED Docker use (L1 only) — do no
 - `ruff format --check server` flags pre-existing files (`db/models.py`, `settings.py`, `test_db.py`,
   `test_migrations.py`); not touched (others' in-flight edits).
 - Keycloak in a slot was OOM-killed once at start (host memory); a second `up --wait` fixed it.
+
+## Run 6 — GitHub CI and release pipeline (user request; first GitHub runs)
+### CI fixes (first ever run of ci.yml on GitHub)
+- `secrets`: gitleaks-action needs a paid `GITLEAKS_LICENSE` on organisation accounts -> free gitleaks 8.30.1 binary,
+  sha256-pinned, `gitleaks git --config .gitleaks.toml` over the full history.
+- `release` (tests/release): `image_secret_scan.py` scanned small tar members raw *and* as layers, so a third-party
+  test key inside an uncompressed OCI layer blob was reported; small tars are now read as layers only.
+- `unit`: `backup.sh prune` tests ran `sh` = dash on Ubuntu (no `pipefail`); the image uses busybox ash -> tests run
+  bash. Out of disk (debug + release Tauri builds) -> free preinstalled SDKs, `CARGO_PROFILE_DEV_DEBUG=0`.
+- `stack`: desktop L2 tests build `l2_driver` (needed Rust + WebKit); the suite runs > 2 h on one runner -> 5-part
+  matrix (4 L2 shards + `checks`). L2 failures seen in the cancelled first runs (no tracebacks yet): desktop_accounts,
+  desktop_loopback, desktop_sharing, desktop_switch, gateway_concurrency, gateway_faults, gateway_models,
+  gateway_perf, gateway_rehydrate -> diagnose from the sharded run's `l2-junit.xml` (`stack-logs-<part>`).
+- ghcr repository names must be lower case (org `BlackBeltTechnology`): release/deploy/ci lower-case the owner.
+### Release pipeline
+- `_desktop-build.yml` (reusable, 6 native legs, `legs` filter, sign-if-secrets, smoke + package checks),
+  `ci-desktop.yml` (dispatch, unsigned `-ci.<run>`), `nightly.yml` (schedule commented out), `release.yml` calls it
+  (`signing: true`), no live conformance in a release, unsigned parts labelled in title/notes, `--prerelease` for
+  `-` versions; `deploy.yml` (workflow_run after release + dispatch, env `production`, cosign verify, Hetzner TODO).
+- Names: `KeyConnect-<v>-<arch>.dmg|.app.tar.gz|.AppImage`, `KeyConnect-Setup-<v>-<arch>.exe`,
+  `KeyConnect-<v>-<arch>-portable.zip`, `keyconnect_<v>_<amd64|arm64>.deb`; api manifest/downloads, web page, tests.
+- Tauri updater keypair generated: public key in `client/src-tauri/tauri.conf.json`; private key + password in
+  `~/.keyconnect-release/` (600) and as `release` environment secrets `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)`.
+  Environment `release`: deployment policy tags `v*`. Environment `production` created (no secrets yet).
+- Desktop legs verified on wip/desktop: macOS arm64 + x64 (ad-hoc, codesign strict, minos 11.0, DMG launch),
+  Windows x64 + arm64 (NSIS install/branding/launch/uninstall; upgrade skipped without a release).
+- Portable .zip: the raw exe has no Tauri bundle type, so its updater runs the NSIS Setup (becomes an installed
+  copy); consider treating an unknown bundle like .deb (notice only) — product decision, not changed.
+### Next
+1. Sharded CI green on develop (fix the L2 failures; product-code changes need the parent's OK), then fast-forward
+   `master` to develop (`git push origin develop:master`).
+2. Tag `v0.1.0-rc.1` on master, watch release.yml, fix until a prerelease with 10 installers + 6 update files +
+   images exists; confirm deploy.yml ran its TODO path; tick 13.54-13.56. Delete failed tags with
+   `gh release delete --cleanup-tag`.
+3. Delete branch `wip/desktop` (temporary push trigger for ci-desktop).
