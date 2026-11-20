@@ -1,4 +1,5 @@
-"""L2: the `keyconnect` realm export imported at Keycloak start (tasks 5.1, 5.16).
+"""L2: the `keyconnect` realm export imported at Keycloak start (tasks 5.1, 5.16) and applied to a running realm by
+realm-sync (keycloak-config-cli); passkeys as the main sign-in.
 
 Reads the realm through the Keycloak admin API (bootstrap admin of `master`, test port only).
 """
@@ -9,12 +10,13 @@ import html
 import json
 import re
 import secrets
+import subprocess
 import uuid
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from kcstack import KEYCLOAK_ADMIN, PROXY
+from kcstack import COMPOSE, KEYCLOAK_ADMIN, PROXY, ROOT
 
 REALM = "keyconnect"
 CLIENTS = ("kc-web", "kc-desktop", "kc-gate", "litellm-admin", "kc-sync")
@@ -22,6 +24,11 @@ CLIENTS = ("kc-web", "kc-desktop", "kc-gate", "litellm-admin", "kc-sync")
 
 @pytest.fixture(scope="module")
 def kc(stack) -> httpx.Client:
+    return _admin(stack)
+
+
+def _admin(stack) -> httpx.Client:
+    """Admin API client (master admin token, valid 60 s)."""
     tok = httpx.post(
         f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
         data={
@@ -64,7 +71,7 @@ def test_realm_password_policy_is_enforced(kc):
     }
     assert realm["bruteForceProtected"] is True and realm["failureFactor"] <= 10
     name = f"realm-pw-{uuid.uuid4().hex[:6]}"
-    for weak in ("short-pw-1", name):
+    for weak in ("short-1", name):  # under 8 characters; the username
         r = kc.post(
             "/users",
             json={
@@ -196,3 +203,106 @@ def test_desktop_access_token_carries_sub(kc):
     claims = _desktop_access_token(kc)
     assert claims.get("sub") and claims["azp"] == "kc-desktop"
     assert claims.get("email", "").endswith("@test.invalid")
+
+
+# --- Passkeys (main sign-in) and realm-sync: the shipped realm file applied to a running realm ---
+
+CHECKSUM = "de.adorsys.keycloak.config.import-checksum-default"
+
+
+def _tree(kc: httpx.Client) -> list[tuple]:
+    """The `keyconnect browser` flow: (depth, authenticator or sub-flow, requirement, config) in order."""
+    out = []
+    for e in kc.get("/authentication/flows/keyconnect%20browser/executions").json():
+        cfg = e.get("authenticationConfig")
+        conf = kc.get(f"/authentication/config/{cfg}").json()["config"] if cfg else None
+        out.append((e["level"], e.get("providerId") or e["displayName"], e["requirement"], conf))
+    return out
+
+
+def test_passkeys_on_with_the_step_up_flow(kc):
+    """Passkeys are Keycloak's own (passwordless policy, passkeys on, autofill on the sign-in form): user verification
+    and a discoverable key required, RP ID = the configured domain. A passkey skips both second-factor steps (level 2
+    on its own); after a password, OTP if configured, and level 2 needs OTP or a passkey."""
+    realm = kc.get("").json()
+    assert realm["webAuthnPolicyPasswordlessPasskeysEnabled"] is True
+    assert realm["webAuthnPolicyPasswordlessUserVerificationRequirement"] == "required"
+    assert realm["webAuthnPolicyPasswordlessResidentKey"] == "required"
+    assert realm["webAuthnPolicyPasswordlessRpId"] == urlsplit(PROXY).hostname
+    assert kc.get("/authentication/required-actions/webauthn-register-passwordless").json()["enabled"] is True
+    no_passkey = {"credentials": "webauthn-passwordless", "included": "false"}
+    tree = _tree(kc)
+    assert (3, "conditional-credential", "REQUIRED", no_passkey) in tree  # level 1: OTP only after a password
+    either = {"credentials": "webauthn-passwordless##otp", "included": "false"}
+    i = tree.index((2, "keyconnect level 2 done", "CONDITIONAL", None))
+    assert tree[i + 1 : i + 11] == [
+        (3, "conditional-credential", "REQUIRED", {**either, "included": "true"}),
+        (3, "allow-access-authenticator", "REQUIRED", None),
+        (2, "keyconnect level 2 factor", "CONDITIONAL", None),
+        (3, "conditional-credential", "REQUIRED", either),
+        (3, "conditional-user-configured", "REQUIRED", None),
+        (3, "auth-otp-form", "ALTERNATIVE", None),
+        (3, "webauthn-authenticator-passwordless", "ALTERNATIVE", None),
+        (2, "keyconnect level 2 enrol", "CONDITIONAL", None),
+        (3, "conditional-credential", "REQUIRED", either),
+        (3, "auth-otp-form", "REQUIRED", None),
+    ]
+
+
+def _realm_sync() -> None:
+    subprocess.run([*COMPOSE, "run", "--rm", "--no-deps", "realm-sync"], check=True, cwd=ROOT, capture_output=True)
+
+
+def _snapshot(kc: httpx.Client, uid: str) -> dict:
+    return {
+        "realm": kc.get("").json(),
+        "flow": kc.get("/authentication/flows/keyconnect%20browser/executions").json(),
+        "user": kc.get(f"/users/{uid}").json(),
+        "credentials": kc.get(f"/users/{uid}/credentials").json(),
+        "groups": kc.get(f"/users/{uid}/groups").json(),
+    }
+
+
+def test_realm_sync_updates_an_existing_realm_and_keeps_its_users(stack):
+    """An existing realm (Keycloak imports the file only on its first start) from before passkeys, with a user in a
+    group: realm-sync (keycloak-config-cli, run on every `up`) brings the policy and flow, the user, its password and
+    group stay; a second run changes nothing."""
+    kc = _admin(stack)
+    name = f"realm-sync-{uuid.uuid4().hex[:6]}"
+    made = kc.post(
+        "/users",
+        json={
+            "username": name,
+            "enabled": True,
+            "email": f"{name}@test.invalid",
+            "firstName": "Ana",
+            "lastName": "Test",
+            "credentials": [{"type": "password", "value": "pw-Realm-sync-1", "temporary": False}],
+        },
+    )
+    made.raise_for_status()
+    uid = made.headers["Location"].rsplit("/", 1)[1]
+    kc.post("/groups", json={"name": f"{name}-team"}).raise_for_status()
+    gid = kc.get("/groups", params={"search": f"{name}-team", "exact": "true"}).json()[0]["id"]
+    kc.put(f"/users/{uid}/groups/{gid}").raise_for_status()
+    # the realm as an older release left it: passkeys off, no level 2 passkey step, another file's checksum
+    realm = kc.get("").json()
+    realm["attributes"][CHECKSUM] = "an-older-realm-file"
+    kc.put("", json={**realm, "webAuthnPolicyPasswordlessPasskeysEnabled": False}).raise_for_status()
+    flow = kc.get("/authentication/flows/keyconnect%20browser/executions").json()
+    step = next(e for e in flow if e["displayName"] == "keyconnect level 2 factor")
+    kc.delete(f"/authentication/executions/{step['id']}").raise_for_status()
+    before = _snapshot(kc, uid)
+    assert before["realm"]["webAuthnPolicyPasswordlessPasskeysEnabled"] is False
+
+    _realm_sync()
+    kc = _admin(stack)  # a run outlasts the admin token
+    after = _snapshot(kc, uid)
+    assert after["realm"]["webAuthnPolicyPasswordlessPasskeysEnabled"] is True
+    assert (2, "keyconnect level 2 factor", "CONDITIONAL", None) in _tree(kc)
+    assert after["user"] == before["user"] and after["credentials"] == before["credentials"]
+    assert [g["id"] for g in after["groups"]] == [gid]
+    assert kc.get(f"/groups/{gid}").status_code == 200
+
+    _realm_sync()  # unchanged file: nothing to do
+    assert _snapshot(_admin(stack), uid) == after

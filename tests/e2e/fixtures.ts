@@ -1,6 +1,6 @@
 // Shared L3 fixtures. `signedIn` gives a page whose browser context has a real web session: it signs in through
 // `/api/web/auth/login` and the KeyConnect login page (user ana of global-setup.ts) and ends on /metrics.
-// `signInAs` does the same for any page. `expectAccessible` runs axe.
+// `signInAs` does the same for any page (skipping Keycloak's passkey offer: `skipPasskeyOffer`). `expectAccessible` runs axe.
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page } from "@playwright/test";
 import { connect } from "node:net";
@@ -18,6 +18,11 @@ export function resetSigninLimit(): Promise<void> {
   });
 }
 
+/** After a fresh password sign-in in the web client Keycloak offers a passkey ("Add a passkey"): "Not now". */
+export async function skipPasskeyOffer(page: Page) {
+  await page.locator("#cancelWebAuthnAIA").click();
+}
+
 export async function signInAs(page: Page, user: { username: string; password: string } = USER, path = "/metrics") {
   await resetSigninLimit();
   await page.goto(path);
@@ -25,6 +30,7 @@ export async function signInAs(page: Page, user: { username: string; password: s
   await page.locator("#username").fill(user.username);
   await page.locator("#password").fill(user.password);
   await page.locator("#kc-login").click();
+  await skipPasskeyOffer(page);
   await page.waitForURL((u) => u.pathname === path);
   await expect(page.locator("main h1")).toBeVisible();
 }

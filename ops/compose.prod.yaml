@@ -64,6 +64,12 @@ services:
       <<: *health
       start_period: 180s
 
+  realm-sync:  # same placeholders as keycloak's import
+    environment:
+      KC_REALM_SCHEME: https
+      KC_REALM_HOST: ${KEYCONNECT_DOMAIN:?}${KEYCONNECT_HTTPS_PORT:+:${KEYCONNECT_HTTPS_PORT}}
+      KC_REALM_PUBLIC_URL: https://${KEYCONNECT_DOMAIN:?}${KEYCONNECT_HTTPS_PORT:+:${KEYCONNECT_HTTPS_PORT}}
+
   postgres:
     healthcheck:
       <<: *health

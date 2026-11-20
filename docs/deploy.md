@@ -88,7 +88,7 @@ kc update users/$UID_/groups/$GID -r keyconnect -n
 ```
 
 Alice signs in at `https://<domain>`, sets her password and an authenticator app (the admin hosts require a
-second factor). From now on admins manage users and groups in the Keycloak console at
+second factor: a passkey or an authenticator app code; users add a passkey as in `docs/passkeys.md`). From now on admins manage users and groups in the Keycloak console at
 `https://kcadmin.<domain>/auth/admin/keyconnect/console/` and the LiteLLM admin site at `https://gateway.<domain>`,
 both behind KeyConnect's admin gate (`keyconnect-admin` role, second factor, at most 5 LiteLLM admin seats in grant
 order). Then remove the temporary master admin: `kc delete users/<id> -r master`.
@@ -135,10 +135,14 @@ own status and message.
    Postgres backup with the running `backup` service, pulls and restarts (`up -d --wait`; `migrate` finishes before
    keyconnect-api starts). If a signature does not verify or the backup fails (for example a full backup path),
    it stops before pulling and the running version stays as it is. KeyConnect has no admin updates page.
-3. Keycloak imports the shipped realm only on first start. Realm settings added in later versions are applied by
-   hand on `kcadmin.<domain>` (realm `keyconnect`): since the security review 14.2 fixes, Authentication → Policies →
-   Password policy `length(8) and notUsername and notEmail and passwordHistory(3)`, and Realm settings → Security
-   defenses → Brute force detection on, temporary lockout, 10 failures.
+3. Keycloak imports the shipped realm only on first start. Realm settings added in later versions (flows,
+   policies, clients, roles, required actions; for example the password policy and brute force detection of the
+   security review 14.2 fixes, or the passkey policy and step-up flow) reach an existing realm by themselves: on
+   every `up` the one-shot `realm-sync` service (keycloak-config-cli, pinned by digest) applies
+   `ops/keycloak/realm/keyconnect-realm.json` after Keycloak is healthy, and the proxy starts only after it
+   succeeded. It never deletes users, groups or anything that is not in the file, and an unchanged file changes
+   nothing. If it fails, `docker compose logs realm-sync` names the setting. A setting you changed by hand in the
+   console that the file also sets is reset to the file's value on the next `up`.
 
 Desktop apps update themselves from `https://<domain>/updates/latest.json` (signed update files); raise
 `KEYCONNECT_MIN_APP_VERSION` to force older apps to update.

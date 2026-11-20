@@ -38,7 +38,8 @@ async def test_two_tabs_of_one_browser_both_finish_sign_in(ws, client, keycloak,
     b = await client.get("/api/web/auth/login", headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}"})
     assert ws.cookie_of(b, sessions.LOGIN_COOKIE)["value"] == login  # same browser binding, not replaced
     for start, target, last in ((b, "/metrics", False), (a, "/metrics/cost", True)):
-        code, state = keycloak.authorize(start.headers["location"], "u-ana")
+        # an SSO sign-in (not fresh): no passkey offer in between
+        code, state = keycloak.authorize(start.headers["location"], "u-ana", auth_time=int(time.time()) - 600)
         done = await client.get(
             "/api/web/auth/callback",
             params={"code": code, "state": state},
@@ -514,3 +515,58 @@ def test_authlib_hooks_overridden_by_oidc_client_still_exist():
     assert "self._refresh_token(" in inspect.getsource(OAuth2Client.refresh_token)
     for used in ("create_authorization_url", "parse_response_token", "client_auth"):
         assert callable(getattr(OAuth2Client, used, None)), used
+
+
+# --- Passkeys: Keycloak offers a passkey after a fresh browser sign-in (application-initiated action) ---
+
+PASSKEY_OFFER = "webauthn-register-passwordless:skip_if_exists"
+NAV = {"sec-fetch-mode": "navigate"}
+
+
+async def _callback(client, keycloak, ws, start, **claims):
+    login = ws.cookie_of(start, sessions.LOGIN_COOKIE)["value"]
+    code, state = keycloak.authorize(start.headers["location"], "u-ana", **claims)
+    return await client.get(
+        "/api/web/auth/callback",
+        params={"code": code, "state": state},
+        headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}", **NAV},
+    )
+
+
+async def test_fresh_browser_sign_in_is_offered_a_passkey_then_signed_in(ws, client, keycloak, db):
+    """A password sign-in just now (auth_time fresh) in a browser: back to Keycloak with the skippable AIA
+    `webauthn-register-passwordless:skip_if_exists` (skipped at once for a user who has a passkey; "Not now" returns
+    `kc_action_status=cancelled`); no session until that second callback, which signs in to `return_to`."""
+    await ws.add_user(db)
+    start = await client.get("/api/web/auth/login", params={"return_to": "/metrics/cost"})
+    offer = await _callback(client, keycloak, ws, start)
+    assert offer.status_code == 302 and ws.cookie_of(offer, sessions.SESSION_COOKIE) is None
+    q = {k: v[0] for k, v in parse_qs(urlparse(offer.headers["location"]).query).items()}
+    assert q["kc_action"] == PASSKEY_OFFER and q["client_id"] == "kc-web" and "prompt" not in q
+    done = await _callback(client, keycloak, ws, offer)  # "Not now" or registered: Keycloak returns a code
+    assert done.status_code == 302 and done.headers["location"] == "/metrics/cost"
+    assert ws.cookie_of(done, sessions.SESSION_COOKIE)
+
+
+async def test_sso_sign_in_and_scripted_clients_get_no_passkey_offer(ws, client, keycloak, db):
+    """No offer on a silent SSO sign-in (Keycloak would ask for the password again before the action: its
+    max_auth_age is 5 minutes) nor outside a browser navigation (only a browser can register a passkey)."""
+    await ws.add_user(db)
+    start = await client.get("/api/web/auth/login")
+    sso = await _callback(client, keycloak, ws, start, auth_time=int(time.time()) - 600)
+    assert sso.status_code == 302 and sso.headers["location"] == "/metrics"
+    assert ws.cookie_of(sso, sessions.SESSION_COOKIE)
+    assert await ws.sign_in(client, keycloak)  # no Sec-Fetch-Mode: signed in at once
+
+
+async def test_add_a_passkey_starts_the_registration_action(ws, client, keycloak, db):
+    """The web client's "Add a passkey" (`/api/web/auth/passkey`): Keycloak's registration action (not skipped for a
+    user who has one: a second passkey; Keycloak re-asks for the sign-in if it is older than 5 minutes); the callback
+    signs in without offering again."""
+    await ws.add_user(db)
+    start = await client.get("/api/web/auth/passkey", params={"return_to": "/api-access"})
+    q = {k: v[0] for k, v in parse_qs(urlparse(start.headers["location"]).query).items()}
+    assert start.status_code == 302 and q["kc_action"] == "webauthn-register-passwordless"
+    done = await _callback(client, keycloak, ws, start)
+    assert done.status_code == 302 and done.headers["location"] == "/api-access"
+    assert ws.cookie_of(done, sessions.SESSION_COOKIE)

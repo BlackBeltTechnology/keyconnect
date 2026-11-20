@@ -2,7 +2,7 @@
 // Runs once per theme project (light, dark, contrast). Its realms are created here through the admin REST API
 // (idempotent; users are recreated per project so the projects never share state).
 import type { Page, Request } from "@playwright/test";
-import { expect, expectAccessible, resetSigninLimit, test } from "./fixtures";
+import { expect, expectAccessible, resetSigninLimit, skipPasskeyOffer, test } from "./fixtures";
 import { admin, ensureRealm, loginUrl, PASSWORD, recreateUser, totp } from "./keycloak-admin";
 
 const REALM = "kc-theme";
@@ -163,12 +163,14 @@ test("passwords go only to Keycloak under /auth during sign-in and password rese
   await page.getByLabel("New Password").fill(CANARY);
   await page.getByLabel("Confirm password").fill(CANARY);
   await page.getByRole("button", { name: "Save password" }).click();
+  await skipPasskeyOffer(page);
   await page.waitForURL(inWebClient);
   const again = await (await browser.newContext()).newPage();
   again.context().on("request", (r) => seen.push(r));
   await resetSigninLimit();
   await again.goto(webLogin);
   await signIn(again, user("canary", info.project.name), CANARY);
+  await skipPasskeyOffer(again);
   await again.waitForURL(inWebClient);
 
   const carrying = seen.filter((r) => `${r.url()} ${r.postData() ?? ""}`.includes(encodeURIComponent(CANARY)) || `${r.url()} ${r.postData() ?? ""}`.includes(CANARY));
