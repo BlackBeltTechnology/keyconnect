@@ -1,11 +1,14 @@
 # TEMPORARY (fix/release-ci): run chosen L2 files on one CI stack. Removed before merge.
 name: ci-debug
 on:
-  workflow_dispatch:
-    inputs:
-      files: { description: "test files", required: true }
+  push:
+    branches: [fix/release-ci]
+    paths: [.github/ci-debug-files]
 jobs:
   stack:
+    strategy:
+      fail-fast: false
+      matrix: { set: [a, b] }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions: { contents: read, packages: read }
@@ -27,12 +30,16 @@ jobs:
       - run: |
           up() { docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica up -d --wait --build; }
           up || { sleep 30; up; }
-      - env: { FILES: "${{ inputs.files }}" }
-        run: |
+      - run: |
+          FILES=$(grep "^${{ matrix.set }}:" .github/ci-debug-files | cut -d: -f2-)
           npm ci --prefix tests/conformance
           KC_STACK_UP=1 uv run pytest $FILES -rfE --durations=20 --junitxml=l2-junit.xml
       - if: failure()
         run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica logs --no-color > stack.log
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: debug-logs, path: "stack.log\nl2-junit.xml" }
+        with:
+          name: debug-logs-${{ matrix.set }}
+          path: |
+            stack.log
+            l2-junit.xml
