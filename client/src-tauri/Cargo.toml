@@ -49,6 +49,7 @@ features = ["tray-icon"]
 
 [target.'cfg(target_os = "windows")'.dependencies]
 window-vibrancy = "0.8"
+windows-version = "0.1"
 windows-sys = { version = ">=0.60, <=0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
 
 [dev-dependencies]

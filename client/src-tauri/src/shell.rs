@@ -228,6 +228,7 @@ struct Placed {
 
 static TRANSLUCENT: AtomicBool = AtomicBool::new(false);
 /// macOS: the window content moved into the NSPopover (needs the tray icon).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 static NSPOPOVER: AtomicBool = AtomicBool::new(false);
 /// Linux start-up decision (GNOME panel, X11 backend), made before GTK starts.
 static LINUX_LOOK: OnceLock<placement::LinuxLook> = OnceLock::new();
