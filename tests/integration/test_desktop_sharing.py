@@ -14,6 +14,7 @@ import pytest
 from desktop_kit import CaptureProxy, Driver, build_driver, sign_in
 from kcfixtures import KcWorld
 from kcstack import wait_until
+from test_accounts_logins import fo  # noqa: F401  (fixture of deepseek_at_fake)
 from test_desktop_accounts import deepseek_at_fake  # noqa: F401  (fixture)
 from test_sharing_api import Person, _py, account, people
 from test_sync_events import admin_client, new_group
