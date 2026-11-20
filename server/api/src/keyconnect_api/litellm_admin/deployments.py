@@ -164,7 +164,8 @@ async def _recreate(session: AsyncSession, ll: LiteLLM, ring: KeyRing, a: Accoun
         log.error("deployment %s of account %s cannot be recreated by reconcile", a.deployment_id, a.id)
         return False
     secret = ring.open_json(cred.ciphertext, cred.key_id)
-    body = acc_dep.new_body(d, secret.get("access") or secret["api_key"], desired_info(a, cred))
+    key = secret.get("access") or secret.get("api_key") or ""
+    body = acc_dep.new_body(d, key, desired_info(a, cred), extra=secret.get("params"))
     await acc_dep.create(session, ll, a.deployment_id, body)
     return True
 

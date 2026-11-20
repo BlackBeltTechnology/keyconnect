@@ -28,7 +28,7 @@ async def test_6_5_closed_list(deps):
     assert await _count(deps, PendingLogin) == 0 and await _count(deps, Account) == 0
     with pytest.raises(KeyConnectError):  # Z.ai GLM is a key paste (parent decision), not a login
         await logins.start(deps, "ben", "g-platform", "zai_glm")
-    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", "zai-key-1", None, None)
+    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", {"api_key": "zai-key-1"}, None, None)
     assert a.plan == "subscription_window"
 
 
@@ -108,13 +108,13 @@ async def test_6_12_duplicate_generic_and_audited(deps, fake_oauth):
 async def test_pasted_key_duplicate_is_generic_audited_and_rate_limited(deps):
     """Security review 14.2 L5 (D6): the API-key path answers duplicates like the OAuth path: generic 409,
     audited, the 6th within an hour 429."""
-    await logins.connect_api_key(deps, "ben", "g-platform", "deepseek", "sk-ds-dup", 50, None)
+    await logins.connect_api_key(deps, "ben", "g-platform", "deepseek", {"api_key": "sk-ds-dup"}, 50, None)
     for _ in range(5):
         with pytest.raises(KeyConnectError) as e:
-            await logins.connect_api_key(deps, "priya", "g-platform", "deepseek", "sk-ds-dup", 50, None)
+            await logins.connect_api_key(deps, "priya", "g-platform", "deepseek", {"api_key": "sk-ds-dup"}, 50, None)
         assert e.value.status == 409 and e.value.message == "This account can't be connected here"
     with pytest.raises(KeyConnectError) as e:
-        await logins.connect_api_key(deps, "priya", "g-platform", "deepseek", "sk-ds-dup", 50, None)
+        await logins.connect_api_key(deps, "priya", "g-platform", "deepseek", {"api_key": "sk-ds-dup"}, 50, None)
     assert e.value.status == 429 and int(e.value.headers["Retry-After"]) > 0
     assert await _count(deps, AuditEvent, AuditEvent.action == "account.duplicate") == 6
     assert await _count(deps, Account) == 1
@@ -194,9 +194,9 @@ async def test_6_54_sixth_duplicate_429_then_generic_again(deps, fake_oauth, clo
 
 async def test_6_14_budget_and_fee_at_connect(deps):
     with pytest.raises(KeyConnectError):
-        await logins.connect_api_key(deps, "ben", "g-platform", "openrouter", "sk-or-1", None, None)
+        await logins.connect_api_key(deps, "ben", "g-platform", "openrouter", {"api_key": "sk-or-1"}, None, None)
     assert await _count(deps, Account) == 0
-    a = await logins.connect_api_key(deps, "ben", "g-platform", "deepseek", "sk-ds-1", 50, None)
+    a = await logins.connect_api_key(deps, "ben", "g-platform", "deepseek", {"api_key": "sk-ds-1"}, 50, None)
     assert a.plan == "metered" and a.weekly_budget_usd == 50 and a.subscription_fee_usd is None
 
 
@@ -206,15 +206,17 @@ async def test_6_14_budget_and_fee_at_connect(deps):
 )
 async def test_6_55_budget_range(deps, budget, ok):
     if ok:
-        await logins.connect_api_key(deps, "ben", "g-platform", "deepseek", f"sk-{budget}", budget, None)
+        await logins.connect_api_key(deps, "ben", "g-platform", "deepseek", {"api_key": f"sk-{budget}"}, budget, None)
     else:
         with pytest.raises(KeyConnectError):
-            await logins.connect_api_key(deps, "ben", "g-platform", "deepseek", f"sk-{budget}", budget, None)
+            await logins.connect_api_key(
+                deps, "ben", "g-platform", "deepseek", {"api_key": f"sk-{budget}"}, budget, None
+            )
 
 
 @pytest.mark.parametrize(("fee", "ok"), [(Decimal("-1"), False), (Decimal("0"), True), (Decimal("19.99"), True)])
 async def test_6_55_fee_range(deps, fee, ok):
-    call = logins.connect_api_key(deps, "ben", "g-platform", "deepseek", f"sk-f{fee}", 10, fee)
+    call = logins.connect_api_key(deps, "ben", "g-platform", "deepseek", {"api_key": f"sk-f{fee}"}, 10, fee)
     if ok:
         assert (await call).subscription_fee_usd == fee
     else:

@@ -233,9 +233,16 @@
         "additionalProperties": false,
         "properties": {
           "api_key": {
-            "maxLength": 4096,
-            "title": "Api Key",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
           },
           "fee_usd": {
             "anyOf": [
@@ -251,6 +258,14 @@
               }
             ],
             "title": "Fee Usd"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "title": "Fields",
+            "type": "object"
           },
           "provider_id": {
             "maxLength": 100,
@@ -272,8 +287,7 @@
           }
         },
         "required": [
-          "provider_id",
-          "api_key"
+          "provider_id"
         ],
         "title": "ApiKeyAccount",
         "type": "object"
@@ -641,6 +655,68 @@
           "logout_token"
         ],
         "title": "Body_backchannel_logout_api_keycloak_backchannel_logout_post",
+        "type": "object"
+      },
+      "ConnectField": {
+        "properties": {
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "kind": {
+            "enum": [
+              "secret",
+              "text",
+              "url",
+              "json",
+              "select"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "kind",
+          "required",
+          "hint",
+          "options"
+        ],
+        "title": "ConnectField",
         "type": "object"
       },
       "Cost": {
@@ -2713,9 +2789,31 @@
             "title": "Family",
             "type": "string"
           },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "generated": {
+            "title": "Generated",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "key_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Hint"
           },
           "login": {
             "enum": [
@@ -2726,9 +2824,17 @@
             "title": "Login",
             "type": "string"
           },
+          "model_count": {
+            "title": "Model Count",
+            "type": "integer"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "needs_base_url": {
+            "title": "Needs Base Url",
+            "type": "boolean"
           },
           "needs_weekly_budget": {
             "title": "Needs Weekly Budget",
@@ -2745,6 +2851,10 @@
             ],
             "title": "Plan",
             "type": "string"
+          },
+          "straightforward": {
+            "title": "Straightforward",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2755,7 +2865,13 @@
           "plan",
           "default_fee_usd",
           "needs_weekly_budget",
-          "device_code_fallback"
+          "device_code_fallback",
+          "generated",
+          "straightforward",
+          "needs_base_url",
+          "key_hint",
+          "model_count",
+          "fields"
         ],
         "title": "Provider",
         "type": "object"

@@ -199,6 +199,13 @@ async def _stream(dialect: str, body: dict, text: str):
     yield "data: [DONE]\n\n"
 
 
+@app.get("/v1/models")
+async def models(request: Request):
+    """OpenAI-style model list (generated providers on an entered endpoint list their models here)."""
+    LOG.append({"path": request.url.path, "headers": dict(request.headers), "body": None, "at": time.time()})
+    return JSONResponse({"object": "list", "data": [{"id": "fake-chat", "object": "model"}]})
+
+
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
     return await _apply(request, "chat")

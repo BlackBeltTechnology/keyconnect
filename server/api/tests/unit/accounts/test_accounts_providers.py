@@ -169,9 +169,10 @@ def test_every_provider_has_a_contract_test():
     assert set(DEFS) == set(CONTRACTS)
 
 
-def test_v1_list_is_closed():
+def test_hand_written_list():
+    """Hand-written definitions (logins and the v1 API keys); every other LiteLLM provider is generated."""
     assert set(DEFS) == set(definitions.V1_SUBSCRIPTIONS) | set(definitions.V1_API_KEYS)
-    assert [d.id for d in definitions.offered()][:3] == ["claude", "gemini", "kimi"]
+    assert not any(d.generated for d in DEFS.values())
 
 
 @pytest.mark.parametrize("provider_id", sorted(DEFS))

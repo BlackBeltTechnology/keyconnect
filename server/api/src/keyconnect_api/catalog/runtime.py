@@ -38,7 +38,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .. import outbound
-from ..accounts import definitions
+from ..accounts import connect_form, definitions
 from ..db.models import CatalogEvent, CatalogVersion, OperatorAlert, ServedMap, Setting
 from . import rules, served
 from .rules import Entry
@@ -50,6 +50,7 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/models"
 MD_POLICY = outbound.Policy(frozenset({"models.dev"}), max_bytes=50_000_000, timeout_s=30.0)
 OR_POLICY = outbound.Policy(frozenset({"openrouter.ai"}), max_bytes=50_000_000, timeout_s=30.0)
 ACCEPT_NEXT_USED = "catalog.accept_next_used"
+MD_PROVIDERS = "md-providers"  # models.dev provider metadata (name, env, api) of an accepted download
 INTERVAL_S = 3600.0
 RELOAD_TRIES, RELOAD_GAP_S = 3, 10.0
 LOCK = "kc:lock:catalog"
@@ -120,6 +121,33 @@ def load_base(map_dir: str | Path) -> tuple[str, dict[str, Any]]:
     d = Path(map_dir)
     digest = json.loads((d / "current.json").read_text())["digest"]
     return digest, json.loads((d / digest / "base.json").read_text())
+
+
+def load_providers(map_dir: str | Path) -> dict[str, Any] | None:
+    """LiteLLM's provider list written by `model-map-init` for the running image (None before the first one)."""
+    d = Path(map_dir)
+    try:
+        digest = json.loads((d / "current.json").read_text())["digest"]
+        return dict(json.loads((d / digest / "providers.json").read_text()))
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+async def refresh_generated(sessions: Sessions, map_dir: str | Path) -> int:
+    """Generated provider definitions from LiteLLM's list + the last models.dev provider metadata; returns how many
+    changed. Runs at startup and after each catalog download."""
+    from ..accounts import generated
+
+    snap = load_providers(map_dir)
+    if snap is None:
+        log.warning("no LiteLLM provider list in %s: generated providers not refreshed", map_dir)
+        return 0
+    async with sessions() as s, s.begin():
+        md = await _last(s, MD_PROVIDERS)
+        defs = generated.generate(snap, dict(md.payload or {}) if md else {}, definitions.shipped())
+        changed = await definitions.sync_generated(s, defs)
+    log.info("generated provider definitions: %d (%d changed)", len(defs), changed)
+    return changed
 
 
 def accept_next_flag(config_file: str | Path) -> bool:
@@ -212,8 +240,14 @@ async def run_once(
         if used and not flag:
             await s.execute(delete(Setting).where(Setting.key == ACCEPT_NEXT_USED))
             used = False
+        meta: dict[str, dict[str, Any]] = {}
+
+        def normalise(raw: Any) -> dict[str, Entry]:
+            meta.update(rules.provider_meta(raw))
+            return rules.normalise(raw)
+
         try:
-            sha, new = await download(MODELS_DEV_URL, MD_POLICY, rules.normalise, fetch)
+            sha, new = await download(MODELS_DEV_URL, MD_POLICY, normalise, fetch)
             verdict = rules.validate(new, prev, accept_next=flag and not used)
             if not verdict.accepted:
                 raise Rejected(verdict.reason, sha)
@@ -238,6 +272,7 @@ async def run_once(
             payload=to_json(bounded),
         )
         s.add(row)
+        s.add(CatalogVersion(source=MD_PROVIDERS, sha256=sha, model_count=len(meta), accepted=True, payload=meta))
         await s.flush()
         s.add_all(CatalogEvent(catalog_version_id=row.id, **dataclasses.asdict(e)) for e in [*verdict.events, *events])
         await _resolve(s, "catalog_stale")
@@ -354,6 +389,8 @@ async def _hourly() -> None:
             r = ledger_client.connect(cfg.redis_url)
             if await r.set(LOCK, me, nx=True, ex=int(INTERVAL_S) - 60):
                 new = await run_once(sessions, cfg.model_map_dir, cfg.config_file)
+                await refresh_generated(sessions, cfg.model_map_dir)
+                await connect_form.mirror_base_hosts(r, connect_form.allowed_base_hosts(cfg.config_file))
                 live = await sync_live(sessions)
                 if new:
                     await r.publish(Channel.MAP_VERSION, json.dumps({"kc_map_version": new}))
@@ -389,6 +426,13 @@ async def start() -> None:
         log.info("served model map %s", await ensure_live(sessions, cfg.model_map_dir))
     except (OSError, ValueError, KeyError):  # no base map yet: /internal/model-cost-map.json answers 503
         log.exception("no served model map at startup")
+    try:
+        await refresh_generated(sessions, cfg.model_map_dir)
+        r = ledger_client.connect(cfg.redis_url)
+        await connect_form.mirror_base_hosts(r, connect_form.allowed_base_hosts(cfg.config_file))
+        await r.aclose()
+    except Exception:  # the hand-written providers stay connectable; the hourly run retries
+        log.exception("generated provider definitions or base-host mirror failed at startup")
     _state["tasks"] = [
         asyncio.create_task(_listen(), name="map-version"),
         asyncio.create_task(_hourly(), name="catalog"),

@@ -4,7 +4,8 @@
 - `check(model_cost)`: the plugin refuses to run on any other map (LiteLLM's bundled one, GitHub's).
 - `python -m keyconnect_plugin.servedmap <dir>` (`model-map-init`, run on the pinned LiteLLM image): copies the
   image's bundled `model_prices_and_context_window_backup.json` to `<dir>/<digest>/base.json` and records the
-  digest in `<dir>/current.json` for keyconnect-api.
+  digest in `<dir>/current.json` for keyconnect-api; also LiteLLM's provider list as `<dir>/<digest>/providers.json`
+  (`providers.snapshot`, network blocked) for the generated provider definitions.
 """
 
 import hashlib
@@ -81,8 +82,13 @@ def main(argv: list[str] | None = None) -> int:
     if not image:
         print("model-map-init: KC_LITELLM_IMAGE is not set", file=sys.stderr)
         return 1
+    from keyconnect_plugin import providers
+
+    out = Path(args[0]) / digest_of(image)
+    out.mkdir(parents=True, exist_ok=True)
+    providers.write(out / "providers.json")  # before current.json names the digest
     path = extract(Path(args[0]), digest_of(image), bundled_path())
-    print(f"model-map-init: base map at {path}")
+    print(f"model-map-init: base map and provider list at {path.parent}")
     return 0
 
 

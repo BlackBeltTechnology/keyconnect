@@ -263,6 +263,46 @@ function settingsScreen() {
 }
 
 /* ---------- sheets ---------- */
+// Connect sheet (desktop-client "Connect a subscription"): search, two groups, "More providers" for multi-field setups.
+const matches = (x, q) => !q || x.name.toLowerCase().includes(q) || x.id.toLowerCase().includes(q);
+function providerList(s) {
+  const q = (s.q || "").trim().toLowerCase();
+  const all = state.providers || [];
+  const plan = all.filter((x) => x.login !== "api_key" && matches(x, q));
+  const keyed = all.filter((x) => x.login === "api_key");
+  const hidden = keyed.filter((x) => x.straightforward === false);
+  const keys = keyed.filter((x) => (s.more || x.straightforward !== false) && matches(x, q));
+  const pick = (x) => html`<button type="button" data-action="pick" data-arg="${x.id}" data-pick><span class="logo" aria-hidden="true">${short(x.name)}</span>${x.name}</button>`;
+  const group = (title, id, list) => (list.length ? html`<div class="field" role="group" aria-labelledby="${id}"><h3 class="label" id="${id}">${title}</h3><div class="provider-pick">${list.map(pick)}</div></div>` : "");
+  const more = !s.more && hidden.length ? btn({ label: "More providers", kind: "ghost sm", action: "more-providers" }) : "";
+  if (!plan.length && !keys.length) return html`<p class="hint" role="status">No provider matches '${(s.q || "").trim()}'</p>${more}`;
+  return html`${group("Sign in with your plan", "pg-plan", plan)}${group("Use an API key", "pg-key", keys)}${more}`;
+}
+function connectField(f, p) {
+  const id = `cf-${f.name}`; const label = `${f.label}${f.required ? "" : " (optional)"}`;
+  const hint = f.name === "api_key" && p.key_hint ? p.key_hint : f.hint;
+  const desc = hint ? html`<span class="hint" id="${id}-h">${hint}</span>` : "";
+  const aria = hint ? html` aria-describedby="${id}-h"` : "";
+  const input = f.kind === "select"
+    ? html`<select class="input" id="${id}" data-field="${f.name}"${aria}>${(f.options || []).map((o) => html`<option value="${o}">${o}</option>`)}</select>`
+    : f.kind === "json"
+      ? html`<textarea class="input" id="${id}" data-field="${f.name}" rows="3" autocomplete="off" spellcheck="false"${aria} placeholder="Paste the JSON file, or choose it below"></textarea><input class="input" type="file" accept=".json,application/json" data-json-for="${id}" aria-label="Choose ${f.label} file">`
+      : html`<input class="input" id="${id}" data-field="${f.name}" type="${f.kind === "secret" ? "password" : f.kind === "url" ? "url" : "text"}" autocomplete="off"${aria}${f.name === "api_key" && p.api_key_prefix ? html` placeholder="${p.api_key_prefix}..."` : ""}>`;
+  return html`<label class="field" for="${id}"><span class="label">${label}</span>${input}${desc}</label>`;
+}
+const focusSearch = () => setTimeout(() => document.getElementById("provider-q")?.focus());
+// A re-render (data refresh, events) rebuilds the DOM: focus stays on the search or the provider it was on.
+let sheetFocus = null;
+document.addEventListener("focusin", (e) => {
+  const t = e.target; sheetFocus = t.id === "provider-q" ? { q: true } : t.dataset?.pick !== undefined ? { pick: t.dataset.arg } : null;
+});
+new MutationObserver(() => {
+  if (!sheetFocus || state.sheet?.type !== "connect" || state.sheet.provider || document.activeElement !== document.body) return;
+  const el = sheetFocus.q ? document.getElementById("provider-q") : document.querySelector(`#provider-list [data-pick][data-arg="${CSS.escape(sheetFocus.pick)}"]`);
+  if (!el) return;
+  el.focus();
+  if (sheetFocus.q) el.setSelectionRange(el.value.length, el.value.length);
+}).observe(document.getElementById("root"), { childList: true });
 function sheet() {
   const s = state.sheet; if (!s) return "";
   let body;
@@ -285,11 +325,12 @@ function sheet() {
     const err = s.error ? html`<p class="hint error" role="alert">${s.error}</p>` : "";
     body = html`<div class="sheet-head"><h2 id="sheet-t">${p ? `Connect ${p.name}` : "Connect an account"}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
       ${!p ? html`<p class="hint">Pick the subscription or API you own. You decide later how much others may use.</p>
-          <div class="provider-pick">${state.providers.map((x) => html`<button type="button" data-action="pick" data-arg="${x.id}"><span class="logo" aria-hidden="true">${short(x.name)}</span>${x.name}</button>`)}</div>`
+          <label class="field"><span class="label">Search providers</span><input class="input" id="provider-q" type="search" placeholder="Search providers" autocomplete="off" value="${s.q || ""}" data-bind="provider-q" aria-controls="provider-list"></label>
+          <div id="provider-list" class="field u-gap3">${providerList(s)}</div>`
         : s.phase === "browser" ? html`<div class="empty u-p3"><div class="spinner" role="status" aria-label="Waiting"></div><p>Sign in to ${p.name} in the browser window that just opened. KeyConnect stores the login on the server, never on this computer.</p></div>${err}<div class="actions">${back}</div>`
         : s.phase === "device" ? html`<p class="hint">Open ${s.device.verification_uri} and enter this code:</p><div class="code" aria-label="Device code">${s.device.user_code}</div>${err}
           <div class="actions">${back}${btn({ label: "Copy and open", ic: "copy", action: "device-open" })}</div>`
-        : p.login === "api_key" ? html`<label class="field"><span class="label">API key</span><input class="input" id="api-key" type="password" placeholder="sk-..." autocomplete="off"></label>${money}
+        : p.login === "api_key" ? html`${(p.fields?.length ? p.fields : [{ name: "api_key", label: "API key", kind: "secret", required: true }]).map((f) => connectField(f, p))}${money}
           <p class="hint">For pay-per-token keys you share a dollar amount per week instead of a percentage.</p>${err}
           <div class="actions">${back}${btn({ label: "Connect", kind: "primary", action: "connect-go" })}</div>`
         : html`${money}<p class="hint">KeyConnect stores the login on the server, never on this computer.</p>${err}<div class="actions">${back}${s.codeOffer ? btn({ label: "Use a code instead", action: "connect-go", arg: "code" }) : ""}${btn({ label: "Continue", kind: "primary", action: "connect-go" })}</div>`}`;
@@ -401,8 +442,9 @@ const actions = {
     catch (e) { return errMsg(e); }
     state.sheet = null; await load(); return `Sent. ${first(x.owner.name)} gets a notification.`;
   },
-  connect: () => { state.sheet = { type: "connect", provider: "" }; },
-  pick: (id) => { state.sheet = { type: "connect", provider: id }; },
+  connect: () => { state.sheet = { type: "connect", provider: "", q: "" }; focusSearch(); },
+  pick: (id) => { const s = state.sheet || {}; state.sheet = { type: "connect", provider: id, q: s.q || "", more: s.more }; if (!id) focusSearch(); },
+  "more-providers": () => { state.sheet.more = true; focusSearch(); },
   "connect-go": async (how) => {
     const s = state.sheet; const p = state.providers.find((x) => x.id === s.provider);
     const budget = dollars(document.getElementById("budget")?.value, { whole: true }); const fee = dollars(document.getElementById("fee")?.value);
@@ -413,7 +455,8 @@ const actions = {
     const money = { ...(p.needs_weekly_budget ? { weekly_budget_usd: budget } : {}), fee_usd: fee };
     try {
       if (p.login === "api_key") {
-        await api("POST", "/api/app/accounts", { provider_id: p.id, api_key: document.getElementById("api-key")?.value || "", ...money });
+        const fields = Object.fromEntries([...document.querySelectorAll("[data-field]")].map((el) => [el.dataset.field, el.value]).filter(([, v]) => v.trim() !== ""));
+        await api("POST", "/api/app/accounts", { provider_id: p.id, fields, ...money });
       } else {
         const code = how === "code"; s.codeOffer = false; s.phase = code ? "" : p.login; render();
         const r = await call("connect_login", { body: { provider_id: p.id, ...money, ...(code ? { use_device_code: true } : {}) }, deviceCode: !!p.device_code_fallback });
@@ -484,6 +527,28 @@ document.addEventListener("input", (e) => {
   if (b === "grant") { state.draft[el.dataset.arg].amount = v; out(`g-${el.dataset.arg}`, fmt(v)); out(`gb-${el.dataset.arg}`, `Yes, give ${fmt(v)}`); }
   if (b === "req") { state.sheet.amount = v; out("rq-pct", fmt(v)); }
   if (b === "note") { state.sheet.note = v; }
+  if (b === "provider-q") { state.sheet.q = v; const l = document.getElementById("provider-list"); if (l) l.innerHTML = toString(providerList(state.sheet)); }
+});
+// Connect sheet keys: arrows move through the search and the providers, Enter picks, Escape clears the search first.
+window.addEventListener("keydown", (e) => {
+  if (state.sheet?.type !== "connect" || state.sheet.provider) return;
+  const q = document.getElementById("provider-q"); if (!q) return;
+  const opts = [...document.querySelectorAll("#provider-list [data-pick]")];
+  const i = opts.indexOf(document.activeElement);
+  if (e.key === "Escape" && (document.activeElement === q || i >= 0) && q.value) {
+    e.preventDefault(); e.stopImmediatePropagation(); q.value = ""; state.sheet.q = "";
+    document.getElementById("provider-list").innerHTML = toString(providerList(state.sheet)); q.focus();
+  } else if (e.key === "ArrowDown" && (document.activeElement === q || i >= 0)) {
+    e.preventDefault(); opts[Math.min(i + 1, opts.length - 1)]?.focus();
+  } else if (e.key === "ArrowUp" && i >= 0) {
+    e.preventDefault(); (i === 0 ? q : opts[i - 1]).focus();
+  } else if (e.key === "Enter" && document.activeElement === q && opts.length) {
+    e.preventDefault(); opts[0].click();
+  }
+}, true);
+document.addEventListener("change", (e) => {
+  const el = e.target; const to = el.dataset?.jsonFor; if (!to || !el.files?.[0]) return;
+  el.files[0].text().then((t) => { const ta = document.getElementById(to); if (ta) ta.value = t; });
 });
 // Popover look per platform (desktop-client "Popover look per platform"): the shell says how it placed the window.
 const doc = document.documentElement;

@@ -91,6 +91,22 @@ def normalise(raw: Any) -> dict[str, Entry]:
     return out
 
 
+def provider_meta(raw: Any) -> dict[str, dict[str, Any]]:
+    """models.dev provider metadata for the generated provider definitions: {id: {name, env, api, doc}}."""
+    out: dict[str, dict[str, Any]] = {}
+    for prov, p in (raw if isinstance(raw, dict) else {}).items():
+        if not isinstance(p, dict):
+            continue
+        env = p.get("env")
+        out[str(prov)] = {
+            "name": str(p["name"]) if isinstance(p.get("name"), str) else None,
+            "env": [str(e) for e in env] if isinstance(env, list) else [],
+            "api": p["api"] if isinstance(p.get("api"), str) else None,
+            "doc": p["doc"] if isinstance(p.get("doc"), str) else None,
+        }
+    return out
+
+
 def _per_m(v: Any) -> float | None:
     """OpenRouter price (USD per token, a decimal string) -> USD per million tokens; negative = variable."""
     if v is None or v == "":

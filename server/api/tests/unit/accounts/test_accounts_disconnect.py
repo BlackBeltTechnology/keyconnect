@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 
 async def _setup(deps):
-    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", "zai-key-1", None, None)
+    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", {"api_key": "zai-key-1"}, None, None)
     async with deps.sessions() as s, s.begin():
         g = Gift(group_id="g-platform", account_id=a.id, giver_id="ben", receiver_id="priya", amount=15, unit="pct")
         s.add(g)

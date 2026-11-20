@@ -28,6 +28,7 @@ from litellm.router import CustomRoutingStrategyBase
 
 from keyconnect_plugin import (
     aliases,
+    basehost,
     capabilities,
     convkey,
     failure,
@@ -161,6 +162,7 @@ class KeyConnectHandler(CustomLogger):
         # call id -> (unrepresentable item, client dialect, started, from a Responses upstream) (4.19)
         self.dropped: dict[str, tuple[str, Dialect, float, bool]] = {}
         self._finishing: set[asyncio.Task] = set()
+        self.base_hosts: list[str] = []  # last `kc:cfg:base_hosts` read (redis-kc down: the last one)
 
     # ------------------------------------------------------------------ plumbing
     @property
@@ -333,6 +335,9 @@ class KeyConnectHandler(CustomLogger):
                 raise ctx.no_retry
             choice = decision.choice
             assert choice is not None
+            if reason := await self._base_refused(by_id[choice.account.deployment_id]):
+                ctx.no_retry = failure.refusal(502, "keyconnect_base_refused", f"Provider address refused: {reason}")
+                raise ctx.no_retry
             try:
                 if not ctx.degraded:
                     await self._commit(ctx, choice, now)
@@ -347,6 +352,21 @@ class KeyConnectHandler(CustomLogger):
         ctx.route_ms += (time.perf_counter() - t0) * 1000
         log.debug("keyconnect: routed in %.1f ms", ctx.route_ms)
         return by_id[choice.account.deployment_id]
+
+    async def _base_refused(self, dep: dict[str, Any]) -> str | None:
+        """A user-entered endpoint is re-resolved and re-checked before each request (DNS rebinding)."""
+        names = (dep.get("model_info") or {}).get("kc_user_urls") or []
+        if not names:
+            return None
+        params = dep.get("litellm_params") or {}
+        get = params.get if isinstance(params, dict) else lambda k: getattr(params, k, None)
+        with contextlib.suppress(Exception):
+            raw = await self.r.get(keys.cfg_base_hosts())
+            self.base_hosts = [str(h) for h in json.loads(raw)] if raw else []
+        for name in names:
+            if (url := get(name)) and (why := await basehost.check(str(url), self.base_hosts)):
+                return why
+        return None
 
     async def _decide(
         self, ctx: Ctx, model: str, deployments: set[str], now: int, excluded: frozenset[str]

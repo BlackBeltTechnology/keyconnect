@@ -47,16 +47,36 @@ def model_info(
     return info
 
 
-def new_body(d: Definition, api_key: str, info: dict[str, Any], api_base: str | None = None) -> dict[str, Any]:
-    params: dict[str, Any] = {"model": d.deployment.litellm_model, "api_key": api_key}
+def litellm_params(
+    d: Definition, api_key: str, api_base: str | None = None, extra: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """`extra`: the connect form's other LiteLLM params (AWS keys, Vertex credentials, api_version, api_base)."""
+    params: dict[str, Any] = {"model": d.deployment.litellm_model}
+    if api_key:
+        params["api_key"] = api_key
     if d.deployment.custom_llm_provider:
         params["custom_llm_provider"] = d.deployment.custom_llm_provider
-    base = api_base or d.deployment.api_base
+    params.update({k: v for k, v in (extra or {}).items() if k not in ("model", "api_key")})
+    base = api_base or params.get("api_base") or d.deployment.api_base
     if base:
         params["api_base"] = base
     if d.deployment.extra_headers:
         params["extra_headers"] = dict(d.deployment.extra_headers)
+    return params
+
+
+def new_body(
+    d: Definition,
+    api_key: str,
+    info: dict[str, Any],
+    api_base: str | None = None,
+    extra: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    params = litellm_params(d, api_key, api_base, extra)
     model_info = {**d.deployment.model_info, **info}
+    urls = sorted(k for k, v in (extra or {}).items() if str(v).startswith(("http://", "https://")))
+    if urls:
+        model_info["kc_user_urls"] = urls  # endpoints the user entered: the strategy re-checks them before each request
     return {"model_name": f"{d.deployment.model_prefix}/*", "litellm_params": params, "model_info": model_info}
 
 

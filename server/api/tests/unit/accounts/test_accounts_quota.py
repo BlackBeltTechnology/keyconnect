@@ -153,7 +153,7 @@ async def test_fresh_snapshot_or_sharing_off_not_polled(deps, fake_oauth, clock)
 async def test_provider_without_usage_endpoint_not_polled(deps, clock):
     from keyconnect_api.accounts import logins
 
-    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", "zai-key-123", None, None)
+    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", {"api_key": "zai-key-123"}, None, None)
     async with deps.sessions() as s, s.begin():
         (await s.get(Account, a.id)).sharing_enabled = True
     assert await quota.poll_due(deps) == []
@@ -173,7 +173,7 @@ async def test_mirror_writes_quota_headers_kind(deps, fake_oauth):
 
     aid = await _claude(deps, fake_oauth)
     assert await deps.redis.hget(keys.account(account_id=str(aid)), "quota_headers") == "anthropic_unified"
-    k = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", "zai-key-456", None, None)
+    k = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", {"api_key": "zai-key-456"}, None, None)
     assert await deps.redis.hget(keys.account(account_id=str(k.id)), "quota_headers") is None  # none = absent
 
 

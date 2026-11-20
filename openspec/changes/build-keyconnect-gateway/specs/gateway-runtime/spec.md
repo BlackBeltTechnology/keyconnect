@@ -524,6 +524,17 @@ keyconnect-api SHALL fetch `https://models.dev/api.json` hourly. OpenRouter's mo
 - **WHEN** a model is routable but absent from models.dev and present in OpenRouter's list
 - **THEN** its metadata is taken from OpenRouter
 
+### Requirement: Provider data with the catalog
+`model-map-init` SHALL write the pinned LiteLLM's provider list (chat flag, default base, key variable, credential fields) next to the base map, read with the network blocked. Each accepted models.dev download SHALL keep its provider data (name, env, api, doc). keyconnect-api SHALL regenerate provider definitions from both at startup and after every catalog run.
+
+#### Scenario: Provider list beside the base map
+- **WHEN** `model-map-init` runs on the pinned LiteLLM image
+- **THEN** `<digest>/providers.json` exists before `current.json` names the digest, and no network call or LiteLLM environment check was made
+
+#### Scenario: models.dev provider data kept
+- **WHEN** a models.dev download is accepted
+- **THEN** a `md-providers` catalog version holds its provider names, key variables and API URLs, and the generated definitions are refreshed
+
 ### Requirement: Catalog download validation
 A catalog download SHALL be rejected when it exceeds 50,000,000 bytes, takes longer than 30 seconds, redirects off-host, is not valid JSON or fails the expected schema. Compared with the last accepted models.dev copy, the whole copy SHALL be rejected when more than 10% of its models disappear or more than 25% of entries change price or context.
 

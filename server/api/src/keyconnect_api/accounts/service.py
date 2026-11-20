@@ -2,12 +2,13 @@
 
 import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 import redis.asyncio
+from keyconnect_plugin import basehost
 from keyconnect_plugin import clock as kc_clock
 from keyconnect_plugin.ledger import client as ledger_client
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from .. import settings as settings_mod
 from ..identity import store as identity_store
 from ..litellm_admin.client import LiteLLM
+from . import connect_form
 from .crypto import KeyRing
 from .oauth import ProviderClient
 
@@ -30,6 +32,10 @@ class Deps:
     alerts: list[str] = field(default_factory=list)  # operator alert reasons raised (tests read them)
     # bounded refresh concurrency: a holder needs a second connection for `pending_refresh`
     refresh_slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(4))
+    # `connect.allowedBaseHosts` (config file) and the resolver for user-entered endpoints (keyconnect_plugin.basehost)
+    base_hosts: Callable[[], list[str]] = list
+    resolver: Callable[[str], Awaitable[list[str]]] = basehost.resolve
+    base_transport: Any = None  # httpx transport for `<api_base>/models` (tests)
 
     def now(self) -> float:
         return self.clock()
@@ -66,6 +72,7 @@ def get() -> Deps:
             provider=ProviderClient(private_hosts=_test_private_hosts(s)),
             ring=KeyRing.from_settings(s),
             clock=_clock(s),
+            base_hosts=lambda: connect_form.allowed_base_hosts(s.config_file),
         )
         _state["deps"] = d
     return d  # type: ignore[no-any-return]

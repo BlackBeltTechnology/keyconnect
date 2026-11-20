@@ -361,3 +361,118 @@ test("12.78 plain Linux window stays opaque and Escape keeps it open", async ({ 
   await page.locator("body").press("Escape");
   expect(await page.evaluate(() => (globalThis as any).kcCalls.map((c: any) => c.cmd))).not.toContain("hide");
 });
+
+// Connect sheet: every LiteLLM provider (subscription-accounts "Every LiteLLM provider is connectable", desktop-client
+// "Connect a subscription"): search, two groups, "More providers" for multi-field setups, generated field forms.
+const key = { name: "api_key", label: "API Key", kind: "secret", required: true, hint: null, options: null };
+const provider = (id: string, name: string, login: string, o: Record<string, unknown> = {}) => ({
+  id, name, family: id, login, plan: login === "api_key" ? "metered" : "subscription_window", default_fee_usd: null,
+  needs_weekly_budget: login === "api_key", device_code_fallback: false, generated: login === "api_key", straightforward: true,
+  needs_base_url: false, key_hint: null, model_count: 3, fields: login === "api_key" ? [key] : [], ...o,
+});
+const catalog = () => [
+  provider("claude", "Claude", "browser"), provider("copilot", "GitHub Copilot", "device"),
+  provider("deepseek", "DeepSeek", "api_key", { generated: false }),
+  provider("groq", "Groq", "api_key", { key_hint: "Your GROQ_API_KEY" }), provider("together_ai", "Together AI", "api_key"),
+  provider("bedrock", "Amazon Bedrock", "api_key", { straightforward: false, fields: [
+    { name: "aws_access_key_id", label: "AWS Access Key ID", kind: "secret", required: false, hint: null, options: null },
+    { name: "aws_secret_access_key", label: "AWS Secret Access Key", kind: "secret", required: false, hint: null, options: null },
+    { name: "aws_region_name", label: "AWS Region Name", kind: "text", required: false, hint: "For example us-east-1", options: null }] }),
+  provider("vertex_ai", "Vertex AI", "api_key", { straightforward: false, fields: [
+    { name: "vertex_project", label: "Vertex Project", kind: "text", required: true, hint: null, options: null },
+    { name: "vertex_credentials", label: "Vertex Credentials", kind: "json", required: true, hint: null, options: null }] }),
+  provider("ollama", "Ollama", "api_key", { straightforward: false, needs_base_url: true, fields: [
+    { name: "api_base", label: "API Base", kind: "url", required: true, hint: "For example http://localhost:11434", options: null }] }),
+];
+const names = (page: Page, group: string) =>
+  page.getByRole("group", { name: group }).getByRole("button").evaluateAll((bs) => bs.map((b) => b.lastChild?.textContent));
+
+test("connect sheet: search filters both groups instantly, More providers, empty state", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); fx.providers = catalog(); await open(page, fx);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  const q = page.getByRole("searchbox", { name: "Search providers" });
+  await expect(q).toBeFocused();
+  expect(await names(page, "Sign in with your plan")).toEqual(["Claude", "GitHub Copilot"]);
+  expect(await names(page, "Use an API key")).toEqual(["DeepSeek", "Groq", "Together AI"]);
+  await q.fill("gro");
+  expect(await names(page, "Use an API key")).toEqual(["Groq"]);
+  await expect(page.getByRole("group", { name: "Sign in with your plan" })).toHaveCount(0);
+  await q.fill("bedrock");  // multi-field providers stay hidden until "More providers" is opened
+  await expect(page.getByRole("status")).toHaveText("No provider matches 'bedrock'");
+  await page.getByRole("button", { name: "More providers" }).click();
+  expect(await names(page, "Use an API key")).toEqual(["Amazon Bedrock"]);
+  await expect(page.getByRole("button", { name: "More providers" })).toHaveCount(0);
+  await q.fill("");
+  await page.keyboard.type("together_");  // by id too
+  expect(await names(page, "Use an API key")).toEqual(["Together AI"]);
+  await q.fill("zzz");
+  await expect(page.getByRole("status")).toHaveText("No provider matches 'zzz'");
+});
+
+test("connect sheet: keyboard (focus on open, arrows, Enter, Escape clears then closes)", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); fx.providers = catalog(); await open(page, fx);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  const q = page.getByRole("searchbox", { name: "Search providers" });
+  await expect(q).toBeFocused();
+  await page.keyboard.type("g");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "GitHub Copilot" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Groq" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(q).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(q).toHaveValue("");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.type("groq");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Connect Groq" })).toBeVisible();
+  await expect(page.getByText("Your GROQ_API_KEY")).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(q).toBeFocused();
+  await expect(q).toHaveValue("groq");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("connect sheet: a generated multi-field provider posts its LiteLLM fields", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); fx.providers = catalog(); await open(page, fx);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "More providers" }).click();
+  await page.getByRole("button", { name: "Amazon Bedrock" }).click();
+  await page.getByLabel("AWS Access Key ID (optional)").fill("AKIA1");
+  await page.getByLabel("AWS Secret Access Key (optional)").fill("s3cr3t");
+  await page.getByLabel("AWS Region Name (optional)").fill("eu-west-1");
+  await expect(page.getByLabel("AWS Secret Access Key (optional)")).toHaveAttribute("type", "password");
+  await page.getByLabel("Weekly budget in dollars").fill("50");
+  const post = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/app/accounts"));
+  await page.getByRole("button", { name: "Connect", exact: true }).last().click();
+  const body = JSON.parse((await post).postData() || "{}");
+  expect(body).toMatchObject({ provider_id: "bedrock", weekly_budget_usd: 50,
+    fields: { aws_access_key_id: "AKIA1", aws_secret_access_key: "s3cr3t", aws_region_name: "eu-west-1" } });
+  await expect(page.getByRole("status").filter({ hasText: "Amazon Bedrock connected" })).toBeVisible();
+});
+
+test("connect sheet passes axe in every theme (list, More providers, field forms)", async ({ page }) => {
+  const fx = fixtures(); fx.providers = catalog(); await open(page, fx);
+  const axe = async (what: string) => {
+    const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(r.violations.map((v) => `${what}: ${v.id} ${v.nodes.map((n) => n.target).join(",")}`)).toEqual([]);
+  };
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await axe("provider list");
+  await page.getByRole("button", { name: "More providers" }).click();
+  await page.getByRole("searchbox", { name: "Search providers" }).fill("nothing");
+  await axe("empty search");
+  await page.getByRole("searchbox", { name: "Search providers" }).fill("");
+  for (const name of ["Vertex AI", "Ollama", "Groq"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await axe(`${name} form`);
+    await page.getByRole("button", { name: "Back" }).click();
+  }
+});

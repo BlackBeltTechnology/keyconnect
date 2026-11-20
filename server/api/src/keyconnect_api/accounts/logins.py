@@ -24,7 +24,7 @@ from .. import audit
 from ..db.models import Account, AccountCredential, PendingLogin, User
 from ..errors import Code, KeyConnectError
 from ..litellm_admin.client import LiteLLMError
-from . import allowlist, definitions, deployments, oauth, refresh, schedule, store
+from . import allowlist, connect_form, definitions, deployments, keycheck, oauth, refresh, schedule, store
 from .definitions import Definition
 from .service import Deps
 
@@ -92,7 +92,7 @@ def validate_money(d: Definition, weekly_budget_usd: Any, fee_usd: Any) -> tuple
 
 
 async def _definition(session: AsyncSession, provider_id: str) -> Definition:
-    d = await definitions.active(session, provider_id) if provider_id in definitions.shipped() else None
+    d = await definitions.active(session, provider_id)
     if d is None:
         raise _bad("This provider can't be connected.", 404, Code.NOT_FOUND)
     return d
@@ -456,11 +456,13 @@ async def create_account(
     api_base: str | None,
     fee_usd: Decimal | None,
     budget: int | None,
+    extra: dict[str, str] | None = None,
+    initial: tuple[list[str], str | None] | None = None,
 ) -> Account:
     now = deps.now()
     aid = uuid.uuid4()
     dep_id = deployments.deployment_id(str(aid))
-    models, etag = await allowlist.initial(deps, d, deploy_key)  # routable at once, no restart (6.13)
+    models, etag = initial or await allowlist.initial(deps, d, deploy_key)  # routable at once, no restart (6.13)
     acc = Account(
         id=aid,
         owner_id=owner_id,
@@ -507,7 +509,7 @@ async def create_account(
         models=models,
         token_expires_ms=store.ms(cred.access_expires_at),
     )
-    await deployments.create(session, deps.litellm, dep_id, deployments.new_body(d, deploy_key, info, api_base))
+    await deployments.create(session, deps.litellm, dep_id, deployments.new_body(d, deploy_key, info, api_base, extra))
     await store.mirror(deps.redis, acc, cred)
     audit.record(
         session,
@@ -578,17 +580,44 @@ async def _relogin(
 
 # ---------------------------------------------------------------- API-key accounts
 async def connect_api_key(
-    deps: Deps, user_id: str, group_id: str, provider_id: str, api_key: str, weekly_budget_usd: Any, fee_usd: Any
+    deps: Deps,
+    user_id: str,
+    group_id: str,
+    provider_id: str,
+    values: dict[str, Any],
+    weekly_budget_usd: Any,
+    fee_usd: Any,
 ) -> Account:
-    async with deps.sessions() as session, session.begin():
+    """A pasted credential: the provider's form fields (one API key, or LiteLLM's credential params), checked with
+    one cheap call through LiteLLM (`keycheck`), then one wildcard deployment like every API-key account."""
+    async with deps.sessions() as session:
         d = await _definition(session, provider_id)
-        if d.login != "api_key":
-            raise _bad("This provider connects by signing in.")
-        budget, fee = validate_money(d, weekly_budget_usd, fee_usd)
-        key = api_key.strip()
-        if not key or (d.api_key_prefix and not key.startswith(d.api_key_prefix)):
-            raise _bad("This doesn't look like a key for this provider.")
-        ident = "key-" + oauth.state_hash(key)[:32]  # the same key can't be connected twice
+    if d.login != "api_key":
+        raise _bad("This provider connects by signing in.")
+    budget, fee = validate_money(d, weekly_budget_usd, fee_usd)
+    try:
+        c = await connect_form.check(d, values, deps.base_hosts(), deps.resolver)
+    except connect_form.FormError as e:
+        raise _bad(str(e)) from e
+    key = c.params.get("api_key", "")
+    extra = {k: v for k, v in c.params.items() if k != "api_key"}
+    initial = await allowlist.initial(deps, d, key, c.endpoint, extra.get("api_base"))  # what the account allows
+    try:
+        await keycheck.check(deps, d, key, extra, initial[0])
+    except keycheck.Rejected as e:
+        one_key = [f.name for f in d.form if f.required] == ["api_key"] and not extra
+        raise _bad(
+            "This doesn't look like a key for this provider."
+            if one_key
+            else f"These details were not accepted by {d.name}."
+        ) from e
+    ident = connect_form.identity(d, c)  # the same credential can't be connected twice
+    payload: dict[str, Any] = {"api_key": key}
+    if extra:
+        payload["params"] = extra
+    if c.endpoint:
+        payload["endpoint"] = c.endpoint
+    async with deps.sessions() as session, session.begin():
         taken = await session.execute(
             select(Account.id).where(
                 Account.family == d.family, Account.provider_account_id == ident, Account.status.notin_(store.GONE)
@@ -605,13 +634,15 @@ async def connect_api_key(
                     owner_id=user_id,
                     group_id=group_id,
                     provider_account_id=ident,
-                    payload={"api_key": key},
+                    payload=payload,
                     deploy_key=key,
                     expires_at=None,
                     refresh_lifetime_s=None,
                     api_base=None,
                     fee_usd=fee,
                     budget=budget,
+                    extra=extra,
+                    initial=initial,
                 )
             except LiteLLMError as e:
                 raise _bad("The gateway did not accept the account. Try again.", 503, Code.UNAVAILABLE) from e

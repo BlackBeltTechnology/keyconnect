@@ -14,7 +14,7 @@ async def test_current_claude_credential(deps, fake_oauth):
 
 
 async def test_api_key_account_with_base_and_chatgpt_provider(deps, fake_oauth):
-    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", "zai-key", None, None)
+    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", {"api_key": "zai-key"}, None, None)
     c = await credentials.credential_for(a.id, deps)
     assert c is not None and c.api_key == "zai-key" and c.api_base == "https://api.z.ai/api/anthropic"
     st = await logins.start(deps, "ben", "g-platform", "chatgpt")

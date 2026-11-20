@@ -379,3 +379,37 @@ def test_backend_aliases_come_from_the_provider_definitions():
     assert "anthropic" not in a  # Claude: native
     payload, _, _ = runtime.build({}, {"zai/glm-4.6": rules.Entry(input=0.6, output=2.2)}, {})
     assert payload["anthropic/glm-4.6"]["supports_reasoning"] is True
+
+
+# ---------------------------------------------------------------------------------------------- generated providers
+
+
+def test_provider_meta_keeps_name_env_and_api():
+    raw = {"groq": {"name": "Groq", "env": ["GROQ_API_KEY"], "api": "https://api.groq.com/openai/v1", "models": {}}}
+    assert rules.provider_meta(raw) == {
+        "groq": {"name": "Groq", "env": ["GROQ_API_KEY"], "api": "https://api.groq.com/openai/v1", "doc": None}
+    }
+    assert rules.provider_meta({"x": "bad"}) == {}
+
+
+async def test_download_stores_provider_meta_and_regenerates_definitions(sessions, map_dir, config):
+    """Each accepted models.dev download keeps its provider metadata; startup and every run regenerate the
+    definitions from LiteLLM's provider list (`providers.json` of the running digest) joined with it."""
+    from pathlib import Path
+
+    from keyconnect_api.accounts import definitions
+
+    assert runtime.load_providers(map_dir) is None
+    assert await runtime.refresh_generated(sessions, map_dir) == 0  # no provider list yet: nothing changes
+    snap = Path(__file__).parent / "accounts" / "fixtures" / "litellm_providers.json"
+    (map_dir / "sha256-d1" / "providers.json").write_text(snap.read_text())
+    md = models_dev(1000)
+    md["groq"] = {"name": "GroqCloud", "env": ["GROQ_API_KEY"], "models": {}}
+    await runtime.run_once(sessions, map_dir, config, Upstream(md))
+    meta = [r for r in await rows(sessions, CatalogVersion) if r.source == runtime.MD_PROVIDERS]
+    assert len(meta) == 1 and meta[0].accepted and meta[0].payload["groq"]["name"] == "GroqCloud"
+    assert await runtime.refresh_generated(sessions, map_dir) == 125
+    assert await runtime.refresh_generated(sessions, map_dir) == 0  # unchanged: no new version
+    async with sessions() as s:
+        groq = await definitions.active(s, "groq")
+    assert groq is not None and groq.generated and groq.name == "GroqCloud"

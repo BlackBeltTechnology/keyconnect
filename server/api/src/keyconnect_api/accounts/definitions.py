@@ -114,6 +114,24 @@ class Models(_M):
     format: Literal["data", "google"] = "data"  # `data[].id` (Anthropic, OpenAI-style) | `models[].name`
 
 
+FieldKind = Literal["secret", "text", "url", "json", "select"]
+SECRET_KINDS = ("secret", "json")  # sealed like an API key, never shown again
+
+
+class ConnectField(_M):
+    """One input of the API-key form; `name` is the LiteLLM credential param (`model` = SageMaker endpoint)."""
+
+    name: str = Field(pattern=r"^[a-z0-9_]+$")
+    label: str
+    kind: FieldKind
+    required: bool = False
+    hint: str | None = None
+    options: list[str] | None = None
+
+
+API_KEY_FIELD = ConnectField(name="api_key", label="API key", kind="secret", required=True)
+
+
 class Definition(_M):
     id: str = Field(pattern=r"^[a-z0-9_]+$")
     version: int = Field(ge=1)
@@ -133,10 +151,31 @@ class Definition(_M):
     quota: Quota = Quota()
     models: Models | None = None  # None: every served-catalog model with the deployment's prefix
     unverified: list[str] = []  # fields not yet checked against the real provider
+    generated: bool = False  # built from LiteLLM's provider list + models.dev (accounts.generated)
+    fields: list[ConnectField] = []  # api_key form; empty = one required API key
+    key_hint: str | None = None
+    fields_source: str | None = None  # where `fields` came from (build log, admin)
+    models_from_base: bool = False  # OpenAI-style `<entered api_base>/models` lists the models (no catalog model)
+    offered: bool = True  # False: a generated provider LiteLLM no longer lists (its accounts keep working)
 
     @property
     def needs_weekly_budget(self) -> bool:
         return self.plan in DOLLAR_PLANS
+
+    @property
+    def form(self) -> list[ConnectField]:
+        return list(self.fields) or [API_KEY_FIELD]
+
+    @property
+    def needs_base_url(self) -> bool:
+        return any(f.name == "api_base" and f.required for f in self.form)
+
+    @property
+    def straightforward(self) -> bool:
+        """Exactly one required secret, the API key, and no other required field (shown without "More providers")."""
+        req = [f for f in self.form if f.required]
+        secrets = [f for f in self.form if f.kind in SECRET_KINDS]
+        return [f.name for f in req] == ["api_key"] and [f.name for f in secrets] == ["api_key"]
 
 
 def parse(raw: dict[str, Any]) -> Definition:
@@ -205,7 +244,50 @@ def quota_headers(provider_id: str) -> str:
     return _quota_headers[provider_id]
 
 
-def offered() -> list[Definition]:
-    """Connect-sheet order: subscriptions in delivery order, then API-key vendors."""
-    s = shipped()
-    return [s[i] for i in (*V1_SUBSCRIPTIONS, *V1_API_KEYS) if i in s]
+def _content(d: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in d.items() if k != "version"}
+
+
+async def sync_generated(session: AsyncSession, defs: dict[str, Definition]) -> int:
+    """Store each generated definition whose content changed as the next version of its id (never over a
+    hand-written id); one LiteLLM no longer lists gets a version with `offered: false`. Returns how many were stored."""
+    rows = (await session.execute(select(ProviderDefinition).order_by(ProviderDefinition.version))).scalars()
+    latest = {r.id: r for r in rows}
+    hand = shipped()
+    added = 0
+    for d in defs.values():
+        if d.id in hand:
+            continue
+        body = d.model_dump(by_alias=True, mode="json")
+        prev = latest.get(d.id)
+        if prev is not None and _content(prev.definition) == _content(body):
+            continue
+        version = prev.version + 1 if prev is not None else 1
+        body["version"] = version
+        session.add(ProviderDefinition(id=d.id, version=version, family=d.family, definition=body))
+        added += 1
+    for pid, row in latest.items():  # gone from LiteLLM's list: not offered any more, connected accounts unchanged
+        body = dict(row.definition)
+        if body.get("generated") and body.get("offered", True) and pid not in defs and pid not in hand:
+            body.update(version=row.version + 1, offered=False)
+            session.add(ProviderDefinition(id=pid, version=row.version + 1, family=row.family, definition=body))
+            added += 1
+    await session.flush()
+    return added
+
+
+async def offered(session: AsyncSession) -> list[Definition]:
+    """Connect sheet: subscription logins in delivery order, then every API-key provider (hand-written and
+    generated) by name."""
+    rows = await session.execute(
+        select(ProviderDefinition.id, ProviderDefinition.definition)
+        .where(ProviderDefinition.active.is_(True))
+        .order_by(ProviderDefinition.version)
+    )
+    stored = {i: body for i, body in rows.tuples()}  # highest active version wins
+    by_id = {**shipped(), **{i: parse(b) for i, b in stored.items()}}
+    defs = [d for d in by_id.values() if d.offered]
+    order = {i: n for n, i in enumerate(V1_SUBSCRIPTIONS)}
+    logins = sorted((d for d in defs if d.login != "api_key"), key=lambda d: order.get(d.id, len(order)))
+    keys = sorted((d for d in defs if d.login == "api_key"), key=lambda d: (d.name.casefold(), d.id))
+    return [*logins, *keys]

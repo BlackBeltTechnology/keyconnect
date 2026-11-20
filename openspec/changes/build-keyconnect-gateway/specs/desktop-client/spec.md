@@ -379,11 +379,24 @@ When the room left under the account's limit is below 5%, the ask card SHALL dis
 - **THEN** the ask card shows "Not enough room left to give" and the Yes button is disabled
 
 ### Requirement: Connect a subscription
-"Connect" SHALL open a sheet to pick a provider. For browser providers the server's start-login response gives the authorize URL, loopback port and path; the app opens the URL in the system browser, catches the redirect on that port and posts the full redirect URL to the server; device-code providers show the code; API key providers take a key. `keyconnect-api` runs the flow (subscription-accounts); the app MUST NOT exchange, refresh or keep provider tokens.
+"Connect" SHALL open a sheet to pick a provider: a search field, then "Sign in with your plan" and "Use an API key" (A-Z; multi-field providers behind "More providers"). Browser providers: the app opens the server's authorize URL, catches the redirect on the loopback port and posts it to the server; device-code providers show the code; API-key providers show the provider's fields. `keyconnect-api` runs the flow (subscription-accounts); the app MUST NOT exchange, refresh or keep provider tokens.
 
 #### Scenario: Connect Claude
 - **WHEN** the user picks Claude
 - **THEN** the browser opens the Claude sign-in and the sheet says "KeyConnect stores the login on the server, never on this computer."
+
+#### Scenario: Search providers
+- **WHEN** the user opens Connect
+- **THEN** "Search providers" has focus; typing "gro" shows only Groq at once (by name or id), ArrowDown moves into the list, Enter picks, Escape clears the search and a second Escape closes the sheet
+- **AND** a search with no match shows "No provider matches 'zzz'"
+
+#### Scenario: More providers
+- **WHEN** the sheet opens
+- **THEN** "Use an API key" lists only providers that take one key; Bedrock, Vertex AI, Azure, SageMaker, watsonx and self-hosted endpoints appear (also in search) only after "More providers"
+
+#### Scenario: Provider fields
+- **WHEN** the user picks Amazon Bedrock
+- **THEN** the sheet shows its LiteLLM fields (secrets as password inputs, JSON with a file picker, optional ones marked "(optional)") and posts them as `fields`
 
 #### Scenario: Redirect goes to the server
 - **WHEN** the provider redirects to the app's loopback port with an authorization code

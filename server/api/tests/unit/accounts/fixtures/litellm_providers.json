@@ -1,0 +1,4838 @@
+{
+ "litellm_version": "1.109.1",
+ "providers": {
+  "a2a": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "a2a_agent": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "abliteration": {
+   "api_key_env": "ABLITERATION_API_KEY",
+   "base_url": "https://api.abliteration.ai/v1",
+   "chat": true,
+   "display_name": "Abliteration",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.abliteration.ai/v1",
+     "required": false,
+     "tooltip": "Optional. Leave blank to use the provider's default endpoint."
+    }
+   ],
+   "openai_compatible": true
+  },
+  "ai21": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Ai21",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "ai21_chat": {
+   "api_key_env": null,
+   "base_url": "https://api.ai21.com/studio/v1",
+   "chat": true,
+   "display_name": "Ai21 Chat",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "aiand": {
+   "api_key_env": "AIAND_API_KEY",
+   "base_url": "https://api.aiand.com/v1",
+   "chat": true,
+   "display_name": "ai&",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.aiand.com/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "aiml": {
+   "api_key_env": null,
+   "base_url": "https://api.aimlapi.com/v1",
+   "chat": false,
+   "display_name": "AI/ML API",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "aiohttp_openai": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Aiohttp Openai",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "amazon_nova": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "anthropic": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Anthropic",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "Upstream API Base",
+     "options": null,
+     "placeholder": "https://api.anthropic.com",
+     "required": false,
+     "tooltip": "Optional. Where the proxy forwards requests upstream. Leave blank to use Anthropic's public API. Set this only for private Anthropic deployments or reverse proxies. Do NOT set this to your LiteLLM proxy URL \u2014 that causes a recursive loop."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": "sk-",
+     "required": false,
+     "tooltip": "Leave empty for BYOK (bring-your-own-key) flows, where clients forward their own Anthropic key via the x-api-key header. Requires the 'Forward LLM provider auth headers' UI setting to be enabled."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "anthropic_text": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Anthropic Text",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "apertis": {
+   "api_key_env": "STIMA_API_KEY",
+   "base_url": "https://api.stima.tech/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "assemblyai": {
+   "api_key_env": "ASSEMBLYAI_API_KEY",
+   "base_url": "https://llm-gateway.assemblyai.com/v1",
+   "chat": true,
+   "display_name": "AssemblyAI",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "select",
+     "key": "api_base",
+     "label": "API Base",
+     "options": [
+      "https://api.assemblyai.com",
+      "https://api.eu.assemblyai.com"
+     ],
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "AssemblyAI API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "auto_router": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Auto Router",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "aws_polly": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "aws_textract": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Amazon Textract",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_access_key_id",
+     "label": "AWS Access Key ID",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "You can provide the raw key or the environment variable (e.g. `os.environ/MY_SECRET_KEY`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_secret_access_key",
+     "label": "AWS Secret Access Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "You can provide the raw key or the environment variable (e.g. `os.environ/MY_SECRET_KEY`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_session_token",
+     "label": "AWS Session Token",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Temporary credentials session token. You can provide the raw token or the environment variable (e.g. `os.environ/MY_SESSION_TOKEN`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_region_name",
+     "label": "AWS Region Name",
+     "options": null,
+     "placeholder": "us-east-1",
+     "required": false,
+     "tooltip": "You can provide the raw key or the environment variable (e.g. `os.environ/MY_SECRET_KEY`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_session_name",
+     "label": "AWS Session Name",
+     "options": null,
+     "placeholder": "my-session",
+     "required": false,
+     "tooltip": "Name for the AWS session. You can provide the raw value or the environment variable (e.g. `os.environ/MY_SESSION_NAME`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_profile_name",
+     "label": "AWS Profile Name",
+     "options": null,
+     "placeholder": "default",
+     "required": false,
+     "tooltip": "AWS profile name to use for authentication. You can provide the raw value or the environment variable (e.g. `os.environ/MY_PROFILE_NAME`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_role_name",
+     "label": "AWS Role Name",
+     "options": null,
+     "placeholder": "MyRole",
+     "required": false,
+     "tooltip": "AWS IAM role name to assume. You can provide the raw value or the environment variable (e.g. `os.environ/MY_ROLE_NAME`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_web_identity_token",
+     "label": "AWS Web Identity Token",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Web identity token for OIDC authentication. You can provide the raw token or the environment variable (e.g. `os.environ/MY_WEB_IDENTITY_TOKEN`)."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "azure": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Azure",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://...",
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_version",
+     "label": "API Version",
+     "options": null,
+     "placeholder": "2023-07-01-preview",
+     "required": false,
+     "tooltip": "By default litellm will use the latest version. If you want to use a different version, you can specify it here"
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "base_model",
+     "label": "Base Model",
+     "options": null,
+     "placeholder": "azure/gpt-3.5-turbo",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Azure API Key",
+     "options": null,
+     "placeholder": "Enter your Azure API Key",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "azure_ad_token",
+     "label": "Azure AD Token",
+     "options": null,
+     "placeholder": "Enter your Azure AD Token",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "tenant_id",
+     "label": "Tenant ID",
+     "options": null,
+     "placeholder": "Enter your Azure AD tenant ID",
+     "required": false,
+     "tooltip": "Entra ID (Service Principal) auth. Provide tenant id, client id, and client secret together as an alternative to api key."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "client_id",
+     "label": "Client ID",
+     "options": null,
+     "placeholder": "Enter your Service Principal client ID",
+     "required": false,
+     "tooltip": "Entra ID (Service Principal) auth. Provide tenant id, client id, and client secret together as an alternative to api key."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "client_secret",
+     "label": "Client Secret",
+     "options": null,
+     "placeholder": "Enter your Service Principal client secret",
+     "required": false,
+     "tooltip": "Entra ID (Service Principal) auth. Provide tenant id, client id, and client secret together as an alternative to api key."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "azure_ai": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Azure AI Foundry (Studio)",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://<test>.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21",
+     "required": true,
+     "tooltip": "Enter your full Target URI from Azure Foundry here. Example:  https://litellm8397336933.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21"
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Azure API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "azure_speech": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Azure AI Speech",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Azure AI Speech Subscription Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": "The Ocp-Apim-Subscription-Key for your Azure AI Speech resource. The proxy injects it on every /azure_speech/* pass-through request. Region and API base come from AZURE_SPEECH_REGION / AZURE_SPEECH_API_BASE"
+    }
+   ],
+   "openai_compatible": false
+  },
+  "azure_text": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Azure Text",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "baseten": {
+   "api_key_env": null,
+   "base_url": "https://inference.baseten.co/v1",
+   "chat": true,
+   "display_name": "Baseten",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "bedrock": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Amazon Bedrock",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_access_key_id",
+     "label": "AWS Access Key ID",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "You can provide the raw key or the environment variable (e.g. `os.environ/MY_SECRET_KEY`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_secret_access_key",
+     "label": "AWS Secret Access Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "You can provide the raw key or the environment variable (e.g. `os.environ/MY_SECRET_KEY`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "AWS Bedrock API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "You can provide the API Key for accessing the Bedrock API."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_session_token",
+     "label": "AWS Session Token",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Temporary credentials session token. You can provide the raw token or the environment variable (e.g. `os.environ/MY_SESSION_TOKEN`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_region_name",
+     "label": "AWS Region Name",
+     "options": null,
+     "placeholder": "us-east-1",
+     "required": false,
+     "tooltip": "You can provide the raw key or the environment variable (e.g. `os.environ/MY_SECRET_KEY`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_session_name",
+     "label": "AWS Session Name",
+     "options": null,
+     "placeholder": "my-session",
+     "required": false,
+     "tooltip": "Name for the AWS session. You can provide the raw value or the environment variable (e.g. `os.environ/MY_SESSION_NAME`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_profile_name",
+     "label": "AWS Profile Name",
+     "options": null,
+     "placeholder": "default",
+     "required": false,
+     "tooltip": "AWS profile name to use for authentication. You can provide the raw value or the environment variable (e.g. `os.environ/MY_PROFILE_NAME`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_role_name",
+     "label": "AWS Role Name",
+     "options": null,
+     "placeholder": "MyRole",
+     "required": false,
+     "tooltip": "AWS IAM role name to assume. You can provide the raw value or the environment variable (e.g. `os.environ/MY_ROLE_NAME`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_web_identity_token",
+     "label": "AWS Web Identity Token",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Web identity token for OIDC authentication. You can provide the raw token or the environment variable (e.g. `os.environ/MY_WEB_IDENTITY_TOKEN`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_bedrock_runtime_endpoint",
+     "label": "AWS Bedrock Runtime Endpoint",
+     "options": null,
+     "placeholder": "https://bedrock-runtime.us-east-1.amazonaws.com",
+     "required": false,
+     "tooltip": "Custom Bedrock runtime endpoint URL. You can provide the raw value or the environment variable (e.g. `os.environ/MY_BEDROCK_ENDPOINT`)."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "bedrock_mantle": {
+   "api_key_env": null,
+   "base_url": "https://bedrock-mantle.us-east-1.api.aws/v1",
+   "chat": true,
+   "display_name": "Amazon Bedrock Mantle",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Bedrock Mantle API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Bearer token for the Bedrock Mantle OpenAI-compatible endpoint. You can provide the raw token or the environment variable (e.g. `os.environ/BEDROCK_MANTLE_API_KEY`). Leave blank to authenticate with AWS SigV4 credentials instead."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_access_key_id",
+     "label": "AWS Access Key ID",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Used for AWS SigV4 auth when no API key is set. You can provide the raw key or the environment variable (e.g. `os.environ/MY_SECRET_KEY`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_secret_access_key",
+     "label": "AWS Secret Access Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Used for AWS SigV4 auth when no API key is set. You can provide the raw key or the environment variable (e.g. `os.environ/MY_SECRET_KEY`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_session_token",
+     "label": "AWS Session Token",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Temporary credentials session token. You can provide the raw token or the environment variable (e.g. `os.environ/MY_SESSION_TOKEN`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_region_name",
+     "label": "AWS Region Name",
+     "options": null,
+     "placeholder": "us-east-1",
+     "required": false,
+     "tooltip": "Region of the Bedrock Mantle endpoint. Defaults to us-east-1. You can provide the raw value or the environment variable (e.g. `os.environ/AWS_REGION_NAME`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_session_name",
+     "label": "AWS Session Name",
+     "options": null,
+     "placeholder": "my-session",
+     "required": false,
+     "tooltip": "Name for the AWS session. You can provide the raw value or the environment variable (e.g. `os.environ/MY_SESSION_NAME`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_profile_name",
+     "label": "AWS Profile Name",
+     "options": null,
+     "placeholder": "default",
+     "required": false,
+     "tooltip": "AWS profile name to use for authentication. You can provide the raw value or the environment variable (e.g. `os.environ/MY_PROFILE_NAME`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_role_name",
+     "label": "AWS Role Name",
+     "options": null,
+     "placeholder": "MyRole",
+     "required": false,
+     "tooltip": "AWS IAM role name to assume. You can provide the raw value or the environment variable (e.g. `os.environ/MY_ROLE_NAME`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_web_identity_token",
+     "label": "AWS Web Identity Token",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Web identity token for OIDC authentication. You can provide the raw token or the environment variable (e.g. `os.environ/MY_WEB_IDENTITY_TOKEN`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://bedrock-mantle.us-east-1.api.aws",
+     "required": false,
+     "tooltip": "Optional. Custom Bedrock Mantle endpoint. Defaults to https://bedrock-mantle.<region>.api.aws. You can provide the raw value or the environment variable (e.g. `os.environ/BEDROCK_MANTLE_API_BASE`)."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "bespoke": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Bespoke Nimble",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": "On Ollama, pick bespoke/nimble as the model"
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "bigmodel": {
+   "api_key_env": null,
+   "base_url": "https://open.bigmodel.cn/api/paas/v4",
+   "chat": true,
+   "display_name": "BigModel (Zhipu AI)",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "BigModel (Zhipu AI) API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": "https://open.bigmodel.cn",
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://open.bigmodel.cn",
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "black_forest_labs": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "bytez": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Bytez",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "cerebras": {
+   "api_key_env": null,
+   "base_url": "https://api.cerebras.ai/v1",
+   "chat": true,
+   "display_name": "Cerebras",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "charity_engine": {
+   "api_key_env": "CHARITY_ENGINE_API_KEY",
+   "base_url": "https://api.charityengine.services/remotejobs/v2/inference",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "chatgpt": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "ChatGPT Subscription",
+   "fields": [],
+   "openai_compatible": true
+  },
+  "chutes": {
+   "api_key_env": "CHUTES_API_KEY",
+   "base_url": "https://llm.chutes.ai/v1/",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "clarifai": {
+   "api_key_env": null,
+   "base_url": "https://api.clarifai.com/v2/ext/openai/v1",
+   "chat": true,
+   "display_name": "Clarifai",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "clf_ai_gateway": {
+   "api_key_env": null,
+   "base_url": "https://api.clfaigateway.dev/v1",
+   "chat": true,
+   "display_name": "CLF AI Gateway",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.clfaigateway.dev/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "cloudflare": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Cloudflare",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "codestral": {
+   "api_key_env": null,
+   "base_url": "https://codestral.mistral.ai/v1",
+   "chat": true,
+   "display_name": "Codestral",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "cognition": {
+   "api_key_env": "COGNITION_API_KEY",
+   "base_url": "https://api.cognition.ai/v1",
+   "chat": true,
+   "display_name": "Cognition",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.cognition.ai/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "cohere": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Cohere",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "cohere_chat": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Cohere Chat",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "cometapi": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Cometapi",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "compactifai": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Compactifai",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "coralbricks": {
+   "api_key_env": "CORALBRICKS_API_KEY",
+   "base_url": "https://inference.coralbricks.ai/v1",
+   "chat": true,
+   "display_name": "CoralBricks",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://inference.coralbricks.ai/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "cortecs": {
+   "api_key_env": "CORTECS_API_KEY",
+   "base_url": "https://api.cortecs.ai/v1",
+   "chat": true,
+   "display_name": "Cortecs",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.cortecs.ai/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "cursor": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Cursor",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Cursor API Key",
+     "options": null,
+     "placeholder": "Your Cursor API key from cursor.com/settings",
+     "required": true,
+     "tooltip": "Get your API key from the Cursor Dashboard at cursor.com/settings"
+    },
+    {
+     "default_value": "https://api.cursor.com",
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.cursor.com",
+     "required": false,
+     "tooltip": "Cursor API base URL (defaults to https://api.cursor.com)"
+    }
+   ],
+   "openai_compatible": false
+  },
+  "custom": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Custom",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "custom_openai": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Custom Openai",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "darkbloom": {
+   "api_key_env": "DARKBLOOM_API_KEY",
+   "base_url": "https://api.darkbloom.dev/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "dashscope": {
+   "api_key_env": null,
+   "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+   "chat": true,
+   "display_name": "Dashscope",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Dashscope API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+     "required": true,
+     "tooltip": "The base URL for your Dashscope server. Defaults to https://dashscope-intl.aliyuncs.com/compatible-mode/v1 if not specified."
+    }
+   ],
+   "openai_compatible": true
+  },
+  "databricks": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Databricks",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "databricks_agent": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "datarobot": {
+   "api_key_env": null,
+   "base_url": "https://app.datarobot.com/api/v2/genai/llmgw/chat/completions/",
+   "chat": true,
+   "display_name": "Datarobot",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "deepgram": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Deepgram",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "deepinfra": {
+   "api_key_env": null,
+   "base_url": "https://api.deepinfra.com/v1/openai",
+   "chat": true,
+   "display_name": "DeepInfra",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "deepseek": {
+   "api_key_env": null,
+   "base_url": "https://api.deepseek.com/beta",
+   "chat": true,
+   "display_name": "Deepseek",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "docker_model_runner": {
+   "api_key_env": null,
+   "base_url": "http://localhost:22088/engines/llama.cpp",
+   "chat": true,
+   "display_name": "Docker Model Runner",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "dotprompt": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Dotprompt",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "edenai": {
+   "api_key_env": null,
+   "base_url": "https://api.edenai.run/v3",
+   "chat": true,
+   "display_name": "Eden AI",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.edenai.run/v3",
+     "required": false,
+     "tooltip": "Set to https://api.eu.edenai.run/v3 for the EU endpoint"
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "elevenlabs": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "ElevenLabs",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "empower": {
+   "api_key_env": null,
+   "base_url": "https://app.empower.dev/api/v1",
+   "chat": true,
+   "display_name": "Empower",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "eu_jev": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "eu/jev",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://eu-jev.com",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "fal_ai": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Fal AI",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "featherless_ai": {
+   "api_key_env": null,
+   "base_url": "https://api.featherless.ai/v1",
+   "chat": true,
+   "display_name": "Featherless Ai",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "fireworks_ai": {
+   "api_key_env": null,
+   "base_url": "https://api.fireworks.ai/inference/v1",
+   "chat": true,
+   "display_name": "Fireworks AI",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "friendliai": {
+   "api_key_env": null,
+   "base_url": "https://api.friendli.ai/serverless/v1",
+   "chat": true,
+   "display_name": "Friendliai",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "galadriel": {
+   "api_key_env": null,
+   "base_url": "https://api.galadriel.com/v1",
+   "chat": true,
+   "display_name": "Galadriel",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "gdc": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "gemini": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Google AI Studio",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://generativelanguage.googleapis.com/v1beta",
+     "required": false,
+     "tooltip": "Leave blank to let LiteLLM pick the right Gemini API version automatically (v1alpha for Gemini 3+ models, v1beta otherwise). Override only when fronting Gemini through a custom gateway; if you do, include the version prefix (e.g. /v1beta) but not the trailing slash. LiteLLM appends '/models/{model}:generateContent'."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": "aig-",
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "gigachat": {
+   "api_key_env": null,
+   "base_url": "https://gigachat.devices.sberbank.ru/api/v1",
+   "chat": true,
+   "display_name": "GigaChat",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": "GIGACHAT_API_PERS",
+     "field_type": "select",
+     "key": "gigachat_scope",
+     "label": "Scope",
+     "options": [
+      "GIGACHAT_API_PERS",
+      "GIGACHAT_API_B2B",
+      "GIGACHAT_API_CORP"
+     ],
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "gigachat_auth_url",
+     "label": "Auth URL",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "gigachat_access_token",
+     "label": "Access token",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Disable OAuth, provide value to authorization."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "github": {
+   "api_key_env": null,
+   "base_url": "https://models.inference.ai.azure.com",
+   "chat": true,
+   "display_name": "Github",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "github_copilot": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Github Copilot",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "github_copilot_host",
+     "label": "GitHub host",
+     "options": null,
+     "placeholder": "github.com",
+     "required": false,
+     "tooltip": "Leave empty for github.com. For GHE.com data residency enter your SUBDOMAIN.ghe.com host"
+    }
+   ],
+   "openai_compatible": true
+  },
+  "gradient_ai": {
+   "api_key_env": null,
+   "base_url": "https://inference.do-ai.run",
+   "chat": true,
+   "display_name": "GradientAI",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "GradientAI Endpoint",
+     "options": null,
+     "placeholder": "https://...",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "GradientAI API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "groq": {
+   "api_key_env": null,
+   "base_url": "https://api.groq.com/openai/v1",
+   "chat": true,
+   "display_name": "Groq",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "helicone": {
+   "api_key_env": "HELICONE_API_KEY",
+   "base_url": "https://ai-gateway.helicone.ai/",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "heroku": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Heroku",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "hosted_vllm": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Hosted vLLM",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://...",
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "vLLM API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "hostinger_router": {
+   "api_key_env": "HOSTINGER_ROUTER_API_KEY",
+   "base_url": "https://router.hostinger.com/v1",
+   "chat": true,
+   "display_name": "Hostinger Router",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://router.hostinger.com/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "huggingface": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Huggingface",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "humanloop": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Humanloop",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "hyperbolic": {
+   "api_key_env": null,
+   "base_url": "https://api.hyperbolic.xyz/v1",
+   "chat": true,
+   "display_name": "Hyperbolic",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "inception": {
+   "api_key_env": null,
+   "base_url": "https://api.inceptionlabs.ai/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "inferenceapis": {
+   "api_key_env": "INFERENCEAPIS_API_KEY",
+   "base_url": "https://api.inferenceapis.com/v1",
+   "chat": true,
+   "display_name": "Inference APIs",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.inferenceapis.com/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "infinity": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Infinity",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "http://localhost:7997",
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "jina_ai": {
+   "api_key_env": null,
+   "base_url": "https://api.jina.ai/v1",
+   "chat": false,
+   "display_name": "Jina AI",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "kyma": {
+   "api_key_env": "KYMA_API_KEY",
+   "base_url": "https://kymaapi.com/v1",
+   "chat": true,
+   "display_name": "Kyma API",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://kymaapi.com/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "lambda_ai": {
+   "api_key_env": null,
+   "base_url": "https://api.lambda.ai/v1",
+   "chat": true,
+   "display_name": "Lambda Ai",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "langflow": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "langfuse": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Langfuse",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "langgraph": {
+   "api_key_env": null,
+   "base_url": "http://localhost:2024",
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "laya": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Laya",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "lemonade": {
+   "api_key_env": null,
+   "base_url": "http://localhost:8000/api/v1",
+   "chat": true,
+   "display_name": "Lemonade",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "libertai": {
+   "api_key_env": "LIBERTAI_API_KEY",
+   "base_url": "https://api.libertai.io/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "litellm_agent": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "litellm_proxy": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Litellm Proxy",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "llamafile": {
+   "api_key_env": null,
+   "base_url": "http://127.0.0.1:8080/v1",
+   "chat": true,
+   "display_name": "Llamafile",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "lm_studio": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Lm Studio",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "manus": {
+   "api_key_env": null,
+   "base_url": "https://api.manus.im",
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "maritalk": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Maritalk",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "meta": {
+   "api_key_env": "META_API_KEY",
+   "base_url": "https://api.meta.ai/v1",
+   "chat": true,
+   "display_name": "Meta Model API",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "meta_llama": {
+   "api_key_env": null,
+   "base_url": "https://api.llama.com/compat/v1",
+   "chat": true,
+   "display_name": "Meta Llama",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "microsoft_365_copilot": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Microsoft 365 Copilot",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "token_exchange_endpoint",
+     "label": "Token Endpoint URL",
+     "options": null,
+     "placeholder": "https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token",
+     "required": false,
+     "tooltip": "Your IdP's OAuth 2.0 token endpoint. For Microsoft 365 Copilot this must be Microsoft Entra."
+    },
+    {
+     "default_value": "jwt_bearer_obo",
+     "field_type": "select",
+     "key": "token_exchange_profile",
+     "label": "Exchange Grant",
+     "options": [
+      "jwt_bearer_obo",
+      "rfc8693"
+     ],
+     "placeholder": null,
+     "required": false,
+     "tooltip": "jwt_bearer_obo: on-behalf-of with the JWT bearer grant (Microsoft Entra). rfc8693: standard OAuth 2.0 token exchange."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "client_id",
+     "label": "Client ID",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "client_secret",
+     "label": "Client Secret",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": "https://graph.microsoft.com/.default",
+     "field_type": "text",
+     "key": "token_exchange_scope",
+     "label": "Scope",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "token_exchange_audience",
+     "label": "Audience",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Optional. Sent only with the rfc8693 grant."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Delegated Access Token",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "milvus": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Milvus",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "minimax": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "MiniMax",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": "your-minimax-api-key",
+     "required": true,
+     "tooltip": "MiniMax API Key from https://platform.minimaxi.com/"
+    },
+    {
+     "default_value": "https://api.minimax.io/v1",
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base URL",
+     "options": null,
+     "placeholder": "https://api.minimax.io/v1",
+     "required": false,
+     "tooltip": "International: https://api.minimax.io/v1, China: https://api.minimaxi.com/v1"
+    }
+   ],
+   "openai_compatible": false
+  },
+  "mistral": {
+   "api_key_env": null,
+   "base_url": "https://api.mistral.ai/v1",
+   "chat": true,
+   "display_name": "Mistral AI",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "modelscope": {
+   "api_key_env": null,
+   "base_url": "https://api-inference.modelscope.cn/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "mongodb": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "moonshot": {
+   "api_key_env": null,
+   "base_url": "https://api.moonshot.ai/v1",
+   "chat": true,
+   "display_name": "Moonshot",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "morph": {
+   "api_key_env": null,
+   "base_url": "https://api.morphllm.com/v1",
+   "chat": true,
+   "display_name": "Morph",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "nace": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Nace",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://console.nace.ai",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "nadir": {
+   "api_key_env": null,
+   "base_url": "https://api.getnadir.com/v1",
+   "chat": true,
+   "display_name": "Nadir",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "nano-gpt": {
+   "api_key_env": "NANOGPT_API_KEY",
+   "base_url": "https://nano-gpt.com/api/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "nebius": {
+   "api_key_env": null,
+   "base_url": "https://api.studio.nebius.ai/v1",
+   "chat": true,
+   "display_name": "Nebius",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "neosantara": {
+   "api_key_env": "NEOSANTARA_API_KEY",
+   "base_url": "https://api.neosantara.xyz/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "nlp_cloud": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Nlp Cloud",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "novita": {
+   "api_key_env": null,
+   "base_url": "https://api.novita.ai/v3/openai",
+   "chat": true,
+   "display_name": "Novita",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "nscale": {
+   "api_key_env": null,
+   "base_url": "https://inference.api.nscale.com/v1",
+   "chat": true,
+   "display_name": "Nscale",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "nvidia_nim": {
+   "api_key_env": null,
+   "base_url": "https://integrate.api.nvidia.com/v1",
+   "chat": true,
+   "display_name": "Nvidia Nim",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "nvidia_riva": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Nvidia Riva",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "grpc.nvcf.nvidia.com:443",
+     "required": true,
+     "tooltip": "host:port of the Riva gRPC endpoint. Use grpc.nvcf.nvidia.com:443 for NVCF-hosted Riva, or your own host (e.g. localhost:50051) when self-hosting. Riva has no public default, so this is required."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": "nvapi-...",
+     "required": false,
+     "tooltip": "Sent as gRPC authorization metadata. Required for NVCF-hosted Riva, optional for self-hosted deployments without auth."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "nvcf_function_id",
+     "label": "NVCF Function ID",
+     "options": null,
+     "placeholder": "1598d209-5e27-4d3c-8079-4751568b1081",
+     "required": false,
+     "tooltip": "NVCF function id of the hosted Riva model. Setting it turns on TLS and the function-id gRPC metadata. Leave empty for self-hosted Riva."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "oci": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Oracle Cloud Infrastructure (OCI)",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "oci_user",
+     "label": "OCI User OCID",
+     "options": null,
+     "placeholder": "ocid1.user.oc1..aaaaaaaaexample",
+     "required": true,
+     "tooltip": "The OCID of the user making the API call"
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "oci_fingerprint",
+     "label": "OCI Key Fingerprint",
+     "options": null,
+     "placeholder": "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99",
+     "required": true,
+     "tooltip": "The fingerprint of the API signing key"
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "oci_tenancy",
+     "label": "OCI Tenancy OCID",
+     "options": null,
+     "placeholder": "ocid1.tenancy.oc1..aaaaaaaaexample",
+     "required": true,
+     "tooltip": "The OCID of your tenancy"
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "oci_region",
+     "label": "OCI Region",
+     "options": null,
+     "placeholder": "us-ashburn-1",
+     "required": true,
+     "tooltip": "The OCI region identifier (e.g., us-ashburn-1, eu-frankfurt-1)"
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "oci_compartment_id",
+     "label": "OCI Compartment OCID",
+     "options": null,
+     "placeholder": "ocid1.compartment.oc1..aaaaaaaaexample",
+     "required": true,
+     "tooltip": "The OCID of the compartment containing the GenAI resources"
+    },
+    {
+     "default_value": null,
+     "field_type": "textarea",
+     "key": "oci_key",
+     "label": "OCI Private Key (PEM)",
+     "options": null,
+     "placeholder": "-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----",
+     "required": true,
+     "tooltip": "The full PEM-encoded private key content for API signing. Paste the entire key including BEGIN/END markers."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "ollama": {
+   "api_key_env": null,
+   "base_url": "http://localhost:11434",
+   "chat": true,
+   "display_name": "Ollama",
+   "fields": [
+    {
+     "default_value": "http://localhost:11434",
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "http://localhost:11434",
+     "required": false,
+     "tooltip": "The base URL for your Ollama server. Defaults to http://localhost:11434 if not specified."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "ollama_chat": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Ollama Chat",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "oobabooga": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Oobabooga",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "openai": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "OpenAI",
+   "fields": [
+    {
+     "default_value": "https://api.openai.com/v1",
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.openai.com/v1",
+     "required": false,
+     "tooltip": "Common endpoints: https://api.openai.com/v1, https://eu.api.openai.com, https://us.api.openai.com"
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "organization",
+     "label": "OpenAI Organization ID",
+     "options": null,
+     "placeholder": "[OPTIONAL] my-unique-org",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "OpenAI API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "openai_like": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Openai Like",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "opencode_go": {
+   "api_key_env": null,
+   "base_url": "https://opencode.ai/inference/go/openai/v1",
+   "chat": true,
+   "display_name": "OpenCode Go",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": "OpenCode Console API key",
+     "required": true,
+     "tooltip": "Use a Console API key with an active Go or Go Plus subscription."
+    }
+   ],
+   "openai_compatible": true
+  },
+  "openinfer": {
+   "api_key_env": "OPENINFER_API_KEY",
+   "base_url": "https://api.openinfer.ai/v1",
+   "chat": true,
+   "display_name": "OpenInfer",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.openinfer.ai/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "openrouter": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Openrouter",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "opensearch": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "ovhcloud": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Ovhcloud",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "parasail": {
+   "api_key_env": "PARASAIL_API_KEY",
+   "base_url": "https://api.parasail.io/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "perplexity": {
+   "api_key_env": null,
+   "base_url": "https://api.perplexity.ai",
+   "chat": true,
+   "display_name": "Perplexity",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "petals": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Petals",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "pg_vector": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Pg Vector",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "pinstripes": {
+   "api_key_env": "PINSTRIPES_API_KEY",
+   "base_url": "https://pinstripes.io/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "poe": {
+   "api_key_env": "POE_API_KEY",
+   "base_url": "https://api.poe.com/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "predibase": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Predibase",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "prism": {
+   "api_key_env": "PRISM_API_KEY",
+   "base_url": "https://api.prisminference.com/v1",
+   "chat": true,
+   "display_name": "Prism",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.prisminference.com/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "publicai": {
+   "api_key_env": "PUBLICAI_API_KEY",
+   "base_url": "https://api.publicai.co/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "qwen_ai_platform": {
+   "api_key_env": null,
+   "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+   "chat": true,
+   "display_name": "Qianwen AI Platform",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Qianwen AI Platform API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+     "required": true,
+     "tooltip": "The base URL for Qianwen AI Platform. Defaults to https://dashscope.aliyuncs.com/compatible-mode/v1 if not specified."
+    }
+   ],
+   "openai_compatible": true
+  },
+  "qwencloud": {
+   "api_key_env": null,
+   "base_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+   "chat": true,
+   "display_name": "QwenCloud",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "QwenCloud API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+     "required": true,
+     "tooltip": "The base URL for QwenCloud. Defaults to https://dashscope-intl.aliyuncs.com/compatible-mode/v1 if not specified."
+    }
+   ],
+   "openai_compatible": true
+  },
+  "ragflow": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "recraft": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Recraft",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "reducto": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "refuseless": {
+   "api_key_env": "REFUSELESS_API_KEY",
+   "base_url": "https://api.refuseless.com/v1",
+   "chat": true,
+   "display_name": "Refuseless",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.refuseless.com/v1",
+     "required": false,
+     "tooltip": "Optional. Leave blank to use the provider's default endpoint."
+    }
+   ],
+   "openai_compatible": true
+  },
+  "reka": {
+   "api_key_env": "REKA_API_KEY",
+   "base_url": "https://api.reka.ai/v1",
+   "chat": true,
+   "display_name": "Reka",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.reka.ai/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "replicate": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Replicate",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "runwayml": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Runwayml",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "s3_vectors": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "sagemaker": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Sagemaker",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "sagemaker_chat": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "AWS SageMaker",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_access_key_id",
+     "label": "AWS Access Key ID",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "You can provide the raw key or the environment variable (e.g. `os.environ/MY_SECRET_KEY`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "aws_secret_access_key",
+     "label": "AWS Secret Access Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "You can provide the raw key or the environment variable (e.g. `os.environ/MY_SECRET_KEY`)."
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "aws_region_name",
+     "label": "AWS Region Name",
+     "options": null,
+     "placeholder": "us-east-1",
+     "required": false,
+     "tooltip": "You can provide the raw key or the environment variable (e.g. `os.environ/MY_SECRET_KEY`)."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "sagemaker_nova": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "sail": {
+   "api_key_env": "SAIL_API_KEY",
+   "base_url": "https://api.sailresearch.com/v1",
+   "chat": true,
+   "display_name": "Sail",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Sail API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "sambanova": {
+   "api_key_env": null,
+   "base_url": "https://api.sambanova.ai/v1",
+   "chat": true,
+   "display_name": "Sambanova",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "sap": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "SAP Generative AI Hub",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "textarea",
+     "key": "api_key",
+     "label": "SAP AI Core Service Key (JSON)",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": "Paste your SAP AI Core service key JSON. Contains clientid, clientsecret, and service URLs."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "scaledown": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "ScaleDown",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "scaleway": {
+   "api_key_env": "SCW_SECRET_KEY",
+   "base_url": "https://api.scaleway.ai/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "scx-ai": {
+   "api_key_env": "SCX_API_KEY",
+   "base_url": "https://api.scx.ai/v1",
+   "chat": true,
+   "display_name": "SCX.ai",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.scx.ai/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "snowflake": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Snowflake",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Snowflake API Key / JWT Key for Authentication",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "Snowflake API Endpoint",
+     "options": null,
+     "placeholder": "https://1234567890.snowflakecomputing.com/api/v2/cortex/inference:complete",
+     "required": true,
+     "tooltip": "Enter the full endpoint with path here. Example: https://1234567890.snowflakecomputing.com/api/v2/cortex/inference:complete"
+    }
+   ],
+   "openai_compatible": false
+  },
+  "soniox": {
+   "api_key_env": null,
+   "base_url": "https://api.soniox.com",
+   "chat": false,
+   "display_name": "Soniox",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "Soniox API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": "Supports async Speech-to-Text (api.soniox.com) on /v1/audio/transcriptions and realtime Speech-to-Text (stt-rt.soniox.com) on /v1/realtime. TTS (tts-rt.soniox.com) is not yet available."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "stability": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "strands_decider": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Strands Decider",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "http://localhost:8000",
+     "required": true,
+     "tooltip": "URL of your self-hosted Strands Decider server"
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "streamlake": {
+   "api_key_env": "STREAMLAKE_API_KEY",
+   "base_url": "https://vanchin.streamlake.ai/api/gateway/v1/endpoints",
+   "chat": true,
+   "display_name": "StreamLake",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://vanchin.streamlake.ai/api/gateway/v1/endpoints",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "synthetic": {
+   "api_key_env": "SYNTHETIC_API_KEY",
+   "base_url": "https://api.synthetic.new/openai/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "tencent": {
+   "api_key_env": null,
+   "base_url": "https://tokenhub-intl.tencentcloudmaas.com/v1",
+   "chat": true,
+   "display_name": "Tencent",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://tokenhub-intl.tencentcloudmaas.com/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "tensormesh": {
+   "api_key_env": "TENSORMESH_INFERENCE_API_KEY",
+   "base_url": "https://serverless.tensormesh.ai/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "text-completion-codestral": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Text-Completion-Codestral",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "text-completion-inception": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "text-completion-openai": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "OpenAI Text Completion",
+   "fields": [
+    {
+     "default_value": "https://api.openai.com/v1",
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.openai.com/v1",
+     "required": false,
+     "tooltip": "Common endpoints: https://api.openai.com/v1, https://eu.api.openai.com, https://us.api.openai.com"
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "organization",
+     "label": "OpenAI Organization ID",
+     "options": null,
+     "placeholder": "[OPTIONAL] my-unique-org",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "OpenAI API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "together_ai": {
+   "api_key_env": null,
+   "base_url": "https://api.together.ai/v1",
+   "chat": true,
+   "display_name": "TogetherAI",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "topaz": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Topaz",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "transcribe": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "triton": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Triton",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "http://localhost:8000/generate",
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "typesafe": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "TypeSafe",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.typesafe.ai",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "v0": {
+   "api_key_env": null,
+   "base_url": "https://api.v0.dev/v1",
+   "chat": true,
+   "display_name": "V0",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "valkey": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": false
+  },
+  "vercel_ai_gateway": {
+   "api_key_env": null,
+   "base_url": "https://ai-gateway.vercel.sh/v1",
+   "chat": true,
+   "display_name": "Vercel Ai Gateway",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "vertex_ai": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Vertex AI (Anthropic, Gemini, etc.)",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "vertex_project",
+     "label": "Vertex Project",
+     "options": null,
+     "placeholder": "adroit-cadet-1234..",
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "vertex_location",
+     "label": "Vertex Location",
+     "options": null,
+     "placeholder": "us-east-1",
+     "required": true,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base (Optional)",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Supports custom API base for Google Private API endpoints."
+    },
+    {
+     "default_value": null,
+     "field_type": "upload",
+     "key": "vertex_credentials",
+     "label": "Vertex Credentials",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Optional - Upload your GCP service account JSON file. If not provided, uses default GCP credentials (ADC)."
+    }
+   ],
+   "openai_compatible": false
+  },
+  "vertex_ai_beta": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Vertex Ai Beta",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "vllm": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Local vLLM",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "volcengine": {
+   "api_key_env": null,
+   "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+   "chat": true,
+   "display_name": "VolcEngine",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "voyage": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "VoyageAI by MongoDB",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "wandb": {
+   "api_key_env": null,
+   "base_url": "https://api.inference.wandb.ai/v1",
+   "chat": true,
+   "display_name": "Wandb",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "watsonx": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Watsonx",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Base URL of your WatsonX instance"
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "IBM Cloud API key. Required if not using Token or Zen API Key"
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "token",
+     "label": "IAM Token",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Pre-generated IAM bearer token. Use instead of API Key if you manage tokens externally"
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "zen_api_key",
+     "label": "Zen API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Zen API Key for Cloud Pak for Data deployments. Use instead of API Key for on-premises"
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "project_id",
+     "label": "Project ID",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Optional: Your Watsonx.ai Project ID"
+    },
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "space_id",
+     "label": "Deployment Space ID",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": "Optional: Watsonx.ai Deployment Space ID"
+    }
+   ],
+   "openai_compatible": false
+  },
+  "watsonx_text": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": true,
+   "display_name": "Watsonx Text",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": false
+  },
+  "xai": {
+   "api_key_env": null,
+   "base_url": "https://api.x.ai/v1",
+   "chat": true,
+   "display_name": "xAI",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "xiaomi_mimo": {
+   "api_key_env": "XIAOMI_MIMO_API_KEY",
+   "base_url": "https://api.xiaomimimo.com/v1",
+   "chat": true,
+   "display_name": null,
+   "fields": null,
+   "openai_compatible": true
+  },
+  "xinference": {
+   "api_key_env": null,
+   "base_url": null,
+   "chat": false,
+   "display_name": "Xinference",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": false,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "zai": {
+   "api_key_env": null,
+   "base_url": "https://api.z.ai/api/paas/v4",
+   "chat": true,
+   "display_name": "Z.AI (Zhipu AI)",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.z.ai/api/paas/v4",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  },
+  "zerogpu": {
+   "api_key_env": "ZEROGPU_API_KEY",
+   "base_url": "https://api.zerogpu.ai/v1",
+   "chat": true,
+   "display_name": "ZeroGPU",
+   "fields": [
+    {
+     "default_value": null,
+     "field_type": "text",
+     "key": "api_base",
+     "label": "API Base",
+     "options": null,
+     "placeholder": "https://api.zerogpu.ai/v1",
+     "required": false,
+     "tooltip": null
+    },
+    {
+     "default_value": null,
+     "field_type": "password",
+     "key": "api_key",
+     "label": "API Key",
+     "options": null,
+     "placeholder": null,
+     "required": true,
+     "tooltip": null
+    }
+   ],
+   "openai_compatible": true
+  }
+ }
+}

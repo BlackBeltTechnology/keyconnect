@@ -486,6 +486,16 @@ api_job_lock = _spec(
     False,
     "SET NX PX: one replica runs a periodic job (catalog, sync, reconcile, reaper, AA fetch); TTL = job period.",
 )
+cfg_base_hosts = _spec(
+    "cfg_base_hosts",
+    "kc:cfg:base_hosts",
+    KeyType.STRING,
+    None,
+    "api (catalog runner, from the config file)",
+    "strategy",
+    True,
+    "JSON list of `connect.allowedBaseHosts` (host, .suffix or CIDR): user endpoints that may be http/private.",
+)
 test_clock = _spec(
     "test_clock",
     "kc:test:clock_offset_ms",

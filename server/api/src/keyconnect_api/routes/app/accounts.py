@@ -13,12 +13,21 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from ...accounts import definitions, logins, service, views
+from ...accounts import allowlist, definitions, logins, service, views
 from ...accounts import disconnect as disconnect_mod
 from ...auth import AppUser
 from ..common import AccountStatus, Person, Plan, StrictBody, Unit, Window
 
 router = APIRouter()
+
+
+class ConnectField(BaseModel):
+    name: str
+    label: str
+    kind: Literal["secret", "text", "url", "json", "select"]
+    required: bool
+    hint: str | None
+    options: list[str] | None
 
 
 class Provider(BaseModel):
@@ -30,6 +39,12 @@ class Provider(BaseModel):
     default_fee_usd: Decimal | None
     needs_weekly_budget: bool  # metered and prepaid plans
     device_code_fallback: bool  # browser login with a device flow: offered when the loopback port is busy
+    generated: bool  # built from LiteLLM's provider list + models.dev
+    straightforward: bool  # one API key and nothing else required; false = behind "More providers"
+    needs_base_url: bool
+    key_hint: str | None
+    model_count: int  # live-catalog models of its prefix
+    fields: list[ConnectField]  # the API-key form (api_key providers)
 
 
 class GiftGiven(BaseModel):
@@ -97,7 +112,9 @@ class LoginRedirect(StrictBody):
 
 class ApiKeyAccount(StrictBody):
     provider_id: str = Field(max_length=100)
-    api_key: str = Field(max_length=4096)
+    api_key: str | None = Field(default=None, max_length=4096)
+    # the provider's other form fields by name (`fields` of /api/app/providers); secrets are sealed like the key
+    fields: dict[str, str] = Field(default_factory=dict, max_length=20)
     weekly_budget_usd: int | None = Field(default=None, ge=1, le=100_000)
     fee_usd: Decimal | None = Field(default=None, ge=0)
 
@@ -129,11 +146,21 @@ def _status(s: logins.Status) -> LoginStatus:
 @router.get("/api/app/providers")
 async def providers(who: AppUser) -> list[Provider]:
     async with service.get().sessions() as s:
-        out = []
-        for shipped in definitions.offered():
-            d = await definitions.active(s, shipped.id) or shipped
-            out.append(Provider.model_validate(d, from_attributes=True))
-    return out
+        defs = await definitions.offered(s)
+    counts = allowlist.catalog_counts()
+    return [
+        Provider.model_validate(
+            {
+                **d.model_dump(),
+                "straightforward": d.straightforward,
+                "needs_base_url": d.needs_base_url,
+                "needs_weekly_budget": d.needs_weekly_budget,
+                "model_count": counts.get(d.deployment.model_prefix, 0),
+                "fields": [f.model_dump() for f in d.form] if d.login == "api_key" else [],
+            }
+        )
+        for d in defs
+    ]
 
 
 @router.get("/api/app/accounts")
@@ -146,8 +173,9 @@ async def accounts(who: AppUser) -> list[OwnAccount]:
 @router.post("/api/app/accounts", status_code=201)
 async def add_api_key_account(body: ApiKeyAccount, who: AppUser) -> OwnAccount:
     deps = service.get()
+    values = {**body.fields, **({"api_key": body.api_key} if body.api_key is not None else {})}
     a = await logins.connect_api_key(
-        deps, who.user_id, who.require_group(), body.provider_id, body.api_key, body.weekly_budget_usd, body.fee_usd
+        deps, who.user_id, who.require_group(), body.provider_id, values, body.weekly_budget_usd, body.fee_usd
     )
     async with deps.sessions() as s:
         return next(OwnAccount.model_validate(x) for x in await views.own(s, who.user_id) if x["id"] == a.id)

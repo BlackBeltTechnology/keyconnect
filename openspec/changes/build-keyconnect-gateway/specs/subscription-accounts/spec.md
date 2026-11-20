@@ -6,12 +6,12 @@ Let a user connect a subscription they pay for (in v1 Claude, ChatGPT, GitHub Co
 ## ADDED Requirements
 
 ### Requirement: Supported account types
-The system SHALL let a user connect Claude, ChatGPT, GitHub Copilot, Gemini and Kimi subscriptions by provider login, Z.ai GLM by pasting its key (it has no OAuth login), and pay-per-token API keys (OpenAI, Anthropic API, DeepSeek, OpenRouter, Mistral) by pasting a key. This list SHALL be closed for v1; other 9router providers come in later changes, one per provider. Provider logins SHALL be delivered in the order Claude Pro/Max, Google AI Pro (Gemini), Kimi Coding, then the rest.
+The system SHALL let a user connect Claude, ChatGPT, GitHub Copilot, Gemini and Kimi subscriptions by provider login, Z.ai GLM by pasting its key (no OAuth login), and every chat provider LiteLLM supports with its credentials (see "Every LiteLLM provider is connectable"). Subscription logins SHALL stay a closed list; other 9router logins come in later changes, one per provider. Provider logins SHALL be delivered in the order Claude Pro/Max, Google AI Pro (Gemini), Kimi Coding, then the rest.
 
 #### Scenario: Provider list in the connect sheet
 - **WHEN** a user opens "Connect an account" in the desktop app
-- **THEN** the list offers Claude, ChatGPT, GitHub Copilot, Gemini, Kimi, Z.ai GLM and API key
-- **AND** no other subscription provider is offered
+- **THEN** "Sign in with your plan" offers Claude, ChatGPT, GitHub Copilot, Gemini and Kimi, and "Use an API key" offers Z.ai GLM and the API-key providers
+- **AND** no other subscription login is offered
 - **AND** the hint reads "Pick the subscription or API you own. You decide later how much others may use."
 
 #### Scenario: Pay-per-token key
@@ -22,6 +22,77 @@ The system SHALL let a user connect Claude, ChatGPT, GitHub Copilot, Gemini and 
 #### Scenario: Z.ai GLM is a key paste
 - **WHEN** a user connects Z.ai GLM
 - **THEN** no provider login starts; the pasted key creates an account with plan type `subscription_window` served at Z.ai's Anthropic-compatible endpoint
+
+### Requirement: Every LiteLLM provider is connectable
+Every chat provider in the pinned LiteLLM's provider list SHALL be connectable with a definition generated at startup and after each catalog download from LiteLLM's provider list, its credential fields and models.dev provider data (name, key variable, API URL): login api_key, plan metered, family = id. Hand-written definitions SHALL win: a provider they serve is not generated; a taken id gets `_api`. LiteLLM's own logins and non-chat providers SHALL be skipped.
+
+#### Scenario: Generated from the pinned LiteLLM
+- **WHEN** keyconnect-api starts on LiteLLM 1.109.1 with no account connected
+- **THEN** `/api/app/providers` lists 136 providers: the 11 hand-written ones and 125 generated (Groq, Together AI, Amazon Bedrock, Vertex AI, Azure, Ollama and the rest), each with `generated` true or false
+- **AND** no generated OpenAI, Anthropic, DeepSeek, Mistral, OpenRouter, Z.ai, ChatGPT or GitHub Copilot entry exists, and Google AI Studio is `gemini_api` next to the Gemini subscription
+
+#### Scenario: New version only on change
+- **WHEN** a catalog download changes the models.dev name of Groq and nothing else changes
+- **THEN** exactly one new `groq` definition version is stored and connected Groq accounts keep working; the next unchanged run stores none
+
+#### Scenario: Provider dropped by LiteLLM
+- **WHEN** a LiteLLM update no longer lists Groq
+- **THEN** Groq is no longer offered in the Connect sheet and connected Groq accounts keep working
+
+#### Scenario: Connect a generated provider
+- **WHEN** Ben connects Groq with a key and a $20 weekly budget
+- **THEN** one wildcard deployment `groq/*` holds the key, the account is `metered` and allows every catalog Groq model
+- **AND** a provider with no catalog model still connects and allows what its OpenAI-style `/models` lists (the known endpoint's, or the entered one's under the base-URL rules)
+
+### Requirement: Provider credential form
+A generated definition's form SHALL be LiteLLM's own credential fields for the provider (its Admin UI form) with kind secret, text, url, json or select, minus fields that use the gateway host's identity or files (AWS profile, role, session, web identity token, token URLs). Without a base URL to enter, at least one secret SHALL be filled. Every value is sealed like an API key, never returned or logged. One-key providers are "straightforward".
+
+#### Scenario: Bedrock keys
+- **WHEN** Ben connects Amazon Bedrock with an access key id, secret access key and region
+- **THEN** the deployment's `litellm_params` hold exactly those three values and no `api_key`
+- **AND** a form with only the region is refused with "Enter AWS Access Key ID."
+
+#### Scenario: Vertex AI service account
+- **WHEN** Ben enters a project, a location and a service-account file that is not JSON
+- **THEN** the connect is refused with "Vertex Credentials must be the JSON file's content."
+
+#### Scenario: Fields that would use the gateway's identity
+- **WHEN** a connect for Bedrock posts `aws_role_name`
+- **THEN** it is refused as an unknown field and no deployment is written
+
+#### Scenario: SageMaker endpoint
+- **WHEN** Ben connects SageMaker with an endpoint name and AWS keys
+- **THEN** the account allows exactly `sagemaker_chat/<endpoint>`
+
+### Requirement: Credential checked with one call
+Before an API-key account is created keyconnect-api SHALL check the credential with one LiteLLM `/health/test_connection` call (max 16 output tokens) on the cheapest catalog model of the provider or the SageMaker endpoint. An authentication, permission, bad request or unreachable answer refuses: "This doesn't look like a key for this provider." for one key, else "These details were not accepted by <provider>.". A rate limit, timeout or 5xx connects. No catalog model: no check.
+
+#### Scenario: Wrong key
+- **WHEN** the check answers an authentication error for a Groq key
+- **THEN** the connect is refused with "This doesn't look like a key for this provider." and no deployment or credential is written
+
+#### Scenario: Provider busy
+- **WHEN** the check answers a rate limit
+- **THEN** the account connects
+
+#### Scenario: Hand-written keys checked too
+- **WHEN** a DeepSeek key is rejected by the check
+- **THEN** the DeepSeek connect is refused the same way
+
+### Requirement: User-entered provider endpoints
+An entered base URL SHALL be https with every resolved address public. http, loopback, link-local, RFC 1918 and single-label (compose service) hosts SHALL be refused unless the host, a `.suffix` or a CIDR is in `connect.allowedBaseHosts` of the git-managed config file. keyconnect-api checks at connect; the routing strategy SHALL re-resolve and re-check before each request to such a deployment (DNS rebinding) and refuse with 502.
+
+#### Scenario: LAN Ollama
+- **WHEN** Ben connects Ollama at `http://10.0.0.5:11434` and the allowlist is empty
+- **THEN** the connect is refused naming the address; with `10.0.0.0/24` allowlisted it connects
+
+#### Scenario: Compose service name
+- **WHEN** Ben enters `https://redis-kc:6379` as a base URL
+- **THEN** the connect is refused
+
+#### Scenario: Host rebinds to a private address
+- **WHEN** an allowed public endpoint later resolves to `127.0.0.1`
+- **THEN** the next request to that account is refused with 502 `keyconnect_base_refused` and the provider is not called
 
 ### Requirement: Who signs in per provider
 keyconnect-api SHALL perform every provider login and write the resulting credential into the account's gateway deployment: Claude Pro/Max by OAuth (access token `sk-ant-oat...`), ChatGPT/Codex by OAuth, GitHub Copilot by device code for the GitHub token followed by keyconnect-api's own Copilot token exchange, Gemini, Kimi and others per provider definition, and API-key accounts and Z.ai GLM by the pasted key. LiteLLM's own logins and token exchanges MUST NOT be used (see `gateway-runtime`).

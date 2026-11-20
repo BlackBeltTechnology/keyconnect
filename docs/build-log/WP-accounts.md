@@ -413,3 +413,122 @@ L1 now 118 tests in `server/api/tests/unit/accounts/` (all green).
 
 ### Next
 6.42 manual only. Nothing else open for WP-accounts.
+
+## Every LiteLLM provider run (slot 1)
+
+User request: "LiteLLM should have ALL that is API-key based set up at startup. Add them to Connect and add a filter
+where users can type." Follow-up (user, via parent): no "Needs admin setup"; multi-field providers get LiteLLM's own
+credential fields; by default the sheet shows only straightforward providers (exactly one required secret, the API
+key), the rest behind "More providers".
+
+Parent decisions (A-F): (A) fields from LiteLLM's Admin UI form `proxy/public_endpoints/provider_create_fields.json`,
+also used to classify straightforward vs more; (B) drop ambient-identity fields (`aws_profile_name`,
+`aws_role_name`, `aws_session_name`, `aws_web_identity_token`, `gigachat_auth_url`, `token_exchange_endpoint`,
+`token_exchange_profile`, `github_copilot_host`) and require a secret when no base URL is entered; (C) user endpoints
+https + public only, http / private / LAN / compose names only via `connect.allowedBaseHosts` (host, `.suffix`,
+CIDR), re-resolved and re-checked by the strategy before each request; (D) chat-capable only, LiteLLM's
+`chatgpt` / `github_copilot` skipped; (E) one LiteLLM `/health/test_connection` call per connect, hand-written API
+keys too, "These details were not accepted by <provider>." for multi-field; (F) SageMaker "Endpoint name" field.
+
+Built:
+- `keyconnect_plugin.providers.snapshot` (in `model-map-init`, LiteLLM image): provider list, chat flag, JSON
+  registry base URL + key variable, default base from `get_llm_provider` (never for `chatgpt` / `github_copilot`),
+  Admin UI fields; all under `no_network()` (sockets, DNS and `validate_environment` raise). Written as
+  `<digest>/providers.json` before `current.json`. Pinned copy: `server/api/tests/unit/accounts/fixtures/litellm_providers.json`
+  (LiteLLM 1.109.1, 187 providers).
+- `accounts/generated.py` (pure) joins it with the models.dev provider data kept per accepted download
+  (`md-providers` catalog version: name, env, api, doc). Join: normalised id, key variable, API host, then a
+  normalised prefix of >= 5 letters (`nvidia` / `nvidia_nim`). Stored as versioned `provider_definitions` rows
+  (`sync_generated`: new version only on change; one LiteLLM drops gets `offered: false`, its accounts keep working).
+  Startup and every catalog run (`catalog.runtime.refresh_generated`).
+- `/api/app/providers`: logins in delivery order, then every API-key provider A-Z, with `generated`,
+  `straightforward`, `needs_base_url`, `key_hint`, `model_count`, `fields`. `POST /api/app/accounts` takes `fields`.
+- `accounts/connect_form.py` (field checks), `accounts/keycheck.py` (probe on the cheapest allowed model,
+  `max_tokens` 16; authentication / permission / bad request / unreachable refuse, rate limit / timeout / 5xx
+  connect), `keyconnect_plugin.basehost` (policy; `kc:cfg:base_hosts` mirror), strategy `_base_refused` for every
+  deployment with `kc_user_urls`. Multi-field secrets sealed in the credential payload (`params`, `endpoint`),
+  deployment `litellm_params` carry them; never returned or logged.
+- Models: catalog models of the prefix; with none, the known endpoint's `/models` (OpenAI-compatible JSON-registry
+  providers) or the entered endpoint's `/models` (`models_from_base`: OpenAI-compatible self-hosted, under the
+  base-URL policy, no redirects, 10 s, 2 MB); SageMaker allows exactly its endpoint.
+- Desktop Connect sheet: "Search providers" (focus on open, by name or id, ArrowDown/Up, Enter, Escape clears then
+  closes; focus kept across data re-renders), "Sign in with your plan" / "Use an API key", "More providers", empty
+  state, field forms (password / url / JSON + file picker / select, "(optional)"). No CSS change (existing tokens and
+  classes only). Web client: lists no connectable providers (only tool config snippets), so no change.
+- `server/conftest.py`: every server test fails on a non-loopback connection or `litellm.validate_environment`;
+  DNS answers like an offline machine.
+
+Counts (pinned LiteLLM 1.109.1): 136 connectable providers = 11 hand-written + 125 generated; 87 generated are
+straightforward, 38 are behind "More providers". No provider needs admin setup.
+
+Not generated, and why: `chatgpt`, `github_copilot` (LiteLLM's own logins; KeyConnect's OAuth definitions serve them),
+`openai`, `anthropic`, `deepseek`, `mistral`, `openrouter`, `zai` (hand-written definitions win), `openai_like`
+(listed by LiteLLM as a chat provider but its `completion()` has no route for it: found by the L2 test; use
+`custom_openai`), text-completion variants and the non-chat providers (vector stores, speech, OCR, observability,
+embeddings-only). Google AI Studio is `gemini_api` (id `gemini` is the subscription).
+
+Hand-maintained bits (LiteLLM has no flag for them): `SELF_HOSTED` (providers whose `api_base` LiteLLM lists as
+optional because its default is the local host: base URL required), `OPENAI_GENERIC` (`custom_openai` lists models
+at the entered endpoint), the ambient-field list, the SageMaker endpoint field. Plans: models.dev and LiteLLM carry
+no prepaid marker, so every generated provider is `metered`.
+
+Field source per provider (generated; `!` = required):
+
+Generated: 125 (87 straightforward, 38 behind "More providers"); with the 11 hand-written: 136.
+
+Straightforward (one API key; field source `litellm provider_create_fields.json` unless marked *default*):
+
+`abliteration`, `ai21_chat`, `aiand`, `apertis` *default*, `baseten`, `bigmodel`, `bytez`, `cerebras`, `charity_engine` *default*, `chutes` *default*, `clarifai`, `clf_ai_gateway`, `codestral`, `cognition`, `cohere`, `cohere_chat`, `coralbricks`, `cortecs`, `darkbloom` *default*, `datarobot`, `deepinfra`, `edenai`, `empower`, `fal_ai`, `featherless_ai`, `fireworks_ai`, `friendliai`, `galadriel`, `gemini_api`, `github`, `gradient_ai`, `groq`, `helicone` *default*, `heroku`, `hostinger_router`, `huggingface`, `hyperbolic`, `inception` *default*, `inferenceapis`, `kyma`, `lambda_ai`, `libertai` *default*, `maritalk`, `meta`, `meta_llama`, `minimax`, `modelscope` *default*, `moonshot`, `morph`, `nadir`, `nano_gpt` *default*, `nebius`, `neosantara` *default*, `nlp_cloud`, `novita`, `nscale`, `nvidia_nim`, `opencode_go`, `openinfer`, `ovhcloud`, `parasail` *default*, `perplexity`, `pinstripes` *default*, `poe` *default*, `prism`, `publicai` *default*, `refuseless`, `reka`, `replicate`, `sail`, `sambanova`, `scaledown`, `scaleway` *default*, `scx_ai`, `streamlake`, `synthetic` *default*, `tencent`, `tensormesh` *default*, `together_ai`, `v0`, `vercel_ai_gateway`, `vertex_ai_beta`, `volcengine`, `wandb`, `xai`, `xiaomi_mimo` *default*, `zerogpu`
+
+| Provider | Fields (required!) | Field source |
+|---|---|---|
+| `ai21` Ai21 | api_base!, api_key | LiteLLM form |
+| `amazon_nova` amazon_nova | api_base!, api_key! | default (LiteLLM has no form) |
+| `assemblyai` AssemblyAI | api_base!, api_key! | LiteLLM form |
+| `azure` Azure | api_base!, api_version, base_model, api_key, azure_ad_token, tenant_id, client_id, client_secret | LiteLLM form |
+| `azure_ai` Azure AI Foundry (Studio) | api_base!, api_key! | LiteLLM form |
+| `bedrock` Amazon Bedrock | aws_access_key_id, aws_secret_access_key, api_key, aws_session_token, aws_region_name, aws_bedrock_runtime_endpoint | LiteLLM form |
+| `bedrock_mantle` Amazon Bedrock Mantle | api_key, aws_access_key_id, aws_secret_access_key, aws_session_token, aws_region_name, api_base | LiteLLM form |
+| `cloudflare` Cloudflare Workers AI | api_base!, api_key | LiteLLM form |
+| `cometapi` Cometapi | api_base!, api_key | LiteLLM form |
+| `custom` Custom | api_base!, api_key | LiteLLM form |
+| `custom_openai` Custom Openai | api_base!, api_key | LiteLLM form |
+| `dashscope` Dashscope | api_key!, api_base! | LiteLLM form |
+| `databricks` Databricks | api_base!, api_key! | LiteLLM form |
+| `docker_model_runner` Docker Model Runner | api_base!, api_key | LiteLLM form |
+| `gdc` gdc | api_base!, api_key! | default (LiteLLM has no form) |
+| `gigachat` GigaChat | api_base, api_key, gigachat_scope, gigachat_access_token | LiteLLM form |
+| `hosted_vllm` Hosted vLLM | api_base!, api_key | LiteLLM form |
+| `lemonade` Lemonade | api_base!, api_key | LiteLLM form |
+| `litellm_proxy` Litellm Proxy | api_base!, api_key | LiteLLM form |
+| `llamafile` LMStudio | api_base!, api_key | LiteLLM form |
+| `lm_studio` LMStudio | api_base!, api_key | LiteLLM form |
+| `microsoft_365_copilot` Microsoft 365 Copilot | client_id, client_secret, token_exchange_scope, token_exchange_audience, api_key | LiteLLM form |
+| `oci` Oracle Cloud Infrastructure (OCI) | oci_user!, oci_fingerprint!, oci_tenancy!, oci_region!, oci_compartment_id!, oci_key! | LiteLLM form |
+| `ollama` Ollama | api_base! | LiteLLM form |
+| `ollama_chat` Ollama Chat | api_base!, api_key | LiteLLM form |
+| `oobabooga` Oobabooga | api_base!, api_key | LiteLLM form |
+| `petals` Petals | api_base!, api_key | LiteLLM form |
+| `predibase` Predibase | api_base!, api_key | LiteLLM form |
+| `qwen_ai_platform` Qianwen AI Platform | api_key!, api_base! | LiteLLM form |
+| `qwencloud` QwenCloud | api_key!, api_base! | LiteLLM form |
+| `sagemaker` Sagemaker | model!, api_base, api_key! | LiteLLM form + Endpoint name (KeyConnect) |
+| `sagemaker_chat` AWS SageMaker | model!, aws_access_key_id, aws_secret_access_key, aws_region_name | LiteLLM form + Endpoint name (KeyConnect) |
+| `sagemaker_nova` sagemaker_nova | model!, api_base!, api_key! | default (LiteLLM has no form) + Endpoint name (KeyConnect) |
+| `snowflake` Snowflake | api_key!, api_base! | LiteLLM form |
+| `triton` Triton | api_key, api_base! | LiteLLM form |
+| `vertex_ai` Vertex AI (Anthropic, Gemini, etc.) | vertex_project!, vertex_location!, api_base, vertex_credentials! | LiteLLM form |
+| `vllm` Local vLLM | api_base!, api_key | LiteLLM form |
+| `watsonx` Watsonx | api_base!, api_key, token, zen_api_key, project_id, space_id | LiteLLM form |
+
+Residual risks: the strategy re-resolves a user endpoint before each request, but LiteLLM resolves again when it
+connects (a rebinding window of one DNS TTL remains; the address is not pinned). The entered endpoint's `/models` is
+fetched with the same check-then-connect window. An accidental real request: one `litellm.validate_environment`
+probe on `chatgpt` started LiteLLM's ChatGPT device-code flow (one request to auth.openai.com) before the network
+guard existed; killed at once, reported to the parent; the snapshot and every test now run under the guard.
+
+Gates (final code): `uv run pytest server -q` 1230 passed (new: 21 generator/connect/route, 18 plugin snapshot +
+base-URL + strategy, 2 catalog runtime); ruff, format, mypy clean; `npm test --prefix server/web` 33 passed;
+`npx playwright test -c e2e` (client/) 29 passed, 40 theme duplicates skipped (new: 3 Connect sheet tests + axe in 3
+themes); L2 on slot 1 with the accounts overlay: `tests/integration/test_generated_providers.py` 1 passed; slot 1
+brought down with `-v`, `docker image prune -f`. `openspec validate build-keyconnect-gateway --strict` valid.

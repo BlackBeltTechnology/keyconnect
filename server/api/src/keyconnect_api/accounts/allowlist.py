@@ -9,6 +9,7 @@ Only a changed list writes: `accounts.models`, `kc:acct:*:models` (what the stra
 """
 
 import hashlib
+import json
 import logging
 import re
 import uuid
@@ -16,6 +17,7 @@ from datetime import timedelta
 from typing import Any
 
 import httpx
+from keyconnect_plugin import basehost
 from sqlalchemy import or_, select
 
 from ..catalog import served
@@ -40,21 +42,74 @@ def parse(fmt: str, prefix: str, body: dict[str, Any]) -> list[str]:
     return sorted(f"{prefix}/{i}" for i in ids)
 
 
-def catalog(prefix: str) -> list[str]:
-    """Every served-catalog model of this provider prefix (LiteLLM keys are mostly bare ids)."""
-    out = set()
+def _by_prefix() -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
     for k, v in served._map.items():  # read-only view of the live map (no public iterator in catalog.served)
         if not isinstance(v, dict) or v.get("mode") not in (None, "chat", "responses"):
             continue
-        if k.startswith(f"{prefix}/"):
-            out.add(k)
-        elif v.get("litellm_provider") == prefix and "/" not in k:
-            out.add(f"{prefix}/{k}")
-    return sorted(out)
+        if "/" in k:
+            out.setdefault(k.split("/", 1)[0], set()).add(k)
+        elif p := v.get("litellm_provider"):
+            out.setdefault(str(p), set()).add(f"{p}/{k}")
+    return out
 
 
-async def fetch(deps: Deps, d: Definition, token: str, etag: str | None) -> tuple[list[str] | None, str | None]:
-    """`(None, etag)` = unchanged. Raises `oauth.ProviderError` on failure."""
+def catalog(prefix: str) -> list[str]:
+    """Every served-catalog model of this provider prefix (LiteLLM keys are mostly bare ids)."""
+    return sorted(_by_prefix().get(prefix, ()))
+
+
+def catalog_counts() -> dict[str, int]:
+    """Served-catalog chat models per prefix (the Connect sheet's model count), one pass over the map."""
+    return {p: len(ids) for p, ids in _by_prefix().items()}
+
+
+MAX_LIST_BYTES = 2_000_000
+
+
+async def from_base(deps: Deps, d: Definition, token: str, base: str) -> list[str]:
+    """`<entered api_base>/models` (OpenAI style) under the base-URL policy; no redirects, 10 s, 2 MB."""
+    if why := await basehost.check(base, deps.base_hosts(), deps.resolver):
+        raise oauth.ProviderError("retry", f"base refused: {why}")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    try:
+        async with (
+            httpx.AsyncClient(transport=deps.base_transport, follow_redirects=False, timeout=10) as c,
+            c.stream("GET", base.rstrip("/") + "/models", headers=headers) as r,
+        ):
+            if r.status_code >= 400:
+                raise oauth.ProviderError("retry", f"models {r.status_code}", r.status_code)
+            body = b""
+            async for chunk in r.aiter_bytes():
+                body += chunk
+                if len(body) > MAX_LIST_BYTES:
+                    raise oauth.ProviderError("retry", "answer too large")
+        data = json.loads(body)
+    except (httpx.HTTPError, ValueError) as e:
+        raise oauth.ProviderError("retry", type(e).__name__) from e
+    ids = parse("data", d.deployment.model_prefix, data if isinstance(data, dict) else {})
+    if not ids:
+        raise oauth.ProviderError("retry", "model list without models")
+    return ids
+
+
+async def fetch(
+    deps: Deps,
+    d: Definition,
+    token: str,
+    etag: str | None,
+    endpoint: str | None = None,
+    base: str | None = None,
+) -> tuple[list[str] | None, str | None]:
+    """`(None, etag)` = unchanged. Raises `oauth.ProviderError` on failure. A SageMaker account serves its one
+    endpoint; a generated provider serves its catalog models and asks its `/models` (or the entered endpoint's)
+    only when it has none."""
+    if endpoint:
+        return [f"{d.deployment.model_prefix}/{endpoint}"], None
+    if d.generated and (cat := catalog(d.deployment.model_prefix)):
+        return cat, None
+    if d.models_from_base and base:
+        return await from_base(deps, d, token, base), None
     if d.models is None:
         return catalog(d.deployment.model_prefix), None
     body, new_etag = await deps.provider.models(d, token, etag)
@@ -66,10 +121,12 @@ async def fetch(deps: Deps, d: Definition, token: str, etag: str | None) -> tupl
     return ids, new_etag
 
 
-async def initial(deps: Deps, d: Definition, token: str) -> tuple[list[str], str | None]:
+async def initial(
+    deps: Deps, d: Definition, token: str, endpoint: str | None = None, base: str | None = None
+) -> tuple[list[str], str | None]:
     """At connect: the provider's list, else the catalog's models of the prefix until the hourly check."""
     try:
-        ids, etag = await fetch(deps, d, token, None)
+        ids, etag = await fetch(deps, d, token, None, endpoint, base)
     except oauth.ProviderError as e:
         log.info("model list of new %s account failed: %s", d.id, e)
         return catalog(d.deployment.model_prefix), None
@@ -89,8 +146,10 @@ async def check(deps: Deps, account_id: uuid.UUID) -> bool:
         d = await definitions.active(s, a.provider_id) if a else None
     if a is None or cred is None or d is None:
         return False
+    secret = deps.ring.open_json(cred.ciphertext, cred.key_id)
     try:
-        ids, etag = await fetch(deps, d, _token(deps.ring.open_json(cred.ciphertext, cred.key_id)), a.models_etag)
+        base = (secret.get("params") or {}).get("api_base")
+        ids, etag = await fetch(deps, d, _token(secret), a.models_etag, secret.get("endpoint"), base)
     except oauth.ProviderError as e:
         log.info("model list of %s failed: %s", account_id, e)
         ids, etag = None, a.models_etag

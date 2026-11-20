@@ -105,12 +105,14 @@ async def sessions(pg_url):
 
 
 class FakeLiteLLM:
-    """`/model/new|update|delete` in memory. `fail[path] = [status, ...]` fails the next calls."""
+    """`/model/new|update|delete` in memory, `/health/test_connection` answers `health`.
+    `fail[path] = [status, ...]` fails the next calls."""
 
     def __init__(self) -> None:
         self.deployments: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.fail: dict[str, list[int]] = {}
+        self.health: dict[str, Any] = {"status": "success", "result": {}}  # `/health/test_connection` answer
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -126,6 +128,8 @@ class FakeLiteLLM:
             dep["litellm_params"].update(body.get("litellm_params") or {})
         elif path == "/model/delete":
             self.deployments.pop(body["id"], None)
+        elif path == "/health/test_connection":
+            return httpx.Response(200, json=self.health)
         return httpx.Response(200, json={"ok": True})
 
     def paths(self) -> list[str]:

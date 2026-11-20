@@ -92,7 +92,7 @@ def catalog():
 
 
 async def test_provider_without_a_list_allows_the_catalog_models_of_its_prefix(deps, catalog):
-    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", "zai-key-1", None, None)
+    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", {"api_key": "zai-key-1"}, None, None)
     assert (await _models(deps, a.id))[0] == ["zai/glm-4.5", "zai/glm-4.6"]
 
 

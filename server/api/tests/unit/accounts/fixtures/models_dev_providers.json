@@ -1,0 +1,79 @@
+{
+  "groq": {
+    "id": "groq",
+    "name": "Groq",
+    "env": ["GROQ_API_KEY"],
+    "npm": "@ai-sdk/groq",
+    "doc": "https://console.groq.com/docs/models",
+    "models": {
+      "llama-3.1-8b-instant": {"id": "llama-3.1-8b-instant", "cost": {"input": 0.05, "output": 0.08}, "limit": {"context": 131072, "output": 8192}}
+    }
+  },
+  "togetherai": {
+    "id": "togetherai",
+    "name": "Together AI",
+    "env": ["TOGETHER_API_KEY"],
+    "npm": "@ai-sdk/togetherai",
+    "doc": "https://docs.together.ai/docs/serverless-models",
+    "models": {}
+  },
+  "fireworks-ai": {
+    "id": "fireworks-ai",
+    "name": "Fireworks AI",
+    "env": ["FIREWORKS_API_KEY"],
+    "npm": "@ai-sdk/fireworks",
+    "doc": "https://fireworks.ai/docs/",
+    "models": {}
+  },
+  "google": {
+    "id": "google",
+    "name": "Google",
+    "env": ["GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY"],
+    "npm": "@ai-sdk/google",
+    "doc": "https://ai.google.dev/gemini-api/docs/pricing",
+    "models": {}
+  },
+  "amazon-bedrock": {
+    "id": "amazon-bedrock",
+    "name": "Amazon Bedrock",
+    "env": ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION"],
+    "npm": "@ai-sdk/amazon-bedrock",
+    "doc": "https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html",
+    "models": {}
+  },
+  "lmstudio": {
+    "id": "lmstudio",
+    "name": "LMStudio",
+    "env": ["LMSTUDIO_API_KEY"],
+    "npm": "@ai-sdk/openai-compatible",
+    "api": "http://127.0.0.1:1234/v1",
+    "doc": "https://lmstudio.ai/models",
+    "models": {}
+  },
+  "nvidia": {
+    "id": "nvidia",
+    "name": "Nvidia",
+    "env": ["NVIDIA_API_KEY"],
+    "npm": "@ai-sdk/openai-compatible",
+    "api": "https://integrate.api.nvidia.com/v1",
+    "doc": "https://docs.api.nvidia.com/nim/",
+    "models": {}
+  },
+  "cloudflare-workers-ai": {
+    "id": "cloudflare-workers-ai",
+    "name": "Cloudflare Workers AI",
+    "env": ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_KEY"],
+    "npm": "@ai-sdk/openai-compatible",
+    "api": "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+    "doc": "https://developers.cloudflare.com/workers-ai/models/",
+    "models": {}
+  },
+  "openai": {
+    "id": "openai",
+    "name": "OpenAI",
+    "env": ["OPENAI_API_KEY"],
+    "npm": "@ai-sdk/openai",
+    "doc": "https://platform.openai.com/docs/models",
+    "models": {}
+  }
+}
