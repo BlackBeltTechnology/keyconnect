@@ -3,7 +3,7 @@
 import { html } from "../lib/html.js";
 import { chart, barList } from "../lib/charts.js";
 import * as f from "../lib/format.js";
-import { asksNote, button, panel, statPanel, table, segmented, select, pageHead, timeRange, emptyState, errorState, skeletonPanels, avatar, status, badge } from "../components/ui.js";
+import { asksNote, button, panel, statPanel, table, segmented, select, pageHead, timeRange, emptyState, errorState, skeletonPanels, avatar, status, badge, updatedNote } from "../components/ui.js";
 import { api } from "../api/client.js";
 import { state, load } from "../app.js";
 import { splitBar } from "./accounts.js";
@@ -37,7 +37,7 @@ export const page = (tab) => ({
 function head(title, desc) {
   const s = scopeOf(), me = state.me;
   const scopes = [{ id: "me", label: "Me" }, { id: "group", label: groupName() ? `My group (${groupName()})` : "My group" }, ...(me.is_admin ? [{ id: "all", label: "All groups" }] : [])];
-  return html`${pageHead({ title, desc, actions: html`${timeRange(state.range)}${button({ icon: "refresh", variant: "ghost", title: "Refresh", action: "refresh" })}` })}
+  return html`${pageHead({ title, desc, actions: html`${timeRange(state.range)}${updatedNote(state.page)}${button({ icon: "refresh", variant: "ghost", title: "Refresh", action: "refresh" })}` })}
     <div class="row wrap mb-4 gap-3">
       ${segmented(scopes, s, "metrics-scope", "Whose usage")}
       ${s === "all" ? html`<div class="w-group">${select({ id: "m-group", label: "Group", options: [["all", "All groups"], ...(me.groups || []).map((g) => [g.id, g.name])], value: groupFilter() })}</div>` : ""}

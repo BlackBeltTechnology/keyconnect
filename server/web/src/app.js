@@ -1,8 +1,9 @@
 // KeyConnect web client: history router, app state, shell, event delegation (ported from mockups/web/js/app.js).
 // Every page needs a session: GET /api/web/me first; a 401 sends the browser to Keycloak (client.signIn).
 import { html, toString } from "./lib/html.js";
-import { mountCharts, destroyCharts } from "./lib/charts.js";
+import { mountCharts, destroyCharts, keepCharts } from "./lib/charts.js";
 import { applyStyles } from "./lib/dom.js";
+import { morphChildren } from "./lib/morph.js";
 import { icon, button, avatar, errorState, modal, table, emptyState } from "./components/ui.js";
 import { api, setCsrf, browser } from "./api/client.js";
 import * as metrics from "./views/metrics.js";
@@ -20,15 +21,16 @@ export const state = {
 
 // Built on first use: views import app.js too, so their exports are not ready while this module evaluates.
 let ROUTES = null;
+// `live`: the page shows numbers that change on their own, so it refreshes itself (see "Auto refresh" below).
 const routes = () => (ROUTES ??= {
   "/download": { view: download.view, load: download.load, title: "Desktop app" },
-  "/api-access": { view: apiAccess.view, load: apiAccess.load, title: "API access" },
-  "/metrics": { ...metrics.page("overview"), title: "Overview", section: "Metrics" },
-  "/metrics/cost": { ...metrics.page("cost"), title: "Cost and tokens", section: "Metrics" },
-  "/metrics/performance": { ...metrics.page("performance"), title: "Performance", section: "Metrics" },
-  "/metrics/reliability": { ...metrics.page("reliability"), title: "Reliability", section: "Metrics" },
-  "/metrics/accounts": { ...metrics.page("accounts"), title: "Accounts", section: "Metrics" },
-  "/metrics/people": { ...metrics.page("people"), title: "People", section: "Metrics" },
+  "/api-access": { view: apiAccess.view, load: apiAccess.load, title: "API access", live: true },
+  "/metrics": { ...metrics.page("overview"), title: "Overview", section: "Metrics", live: true },
+  "/metrics/cost": { ...metrics.page("cost"), title: "Cost and tokens", section: "Metrics", live: true },
+  "/metrics/performance": { ...metrics.page("performance"), title: "Performance", section: "Metrics", live: true },
+  "/metrics/reliability": { ...metrics.page("reliability"), title: "Reliability", section: "Metrics", live: true },
+  "/metrics/accounts": { ...metrics.page("accounts"), title: "Accounts", section: "Metrics", live: true },
+  "/metrics/people": { ...metrics.page("people"), title: "People", section: "Metrics", live: true },
 });
 const REDIRECTS = { "/": "/metrics", "/api": "/api-access" }; // `/api`: old mockup path (the server also answers 301)
 const NOT_FOUND = {
@@ -105,13 +107,28 @@ export function render() {
   if (state.overlay) document.querySelector(".modal, .drawer")?.querySelector("input, select, button:not([data-action='close-overlay'])")?.focus();
 }
 
+/** Quiet redraw of the page (auto refresh): the live DOM is patched to the new render, so nodes, focus, scroll and
+ * drawn charts stay (charts get the new values in place). Dialogs and toasts are not touched. */
+export function patch() {
+  const root = document.getElementById("app");
+  if (!state.me || !root.firstElementChild) { render(); return; }
+  const r = route();
+  const tpl = document.createElement("template");
+  tpl.innerHTML = toString(shell(r, r.view({ state, page: state.page })));
+  const kept = new Map();
+  morphChildren(root, tpl.content, (old, now) => kept.set(now.id, old));
+  keepCharts(kept);
+  applyStyles(document.body);
+  requestAnimationFrame(mountCharts);
+}
+
 let seq = 0, ctrl = null;
 /** (Re)loads the current page: the user (open asks count on every page load) and the page's data. Late answers are dropped. */
 let loaded = null;
 export async function load() {
   const r = route();
   loaded = path();
-  ctrl?.abort();
+  ctrl?.abort(); quiet?.abort();
   ctrl = new AbortController();
   const my = ++seq;
   state.page = { status: "loading" };
@@ -126,9 +143,58 @@ export async function load() {
   }
   if (!state.me) { document.getElementById("app").innerHTML = toString(errorState({})); return; }
   if (data.status === "rejected" && data.reason.status === 401) return;
-  state.page = data.status === "fulfilled" ? { status: "ok", data: data.value } : { status: "error", error: data.reason };
+  state.page = data.status === "fulfilled" ? { status: "ok", data: data.value, updatedAt: Date.now() } : { status: "error", error: data.reason };
   render();
+  failures = 0;
+  schedule(REFRESH_MS);
 }
+
+/* Auto refresh: a `live` page refreshes itself every 60 s while the tab is visible, quietly (no skeleton; `patch`).
+ * Hidden tab: paused; shown again: refreshed at once when due. Not while a dialog is open or a field has focus
+ * (checked again every 5 s). A failed refresh keeps the data, shows "Couldn't refresh" next to "Updated" and
+ * retries after 2, 4, 8 minutes (at most 10); no toast. */
+export const REFRESH_MS = 60_000;
+const BUSY_RETRY_MS = 5_000, BACKOFF_MAX_MS = 600_000;
+let timer = null, dueAt = 0, failures = 0, quiet = null;
+
+function schedule(ms) {
+  clearTimeout(timer); timer = null;
+  dueAt = Date.now() + ms;
+  if (!document.hidden) timer = setTimeout(tick, ms);
+}
+const busy = () => !!state.overlay || !!document.activeElement?.matches("input, textarea, select, [contenteditable]");
+function tick() {
+  timer = null;
+  if (!route().live || state.page.status === "loading") return; // the next load() schedules again
+  if (busy()) { schedule(BUSY_RETRY_MS); return; }
+  refresh();
+}
+
+/** One quiet refresh of the current page (also the ↻ button once the page has data). A navigation drops it. */
+export async function refresh() {
+  const r = route(), my = seq;
+  quiet?.abort();
+  quiet = new AbortController();
+  const [me, data] = await Promise.allSettled([api.me(), r.load(quiet.signal)]);
+  if (my !== seq) return;
+  if (me.status === "fulfilled") { state.me = me.value; setCsrf(me.value.csrf_token); }
+  if (data.status === "fulfilled") {
+    failures = 0;
+    state.page = { status: "ok", data: data.value, updatedAt: Date.now() };
+  } else {
+    if (data.reason?.status === 401 || data.reason?.name === "AbortError") return;
+    failures += 1;
+    state.page = { ...state.page, refreshFailed: true };
+  }
+  patch();
+  schedule(failures ? Math.min(REFRESH_MS * 2 ** failures, BACKOFF_MAX_MS) : REFRESH_MS);
+}
+
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(timer); timer = null;
+  if (document.hidden || !dueAt) return;
+  timer = setTimeout(tick, Math.max(0, dueAt - Date.now()));
+});
 
 export function navigate(to, { replace = false } = {}) {
   history[replace ? "replaceState" : "pushState"](null, "", to);
@@ -200,7 +266,7 @@ const ACTIONS = {
   // the 2nd click of a double click that opened a dialog lands on its backdrop: keep the dialog open
   "close-overlay": (el, e) => { if (e?.detail > 1 && el.classList.contains("overlay")) return; closeOverlay(); },
   range: (el) => { state.range = el.dataset.value; load(); },
-  refresh: () => load(),
+  refresh: () => (route().live && state.page.status === "ok" ? refresh() : load()),
   retry: () => load(),
   copy,
   "sign-out": async () => { const r = await api.logout(); browser.go(r.end_session_url); },

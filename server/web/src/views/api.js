@@ -1,7 +1,7 @@
 // "API access": the one place tools connect. Endpoint, personal API keys, copy-only setup snippets per tool.
 // KeyConnect never writes tool config files; tools that read /v1/models stay current. Ported from mockups/web/js/views/api.js.
 import { html } from "../lib/html.js";
-import { icon, button, panel, pageHead, table, copyable, copyButton, badge, alert, segmented, skeletonPanels, errorState, modal, field, input } from "../components/ui.js";
+import { icon, button, panel, pageHead, table, copyable, copyButton, badge, alert, segmented, skeletonPanels, errorState, modal, field, input, updatedNote } from "../components/ui.js";
 import { api } from "../api/client.js";
 import { state, render, load as reload, toast, openOverlay, closeOverlay, ago } from "../app.js";
 
@@ -44,7 +44,7 @@ const families = (list) => list.join(", ").replace(/, ([^,]*)$/, " and $1");
 
 export const view = ({ page }) => {
   const h = pageHead({ title: "API access", desc: "Every tool connects to KeyConnect like any other provider: one address, your own key. OpenAI and Anthropic formats both work.",
-    actions: button({ label: "New key", icon: "plus", variant: "primary", action: "api-new-key" }) });
+    actions: html`${updatedNote(page)}${button({ label: "New key", icon: "plus", variant: "primary", action: "api-new-key" })}` });
   if (page.status === "loading") return html`${h}${skeletonPanels(2)}`;
   if (page.status === "error") return html`${h}${panel({ body: errorState({}) })}`;
   const { access } = page.data;

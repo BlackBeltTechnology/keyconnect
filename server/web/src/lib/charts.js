@@ -6,7 +6,8 @@ import { html, toString } from "./html.js";
 import * as f from "./format.js";
 
 let pending = [];
-let live = [];
+let live = []; // { u (uPlot), el, spec, kind, labels }
+let kept = new Map();
 let seq = 0;
 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -71,7 +72,10 @@ export function chart(spec) {
 /** Charts waiting for mountCharts() (tests: every chart element comes from chart()). */
 export const pendingCharts = () => pending.map((p) => p.id);
 
-export function destroyCharts() { live.forEach((u) => u.destroy()); live = []; pending = []; }
+export function destroyCharts() { live.forEach((c) => c.u.destroy()); live = []; pending = []; kept = new Map(); }
+
+/** Quiet refresh (app.js `patch`): the DOM patch kept these chart elements (new chart id -> element already drawn). */
+export const keepCharts = (map) => { map.forEach((el, id) => kept.set(id, el)); };
 
 const COUNT_INCRS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1e3, 2e3, 2500, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6, 2e6, 5e6, 1e7];
 
@@ -120,32 +124,58 @@ export function chartOptions(spec, width, theme) {
   };
 }
 
-export function mountCharts() {
-  const theme = { colors: [1, 2, 3, 4, 5, 6].map((i) => css(`--viz-${i}`)), grid: css("--viz-grid"), muted: css("--text-muted"), font: `11px ${css("--font-mono")}` };
-  for (const { id, spec } of pending) {
-    const el = document.getElementById(id);
-    if (!el) continue;
-    let data = [spec.x, ...spec.series.map((s) => s.data)];
-    if (spec.kind === "stacked") {
-      const acc = new Array(spec.x.length).fill(0);
-      data = [spec.x, ...spec.series.map((s) => s.data.map((v, i) => (acc[i] += v ?? 0)))];
-    }
-    const opts = chartOptions(spec, Math.max(240, el.clientWidth), theme);
-    opts.plugins = [tooltip(spec)];
-    live.push(new uPlot(opts, data, el));
-  }
-  pending = [];
+/** uPlot data for a spec: stacked series become cumulative. */
+function dataOf(spec) {
+  if (spec.kind !== "stacked") return [spec.x, ...spec.series.map((s) => s.data)];
+  const acc = new Array(spec.x.length).fill(0);
+  return [spec.x, ...spec.series.map((s) => s.data.map((v, i) => (acc[i] += v ?? 0)))];
 }
 
-function tooltip(spec) {
+const theme = () => ({ colors: [1, 2, 3, 4, 5, 6].map((i) => css(`--viz-${i}`)), grid: css("--viz-grid"), muted: css("--text-muted"), font: `11px ${css("--font-mono")}` });
+
+const labelsOf = (spec) => spec.series.map((s) => s.label).join("\n");
+
+function build(el, spec, th) {
+  const c = { el, spec, kind: spec.kind, labels: labelsOf(spec) };
+  const opts = chartOptions(spec, Math.max(240, el.clientWidth), th);
+  opts.plugins = [tooltip(c)];
+  c.u = new uPlot(opts, dataOf(spec), el);
+  live.push(c);
+}
+
+/**
+ * Builds the pending charts after the DOM is set. A chart whose element was kept by a quiet refresh (`keepCharts`)
+ * and has the same kind and series gets the new values in place (uPlot `setData`: no rebuild, no flicker); any
+ * other pending chart is built new. Charts whose element left the page are destroyed.
+ */
+export function mountCharts() {
+  const th = theme();
+  for (const { id, spec } of pending) {
+    const el = kept.get(id) || document.getElementById(id);
+    if (!el) continue;
+    const c = live.find((x) => x.el === el);
+    if (c && c.kind === spec.kind && c.labels === labelsOf(spec)) {
+      c.spec = spec;
+      c.u.setData(dataOf(spec));
+      continue;
+    }
+    if (c) { c.u.destroy(); live = live.filter((x) => x !== c); }
+    build(el, spec, th);
+  }
+  pending = []; kept = new Map();
+  live = live.filter((c) => (c.el.isConnected ? true : (c.u.destroy(), false)));
+}
+
+/** `c.spec` is read at hover time, so a refreshed chart's tooltip shows the new values. */
+function tooltip(c) {
   let tip;
-  const bucket = spec.x.length > 1 ? spec.x[1] - spec.x[0] : 0;
   return {
     hooks: {
       init: (u) => { tip = document.createElement("div"); tip.className = "u-tooltip"; tip.style.display = "none"; u.over.appendChild(tip); },
       setCursor: (u) => {
         const { left, top, idx } = u.cursor;
         if (idx == null || left < 0) { tip.style.display = "none"; return; }
+        const spec = c.spec, bucket = spec.x.length > 1 ? spec.x[1] - spec.x[0] : 0;
         const rows = toString(html`${spec.series.map((s) => html`<div>${s.label}: <b class="num">${s.data[idx] == null ? "-" : valueFormat(s.unit || spec.unit)(s.data[idx])}</b></div>`)}`);
         tip.innerHTML = `<div class="faint">${tipTime(u.data[0][idx], bucket)}</div>${rows}`;
         tip.style.display = "block";
