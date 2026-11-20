@@ -24,6 +24,7 @@ from test_accounts_logins import (
     fo,  # noqa: F401  (fixture)
 )
 from test_accounts_logins import _py as api_py
+from test_accounts_reasoning import FAKE, POINT
 from test_sharing_api import Person, account, people
 from test_sync_events import admin_client, new_group
 from test_websec_bff import ISSUER, Browser
@@ -58,6 +59,13 @@ def kc(stack) -> httpx.Client:
 @pytest.fixture(scope="module")
 def gid(kc) -> str:
     return new_group(kc, "desk")
+
+
+@pytest.fixture(scope="module")
+def deepseek_at_fake(stack) -> None:
+    """DeepSeek's models list and deployment at the fake provider: the connect check (`/models` + one cheap call
+    through LiteLLM) never reaches api.deepseek.com, which refuses a made-up key on a runner with internet."""
+    assert api_py(POINT, f"{FAKE}/v1", f"deepseek={FAKE}/v1").strip() == "ok"
 
 
 @pytest.fixture
@@ -175,7 +183,7 @@ def test_device_label_setting_lengths(person, server):
     "budget,saved",
     [(None, False), (0, False), (-5, False), (1, True), (12.5, False), (100_000, True), (100_001, False)],
 )
-def test_api_key_weekly_budget_values(app, person, budget, saved):
+def test_api_key_weekly_budget_values(deepseek_at_fake, app, person, budget, saved):
     """12.48 (E4009) budgets: only $1 and $100,000 are saved."""
     body = {"provider_id": "deepseek", "api_key": f"sk-{uuid.uuid4().hex}", "weekly_budget_usd": budget}
     r = app.send("call", method="POST", path="/api/app/accounts", body=body)
@@ -187,7 +195,7 @@ def test_api_key_weekly_budget_values(app, person, budget, saved):
 
 
 @pytest.mark.parametrize("fee", [None, 0, 19.99, -1])
-def test_api_key_fee_sent_by_an_older_app_is_ignored(app, person, fee):
+def test_api_key_fee_sent_by_an_older_app_is_ignored(deepseek_at_fake, app, person, fee):
     """12.48 (E4009) as amended (plan fee from the detected plan): no fee at connect; a fee an older app still
     sends is ignored, never stored and never refused."""
     body = {"provider_id": "deepseek", "api_key": f"sk-{uuid.uuid4().hex}", "weekly_budget_usd": 1, "fee_usd": fee}

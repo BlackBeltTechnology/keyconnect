@@ -125,6 +125,22 @@ def test_admin_unblock_of_suspended_key_is_reverted(kc, rkc, litellm_admin):
     assert len(json.loads(_py(AUDIT, created["id"], "reconcile.restore"))["actors"]) == 1
 
 
+# Gateway visits of earlier tests (e.g. test_release_gate.py's admin) fall inside the 2-minute window when they ran
+# shortly before: clear them so the window holds only this test's rows.
+CLEAR_GATE_LOG = """
+import asyncio
+from sqlalchemy import delete
+from keyconnect_api.db.models import GateAccessLog
+from keyconnect_api.identity import store
+async def main():
+    async with store.sessions()() as s:
+        await s.execute(delete(GateAccessLog).where(GateAccessLog.host.like("gateway.%")))
+        await s.commit()
+    print("ok")
+asyncio.run(main())
+"""
+
+
 def _edit_then_log(litellm_admin, secret: str, admin: str, before_s: int) -> None:
     litellm_admin["a"].post("/key/update", json={"key": secret, "rpm_limit": 500}).raise_for_status()
     raw = litellm_admin["a"].get("/key/info", params={"key": secret}).json()["info"]["updated_at"]
@@ -134,6 +150,7 @@ def _edit_then_log(litellm_admin, secret: str, admin: str, before_s: int) -> Non
 
 def test_restore_attributes_the_admin_within_two_minutes(kc, rkc, litellm_admin):
     """X151 (5.93): gate log 1:59 before the edit -> that admin; 2:01 -> unknown admin; audit append-only."""
+    assert _py(CLEAR_GATE_LOG) == "ok"
     gid = new_group(kc, "platform")
     full_sync()
     near = route("create", _member(kc, rkc, "ben", gid), "near")["body"]

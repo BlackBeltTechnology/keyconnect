@@ -128,7 +128,7 @@ def test_revoke_twice_one_delete_one_audit_row_401_on_both_replicas(kc, rkc, pla
     created = route("create", uid, "laptop")["body"]
     assert route("revoke", uid, created["id"])["status"] == 200
     assert route("revoke", uid, created["id"])["status"] == 200
-    assert route("list", uid)["body"][0]["status"] == "revoked"
+    assert route("list", uid)["body"] == []  # revoke = delete: the key leaves the list (record kept, 11.K2)
     assert wait_until(lambda: models_status(created["secret"], "a") == 401, timeout=60)
     assert wait_until(lambda: models_status(created["secret"], "b") == 401, timeout=60)
     h = hashlib.sha256(created["secret"].encode()).hexdigest()

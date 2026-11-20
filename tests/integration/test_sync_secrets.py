@@ -112,7 +112,8 @@ def test_master_key_only_in_litellm_and_keyconnect_api(ana, stack):
         service = info["Config"]["Labels"]["com.docker.compose.service"]
         if any(master in e for e in info["Config"]["Env"] or []):
             holders.add(service)
-    assert holders <= {"litellm", "litellm-b", "keyconnect-api"} and "keyconnect-api" in holders, holders
+    allowed = {"litellm", "litellm-b", "keyconnect-api", "api-b", "api-c"}  # api-b, api-c: keyconnect-api replicas
+    assert holders <= allowed and "keyconnect-api" in holders, holders
     p, b = ana
     texts = {path: httpx.get(f"{PROXY}{path}").text for path in ("/healthz", "/api/public/config")}
     texts |= bodies(p, b)

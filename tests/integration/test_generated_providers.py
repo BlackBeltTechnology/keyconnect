@@ -78,7 +78,7 @@ def test_generated_provider_connects_and_routes(ben, fake, keys, allowed):
     assert r.status_code == 201, r.text
     assert secret not in r.text
     account = r.json()["id"]
-    assert any(q["path"] == "/v1/models" for q in fake.requests())  # models from the entered endpoint
+    assert any(q["path"] == "/v1/models" for q in fake.requests(models=True))  # models from the entered endpoint
     try:
         key = keys(ben.uid)
         sent = httpx.post(

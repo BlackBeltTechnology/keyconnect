@@ -1,29 +1,10 @@
-# Deploy a release to production (release-deployment "Deploy after release"). Order: release, then deploy:
-# runs after a successful `release` run (workflow_run) or by hand (workflow_dispatch, default the newest release),
-# in the protected GitHub environment `production`.
-#
-# TODO (not configured yet): deploy the release to the remote Hetzner server cluster:
-#   1. pull the release images by digest (api, litellm, keycloak, backup, installers) on every node,
-#   2. verify their cosign signatures (done below, keyless, this repository's release.yml identity),
-#   3. run `ops/upgrade.sh` on each node over SSH with KEYCONNECT_VERSION=<version> (it verifies again, takes the
-#      pre-upgrade backup, pulls and restarts with `up -d --wait`), one node at a time,
-#   4. health-check each node (`/api/public/config` 200 with the new version, `/ready` on every LiteLLM replica),
-#   5. on any failure roll back that node (KEYCONNECT_VERSION back + ops/upgrade.sh; a destructive migration =
-#      restore the pre-upgrade backup, see docs/deploy.md "Rollback") and stop.
-# Secrets it will need in the `production` environment:
-#   HETZNER_SSH_KEY         private key of the deploy user (ed25519), authorized on every node
-#   HETZNER_SSH_KNOWN_HOSTS pinned host keys of the nodes (no trust on first use)
-#   HETZNER_HOSTS           space-separated node addresses, in rollout order
-#   HETZNER_SSH_USER        deploy user on the nodes (owns the ops/ checkout, member of the docker group)
-#   HETZNER_OPS_DIR         path of the ops/ directory on the nodes (holds .env with KEYCONNECT_VERSION)
-#   GHCR_PULL_TOKEN         read:packages token for the nodes' `docker login ghcr.io` (the packages are private)
-# Until then the job resolves the version, verifies the images' signatures with cosign, writes "Deploy to Hetzner: not
-# configured (TODO)" to the job summary and succeeds.
+# NOT USED YET. Deployment is manual from the GitHub release (docs/deploy.md "Deploy from a release": the
+# keyconnect-server-<v>.tar.gz bundle + `./install.sh up|upgrade`). This workflow never runs on its own (no
+# workflow_run / push trigger) and no other workflow needs it or its `production` environment. By hand (Actions >
+# deploy > Run workflow) it only verifies the cosign signatures of a release's images. The planned Hetzner rollout
+# (pull by digest, ops/upgrade.sh node by node, health checks, rollback) is described in docs/deploy.md.
 name: deploy
 on:
-  workflow_run:
-    workflows: [release]
-    types: [completed]
   workflow_dispatch:
     inputs:
       version:
@@ -41,7 +22,6 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     environment: production
     steps:
@@ -51,10 +31,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           INPUT: ${{ inputs.version }}
-          RUN_TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
           if [ -n "$INPUT" ]; then v=${INPUT#v}
-          elif [ -n "$RUN_TAG" ]; then v=${RUN_TAG#v}
           else v=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName'); v=${v#v}
           fi
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "::error::no release version ('$v')"; exit 1; }
@@ -81,14 +59,14 @@ jobs:
               --certificate-oidc-issuer https://token.actions.githubusercontent.com "${ref%:*}@$digest" > /dev/null
             echo "| keyconnect-$name | \`$digest\` | verified |" >> images.md
           done
-      - name: Deploy to Hetzner (TODO)
+      - name: Deploy (not used yet; manual from the release)
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
           {
-            echo "## Deploy to Hetzner: not configured (TODO)"
-            echo "Release v$VERSION: images resolved and cosign-verified; nothing deployed. See the TODO in .github/workflows/deploy.yml."
+            echo "## Deploy: not used yet (manual from the release)"
+            echo "Release v$VERSION: images resolved and cosign-verified; nothing deployed. Deploy by hand: docs/deploy.md \"Deploy from a release\"."
             echo
             cat images.md
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::notice::Deploy to Hetzner: not configured (TODO); v$VERSION verified only"
+          echo "::notice::Deploy not used yet (manual from the release); v$VERSION verified only"

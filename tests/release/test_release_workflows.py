@@ -134,7 +134,7 @@ def test_restore_drill_monthly_and_alerts():
 def test_nothing_published_before_the_set_check_and_audit():
     jobs = load("release.yml")["jobs"]
     assert {"audit", "sign-set"} <= set(jobs["images"]["needs"])
-    assert "check_release_set.py" in yaml.safe_dump(jobs["sign-set"])
+    assert "release-sums.sh" in yaml.safe_dump(jobs["sign-set"])
     assert "push" not in yaml.safe_dump(jobs["sign-set"]).replace("--pinentry", "")
     assert {"images", "sign-set"} <= set(jobs["publish"]["needs"])
     steps = [s.get("name", "") for s in jobs["images"]["steps"]]
@@ -200,6 +200,15 @@ def test_on_demand_and_nightly_builds_are_unsigned_prereleases_never_published()
     assert "legs" in triggers(load("ci-desktop.yml"))["workflow_dispatch"]["inputs"]
 
 
+def test_ci_branches_are_master_and_develop_and_no_workflow_names_main():
+    """`develop` is the work (default) branch, `master` the release branch; there is no `main` branch. CI can be
+    dispatched on any branch (pre-merge runs of a feature branch)."""
+    on = triggers(load("ci.yml"))
+    assert on["push"]["branches"] == ["master", "develop"] and "workflow_dispatch" in on
+    for f in WORKFLOWS.glob("*.yml"):
+        assert not re.search(r"\bmain\b(?!-stable)", f.read_text()), f.name
+
+
 def test_previous_release_api_runs_on_the_new_schema():
     """13.18 (E498): the `stack` job starts the previous release's keyconnect-api on the schema this build migrated
     and reruns the smoke suite (the script itself is L2 `test_release_compat.py`); tags are fetched, ghcr is
@@ -244,18 +253,42 @@ def test_desktop_build_refuses_an_empty_updater_pubkey():
     assert conf["plugins"]["updater"]["pubkey"].strip()
 
 
-def test_deploy_follows_a_successful_release_in_production_and_verifies_images():
-    """release-deployment "Deploy after release": deploy.yml runs after a successful `release` run or by hand, in the
-    protected `production` environment, verifies every release image's cosign signature by digest against this
-    repository's release.yml identity; the Hetzner rollout is a TODO that writes its summary and succeeds."""
+def test_deploy_is_manual_only_and_not_needed_by_any_workflow():
+    """release-deployment "Deploy from a release": deployment is manual from the GitHub release; deploy.yml is
+    inert (dispatch only, no workflow_run/push trigger, says it is not used yet), verifies image signatures when run
+    by hand, and no other workflow references it or the `production` environment."""
     wf = load("deploy.yml")
     on = triggers(wf)
-    assert on["workflow_run"] == {"workflows": ["release"], "types": ["completed"]}
-    assert "version" in on["workflow_dispatch"]["inputs"]
+    assert set(on) == {"workflow_dispatch"} and "version" in on["workflow_dispatch"]["inputs"]
+    text = (WORKFLOWS / "deploy.yml").read_text()
+    assert "NOT USED YET" in text and "Deploy from a release" in text
     job = wf["jobs"]["deploy"]
-    assert job["environment"] == "production"
-    assert "workflow_run.conclusion == 'success'" in job["if"]
-    text = yaml.safe_dump(job)
-    assert "cosign verify --certificate-identity" in text and "release.yml@refs/tags/v" in text
-    assert all(n in text for n in ("api", "litellm", "keycloak", "backup", "installers"))
-    assert "Deploy to Hetzner: not configured (TODO)" in text and "cosign sign" not in text
+    assert "cosign verify --certificate-identity" in yaml.safe_dump(job) and "cosign sign --" not in text
+    for f in WORKFLOWS.glob("*.yml"):
+        if f.name != "deploy.yml":
+            assert "environment: production" not in f.read_text() and "workflows: [deploy]" not in f.read_text(), f.name
+
+
+def test_release_builds_the_server_artifacts_before_publishing():
+    """release-deployment "Server release artifacts": bundle pinned to the pushed digests (after images), in the
+    installers image, offline image sets for amd64 + arm64 under the 2 GiB asset limit, an offline install smoke
+    on a runner; publish waits for all of them and checks the full set (--server all)."""
+    jobs = load("release.yml")["jobs"]
+
+    def runs(job: dict) -> str:
+        return "\n".join(step.get("run", "") for step in job["steps"])
+
+    bundle = runs(jobs["server-bundle"])
+    assert {"images", "sign-set"} <= set(jobs["server-bundle"]["needs"])
+    assert "server_bundle.py bundle" in bundle and "server_bundle.py check" in bundle and "tar -tzf" in bundle
+    assert "imagetools inspect" in bundle and 'release-sums.sh dist "$VERSION" bundle' in bundle
+    assert "server-bundle" in jobs["installers"]["needs"] and "context: dist" in yaml.safe_dump(jobs["installers"])
+    assert "cosign sign" in runs(jobs["installers"])
+    images = jobs["server-images"]
+    assert images["strategy"]["matrix"]["arch"] == ["amd64", "arm64"] and "installers" in images["needs"]
+    assert "docker save" in runs(images) and "2147483648" in runs(images)
+    smoke = runs(jobs["server-smoke"])
+    for step in ("./install.sh init", "./install.sh up", "sha256sum", "/healthz", "./install.sh down"):
+        assert step in smoke, step
+    assert {"installers", "server-images", "server-smoke"} <= set(jobs["publish"]["needs"])
+    assert 'release-sums.sh dist "$VERSION" all' in runs(jobs["publish"])

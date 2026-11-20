@@ -1,0 +1,45 @@
+# TEMPORARY (fix/release-ci): run chosen L2 files on one CI stack. Removed before merge.
+name: ci-debug
+on:
+  push:
+    branches: [fix/release-ci]
+    paths: [.github/ci-debug-files]
+jobs:
+  stack:
+    strategy:
+      fail-fast: false
+      matrix: { set: [a, b] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions: { contents: read, packages: read }
+    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24 }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: "1.100.0" }
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: uv sync --all-packages --all-groups --frozen
+      - run: |
+          ./ops/dev-env.sh
+          echo "KC_SECRET_CANARY=kc-canary-$GITHUB_RUN_ID-$(openssl rand -hex 12)" >> ops/.env
+      - run: |
+          up() { docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica up -d --wait --build; }
+          up || { sleep 30; up; }
+      - run: |
+          FILES=$(grep "^${{ matrix.set }}:" .github/ci-debug-files | cut -d: -f2-)
+          npm ci --prefix tests/conformance
+          KC_STACK_UP=1 uv run pytest $FILES -rfE --durations=20 --junitxml=l2-junit.xml
+      - if: failure()
+        run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica logs --no-color > stack.log
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: debug-logs-${{ matrix.set }}
+          path: |
+            stack.log
+            l2-junit.xml

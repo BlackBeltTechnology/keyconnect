@@ -328,8 +328,10 @@ async fn next_kinds(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Out>, n: usize
 // session still works, so it reloads its state and reconnects instead of signing out. A revoked device signs out.
 #[tokio::test]
 async fn stream_closed_by_the_server_signs_out_only_when_the_session_is_gone() {
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+    // Keyed on Last-Event-ID, not on call order: a stream attempt that times out on a slow runner retries with
+    // id 7 and still gets the revoke.
     for (me, want) in [(200, ["Resync", "Event"]), (401, ["SignedOut", ""])] {
         let server = MockServer::start().await;
         let sse = |body: &str| {
@@ -339,12 +341,13 @@ async fn stream_closed_by_the_server_signs_out_only_when_the_session_is_gone() {
         };
         Mock::given(method("GET"))
             .and(path("/api/app/events"))
+            .and(header("Last-Event-ID", "7"))
             .respond_with(sse("id: 8\nevent: session.revoked\ndata: {}\n\n"))
-            .up_to_n_times(1)
             .mount(&server)
             .await;
         Mock::given(method("GET"))
             .and(path("/api/app/events"))
+            .and(header("Last-Event-ID", "8"))
             .respond_with(sse("id: 9\nevent: ask.received\ndata: {}\n\n"))
             .mount(&server)
             .await;
@@ -475,7 +478,10 @@ async fn loopback_done_page_is_a_styled_self_contained_page() {
     assert!(body.contains("<title>Signed in · KeyConnect</title>"));
     assert!(body.contains("default-src 'none'")); // CSP: inline style only, no script, no fetches
     assert!(body.contains("prefers-color-scheme: dark"));
-    assert!(body.contains("<link rel=\"icon\" href=\"data:image/svg+xml;base64,") && body.contains("img-src data:"));
+    assert!(
+        body.contains("<link rel=\"icon\" href=\"data:image/svg+xml;base64,")
+            && body.contains("img-src data:")
+    );
     assert!(body.contains("KeyConnect comes back on its own"));
     assert!(!body.contains("<script") && !body.contains("http://") && !body.contains("https://"));
 }

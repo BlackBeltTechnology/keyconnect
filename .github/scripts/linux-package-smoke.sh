@@ -23,7 +23,8 @@ docker run --rm -v "$dir:/art:ro" -v "$here:/scripts:ro" ubuntu:22.04 bash -euo 
   echo "AppImage: all shared objects resolve on glibc 2.35"
   /scripts/startup-smoke.sh squashfs-root/AppRun
   apt-get install -y -qq --no-install-recommends /art/keyconnect_*.deb >/dev/null
-  deb_bin=$(dpkg -L keyconnect | grep -E "^/usr/bin/" | head -n1)
+  pkg=$(dpkg-deb -f /art/keyconnect_*.deb Package)  # Tauri names the package after productName, not the file
+  deb_bin=$(dpkg -L "$pkg" | grep -E "^/usr/bin/" | head -n1)
   test -n "$deb_bin"
   /scripts/startup-smoke.sh "$deb_bin"
   echo "deb: installed as $deb_bin, startup smoke passed"
