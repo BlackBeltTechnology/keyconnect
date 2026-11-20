@@ -169,7 +169,9 @@ class PersonUsage(BaseModel):
     tokens: int
     cost_usd: float
     own_accounts: int
-    used_from_others_pct: float | None
+    used_from_others_pct: float | None  # 0 for a member without requests in the range
+    signed_in: bool  # False: in the group in Keycloak, never signed in to KeyConnect
+    last_sign_in: str | None  # newest web or desktop sign-in, ISO UTC
 
 
 class People(BaseModel):
