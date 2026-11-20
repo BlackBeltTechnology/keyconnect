@@ -34,7 +34,9 @@ fn account_json() -> serde_json::Value {
         "plan": "subscription_window", "status": "active", "paused_by": null,
         "windows": [{"window": "5h", "used_pct": 35.0, "reset_at": null, "known": true}],
         "left_pct": 65.0, "sharing_enabled": true, "limit_pct": 60, "leftovers_enabled": false,
-        "limit_min_pct": 10, "limit_max_pct": 80, "weekly_budget_usd": null, "gifts_given": []
+        "limit_min_pct": 10, "limit_max_pct": 80, "weekly_budget_usd": null, "gifts_given": [],
+        "provider_name": "Claude", "plan_name": "Max 5x", "fee_usd": "100.00", "fee_by_owner": false,
+        "provider_email": null
     }])
 }
 
