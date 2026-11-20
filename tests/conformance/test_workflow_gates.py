@@ -56,13 +56,15 @@ def test_output_drop_tests_gate_release_tags():
         assert upstream(jobs, publish) & gate, f"release job {publish} does not need the conformance job"
 
 
-def test_failed_live_suite_blocks_release_artifacts():
-    # 4.30 (X121): release tag while the live suite failed -> image and installer jobs do not run
+def test_failed_conformance_blocks_release_artifacts_and_no_live_suite_in_a_release():
+    # 4.30 (X121): release tag while the recorded suite failed -> image and publish jobs do not run. A release makes
+    # no real model call: the live suite gates the LiteLLM-bump pull request (conformance-live.yml), not the release.
     jobs = load("release.yml")["jobs"]
-    live = conformance_jobs(jobs, live=True)
-    assert live, "release.yml has no live conformance job"
+    recorded = conformance_jobs(jobs, live=False)
+    assert recorded and not conformance_jobs(jobs, live=True), "release.yml must run recorded conformance only"
     for publish in ("images", "publish"):
-        assert upstream(jobs, publish) & live, f"release job {publish} does not need the live conformance job"
+        assert upstream(jobs, publish) & recorded, f"release job {publish} does not need the conformance job"
+    assert conformance_jobs(load("conformance-live.yml")["jobs"], live=True), "no live suite for LiteLLM bumps"
 
 
 def test_live_suite_does_not_start_for_fork_pull_requests():
