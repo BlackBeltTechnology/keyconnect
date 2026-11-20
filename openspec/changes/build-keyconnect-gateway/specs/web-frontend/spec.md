@@ -230,8 +230,20 @@ Every metrics tab SHALL start with the same header: title and description, time 
 - **WHEN** any user opens any metrics tab
 - **THEN** the header shows range, Refresh and scope and no "Open full metrics" button
 
+### Requirement: One chart style on the metrics tabs
+Every time-series chart on the metrics tabs SHALL use one shared style (uPlot defaults themed by tokens: same axes, gridlines, font, legend below and tooltip), one unit per axis and locale time ticks.
+
+#### Scenario: Latency axis in seconds
+- **WHEN** the Performance tab shows latencies of a few seconds
+- **THEN** every tick on that axis is in seconds ("0 s", "1.00 s"), never "0 ms", and time ticks read like "15:00" or "Nov 20"
+
+#### Scenario: Sparse and empty series
+- **WHEN** a series has a single value in the range
+- **THEN** it is drawn as a visible point
+- **AND** a chart without any value says "Not enough data yet"
+
 ### Requirement: Metrics tabs content
-The six tabs SHALL render the KPIs from the KPI API (usage-kpis) for the chosen scope and range: Overview (Requests, Tokens, Cost at list price, Time to first token p50, Requests and cost chart, Top models, Top people outside "Me"), Cost and tokens, Performance, Reliability, Accounts (per-account usage bars per window, Value this month, Status) and People. The KPI data comes from KeyConnect's `request_events` only. The tabs are the only metrics interface for members and admins. Every time-series chart uses one shared style (uPlot defaults themed by tokens: same axes, gridlines, font, legend below and tooltip), one unit per axis (a latency axis in seconds never shows "0 ms"), locale time ticks ("15:00", "Nov 20"); a value without a neighbour is drawn as a point, and a chart without any value says "Not enough data yet".
+The six tabs SHALL render the KPIs from the KPI API (usage-kpis) for the chosen scope and range: Overview (Requests, Tokens, Cost at list price, Time to first token p50, Requests and cost chart, Top models, Top people outside "Me"), Cost and tokens, Performance, Reliability, Accounts (per-account usage bars per window, Value this month, Status) and People. The KPI data comes from KeyConnect's `request_events` only. The tabs are the only metrics interface for members and admins.
 
 #### Scenario: People with scope Me
 - **WHEN** the user opens People with scope "Me"
