@@ -254,6 +254,12 @@ A newly connected account SHALL belong to the connecting user and their group an
 - **AND** the owner's next request for an `anthropic/` model can be served by the new account
 - **AND** no other group member's request is served by it
 
+#### Scenario: Connected account in LiteLLM's model list
+- **WHEN** an admin opens LiteLLM's model list (`/model/info`) after a Claude login completed
+- **THEN** the account is one `anthropic/*` deployment whose expansion lists only Anthropic's own model ids (no reseller copy such as `anthropic/azure/claude-sonnet-4-5`, no `:batch` id, no OpenRouter spelling such as `claude-haiku-4.5` and no OpenRouter-only id, no model of another family served through the same dialect such as `anthropic/glm-4.6`)
+- **AND** a connected API-key account of a generated provider whose models.dev id differs from LiteLLM's (Gemini API `gemini/*`, Together `together_ai/*`) lists models.dev's new models of that provider under LiteLLM's id
+- **AND** the account's own allowed models are its `kc_models` (see gateway-runtime "Per-account model allow-list")
+
 ### Requirement: Weekly budget at connect
 The server MUST NOT save a `metered` or `prepaid` account without a weekly budget in whole dollars from $1 to $100,000 (see `quota`); an empty, zero, negative, fractional or larger budget SHALL be refused. Connecting SHALL NOT ask for a monthly subscription fee for any plan; a fee an older app still sends SHALL be ignored, never stored and never refused (the fee comes from the detected plan, see "Plan fee from the detected plan").
 
