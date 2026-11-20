@@ -24,7 +24,7 @@ Tests: `npm test` (vitest, jsdom) against the mock API in `src/api/mock.js`.
 | `src/lib/charts.js` | `chart` (uPlot, token-themed, escaped tooltip), `barList`, `mountCharts`/`destroyCharts`. |
 | `src/lib/dom.js` | `applyStyles(root)`: `data-w`, `data-left`, `data-bg` → CSSOM after render. |
 | `src/vendor/uplot/uPlot.esm.js` | uPlot (MIT), bundled. |
-| `src/views/metrics.js` | Six tabs over `/api/web/kpi/*`: shared header (scope Me / My group / All groups + Group filter from `me.groups`, range, Refresh), loading/empty/error, "You have no group", "Your account needs exactly one group", Performance with model insight and room. |
+| `src/views/metrics.js` | Six tabs over `/api/web/kpi/*`: shared header (scope Me / My group / All groups + Group filter from `me.groups`, range, Refresh), loading/empty/error, "You have no group", "Your account needs exactly one group", Performance with model insight and room, People rows for every member (muted "No requests in this range", "Not signed in yet" badge, "No one in this group yet" only without members). |
 | `src/views/accounts.js` | `splitWindow` (owner, Gifts, Group, Outside KeyConnect; scales over-attribution to the provider total) and `splitBar`. |
 | `src/views/api.js` | API access: endpoint copy, chat completions families, keys (New key dialog shows the secret once, Revoke), `toolSnippets(server)`, `serverOf(access)`. |
 | `src/views/download.js` | Desktop app: `detectOS`, default installer per OS, ARM64/Linux links, unsupported-device note, all installers (signed URLs), Connect panel, Updates line, `verifyCommands`, Open in app (`keyconnect://open?server=`). |

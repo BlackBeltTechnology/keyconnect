@@ -3,7 +3,7 @@
 import { html } from "../lib/html.js";
 import { chart, barList } from "../lib/charts.js";
 import * as f from "../lib/format.js";
-import { asksNote, button, panel, statPanel, table, segmented, select, pageHead, timeRange, emptyState, errorState, skeletonPanels, avatar, status } from "../components/ui.js";
+import { asksNote, button, panel, statPanel, table, segmented, select, pageHead, timeRange, emptyState, errorState, skeletonPanels, avatar, status, badge } from "../components/ui.js";
 import { api } from "../api/client.js";
 import { state, load } from "../app.js";
 import { splitBar } from "./accounts.js";
@@ -47,16 +47,17 @@ function head(title, desc) {
 }
 const empty = () => panel({ body: emptyState({ icon: "chart-line", title: "No requests in this time range", body: "Send a request through KeyConnect from any tool, or pick a longer time range.", action: button({ label: "Show last 30 days", action: "range", attrs: 'data-value="30d"' }) }) });
 const noGroup = () => panel({ body: emptyState({ icon: "users", title: "You have no group", body: "An administrator adds you to a group in Keycloak. You can still choose All groups." }) });
+const noMembers = () => panel({ body: emptyState({ icon: "users", title: "No one in this group yet", body: "An administrator adds people to the group in Keycloak." }) });
 const manyGroups = () => panel({ body: emptyState({ icon: "users", title: "Your account needs exactly one group", body: "Ask an administrator to keep you in one group. You can still choose All groups." }) });
 
-/** Shared loading, error, "no group" and empty handling; `isEmpty(data)` decides the empty state. */
-const tabView = (title, desc, isEmpty, body) => ({ page }) => {
+/** Shared loading, error, "no group" and empty handling; `isEmpty(data)` decides the empty state (`emptyView`, default "No requests"). */
+const tabView = (title, desc, isEmpty, body, emptyView = empty) => ({ page }) => {
   const h = head(title, typeof desc === "function" ? desc() : desc);
   if (page.status === "loading") return html`${h}${skeletonPanels()}`;
   if (page.status === "error") return html`${h}${page.error?.code === "keyconnect_group_required" ? manyGroups() : panel({ body: errorState({}) })}`;
   const d = page.data;
   if (d?.meta?.no_group) return html`${h}${noGroup()}`;
-  if (d && isEmpty(d)) return html`${h}${empty()}`;
+  if (d && isEmpty(d)) return html`${h}${emptyView()}`;
   return html`${h}${body(d)}`;
 };
 
@@ -159,14 +160,16 @@ const people = ({ page }) => {
   if (scopeOf() === "me") {
     return html`${head("People", `Usage per person in ${groupName() || "your group"}.`)}${panel({ body: emptyState({ icon: "users", title: "Switch to your group", body: "People compares everyone in a group. Choose My group above.", action: button({ label: "Show my group", action: "metrics-scope", attrs: 'data-value="group"' }) }) })}`;
   }
+  // Every member is listed; a member without requests gets one muted note instead of a row of zeros.
+  const used = (u, cell) => (u.requests ? cell() : "");
   return tabView("People", () => `Usage per person in ${scopeOf() === "all" ? who().replace("'s", "") : groupName()}.`, (d) => !d.people.length, (d) => panel({ flush: true, body: table({ caption: "Usage by person", columns: [
-    { label: "Person", render: (u) => html`<div class="row">${avatar(u.person.name, true)}<div class="cell-main"><span>${u.person.name}${u.person.user_id === state.me.user_id ? " (you)" : ""}</span></div></div>` },
-    { label: "Requests", align: "right", render: (u) => html`<span class="num">${f.int(u.requests)}</span>` },
-    { label: "Tokens", align: "right", render: (u) => html`<span class="num">${f.tokens(u.tokens)}</span>` },
-    { label: "Cost", align: "right", render: (u) => html`<span class="num">${f.usd(u.cost_usd)}</span>` },
+    { label: "Person", render: (u) => html`<div class="row">${avatar(u.person.name, true)}<div class="cell-main"><span>${u.person.name}${u.person.user_id === state.me.user_id ? " (you)" : ""}</span></div>${u.signed_in === false ? badge("Not signed in yet", "outline") : ""}</div>` },
+    { label: "Requests", align: "right", render: (u) => (u.requests ? html`<span class="num">${f.int(u.requests)}</span>` : html`<span class="muted text-sm nowrap">No requests in this range</span>`) },
+    { label: "Tokens", align: "right", render: (u) => used(u, () => html`<span class="num">${f.tokens(u.tokens)}</span>`) },
+    { label: "Cost", align: "right", render: (u) => used(u, () => html`<span class="num">${f.usd(u.cost_usd)}</span>`) },
     { label: "Own accounts", align: "right", render: (u) => html`<span class="num">${u.own_accounts}</span>` },
-    { label: "Used from others", align: "right", render: (u) => html`<span class="num">${num(u.used_from_others_pct, (v) => f.pct(v, 0))}</span>` }],
-    rows: d.people }) }))({ page });
+    { label: "Used from others", align: "right", render: (u) => used(u, () => html`<span class="num">${num(u.used_from_others_pct, (v) => f.pct(v, 0))}</span>`) }],
+    rows: d.people }) }), noMembers)({ page });
 };
 
 const VIEWS = { overview, cost, performance, reliability, accounts: accountsView, people };

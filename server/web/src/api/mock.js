@@ -72,9 +72,11 @@ const KPI = {
       spend_7d_usd: 42.5, weekly_budget_usd: 150, value_this_month_usd: 96.1, fee_usd: null },
   ] }),
   people: (q) => ({ meta: meta(q), people: [
-    { person: person("u-ben", "Ben Ortiz"), requests: 802, tokens: 16_800_000, cost_usd: 88.2, own_accounts: 2, used_from_others_pct: 12 },
-    { person: person("u-ana", "Ana Lima"), requests: 559, tokens: 11_700_000, cost_usd: 61.4, own_accounts: 1, used_from_others_pct: 30 },
-    { person: person("u-chen", "Chen Wu"), requests: 365, tokens: 7_600_000, cost_usd: 40.1, own_accounts: 1, used_from_others_pct: null },
+    { person: person("u-ben", "Ben Ortiz"), requests: 802, tokens: 16_800_000, cost_usd: 88.2, own_accounts: 2, used_from_others_pct: 12, signed_in: true, last_sign_in: iso(7200) },
+    { person: person("u-ana", "Ana Lima"), requests: 559, tokens: 11_700_000, cost_usd: 61.4, own_accounts: 1, used_from_others_pct: 30, signed_in: true, last_sign_in: iso(600) },
+    { person: person("u-chen", "Chen Wu"), requests: 365, tokens: 7_600_000, cost_usd: 40.1, own_accounts: 1, used_from_others_pct: null, signed_in: true, last_sign_in: iso(86400) },
+    { person: person("u-dara", "Dara Kim"), requests: 0, tokens: 0, cost_usd: 0, own_accounts: 1, used_from_others_pct: 0, signed_in: true, last_sign_in: iso(864000) },
+    { person: person("u-bob", "Bob Test"), requests: 0, tokens: 0, cost_usd: 0, own_accounts: 0, used_from_others_pct: 0, signed_in: false, last_sign_in: null },
   ] }),
 };
 
