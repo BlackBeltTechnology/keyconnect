@@ -15,8 +15,9 @@ router = APIRouter()
 
 class AccountSummary(BaseModel):
     id: uuid.UUID
-    label: str
+    label: str  # the owner's account name
     provider: str
+    provider_name: str  # "Claude"
     family: str
     owner: Person
     plan: Plan

@@ -99,7 +99,7 @@ async def test_other_users_state_rejected(deps, fake_oauth):
 
 async def test_6_12_duplicate_generic_and_audited(deps, fake_oauth):
     await connect(deps, fake_oauth, "ben", account="acct-1")
-    _, dup = await connect(deps, fake_oauth, "ben", account="acct-1")
+    _, dup = await connect(deps, fake_oauth, "priya", account="acct-1")  # the owner's own: test_accounts_naming
     assert dup.status == "failed" and dup.message == "This account can't be connected here"
     assert await _count(deps, Account) == 1
     assert await _count(deps, AuditEvent, AuditEvent.action == "account.duplicate") == 1

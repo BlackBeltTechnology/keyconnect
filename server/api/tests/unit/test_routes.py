@@ -52,6 +52,7 @@ EXPECTED = {
     ("GET", "/api/app/providers"),
     ("GET", "/api/app/accounts"),
     ("POST", "/api/app/accounts"),
+    ("PATCH", "/api/app/accounts/{account_id}"),
     ("DELETE", "/api/app/accounts/{account_id}"),
     ("POST", "/api/app/logins"),
     ("GET", "/api/app/logins/{login_id}"),

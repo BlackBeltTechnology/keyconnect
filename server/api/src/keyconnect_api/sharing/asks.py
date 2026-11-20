@@ -157,6 +157,7 @@ async def received_payload(session: AsyncSession, ask: Ask, a: Account, r: dict[
     ok = rules.room_ok(room_left, a.plan, a.weekly_budget_usd)
     asker = await store.name(session, ask.asker_id)
     label = await store.label(session, a)
+    name = await store.shown(session, a)
     actions = rules.ask_actions(ask.amount, room_left, a.plan, a.weekly_budget_usd)
     return {
         "ask_id": str(ask.id),
@@ -171,7 +172,7 @@ async def received_payload(session: AsyncSession, ask: Ask, a: Account, r: dict[
         "max_give": str(rules.max_give(room_left, a.plan, a.weekly_budget_usd)),
         "note": None if ok else NO_ROOM_TO_GIVE,
         "actions": actions,
-        "text": f"{asker} asks: can I get {rules.fmt_amount(ask.amount, ask.unit)} of your {a.label} {label}?",
+        "text": f"{asker} asks: can I get {rules.fmt_amount(ask.amount, ask.unit)} of your {name} {label}?",
     }
 
 
@@ -261,7 +262,8 @@ async def yes_payload(session: AsyncSession, ask: Ask, g: Gift, a: Account) -> d
         "window_label": label,
         "queue_position": pos,
         "title": f"{giver} said yes",
-        "text": f"You get {rules.fmt_amount(g.amount, g.unit)} of {a.label} {label}. It's number {pos} in your queue.",
+        "text": f"You get {rules.fmt_amount(g.amount, g.unit)} of {await store.shown(session, a)} {label}. "
+        f"It's number {pos} in your queue.",
     }
 
 

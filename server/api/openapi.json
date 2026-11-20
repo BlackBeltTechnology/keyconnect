@@ -27,6 +27,21 @@
         "title": "Access",
         "type": "object"
       },
+      "AccountPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "AccountPatch",
+        "type": "object"
+      },
       "AccountQuota": {
         "properties": {
           "fee_usd": {
@@ -170,6 +185,10 @@
             "title": "Provider",
             "type": "string"
           },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
           "sharing_enabled": {
             "title": "Sharing Enabled",
             "type": "boolean"
@@ -198,6 +217,7 @@
           "id",
           "label",
           "provider",
+          "provider_name",
           "family",
           "owner",
           "plan",
@@ -266,6 +286,18 @@
             "maxProperties": 20,
             "title": "Fields",
             "type": "object"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           },
           "provider_id": {
             "maxLength": 100,
@@ -507,6 +539,10 @@
           "owner": {
             "$ref": "#/components/schemas/Person"
           },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
           "room_ok": {
             "anyOf": [
               {
@@ -546,6 +582,7 @@
           "ask_id",
           "account_id",
           "account_label",
+          "provider_name",
           "asker",
           "owner",
           "amount",
@@ -583,6 +620,10 @@
           "owner": {
             "$ref": "#/components/schemas/Person"
           },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
           "reason": {
             "anyOf": [
               {
@@ -610,6 +651,7 @@
         "required": [
           "account_id",
           "label",
+          "provider_name",
           "owner",
           "unit",
           "window_label",
@@ -1176,6 +1218,10 @@
             ],
             "title": "Left Pct"
           },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
           "receiver": {
             "$ref": "#/components/schemas/Person"
           },
@@ -1226,6 +1272,7 @@
           "gift_id",
           "account_id",
           "account_label",
+          "provider_name",
           "giver",
           "receiver",
           "amount",
@@ -1702,6 +1749,18 @@
               }
             ],
             "title": "Fee Usd"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           },
           "provider_id": {
             "maxLength": 100,
@@ -2515,6 +2574,10 @@
             "title": "Provider",
             "type": "string"
           },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
           "sharing_enabled": {
             "title": "Sharing Enabled",
             "type": "boolean"
@@ -2554,6 +2617,7 @@
           "id",
           "label",
           "provider",
+          "provider_name",
           "plan",
           "status",
           "paused_by",
@@ -2920,6 +2984,17 @@
             "title": "Plan",
             "type": "string"
           },
+          "sign_in_site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign In Site"
+          },
           "straightforward": {
             "title": "Straightforward",
             "type": "boolean"
@@ -2939,7 +3014,8 @@
           "needs_base_url",
           "key_hint",
           "model_count",
-          "fields"
+          "fields",
+          "sign_in_site"
         ],
         "title": "Provider",
         "type": "object"
@@ -3552,6 +3628,68 @@
           }
         },
         "summary": "Disconnect",
+        "tags": [
+          "app"
+        ]
+      },
+      "patch": {
+        "description": "Owner only: the account name (`label`), used wherever the account appears; 409 when the owner has it.",
+        "operationId": "rename_account_api_app_accounts__account_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Rename Account",
         "tags": [
           "app"
         ]

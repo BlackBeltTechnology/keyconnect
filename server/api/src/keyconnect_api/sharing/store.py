@@ -7,7 +7,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..accounts import definitions
 from ..accounts import store as account_store
+from ..accounts.naming import shown as _shown
 from ..db.models import Account, Gift, QuotaSnapshot, User
 from . import rules
 
@@ -51,6 +53,16 @@ async def windows(session: AsyncSession, account_id: uuid.UUID) -> list[str]:
 
 async def label(session: AsyncSession, a: Account) -> str:
     return rules.window_label(await windows(session, a.id), a.plan)
+
+
+async def provider_name(session: AsyncSession, a: Account) -> str:
+    d = await definitions.active(session, a.provider_id)
+    return d.name if d is not None else a.provider_id
+
+
+async def shown(session: AsyncSession, a: Account) -> str:
+    """The account name in sentences: "Claude 2", or a chosen name with its provider ("'Work' (Claude)")."""
+    return _shown(a.label, await provider_name(session, a))
 
 
 async def people(session: AsyncSession, ids: set[str]) -> dict[str, dict[str, str]]:

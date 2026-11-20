@@ -180,3 +180,46 @@ async def test_5_21_app_accounts_needs_exactly_one_group(api):
     r = await api.get("/api/app/accounts")
     assert r.status_code == 403 and r.json()["error"]["message"] == "Your account needs exactly one group"
     assert "accounts" not in r.json()
+
+
+async def test_rename_route_and_names_in_lists(api, fake_oauth):
+    """subscription-accounts "Account names": PATCH checks the name, lists carry it with the provider name."""
+    ids = []
+    for acct, label in (("acct-1", None), ("acct-2", "Work")):
+        body = {"provider_id": "claude", **({"label": label} if label else {})}
+        st = (await api.post("/api/app/logins", json=body)).json()
+        url = fake_oauth.approve(st["authorize_url"], acct)
+        ids.append((await api.post(f"/api/app/logins/{st['login_id']}/redirect", json={"redirect_url": url})).json())
+    own = (await api.get("/api/app/accounts")).json()
+    assert [(a["label"], a["provider_name"]) for a in own] == [("Claude", "Claude"), ("Work", "Claude")]
+    aid = own[0]["id"]
+    r = await api.patch(f"/api/app/accounts/{aid}", json={"label": " Home "})
+    assert r.status_code == 200 and r.json()["label"] == "Home" and r.json()["provider_name"] == "Claude"
+    assert (await api.patch(f"/api/app/accounts/{aid}", json={"label": "work"})).status_code == 409
+    bad = await api.patch(f"/api/app/accounts/{aid}", json={"label": "a\x07b"})
+    assert bad.status_code == 400 and bad.json()["error"]["message"] == "Names can't contain control characters."
+    assert (await api.patch(f"/api/app/accounts/{aid}", json={"label": "x" * 41})).status_code == 400
+    assert (await api.patch(f"/api/app/accounts/{aid}", json={"label": "x", "plan": "free"})).status_code == 422
+    web = (await api.get("/api/web/accounts")).json()
+    assert sorted((a["label"], a["provider_name"]) for a in web) == [("Home", "Claude"), ("Work", "Claude")]
+    api.who["p"] = Principal("priya", "g-platform", "one", False, "app")
+    assert (await api.patch(f"/api/app/accounts/{aid}", json={"label": "Mine"})).status_code == 404
+
+
+async def test_same_identity_status_message(api, fake_oauth):
+    results = []
+    for body in ({"provider_id": "claude", "label": "Work"}, {"provider_id": "claude"}):
+        st = (await api.post("/api/app/logins", json=body)).json()
+        url = fake_oauth.approve(st["authorize_url"], "acct-1")  # the browser kept the same Claude session
+        r = await api.post(f"/api/app/logins/{st['login_id']}/redirect", json={"redirect_url": url})
+        results.append(r.json())
+    assert [r["status"] for r in results] == ["done", "failed"]
+    assert results[1]["message"].startswith("This Claude account is already connected as 'Work'.")
+
+
+async def test_providers_name_the_sign_in_site(api):
+    by_id = {p["id"]: p for p in (await api.get("/api/app/providers")).json()}
+    assert by_id["claude"]["sign_in_site"] == "claude.ai"
+    assert by_id["chatgpt"]["sign_in_site"] == "chatgpt.com"
+    assert by_id["gemini"]["sign_in_site"] == "your Google account"
+    assert by_id["deepseek"]["sign_in_site"] is None

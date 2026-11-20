@@ -31,6 +31,7 @@ def model_info(
     models: list[str],
     token_expires_ms: int | None,
     paused_by: str | None = None,
+    label: str | None = None,
 ) -> dict[str, Any]:
     info: dict[str, Any] = {
         "id": dep_id,
@@ -44,6 +45,8 @@ def model_info(
     }
     if paused_by == "keyconnect":
         info["kc_paused_by"] = "keyconnect"
+    if label is not None:
+        info["kc_label"] = label  # the owner's account name, for admins in the LiteLLM UI
     return info
 
 

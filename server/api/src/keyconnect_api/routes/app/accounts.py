@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from ...accounts import allowlist, definitions, logins, service, views
+from ...accounts import allowlist, definitions, logins, naming, service, views
 from ...accounts import disconnect as disconnect_mod
 from ...auth import AppUser
 from ..common import AccountStatus, Person, Plan, StrictBody, Unit, Window
@@ -45,6 +45,8 @@ class Provider(BaseModel):
     key_hint: str | None
     model_count: int  # live-catalog models of its prefix
     fields: list[ConnectField]  # the API-key form (api_key providers)
+    # where the browser keeps the provider session a second login would reuse ("claude.ai"); None for keys
+    sign_in_site: str | None
 
 
 class GiftGiven(BaseModel):
@@ -58,8 +60,9 @@ class GiftGiven(BaseModel):
 
 class OwnAccount(BaseModel):
     id: uuid.UUID
-    label: str
+    label: str  # the account name ("Claude", "Claude 2", "Work"), shown everywhere the account appears
     provider: str
+    provider_name: str  # "Claude"
     plan: Plan
     status: AccountStatus
     paused_by: Literal["keyconnect", "admin"] | None  # admin: "Paused by an admin"
@@ -80,6 +83,7 @@ class LoginStart(StrictBody):
     weekly_budget_usd: int | None = Field(default=None, ge=1, le=100_000)
     fee_usd: Decimal | None = Field(default=None, ge=0)
     use_device_code: bool = False  # device-code fallback (provider `device_code_fallback`)
+    label: str | None = Field(default=None, max_length=200)  # account name; default "Claude", "Claude 2", ...
 
 
 class DeviceCode(BaseModel):
@@ -117,6 +121,11 @@ class ApiKeyAccount(StrictBody):
     fields: dict[str, str] = Field(default_factory=dict, max_length=20)
     weekly_budget_usd: int | None = Field(default=None, ge=1, le=100_000)
     fee_usd: Decimal | None = Field(default=None, ge=0)
+    label: str | None = Field(default=None, max_length=200)  # account name; default the provider name, numbered
+
+
+class AccountPatch(StrictBody):
+    label: str = Field(max_length=200)  # trimmed, 1-40 characters, no control characters, unique per owner
 
 
 def _started(s: logins.Started) -> LoginStarted:
@@ -157,6 +166,7 @@ async def providers(who: AppUser) -> list[Provider]:
                 "needs_weekly_budget": d.needs_weekly_budget,
                 "model_count": counts.get(d.deployment.model_prefix, 0),
                 "fields": [f.model_dump() for f in d.form] if d.login == "api_key" else [],
+                "sign_in_site": naming.sign_in_site(d),
             }
         )
         for d in defs
@@ -175,10 +185,30 @@ async def add_api_key_account(body: ApiKeyAccount, who: AppUser) -> OwnAccount:
     deps = service.get()
     values = {**body.fields, **({"api_key": body.api_key} if body.api_key is not None else {})}
     a = await logins.connect_api_key(
-        deps, who.user_id, who.require_group(), body.provider_id, values, body.weekly_budget_usd, body.fee_usd
+        deps,
+        who.user_id,
+        who.require_group(),
+        body.provider_id,
+        values,
+        body.weekly_budget_usd,
+        body.fee_usd,
+        label=body.label,
     )
+    return await _own(deps, who.user_id, a.id)
+
+
+async def _own(deps: service.Deps, user_id: str, account_id: uuid.UUID) -> OwnAccount:
     async with deps.sessions() as s:
-        return next(OwnAccount.model_validate(x) for x in await views.own(s, who.user_id) if x["id"] == a.id)
+        return next(OwnAccount.model_validate(x) for x in await views.own(s, user_id) if x["id"] == account_id)
+
+
+@router.patch("/api/app/accounts/{account_id}")
+async def rename_account(account_id: uuid.UUID, body: AccountPatch, who: AppUser) -> OwnAccount:
+    """Owner only: the account name (`label`), used wherever the account appears; 409 when the owner has it."""
+    who.require_group()
+    deps = service.get()
+    a = await naming.rename(deps, who.user_id, account_id, body.label)
+    return await _own(deps, who.user_id, a.id)
 
 
 @router.delete("/api/app/accounts/{account_id}", status_code=204)
@@ -192,7 +222,14 @@ async def start_login(body: LoginStart, who: AppUser) -> LoginStarted:
     """At most 3 pending logins per user; state bound to user and login, single use, 10 minutes."""
     deps = service.get()
     st = await logins.start(
-        deps, who.user_id, who.require_group(), body.provider_id, body.account_id, body.fee_usd, body.use_device_code
+        deps,
+        who.user_id,
+        who.require_group(),
+        body.provider_id,
+        body.account_id,
+        body.fee_usd,
+        body.use_device_code,
+        label=body.label,
     )
     if st.kind == "device":
         logins.spawn_device_poller(deps, st.login_id)

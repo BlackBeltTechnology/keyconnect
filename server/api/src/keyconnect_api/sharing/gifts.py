@@ -106,6 +106,7 @@ async def end(
     )
     a = await session.get(Account, g.account_id)
     label = a.label if a else ""
+    name = await store.shown(session, a) if a else ""
     giver = await store.name(session, g.giver_id)
     receiver = await store.name(session, g.receiver_id)
     payload = {"gift_id": str(g.id), "account_id": str(g.account_id), "account_label": label, "reason": reason}
@@ -116,7 +117,7 @@ async def end(
         {
             **payload,
             "giver": {"user_id": g.giver_id, "name": giver},
-            "text": f"{giver}'s gift on {label} ended. It left your queue.",
+            "text": f"{giver}'s gift on {name} ended. It left your queue.",
         },
     )
     if notify_giver:
@@ -127,7 +128,7 @@ async def end(
             {
                 **payload,
                 "receiver": {"user_id": g.receiver_id, "name": receiver},
-                "text": f"{receiver} no longer gets tokens from {label}",
+                "text": f"{receiver} no longer gets tokens from {name}",
             },
         )
     await queue.ensure(session, g.receiver_id)

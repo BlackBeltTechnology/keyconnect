@@ -238,7 +238,7 @@ async def test_notification_payloads(api, world):
     # Kenji gives Ben 25% of "Gemini Pro" (daily window) landing at position 5
     for i in range(3):
         await world.account("ben", label=f"Own-{i}")
-    g = await world.account("kenji", label="Gemini Pro", windows=("1d",))
+    g = await world.account("kenji", label="Gemini Pro", windows=("1d",), provider="gemini")
     ask = (await _ask(api, g, 25, user="ben")).json()["ask_id"]
     assert (await _answer(api, ask, "yes", user="kenji")).status_code == 200
     (yes,) = await _events(world.deps, "ben", "ask.answered")
@@ -331,3 +331,28 @@ async def test_concurrent_approvals_never_exceed_room(api, world):
     async with world.sessions() as s:
         acct = await s.get(__import__("keyconnect_api.db.models", fromlist=["Account"]).Account, a)
         assert await asks.store.room(s, acct) == 5
+
+
+# ------------------------------------------------------------------ account names in asks and gifts
+async def test_named_account_in_asks_gifts_and_lists(api, world):
+    """share-requests "Account names in asks and gifts": a chosen name travels with its provider."""
+    a = await world.account("ben", label="Work")
+    await _ask(api, a, 20)
+    (ev,) = await _events(world.deps, "ben", "ask.received")
+    assert ev.payload["text"] == "Priya asks: can I get 20% of your 'Work' (Claude) every week?"
+    api.as_("priya")
+    (row,) = [x for x in (await api.get("/api/app/group/accounts")).json() if x["account_id"] == str(a)]
+    assert (row["label"], row["provider_name"]) == ("Work", "Claude")
+    out = (await api.get("/api/app/asks")).json()["outgoing"][0]
+    assert (out["account_label"], out["provider_name"]) == ("Work", "Claude")
+    ask = out["ask_id"]
+    assert (await _answer(api, ask, "yes")).status_code == 200
+    (yes,) = await _events(world.deps, "priya", "ask.answered")
+    assert yes.payload["text"].startswith("You get 20% of 'Work' (Claude) every week.")
+    api.as_("priya")
+    (g,) = (await api.get("/api/app/gifts")).json()["received"]
+    assert (g["account_label"], g["provider_name"]) == ("Work", "Claude")
+    n = await world.account("ben", label="Claude 2")
+    await _ask(api, n, 10)
+    ev2 = (await _events(world.deps, "ben", "ask.received"))[-1]
+    assert ev2.payload["text"] == "Priya asks: can I get 10% of your Claude 2 every week?"
