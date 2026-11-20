@@ -97,7 +97,7 @@ def _same(raw, rolled, path: str = "") -> None:
     if isinstance(raw, dict):
         assert raw.keys() == rolled.keys(), path
         for k in raw:
-            sparse = k == "v" and ("latency_over_time" in path or "ttft_over_time" in path)
+            sparse = k in ("v", "p95") and ("latency_over_time" in path or "ttft_over_time" in path)
             if k in PCT_FIELDS or sparse:
                 assert (raw[k] is None) == (rolled[k] is None), f"{path}.{k}"
                 # a bucket holds a handful of rows: nearest rank and interpolation differ by design there

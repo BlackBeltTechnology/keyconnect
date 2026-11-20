@@ -315,16 +315,22 @@ def _points(w: Window, values: dict[int, Any], fill: float | None, any_rows: boo
     return [{"t": iso(w.bucket_start(i)), "v": _f(values.get(i, fill)), "partial": w.partial(i)} for i in range(w.n)]
 
 
-async def _series(s: AsyncSession, w: Window, src: Src, value: Any, *where: ColumnElement[bool]) -> list[dict]:
+async def _series(
+    s: AsyncSession, w: Window, src: Src, value: Any, *where: ColumnElement[bool], fill: float | None = 0
+) -> list[dict]:
     idx = _idx(src.rows.c, w)
     q = select(idx, value).select_from(src.rows).where(*where).group_by(idx)
     rows = (await s.execute(q)).all()
-    return _points(w, {int(i): v for i, v in rows}, 0, bool(rows))
+    return _points(w, {int(i): v for i, v in rows}, fill, bool(rows))
 
 
 async def _pct_series(s: AsyncSession, w: Window, src: Src, metric: str) -> list[dict[str, Any]]:
-    vals = await _pcts(s, src, metric, (0.5,), w, "idx")
-    return _points(w, {int(i): v[0] for i, v in vals.items()}, None, bool(vals))
+    """p50 as `v` and p95 per bucket; buckets without successful requests are null (not 0)."""
+    vals = {int(i): v for i, v in (await _pcts(s, src, metric, (0.5, 0.95), w, "idx")).items()}
+    pts = _points(w, {i: v[0] for i, v in vals.items()}, None, bool(vals))
+    for i, p in enumerate(pts):
+        p["p95"] = _f(vals.get(i, (None, None))[1])
+    return pts
 
 
 async def _split_series(
@@ -557,6 +563,9 @@ async def reliability(
         "sticky_rate": _ratio(sticky, pinned),
         "accounts_in_cooldown": await cooldowns(s, r, scope, w.end if now is None else now),
         "errors_over_time": await _split_series(s, w, src, "status_class", func.sum(c.requests), ~ok),
+        "sticky_over_time": await _series(
+            s, w, src, func.sum(c.sticky_n) * 1.0 / func.nullif(func.sum(c.pinned_n), 0), fill=None
+        ),
     }
 
 

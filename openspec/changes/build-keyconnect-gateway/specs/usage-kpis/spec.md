@@ -150,7 +150,7 @@ Cost for a model without a known price MUST use the price of the highest-priced 
 - **THEN** its input cost is computed at $75 per 1M tokens, flagged as an estimate and included in cost totals
 
 ### Requirement: Performance KPIs
-The API SHALL report end-to-end latency p50 and p95, time to first token p50 and p95, output speed p50 in tokens per second (output_tokens / (latency - TTFT) for streaming, output_tokens / latency for non-streaming requests), latency and time to first token over time, and a per-model table with first token p50 and p95, latency p50 and output speed.
+The API SHALL report end-to-end latency p50 and p95, time to first token p50 and p95, output speed p50 in tokens per second (output_tokens / (latency - TTFT) for streaming, output_tokens / latency for non-streaming requests), latency and time to first token over time (p50 and p95 per bucket, empty buckets null), and a per-model table with first token p50 and p95, latency p50 and output speed.
 
 #### Scenario: Per-model performance
 - **WHEN** a user requests Performance KPIs for 24h
@@ -161,7 +161,7 @@ The API SHALL report end-to-end latency p50 and p95, time to first token p50 and
 - **THEN** its output speed is 100 tok/s
 
 ### Requirement: Reliability KPIs
-The API SHALL report success rate, error count, failover count, sticky routing hit rate (share of pinned-conversation turns that kept their pinned account), the number of accounts in cooldown for any cause (provider 429, 5xx or timeout), and errors over time split by class: provider quota (429), KeyConnect no room (`keyconnect_no_room` 429), key limit (LiteLLM key limit 429), overloaded and request (4xx).
+The API SHALL report success rate, error count, failover count, sticky routing hit rate (share of pinned-conversation turns that kept their pinned account), the number of accounts in cooldown for any cause (provider 429, 5xx or timeout), the sticky routing hit rate over time (null in buckets without pinned turns), and errors over time split by class: provider quota (429), KeyConnect no room (`keyconnect_no_room` 429), key limit (LiteLLM key limit 429), overloaded and request (4xx).
 
 #### Scenario: Sticky hit rate counts kept pins
 - **WHEN** 100 turns in range belonged to pinned conversations and 92 of them stayed on their pinned account
