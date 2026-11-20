@@ -1,7 +1,17 @@
-# Secret scan config: gitleaks defaults plus an allowlist for mockup sample data (fake keys only).
+# Secret scan config: gitleaks defaults plus an allowlist for files whose "keys" are invented or public.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Mockup sample data uses invented key strings"
-paths = ['''openspec/changes/[^/]+/mockups/.*''']
+description = "Invented test keys, recorded fixtures with hashed keys, and a public OAuth installed-app client"
+paths = [
+  '''openspec/changes/[^/]+/mockups/.*''',                      # mockup sample data
+  '''server/plugin/tests/unit/test_logscrub\.py''',             # log-scrub tests: invented keys must be redacted
+  '''server/api/tests/unit/test_websec_v1_hardening\.py''',     # same, api side
+  '''server/api/tests/unit/websec/test_websec_logs\.py''',      # same
+  '''tests/e2e/sync\.spec\.ts''',                               # invented realm test secret
+  '''server/web/src/api/mock\.js''',                            # web dev mock data
+  '''tests/conformance/fixtures/clients/.*''',                  # recorded client requests (prompt_cache_key ids)
+  '''tests/spikes/protocol/captures/.*''',                      # spike logs: LiteLLM key hashes of a deleted stack
+  '''server/api/src/keyconnect_api/accounts/providers/gemini\.json''',  # Gemini CLI's public installed-app client
+]
