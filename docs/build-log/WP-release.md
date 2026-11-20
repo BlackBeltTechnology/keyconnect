@@ -89,7 +89,7 @@ needs `KC_EXTRA_PROFILE=api-replica` (api-b), not run.
   hand) -> workflow fails before `images`/`publish`; the matching tag publishes. 13.33/13.35: on that release, run
   `check_release_set.py`, `spctl --assess` (.dmg), `signtool verify /pa` (.msi), `rpm --checksig`, `gpg --verify`,
   `sha256sum -c SHA256SUMS`, flip a byte in the arm64 AppImage copy -> gpg + its SHA256SUMS line fail.
-- 13.42/3.58/3.93: branch protection on `main` with required checks `ci / stack` and `conformance-live / live`;
+- 13.42/3.58/3.93: branch protection on `master` (and `develop`) with required checks `ci / stack` and `conformance-live / live`;
   open a Renovate-style PR that changes `ops/litellm/Dockerfile` digest and breaks a recorded fixture -> merge
   blocked; leave `conformance-live` unapproved (skipped) -> still blocked. 13.43: `conformance-live` run with
   injected flakes (fail-pass, fail-fail-pass, fail-fail-fail) -> passed, passed, failed (`--reruns 2`); a PR run

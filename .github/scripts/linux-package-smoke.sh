@@ -10,9 +10,9 @@ here=$(cd "$(dirname "$0")/../../client/scripts" && pwd)
 docker run --rm -v "$dir:/art:ro" -v "$here:/scripts:ro" ubuntu:22.04 bash -euo pipefail -c '
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  # A desktop baseline: GTK 3 runtime (fontconfig, harfbuzz, fribidi, wayland, ...) and GBM, which AppImages
+  # A desktop baseline: GTK 3 runtime (fontconfig, harfbuzz, fribidi, wayland, ...), GBM, EGL and GL, which AppImages
   # expect from the host (linuxdeploy excludelist); WebKitGTK itself must come from the AppImage.
-  apt-get install -y -qq --no-install-recommends xvfb xauth ca-certificates file libgtk-3-0 libgbm1 >/dev/null
+  apt-get install -y -qq --no-install-recommends xvfb xauth ca-certificates file libgtk-3-0 libgbm1 libegl1 libgl1 >/dev/null
   ldd --version > /tmp/ldd-version.txt 2>&1; head -n1 /tmp/ldd-version.txt
   cd /tmp
   cp /art/KeyConnect-*.AppImage app.AppImage && chmod +x app.AppImage

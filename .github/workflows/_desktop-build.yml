@@ -21,7 +21,7 @@ on:
         type: string
         required: true
       legs:
-        description: "'all' | 'darwin' | 'linux' | 'win32' | comma-list of <platform>-<arch>, e.g. darwin-arm64,linux-x64"
+        description: "'all' or a comma-list of platforms (darwin, linux, win32) and <platform>-<arch> legs, e.g. darwin-arm64,linux"
         type: string
         default: all
       signing:
@@ -57,8 +57,8 @@ jobs:
             {"os":"windows-2022","platform":"win32","arch":"x64","target":"x86_64-pc-windows-msvc"},
             {"os":"windows-11-arm","platform":"win32","arch":"arm64","target":"aarch64-pc-windows-msvc"}
           ]'
-          sel=$(jq -c --arg legs "$LEGS" '[.[] | . as $r | select($legs == "all" or $legs == $r.platform
-            or (($legs | split(",") | map(gsub("^\\s+|\\s+$"; ""))) | index($r.platform + "-" + $r.arch)))]' <<< "$all")
+          sel=$(jq -c --arg legs "$LEGS" '($legs | split(",") | map(gsub("^\\s+|\\s+$"; ""))) as $l
+            | [.[] | . as $r | select($legs == "all" or ($l | index($r.platform)) != null or ($l | index($r.platform + "-" + $r.arch)) != null)]' <<< "$all")
           [ "$(jq length <<< "$sel")" -gt 0 ] || { echo "::error::legs='$LEGS' selects no leg"; exit 1; }
           echo "matrix=$(jq -c '{include: .}' <<< "$sel")" >> "$GITHUB_OUTPUT"
           jq -r '.[] | "- \(.platform)-\(.arch) on \(.os)"' <<< "$sel"
@@ -211,7 +211,7 @@ jobs:
           BUILD: ${{ steps.build.outcome }}
           SCAN: ${{ steps.scan.outcome }}
           SMOKE: ${{ steps.smoke.outcome }}
-          PACKAGE: ${{ steps.macos.outcome || steps.linux.outcome }}${{ steps.nsis.outcome }}
+          PACKAGE: ${{ matrix.platform == 'darwin' && steps.macos.outcome || matrix.platform == 'linux' && steps.linux.outcome || steps.nsis.outcome }}
           UPGRADE: ${{ steps.upgrade.outcome }}
           OS_SIGNED: ${{ steps.keys.outputs.os_signed }}
           NOTARIZED: ${{ steps.keys.outputs.notarized }}
