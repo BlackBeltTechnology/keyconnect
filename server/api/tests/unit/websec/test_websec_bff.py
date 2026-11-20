@@ -559,6 +559,18 @@ async def test_sso_sign_in_and_scripted_clients_get_no_passkey_offer(ws, client,
     assert await ws.sign_in(client, keycloak)  # no Sec-Fetch-Mode: signed in at once
 
 
+async def test_silent_sign_in_right_after_another_sign_in_gets_no_passkey_offer(ws, client, keycloak, db):
+    """The Keycloak session was signed in to seconds before the web client's login started (e.g. at the gateway
+    host's gate): the web client's sign-in is silent, so no offer (Keycloak would also ask for a second factor
+    again before the action)."""
+    await ws.add_user(db)
+    earlier = int(time.time()) - 5
+    start = await client.get("/api/web/auth/login")
+    sso = await _callback(client, keycloak, ws, start, auth_time=earlier)
+    assert sso.status_code == 302 and sso.headers["location"] == "/metrics"
+    assert ws.cookie_of(sso, sessions.SESSION_COOKIE)
+
+
 async def test_add_a_passkey_starts_the_registration_action(ws, client, keycloak, db):
     """The web client's "Add a passkey" (`/api/web/auth/passkey`): Keycloak's registration action (not skipped for a
     user who has one: a second passkey; Keycloak re-asks for the sign-in if it is older than 5 minutes); the callback

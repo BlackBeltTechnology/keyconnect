@@ -117,6 +117,7 @@ async def start_login(
                     "host": host,
                     "step": step,  # "1": the gate's second-factor step-up (a second miss is refused)
                     "created": created,
+                    "wall": str(time.time()),  # real time, as Keycloak's auth_time (passkey offer)
                 },
             )
             pipe.expire(key, LOGIN_TTL_S)
@@ -192,7 +193,8 @@ async def login(request: Request, return_to: str = "/metrics") -> RedirectRespon
     )
 
 
-# Passkeys: right after a fresh browser sign-in Keycloak offers to register one (application-initiated action,
+# Passkeys: right after a fresh browser sign-in (the password entered for this login, not a silent sign-in through
+# an earlier Keycloak session, e.g. the gate's) Keycloak offers to register one (application-initiated action,
 # "Not now" cancels it, `skip_if_exists` skips it for a user who has one). Only when fresh: for an older sign-in
 # Keycloak would ask for the password again first (the action's max_auth_age, 5 minutes).
 PASSKEY_ACTION = "webauthn-register-passwordless"
@@ -234,6 +236,8 @@ async def callback(request: Request, state: str, code: str | None = None, error:
         done.txn.get("step") != "passkey"
         and request.headers.get("sec-fetch-mode") == "navigate"  # only a browser can register a passkey
         and time.time() - float(claims.get("auth_time") or 0) <= PASSKEY_OFFER_WINDOW_S
+        # signed in during this login (auth_time in whole seconds), not silently through an earlier session
+        and float(claims.get("auth_time") or 0) >= float(done.txn.get("wall") or 0) - 1
     ):
         return await start_login(
             request,
