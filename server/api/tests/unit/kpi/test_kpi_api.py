@@ -49,10 +49,12 @@ async def test_group_counts_the_group_at_request_time(api, sessions):
     await add_rows(sessions, [ev(ts=ago(days=3)) for _ in range(50)])
     await add_rows(sessions, [ev(ts=ago(days=1), group_id="g-data") for _ in range(10)])
     _, body = await get(api, "people", scope="group", range="7d")
-    assert [(p["person"]["user_id"], p["requests"]) for p in body["people"]] == [("ana", 50)]
+    assert [(p["person"]["user_id"], p["requests"]) for p in body["people"]] == [("ana", 50), ("ben", 0), ("cara", 0)]
     api.as_("olga", "g-data")
+    _, body = await get(api, "overview", scope="group", range="7d")
+    assert body["requests"] == 10  # Ana's requests made in "data"; People lists current members only
     _, body = await get(api, "people", scope="group", range="7d")
-    assert [(p["person"]["user_id"], p["requests"]) for p in body["people"]] == [("ana", 10)]
+    assert [(p["person"]["user_id"], p["requests"]) for p in body["people"]] == [("dan", 0), ("olga", 0)]
 
 
 async def test_admin_all_and_group_filter(api, sessions):
@@ -91,7 +93,7 @@ async def test_empty_results_are_200_with_zeros(api):
     _, rel = await get(api, "reliability", scope="all", range="30d")
     assert (rel["errors"], rel["success_rate"], rel["sticky_rate"], rel["errors_over_time"]) == (0, None, None, [])
     _, ppl = await get(api, "people", scope="all", range="30d")
-    assert ppl["people"] == []
+    assert [(p["requests"], p["cost_usd"]) for p in ppl["people"]] == [(0, 0)] * 5  # every member, zero rows
     _, ov = await get(api, "overview", scope="all", range="1h")
     assert (ov["requests"], ov["requests_over_time"], ov["cost_change_pct"]) == (0, [], None)
 
@@ -215,7 +217,7 @@ async def test_used_from_others_is_cost_based(api, sessions):
     await add_rows(sessions, rows)
     await _account(sessions, "ana", "g-platform")
     _, body = await get(api, "people", scope="group")
-    (ana,) = body["people"]
+    ana = body["people"][0]
     assert ana["cost_usd"] == 10 and ana["requests"] == 10
     assert ana["used_from_others_pct"] == pytest.approx(40)
     assert ana["own_accounts"] == 1 and ana["person"]["name"] == "Ana"

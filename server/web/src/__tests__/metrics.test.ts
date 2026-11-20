@@ -118,3 +118,46 @@ test("Accounts: split bar labels, Value this month with fee line only when a fee
   expect(row("Team OpenAI key")).toContain("$96.10");
   expect(row("Team OpenAI key")).not.toContain("fee");
 });
+
+const peopleOf = (rows: unknown[]) => (q: Record<string, string>) => ({ status: 200, body: { meta: { scope: q.scope, range: q.range, bucket_s: 3600, start: "", end: "", no_group: false }, people: rows } });
+const openPeople = async (overrides = {}) => {
+  const mock = await open("/metrics/people", overrides);
+  await click(byText("button", "Show my group"));
+  return mock;
+};
+const personRow = (name: string) => byText("tbody tr", new RegExp(name)) as HTMLElement;
+
+test("People lists every member: zero usage reads No requests in this range (muted), not a row of zeros", async () => {
+  await openPeople();
+  const dara = personRow("Dara Kim");
+  expect(dara.textContent).toContain("No requests in this range");
+  expect(dara.querySelector(".muted")?.textContent).toBe("No requests in this range");
+  expect(dara.textContent).not.toMatch(/\$0\.00|0%/);
+  expect(dara.textContent).not.toContain("Not signed in yet");
+  expect(personRow("Ben Ortiz").textContent).not.toContain("No requests in this range");
+  expect(text()).not.toContain("No requests in this time range");
+});
+
+test("People marks a member who never signed in with a Not signed in yet chip", async () => {
+  await openPeople();
+  const bob = personRow("Bob Test");
+  expect(bob.querySelector(".badge")?.textContent).toBe("Not signed in yet");
+  expect(bob.textContent).toContain("No requests in this range");
+  expect(personRow("Ana Lima").querySelector(".badge")).toBeNull();
+});
+
+test("People with members but no requests shows the table, not the empty state", async () => {
+  await openPeople({ people: peopleOf([
+    { person: { user_id: "u-ana", name: "Ana Lima" }, requests: 0, tokens: 0, cost_usd: 0, own_accounts: 0, used_from_others_pct: 0, signed_in: true, last_sign_in: "2027-03-01T10:00:00Z" },
+    { person: { user_id: "u-bob", name: "Bob Test" }, requests: 0, tokens: 0, cost_usd: 0, own_accounts: 0, used_from_others_pct: 0, signed_in: false, last_sign_in: null },
+  ]) });
+  expect(document.querySelectorAll("tbody tr").length).toBe(2);
+  expect(text()).not.toContain("No requests in this time range");
+});
+
+test("People empty state only when the group has no members", async () => {
+  await openPeople({ people: peopleOf([]) });
+  expect(text()).toContain("No one in this group yet");
+  expect(text()).not.toContain("No requests in this time range");
+  expect(document.querySelector("tbody")).toBeNull();
+});

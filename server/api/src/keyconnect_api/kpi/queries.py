@@ -45,7 +45,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Account, RequestEventRow, RequestRollup, RequestRollupHist, User
+from ..db.models import Account, Device, RequestEventRow, RequestRollup, RequestRollupHist, User, WebSession
 from .buckets import Window, iso
 
 T = RequestEventRow.__table__.c
@@ -560,46 +560,59 @@ async def reliability(
     }
 
 
+def _members(scope: Scope) -> list[ColumnElement[bool]]:
+    """Current members of the scope's group(s): enabled users whose one group (identity store) is in scope."""
+    if scope.empty:
+        return [false()]
+    group = User.group_id == scope.group_id if scope.group_id else User.group_id.is_not(None)
+    return [User.enabled.is_(True), User.group_state == "one", group]
+
+
 async def people(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
-    src = await source(s, scope, w, hist=False)
-    c = src.rows.c
-    rows = (
-        await s.execute(
-            select(
-                c.user_id,
-                _sum(c.requests),
-                _sum(_tokens(c)),
-                _sum(c.cost_list_usd),
-                _sum(c.cost_list_usd, c.source.in_(("gift", "spare"))),
-            )
-            .group_by(c.user_id)
-            .order_by(func.sum(c.cost_list_usd).desc(), c.user_id)
-        )
+    """Every current member of the scoped group(s), zero usage included (a removed member drops out; their requests
+    stay with the group they were made in). Last sign-in = newest web/gate session or desktop device. Sorted by
+    cost, then requests, descending, then name."""
+    owned = (
+        select(func.count())
+        .where(Account.owner_id == User.id, ~Account.admin_removed, Account.status != "removed")
+        .scalar_subquery()
+    )
+    last = func.greatest(
+        select(func.max(WebSession.created_at)).where(WebSession.user_id == User.id).scalar_subquery(),
+        select(func.max(Device.created_at)).where(Device.user_id == User.id).scalar_subquery(),
+    )
+    members = (
+        await s.execute(select(User.id, User.display_name, User.username, owned, last).where(*_members(scope)))
     ).all()
-    users = [u for u, *_ in rows]
-    names = await _names(s, users)
-    owned: dict[str, int] = {}
-    if users:
-        q = (
-            select(Account.owner_id, func.count())
-            .where(Account.owner_id.in_(users), ~Account.admin_removed, Account.status != "removed")
-            .group_by(Account.owner_id)
-        )
-        owned = {u: k for u, k in (await s.execute(q)).all()}
-    return {
-        "meta": meta(scope, w),
-        "people": [
+    usage: dict[str, Any] = {}
+    if members:
+        src = await source(s, scope, w, hist=False)
+        c = src.rows.c
+        q = select(
+            c.user_id,
+            _sum(c.requests),
+            _sum(_tokens(c)),
+            _sum(c.cost_list_usd),
+            _sum(c.cost_list_usd, c.source.in_(("gift", "spare"))),
+        ).group_by(c.user_id)
+        usage = {u: rest for u, *rest in (await s.execute(q)).all()}
+    out: list[dict[str, Any]] = []
+    for u, display, username, own, signed in members:
+        k, tok, v, o = usage.get(u, (0, 0, 0, 0))
+        out.append(
             {
-                "person": {"user_id": u, "name": names.get(u, u)},
+                "person": {"user_id": u, "name": display or username or u},
                 "requests": int(k),
                 "tokens": int(tok),
                 "cost_usd": float(v),
-                "own_accounts": owned.get(u, 0),
-                "used_from_others_pct": None if not v else float(o) / float(v) * 100,
+                "own_accounts": int(own),
+                "used_from_others_pct": (0.0 if not k else None) if not v else float(o) / float(v) * 100,
+                "signed_in": signed is not None,
+                "last_sign_in": None if signed is None else iso(signed.timestamp()),
             }
-            for u, k, tok, v, o in rows
-        ],
-    }
+        )
+    out.sort(key=lambda p: (-p["cost_usd"], -p["requests"], p["person"]["name"].casefold(), p["person"]["user_id"]))
+    return {"meta": meta(scope, w), "people": out}
 
 
 async def accounts(s: AsyncSession, r: aioredis.Redis, scope: Scope, w: Window, now: float) -> dict[str, Any]:

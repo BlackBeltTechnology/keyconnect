@@ -2710,6 +2710,17 @@
             "title": "Cost Usd",
             "type": "number"
           },
+          "last_sign_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sign In"
+          },
           "own_accounts": {
             "title": "Own Accounts",
             "type": "integer"
@@ -2720,6 +2731,10 @@
           "requests": {
             "title": "Requests",
             "type": "integer"
+          },
+          "signed_in": {
+            "title": "Signed In",
+            "type": "boolean"
           },
           "tokens": {
             "title": "Tokens",
@@ -2743,7 +2758,9 @@
           "tokens",
           "cost_usd",
           "own_accounts",
-          "used_from_others_pct"
+          "used_from_others_pct",
+          "signed_in",
+          "last_sign_in"
         ],
         "title": "PersonUsage",
         "type": "object"

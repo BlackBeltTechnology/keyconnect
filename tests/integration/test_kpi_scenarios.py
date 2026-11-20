@@ -288,16 +288,18 @@ def test_accounts_scope_me_lists_only_own_accounts(new_group, make_user, world):
 
 # ------------------------------------------------------------------------------------------------ 9.25, 9.29
 def test_people_scope_all_and_group_filter(new_group, make_user):
-    """E357: admin; platform 3 people, data 2: People scope all -> 5 rows; filter data -> 2 rows from data."""
+    """E357: admin; platform 3 people, data 2: People scope all -> all 5 listed (with every other group's members,
+    zero usage included); filter data -> the 2 rows from data."""
     platform, data = new_group("platform"), new_group("data")
     b = signed_in(make_user(is_admin=True))
-    sql("delete from request_events")  # this slot's stack only: "all" must see exactly the seeded people
     people = {g: [f"p-{uuid.uuid4().hex[:6]}" for _ in range(k)] for g, k in ((platform, 3), (data, 2))}
     for g, ids in people.items():
         for u in ids:
+            pg_user(u, g, u)
             seed(u, g, 2)
-    every = kpi(b, "people", scope="all", range="24h")["people"]
-    assert sorted(p["person"]["user_id"] for p in every) == sorted(people[platform] + people[data])
+    every = {p["person"]["user_id"]: p["requests"] for p in kpi(b, "people", scope="all", range="24h")["people"]}
+    seeded = people[platform] + people[data]
+    assert {u: every.get(u) for u in seeded} == dict.fromkeys(seeded, 2)
     only = kpi(b, "people", scope="all", range="24h", group_id=data)["people"]
     assert sorted(p["person"]["user_id"] for p in only) == sorted(people[data])
 
@@ -309,7 +311,7 @@ def test_empty_results_are_200_with_zero_counts(make_user):
     rel = kpi(b, "reliability", scope="all", range="30d")
     assert rel["errors"] == 0 and rel["failover_count"] == 0 and rel["success_rate"] is None
     assert rel["errors_over_time"] == []
-    assert kpi(b, "people", scope="all", range="30d")["people"] == []
+    assert {p["requests"] for p in kpi(b, "people", scope="all", range="30d")["people"]} <= {0}  # members, zero rows
 
 
 # ------------------------------------------------------------------------------------------------ 9.26
@@ -342,7 +344,7 @@ def test_spare_use_counts_as_used_from_others_and_group_split(new_group, make_us
     assert wait_until(lambda: count(f"user_id = '{uid}'") == 1, timeout=30)
     assert sql(f"select source, account_id from request_events where user_id = '{uid}'") == [["spare", bens]]
     people = kpi(b, "people", scope="group", range="1h")["people"]
-    assert [(p["person"]["user_id"], p["used_from_others_pct"]) for p in people] == [(uid, 100.0)]
+    assert [(p["person"]["user_id"], p["used_from_others_pct"]) for p in people if p["requests"]] == [(uid, 100.0)]
     acct = {a["id"]: a for a in kpi(b, "accounts", scope="group", range="24h")["accounts"]}[bens]
     win = acct["windows"][0]
     assert win["group_pct"] > 0 and win["gifts_pct"] == 0

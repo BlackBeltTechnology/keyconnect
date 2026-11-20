@@ -116,7 +116,7 @@ async def test_spare_use_counts_under_group(api, sessions, redis):
     await add_rows(sessions, [ev(ts=datetime.fromtimestamp(NOW - 60, UTC), source="spare", cost_list_usd=1)])
     (acct,) = (await api.get("/api/web/kpi/accounts", params={"scope": "group"})).json()["accounts"]
     assert (acct["windows"][0]["group_pct"], acct["windows"][0]["gifts_pct"]) == (4, 0)
-    (ana,) = (await api.get("/api/web/kpi/people", params={"scope": "group"})).json()["people"]
+    ana = (await api.get("/api/web/kpi/people", params={"scope": "group"})).json()["people"][0]
     assert ana["used_from_others_pct"] == 100
 
 
