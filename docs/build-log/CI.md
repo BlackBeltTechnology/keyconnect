@@ -42,6 +42,8 @@ Tests adapted to intended behaviour / CI environment:
   between them restored Keycloak's admin role).
 - L2 runs with `faulthandler_timeout=900` and `test_sync_keys` subprocess timeouts: one run hung 65 min in
   `test_sync_keys` (not reproduced; the next runs passed).
+- Keycloak image: the SPI's Maven `go-offline` is retried (Maven Central answered "could not find artifact" for
+  maven-dependency-plugin 3.8.1 once, failing one shard's build).
 - slow-delete disk guard 20 GB (10x the 2 GB table bound; a runner has about 35 GB).
 - Parent decision: wall-clock budgets (P111 model-list p95, P110 added latency) are opt-in `KC_PERF=1` on a quiet
   host before a release; shared runners skip them (noted in the test plan's Performance section).
