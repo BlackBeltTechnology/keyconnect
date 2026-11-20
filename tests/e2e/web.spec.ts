@@ -132,24 +132,26 @@ test.describe("signed in", () => {
     expect(missing).toEqual([]);
   });
 
-  test("E406 sidebar is the same for member, admin, and admin without a group; no admin links", async ({ page }) => {
+  test("E406 sidebar: member entries for all; admins (with or without a group) add Admin > LiteLLM admin only", async ({ page }) => {
     test.slow();
     const seen: string[][] = [];
-    for (const me of [{}, { is_admin: true }, { is_admin: true, group: null, group_state: "none" }]) {
+    const url = "https://gateway.kc.test/ui/";
+    for (const me of [{}, { is_admin: true, litellm_admin_url: url }, { is_admin: true, litellm_admin_url: url, group: null, group_state: "none" }]) {
       await page.unrouteAll();
       await mockApi(page, { me });
       for (const p of PAGES) {
         await page.goto(p);
         await expect(page.locator("main h1")).toBeVisible();
         const hrefs = await page.locator("[href]").evaluateAll((els) => els.map((e) => e.getAttribute("href") ?? ""));
-        expect(hrefs.filter((h) => /gateway\.|kcadmin\./.test(h))).toEqual([]);
+        expect(hrefs.filter((h) => /gateway\.|kcadmin\./.test(h))).toEqual(me.is_admin ? [url] : []);
       }
       seen.push(await page.locator("nav.sidebar a.nav-link").allInnerTexts());
       await expect(page.locator(".sidebar-foot")).toContainText(me.is_admin ? "Administrator" : "Member");
     }
     expect(seen[0]).toHaveLength(8);
-    expect(seen[1]).toEqual(seen[0]);
-    expect(seen[2]).toEqual(seen[0]);
+    expect(seen[1]).toEqual([...seen[0], "LiteLLM admin"]);
+    expect(seen[2]).toEqual(seen[1]);
+    await expect(page.locator("a.nav-link", { hasText: "LiteLLM admin" })).toHaveAttribute("target", "_blank");
   });
 
   test("E407 device label is literal text, no dialog, no img, no IP or location", async ({ page }) => {

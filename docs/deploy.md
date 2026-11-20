@@ -200,7 +200,8 @@ docker compose exec litellm sh -c 'curl -s -H "Authorization: Bearer $LITELLM_MA
 docker run --rm -d --name litellm-breakglass --network keyconnect_default -p 127.0.0.1:14000:4000 \
   alpine/socat tcp-listen:4000,fork,reuseaddr tcp:litellm:4000
 # on your workstation:
-ssh -L 4000:127.0.0.1:14000 <server>     # then open http://localhost:4000/ui and sign in with the master key
+ssh -L 4000:127.0.0.1:14000 <server>     # then open http://localhost:4000/fallback/login, user admin + master key
+                                          # (/ui goes straight to Keycloak SSO: AUTO_REDIRECT_UI_LOGIN_TO_SSO)
 docker stop litellm-breakglass            # on the server, when done
 ```
 

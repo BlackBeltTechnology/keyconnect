@@ -144,3 +144,9 @@ def test_local_staging_overlay():
     assert s["litellm"]["environment"]["FORWARDED_ALLOW_IPS"] == "*"  # https redirects (staging has no port 80)
     assert '"internal"' not in caddy_issuers()  # default: automatic HTTPS (ACME)
     assert '"module": "internal"' in caddy_issuers(KEYCONNECT_TLS_LOCAL_CERTS="local_certs")
+
+
+def test_litellm_admin_site_goes_straight_to_sso():
+    """web-frontend "Admin link to LiteLLM": the LiteLLM UI opens Keycloak sign-in directly (no username/password
+    form); emergency access with the master key stays on LiteLLM's API."""
+    assert config()["services"]["litellm"]["environment"]["AUTO_REDIRECT_UI_LOGIN_TO_SSO"] == "true"

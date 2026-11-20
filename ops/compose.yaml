@@ -45,6 +45,7 @@ services:
       # WP-websec: admin site SSO (client litellm-admin; id = Keycloak subject, as the admin seats) and branding
       PROXY_BASE_URL: http://gateway.${KEYCONNECT_DOMAIN:-keyconnect.example.com}:${KEYCONNECT_HTTP_PORT:-8480}
       GENERIC_CLIENT_ID: litellm-admin
+      AUTO_REDIRECT_UI_LOGIN_TO_SSO: "true"  # admin site opens Keycloak sign-in directly (web "LiteLLM admin" link)
       GENERIC_CLIENT_SECRET: ${KEYCLOAK_LITELLM_CLIENT_SECRET:?}
       GENERIC_AUTHORIZATION_ENDPOINT: http://${KEYCONNECT_DOMAIN:-keyconnect.example.com}:${KEYCONNECT_HTTP_PORT:-8480}/auth/realms/keyconnect/protocol/openid-connect/auth
       GENERIC_TOKEN_ENDPOINT: http://keycloak:8080/auth/realms/keyconnect/protocol/openid-connect/token

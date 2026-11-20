@@ -46,12 +46,17 @@ The web path `/api` SHALL redirect with HTTP 301 to `/api-access`.
 - **WHEN** a signed-in user opens `/api`
 - **THEN** the response is HTTP 301 to `/api-access`
 
-### Requirement: Sidebar navigation without admin
-The sidebar SHALL show the KeyConnect brand, API access, Desktop app, a "Metrics" section with Overview, Cost and tokens, Performance, Reliability, Accounts and People, and the user's name with role (Administrator or Member) and a Sign out button. The web client MUST NOT contain admin pages or any link to the LiteLLM admin site, for members and admins alike.
+### Requirement: Sidebar navigation with an admin link
+The sidebar SHALL show the KeyConnect brand, API access, Desktop app, a "Metrics" section with Overview, Cost and tokens, Performance, Reliability, Accounts and People, and the user's name with role (Administrator or Member) and a Sign out button. Admins SHALL also get an "Admin" section with "LiteLLM admin", opening the gateway host's LiteLLM UI in a new tab; that UI SHALL go straight to Keycloak sign-in (SSO auto-redirect). Members MUST NOT see admin entries.
 
-#### Scenario: Admin sees the same navigation
+#### Scenario: Admin sees the LiteLLM admin link
 - **WHEN** a user with the `keyconnect-admin` role signs in
-- **THEN** the sidebar has the same entries as for a member and no admin page or admin site link
+- **THEN** the sidebar shows the member entries plus an "Admin" section with "LiteLLM admin" linking to `https://gateway.<domain>/ui/` in a new tab
+- **AND** opening it signs the admin in through Keycloak without LiteLLM's username and password form
+
+#### Scenario: Member sees no admin entries
+- **WHEN** a user without the `keyconnect-admin` role signs in
+- **THEN** the sidebar has no "Admin" section and no link to an admin host
 
 #### Scenario: Sign out
 - **WHEN** the user clicks Sign out

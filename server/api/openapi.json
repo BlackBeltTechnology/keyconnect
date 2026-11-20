@@ -1929,6 +1929,17 @@
             "title": "Is Admin",
             "type": "boolean"
           },
+          "litellm_admin_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Litellm Admin Url"
+          },
           "name": {
             "title": "Name",
             "type": "string"

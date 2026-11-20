@@ -48,19 +48,22 @@ test("F402 navigation uses real paths and Back shows the previous tab", async ()
   expect(document.querySelector("h1")?.textContent).toBe("Overview");
 });
 
-test("E406 sidebar: same 8 entries for member and admin, role label only, no admin links", async () => {
+test("E406 sidebar: members get the 8 entries; admins also an Admin section with LiteLLM admin (new tab)", async () => {
   const entries = () => [...document.querySelectorAll("nav.sidebar a.nav-link")].map((a) => a.textContent?.trim());
+  const adminHrefs = () => [...document.querySelectorAll("[href]")].map((a) => a.getAttribute("href") ?? "").filter((h) => /gateway\.|kcadmin\./.test(h));
   await open("/metrics");
   const member = entries();
   expect(member).toEqual(["API access", "Desktop app", "Overview", "Cost and tokens", "Performance", "Reliability", "Accounts", "People"]);
   expect(text()).toContain("Member");
-  await open("/metrics", { me: { is_admin: true } });
-  expect(entries()).toEqual(member);
+  expect(adminHrefs()).toEqual([]);
+  await open("/metrics", { me: { is_admin: true, litellm_admin_url: "https://gateway.kc.test/ui/" } });
+  expect(entries()).toEqual([...member, "LiteLLM admin"]);
   expect(text()).toContain("Administrator");
-  await open("/metrics", { me: { is_admin: true, group: null, group_state: "none" } });
-  expect(entries()).toEqual(member);
-  const hrefs = [...document.querySelectorAll("[href]")].map((a) => a.getAttribute("href") ?? "");
-  expect(hrefs.filter((h) => /gateway\.|kcadmin\./.test(h))).toEqual([]);
+  const link = byText("a.nav-link", "LiteLLM admin")!;
+  expect(link.getAttribute("href")).toBe("https://gateway.kc.test/ui/");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  expect([...document.querySelectorAll("nav.sidebar .nav-section")].map((e) => e.textContent)).toEqual(["Metrics", "Admin"]);
 });
 
 test("E407 devices list: label is literal text, no IP or location, Revoke removes the row", async () => {

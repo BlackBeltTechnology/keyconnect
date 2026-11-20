@@ -59,6 +59,8 @@ function shell(meta, body) {
       <a class="brand" href="/metrics"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
       ${navLink(["/api-access", "API access", "key"])}${navLink(["/download", "Desktop app", "device-desktop"])}
       <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
+      ${me.litellm_admin_url ? html`<div class="nav-section">Admin</div>
+      <a class="nav-link" href="${me.litellm_admin_url}" target="_blank" rel="noopener noreferrer">${icon("shield-lock")}<span>LiteLLM admin</span>${icon("external-link", "icon-sm faint")}</a>` : ""}
       <div class="sidebar-foot stack gap-2">
         <div class="row p-2">${avatar(me.name)}<div class="grow text-sm"><div>${me.name}</div>
           <div class="faint text-xs">${me.is_admin ? "Administrator" : "Member"} · Keycloak</div></div>

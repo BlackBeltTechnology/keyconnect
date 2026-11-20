@@ -211,3 +211,13 @@ async def test_app_signout_ends_its_offline_session(ws, client, keycloak, db):
     assert (await client.post("/api/app/signout", headers=h)).status_code == 204
     assert keycloak.deleted_offline == ["off-1"]
     assert (await client.get("/api/app/me", headers=h)).status_code == 401
+
+
+async def test_me_gives_admins_the_litellm_admin_link_and_members_none(ws, client, keycloak, db):
+    """web-frontend "Admin link to LiteLLM": admins get the gateway UI (SSO auto-redirect), members nothing."""
+    await ws.add_user(db, "u-ana", admin=True)
+    await ws.add_user(db, "u-ben", name="Ben")
+    admin = (await client.get("/api/web/me", headers=ws.web(await ws.sign_in(client, keycloak, "u-ana")))).json()
+    member = (await client.get("/api/web/me", headers=ws.web(await ws.sign_in(client, keycloak, "u-ben")))).json()
+    assert admin["litellm_admin_url"] == "https://gateway.kc.test/ui/"
+    assert member["litellm_admin_url"] is None

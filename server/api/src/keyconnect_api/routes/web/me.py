@@ -12,7 +12,7 @@ from ...auth import WebUser, web_csrf
 from ...db import models
 from ...errors import Code, KeyConnectError, unauthenticated, unavailable
 from ...security import devices as device_mod
-from ...security import runtime, sessions
+from ...security import gate, runtime, sessions
 from ...security.oidc import KeycloakUnavailable
 from ..common import Group
 
@@ -29,6 +29,7 @@ class Me(BaseModel):
     csrf_token: str  # send as `X-CSRF-Token` on POST/PUT/PATCH/DELETE
     open_asks: int  # "Answer in the desktop app"
     groups: list[Group] | None = None  # admins only: every group (metrics "Group filter"); None for members
+    litellm_admin_url: str | None = None  # admins only: LiteLLM's admin UI on the gateway host (signs in through SSO)
 
 
 class DeviceOut(BaseModel):
@@ -76,6 +77,7 @@ async def me(request: Request, who: WebUser) -> Me:
         csrf_token=sessions.csrf_token(rt, request.cookies.get(sessions.SESSION_COOKIE, "")),
         open_asks=int(open_asks or 0),
         groups=groups,
+        litellm_admin_url=f"{gate.admin_origin(rt.settings, rt.settings.admin_hosts[0])}/ui/" if who.is_admin else None,
     )
 
 
