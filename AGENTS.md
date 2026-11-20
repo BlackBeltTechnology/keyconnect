@@ -64,7 +64,9 @@ uv run pytest server                                     # L1 Python
 npm test --prefix server/web                             # L1 web
 cargo test --manifest-path client/src-tauri/Cargo.toml   # L1 desktop
 docker compose -f ops/compose.yaml up -d --wait          # dev stack
-uv run pytest tests/integration tests/conformance        # L2 + conformance
+eval "$(ops/test-stack.sh env 1)"; ops/test-stack.sh 1 up -d --wait --build  # test stack, slot 1
+KC_STACK_UP=1 uv run pytest tests/integration tests/conformance  # L2 + conformance on it
+ops/test-containers.sh [--clean]                          # leftover test containers
 npx --prefix tests/e2e playwright test -c tests/e2e      # L3
 ```
 

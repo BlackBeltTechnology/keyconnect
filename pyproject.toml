@@ -16,7 +16,7 @@ dev = ["pytest>=8", "pytest-asyncio>=0.24", "httpx>=0.27", "ruff>=0.6", "redis>=
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = ["--import-mode=importlib", "-m", "not spike"]
-pythonpath = ["tests/integration"]
+pythonpath = ["tests/integration", "tests/support"]
 markers = ["spike: group-2 spikes; need their own compose overlay, excluded by default"]
 
 [tool.ruff]

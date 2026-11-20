@@ -1,6 +1,9 @@
 # tests/conformance
 
 Conformance: pi's own clients through the proxy, recorded fixtures by default, live in `conformance-live` (design D5).
+Stack: same `stack` fixture as `tests/integration` (reuse a running slot with `KC_STACK_UP=1`; never a second
+compose up; `KC_STACK_START=1` to let the session start and remove one). Throwaway containers (`replica.py`) are
+labelled via `kc_test_containers.owned()`.
 
 | File | Purpose |
 |---|---|

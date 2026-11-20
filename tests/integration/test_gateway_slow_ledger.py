@@ -10,6 +10,7 @@ import time
 import uuid
 
 import httpx
+import kc_test_containers as kct
 import pytest
 from kcstack import IMAGE_TAG, PROJECT, ROOT, replica_class, wait_until
 
@@ -25,7 +26,7 @@ def _delay(name: str, ms: int) -> None:
 @pytest.fixture
 def slow_replica():
     name = f"kc-redis-delay-{uuid.uuid4().hex[:6]}"
-    run = ["docker", "run", "--rm", "-d", "--name", name, "--network", f"{PROJECT}_default"]
+    run = ["docker", "run", "--rm", "-d", *kct.owned(), "--name", name, "--network", f"{PROJECT}_default"]
     run += ["-v", f"{PROXY_SRC}:/proxy.py:ro", f"keyconnect/api:{IMAGE_TAG}", "python", "/proxy.py"]
     subprocess.run(run, check=True, capture_output=True, timeout=120)
     rep = None

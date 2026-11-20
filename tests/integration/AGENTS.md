@@ -1,12 +1,18 @@
 # tests/integration
 
-L2: pytest against the compose dev stack (`ops/compose.yaml`) with fake providers. Run: `uv run pytest tests/integration`.
+L2: pytest against the compose dev stack (`ops/compose.yaml`) with fake providers. Run: bring a slot up first
+(`eval "$(ops/test-stack.sh env N)"; ops/test-stack.sh N up -d --wait --build`), then
+`KC_STACK_UP=1 uv run pytest tests/integration`. The `stack` fixture never builds or starts a second stack: it
+reuses the running one (`KC_STACK_UP=1`, or the slot answers healthy) and otherwise fails fast. `KC_STACK_START=1`
+lets the session `compose up --build` itself and `down -v` it at the end, also on Ctrl-C/kill (`KC_STACK_KEEP=1`
+keeps it). Every `docker run -d` a test does carries `*kct.owned()` (label `com.keyconnect.test=1`, removed when the
+run ends, see `tests/support/`).
 
 | File | Purpose |
 |---|---|
 | `conftest.py` | Re-exports `kcfixtures`. |
 | `fake_provider/app.py` | Fake upstream (OpenAI chat, Responses, Anthropic messages, Google Code Assist `/v1internal:*` with thought signature `SIG-<model>`; streaming). `POST /_control` per-model (`fail_every` n: every n-th request 500) rule {status, delay_ms, headers, body, sse, times} (sse events may be `{"sleep_ms": n}` or `{"reset": true}`); `by_path` ({path: {status, body, sse}}: one script per upstream wire, the faux suite) and `queue` (one rule per request, last stays); `claude_code_only` (Anthropic's live Claude-Max refusal: 429 `rate_limit_error` "Error" without unified headers unless Claude Code's identity block is first); `GET /_requests` log (unknown paths logged too, answered 404); `POST /_reset`. `GET /_map/{until}`: the served map held until an epoch second (3.89). |; `GET /v1/models` lists `fake-chat` (entered-endpoint model lists).
-| `kcfixtures.py` | Session `stack` (starts compose unless `KC_STACK_UP=1`), `master_key`, `fake` (Fake), `clock` (Clock.advance → redis-kc `kc:test:clock_offset_ms`), `litellm_admin` per replica, `fake_deployment`, `kc` (KcWorld: members in redis-kc, keys with `kc_user` + `kc_key_id` (not blocked as foreign by reconcile), accounts on the fake provider, `litellm_params` override; upstream model = account id). |
+| `kcfixtures.py` | Session `stack` (reuses the running stack; starts one only with `KC_STACK_START=1`, taken down at session end), `master_key`, `fake` (Fake), `clock` (Clock.advance → redis-kc `kc:test:clock_offset_ms`), `litellm_admin` per replica, `fake_deployment`, `kc` (KcWorld: members in redis-kc, keys with `kc_user` + `kc_key_id` (not blocked as foreign by reconcile), accounts on the fake provider, `litellm_params` override; upstream model = account id). |
 | `fake_provider/catalog_probe.py` | WP-gateway: map reload across LiteLLM replicas inside keyconnect-api (real `runtime.reconcile`; transport seam fails replica 2's reload once / always); restores the live map. |
 | `fake_provider/delay_proxy.py` | WP-gateway: TCP proxy before redis-kc delaying every answer by `/tmp/delay_ms` (handshake not delayed); run `docker run --rm` on the slot network (7.66). |
 | `fake_provider/fetch_probe.py` | WP-gateway: outbound fetch caps run inside keyconnect-api (`python - <case>`): raw HTTP fake on 127.0.0.1 (delayed, sized, endless bodies), real catalog / Artificial Analysis / Claude OAuth + usage code; seams: public-address resolver + delivering transport for `outbound.fetch`, httpx client for `ProviderClient`. In-memory bodies only. |
