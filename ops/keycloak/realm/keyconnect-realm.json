@@ -227,6 +227,10 @@
       "fullScopeAllowed": true
     }
   ],
+  "webAuthnPolicyPasswordlessPasskeysEnabled": true,
+  "webAuthnPolicyPasswordlessRpEntityName": "KeyConnect",
+  "webAuthnPolicyPasswordlessRpId": "${KC_REALM_DOMAIN}",
+  "webAuthnPolicyPasswordlessUserVerificationRequirement": "required",
   "attributes": {
     "acr.loa.map": "{\"pwd\": 1, \"mfa\": 2}"
   },
@@ -234,7 +238,7 @@
   "authenticationFlows": [
     {
       "alias": "keyconnect browser",
-      "description": "Browser flow with step-up: level 1 password, level 2 (acr mfa) second factor",
+      "description": "Browser flow with step-up: level 1 password or passkey, level 2 (acr mfa) a passkey or password plus OTP",
       "providerId": "basic-flow",
       "topLevel": true,
       "builtIn": false,
@@ -332,6 +336,14 @@
         },
         {
           "requirement": "REQUIRED",
+          "priority": 15,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "conditional-credential",
+          "authenticatorConfig": "keyconnect-no-passkey"
+        },
+        {
+          "requirement": "REQUIRED",
           "priority": 20,
           "userSetupAllowed": false,
           "autheticatorFlow": false,
@@ -353,6 +365,106 @@
           "autheticatorFlow": false,
           "authenticator": "conditional-level-of-authentication",
           "authenticatorConfig": "keyconnect-loa2"
+        },
+        {
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "autheticatorFlow": true,
+          "flowAlias": "keyconnect level 2 done"
+        },
+        {
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "userSetupAllowed": false,
+          "autheticatorFlow": true,
+          "flowAlias": "keyconnect level 2 factor"
+        },
+        {
+          "requirement": "CONDITIONAL",
+          "priority": 40,
+          "userSetupAllowed": false,
+          "autheticatorFlow": true,
+          "flowAlias": "keyconnect level 2 enrol"
+        }
+      ]
+    },
+    {
+      "alias": "keyconnect level 2 done",
+      "description": "This sign-in already used a passkey or an OTP code",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "conditional-credential",
+          "authenticatorConfig": "keyconnect-second-factor-used"
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "allow-access-authenticator"
+        }
+      ]
+    },
+    {
+      "alias": "keyconnect level 2 factor",
+      "description": "OTP or a passkey, unless this sign-in already used one",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "conditional-credential",
+          "authenticatorConfig": "keyconnect-no-second-factor"
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 15,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "conditional-user-configured"
+        },
+        {
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "auth-otp-form"
+        },
+        {
+          "requirement": "ALTERNATIVE",
+          "priority": 30,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "webauthn-authenticator-passwordless"
+        }
+      ]
+    },
+    {
+      "alias": "keyconnect level 2 enrol",
+      "description": "No second factor yet: set up an authenticator app",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "autheticatorFlow": false,
+          "authenticator": "conditional-credential",
+          "authenticatorConfig": "keyconnect-no-second-factor-enrol"
         },
         {
           "requirement": "REQUIRED",
@@ -377,6 +489,34 @@
       "config": {
         "loa-condition-level": "2",
         "loa-max-age": "0"
+      }
+    },
+    {
+      "alias": "keyconnect-no-passkey",
+      "config": {
+        "credentials": "webauthn-passwordless",
+        "included": "false"
+      }
+    },
+    {
+      "alias": "keyconnect-second-factor-used",
+      "config": {
+        "credentials": "webauthn-passwordless##otp",
+        "included": "true"
+      }
+    },
+    {
+      "alias": "keyconnect-no-second-factor",
+      "config": {
+        "credentials": "webauthn-passwordless##otp",
+        "included": "false"
+      }
+    },
+    {
+      "alias": "keyconnect-no-second-factor-enrol",
+      "config": {
+        "credentials": "webauthn-passwordless##otp",
+        "included": "false"
       }
     }
   ]

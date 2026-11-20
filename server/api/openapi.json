@@ -5035,6 +5035,53 @@
         ]
       }
     },
+    "/api/web/auth/passkey": {
+      "get": {
+        "description": "302 to Keycloak's passkey registration (the web client's \"Add a passkey\"), then signed in to `return_to`.",
+        "operationId": "add_passkey_api_web_auth_passkey_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "return_to",
+            "required": false,
+            "schema": {
+              "default": "/metrics",
+              "title": "Return To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "307": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Add Passkey",
+        "tags": [
+          "web-auth"
+        ]
+      }
+    },
     "/api/web/devices": {
       "get": {
         "operationId": "devices_api_web_devices_get",

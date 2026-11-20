@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
-import { expect, resetSigninLimit, signInAs, test } from "./fixtures";
+import { expect, resetSigninLimit, signInAs, skipPasskeyOffer, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
 import { PAGES } from "./web-api";
 
@@ -157,7 +157,8 @@ test.describe("gateway host (LiteLLM admin seats are global: light project only)
     await gateSignIn(page, sixth);
     await expect(page.locator("body")).toContainText("LiteLLM admin seats are full");
     await resetSigninLimit();
-    await page.goto(`${BASE}/metrics`); // silent: the Keycloak session from the gate sign-in
+    await page.goto(`${BASE}/metrics`); // the Keycloak session from the gate sign-in, fresh: the passkey offer
+    await skipPasskeyOffer(page);
     await expect(page.locator("main h1")).toBeVisible();
     await expect(page.locator('[data-action="metrics-scope"]').filter({ hasText: "All groups" })).toHaveCount(1);
   });
@@ -184,6 +185,7 @@ test.describe("gateway host (LiteLLM admin seats are global: light project only)
     const icon = await page.locator("link[rel~=icon]").last().getAttribute("href");
     expect((await bytes(icon!)).equals(brand("favicon.ico"))).toBe(true);
     await page.goto(`${BASE}/metrics`);
+    await skipPasskeyOffer(page); // fresh gate sign-in: Keycloak offers a passkey
     await expect(page.locator("main h1")).toBeVisible();
     await expect(page.locator('link[href*="get_favicon"], img[src*="get_image"]')).toHaveCount(0); // no LiteLLM branding leaks in
   });

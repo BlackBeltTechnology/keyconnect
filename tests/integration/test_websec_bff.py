@@ -83,6 +83,21 @@ class Browser:
         assert done.status_code == 302, done.text
         return done
 
+    def callback(self, url: str) -> httpx.Response:
+        """A browser navigation to the callback. After a fresh sign-in the BFF has Keycloak offer a passkey (AIA
+        `webauthn-register-passwordless`): "Not now" (`cancel-aia`), back on the callback with a new code."""
+        done = self.get(url, headers={"Sec-Fetch-Mode": "navigate"})
+        if done.status_code == 302 and "kc_action=" in done.headers["location"]:
+            page = self.get(done.headers["location"])
+            if page.status_code == 302:  # Keycloak's own hop to its required-action page
+                page = self.get(page.headers["location"])
+            m = re.search(r'id="kc-webauthn-settings-form" action="([^"]+)"', page.text)
+            assert m, page.text[:500]
+            back = self.post(html.unescape(m.group(1)), data={"cancel-aia": "true"})
+            assert back.status_code == 302 and "kc_action_status=cancelled" in back.headers["location"], back.text[:300]
+            done = self.get(back.headers["location"], headers={"Sec-Fetch-Mode": "navigate"})
+        return done
+
     def csrf(self) -> str:
         return self.get("/api/web/me").json()["csrf_token"]
 
@@ -196,7 +211,7 @@ def test_two_tabs_sign_in_at_once(user, first):
             kc = b.get(starts[tab].headers["location"])
             assert kc.status_code == 302, kc.text[:300]
         assert kc.headers["location"].startswith(f"{PROXY}/api/web/auth/callback?"), kc.headers["location"]
-        done = b.get(kc.headers["location"], headers={"Sec-Fetch-Mode": "navigate"})
+        done = b.callback(kc.headers["location"])
         assert done.status_code == 302 and SESSION in b.last_set, done.text
         landed[tab] = done.headers["location"]
         assert b.get("/api/web/me").status_code == 200
@@ -363,3 +378,28 @@ def test_timeouts_are_kept_on_the_server(user, clock):
     time.sleep(0)  # the Keycloak SSO session is untouched: signing in again needs no password
     start = b.get("/api/web/auth/login")
     assert b.get(start.headers["location"]).status_code == 302
+
+
+def test_passkey_offer_after_a_fresh_browser_sign_in(user, admin):
+    """Passkeys: a browser's fresh password sign-in goes back to Keycloak once for its passkey offer (no session yet);
+    "Not now" returns to the callback (`kc_action_status=cancelled`) and signs in to `return_to`. The user keeps only
+    a password. An SSO sign-in later than a minute after the password gets no offer."""
+    reset_signin_limit()
+    b = Browser()
+    start = b.get("/api/web/auth/login?return_to=/api-access")
+    kc = b.keycloak_login(b.get(start.headers["location"]), user["username"], user["password"])
+    offer = b.get(kc.headers["location"], headers={"Sec-Fetch-Mode": "navigate"})
+    assert offer.status_code == 302 and SESSION not in b.last_set
+    assert "kc_action=webauthn-register-passwordless%3Askip_if_exists" in offer.headers["location"]
+    page = b.get(offer.headers["location"])
+    assert "/login-actions/required-action?execution=webauthn-register-passwordless" in page.headers["location"]
+    page = b.get(page.headers["location"])
+    assert page.status_code == 200
+    assert "Add a passkey" in page.text and "Not now" in page.text
+    m = re.search(r'id="kc-webauthn-settings-form" action="([^"]+)"', page.text)
+    back = b.post(html.unescape(m.group(1)), data={"cancel-aia": "true"})
+    assert "kc_action_status=cancelled" in back.headers["location"]
+    done = b.get(back.headers["location"], headers={"Sec-Fetch-Mode": "navigate"})
+    assert done.status_code == 302 and done.headers["location"] == "/api-access" and SESSION in b.last_set
+    uid = admin.get("/users", params={"username": user["username"], "exact": "true"}).json()[0]["id"]
+    assert [c["type"] for c in admin.get(f"/users/{uid}/credentials").json()] == ["password"]

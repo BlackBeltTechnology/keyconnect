@@ -322,7 +322,7 @@ The web client and the Keycloak login theme SHALL default to the system theme: l
 - **THEN** the theme becomes Light and stays Light after reload on that device
 
 ### Requirement: Keycloak login theme
-Keycloak's login page SHALL use the KeyConnect theme under `/auth`: a brand panel with "One team. Every AI subscription.", a short description, an app screenshot matching the theme and animated quota bars, beside a "Sign in" form (Email, Password with show toggle, Forgot password?, Keep me signed in, one button per configured identity provider) and a theme button. On small screens the panels stack.
+Keycloak's login page SHALL use the KeyConnect theme under `/auth`: a brand panel with "One team. Every AI subscription.", a short description, an app screenshot matching the theme and animated quota bars, beside a "Sign in" form (Email with passkey autofill, Password with show toggle, Forgot password?, Keep me signed in, "Use a passkey", one button per configured identity provider) and a theme button, with the KeyConnect favicon. On small screens the panels stack.
 
 #### Scenario: Wrong password
 - **WHEN** the user submits a wrong password
@@ -333,7 +333,7 @@ Keycloak's login page SHALL use the KeyConnect theme under `/auth`: a brand pane
 - **THEN** an alert reads "Enter your email and password." and focus moves to the email field
 
 ### Requirement: Every Keycloak page uses the KeyConnect layout
-Every page the realm can show under `/auth` SHALL render with the KeyConnect login layout and components, as the sign-in page does: sign-in, reset password, two-step code, security key, required actions (update password, set up OTP or a security key, update profile, verify email), select authenticator, error, info, page expired and logout confirm. No page SHALL show Keycloak's default look, icon fonts or unstyled markup.
+Every page the realm can show under `/auth` SHALL render with the KeyConnect login layout and components, as the sign-in page does: sign-in, reset password, two-step code, security key, required actions (update password, set up OTP or a security key, add a passkey, update profile, verify email), select authenticator, error, info, page expired and logout confirm. No page SHALL show Keycloak's default look, icon fonts or unstyled markup.
 
 #### Scenario: Update password after a temporary password
 - **WHEN** an admin set a temporary password and the user signs in with it

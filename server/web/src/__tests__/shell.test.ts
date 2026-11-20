@@ -120,3 +120,10 @@ test("sign out posts the logout and follows Keycloak's end-session URL", async (
   expect(mock.state.calls).toContain("POST /api/web/auth/logout");
   expect(go).toHaveBeenCalledWith("/auth/realms/keyconnect/protocol/openid-connect/logout");
 });
+
+test("Add a passkey: account menu link starts Keycloak's passkey registration and comes back to this page", async () => {
+  await open("/api-access");
+  const link = byText("nav.sidebar a", "Add a passkey")!;
+  expect(link.getAttribute("href")).toBe("/api/web/auth/passkey?return_to=%2Fapi-access");
+  expect(link.className).toContain("btn");
+});

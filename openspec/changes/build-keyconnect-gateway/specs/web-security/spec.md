@@ -305,7 +305,7 @@ The desktop event stream at `/api/app/events` SHALL re-check the caller's sessio
 - **THEN** the stream is closed within 5 minutes
 
 ### Requirement: Second factor for admin hosts
-MFA with WebAuthn or TOTP SHALL be configurable in Keycloak and shown on the themed login page. KeyConnect has no admin actions of its own (see litellm-admin). An admin without an enrolled second factor SHALL get Keycloak's required action to enrol one before an admin-host session is issued.
+A passkey or TOTP SHALL be the second factor, configured in Keycloak and shown on the themed login page. KeyConnect has no admin actions of its own (see litellm-admin). An admin with neither SHALL get Keycloak's required action to set up an authenticator app (TOTP) before an admin-host session is issued; a passkey can be added from the web client instead.
 
 #### Scenario: Two-step verification
 - **WHEN** a user with TOTP enabled enters a correct password
@@ -313,11 +313,37 @@ MFA with WebAuthn or TOTP SHALL be configurable in Keycloak and shown on the the
 
 #### Scenario: Admin without a second factor
 - **WHEN** an admin with no enrolled second factor opens `https://gateway.<domain>/`
-- **THEN** Keycloak asks the admin to set up WebAuthn or TOTP before the admin site opens
+- **THEN** Keycloak asks the admin to set up an authenticator app ("Set up two-step verification") before the admin site opens
+
+#### Scenario: OTP asked once
+- **WHEN** an admin with TOTP enters a correct password and code at `https://gateway.<domain>/`
+- **THEN** the admin site opens without asking for a second code
 
 #### Scenario: Stale admin authentication
 - **WHEN** an admin whose last authentication is 13 hours old opens the LiteLLM admin site
 - **THEN** Keycloak asks for the password and second factor again before the admin site opens
+
+### Requirement: Passkeys are the main sign-in
+Keycloak's own passkeys (passwordless WebAuthn policy with passkeys on, built-in authenticators only) SHALL be offered on the sign-in page: autofill in the email field and a "Use a passkey" button. Passkeys SHALL require user verification and a discoverable credential, with the relying party ID set to the configured domain. A passkey sign-in SHALL NOT ask for a password or code; email and password (plus the code when TOTP is set up) SHALL stay as the fallback.
+
+#### Scenario: Sign in with a passkey
+- **WHEN** a user with a passkey picks it from the email field's autofill or clicks "Use a passkey"
+- **THEN** Keycloak signs the user in without a password or code
+
+#### Scenario: Desktop app sign-in with a passkey
+- **WHEN** a user signs in to the desktop app and picks a passkey in the system browser
+- **THEN** the app receives the result on its loopback redirect with no app change
+
+### Requirement: Passkey offered after a password sign-in
+After a fresh password sign-in in the web client, Keycloak SHALL offer to add a passkey ("Add a passkey") on every such sign-in until the user has one; "Not now" SHALL continue the sign-in. The offer SHALL NOT appear on a silent sign-in through an existing Keycloak session. The web client's account menu SHALL offer "Add a passkey" at any time; Keycloak asks for the sign-in again first when it is older than 5 minutes.
+
+#### Scenario: Passkey offer skipped
+- **WHEN** a user without a passkey signs in with email and password and clicks "Not now" on "Add a passkey"
+- **THEN** the web client opens signed in, and the next password sign-in shows "Add a passkey" again
+
+#### Scenario: Passkey added after a password sign-in
+- **WHEN** a user clicks "Add a passkey" after a password sign-in and the device confirms
+- **THEN** the passkey is stored in Keycloak and the web client opens signed in
 
 ### Requirement: Desktop app signs in as a public client in the system browser
 The desktop app SHALL sign in as a public OIDC client with PKCE through the system browser and a loopback redirect, requesting `offline_access`. Its offline session SHALL be independent of the browser session. The app SHALL never see the user's password. The loopback listener SHALL bind both 127.0.0.1 and ::1 on the same port and accept only the expected path and `state`. The server SHALL accept `localhost`, `127.0.0.1` or `[::1]` as the redirect host.

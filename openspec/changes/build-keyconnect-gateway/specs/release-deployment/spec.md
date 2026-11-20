@@ -117,11 +117,30 @@ LiteLLM management paths (`/key/*`, `/model/*`, `/team/*`, `/user/*`, `/reload/*
 
 
 ### Requirement: Second factor level at the gate
-The gate SHALL use Keycloak's step-up level mapping where `acr` "2" means password plus OTP or WebAuthn, and MUST accept only `acr` 2 or higher. A remembered device without a fresh second factor MUST be refused.
+The gate SHALL use Keycloak's step-up level mapping where `acr` "2" means a passkey sign-in with user verification, or a password plus an OTP code or a passkey, and MUST accept only `acr` 2 or higher. A passkey sign-in SHALL reach level 2 on its own, with no further password or code. A remembered device without a fresh second factor MUST be refused.
 
 #### Scenario: Password only
 - **WHEN** an admin's gate token carries `acr` "1"
 - **THEN** the gate refuses `https://gateway.<domain>/ui` and Keycloak asks for the second factor
+
+#### Scenario: Passkey only
+- **WHEN** an admin opens `https://gateway.<domain>/ui` and signs in with a passkey alone
+- **THEN** Keycloak issues `acr` "mfa" (level 2) without asking for a password or code and the gate opens LiteLLM
+
+#### Scenario: Password and code
+- **WHEN** an admin with an authenticator app signs in at `https://gateway.<domain>/ui` with password and code
+- **THEN** the gate opens LiteLLM without asking for a second code
+
+### Requirement: Realm settings reach an existing realm
+Keycloak imports the shipped realm only on its first start. On every `up`, a one-shot `realm-sync` service (keycloak-config-cli, pinned by digest) SHALL apply `ops/keycloak/realm/keyconnect-realm.json` to the running `keyconnect` realm after Keycloak is healthy: flows, policies, clients, roles and required actions. It MUST NOT delete users, groups or anything missing from the file, and an unchanged file SHALL change nothing. The proxy SHALL start only after it succeeded.
+
+#### Scenario: Upgrade brings new realm settings
+- **WHEN** a realm imported by an older release, with users in groups, is started with a newer realm file
+- **THEN** the new flow and policy are in the realm and every user, credential and group membership is unchanged
+
+#### Scenario: Unchanged realm file
+- **WHEN** `realm-sync` runs again with the same file
+- **THEN** the realm, its flows and its users are exactly as before
 
 ### Requirement: Admin gate session and seats
 The gate session SHALL last at most 8 hours, and `/internal/authz` MUST re-check the `keyconnect-admin` role and the session against the membership store on every request. The gate MUST refuse `gateway.<domain>` to admins beyond the first 5 by admin grant time with "LiteLLM admin seats are full", so LiteLLM never creates a 6th user.

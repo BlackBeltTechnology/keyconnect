@@ -54,6 +54,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <title>${msg("keyconnectTitle")}</title>
+    <link rel="icon" href="${url.resourcesPath}/img/favicon.ico">
     <script src="${url.resourcesPath}/js/theme-boot.js"></script>
     <link rel="stylesheet" href="${url.resourcesPath}/styles/tokens.css">
     <link rel="stylesheet" href="${url.resourcesPath}/styles/base.css">

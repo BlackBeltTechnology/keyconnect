@@ -192,6 +192,25 @@ async def login(request: Request, return_to: str = "/metrics") -> RedirectRespon
     )
 
 
+# Passkeys: right after a fresh browser sign-in Keycloak offers to register one (application-initiated action,
+# "Not now" cancels it, `skip_if_exists` skips it for a user who has one). Only when fresh: for an older sign-in
+# Keycloak would ask for the password again first (the action's max_auth_age, 5 minutes).
+PASSKEY_ACTION = "webauthn-register-passwordless"
+PASSKEY_OFFER_WINDOW_S = 60
+
+
+@router.get("/api/web/auth/passkey", response_class=RedirectResponse)
+async def add_passkey(request: Request, return_to: str = "/metrics") -> RedirectResponse:
+    """302 to Keycloak's passkey registration (the web client's "Add a passkey"), then signed in to `return_to`."""
+    rt = runtime.get()
+    await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
+    s = rt.settings
+    redirect_uri = f"{s.origin}/api/web/auth/callback"
+    return await start_login(
+        request, "web", s.web_client_id, redirect_uri, safe_return(return_to), step="passkey", kc_action=PASSKEY_ACTION
+    )
+
+
 @router.get("/api/web/auth/callback", response_class=RedirectResponse)
 async def callback(request: Request, state: str, code: str | None = None, error: str | None = None) -> RedirectResponse:
     """Checks the login transaction, sets the `__Host-` session cookie, 302 to `return_to`."""
@@ -211,6 +230,20 @@ async def callback(request: Request, state: str, code: str | None = None, error:
         return await start_login(request, "web", s.web_client_id, redirect_uri, "/metrics", prompt="login")
     claims = done.claims
     await auth.resolve(str(claims["sub"]), "web", None)  # known (or synced now) and enabled, else 401
+    if (
+        done.txn.get("step") != "passkey"
+        and request.headers.get("sec-fetch-mode") == "navigate"  # only a browser can register a passkey
+        and time.time() - float(claims.get("auth_time") or 0) <= PASSKEY_OFFER_WINDOW_S
+    ):
+        return await start_login(
+            request,
+            "web",
+            s.web_client_id,
+            redirect_uri,
+            safe_return(done.txn.get("return_to")),
+            step="passkey",
+            kc_action=f"{PASSKEY_ACTION}:skip_if_exists",
+        )
     async with rt.db() as db:
         sid = await sessions.create(
             rt,
