@@ -1,6 +1,8 @@
 """Shared L2 fixtures (stack, fake provider, test clock, LiteLLM admin) for tests/integration and tests/conformance.
 
-Set KC_STACK_UP=1 to reuse a stack you already started; otherwise the session starts it (and leaves it running).
+`stack` never builds or starts a second stack: it reuses the running one (KC_STACK_UP=1, or the slot's stack answers
+healthy). Only KC_STACK_START=1 makes it run `compose up -d --wait --build` itself; that stack is taken down
+(`down -v`) when the session ends, however it ends, unless KC_STACK_KEEP=1. Otherwise the session fails fast.
 """
 
 import os
@@ -8,9 +10,10 @@ import subprocess
 import uuid
 
 import httpx
+import kc_test_containers as kct
 import pytest
 import redis
-from kcstack import COMPOSE, FAKE, FAKE_INTERNAL, LITELLM, REDIS_KC_PORT, ROOT
+from kcstack import COMPOSE, FAKE, FAKE_INTERNAL, LITELLM, PROJECT, PROXY, REDIS_KC_PORT, ROOT
 
 
 def _env() -> dict[str, str]:
@@ -22,11 +25,35 @@ def _env() -> dict[str, str]:
     return env
 
 
+def _healthy() -> bool:
+    try:
+        return (
+            httpx.get(f"{PROXY}/healthz", timeout=3).status_code == 200
+            and httpx.get(f"{LITELLM['a']}/health/liveliness", timeout=3).status_code == 200
+        )
+    except httpx.HTTPError:
+        return False
+
+
 @pytest.fixture(scope="session")
 def stack():
-    if os.environ.get("KC_STACK_UP") != "1":
-        subprocess.run([*COMPOSE, "up", "-d", "--wait", "--build"], check=True, cwd=ROOT)
-    return _env()
+    if os.environ.get("KC_STACK_UP") == "1" or _healthy():
+        yield _env()
+        return
+    if os.environ.get("KC_STACK_START") != "1":
+        pytest.fail(
+            f'no healthy stack (project {PROJECT}, {PROXY}). Start one: eval "$(ops/test-stack.sh env N)"; '
+            "ops/test-stack.sh N up -d --wait --build; then run with KC_STACK_UP=1. "
+            "Or KC_STACK_START=1 to let the session start (and remove) it."
+        )
+    down = [*COMPOSE, "down", "-v", "--remove-orphans"]
+    keep = os.environ.get("KC_STACK_KEEP") == "1"
+    if not keep:
+        kct.on_exit(down)
+    subprocess.run([*COMPOSE, "up", "-d", "--wait", "--build"], check=True, cwd=ROOT)
+    yield _env()
+    if not keep:
+        kct.cleanup(down)
 
 
 @pytest.fixture(scope="session")

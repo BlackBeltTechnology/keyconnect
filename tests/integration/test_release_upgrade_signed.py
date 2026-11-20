@@ -12,6 +12,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
+import kc_test_containers as kct
 import pytest
 from kcstack import COMPOSE, ROOT, wait_until
 
@@ -34,7 +35,7 @@ class Registry:
     def __init__(self, work: Path):
         self.work = work
         # all interfaces: Docker Desktop's daemon (in its VM) cannot push to a port bound to the host's loopback only
-        cid = run("docker", "run", "-d", "-p", "0:5000", "registry:2").stdout.strip()
+        cid = run("docker", "run", "-d", *kct.owned(), "-p", "0:5000", "registry:2").stdout.strip()
         self.cid = cid
         port = run("docker", "port", cid, "5000/tcp").stdout.splitlines()[0].split(":")[-1].strip()
         self.host = f"localhost:{port}"

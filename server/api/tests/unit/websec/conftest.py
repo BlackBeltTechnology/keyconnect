@@ -9,10 +9,7 @@ import base64
 import hashlib
 import json
 import secrets
-import shutil
-import subprocess
 import time
-import uuid
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -20,21 +17,19 @@ from urllib.parse import parse_qs, urlparse
 import fakeredis
 import httpx
 import pytest
-import sqlalchemy as sa
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from joserfc import jwt as jose_jwt
 from joserfc.jwk import OctKey, RSAKey
 from keyconnect_api import settings as settings_mod
 from keyconnect_api.app import create_app
-from keyconnect_api.db import async_url, migrate, models, sync_url
+from keyconnect_api.db import async_url, models
 from keyconnect_api.identity import store
 from keyconnect_api.security import runtime, sessions
 from keyconnect_api.security.oidc import OIDC
 from keyconnect_plugin.clock import OFFSET_KEY
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-IMAGE = "postgres:18-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015"
 ORIGIN = "https://kc.test"
 ISSUER = f"{ORIGIN}/auth/realms/keyconnect"
 ENV = {
@@ -47,54 +42,6 @@ ENV = {
     "KEYCONNECT_SESSION_SECRET": "session-secret",
     "KEYCONNECT_ENCRYPTION_KEY": "k1:" + base64.b64encode(b"\x01" * 32).decode(),
 }
-
-
-def _docker_ok() -> bool:
-    if not shutil.which("docker"):
-        return False
-    return subprocess.run(["docker", "info"], capture_output=True, check=False).returncode == 0
-
-
-@pytest.fixture(scope="session")
-def pg_base_url():
-    if not _docker_ok():
-        pytest.skip("docker not available")
-    name = f"kc-websec-{uuid.uuid4().hex[:8]}"
-    subprocess.run(
-        ["docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=pw", "-p", "127.0.0.1::5432", IMAGE],
-        check=True,
-        capture_output=True,
-    )
-    try:
-        port = subprocess.run(["docker", "port", name, "5432/tcp"], check=True, capture_output=True, text=True)
-        url = f"postgresql://postgres:pw@127.0.0.1:{port.stdout.strip().rsplit(':', 1)[1]}/postgres"
-        engine = sa.create_engine(sync_url(url))
-        deadline = time.time() + 60
-        while True:
-            try:
-                with engine.connect() as c:
-                    c.execute(sa.text("select 1"))
-                break
-            except sa.exc.OperationalError:
-                if time.time() > deadline:
-                    raise
-                time.sleep(0.3)
-        engine.dispose()
-        yield url
-    finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
-
-
-@pytest.fixture
-def pg_url(pg_base_url):
-    db = f"t_{uuid.uuid4().hex[:10]}"
-    engine = sa.create_engine(sync_url(pg_base_url), isolation_level="AUTOCOMMIT")
-    with engine.connect() as c:
-        c.execute(sa.text(f"create database {db}"))
-    engine.dispose()
-    url = pg_base_url.rsplit("/", 1)[0] + f"/{db}"
-    migrate.upgrade_head(url)
-    return url
 
 
 @pytest.fixture

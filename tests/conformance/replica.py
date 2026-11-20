@@ -9,6 +9,7 @@ import subprocess
 import uuid
 
 import httpx
+import kc_test_containers as kct
 
 PROJECT = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")
 SOURCE = f"{PROJECT}-litellm-1"
@@ -22,10 +23,10 @@ class Replica:
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
-        self.name = f"kc-replica-{uuid.uuid4().hex[:6]}"
+        self.name = f"kc-replica-{kct.RUN_ID}-{uuid.uuid4().hex[:6]}"
         self.url = f"http://127.0.0.1:{port}"
         merged = dict(e.split("=", 1) for e in info["Config"]["Env"]) | (env or {})
-        run = ["docker", "run", "--rm", "-d", "--name", self.name, "--network", f"{PROJECT}_default"]
+        run = ["docker", "run", "--rm", "-d", "--name", self.name, *kct.owned(), "--network", f"{PROJECT}_default"]
         run += ["-p", f"127.0.0.1:{port}:4000"]
         for k, v in merged.items():
             run += ["-e", f"{k}={v}"]

@@ -3,44 +3,18 @@ KeyConnect version that migrated; a version more than one minor below it refuses
 written by a newer version (unknown Alembic revision) is left as is for the previous minor."""
 
 import asyncio
-import shutil
-import subprocess
-import time
-import uuid
 
 import pytest
 import sqlalchemy as sa
 from keyconnect_api.db import migrate, sync_url
 
-IMAGE = "postgres:18-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015"
 MSG = "rollback beyond one minor; restore the backup"
 
 
 @pytest.fixture
-def pg_url():
-    if not shutil.which("docker") or subprocess.run(["docker", "info"], check=False, capture_output=True).returncode:
-        pytest.skip("docker not available")
-    name = f"kc-rollback-{uuid.uuid4().hex[:8]}"
-    run = ["docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=pw", "-p", "127.0.0.1::5432", IMAGE]
-    subprocess.run(run, check=True, capture_output=True)
-    try:
-        port = subprocess.run(["docker", "port", name, "5432/tcp"], check=True, capture_output=True, text=True)
-        url = f"postgresql://postgres:pw@127.0.0.1:{port.stdout.strip().rsplit(':', 1)[1]}/postgres"
-        engine = sa.create_engine(sync_url(url))
-        deadline = time.time() + 60
-        while True:
-            try:
-                with engine.connect() as c:
-                    c.execute(sa.text("select 1"))
-                break
-            except sa.exc.OperationalError:
-                if time.time() > deadline:
-                    raise
-                time.sleep(0.3)
-        engine.dispose()
-        yield url
-    finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+def pg_url(pg_db):
+    """An empty database (no schema) on the shared Postgres."""
+    return pg_db(head=False)
 
 
 def _release(url: str) -> str | None:

@@ -14,6 +14,7 @@ import time
 import uuid
 
 import httpx
+import kc_test_containers as kct
 import pytest
 from kcstack import ROOT
 
@@ -38,7 +39,7 @@ def caddy():
     port, name = _free_port(), f"kc-caddy-probe-{uuid.uuid4().hex[:8]}"
     subprocess.run(
         [
-            "docker", "run", "--rm", "-d", "--name", name, "-p", f"127.0.0.1:{port}:80",
+            "docker", "run", "--rm", "-d", *kct.owned(), "--name", name, "-p", f"127.0.0.1:{port}:80",
             "-e", f"KEYCONNECT_DOMAIN={HOST}", "-e", "KEYCONNECT_HTTP_PORT=80",
             "-v", f"{ROOT}/ops/caddy/Caddyfile:/etc/caddy/Caddyfile:ro", IMAGE,
         ],

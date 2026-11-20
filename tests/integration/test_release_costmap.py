@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterator
 
+import kc_test_containers as kct
 import pytest
 import yaml
 from kcstack import COMPOSE, IMAGE_TAG, ROOT
@@ -36,7 +37,8 @@ def inspect(cid: str) -> dict:
 def egress() -> Iterator[tuple[str, str]]:
     """(capture container id, overlay file that points GitHub at it from litellm)."""
     net = next(iter(inspect(run(*COMPOSE, "ps", "-q", "proxy").stdout.strip())["NetworkSettings"]["Networks"]))
-    cid = run("docker", "run", "-d", "--network", net, f"keyconnect/api:{IMAGE_TAG}", "/venv/bin/python", "-c", CAPTURE)
+    image = f"keyconnect/api:{IMAGE_TAG}"
+    cid = run("docker", "run", "-d", *kct.owned(), "--network", net, image, "/venv/bin/python", "-c", CAPTURE)
     cid = cid.stdout.strip()
     ip = inspect(cid)["NetworkSettings"]["Networks"][net]["IPAddress"]
     with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:

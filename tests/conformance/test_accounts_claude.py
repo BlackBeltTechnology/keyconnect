@@ -13,6 +13,7 @@ import subprocess
 import uuid
 
 import httpx
+import kc_test_containers as kct
 from kcstack import LITELLM, wait_until
 
 FAKE_ROOT = "http://fake-provider:9000"
@@ -89,7 +90,7 @@ class PlainLiteLLM:
         self.name = f"kc-plain-litellm-{uuid.uuid4().hex[:6]}"
         self.url = f"http://127.0.0.1:{self.port}"
         project = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")
-        run = ["docker", "run", "--rm", "-d", "--name", self.name, "--network", f"{project}_default"]
+        run = ["docker", "run", "--rm", "-d", *kct.owned(), "--name", self.name, "--network", f"{project}_default"]
         run += ["-p", f"127.0.0.1:{self.port}:4000", "-v", f"{tmp_path}:/kcplain:ro"]
         image = subprocess.run(  # the slot's gateway image (tags can be rebuilt meanwhile; the id cannot)
             ["docker", "inspect", "-f", "{{.Image}}", f"{project}-litellm-1"],
