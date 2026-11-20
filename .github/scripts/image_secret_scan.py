@@ -77,12 +77,11 @@ def scan_image(image: str, scan) -> list[str]:
             where = f"{image} {m.name}"
             if m.size <= SMALL:
                 data = f.read()
-                findings += [f"{where}: {h}" for h in sorted(scan(io.BytesIO(data)))]
-                try:
+                try:  # a small layer (OCI blobs are uncompressed tars too): its files, not the raw tar bytes
                     with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as inner:
                         scan_layer(inner, where, scan, findings)
                 except tarfile.ReadError:
-                    pass
+                    findings += [f"{where}: {h}" for h in sorted(scan(io.BytesIO(data)))]
             else:
                 with tarfile.open(fileobj=f, mode="r|*") as inner:
                     scan_layer(inner, where, scan, findings)

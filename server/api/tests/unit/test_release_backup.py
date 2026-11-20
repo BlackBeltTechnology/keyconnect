@@ -21,7 +21,8 @@ def _dump(d: Path, t: dt.datetime, dbs: tuple[str, ...] = DBS) -> None:
 
 def _prune(d: Path) -> set[str]:
     env = {**os.environ, "BACKUP_DIR": str(d), "BACKUP_AGE_RECIPIENT": "age1test"}
-    subprocess.run(["sh", str(SCRIPT), "prune"], env=env, check=True, capture_output=True, timeout=30)
+    # bash, not `sh`: the image's busybox ash has pipefail, Debian/Ubuntu's dash (sh on CI runners) does not
+    subprocess.run(["bash", str(SCRIPT), "prune"], env=env, check=True, capture_output=True, timeout=30)
     kept = {p.name.split("-", 1)[1].removesuffix(".dump.age") for p in d.glob("*.dump.age")}
     for ts in kept:  # a set is kept or removed as a whole
         assert all((d / f"{db}-{ts}.dump.age").exists() for db in DBS)
