@@ -32,6 +32,13 @@ const binding = (a) => (a.windows || []).reduce((m, w) => ((w.used_pct ?? -1) > 
 const shareable = (a) => !["rate_limited", "unlimited"].includes(a.plan);
 const giftSum = (a) => (a.gifts_given || []).reduce((s, g) => s + (num(g.amount) || 0), 0);
 const usageUnknown = (a) => a.sharing_enabled && (a.windows || []).some((w) => !w.known);
+// Right-hand quota figure; before the first reading (no request yet, account not shared) say so in words.
+function freeLine(pct, label) {
+  return pct == null
+    ? html`<span class="free"><span class="sub">Not measured yet</span></span>`
+    : html`<span class="free"><b>${Math.round(pct)}%</b><span class="sub">${label}</span></span>`;
+}
+
 function inTime(iso) {
   if (!iso) return "";
   const m = Math.max(0, Math.round((new Date(iso) - Date.now()) / 60000));
@@ -130,7 +137,7 @@ function ownRow(a) {
     <button class="row row-btn" data-action="toggle" data-arg="${a.id}" aria-expanded="${!!open}">
       <span class="logo" aria-hidden="true">${short(a.label)}</span>
       <span class="grow"><span class="title u-block">${a.label}</span>${sub}</span>
-      <span class="free"><b>${a.left_pct === null ? "?" : `${Math.round(a.left_pct)}%`}</b><span class="sub">left</span></span>
+      ${freeLine(a.left_pct, "left")}
     </button>
     <div class="u-pad-bar">${split(a, w)}${w?.reset_at ? html`<p class="hint u-mt2px">New tokens in ${inTime(w.reset_at)}</p>` : ""}</div>
     ${open ? html`<div class="expand">
@@ -152,7 +159,7 @@ function sharedRow(g) {
   return html`<div class="card"><div class="row u-pb0">
       <span class="logo" aria-hidden="true">${short(g.account_label)}</span>
       <span class="grow"><span class="title u-block">${g.account_label}</span><span class="sub">${first(g.giver.name)} gives you ${amt(g.amount, g.unit)} ${every(g.window_label)}</span></span>
-      <span class="free"><b>${g.left_pct === null ? "?" : `${Math.round(g.left_pct)}%`}</b><span class="sub">left for you</span></span></div>
+      ${freeLine(g.left_pct, "left for you")}</div>
     <div class="u-pad-bar">${myBar(g)}
       <div class="kv u-xs u-center"><span>You used ${amt(g.used_pct ?? 0, g.unit)}${g.reset_at ? ` · new tokens in ${inTime(g.reset_at)}` : ""}</span>${askable ? btn({ label: "Ask for more", kind: "ghost sm", action: "request", arg: g.account_id }) : ""}</div></div>
   </div>`;
@@ -176,7 +183,7 @@ function chainCard() {
     const own = q.kind === "own"; const a = own ? state.accounts.find((x) => x.id === q.account_id) : null;
     const g = own ? null : state.gifts.received.find((x) => x.gift_id === q.gift_id);
     const name = own ? a?.label : g?.account_label;
-    const sub = own ? `Your account · ${a?.left_pct === null || !a ? "?" : Math.round(a.left_pct)}% left`
+    const sub = own ? `Your account · ${a?.left_pct == null ? "usage shows after your first request" : `${Math.round(a.left_pct)}% left`}`
       : g ? `${first(g.giver.name)} gives you ${amt(g.amount, g.unit)} ${every(g.window_label)} · ${g.ends_at ? `ends in ${inTime(g.ends_at)}` : "until stopped"}` : "";
     return html`<li class="${q.new ? "fresh" : ""}"><span class="n">${i + 1}</span><span class="logo" aria-hidden="true">${short(name)}</span><span class="grow"><span class="title u-block">${name}${q.new ? html` <span class="badge accent">New</span>` : ""}</span><span class="sub">${sub}</span></span>
       ${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${name} up`, disabled: i === 0 })}${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${name} down`, disabled: i === n - 1 })}</li>`;
@@ -245,7 +252,7 @@ function settingsScreen() {
     <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
       <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" ${s.autostart ? "checked" : ""} data-action="autostart"></label>
       <div class="u-px3">${PREFS.map(([k, l, sub]) => sw(k, l, sub, "pref-save"))}</div>
-      <label class="row field"><span class="grow"><span class="title u-block">Device name</span><span class="sub">Shown in your devices list on the website from the next sign-in</span></span><input class="input u-w260" id="device-label" maxlength="64" placeholder="${s.os_name || ""}" value="${s.device_label || ""}" aria-label="Device name"></label>
+      <label class="field u-pad-row"><span class="title">Device name</span><span class="sub">Shown in your devices list on the website from the next sign-in</span><input class="input" id="device-label" maxlength="64" placeholder="${s.os_name || ""}" value="${s.device_label || ""}" aria-label="Device name"></label>
       <button class="row row-btn" data-action="rerun"><span class="grow"><span class="title u-block">Run setup again</span><span class="sub">Server, sign-in, notifications, open at login</span></span>${icon("chevron-right")}</button>
       <div class="row"><span class="grow" id="theme-l">Theme</span><div class="seg u-w260" role="group" aria-labelledby="theme-l">${theme("system", "System")}${theme("light", "Light")}${theme("dark", "Dark")}${theme("contrast", "High contrast")}</div></div>
     </div></div>

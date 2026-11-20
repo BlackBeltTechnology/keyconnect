@@ -20,6 +20,8 @@ body { overflow: hidden; background: var(--surface); }
 .u-py2 { padding: var(--space-2) 0; }
 .u-px3 { padding: 0 var(--space-3); }
 .u-pad-bar { padding: 0 var(--space-3) var(--space-3); }
+.u-pad-row { padding: var(--space-3); }
+.u-pad-row .input { width: 100%; margin-top: var(--space-1); }
 .u-pad-hint { padding: var(--space-3) var(--space-3) 0; }
 .u-pb0 { padding-bottom: 0; }
 .u-p0 { padding: 0; }

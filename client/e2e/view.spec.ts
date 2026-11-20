@@ -301,3 +301,31 @@ test("12.32 view half: busy loopback port offers a code only for providers that 
   const calls = await page.evaluate(() => (globalThis as any).kcCalls.filter((c: any) => c.cmd === "connect_login").map((c: any) => [c.args.body.use_device_code ?? false, c.args.deviceCode]));
   expect(calls).toEqual([[false, false], [false, true], [true, true]]);
 });
+
+test("unknown usage reads in words, never a bare question mark", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  fx.accounts = [own("a1", "Claude", { left_pct: null, windows: [] })];
+  await open(page, fx);
+  const card = page.locator(".card").filter({ hasText: "Claude" }).first();
+  await expect(card.locator(".free")).toContainText("Not measured yet");
+  await expect(page.getByText("Your account · usage shows after your first request", { exact: true })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("?%");
+  await expect(page.locator(".free b", { hasText: /^\?$/ })).toHaveCount(0);
+});
+
+test("settings rows: device name label and hint are not squeezed", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await open(page, fixtures());
+  await page.getByRole("button", { name: "Settings" }).click();
+  const title = page.getByText("Device name", { exact: true });
+  await expect(title).toBeVisible();
+  // the label is not truncated, the hint sits on at most 2 lines, the input spans the row
+  expect(await title.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  const hint = page.getByText("Shown in your devices list on the website from the next sign-in", { exact: true });
+  const lh = parseFloat(await hint.evaluate((e) => getComputedStyle(e).lineHeight));
+  expect((await hint.boundingBox())!.height).toBeLessThanOrEqual(2 * lh + 1);
+  const input = page.getByRole("textbox", { name: "Device name" });
+  const row = (await page.locator("#device-label").evaluate((e) => e.closest("label")!.getBoundingClientRect().width));
+  expect((await input.boundingBox())!.width).toBeGreaterThan(row * 0.8);
+});
