@@ -30,7 +30,7 @@ Implementation tasks first in each group, then one test task per `automated` sce
 - [x] 2.13 Spike: `UI_LOGO_PATH`, `UI_LOGO_PATH_DARK`, `LITELLM_FAVICON_URL` on the pinned version; whether the admin site reveals decrypted deployment keys.
 - [x] 2.14 Spike: an upstream 200 with no output items is turned into an error, never passed as success.
 - [x] 2.15 Spike: Tauri 2 Linux tray clicks, notification action buttons, runtime updater endpoint, .deb/.rpm update behaviour; record per-OS fallbacks.
-- [ ] 2.16 Acceptance spike: pi + its KeyConnect extension + a Claude Max account, multi-turn thinking + tools end to end; record the outcome in Risks.
+- [ ] 2.16 Acceptance spike: pi + its KeyConnect extension + a Claude Max account, multi-turn thinking + tools end to end; record the outcome in Risks. (2026-11-20, partial: plain pi with a custom `openai-responses` provider on local staging, Claude Max, multi-turn with thinking and a bash tool call on claude-haiku-4-5 and, with Claude Code compat, claude-haiku-5-5: all 200. Not yet with the pi KeyConnect extension or a long thinking + tools session.)
 
 ## 3. Gateway runtime
 
@@ -442,7 +442,7 @@ Implementation tasks first in each group, then one test task per `automated` sce
 <!-- auto-refresh: usage endpoints polled every 15 minutes for every active account (user decision: "the page must update on its own") -->
 - [x] 7.101 Poll the usage endpoint of every active account with one every 15 min plus a stable per-account jitter (0-5 min, also before the first poll), never twice in 15 min; waited-for accounts (shared, percent plan, usage unknown) keep the fast path (at once once 15 min passed, no jitter); skip accounts needing login; a poll is not use (no `kc:active`, no `request_events`). Rename quota "Idle accounts refreshed while others wait" to "Usage endpoints polled every 15 minutes", add "Usage polls are not use". Harness: `server/api/src/keyconnect_api/accounts/quota.py` (`poll_due`, `poll_wanted`, `poll_jitter_s`).
 - [x] 7.102 Test L1 (test-plan #E4301): pure poll rules and jitter spread. Harness: see `server/api/tests/unit/accounts/test_accounts_quota.py`.
-- [ ] 7.103 Test L1 with Postgres (test-plan #E4302-#E4304): idle schedule, idle to waited, needs_login, poll is not use. Harness: see `server/api/tests/unit/accounts/test_accounts_quota.py`.
+- [x] 7.103 Test L1 with Postgres (test-plan #E4302-#E4304): idle schedule, idle to waited, needs_login, poll is not use. Harness: see `server/api/tests/unit/accounts/test_accounts_quota.py`.
 <!-- /auto-refresh -->
 
 ## 8. Sharing
@@ -876,3 +876,10 @@ Implementation tasks first in each group, then one test task per `automated` sce
 - Run `ship-it` in the worktree to build and ship; it hands back with `SHIP_IT_BLOCKED.md` on a design issue.
 - Archive the change after release review.
 - Code-signing identities (Apple Developer ID, Windows signing, Linux GPG key) are needed before signed installers ship.
+
+## Current state (2026-11-20, at archive)
+
+- Merged into `develop` today: API keys (one per submit, revoke deletes, copy without re-render), People lists every member, quota bar matches the mockup, metrics charts (one style, sparse data), account names / several accounts per provider / plan fee from the detected plan, Claude Code compat (on by default for Claude subscription accounts) + per-model 429 cooldown, served map without reseller copies, passkeys as the main sign-in (keycloak-config-cli realm sync), auto-refresh (web 60 s, usage poll 15 min), one shared test container, brand icons.
+- Verified on merged `develop`: L1 Python 1402 passed (one pg + one redis container), L1 web 70, cargo 47, ruff, mypy (src), `openspec validate --strict`; live on local staging: Haiku 4.5 and 5.5 through KeyConnect (200), realm sync kept users.
+- NOT yet verified on merged `develop`: L2 integration, conformance (incl. the new compat / per-model 429 tests), L3 E2E (incl. the passkey flows). Run `ops/test-stack.sh 1` + `KC_STACK_UP=1 uv run pytest tests/integration tests/conformance` + Playwright before the next release.
+- Unfinished, on branch `fix/release-ci` (not merged): release CI fixes, test release, server bundle `keyconnect-server-<v>.tar.gz` + offline images tarballs in each release, deploy.yml inert (manual deploy from the release).
