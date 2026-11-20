@@ -8,7 +8,9 @@ Tests: `npm test` (vitest, jsdom) against the mock API in `src/api/mock.js`.
 
 | File | Purpose |
 |---|---|
-| `index.html` | Entry HTML; `/js/theme-boot.js` (classic, before paint), tokens, base, components, app and uPlot CSS; `#app`, `#overlay-root`, `#toast-root`. No inline script or style. |
+| `index.html` | Entry HTML; `/js/theme-boot.js` (classic, before paint), tokens, base, components, app and uPlot CSS; `#app`, `#overlay-root`, `#toast-root`. No inline script or style. Icon links (`favicon.ico`, `favicon.svg`, `apple-touch-icon.png`), `manifest.webmanifest`, `theme-color` per light/dark (`--bg`). |
+| `public/favicon.svg, favicon.ico, apple-touch-icon.png, icons/` | Brand icons written by `assets/brand/generate.sh` (PWA 192/512 + maskable 192/512). |
+| `public/manifest.webmanifest` | PWA manifest: name, `start_url` `/metrics`, dark `--bg` colours, icons incl. maskable. |
 | `package.json / package-lock.json` | Scripts `dev`, `build`, `test`; dev deps vite, vitest, jsdom. |
 | `vite.config.js` | Build names the entry `js/app.js` (root-absolute assets); vitest jsdom + `src/__tests__/setup.ts`. |
 | `public/js/theme-boot.js` | Copied 1:1: applies saved `kc-theme-pref` or the system theme before first paint. |
@@ -28,4 +30,4 @@ Tests: `npm test` (vitest, jsdom) against the mock API in `src/api/mock.js`.
 | `src/views/accounts.js` | `splitWindow` (owner, Gifts, Group, Outside KeyConnect; scales over-attribution to the provider total) and `splitBar`. |
 | `src/views/api.js` | API access: endpoint copy, chat completions families, keys (New key dialog shows the secret once, Revoke), `toolSnippets(server)`, `serverOf(access)`. |
 | `src/views/download.js` | Desktop app: `detectOS`, default installer per OS, ARM64/Linux links, unsupported-device note, all installers (signed URLs), Connect panel, Updates line, `verifyCommands`, Open in app (`keyconnect://open?server=`). |
-| `src/__tests__/` | L1 vitest: `setup.ts` (matchMedia/rAF stubs), `harness.ts` (`open(path, overrides)`), `smoke.test.ts` (exemplar + E416, E428), `shell.test.ts`, `pages.test.ts`, `metrics.test.ts`. |
+| `src/__tests__/` | L1 vitest: `setup.ts` (matchMedia/rAF stubs), `harness.ts` (`open(path, overrides)`), `smoke.test.ts` (exemplar + E416, E428), `shell.test.ts`, `pages.test.ts`, `metrics.test.ts`, `icons.test.ts` (icon/manifest links and files). |

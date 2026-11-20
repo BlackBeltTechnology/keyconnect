@@ -25,4 +25,5 @@ PatternFly markup); the `theme.properties` class hooks only cover base pages the
 | `login/resources/js/webauthn.js` | Calls `authenticateByWebAuthn` with the button's data-* inputs. |
 | `login/resources/js/webauthn-register.js`, `webauthnRegister.js` | Register button (data-* inputs) and the Keycloak 26 base copy (Apache-2.0, `rfc4648` by relative URL). Re-check on Keycloak upgrades. |
 | `login/resources/js/webauthnAuthenticate.js` | Keycloak 26 base copy (Apache-2.0); imports `rfc4648` by relative URL instead of the inline import map. Re-check on Keycloak upgrades. |
+| `login/resources/img/favicon.ico` | KeyConnect key favicon (16/32/48) from `assets/brand/generate.sh`. Not linked yet: `template.ftl` overrides the base head, so it needs `<link rel="icon" href="${url.resourcesPath}/img/favicon.ico">`; until then browsers fall back to `/favicon.ico` of the origin (the web client's). |
 | `login/resources/vendor/`, `login/resources/assets/` | Geist fonts (OFL), Tabler sprite (MIT), app screenshots: copied from the mockup. |

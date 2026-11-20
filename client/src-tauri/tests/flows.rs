@@ -475,6 +475,7 @@ async fn loopback_done_page_is_a_styled_self_contained_page() {
     assert!(body.contains("<title>Signed in · KeyConnect</title>"));
     assert!(body.contains("default-src 'none'")); // CSP: inline style only, no script, no fetches
     assert!(body.contains("prefers-color-scheme: dark"));
+    assert!(body.contains("<link rel=\"icon\" href=\"data:image/svg+xml;base64,") && body.contains("img-src data:"));
     assert!(body.contains("KeyConnect comes back on its own"));
     assert!(!body.contains("<script") && !body.contains("http://") && !body.contains("https://"));
 }

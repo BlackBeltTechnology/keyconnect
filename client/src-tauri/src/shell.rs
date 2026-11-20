@@ -1124,7 +1124,7 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
 
 /* ---------- app ---------- */
 
-/// Tray icon: the KeyConnect key (`scripts/tray-icons.mjs`); macOS a template image the menu bar tints.
+/// Tray icon: the KeyConnect key (`assets/brand/generate.sh`); macOS a template image the menu bar tints.
 fn tray_icon() -> tauri::Result<tauri::image::Image<'static>> {
     tauri::image::Image::from_bytes(if cfg!(target_os = "macos") {
         include_bytes!("../icons/tray-template@2x.png").as_slice()
