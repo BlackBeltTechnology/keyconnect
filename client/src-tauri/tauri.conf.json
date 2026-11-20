@@ -34,6 +34,6 @@
   },
   "plugins": {
     "deep-link": { "desktop": { "schemes": ["keyconnect"] } },
-    "updater": { "pubkey": "", "endpoints": [] }
+    "updater": { "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM5MDU5MDMxREVCM0M5MjMKUldRanliUGVNWkFGT1lvS3UxU3MzNENtUy9iOHJkOUVqSk9jMjVuTm90MXl2WE9NWDZvOU5jakoK", "endpoints": [] }
   }
 }

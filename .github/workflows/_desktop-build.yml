@@ -1,0 +1,229 @@
+# Reusable desktop build (release-deployment "Installers per platform", "Signed installers"; design D16). Tauri 2 on
+# 6 native runners: macOS .dmg (arm64, x64), Windows NSIS Setup.exe + portable .zip (x64, arm64), Linux AppImage +
+# .deb (x64, arm64), each with its update file + Tauri `.sig` when the updater key is present. Called by
+# release.yml (signing: true), ci-desktop.yml (on-demand, unsigned) and nightly.yml. It never publishes: the
+# installers leave only as artifacts `desktop-<platform>-<arch><suffix>` in release names (collect-bundle.sh).
+# Signing: every signing step runs only when its secret exists in the `release` environment (signing: true);
+# without one the leg builds unsigned (macOS: ad-hoc signed bundle) and says so in its step summary.
+# Post-build checks on every leg: binary scan, startup smoke (`--smoke`); macOS codesign --verify --deep --strict,
+# minimum macOS, launch from the DMG; Linux AppImage + .deb in ubuntu:22.04 (glibc floor); Windows NSIS silent
+# install / branding / launch / uninstall, then upgrade over the previous release's Setup.exe.
+name: desktop-build
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: SemVer stamped into the app (tauri --config version)
+        type: string
+        required: true
+      ref:
+        description: Git ref to build (tag for a release, sha for CI)
+        type: string
+        required: true
+      legs:
+        description: "'all' | 'darwin' | 'linux' | 'win32' | comma-list of <platform>-<arch>, e.g. darwin-arm64,linux-x64"
+        type: string
+        default: all
+      signing:
+        description: Use the `release` environment's signing secrets (release.yml only)
+        type: boolean
+        default: false
+      retention_days:
+        type: number
+        default: 14
+      artifact_suffix:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  # Matrix subset before fan-out (job-level `if:` cannot see matrix.*): filtered legs never start a runner.
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          LEGS: ${{ inputs.legs }}
+        run: |
+          all='[
+            {"os":"macos-14","platform":"darwin","arch":"arm64","target":"aarch64-apple-darwin"},
+            {"os":"macos-15-intel","platform":"darwin","arch":"x64","target":"x86_64-apple-darwin"},
+            {"os":"ubuntu-22.04","platform":"linux","arch":"x64","target":"x86_64-unknown-linux-gnu"},
+            {"os":"ubuntu-22.04-arm","platform":"linux","arch":"arm64","target":"aarch64-unknown-linux-gnu"},
+            {"os":"windows-2022","platform":"win32","arch":"x64","target":"x86_64-pc-windows-msvc"},
+            {"os":"windows-11-arm","platform":"win32","arch":"arm64","target":"aarch64-pc-windows-msvc"}
+          ]'
+          sel=$(jq -c --arg legs "$LEGS" '[.[] | . as $r | select($legs == "all" or $legs == $r.platform
+            or (($legs | split(",") | map(gsub("^\\s+|\\s+$"; ""))) | index($r.platform + "-" + $r.arch)))]' <<< "$all")
+          [ "$(jq length <<< "$sel")" -gt 0 ] || { echo "::error::legs='$LEGS' selects no leg"; exit 1; }
+          echo "matrix=$(jq -c '{include: .}' <<< "$sel")" >> "$GITHUB_OUTPUT"
+          jq -r '.[] | "- \(.platform)-\(.arch) on \(.os)"' <<< "$sel"
+
+  build:
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    environment: ${{ inputs.signing && 'release' || '' }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version }}
+      TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+      ARCH: ${{ matrix.arch }}
+      MIN_MACOS: "11.0"
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ inputs.ref }}" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24 }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch (toolchain pinned in `with`)
+        with: { toolchain: "1.100.0", targets: "${{ matrix.target }}" }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb
+      - run: npm ci --prefix client
+      - name: Signing material present
+        id: keys
+        env:
+          HAS_UPDATER: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          HAS_APPLE: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+          HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+          HAS_WINDOWS: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+        run: |
+          os_signed=false
+          case $PLATFORM in darwin) [ "$HAS_APPLE" = true ] && os_signed=true ;; win32) [ "$HAS_WINDOWS" = true ] && os_signed=true ;; esac
+          notarized=false; [ "$PLATFORM" = darwin ] && [ "$os_signed" = true ] && [ "$HAS_NOTARY" = true ] && notarized=true
+          { echo "updater=$HAS_UPDATER"; echo "os_signed=$os_signed"; echo "notarized=$notarized"; } | tee -a "$GITHUB_OUTPUT"
+      - name: Windows code-signing certificate
+        if: runner.os == 'Windows' && steps.keys.outputs.os_signed == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $pw = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $c = Import-PfxCertificate -FilePath cert.pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pw
+          Remove-Item cert.pfx
+          "WINDOWS_THUMBPRINT=$($c.Thumbprint)" | Out-File -Append $env:GITHUB_ENV
+      - name: Build (sign and notarize when the secrets exist)
+        id: build
+        env:
+          UPDATER: ${{ steps.keys.outputs.updater }}
+          OS_SIGNED: ${{ steps.keys.outputs.os_signed }}
+          NOTARIZED: ${{ steps.keys.outputs.notarized }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          MAC_CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          MAC_CERT_PW: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          MAC_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          NOTARY_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_PW: ${{ secrets.APPLE_PASSWORD }}
+          NOTARY_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          pubkey=$(jq -r '.plugins.updater.pubkey' client/src-tauri/tauri.conf.json)
+          test -n "$pubkey" || { echo "::error::tauri.conf.json has no updater pubkey"; exit 1; }
+          case $PLATFORM in darwin) bundles=app,dmg ;; win32) bundles=nsis ;; linux) bundles=appimage,deb ;; esac
+          extra='{}'
+          if [ "$PLATFORM" = darwin ]; then
+            if [ "$OS_SIGNED" = true ]; then
+              export APPLE_CERTIFICATE=$MAC_CERT APPLE_CERTIFICATE_PASSWORD=$MAC_CERT_PW
+              export APPLE_SIGNING_IDENTITY=$MAC_IDENTITY
+              if [ "$NOTARIZED" = true ]; then export APPLE_ID=$NOTARY_ID APPLE_PASSWORD=$NOTARY_PW APPLE_TEAM_ID=$NOTARY_TEAM; fi
+            else
+              extra='{"macOS":{"signingIdentity":"-"}}'  # ad-hoc: a sealed bundle, but no Developer ID
+            fi
+          fi
+          if [ "$PLATFORM" = win32 ] && [ "$OS_SIGNED" = true ]; then
+            extra="{\"windows\":{\"certificateThumbprint\":\"$WINDOWS_THUMBPRINT\",\"digestAlgorithm\":\"sha256\",\"timestampUrl\":\"http://timestamp.digicert.com\"}}"
+          fi
+          if [ "$UPDATER" != true ]; then unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; fi
+          cfg=$(jq -cn --arg v "$VERSION" --argjson u "$UPDATER" --argjson x "$extra" \
+            '{version: $v, bundle: ({createUpdaterArtifacts: $u} + $x)}')
+          echo "tauri build --target $TARGET --bundles $bundles --config $cfg"
+          npx --prefix client tauri build --target "$TARGET" --bundles "$bundles" --config "$cfg"
+      - name: Release binary names no server or group
+        id: scan
+        run: |
+          bin=$(find "client/src-tauri/target/$TARGET/release" -maxdepth 1 -type f \( -name keyconnect-desktop -o -name keyconnect-desktop.exe \))
+          echo "BIN=$bin" >> "$GITHUB_ENV"
+          client/scripts/scan-binary.sh "$bin"
+      - name: Startup smoke
+        id: smoke
+        if: always() && steps.build.outcome == 'success'
+        run: client/scripts/startup-smoke.sh "$BIN"
+      - name: Collect under the release names
+        run: .github/scripts/collect-bundle.sh "client/src-tauri/target/$TARGET/release/bundle" "$PLATFORM" "$ARCH" "$VERSION" dist "$BIN"
+      - name: macOS codesign, minimum macOS, launch from the DMG
+        id: macos
+        if: matrix.platform == 'darwin'
+        env:
+          NOTARIZED: ${{ steps.keys.outputs.notarized == 'true' && '1' || '0' }}
+        run: .github/scripts/macos-dmg-checks.sh "dist/KeyConnect-$VERSION-$ARCH.dmg"
+      - name: AppImage and .deb on Ubuntu 22.04 (glibc floor)
+        id: linux
+        if: matrix.platform == 'linux'
+        run: .github/scripts/linux-package-smoke.sh dist
+      - name: NSIS install, branding, launch, uninstall
+        id: nsis
+        if: matrix.platform == 'win32'
+        shell: pwsh
+        run: ./.github/scripts/windows-nsis-smoke.ps1 -Setup "dist/KeyConnect-Setup-$env:VERSION-$env:ARCH.exe" -Version $env:VERSION
+      - name: Previous release's Setup.exe for the upgrade check
+        id: previous
+        if: matrix.platform == 'win32'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=$(gh release list --exclude-drafts --limit 30 --json tagName --jq '.[].tagName' | grep -vxF "v$VERSION" | head -n1 || true)
+          if [ -z "$tag" ] || ! gh release download "$tag" -p "KeyConnect-Setup-*-$ARCH.exe" -D prev 2>/dev/null; then
+            echo "::notice::no earlier release with a $ARCH Setup.exe; NSIS upgrade check skipped"; exit 0
+          fi
+          { echo "setup=$(ls prev/KeyConnect-Setup-*-"$ARCH".exe)"; echo "version=${tag#v}"; } >> "$GITHUB_OUTPUT"
+      - name: NSIS upgrade from the previous release
+        id: upgrade
+        if: matrix.platform == 'win32' && steps.previous.outputs.setup != ''
+        shell: pwsh
+        env:
+          PREV: ${{ steps.previous.outputs.setup }}
+          PREV_VERSION: ${{ steps.previous.outputs.version }}
+        run: ./.github/scripts/windows-nsis-smoke.ps1 -Setup "dist/KeyConnect-Setup-$env:VERSION-$env:ARCH.exe" -Version $env:VERSION -Previous $env:PREV -PreviousVersion $env:PREV_VERSION
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}${{ inputs.artifact_suffix }}
+          path: dist/
+          retention-days: ${{ inputs.retention_days }}
+          if-no-files-found: error
+      - name: Report build, signing, scan and smoke
+        if: always()
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          SCAN: ${{ steps.scan.outcome }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          PACKAGE: ${{ steps.macos.outcome || steps.linux.outcome }}${{ steps.nsis.outcome }}
+          UPGRADE: ${{ steps.upgrade.outcome }}
+          OS_SIGNED: ${{ steps.keys.outputs.os_signed }}
+          NOTARIZED: ${{ steps.keys.outputs.notarized }}
+          UPDATER: ${{ steps.keys.outputs.updater }}
+        run: |
+          signing="unsigned"
+          [ "$OS_SIGNED" = true ] && signing="signed"
+          [ "$NOTARIZED" = true ] && signing="signed + notarized"
+          [ "$PLATFORM" = darwin ] && [ "$OS_SIGNED" != true ] && signing="unsigned (ad-hoc)"
+          [ "$PLATFORM" = linux ] && signing="GPG in sign-set"
+          {
+            echo "### Desktop $PLATFORM-$ARCH ($VERSION)"
+            echo "| Build | OS signing | Update .sig | Binary scan | Startup smoke | Package checks | NSIS upgrade |"
+            echo "|---|---|---|---|---|---|---|"
+            echo "| ${BUILD:-skipped} | $signing | ${UPDATER:-false} | ${SCAN:-skipped} | ${SMOKE:-skipped} | ${PACKAGE:-skipped} | ${UPGRADE:-skipped} |"
+          } >> "$GITHUB_STEP_SUMMARY"

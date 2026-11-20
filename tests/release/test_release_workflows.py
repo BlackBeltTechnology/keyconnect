@@ -1,6 +1,7 @@
 """Static checks of the GitHub workflows: signing secrets only in the release workflow's protected environment
 (13.36), live conformance secrets only behind `conformance-live` with retries (13.43), release on tags only."""
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -20,15 +21,25 @@ def triggers(wf: dict) -> dict:
     return wf.get("on") or wf.get(True)  # PyYAML reads the key `on` as True
 
 
+SIGNING_ENV = {"release.yml": "release", "_desktop-build.yml": "${{ inputs.signing && 'release' || '' }}"}
+
+
 def test_signing_secrets_only_in_release_environment():
+    """13.36: signing secrets are read only by jobs of the protected `release` environment: release.yml's jobs and
+    the reusable desktop build, which enters `release` only when called with `signing: true` (by release.yml alone;
+    ci-desktop.yml and nightly.yml build unsigned and pass no secrets)."""
     for f in WORKFLOWS.glob("*.yml"):
         wf = yaml.safe_load(f.read_text())
         for name, job in wf["jobs"].items():
             uses_signing = bool(SIGNING.search(yaml.safe_dump(job)))
             signs_images = "cosign sign" in yaml.safe_dump(job)
             if uses_signing or signs_images:
-                assert f.name == "release.yml", (f.name, name)
-                assert job.get("environment") == "release", name
+                assert f.name in SIGNING_ENV, (f.name, name)
+                assert job.get("environment") == SIGNING_ENV[f.name], (f.name, name)
+            if job.get("uses") == "./.github/workflows/_desktop-build.yml":
+                signing = job["with"]["signing"]
+                assert signing is (f.name == "release.yml"), (f.name, name)
+                assert ("secrets" in job) is signing, (f.name, name)
 
 
 def test_release_runs_only_on_version_tags():
@@ -37,7 +48,7 @@ def test_release_runs_only_on_version_tags():
 
 
 def test_pull_request_workflows_have_no_signing_or_id_token():
-    for f in ("ci.yml", "conformance-live.yml"):
+    for f in ("ci.yml", "conformance-live.yml", "ci-desktop.yml", "nightly.yml"):
         text = (WORKFLOWS / f).read_text()
         assert not SIGNING.search(text) and "id-token" not in text, f
         assert "pull_request_target" not in text, f  # fork PRs never get repository secrets
@@ -50,18 +61,18 @@ def test_live_conformance_behind_protected_environment_with_retries():
     assert "--reruns 2" in (WORKFLOWS / "conformance-live.yml").read_text()
 
 
-def test_release_runs_recorded_and_live_conformance_before_publishing():
-    """4.23/4.30 (E188, X121): on a release tag the recorded suite (output-drop tests included) and the live suite
-    run before any image or installer is published; a failed live suite blocks `images` and `publish`."""
+def test_release_runs_recorded_conformance_before_publishing_and_no_live_suite():
+    """4.23/4.30 (E188, X121): on a release tag the recorded suite (output-drop tests included, fake provider) runs
+    before any image or installer is published; a failed suite blocks `images` and `publish`. A release makes no
+    real model call: the live suite runs on LiteLLM bumps and on demand (conformance-live.yml), never in release."""
     jobs = load("release.yml")["jobs"]
-    recorded, live = jobs["conformance"], jobs["conformance-live"]
+    recorded = jobs["conformance"]
     assert "pytest tests/conformance" in yaml.safe_dump(recorded)
     assert "KC_CONFORMANCE_LIVE" not in yaml.safe_dump(recorded) and "secrets." not in yaml.safe_dump(recorded)
-    assert "KC_CONFORMANCE_LIVE=1" in yaml.safe_dump(live) and "--reruns 2" in yaml.safe_dump(live)
-    assert live["environment"] == "conformance-live"
-    assert live_step_env(live)["KC_LIVE_CLAUDE_OAT"] == "${{ secrets.KC_LIVE_CLAUDE_OAT }}"
+    text = (WORKFLOWS / "release.yml").read_text()
+    assert "conformance-live" not in jobs and "KC_CONFORMANCE_LIVE" not in text and "KC_LIVE_" not in text
     for publish in ("images", "publish"):
-        assert {"conformance", "conformance-live"} <= set(jobs[publish]["needs"]), publish
+        assert "conformance" in jobs[publish]["needs"], publish
 
 
 def live_step_env(job: dict) -> dict:
@@ -130,24 +141,63 @@ def test_nothing_published_before_the_set_check_and_audit():
     assert steps.index("LiteLLM files unchanged by the plugin") < steps.index("Build and push amd64 + arm64")
 
 
+def desktop_build() -> dict:
+    return load("_desktop-build.yml")["jobs"]
+
+
 def test_desktop_verification_split():
-    """12.39: every OS build reports build, signing, scan and startup smoke; publishing waits on the per-OS
-    checklist approval (protected environment `desktop-checklist`)."""
+    """12.39: every OS build reports build, signing, scan, startup smoke and its package checks; publishing waits on
+    the per-OS checklist approval (protected environment `desktop-checklist`)."""
     jobs = load("release.yml")["jobs"]
-    desktop = jobs["desktop"]
-    assert len(desktop["strategy"]["matrix"]["include"]) == 5
-    steps = {s.get("id"): s for s in desktop["steps"] if s.get("id")}
+    assert jobs["desktop"]["uses"] == "./.github/workflows/_desktop-build.yml"
+    assert jobs["desktop"]["with"]["legs"] == "all"
+    build = desktop_build()["build"]
+    steps = {s.get("id"): s for s in build["steps"] if s.get("id")}
     assert "client/scripts/scan-binary.sh" in steps["scan"]["run"]
     assert "client/scripts/startup-smoke.sh" in steps["smoke"]["run"]
     assert steps["smoke"]["if"] == "always() && steps.build.outcome == 'success'"  # also after a failed scan
-    report = desktop["steps"][-1]
+    assert "macos-dmg-checks.sh" in steps["macos"]["run"] and "linux-package-smoke.sh" in steps["linux"]["run"]
+    assert "windows-nsis-smoke.ps1" in steps["nsis"]["run"] and "-Previous" in steps["upgrade"]["run"]
+    report = build["steps"][-1]
     assert report["if"] == "always()" and "GITHUB_STEP_SUMMARY" in report["run"]
-    for step in ("build", "scan", "smoke"):
+    for step in ("build", "scan", "smoke", "nsis", "upgrade"):
         assert f"steps.{step}.outcome" in yaml.safe_dump(report)
     gate = jobs["desktop-checklist"]
     assert gate["environment"] == "desktop-checklist" and "desktop" in gate["needs"]
     assert "desktop-checklist" in jobs["publish"]["needs"] and "desktop-checklist" in jobs["images"]["needs"]
     assert "RELEASE-CHECKLIST.md" in yaml.safe_dump(gate)
+
+
+def test_desktop_build_has_six_native_legs_and_a_legs_filter():
+    """release-deployment "Installers per platform": macOS arm64 + x64, Linux x64 + arm64, Windows x64 + arm64,
+    each on a native runner; the `legs` input filters before fan-out; the build never publishes."""
+    run = desktop_build()["resolve"]["steps"][0]["run"]
+    legs = re.findall(r'"platform":"(\w+)","arch":"(\w+)"', run)
+    assert sorted(legs) == sorted(
+        [
+            ("darwin", "arm64"),
+            ("darwin", "x64"),
+            ("linux", "x64"),
+            ("linux", "arm64"),
+            ("win32", "x64"),
+            ("win32", "arm64"),
+        ]
+    )
+    text = (WORKFLOWS / "_desktop-build.yml").read_text()
+    assert "gh release create" not in text and "push: true" not in text and "packages: write" not in text
+    assert "--bundles" in text and "msi" not in text and "rpm" not in text
+
+
+def test_on_demand_and_nightly_builds_are_unsigned_prereleases_never_published():
+    for name, marker in (("ci-desktop.yml", "-ci."), ("nightly.yml", "-nightly.")):
+        wf = load(name)
+        assert "workflow_dispatch" in triggers(wf), name
+        assert marker in wf["jobs"]["version"]["steps"][-1]["run"], name  # a prerelease: below the stable release
+        call = wf["jobs"]["desktop"]
+        assert call["with"]["signing"] is False and "secrets" not in call, name
+        text = (WORKFLOWS / name).read_text()
+        assert "gh release" not in text and "environment:" not in text, name
+    assert "legs" in triggers(load("ci-desktop.yml"))["workflow_dispatch"]["inputs"]
 
 
 def test_previous_release_api_runs_on_the_new_schema():
@@ -183,11 +233,11 @@ def test_every_third_party_action_is_pinned_to_a_commit_sha():
 
 
 def test_desktop_build_refuses_an_empty_updater_pubkey():
-    """Security review 14.2 L9: a missing `TAURI_UPDATER_PUBKEY` variable fails the build instead of shipping apps
-    that can never self-update."""
-    job = load("release.yml")["jobs"]["desktop"]
-    build = next(s for s in job["steps"] if "tauri build" in s.get("run", ""))
+    """Security review 14.2 L9: an empty updater public key fails the build instead of shipping apps that can never
+    self-update; the key is committed in tauri.conf.json (its private half only in the `release` environment)."""
+    build = next(s for s in desktop_build()["build"]["steps"] if "tauri build" in s.get("run", ""))
     run = build["run"]
-    assert "UPDATER_PUBKEY" in build["env"]
-    check = run.index('test -n "$UPDATER_PUBKEY"')
+    check = run.index('test -n "$pubkey"')
     assert check < run.index("tauri build")
+    conf = json.loads((ROOT / "client/src-tauri/tauri.conf.json").read_text())
+    assert conf["plugins"]["updater"]["pubkey"].strip()

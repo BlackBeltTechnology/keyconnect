@@ -92,21 +92,24 @@ def test_audit_moderate_passes_high_and_critical_fail(tmp_path):
 # ---- release set (13.32, 13.33)
 
 
-def _release(d: Path, v: str) -> None:
+def _release(d: Path, v: str, gpg: bool = True) -> None:
+    """The release names (release-deployment "Installers per platform"): 10 installers, 6 update files."""
     d.mkdir()
-    p = f"KeyConnect_{v}_"
-    files = [f"{p}universal.dmg", f"{p}universal.app.tar.gz"]
-    files += [f"{p}{a}.{f}" for a in ("x64", "arm64") for f in ("msi", "AppImage", "deb", "rpm")]
+    debs = [f"keyconnect_{v}_{a}.deb" for a in ("amd64", "arm64")]
+    updates = [f"KeyConnect-{v}-{a}.{f}" for a in ("x64", "arm64") for f in ("app.tar.gz", "AppImage")]
+    updates += [f"KeyConnect-Setup-{v}-{a}.exe" for a in ("x64", "arm64")]
+    files = updates + debs + [f"KeyConnect-{v}-{a}.dmg" for a in ("x64", "arm64")]
+    files += [f"KeyConnect-{v}-{a}-portable.zip" for a in ("x64", "arm64")]
     for n in files:
         (d / n).write_bytes(n.encode())
-    for n in (f"{p}universal.app.tar.gz", f"{p}x64.msi", f"{p}arm64.msi", f"{p}x64.AppImage", f"{p}arm64.AppImage"):
+    for n in updates:
         (d / f"{n}.sig").write_text("sig")
-    for a in ("x64", "arm64"):
-        for f in ("AppImage", "deb"):
-            (d / f"{p}{a}.{f}.asc").write_text("asc")
     (d / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in files))
-    (d / "keyconnect-gpg.asc").write_text("key")
-    (d / "gpg-fingerprint.txt").write_text("ABCD")
+    if gpg:
+        for n in debs + [f"KeyConnect-{v}-{a}.AppImage" for a in ("x64", "arm64")]:
+            (d / f"{n}.asc").write_text("asc")
+        (d / "keyconnect-gpg.asc").write_text("key")
+        (d / "gpg-fingerprint.txt").write_text("ABCD")
 
 
 def test_release_set_complete(tmp_path):
@@ -114,20 +117,39 @@ def test_release_set_complete(tmp_path):
     assert py("check_release_set.py", str(tmp_path / "r"), "0.9.0").returncode == 0
 
 
+def test_release_set_without_gpg_needs_the_flag(tmp_path):
+    """No GPG key configured: the set is complete only with `--no-gpg` (Linux packages unsigned)."""
+    _release(tmp_path / "r", "0.9.0", gpg=False)
+    r = py("check_release_set.py", str(tmp_path / "r"), "0.9.0")
+    assert r.returncode == 1 and "missing: keyconnect_0.9.0_amd64.deb.asc" in r.stdout
+    assert py("check_release_set.py", str(tmp_path / "r"), "0.9.0", "--no-gpg").returncode == 0
+
+
+def test_release_set_names_are_product_prefixed_versioned_and_arch_tagged(tmp_path):
+    """Never a bare Setup.exe or an msi/rpm: a leftover Tauri name is unexpected and the release name missing."""
+    d = tmp_path / "r"
+    _release(d, "0.9.0")
+    (d / "KeyConnect-Setup-0.9.0-x64.exe").rename(d / "Setup.exe")
+    (d / "KeyConnect_0.9.0_x64_en-US.msi").write_bytes(b"msi")
+    r = py("check_release_set.py", str(d), "0.9.0")
+    assert "missing: KeyConnect-Setup-0.9.0-x64.exe" in r.stdout
+    assert "unexpected: Setup.exe" in r.stdout and "unexpected: KeyConnect_0.9.0_x64_en-US.msi" in r.stdout
+
+
 def test_release_set_with_other_app_version_fails(tmp_path):
     _release(tmp_path / "r", "0.8.9")
     r = py("check_release_set.py", str(tmp_path / "r"), "0.9.0")
-    assert r.returncode == 1 and "missing: KeyConnect_0.9.0_universal.dmg" in r.stdout
+    assert r.returncode == 1 and "missing: KeyConnect-0.9.0-arm64.dmg" in r.stdout
 
 
 def test_release_set_manifest_or_flipped_byte_fails(tmp_path):
     d = tmp_path / "r"
     _release(d, "0.9.0")
     (d / "latest.json").write_text("{}")
-    f = d / "KeyConnect_0.9.0_arm64.AppImage"
+    f = d / "KeyConnect-0.9.0-arm64.AppImage"
     f.write_bytes(b"X" + f.read_bytes()[1:])
     r = py("check_release_set.py", str(d), "0.9.0")
-    assert "unexpected: latest.json" in r.stdout and "SHA256SUMS mismatch: KeyConnect_0.9.0_arm64.AppImage" in r.stdout
+    assert "unexpected: latest.json" in r.stdout and "SHA256SUMS mismatch: KeyConnect-0.9.0-arm64.AppImage" in r.stdout
 
 
 # ---- chat completions families (4.29)
@@ -158,3 +180,33 @@ def test_failing_family_responses_run_is_listed_others_block(tmp_path):
         str(out),
     )
     assert r.returncode == 1 and "gemini_three" in r.stdout and json.loads(out.read_text()) == ["Kimi"]
+
+
+# ---- collect-bundle.sh: Tauri bundle names -> release names
+
+
+def _collect(tmp_path: Path, platform: str, arch: str, files: list[str]) -> set[str]:
+    b = tmp_path / "bundle"
+    for f in files:
+        (b / f).parent.mkdir(parents=True, exist_ok=True)
+        (b / f).write_text(f)
+    out = tmp_path / "dist"
+    script = SCRIPTS / "collect-bundle.sh"
+    subprocess.run(["bash", str(script), str(b), platform, arch, "0.9.0", str(out)], check=True, capture_output=True)
+    return {f.name for f in out.iterdir()}
+
+
+def test_collect_bundle_macos_and_linux_release_names(tmp_path):
+    mac = ["dmg/KeyConnect_0.9.0_aarch64.dmg", "macos/KeyConnect.app.tar.gz", "macos/KeyConnect.app.tar.gz.sig"]
+    assert _collect(tmp_path / "m", "darwin", "arm64", mac) == {
+        "KeyConnect-0.9.0-arm64.dmg",
+        "KeyConnect-0.9.0-arm64.app.tar.gz",
+        "KeyConnect-0.9.0-arm64.app.tar.gz.sig",
+    }
+    linux = ["appimage/KeyConnect_0.9.0_amd64.AppImage", "appimage/KeyConnect_0.9.0_amd64.AppImage.sig"]
+    linux += ["deb/KeyConnect_0.9.0_amd64.deb"]
+    assert _collect(tmp_path / "l", "linux", "x64", linux) == {
+        "KeyConnect-0.9.0-x64.AppImage",
+        "KeyConnect-0.9.0-x64.AppImage.sig",
+        "keyconnect_0.9.0_amd64.deb",
+    }

@@ -1,8 +1,11 @@
-# Release on a version tag (release-deployment, design D16). The ONLY workflow that sees signing secrets: every
-# signing step runs in the protected `release` environment (secrets: cosign keyless via OIDC, APPLE_*, WINDOWS_*,
-# GPG_*, TAURI_SIGNING_*). Order: version + enterprise scan + dependency audit; desktop builds on native runners ->
-# sign-set (GPG, SHA256SUMS, file-set check); conformance recorded (incl. output-drop tests) and live -> images (LiteLLM hash check before push, cosign) -> publish
-# (keyconnect-installers image, GitHub release with rollback notes). Nothing is pushed before sign-set passes. CI builds no update manifest (keyconnect-api builds it).
+# Release on a version tag (release-deployment, design D16). Signing secrets live only in the protected `release`
+# environment (deployment policy: tags v*): cosign keyless via OIDC; APPLE_*, WINDOWS_*, GPG_*, TAURI_SIGNING_*,
+# each used only when set (an absent one = that part unsigned, named in the release notes). Order: version +
+# enterprise scan + dependency audit; desktop installers (_desktop-build.yml, 6 native legs) -> sign-set (GPG when
+# the key exists, SHA256SUMS, file-set check); recorded conformance (fake provider, output-drop tests incl.; no
+# live suite in a release: no real model calls) -> images (LiteLLM hash check before push, cosign) -> publish
+# (keyconnect-installers image, GitHub release, prerelease for a `-` version). Nothing is pushed before sign-set
+# passes. CI builds no update manifest (keyconnect-api builds it). deploy.yml follows a successful run.
 name: release
 on:
   push:
@@ -60,34 +63,9 @@ jobs:
       - run: npm ci --prefix tests/conformance
       - run: KC_STACK_UP=1 uv run pytest tests/conformance
 
-  conformance-live:
-    # Same as conformance-live.yml's job: real providers, dedicated accounts, flake policy (2 reruns).
-    runs-on: ubuntu-24.04
-    environment: conformance-live
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 24 }
-      - run: uv sync --all-packages --all-groups --frozen
-      - run: ./ops/dev-env.sh
-      - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
-      - run: npm ci --prefix tests/conformance
-      - run: >-
-          KC_STACK_UP=1 KC_CONFORMANCE_LIVE=1 uv run --with pytest-rerunfailures pytest tests/conformance --reruns 2
-          --junitxml=live.xml
-        continue-on-error: true  # the next step decides: a family's openai-responses failure lists it, others block
-        env:  # every dedicated live account the suite reads via live_secret("...")
-          KC_LIVE_CLAUDE_OAT: ${{ secrets.KC_LIVE_CLAUDE_OAT }}
-      - name: Families failing openai-responses -> "use chat completions for <family>"; any other failure blocks
-        run: python3 .github/scripts/conformance_families.py live.xml chat-completions-families.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: chat-completions-families, path: chat-completions-families.json }
-
   images:
     # nothing is published before the full file set is verified and both conformance suites passed
-    needs: [prepare, audit, conformance, conformance-live, sign-set, desktop-checklist]
+    needs: [prepare, audit, conformance, sign-set, desktop-checklist]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -108,10 +86,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Families on the chat completions fallback (baked into the api image)
-        if: matrix.name == 'api'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with: { name: chat-completions-families, path: ops/api }
       - name: Seed a CI .env with canary secrets (secrets outside images, X438)
         run: |
           ./ops/dev-env.sh
@@ -147,95 +121,17 @@ jobs:
         run: cosign sign --yes "${IMAGE%:*}@${{ steps.push.outputs.digest }}"
 
   desktop:
+    # _desktop-build.yml with the `release` environment's signing secrets (each signing step only when its secret
+    # exists; otherwise unsigned and labelled so in the release notes). Version from the tag.
     needs: prepare
-    environment: release
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { runner: macos-14, target: universal-apple-darwin, arch: universal }
-          - { runner: windows-2022, target: x86_64-pc-windows-msvc, arch: x64 }
-          - { runner: windows-11-arm, target: aarch64-pc-windows-msvc, arch: arm64 }
-          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, arch: x64 }
-          - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, arch: arm64 }
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 24 }
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch (toolchain pinned in `with`)
-        with:
-          toolchain: "1.100.0"
-          targets: ${{ matrix.target == 'universal-apple-darwin' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev rpm xvfb
-      - run: npm ci --prefix client
-      - name: Windows code-signing certificate
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: |
-          [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
-          $pw = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
-          $c = Import-PfxCertificate -FilePath cert.pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pw
-          Remove-Item cert.pfx
-          "WINDOWS_THUMBPRINT=$($c.Thumbprint)" | Out-File -Append $env:GITHUB_ENV
-      - name: Build, sign (and notarize on macOS)
-        id: build
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
-        run: |
-          test -n "$UPDATER_PUBKEY" || { echo "::error::repository variable TAURI_UPDATER_PUBKEY is not set"; exit 1; }
-          windows='{}'
-          if [ -n "${WINDOWS_THUMBPRINT:-}" ]; then
-            windows="{\"certificateThumbprint\":\"$WINDOWS_THUMBPRINT\",\"digestAlgorithm\":\"sha256\",\"timestampUrl\":\"http://timestamp.digicert.com\"}"
-          fi
-          cfg="{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true,\"windows\":$windows},\"plugins\":{\"updater\":{\"pubkey\":\"$UPDATER_PUBKEY\"}}}"
-          npx --prefix client tauri build --target "${{ matrix.target }}" --config "$cfg"
-      - name: Release binary names no server or group
-        id: scan
-        run: |
-          bin=$(find "client/src-tauri/target/${{ matrix.target }}/release" -maxdepth 1 -type f \( -name keyconnect-desktop -o -name keyconnect-desktop.exe \))
-          echo "BIN=$bin" >> "$GITHUB_ENV"
-          client/scripts/scan-binary.sh "$bin"
-      - name: Startup smoke
-        id: smoke
-        if: always() && steps.build.outcome == 'success'
-        run: client/scripts/startup-smoke.sh "$BIN"
-      - run: .github/scripts/collect-bundle.sh "client/src-tauri/target/${{ matrix.target }}/release/bundle" "${{ matrix.arch }}" "$VERSION" dist
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: desktop-${{ matrix.runner }}
-          path: dist/
-          if-no-files-found: error
-      - name: Report build, signing, scan and startup smoke
-        if: always()
-        env:
-          BUILD: ${{ steps.build.outcome }}
-          SCAN: ${{ steps.scan.outcome }}
-          SMOKE: ${{ steps.smoke.outcome }}
-        run: |
-          {
-            echo "### Desktop ${{ matrix.target }} ($VERSION)"
-            echo "| Build and sign | Binary scan | Startup smoke |"
-            echo "|---|---|---|"
-            echo "| ${BUILD:-skipped} | ${SCAN:-skipped} | ${SMOKE:-skipped} |"
-          } >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/_desktop-build.yml
+    secrets: inherit
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      ref: ${{ github.ref }}
+      legs: all
+      signing: true
+      retention_days: 90
 
   desktop-checklist:
     # Per-OS manual sign-off (client/RELEASE-CHECKLIST.md): a reviewer approves the protected `desktop-checklist`
@@ -260,17 +156,17 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
           path: dist
-      - name: GPG signatures (.rpm signed, detached .asc for .deb and AppImage), public key
+      - name: GPG signatures (detached .asc for .deb and AppImage), public key
+        id: gpg
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
-          sudo apt-get update && sudo apt-get install -y rpm
+          if [ -z "$GPG_PRIVATE_KEY" ]; then
+            echo "::warning::no GPG_PRIVATE_KEY: Linux packages ship without detached signatures"; exit 0
+          fi
           echo "$GPG_PRIVATE_KEY" | gpg --batch --import
           fpr=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
-          for f in dist/*.rpm; do
-            rpmsign --define "_gpg_name $fpr" --define "_gpg_sign_cmd_extra_args --pinentry-mode loopback --passphrase $GPG_PASSPHRASE" --addsign "$f"
-          done
           for f in dist/*.deb dist/*.AppImage; do
             gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --armor --detach-sign --local-user "$fpr" -o "$f.asc" "$f"
           done
@@ -278,8 +174,9 @@ jobs:
           echo "$fpr" | sed 's/.\{4\}/& /g; s/ $//' > dist/gpg-fingerprint.txt
       - name: SHA256SUMS and file-set check
         run: |
-          (cd dist && sha256sum KeyConnect_* | grep -v '\.\(sig\|asc\)$' > SHA256SUMS)
-          python3 .github/scripts/check_release_set.py dist "$VERSION"
+          (cd dist && sums=$(sha256sum -- KeyConnect-* keyconnect_* | grep -v '\.\(sig\|asc\)$') && echo "$sums" > SHA256SUMS)
+          if [ -f dist/keyconnect-gpg.asc ]; then python3 .github/scripts/check_release_set.py dist "$VERSION"
+          else python3 .github/scripts/check_release_set.py dist "$VERSION" --no-gpg; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-set
@@ -287,7 +184,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [prepare, conformance, conformance-live, images, sign-set, desktop-checklist]
+    needs: [prepare, conformance, images, sign-set, desktop-checklist]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -325,7 +222,30 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: .github/scripts/release-notes.sh "$GITHUB_REF_NAME" > notes.md
+      - name: Signing status in the notes (unsigned parts named)
+        env:
+          APPLE: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+          NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' }}
+          WINDOWS: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+        run: |
+          mac="unsigned (ad-hoc signature only; right-click > Open on first start)"
+          [ "$APPLE" = true ] && mac="signed (Developer ID)" && [ "$NOTARY" = true ] && mac="signed and notarized"
+          win="unsigned (SmartScreen warns on first start)"; [ "$WINDOWS" = true ] && win="signed (Authenticode)"
+          linux="unsigned (no detached GPG signatures)"; [ -f dist/keyconnect-gpg.asc ] && linux="detached GPG signatures (.asc)"
+          unsigned=""
+          case "$mac $win $linux" in *unsigned*) unsigned=" (unsigned)" ;; esac
+          echo "TITLE=KeyConnect $VERSION$unsigned" >> "$GITHUB_ENV"
+          {
+            echo; echo "## Installers and signatures"
+            echo "- macOS .dmg (arm64, x64): $mac"
+            echo "- Windows Setup.exe and portable .zip (x64, arm64): $win"
+            echo "- Linux AppImage and .deb (x64, arm64): $linux"
+            echo "- Update files carry Tauri updater signatures (.sig); every file is listed in SHA256SUMS"
+            echo "- Images: ghcr.io/${GITHUB_REPOSITORY_OWNER}/keyconnect-{api,litellm,keycloak,backup,installers}:$VERSION, cosign keyless"
+          } >> notes.md
       - name: GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" --notes-file notes.md dist/*
+        run: |
+          pre=""; case $VERSION in *-*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" $pre --title "$TITLE" --notes-file notes.md dist/*
