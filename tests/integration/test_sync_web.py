@@ -11,7 +11,7 @@ import uuid
 import httpx
 import pytest
 import redis
-from kcstack import REDIS_KC_PORT, wait_until
+from kcstack import REDIS_KC_PORT, other_api_replicas_paused, wait_until
 from test_kpi_api import seed
 from test_kpi_stream import sql
 from test_sharing_api import Person, account, people, state
@@ -56,15 +56,19 @@ def test_role_and_group_come_from_the_store_not_the_token(kca, rkc):
     try:
         assert wait_until(lambda: rkc.hget(f"kc:user:{ben.id}", "is_admin") in ("1", "true", "True"), timeout=10)
         b = web(ben)
-        # the store disagrees with Keycloak until the next sync (what a stale or forged claim would look like)
-        sql(f"update users set is_admin = false, group_id = '{platform}', group_state = 'one' where id = '{ben.id}'")
         seed(ben.id, platform, 7)
         seed(ben.id, data, 11)
-        r = kpi(b, "all")
-        assert r.status_code == 403 and "requests" not in r.text, r.text
-        r = kpi(b, "group")
-        assert r.status_code == 200 and r.json()["requests"] == 7, r.text
-        assert data not in r.text
+        # the store disagrees with Keycloak until the next sync (what a stale or forged claim would look like); set
+        # right before the reads, api-b paused: a backstop sync in between would put Keycloak's values back
+        with other_api_replicas_paused():
+            sql(
+                f"update users set is_admin = false, group_id = '{platform}', group_state = 'one' where id = '{ben.id}'"
+            )
+            r = kpi(b, "all")
+            assert r.status_code == 403 and "requests" not in r.text, r.text
+            r = kpi(b, "group")
+            assert r.status_code == 200 and r.json()["requests"] == 7, r.text
+            assert data not in r.text
     finally:
         kca.request("DELETE", f"/users/{ben.id}/role-mappings/realm", json=[role]).raise_for_status()
 

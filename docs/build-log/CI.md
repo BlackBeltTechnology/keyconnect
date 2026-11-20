@@ -36,7 +36,12 @@ Tests adapted to intended behaviour / CI environment:
 - unknown price E272: the served map lists only served models, so the priciest Anthropic entry is read from it
   (no fixed $15/$75 Opus).
 - desktop `Keycloak` helper uses `admin_client` (token renewed on 401); min-app-version user is put in a group.
-- F104/F105 (L3): silent web sign-in after the gate, no passkey offer to skip.
+- F104/F105 (L3): silent web sign-in after the gate, no passkey offer to skip; F104 waits 2 s first (Keycloak's
+  `auth_time` has whole seconds, so a gate sign-in under a second before the web login looks fresh).
+- `test_sync_web` E302: the store override is written right before the reads, api-b paused (a backstop sync
+  between them restored Keycloak's admin role).
+- L2 runs with `faulthandler_timeout=900` and `test_sync_keys` subprocess timeouts: one run hung 65 min in
+  `test_sync_keys` (not reproduced; the next runs passed).
 - slow-delete disk guard 20 GB (10x the 2 GB table bound; a runner has about 35 GB).
 - Parent decision: wall-clock budgets (P111 model-list p95, P110 added latency) are opt-in `KC_PERF=1` on a quiet
   host before a release; shared runners skip them (noted in the test plan's Performance section).
