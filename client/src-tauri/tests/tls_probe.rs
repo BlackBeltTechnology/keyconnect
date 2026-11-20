@@ -5,7 +5,13 @@ use keyconnect_desktop::api::http_client;
 
 #[tokio::test]
 async fn os_trusted_ca_is_accepted() {
-    let Ok(url) = std::env::var("KC_TLS_PROBE_URL") else { return };
-    let r = http_client(None).get(&url).send().await.expect("TLS with an OS-trusted CA");
+    let Ok(url) = std::env::var("KC_TLS_PROBE_URL") else {
+        return;
+    };
+    let r = http_client(None)
+        .get(&url)
+        .send()
+        .await
+        .expect("TLS with an OS-trusted CA");
     assert!(r.status().is_success(), "{}", r.status());
 }
