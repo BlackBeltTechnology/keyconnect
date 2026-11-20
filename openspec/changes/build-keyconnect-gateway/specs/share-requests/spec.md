@@ -370,6 +370,14 @@ The desktop app SHALL notify the owner of a new ask with "Yes, give {pct}%", "Op
 - **WHEN** Kenji gives Ben 25% of "Gemini Pro" and it joins Ben's queue as number 5
 - **THEN** Ben is notified "Kenji said yes" with "You get 25% of Gemini Pro every day. It's number 5 in your queue."
 
+### Requirement: Account names in asks and gifts
+Asks, gifts, the askable list, the queue and their notifications SHALL name an account by its name (subscription-accounts "Account names") with the provider name beside it (`account_label` / `label` and `provider_name` in the bodies), never by the provider email. Texts for other people SHALL write a chosen name with its provider ("Ben's 'Work' (Claude)") and a default name as is ("Ben's Claude 2"); the app shows the provider under the name.
+
+#### Scenario: Chosen name in a yes
+- **WHEN** Ben gives Priya 20% of his account named "Work" (Claude)
+- **THEN** Priya is told "You get 20% of 'Work' (Claude) every week."
+- **AND** her ask list shows "Work" with "Claude" under it
+
 ### Requirement: Notification answers check the room
 When the server finds less than 5% room left to give for an ask, its notification SHALL show "Not enough room left to give" instead of the Yes action. A Yes from a notification SHALL be checked against the room on the server like any approval.
 

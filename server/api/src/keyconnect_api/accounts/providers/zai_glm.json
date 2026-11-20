@@ -1,11 +1,10 @@
 {
   "id": "zai_glm",
-  "version": 2,
+  "version": 3,
   "name": "Z.ai GLM",
   "family": "zai",
   "login": "api_key",
   "plan": "subscription_window",
-  "defaultFeeUsd": 15,
   "deployment": {
     "modelInfo": {"supports_reasoning": true},
     "modelPrefix": "zai",

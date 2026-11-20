@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Account, AccountCredential, Gift, QuotaSnapshot, User
-from . import quota, service, store
+from . import definitions, quota, service, store
 
 WINDOW_LABEL = {"5h": "every 5 hours", "1d": "every day", "7d": "every week", "1mo": "every month"}
 WINDOW_ORDER = list(WINDOW_LABEL)
@@ -59,11 +59,21 @@ async def _listed(session: AsyncSession, *where: Any) -> list[Account]:
     return list((await session.execute(q)).scalars())
 
 
-def _base(a: Account, windows: list[dict[str, Any]]) -> dict[str, Any]:
+async def provider_names(session: AsyncSession, provider_ids: set[str]) -> dict[str, str]:
+    """Provider display names ("Claude") by id; an unknown id shows as itself."""
+    out = {}
+    for pid in provider_ids:
+        d = await definitions.active(session, pid)
+        out[pid] = d.name if d is not None else pid
+    return out
+
+
+def _base(a: Account, windows: list[dict[str, Any]], names: dict[str, str]) -> dict[str, Any]:
     return {
         "id": a.id,
         "label": a.label,
         "provider": a.provider_id,
+        "provider_name": names.get(a.provider_id, a.provider_id),
         "family": a.family,
         "plan": a.plan,
         "status": api_status(a),
@@ -83,6 +93,7 @@ async def own(session: AsyncSession, user_id: str) -> list[dict[str, Any]]:
         for g in (await session.execute(q)).scalars():
             gifts[g.account_id].append(g)
     people = await _people(session, {g.receiver_id for gs in gifts.values() for g in gs})
+    names = await provider_names(session, {a.provider_id for a in accounts})
     rules: dict[str | None, dict[str, Any]] = {}
     out = []
     for a in accounts:
@@ -100,13 +111,17 @@ async def own(session: AsyncSession, user_id: str) -> list[dict[str, Any]]:
         longest = max((w["window"] for w in ws if w["window"] in WINDOW_LABEL), key=WINDOW_ORDER.index, default="7d")
         out.append(
             {
-                **_base(a, ws),
+                **_base(a, ws, names),
                 "paused_by": a.paused_by if a.status == "paused" else None,
                 "left_pct": 100 - max(known) if known else None,
                 "leftovers_enabled": a.leftovers_enabled,
                 "limit_min_pct": lo,
                 "limit_max_pct": hi,
                 "weekly_budget_usd": a.weekly_budget_usd,
+                "plan_name": a.plan_name or None,
+                "fee_usd": a.subscription_fee_usd,
+                "fee_by_owner": a.fee_by_owner,
+                "provider_email": a.provider_email,
                 "gifts_given": [
                     {
                         "gift_id": g.id,
@@ -130,4 +145,5 @@ async def group(session: AsyncSession, group_id: str, account_id: uuid.UUID | No
     accounts = await _listed(session, *where)
     wins = await _windows(session, [a.id for a in accounts])
     people = await _people(session, {a.owner_id for a in accounts})
-    return [{**_base(a, wins.get(a.id, [])), "owner": people[a.owner_id]} for a in accounts]
+    names = await provider_names(session, {a.provider_id for a in accounts})
+    return [{**_base(a, wins.get(a.id, []), names), "owner": people[a.owner_id]} for a in accounts]

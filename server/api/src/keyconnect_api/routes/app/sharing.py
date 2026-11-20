@@ -38,7 +38,8 @@ class SharingSettings(StrictBody):
 class GiftOut(BaseModel):
     gift_id: uuid.UUID
     account_id: uuid.UUID
-    account_label: str
+    account_label: str  # the owner's account name
+    provider_name: str  # "Claude"
     giver: Person
     receiver: Person
     amount: Decimal
@@ -73,7 +74,8 @@ class QueueOrder(StrictBody):
 
 class AskableAccount(BaseModel):
     account_id: uuid.UUID
-    label: str
+    label: str  # the owner's account name
+    provider_name: str  # "Claude"
     owner: Person
     unit: Unit
     window_label: str
@@ -92,7 +94,8 @@ class AskCreate(StrictBody):
 class AskOut(BaseModel):
     ask_id: uuid.UUID
     account_id: uuid.UUID
-    account_label: str
+    account_label: str  # the owner's account name
+    provider_name: str  # "Claude"
     asker: Person
     owner: Person
     amount: Decimal

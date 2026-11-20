@@ -280,6 +280,14 @@ The "Don't let others go over" slider SHALL range from the larger of 10% and the
 - **WHEN** the queue is "Gift from Ana, Own A, Gift from Kenji, Group's spare tokens" and own account B is connected
 - **THEN** the queue becomes "Gift from Ana, Own A, Own B, Gift from Kenji, Group's spare tokens"
 
+### Requirement: Short queue text
+The queue SHALL explain itself in one line, "Used top to bottom." (longer text only as its tooltip). Each item SHALL be titled with the account name and carry a short subtitle: "Your account", "Gift from <first name>" plus " · until <weekday>" (or " · until <month day>" a week or more away) when the gift ends, and "Always last" for the spare tokens. No usage text and no em-dashes.
+
+#### Scenario: Short queue text
+- **WHEN** Ana's queue holds her "Claude" (never used yet), Ben's gift "Work" ending on Friday and the spare tokens
+- **THEN** it reads "Used top to bottom." and the subtitles "Your account", "Gift from Ben · until Fri" and "Always last"
+- **AND** no "usage shows after your first request" text appears
+
 ### Requirement: Ended gifts leave the queue
 An ended gift SHALL leave the queue by itself and the app MUST tell the user.
 
@@ -429,27 +437,49 @@ The app SHALL open an authorize URL only if it uses https and no custom scheme. 
 - **WHEN** the provider redirects to `http://localhost:1455/auth/callback` and the browser connects to `[::1]:1455`
 - **THEN** the listener receives the redirect and the app posts the full redirect URL to the server
 
-### Requirement: Budget and fee at connect
-When connecting a dollar plan account the sheet SHALL ask for a weekly budget in dollars. For every plan it SHALL offer an optional monthly subscription fee prefilled from the provider definition, used only to show value this month beside the fee. A cleared fee is stored as no fee and no "value vs fee" line is shown.
+### Requirement: Budget and name at connect
+When connecting a dollar plan account the sheet SHALL ask for a weekly budget in dollars. It SHALL NOT ask for a monthly fee for any plan (subscription-accounts "Plan fee from the detected plan"). Every connect SHALL offer an optional "Name" whose placeholder is the default name ("Claude", or "Claude 2" when the user has "Claude"). A refused login SHALL show the server's message with the form ready to try again.
 
 #### Scenario: API key account
 - **WHEN** the user connects an OpenAI API key account
-- **THEN** the sheet asks for a weekly budget and the account is not saved without one
+- **THEN** the sheet asks for a weekly budget and the account is not saved without one, and no fee field is shown
 
-#### Scenario: Fee left empty
-- **WHEN** the user connects a Claude Max account and clears the fee field
-- **THEN** the account connects with no fee and the metrics show value this month with no "value vs fee" line
+#### Scenario: No fee field
+- **WHEN** Ben opens Connect and picks Claude
+- **THEN** the sheet shows the Name field and no fee field
 
+### Requirement: Second account of a provider at connect
+The sheet SHALL always list every provider. When the user already has an account of a provider whose login reuses the browser session, it SHALL show "To add another <provider> account, sign out of <site> in your browser first, or use another browser profile." A login refused for the user's own identity SHALL show "This <provider> account is already connected as '<name>'."
+
+#### Scenario: Second Claude account
+- **WHEN** Ben, who has "Claude", opens Connect and picks Claude
+- **THEN** the Name placeholder is "Claude 2" and the sign-out hint for claude.ai is shown
+- **AND** a login that returns the same identity shows "This Claude account is already connected as 'Claude'."
+
+### Requirement: Account card name
+Each own account card SHALL show the account name as its title, under it the provider with its plan and the provider email ("Claude · Max · ben@example.com") with the provider's initial as logo, and a rename button ("Rename <name>") that turns the title into a text box: Enter or Save saves, Escape cancels without hiding the popover, a refusal keeps the box open with the server's message. Other people's accounts SHALL show the provider under the name, never the email.
+
+#### Scenario: Inline rename
+- **WHEN** Ben clicks "Rename Work", types " Home " and presses Enter
+- **THEN** the account is renamed "Home" and the app shows "Renamed to Home"
+
+
+### Requirement: Plan fee in the account settings
+The expanded card of a subscription account SHALL offer "Plan fee per month (optional)". When the fee comes from the plan the field is empty, its placeholder is the detected price and its hint "From your <plan> plan. Enter what you pay if it differs."; an owner's fee shows with "Set by you. Clear it to use the plan's price.". Save sends it; clearing it returns to the plan's price.
+
+#### Scenario: Plan fee
+- **WHEN** Ben's Claude Max card shows the plan fee placeholder 100.00 and he saves 80
+- **THEN** the fee is $80 and Metrics show "for $80.00 fee"
 
 ### Requirement: Weekly budget and fee values
-The weekly budget SHALL be whole dollars from $1 to $100,000; an empty, 0, negative, fractional or larger value MUST be refused. The fee SHALL be $0 or more with cents allowed, or empty for no fee.
+The weekly budget SHALL be whole dollars from $1 to $100,000; an empty, 0, negative, fractional or larger value MUST be refused. The plan fee (account settings only) SHALL be $0 to $100,000 with cents allowed, or empty for the plan's price.
 
 #### Scenario: Budget bounds
 - **WHEN** the user enters a weekly budget of $0, $1, $100,000, $100,001 and $12.50
 - **THEN** only $1 and $100,000 are accepted
 
 #### Scenario: Fee with cents
-- **WHEN** the user enters a fee of $19.99
+- **WHEN** the user enters a plan fee of $19.99 in the account's settings
 - **THEN** the account is saved with a fee of $19.99
 
 ### Requirement: Loopback port in use
@@ -558,7 +588,7 @@ CI SHALL build the app for every platform, sign it where the signing secrets exi
 - **THEN** each macOS app passes `codesign --verify --deep --strict`, declares a minimum macOS no higher than 11 and starts from its DMG; the AppImage and .deb start on Ubuntu 22.04; the Windows Setup.exe installs silently with the KeyConnect name and version, starts, uninstalls cleanly and upgrades an install of the previous release
 
 ### Requirement: Screens not drawn in the mockup
-Screens the specs define but the app mockup does not draw SHALL follow the spec text and reuse the mockup's components and tokens (D13 exceptions): the port-busy message, the .deb update message, the version mismatch message, the weekly budget and fee fields, "Usage unknown, shared use paused", the ask-limit messages, "Paused by an admin" and the device label field. Mockup data rows no spec defines are illustrative only.
+Screens the specs define but the app mockup does not draw SHALL follow the spec text and reuse the mockup's components and tokens (D13 exceptions): the port-busy message, the .deb update message, the version mismatch message, the weekly budget and name fields, the plan fee field, "Usage unknown, shared use paused", the ask-limit messages, "Paused by an admin" and the device label field. Mockup data rows no spec defines are illustrative only.
 
 #### Scenario: Version mismatch screen
 - **WHEN** the app shows "Your server and app versions don't match"
@@ -566,4 +596,4 @@ Screens the specs define but the app mockup does not draw SHALL follow the spec 
 
 #### Scenario: Budget field at connect
 - **WHEN** the user connects an API key account
-- **THEN** the weekly budget and fee fields use the mockup's existing form field component
+- **THEN** the weekly budget and name fields use the mockup's existing form field component

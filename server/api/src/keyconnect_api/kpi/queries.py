@@ -627,6 +627,7 @@ async def people(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:
 async def accounts(s: AsyncSession, r: aioredis.Redis, scope: Scope, w: Window, now: float) -> dict[str, Any]:
     """Accounts in scope (me: own; group: the group's; all: every one) with ledger windows, split and spend; the
     value this month at list price from `request_events`."""
+    from ..accounts.views import provider_names
     from . import ledger
 
     q = (
@@ -646,6 +647,7 @@ async def accounts(s: AsyncSession, r: aioredis.Redis, scope: Scope, w: Window, 
         )
         value = dict((await s.execute(vq)).all())
     live = await ledger.accounts(r, [str(i) for i in ids], int(now * 1000)) if ids else {}
+    providers = await provider_names(s, {a.provider_id for a, _ in rows})
     out = []
     for a, name in rows:
         led = live.get(str(a.id), {"windows": [], "spend_7d": 0.0})
@@ -654,6 +656,7 @@ async def accounts(s: AsyncSession, r: aioredis.Redis, scope: Scope, w: Window, 
             {
                 "id": a.id,
                 "label": a.label,
+                "provider_name": providers[a.provider_id],
                 "owner": {"user_id": a.owner_id, "name": name or a.owner_id},
                 "plan": a.plan,
                 "status": a.status,

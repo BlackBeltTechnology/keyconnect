@@ -246,8 +246,8 @@ A newly connected account SHALL belong to the connecting user and their group an
 - **AND** the owner's next request for an `anthropic/` model can be served by the new account
 - **AND** no other group member's request is served by it
 
-### Requirement: Weekly budget and subscription fee at connect
-The server MUST NOT save a `metered` or `prepaid` account without a weekly budget in whole dollars from $1 to $100,000 (see `quota`); an empty, zero, negative, fractional or larger budget SHALL be refused. A fee SHALL be at least $0, cents allowed. Every account SHALL take an optional monthly subscription fee, defaulting to the value in the provider definition, used only to show value this month beside the fee (see `usage-kpis`). With no fee there SHALL be no "value vs fee" line.
+### Requirement: Weekly budget at connect
+The server MUST NOT save a `metered` or `prepaid` account without a weekly budget in whole dollars from $1 to $100,000 (see `quota`); an empty, zero, negative, fractional or larger budget SHALL be refused. Connecting SHALL NOT ask for a monthly subscription fee for any plan; a fee an older app still sends SHALL be ignored, never stored and never refused (the fee comes from the detected plan, see "Plan fee from the detected plan").
 
 #### Scenario: Budget missing
 - **WHEN** a client connects an OpenAI API key account without a weekly budget
@@ -258,14 +258,72 @@ The server MUST NOT save a `metered` or `prepaid` account without a weekly budge
 - **THEN** the server refuses each and no account is created
 - **AND** a budget of $1 or of $100,000 is accepted
 
-#### Scenario: Fee from the provider definition
-- **WHEN** a user connects a Claude Max account and leaves the fee field as prefilled from the provider definition
-- **THEN** the account stores that fee
+#### Scenario: Fee sent by an older app
+- **WHEN** an older app connects a DeepSeek key with a weekly budget of $10 and a fee of $19.99 (or of -$1)
+- **THEN** the account is created with no fee
 
-#### Scenario: Fee cleared
-- **WHEN** a user connects a Claude Max account with the fee field cleared
-- **THEN** the account connects with no fee and is gated exactly as with a fee
-- **AND** its usage shows no "value vs fee" line
+### Requirement: Plan fee from the detected plan
+The monthly fee of an account SHALL come from the plan the provider login reports, through a plan to USD-per-month table in the provider definition (`plans`: where the login tells the plan, plan names, US list prices billed monthly, pricing page and check date). An unlisted plan, a plan without a single price or a failed detection SHALL leave the fee unknown and SHALL NOT block the connect. Signing in again SHALL read the plan again.
+
+#### Scenario: Claude Max priced from the profile
+- **WHEN** Ben connects a Claude account whose profile says `default_claude_max_5x`
+- **THEN** the account's plan is "Max" and its fee is $100
+- **AND** Metrics show "Value this month" with "for $100.00 fee"
+
+#### Scenario: Unknown plan
+- **WHEN** Ben connects a ChatGPT Pro account, or the Claude profile call fails
+- **THEN** the account connects with no fee and Metrics show "Value this month" without a fee line
+
+### Requirement: Plan price tables
+In v1 the definitions SHALL price: Claude from the OAuth profile `organization.rate_limit_tier` (Pro $20, Max $100, Ultra $200); ChatGPT from the access token claim `chatgpt_plan_type` (Go $8, Plus $20; Pro has several prices and stays unknown); Gemini from Code Assist `loadCodeAssist` (AI Pro $19.99; AI Ultra unknown). Other providers have no table and an unknown fee.
+
+#### Scenario: ChatGPT Plus
+- **WHEN** Ben connects a ChatGPT account whose token says `plus`
+- **THEN** the account's plan is "Plus" and its fee is $20
+
+### Requirement: Owner plan fee
+The owner MAY set the fee later in the account's settings ("Plan fee", $0 to $100,000 with cents); detection SHALL NOT overwrite it, and clearing it SHALL return to the detected price or unknown. Accounts connected before plan detection SHALL have their plan read once: a fee equal to the default the connect sheet used to prefill (Claude, ChatGPT, Gemini $20, Copilot $10, Kimi $19, Z.ai GLM $15) SHALL be replaced by the detected price or unknown; any other fee is kept as the owner's.
+
+#### Scenario: Owner corrects the fee
+- **WHEN** Ben sets the plan fee of his Claude Max account to $90.50, signs in again, then clears the field
+- **THEN** the fee is $90.50 after the sign-in and $100 again after clearing
+
+#### Scenario: Prefilled default replaced
+- **WHEN** an account connected before plan detection has the prefilled fee $20 and its Claude profile says `default_claude_max_20x`
+- **THEN** its fee becomes $200; an account with a typed fee of $90 keeps $90
+
+### Requirement: Account names
+Every account SHALL have a name (`label`), its title wherever it appears: own cards and queue, asks and gifts, notifications, the web client, KPIs and LiteLLM `model_info.kc_label`. A new account SHALL get the name chosen at connect, else the provider name numbered from 2 when the owner has it ("Claude", "Claude 2"); never the provider email. The provider (with its plan) SHALL show under the name; the provider email only to the owner.
+
+#### Scenario: Default names
+- **WHEN** Ben connects two Claude accounts without choosing names
+- **THEN** they are named "Claude" and "Claude 2", and neither name contains the provider email
+
+### Requirement: Rename an account
+The owner MAY rename an account (inline on its card): names are trimmed, 1 to 40 characters, without control or invisible formatting characters, unique per owner without regard to case. A rename SHALL reach `kc_label` and every view. Sentences for other people SHALL write a chosen name with its provider ("Ben's 'Work' (Claude)") and a default name as is ("Ben's Claude 2").
+
+#### Scenario: Rename
+- **WHEN** Ben renames "Claude 2" to " Work " and then tries to rename "Claude" to "work"
+- **THEN** the first is saved as "Work" and the second is refused with "You already have an account named 'Work'."
+
+### Requirement: Several accounts of one provider
+A person SHALL be able to connect several accounts of one provider; the connect sheet SHALL always offer every provider. Before a second login of a provider that reuses the browser session (Claude on claude.ai, ChatGPT on chatgpt.com) the sheet SHALL show the sign-out hint; a provider with an account chooser (Google `prompt=select_account consent`) SHALL show it on every login instead.
+
+#### Scenario: Second Claude account, same browser session
+- **WHEN** Ben, who has "Claude" connected, connects Claude again and the browser signs in with the same claude.ai session
+- **THEN** the sheet shows "This Claude account is already connected as 'Claude'. To add another one, sign out of claude.ai in your browser first, or use another browser profile."
+- **AND** no second account is created
+
+#### Scenario: Second Claude account, another identity
+- **WHEN** Ben signs out of claude.ai and connects Claude again with another Claude account
+- **THEN** the account is created as "Claude 2"
+
+### Requirement: Same identity connected again
+When a login returns an identity the same person already connected, the answer SHALL name the account: "This Claude account is already connected as '<name>'." plus "To add another one, sign out of claude.ai in your browser first, or use another browser profile." (chooser providers: "To add another one, choose a different account when you sign in."). An identity connected by someone else SHALL keep "This account can't be connected here".
+
+#### Scenario: Someone else's identity
+- **WHEN** Priya connects the Claude account Ben already connected
+- **THEN** she sees "This account can't be connected here" and not Ben's account name
 
 ### Requirement: Credentials encrypted and never returned
 Provider tokens and API keys SHALL be encrypted at rest in the KeyConnect database and MUST NOT be returned by any KeyConnect API after they are stored, including to their owner. Tokens MUST NOT be kept in any file-based token store that refreshes on its own.

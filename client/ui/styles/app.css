@@ -74,6 +74,11 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3); }
 .row-btn { width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; border-radius: var(--radius-lg); }
 .row-btn:hover { background: var(--surface-2); }
+/* card head: the toggle row plus a rename button beside it; the inline rename box */
+.row-head { display: flex; align-items: center; }
+.row-head .row-btn { flex: 1; min-width: 0; }
+.row-head > .btn { margin-right: var(--space-2); }
+.row .input.rename { width: 100%; }
 .grow { flex: 1; min-width: 0; }
 .title { font-weight: var(--weight-medium); font-size: var(--text-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sub { font-size: var(--text-xs); color: var(--text-muted); }

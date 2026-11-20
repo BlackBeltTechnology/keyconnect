@@ -27,6 +27,39 @@
         "title": "Access",
         "type": "object"
       },
+      "AccountPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "fee_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Usd"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "title": "AccountPatch",
+        "type": "object"
+      },
       "AccountQuota": {
         "properties": {
           "fee_usd": {
@@ -62,6 +95,10 @@
               "unlimited"
             ],
             "title": "Plan",
+            "type": "string"
+          },
+          "provider_name": {
+            "title": "Provider Name",
             "type": "string"
           },
           "spend_7d_usd": {
@@ -113,6 +150,7 @@
         "required": [
           "id",
           "label",
+          "provider_name",
           "owner",
           "plan",
           "status",
@@ -170,6 +208,10 @@
             "title": "Provider",
             "type": "string"
           },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
           "sharing_enabled": {
             "title": "Sharing Enabled",
             "type": "boolean"
@@ -198,6 +240,7 @@
           "id",
           "label",
           "provider",
+          "provider_name",
           "family",
           "owner",
           "plan",
@@ -247,7 +290,6 @@
           "fee_usd": {
             "anyOf": [
               {
-                "minimum": 0.0,
                 "type": "number"
               },
               {
@@ -266,6 +308,18 @@
             "maxProperties": 20,
             "title": "Fields",
             "type": "object"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           },
           "provider_id": {
             "maxLength": 100,
@@ -507,6 +561,10 @@
           "owner": {
             "$ref": "#/components/schemas/Person"
           },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
           "room_ok": {
             "anyOf": [
               {
@@ -546,6 +604,7 @@
           "ask_id",
           "account_id",
           "account_label",
+          "provider_name",
           "asker",
           "owner",
           "amount",
@@ -583,6 +642,10 @@
           "owner": {
             "$ref": "#/components/schemas/Person"
           },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
           "reason": {
             "anyOf": [
               {
@@ -610,6 +673,7 @@
         "required": [
           "account_id",
           "label",
+          "provider_name",
           "owner",
           "unit",
           "window_label",
@@ -1176,6 +1240,10 @@
             ],
             "title": "Left Pct"
           },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
           "receiver": {
             "$ref": "#/components/schemas/Person"
           },
@@ -1226,6 +1294,7 @@
           "gift_id",
           "account_id",
           "account_label",
+          "provider_name",
           "giver",
           "receiver",
           "amount",
@@ -1691,7 +1760,6 @@
           "fee_usd": {
             "anyOf": [
               {
-                "minimum": 0.0,
                 "type": "number"
               },
               {
@@ -1702,6 +1770,18 @@
               }
             ],
             "title": "Fee Usd"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           },
           "provider_id": {
             "maxLength": 100,
@@ -2420,6 +2500,21 @@
       },
       "OwnAccount": {
         "properties": {
+          "fee_by_owner": {
+            "title": "Fee By Owner",
+            "type": "boolean"
+          },
+          "fee_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Usd"
+          },
           "gifts_given": {
             "items": {
               "$ref": "#/components/schemas/GiftGiven"
@@ -2511,8 +2606,34 @@
             "title": "Plan",
             "type": "string"
           },
+          "plan_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Name"
+          },
           "provider": {
             "title": "Provider",
+            "type": "string"
+          },
+          "provider_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Email"
+          },
+          "provider_name": {
+            "title": "Provider Name",
             "type": "string"
           },
           "sharing_enabled": {
@@ -2554,6 +2675,7 @@
           "id",
           "label",
           "provider",
+          "provider_name",
           "plan",
           "status",
           "paused_by",
@@ -2565,6 +2687,10 @@
           "limit_min_pct",
           "limit_max_pct",
           "weekly_budget_usd",
+          "plan_name",
+          "fee_usd",
+          "fee_by_owner",
+          "provider_email",
           "gifts_given"
         ],
         "title": "OwnAccount",
@@ -2838,17 +2964,6 @@
       },
       "Provider": {
         "properties": {
-          "default_fee_usd": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default Fee Usd"
-          },
           "device_code_fallback": {
             "title": "Device Code Fallback",
             "type": "boolean"
@@ -2920,6 +3035,17 @@
             "title": "Plan",
             "type": "string"
           },
+          "sign_in_site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign In Site"
+          },
           "straightforward": {
             "title": "Straightforward",
             "type": "boolean"
@@ -2931,7 +3057,6 @@
           "family",
           "login",
           "plan",
-          "default_fee_usd",
           "needs_weekly_budget",
           "device_code_fallback",
           "generated",
@@ -2939,7 +3064,8 @@
           "needs_base_url",
           "key_hint",
           "model_count",
-          "fields"
+          "fields",
+          "sign_in_site"
         ],
         "title": "Provider",
         "type": "object"
@@ -3552,6 +3678,68 @@
           }
         },
         "summary": "Disconnect",
+        "tags": [
+          "app"
+        ]
+      },
+      "patch": {
+        "description": "Owner only: the account name (`label`, used wherever the account appears; 409 when the owner has it) and\nthe plan fee (`fee_usd`; null: back to the detected plan's price). At least one of them.",
+        "operationId": "rename_account_api_app_accounts__account_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Rename Account",
         "tags": [
           "app"
         ]

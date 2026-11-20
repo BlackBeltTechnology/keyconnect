@@ -24,7 +24,19 @@ from .. import audit
 from ..db.models import Account, AccountCredential, PendingLogin, User
 from ..errors import Code, KeyConnectError
 from ..litellm_admin.client import LiteLLMError
-from . import allowlist, connect_form, definitions, deployments, keycheck, oauth, refresh, schedule, store
+from . import (
+    allowlist,
+    connect_form,
+    definitions,
+    deployments,
+    keycheck,
+    naming,
+    oauth,
+    plans,
+    refresh,
+    schedule,
+    store,
+)
 from .definitions import Definition
 from .service import Deps
 
@@ -70,8 +82,9 @@ def _dt(t: float) -> datetime:
     return datetime.fromtimestamp(t, UTC)
 
 
-def validate_money(d: Definition, weekly_budget_usd: Any, fee_usd: Any) -> tuple[int | None, Decimal | None]:
-    """Budget: whole dollars 1..100,000, required for dollar plans; fee >= 0 with cents (G11)."""
+def validate_budget(d: Definition, weekly_budget_usd: Any) -> int | None:
+    """Budget: whole dollars 1..100,000, required for dollar plans (G11). No fee at connect: it comes from the
+    detected plan (`plans`); a fee an older app still sends is ignored."""
     budget = None
     if d.needs_weekly_budget:
         if weekly_budget_usd is None or isinstance(weekly_budget_usd, bool):
@@ -83,12 +96,7 @@ def validate_money(d: Definition, weekly_budget_usd: Any, fee_usd: Any) -> tuple
         if b != b.to_integral_value() or not 1 <= b <= 100_000:
             raise _bad("Enter a weekly budget in whole dollars from $1 to $100,000.")
         budget = int(b)
-    fee = None
-    if fee_usd is not None:
-        fee = Decimal(str(fee_usd))
-        if fee < 0 or fee != fee.quantize(Decimal("0.01")):
-            raise _bad("The subscription fee must be $0 or more.")
-    return budget, fee
+    return budget
 
 
 async def _definition(session: AsyncSession, provider_id: str) -> Definition:
@@ -112,10 +120,12 @@ async def start(
     group_id: str,
     provider_id: str,
     account_id: uuid.UUID | None = None,
-    fee_usd: Decimal | None = None,
+    fee_usd: Decimal | None = None,  # ignored (older apps): the fee comes from the detected plan
     use_device_code: bool = False,
+    label: str | None = None,
 ) -> Started:
     now = deps.now()
+    name = None if label is None else naming.clean(label)
     async with deps.sessions() as session, session.begin():
         d = await _definition(session, provider_id)
         if d.login == "api_key":
@@ -126,12 +136,15 @@ async def start(
             acc = await store.load(session, account_id)
             if acc is None or acc.owner_id != user_id or acc.provider_id != provider_id or acc.status in store.GONE:
                 raise _bad("Account not found", 404, Code.NOT_FOUND)
-        _, fee = validate_money(d, None, fee_usd)
         # one user's starts are serialized so the 3-pending limit holds under parallel calls
         await session.execute(select(User.id).where(User.id == user_id).with_for_update())
         if await _pending_count(session, user_id, _dt(now)) >= MAX_PENDING:
             raise _bad("You already have 3 sign-ins in progress. Finish or cancel one first.", 409, Code.CONFLICT)
-        options = {"fee_usd": None if fee is None else str(fee), "group_id": group_id}
+        if name is not None:
+            await naming.check_free(session, user_id, name)
+        options: dict[str, Any] = {"group_id": group_id}
+        if name is not None:
+            options["label"] = name
         login = PendingLogin(
             id=uuid.uuid4(),
             user_id=user_id,
@@ -347,10 +360,12 @@ async def _dup_attempt(deps: Deps, session: AsyncSession, user_id: str, d: Defin
     return None
 
 
-async def _duplicate(deps: Deps, session: AsyncSession, login: PendingLogin, d: Definition) -> None:
-    """Generic answer, audited; the 6th within a rolling hour is HTTP 429 (G6)."""
+async def _duplicate(
+    deps: Deps, session: AsyncSession, login: PendingLogin, d: Definition, message: str = DUPLICATE
+) -> None:
+    """Generic answer (the owner's own account: named), audited; the 6th within a rolling hour is HTTP 429 (G6)."""
     retry = await _dup_attempt(deps, session, login.user_id, d)
-    _fail(login, DUPLICATE)
+    _fail(login, message)
     if retry:
         login.options = {**login.options, "retry_after": retry}  # 429 raised after the audit row commits
 
@@ -371,26 +386,23 @@ async def _credential_for(
 async def complete(deps: Deps, session: AsyncSession, d: Definition, login: PendingLogin, t: oauth.TokenSet) -> None:
     """Login finished at the provider: re-login or a new account. Marks the login done/failed."""
     try:
-        provider_account_id = await deps.provider.account_id(d, t)
+        provider_account_id, email = await deps.provider.identity(d, t)
         payload, deploy_key, expires_at, api_base = await _credential_for(deps, d, t)
     except oauth.ProviderError as e:
         log.warning("login completion failed for %s: %s", d.id, e.kind)
         _fail(login, FAILED)
         return
     if login.account_id is not None:
-        await _relogin(deps, session, d, login, provider_account_id, payload, deploy_key, expires_at)
+        await _relogin(deps, session, d, login, provider_account_id, payload, deploy_key, expires_at, t, email)
         return
     await _retire_removed(deps, session, d, login.user_id, provider_account_id)
-    taken = await session.execute(
-        select(Account.id).where(
-            Account.family == d.family,
-            Account.provider_account_id == provider_account_id,
-            Account.status.notin_(store.GONE),
-        )
-    )
-    if taken.first() is not None:
-        await _duplicate(deps, session, login, d)
+    taken = await _taken(session, d, provider_account_id)
+    if taken is not None:
+        await _duplicate(deps, session, login, d, _dup_message(d, login.user_id, taken))
         return
+    plan_name, fee = await plans.detect(deps, d, t.access, t.raw.get("id_token"))
+    await naming.lock_owner(session, login.user_id)
+    label = await naming.free(session, login.user_id, login.options.get("label") or d.name)
     try:
         async with session.begin_nested():
             acc = await create_account(
@@ -405,9 +417,12 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
                 expires_at=expires_at,
                 refresh_lifetime_s=_refresh_lifetime(d, t),
                 api_base=api_base,
-                fee_usd=Decimal(login.options["fee_usd"]) if login.options.get("fee_usd") else None,
+                fee_usd=fee,
                 budget=None,
+                label=label,
+                plan_name=plan_name,
             )
+            acc.provider_email = email
     except IntegrityError:  # the same provider account finished at the same moment elsewhere
         await _duplicate(deps, session, login, d)
         return
@@ -436,6 +451,23 @@ async def _retire_removed(
         await store.mirror(deps.redis, old, None)
 
 
+async def _taken(session: AsyncSession, d: Definition, provider_account_id: str) -> tuple[str, str] | None:
+    """(owner, label) of the live account with this provider identity, if any."""
+    q = select(Account.owner_id, Account.label).where(
+        Account.family == d.family,
+        Account.provider_account_id == provider_account_id,
+        Account.status.notin_(store.GONE),
+    )
+    row = (await session.execute(q.limit(1))).first()
+    return None if row is None else (row[0], row[1])
+
+
+def _dup_message(d: Definition, user_id: str, taken: tuple[str, str]) -> str:
+    """The owner's own account is named (with the sign-out hint); someone else's stays generic (G6)."""
+    owner, label = taken
+    return naming.same_identity(d, label) if owner == user_id else DUPLICATE
+
+
 def _refresh_lifetime(d: Definition, t: oauth.TokenSet) -> int | None:
     v = t.raw.get("refresh_token_expires_in")
     return int(v) if v else d.refresh.refresh_token_lifetime_s
@@ -458,6 +490,8 @@ async def create_account(
     budget: int | None,
     extra: dict[str, str] | None = None,
     initial: tuple[list[str], str | None] | None = None,
+    label: str | None = None,
+    plan_name: str = "",
 ) -> Account:
     now = deps.now()
     aid = uuid.uuid4()
@@ -471,7 +505,7 @@ async def create_account(
         provider_version=d.version,
         family=d.family,
         plan=d.plan,
-        label=d.name,
+        label=label or d.name,
         provider_account_id=provider_account_id,
         status="active",
         deployment_id=dep_id,
@@ -480,6 +514,7 @@ async def create_account(
         models_checked_at=_dt(now),
         weekly_budget_usd=budget,
         subscription_fee_usd=fee_usd,
+        plan_name=plan_name,
         sharing_enabled=False,
         limit_pct=await store.default_limit(session, group_id, d.id, d.family, d.plan),
         leftovers_enabled=False,
@@ -508,6 +543,7 @@ async def create_account(
         status="active",
         models=models,
         token_expires_ms=store.ms(cred.access_expires_at),
+        label=acc.label,
     )
     await deployments.create(session, deps.litellm, dep_id, deployments.new_body(d, deploy_key, info, api_base, extra))
     await store.mirror(deps.redis, acc, cred)
@@ -538,6 +574,8 @@ async def _relogin(
     payload: dict[str, Any],
     deploy_key: str,
     expires_at: float | None,
+    t: oauth.TokenSet,
+    email: str | None = None,
 ) -> None:
     assert login.account_id is not None
     acc = await store.load(session, login.account_id, lock=True)
@@ -547,6 +585,8 @@ async def _relogin(
     if acc.provider_account_id != provider_account_id:
         _fail(login, DIFFERENT)
         return
+    plans.apply(acc, *await plans.detect(deps, d, t.access, t.raw.get("id_token")))  # the plan may have changed
+    acc.provider_email = email or acc.provider_email
     cred = await session.get(AccountCredential, acc.id, with_for_update=True)
     now = deps.now()
     blob, key_id = deps.ring.seal_json(payload)
@@ -587,6 +627,7 @@ async def connect_api_key(
     values: dict[str, Any],
     weekly_budget_usd: Any,
     fee_usd: Any,
+    label: str | None = None,
 ) -> Account:
     """A pasted credential: the provider's form fields (one API key, or LiteLLM's credential params), checked with
     one cheap call through LiteLLM (`keycheck`), then one wildcard deployment like every API-key account."""
@@ -594,7 +635,11 @@ async def connect_api_key(
         d = await _definition(session, provider_id)
     if d.login != "api_key":
         raise _bad("This provider connects by signing in.")
-    budget, fee = validate_money(d, weekly_budget_usd, fee_usd)
+    budget = validate_budget(d, weekly_budget_usd)  # `fee_usd` ignored (older apps)
+    name = None if label is None else naming.clean(label)
+    if name is not None:
+        async with deps.sessions() as session:
+            await naming.check_free(session, user_id, name)
     try:
         c = await connect_form.check(d, values, deps.base_hosts(), deps.resolver)
     except connect_form.FormError as e:
@@ -618,14 +663,12 @@ async def connect_api_key(
     if c.endpoint:
         payload["endpoint"] = c.endpoint
     async with deps.sessions() as session, session.begin():
-        taken = await session.execute(
-            select(Account.id).where(
-                Account.family == d.family, Account.provider_account_id == ident, Account.status.notin_(store.GONE)
-            )
-        )
-        if taken.first() is not None:  # generic, audited, rate-limited like the OAuth path (D6)
+        taken = await _taken(session, d, ident)
+        if taken is not None:  # generic (the owner's own: named), audited, rate-limited like the OAuth path (D6)
             retry = await _dup_attempt(deps, session, user_id, d)
+            message = _dup_message(d, user_id, taken)
         else:
+            await naming.lock_owner(session, user_id)
             try:
                 return await create_account(
                     deps,
@@ -639,10 +682,11 @@ async def connect_api_key(
                     expires_at=None,
                     refresh_lifetime_s=None,
                     api_base=None,
-                    fee_usd=fee,
+                    fee_usd=None,
                     budget=budget,
                     extra=extra,
                     initial=initial,
+                    label=await naming.free(session, user_id, name or d.name),
                 )
             except LiteLLMError as e:
                 raise _bad("The gateway did not accept the account. Try again.", 503, Code.UNAVAILABLE) from e
@@ -650,4 +694,4 @@ async def connect_api_key(
         raise KeyConnectError(
             429, Code.RATE_LIMITED, "Too many attempts. Try again later.", {"Retry-After": str(retry)}
         )
-    raise _bad(DUPLICATE, 409, Code.CONFLICT)
+    raise _bad(message, 409, Code.CONFLICT)

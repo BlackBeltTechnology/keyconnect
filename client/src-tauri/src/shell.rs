@@ -663,10 +663,14 @@ fn raise_notification(app: &AppHandle, ev: &crate::api::EventOut) {
                 .get("window_label")
                 .and_then(Value::as_str)
                 .unwrap_or("week");
-            b.body(format!(
-                "{} said yes. You get {amt} every {window}. It's number {pos} in your queue.",
-                name("owner")
-            ))
+            // the server's text names the account ("You get 20% of 'Work' (Claude) every week. ...")
+            match d.get("text").and_then(Value::as_str) {
+                Some(text) => b.body(format!("{} said yes. {text}", name("owner"))),
+                None => b.body(format!(
+                    "{} said yes. You get {amt} every {window}. It's number {pos} in your queue.",
+                    name("owner")
+                )),
+            }
         }
         "ask.answered" => b.body(format!("{} said no.", name("owner"))),
         "login.expiring" | "login.needed" => {

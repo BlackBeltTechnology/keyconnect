@@ -1,11 +1,10 @@
 {
   "id": "claude",
-  "version": 1,
+  "version": 2,
   "name": "Claude",
   "family": "anthropic",
   "login": "browser",
   "plan": "subscription_window",
-  "defaultFeeUsd": 20,
   "oauth": {
     "authorizeUrl": "https://claude.ai/oauth/authorize",
     "tokenUrl": "https://platform.claude.com/v1/oauth/token",
@@ -26,6 +25,10 @@
     "path": [
       "account",
       "uuid"
+    ],
+    "emailPath": [
+      "account",
+      "email_address"
     ]
   },
   "refresh": {
@@ -50,10 +53,42 @@
       "anthropic-version": "2023-06-01"
     }
   },
+  "plans": {
+    "detect": {
+      "source": "url",
+      "url": "https://api.anthropic.com/api/oauth/profile",
+      "headers": {
+        "anthropic-beta": "oauth-2025-04-20"
+      },
+      "paths": [
+        [
+          "organization",
+          "rate_limit_tier"
+        ],
+        [
+          "organization",
+          "organization_type"
+        ]
+      ]
+    },
+    "names": {
+      "default_claude_max_20x": "Ultra",
+      "default_claude_max_5x": "Max",
+      "claude_pro": "Pro"
+    },
+    "pricesUsd": {
+      "Pro": 20,
+      "Max": 100,
+      "Ultra": 200
+    },
+    "pricesSource": "https://claude.com/pricing",
+    "pricesChecked": "2026-11-20"
+  },
   "unverified": [
     "refresh.refreshTokenLifetimeS",
     "quota.usageUrl",
     "quota.usageFormat",
-    "models.url"
+    "models.url",
+    "plans.detect"
   ]
 }

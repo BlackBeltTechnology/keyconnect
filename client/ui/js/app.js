@@ -10,7 +10,7 @@ const resolveTheme = (pref) => (pref === "system" ? (mqMore.matches ? "contrast"
 const NO_ROOM = "Not enough room left to give";
 const FIVE_ASKS = "You have 5 open asks. Wait for an answer first.";
 const state = {
-  status: null, screen: "accounts", step: 0, signin: "idle", setupError: "", open: {}, sheet: null, toast: null, draft: {},
+  status: null, screen: "accounts", step: 0, signin: "idle", setupError: "", open: {}, sheet: null, toast: null, draft: {}, rename: null,
   me: null, accounts: [], gifts: { received: [], given: [] }, queue: [], askable: [], asks: { incoming: [], outgoing: [] },
   providers: [], theme: localStorage.getItem("kc-app-theme-pref") || "system",
   prefs: { asks: true, answers: true, login_expiry: true, gift_almost_gone: false },
@@ -64,6 +64,29 @@ const sharingLine = (a) => {
 const limitBounds = (a) => ({ min: a.limit_min_pct ?? Math.max(10, Math.ceil((giftSum(a) - 1e-9) / 5) * 5), max: a.limit_max_pct ?? 80 });
 const say = (v, spare) => `Others can use your tokens until ${v}% are used. You are never stopped.${spare ? " Near the reset, others may also use what you likely won't." : ""}`;
 const openAsks = () => state.asks.outgoing.filter((o) => o.status === "open");
+// Names (subscription-accounts "Account names"): the name is the title; the provider (plan, the owner's email) under it.
+const meta = (a) => [a.provider_name, a.plan_name, a.provider_email].filter(Boolean).join(" · ");
+// In sentences for others, like the server: "Claude 2" as is, a chosen name with its provider ("'Work' (Claude)").
+const named = (label, provider) => {
+  const l = String(label || "").toLowerCase(); const p = String(provider || "").toLowerCase();
+  return !p || l === p || l.startsWith(`${p} `) ? label : `'${label}' (${provider})`;
+};
+// "until Fri" within a week, else "until Dec 3".
+const untilDay = (iso) => {
+  const d = new Date(iso);
+  return d - Date.now() < 6 * 86400e3 ? d.toLocaleDateString("en-US", { weekday: "short" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+};
+const DOLLAR_PLANS = ["metered", "prepaid"];
+const feeHint = (a) => (a.fee_by_owner ? "Set by you. Clear it to use the plan's price."
+  : a.plan_name && a.fee_usd != null ? `From your ${a.plan_name} plan. Enter what you pay if it differs.`
+    : "Enter what you pay to compare value in Metrics.");
+// Default name of the next account of a provider, like the server ("Claude", "Claude 2").
+const nextName = (p) => {
+  const have = new Set(state.accounts.map((a) => a.label.toLowerCase()));
+  if (!have.has(p.name.toLowerCase())) return p.name;
+  let n = 2; while (have.has(`${p.name} ${n}`.toLowerCase())) n += 1;
+  return `${p.name} ${n}`;
+};
 
 /** Usage of a window: split by who used it when the server sends it, else one bar; dynamic widths set after render. */
 const split = (a, w) => {
@@ -128,17 +151,26 @@ function tabs() {
 
 function ownRow(a) {
   const open = state.open[a.id]; const w = binding(a); const b = limitBounds(a);
-  const d = state.draft[a.id] || (state.draft[a.id] = { open: a.sharing_enabled, limit: a.limit_pct ?? b.max, spare: a.leftovers_enabled });
+  const d = state.draft[a.id] || (state.draft[a.id] = { open: a.sharing_enabled, limit: a.limit_pct ?? b.max, spare: a.leftovers_enabled, fee: a.fee_by_owner ? a.fee_usd ?? "" : "" });
   const gives = a.gifts_given || [];
   const sub = a.status === "needs_login" ? html`<span class="badge danger">${icon("alert-triangle")}Sign in again</span>`
     : a.paused_by === "admin" ? html`<span class="badge danger">${icon("alert-triangle")}Paused by an admin</span>`
     : usageUnknown(a) ? html`<span class="sub">Usage unknown, shared use paused</span>` : html`<span class="sub">${sharingLine(a)}</span>`;
-  return html`<div class="card">
-    <button class="row row-btn" data-action="toggle" data-arg="${a.id}" aria-expanded="${!!open}">
-      <span class="logo" aria-hidden="true">${short(a.label)}</span>
-      <span class="grow"><span class="title u-block">${a.label}</span>${sub}</span>
+  const logo = html`<span class="logo" aria-hidden="true">${short(a.provider_name || a.label)}</span>`;
+  const r = state.rename?.id === a.id ? state.rename : null;
+  const top = r ? html`<div class="row">${logo}<span class="grow">
+      <input class="input rename" id="rename-${a.id}" aria-label="Account name" maxlength="40" autocomplete="off" spellcheck="false" value="${r.value}" data-bind="rename">
+      ${r.error ? html`<p class="hint error" role="alert">${r.error}</p>` : ""}</span>
+      ${btn({ label: "Save", kind: "primary sm", action: "rename-save", arg: a.id, title: "Save name" })}${btn({ ic: "x", kind: "ghost sm", action: "rename-cancel", title: "Cancel rename" })}</div>`
+    : html`<div class="row-head"><button class="row row-btn" data-action="toggle" data-arg="${a.id}" aria-expanded="${!!open}">
+      ${logo}<span class="grow"><span class="title u-block">${a.label}</span><span class="sub u-block">${meta(a)}</span>${sub}</span>
       ${freeLine(a.left_pct, "left")}
-    </button>
+    </button>${btn({ ic: "pencil", kind: "ghost sm", action: "rename", arg: a.id, title: `Rename ${a.label}` })}</div>`;
+  const fee = DOLLAR_PLANS.includes(a.plan) ? "" : html`<div class="field"><label class="label" for="fee-${a.id}">Plan fee per month (optional)</label>
+      <input class="input" id="fee-${a.id}" inputmode="decimal" autocomplete="off" placeholder="${a.fee_by_owner ? "" : a.fee_usd ?? ""}" value="${d.fee}" data-bind="fee" data-arg="${a.id}" aria-describedby="fee-h-${a.id}">
+      <p class="hint" id="fee-h-${a.id}">${feeHint(a)}</p></div>`;
+  return html`<div class="card">
+    ${top}
     <div class="u-pad-bar">${split(a, w)}${w?.reset_at ? html`<p class="hint u-mt2px">New tokens in ${inTime(w.reset_at)}</p>` : ""}</div>
     ${open ? html`<div class="expand">
       <label class="kv u-center"><span class="u-text">Let my group use it</span><input type="checkbox" class="switch" ${d.open ? "checked" : ""} data-bind="open" data-arg="${a.id}"></label>
@@ -149,6 +181,7 @@ function ownRow(a) {
       <label class="kv u-start u-gap3"><span><span class="u-text u-block">Give away what I won't use</span><span class="hint">Just before new tokens arrive, others can use what's left over. You couldn't use it anyway.</span></span><input type="checkbox" class="switch" ${d.spare ? "checked" : ""} data-bind="spare" data-arg="${a.id}"></label>` : html`<p class="hint">Only you can use it. Turn this on to let people in ${group()} use some of your tokens.</p>`}
       ${shareable(a) && gives.length ? html`<div class="field"><span class="label">You give</span>
         ${gives.map((g) => html`<div class="kv u-center"><span class="u-text">${g.receiver.name} · ${amt(g.amount, g.unit)} ${every(g.window_label)}</span>${btn({ label: "Stop", kind: "ghost sm", action: "revoke", arg: `${a.id}:${g.gift_id}` })}</div>`)}</div>` : ""}
+      ${fee}
       <div class="actions">${btn({ label: "Disconnect", kind: "ghost sm danger-text", action: "disconnect", arg: a.id })}${btn({ label: "Save", kind: "primary sm", action: "save-share", arg: a.id })}</div>
     </div>` : ""}
   </div>`;
@@ -157,8 +190,8 @@ function ownRow(a) {
 function sharedRow(g) {
   const askable = state.askable.find((x) => x.account_id === g.account_id);
   return html`<div class="card"><div class="row u-pb0">
-      <span class="logo" aria-hidden="true">${short(g.account_label)}</span>
-      <span class="grow"><span class="title u-block">${g.account_label}</span><span class="sub">${first(g.giver.name)} gives you ${amt(g.amount, g.unit)} ${every(g.window_label)}</span></span>
+      <span class="logo" aria-hidden="true">${short(g.provider_name || g.account_label)}</span>
+      <span class="grow"><span class="title u-block">${g.account_label}</span><span class="sub">${g.provider_name ? `${g.provider_name} · ` : ""}${first(g.giver.name)} gives you ${amt(g.amount, g.unit)} ${every(g.window_label)}</span></span>
       ${freeLine(g.left_pct, "left for you")}</div>
     <div class="u-pad-bar">${myBar(g)}
       <div class="kv u-xs u-center"><span>You used ${amt(g.used_pct ?? 0, g.unit)}${g.reset_at ? ` · new tokens in ${inTime(g.reset_at)}` : ""}</span>${askable ? btn({ label: "Ask for more", kind: "ghost sm", action: "request", arg: g.account_id }) : ""}</div></div>
@@ -170,8 +203,8 @@ function otherRow(x) {
   const who = first(x.owner.name); const full = openAsks().length >= 5;
   const reason = full ? FIVE_ASKS : x.can_ask ? "" : x.reason === "Needs sign-in" ? `${who} needs to sign in again` : x.reason || "";
   return html`<div class="card"><div class="row">
-    <span class="logo" aria-hidden="true">${short(x.label)}</span>
-    <span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${x.owner.name}${reason ? ` · ${reason}` : ""}</span></span>
+    <span class="logo" aria-hidden="true">${short(x.provider_name || x.label)}</span>
+    <span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${[x.owner.name, x.provider_name, reason].filter(Boolean).join(" · ")}</span></span>
     ${pend ? html`<span class="badge accent">${icon("hourglass")}Asked for ${amt(pend.amount, pend.unit)}</span>`
       : btn({ label: `Ask ${who}`, kind: "sm", action: "request", arg: x.account_id, disabled: !x.can_ask || full })}
   </div></div>`;
@@ -182,16 +215,15 @@ function chainCard() {
   const row = (q, i) => {
     const own = q.kind === "own"; const a = own ? state.accounts.find((x) => x.id === q.account_id) : null;
     const g = own ? null : state.gifts.received.find((x) => x.gift_id === q.gift_id);
-    const name = own ? a?.label : g?.account_label;
-    const sub = own ? `Your account · ${a?.left_pct == null ? "usage shows after your first request" : `${Math.round(a.left_pct)}% left`}`
-      : g ? `${first(g.giver.name)} gives you ${amt(g.amount, g.unit)} ${every(g.window_label)} · ${g.ends_at ? `ends in ${inTime(g.ends_at)}` : "until stopped"}` : "";
-    return html`<li class="${q.new ? "fresh" : ""}"><span class="n">${i + 1}</span><span class="logo" aria-hidden="true">${short(name)}</span><span class="grow"><span class="title u-block">${name}${q.new ? html` <span class="badge accent">New</span>` : ""}</span><span class="sub">${sub}</span></span>
+    const name = own ? a?.label : g?.account_label; const provider = own ? a?.provider_name : g?.provider_name;
+    const sub = own ? "Your account" : g ? `Gift from ${first(g.giver.name)}${g.ends_at ? ` · until ${untilDay(g.ends_at)}` : ""}` : "";
+    return html`<li class="${q.new ? "fresh" : ""}"><span class="n">${i + 1}</span><span class="logo" aria-hidden="true">${short(provider || name)}</span><span class="grow"><span class="title u-block">${name}${q.new ? html` <span class="badge accent">New</span>` : ""}</span><span class="sub">${sub}</span></span>
       ${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${name} up`, disabled: i === 0 })}${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${name} down`, disabled: i === n - 1 })}</li>`;
   };
   return html`<div class="section"><div class="section-head"><h2>Your queue</h2></div>
-    <div class="card chain"><p class="hint u-pad-hint">KeyConnect uses number 1 first. When it runs out, it moves to the next. When someone says yes, their gift joins the end; when a gift ends, it leaves by itself.</p>
+    <div class="card chain"><p class="hint u-pad-hint" title="When one runs out, KeyConnect moves to the next. New gifts join the end; ended gifts leave by themselves.">Used top to bottom.</p>
       <ol aria-label="Your queue">${items.map(row)}
-        <li class="last"><span class="n">${n + 1}</span><span class="logo" aria-hidden="true">${icon("users")}</span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">Always last · shared accounts in ${group()}</span></span></li></ol></div></div>`;
+        <li class="last"><span class="n">${n + 1}</span><span class="logo" aria-hidden="true">${icon("users")}</span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">Always last</span></span></li></ol></div></div>`;
 }
 
 function notices() {
@@ -320,8 +352,11 @@ function sheet() {
   } else if (s.type === "connect") {
     const p = state.providers.find((x) => x.id === s.provider);
     const back = btn({ label: "Back", kind: "ghost", action: "pick", arg: "" });
-    const money = p ? html`${p.needs_weekly_budget ? html`<label class="field"><span class="label">Weekly budget in dollars</span><input class="input" id="budget" inputmode="numeric" placeholder="100" value="${s.budget ?? ""}"></label>` : ""}
-      <label class="field"><span class="label">Monthly fee in dollars (optional)</span><input class="input" id="fee" inputmode="decimal" value="${s.fee ?? p.default_fee_usd ?? ""}"></label>` : "";
+    // No fee at connect: it comes from the detected plan (owner may correct it later as "Plan fee").
+    const again = p && p.sign_in_site && state.accounts.some((a) => a.provider === p.id);
+    const money = p ? html`<label class="field"><span class="label">Name (optional)</span><input class="input" id="acct-name" maxlength="40" autocomplete="off" placeholder="${nextName(p)}" value="${s.name ?? ""}"></label>
+      ${again ? html`<p class="hint">To add another ${p.name} account, sign out of ${p.sign_in_site} in your browser first, or use another browser profile.</p>` : ""}
+      ${p.needs_weekly_budget ? html`<label class="field"><span class="label">Weekly budget in dollars</span><input class="input" id="budget" inputmode="numeric" placeholder="100" value="${s.budget ?? ""}"></label>` : ""}` : "";
     const err = s.error ? html`<p class="hint error" role="alert">${s.error}</p>` : "";
     body = html`<div class="sheet-head"><h2 id="sheet-t">${p ? `Connect ${p.name}` : "Connect an account"}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
       ${!p ? html`<p class="hint">Pick the subscription or API you own. You decide later how much others may use.</p>
@@ -447,12 +482,12 @@ const actions = {
   "more-providers": () => { state.sheet.more = true; focusSearch(); },
   "connect-go": async (how) => {
     const s = state.sheet; const p = state.providers.find((x) => x.id === s.provider);
-    const budget = dollars(document.getElementById("budget")?.value, { whole: true }); const fee = dollars(document.getElementById("fee")?.value);
-    s.budget = document.getElementById("budget")?.value; s.fee = document.getElementById("fee")?.value;
+    const budget = dollars(document.getElementById("budget")?.value, { whole: true });
+    s.budget = document.getElementById("budget")?.value; s.name = document.getElementById("acct-name")?.value ?? s.name;
     if (p.needs_weekly_budget && !(Number.isInteger(budget) && budget >= 1 && budget <= 100000)) { s.error = "Enter a weekly budget in whole dollars from $1 to $100,000"; return; }
-    if (Number.isNaN(fee) || (fee !== null && fee < 0)) { s.error = "Enter a fee of $0 or more, or leave it empty"; return; }
     s.error = "";
-    const money = { ...(p.needs_weekly_budget ? { weekly_budget_usd: budget } : {}), fee_usd: fee };
+    const label = (s.name || "").trim();
+    const money = { ...(label ? { label } : {}), ...(p.needs_weekly_budget ? { weekly_budget_usd: budget } : {}) };
     try {
       if (p.login === "api_key") {
         const fields = Object.fromEntries([...document.querySelectorAll("[data-field]")].map((el) => [el.dataset.field, el.value]).filter(([, v]) => v.trim() !== ""));
@@ -461,7 +496,7 @@ const actions = {
         const code = how === "code"; s.codeOffer = false; s.phase = code ? "" : p.login; render();
         const r = await call("connect_login", { body: { provider_id: p.id, ...money, ...(code ? { use_device_code: true } : {}) }, deviceCode: !!p.device_code_fallback });
         if (r?.kind === "device") { Object.assign(s, { phase: "device", device: r.device, loginId: r.login_id }); pollDevice(r.login_id, r.device.interval_s); return; }
-        if (r?.status && r.status !== "done") { s.error = r.message || "Sign-in did not finish"; return; }
+        if (r?.status && r.status !== "done") { s.phase = ""; s.error = r.message || "Sign-in did not finish"; return; }
       }
     } catch (e) { s.phase = ""; s.error = errMsg(e); s.codeOffer = !!(e?.port_busy && e?.device_code); return; }
     state.sheet = null; await load(); return `${p.name} connected. Not shared until you choose.`;
@@ -470,8 +505,12 @@ const actions = {
   close: () => { if (state.sheet?.loginId) api("DELETE", `/api/app/logins/${state.sheet.loginId}`).catch(() => {}); state.sheet = null; },
   "save-share": async (id) => {
     const a = state.accounts.find((x) => x.id === id); const d = state.draft[id];
-    try { await api("PUT", `/api/app/accounts/${id}/sharing`, { sharing_enabled: d.open, limit_pct: shareable(a) ? d.limit : null, leftovers_enabled: !!d.spare }); }
-    catch (e) { return errMsg(e); }
+    const fee = dollars(d.fee); const was = a.fee_by_owner ? num(a.fee_usd) : null;
+    if (Number.isNaN(fee) || fee > 100000) return "Enter a plan fee in dollars, like 20 or 19.99, or leave it empty";
+    try {
+      await api("PUT", `/api/app/accounts/${id}/sharing`, { sharing_enabled: d.open, limit_pct: shareable(a) ? d.limit : null, leftovers_enabled: !!d.spare });
+      if (!DOLLAR_PLANS.includes(a.plan) && fee !== was) await api("PATCH", `/api/app/accounts/${id}`, { fee_usd: fee });
+    } catch (e) { return errMsg(e); }
     state.open[id] = false; delete state.draft[id]; await load();
     return d.open ? `Saved. Others stop at ${d.limit}% of ${a.label}.` : `Saved. Only you use ${a.label}.`;
   },
@@ -485,13 +524,22 @@ const actions = {
     try { await api("DELETE", `/api/app/accounts/${id}`); } catch (e) { return errMsg(e); }
     await load(); return `${a.label} disconnected`;
   },
+  rename: (id) => { const a = state.accounts.find((x) => x.id === id); state.rename = { id, value: a.label, error: "" }; focusRename(); },
+  "rename-cancel": () => { state.rename = null; },
+  "rename-save": async (id) => {
+    const r = state.rename; const a = state.accounts.find((x) => x.id === id); const name = (r?.value || "").trim();
+    if (!r || name === a.label) { state.rename = null; return; }
+    if (!name) { r.error = "Enter a name of 1 to 40 characters."; focusRename(); return; }
+    try { await api("PATCH", `/api/app/accounts/${id}`, { label: name }); } catch (e) { r.error = errMsg(e); focusRename(); return; }
+    state.rename = null; await load(); return `Renamed to ${name}`;
+  },
   "chain-up": (i) => moveQueue(+i, +i - 1),
   "chain-down": (i) => moveQueue(+i, +i + 1),
   grant: async (id) => {
     const r = state.asks.incoming.find((x) => x.ask_id === id); const amount = state.draft[id]?.amount;
     try { await api("POST", `/api/app/asks/${id}/answer`, { answer: "yes", amount }); } catch (e) { return errMsg(e); }
     state.asks.incoming = state.asks.incoming.filter((x) => x !== r); load();
-    return `${first(r.asker.name)} now gets ${amt(amount, r.unit)} of ${r.account_label} ${every(r.window_label)}`;
+    return `${first(r.asker.name)} now gets ${amt(amount, r.unit)} of ${named(r.account_label, r.provider_name)} ${every(r.window_label)}`;
   },
   decline: async (id) => {
     const r = state.asks.incoming.find((x) => x.ask_id === id);
@@ -527,8 +575,17 @@ document.addEventListener("input", (e) => {
   if (b === "grant") { state.draft[el.dataset.arg].amount = v; out(`g-${el.dataset.arg}`, fmt(v)); out(`gb-${el.dataset.arg}`, `Yes, give ${fmt(v)}`); }
   if (b === "req") { state.sheet.amount = v; out("rq-pct", fmt(v)); }
   if (b === "note") { state.sheet.note = v; }
+  if (b === "rename" && state.rename) { state.rename.value = v; }
+  if (b === "fee") { state.draft[el.dataset.arg].fee = v; }
   if (b === "provider-q") { state.sheet.q = v; const l = document.getElementById("provider-list"); if (l) l.innerHTML = toString(providerList(state.sheet)); }
 });
+// Rename box: Enter saves, Escape cancels (and does not hide the popover).
+const focusRename = () => setTimeout(() => { const el = document.getElementById(`rename-${state.rename?.id}`); if (el && document.activeElement !== el) { el.focus(); el.select(); } });
+window.addEventListener("keydown", async (e) => {
+  if (!state.rename || document.activeElement?.id !== `rename-${state.rename.id}`) return;
+  if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); state.rename = null; render(); }
+  else if (e.key === "Enter") { e.preventDefault(); const msg = await actions["rename-save"](state.rename.id); msg ? toast(msg) : render(); }
+}, true);
 // Connect sheet keys: arrows move through the search and the providers, Enter picks, Escape clears the search first.
 window.addEventListener("keydown", (e) => {
   if (state.sheet?.type !== "connect" || state.sheet.provider) return;
@@ -564,7 +621,7 @@ document.addEventListener("keydown", (e) => {
   if (state.sheet) { actions.close(); render(); } else if (doc.dataset.look && doc.dataset.look !== "plain") call("hide");
 });
 // Closing the popover drops unsaved sharing edits (changes apply only on Save).
-document.addEventListener("visibilitychange", () => { if (document.hidden) { state.draft = {}; state.open = {}; state.sheet = null; render(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { state.draft = {}; state.open = {}; state.sheet = null; state.rename = null; render(); } });
 
 on("kc://status", applyStatus);
 on("kc://refresh", load);
@@ -573,7 +630,7 @@ on("kc://go", (s) => { if (actions.go(s) !== undefined) return; render(); });
 on("kc://event", async (ev) => {
   if (ev.type === "gift.ended") {
     const g = state.gifts.received.find((x) => x.gift_id === ev.data.gift_id);
-    if (g) { await load(); return toast(`${first(g.giver.name)}'s gift on ${g.account_label} ended. It left your queue.`); }
+    if (g) { await load(); return toast(`${first(g.giver.name)}'s gift on ${named(g.account_label, g.provider_name)} ended. It left your queue.`); }
   }
   load();
 });

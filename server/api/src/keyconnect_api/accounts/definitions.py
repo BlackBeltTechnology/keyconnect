@@ -72,6 +72,7 @@ class Identity(_M):
 
     source: Literal["token", "access_jwt", "id_jwt", "userinfo"]
     path: list[str]
+    email_path: list[str] | None = None  # same source: the provider email, shown to the owner only
     url: str | None = Field(default=None, pattern=r"^https://")
     headers: dict[str, str] = {}
 
@@ -114,6 +115,28 @@ class Models(_M):
     format: Literal["data", "google"] = "data"  # `data[].id` (Anthropic, OpenAI-style) | `models[].name`
 
 
+class PlanDetect(_M):
+    """Where the login tells the plan: a claim of the access/id token, or the answer of one call with the access
+    token (POST when `body` is set). `paths` are tried in order; the first value listed in `names` wins."""
+
+    source: Literal["access_jwt", "id_jwt", "url"]
+    paths: list[list[str]]
+    url: str | None = Field(default=None, pattern=r"^https://")
+    headers: dict[str, str] = {}
+    body: dict[str, Any] | None = None
+
+
+class Plans(_M):
+    """Detected plan -> display name -> list price (USD per month, billed monthly, US). A plan with several prices
+    (ChatGPT Pro tiers) has a name but no price: its fee stays unknown. Update with `pricesSource`/`pricesChecked`."""
+
+    detect: PlanDetect
+    names: dict[str, str]  # provider value -> plan name ("default_claude_max_20x" -> "Ultra")
+    prices_usd: dict[str, float]  # plan name -> USD per month
+    prices_source: str = Field(pattern=r"^https://")
+    prices_checked: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
 FieldKind = Literal["secret", "text", "url", "json", "select"]
 SECRET_KINDS = ("secret", "json")  # sealed like an API key, never shown again
 
@@ -139,7 +162,7 @@ class Definition(_M):
     family: str
     login: Literal["browser", "device", "api_key"]
     plan: Plan
-    default_fee_usd: float | None = Field(default=None, ge=0)
+    default_fee_usd: float | None = Field(default=None, ge=0)  # retired: stored versions before plan detection
     device_code_fallback: bool = False  # busy loopback port -> app offers device code
     api_key_prefix: str | None = None
     oauth: OAuth | None = None
@@ -149,6 +172,7 @@ class Definition(_M):
     refresh: Refresh = Refresh()
     deployment: Deployment
     quota: Quota = Quota()
+    plans: Plans | None = None  # plan + fee from the login; None: the fee stays unknown
     models: Models | None = None  # None: every served-catalog model with the deployment's prefix
     unverified: list[str] = []  # fields not yet checked against the real provider
     generated: bool = False  # built from LiteLLM's provider list + models.dev (accounts.generated)

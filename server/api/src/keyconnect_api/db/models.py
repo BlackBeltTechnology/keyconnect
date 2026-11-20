@@ -171,6 +171,7 @@ class Account(Base):
     plan: Mapped[str] = mapped_column(String(32))  # subscription_window|subscription_requests|metered|prepaid|...
     label: Mapped[str] = mapped_column(String(128))
     provider_account_id: Mapped[str] = mapped_column(String(320))  # subject or email from the provider
+    provider_email: Mapped[str | None] = mapped_column(String(320))  # shown to the owner only, never to the group
     status: Mapped[str] = mapped_column(String(24), default="active")
     # active|needs_login|refresh_failing|paused|admin_disabled|removed|disconnected
     paused_by: Mapped[str | None] = mapped_column(String(16))  # keyconnect|admin
@@ -181,7 +182,9 @@ class Account(Base):
     models_etag: Mapped[str | None] = mapped_column(String(255))
     models_checked_at: Mapped[datetime | None]
     weekly_budget_usd: Mapped[int | None]  # dollar plans: whole dollars 1..100000
-    subscription_fee_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    subscription_fee_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))  # detected price or the owner's
+    plan_name: Mapped[str | None] = mapped_column(String(48))  # detected plan ("Ultra"); "" unknown, None not read
+    fee_by_owner: Mapped[bool] = mapped_column(default=False, server_default=text("false"))  # owner fee wins
     # sharing settings (written by WP-sharing through the app API)
     sharing_enabled: Mapped[bool] = mapped_column(default=False)
     limit_pct: Mapped[int | None] = mapped_column(SmallInteger)

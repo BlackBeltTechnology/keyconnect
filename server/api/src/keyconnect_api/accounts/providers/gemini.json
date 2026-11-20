@@ -1,11 +1,10 @@
 {
   "id": "gemini",
-  "version": 1,
+  "version": 2,
   "name": "Gemini",
   "family": "google",
   "login": "browser",
   "plan": "subscription_window",
-  "defaultFeeUsd": 20,
   "oauth": {
     "authorizeUrl": "https://accounts.google.com/o/oauth2/v2/auth",
     "tokenUrl": "https://oauth2.googleapis.com/token",
@@ -19,7 +18,7 @@
     "tokenFormat": "form",
     "extraAuthorize": {
       "access_type": "offline",
-      "prompt": "consent"
+      "prompt": "select_account consent"
     }
   },
   "identity": {
@@ -27,7 +26,10 @@
     "path": [
       "id"
     ],
-    "url": "https://www.googleapis.com/oauth2/v2/userinfo"
+    "url": "https://www.googleapis.com/oauth2/v2/userinfo",
+    "emailPath": [
+      "email"
+    ]
   },
   "deployment": {
     "modelPrefix": "google",
@@ -35,8 +37,41 @@
     "customLlmProvider": "kc_gemini_code_assist",
     "apiBase": "https://cloudcode-pa.googleapis.com"
   },
+  "plans": {
+    "detect": {
+      "source": "url",
+      "url": "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+      "body": {
+        "metadata": {
+          "ideType": "IDE_UNSPECIFIED",
+          "platform": "PLATFORM_UNSPECIFIED",
+          "pluginType": "GEMINI"
+        }
+      },
+      "paths": [
+        [
+          "paidTier",
+          "id"
+        ],
+        [
+          "currentTier",
+          "id"
+        ]
+      ]
+    },
+    "names": {
+      "g1-pro-tier": "AI Pro",
+      "g1-ultra-tier": "AI Ultra"
+    },
+    "pricesUsd": {
+      "AI Pro": 19.99
+    },
+    "pricesSource": "https://one.google.com/about/google-ai-plans/",
+    "pricesChecked": "2026-11-20"
+  },
   "unverified": [
     "loopback.port",
-    "deployment (needs the plugin CustomLLM kc_gemini_code_assist)"
+    "deployment (needs the plugin CustomLLM kc_gemini_code_assist)",
+    "plans.detect"
   ]
 }

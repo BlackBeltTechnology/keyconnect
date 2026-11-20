@@ -9,8 +9,8 @@ export const first = (id) => (id === me.id ? "You" : users[id].name.split(" ")[0
 export const initials = (id) => users[id].name.split(" ").map((p) => p[0]).join("");
 
 export const providers = [
-  { id: "anthropic", name: "Claude", short: "An", how: "browser" },
-  { id: "codex", name: "ChatGPT", short: "Cx", how: "browser" },
+  { id: "anthropic", name: "Claude", short: "C", how: "browser", site: "claude.ai" },
+  { id: "codex", name: "ChatGPT", short: "C", how: "browser", site: "chatgpt.com" },
   { id: "copilot", name: "GitHub Copilot", short: "GH", how: "device" },
   { id: "gemini", name: "Gemini", short: "Gm", how: "browser" },
   { id: "kimi", name: "Kimi", short: "Km", how: "browser" },
@@ -21,31 +21,33 @@ export const providers = [
 // Rules set by the admin: the highest "stop others at" an owner may pick, the biggest gift, ask expiry.
 export const policy = { maxLimit: 80, maxGift: 50, askExpiryDays: 7 };
 
+// name: the account name (title; default "Claude", "Claude 2", never the email); provider and plan show under it,
+// email only to the owner.
 // window: { label, used (% of window), resetIn }; split = who used that `used` (sums to used):
 // owner, grant (people the owner gives tokens to), public (the rest of the group).
 // share: { open: group may use it, limit: others stop at this % used, spare: give away what the owner
 // can't use before the reset, gives: [{ to, pct }] rolling gifts per window }. myShare = gift to the viewer.
 export const accounts = [
-  { id: "a1", name: "Claude Max 20x", short: "An", owner: "u-ben", status: "active",
+  { id: "a1", name: "Claude", provider: "Claude", plan: "Ultra", email: "ben@claude.example", short: "C", owner: "u-ben", status: "active",
     windows: [{ label: "5-hour", used: 46, resetIn: "2 h 10 min", split: { owner: 30, grant: 9, public: 7 } },
               { label: "Weekly", used: 62, resetIn: "3 days", split: { owner: 41, grant: 12, public: 9 } }],
     share: { open: true, limit: 60, spare: true, gives: [{ to: "u-tomas", pct: 15 }] } },
-  { id: "a2", name: "GLM Coding Plan", short: "Z", owner: "u-ben", status: "active",
+  { id: "a2", name: "Side projects", provider: "Z.ai GLM", plan: null, short: "Z", owner: "u-ben", status: "active",
     windows: [{ label: "5-hour", used: 12, resetIn: "4 h 05 min", split: { owner: 12, grant: 0, public: 0 } }],
     share: { open: false, limit: 60, spare: false, gives: [] } },
-  { id: "a3", name: "ChatGPT Pro", short: "Cx", owner: "u-priya", status: "active",
+  { id: "a3", name: "ChatGPT", provider: "ChatGPT", plan: "Pro", short: "C", owner: "u-priya", status: "active",
     windows: [{ label: "5-hour", used: 18, resetIn: "1 h 40 min", split: { owner: 12, grant: 0, public: 6 } }],
     share: { open: true, limit: 60, spare: true, gives: [{ to: "u-ben", pct: 25 }] }, myShare: { pct: 25, used: 6, ends: null } },
-  { id: "a4", name: "Copilot Business", short: "GH", owner: "u-tomas", status: "active",
+  { id: "a4", name: "Work", provider: "GitHub Copilot", plan: "Business", short: "G", owner: "u-tomas", status: "active",
     windows: [{ label: "Month", used: 71, resetIn: "9 days", split: { owner: 51, grant: 8, public: 12 } }],
     share: { open: true, limit: 60, spare: true, gives: [{ to: "u-ben", pct: 10 }] }, myShare: { pct: 10, used: 7, ends: "in 2 days" } },
-  { id: "a5", name: "Gemini Pro", short: "Gm", owner: "u-kenji", status: "active",
+  { id: "a5", name: "Gemini", provider: "Gemini", plan: "AI Pro", short: "G", owner: "u-kenji", status: "active",
     windows: [{ label: "Daily", used: 33, resetIn: "11 h", split: { owner: 33, grant: 0, public: 0 } }],
     share: { open: false, limit: 60, spare: false, gives: [] } },
-  { id: "a6", name: "Claude Pro", short: "An", owner: "u-kenji", status: "needs_login",
+  { id: "a6", name: "Claude", provider: "Claude", plan: "Pro", short: "C", owner: "u-kenji", status: "needs_login",
     windows: [{ label: "5-hour", used: 0, resetIn: "", split: { owner: 0, grant: 0, public: 0 } }],
     share: { open: true, limit: 60, spare: true, gives: [] } },
-  { id: "a8", name: "Claude Max 5x", short: "An", owner: "u-priya", status: "active",
+  { id: "a8", name: "Claude 2", provider: "Claude", plan: "Max", short: "C", owner: "u-priya", status: "active",
     windows: [{ label: "5-hour", used: 70, resetIn: "50 min", split: { owner: 70, grant: 0, public: 0 } }],
     share: { open: false, limit: 60, spare: false, gives: [] } },
 ];
@@ -55,7 +57,7 @@ export const accounts = [
 export const chain = ["a2", "a1", "a4", "a3"];
 
 export const incoming = [
-  { id: "r1", from: "u-priya", account: "a1", pct: 20, duration: "1 week", note: "Migrating the billing service this week, my Max 5x keeps running out.", ago: "12 min ago" },
+  { id: "r1", from: "u-priya", account: "a1", pct: 20, duration: "1 week", note: "Migrating the billing service this week, my Claude keeps running out.", ago: "12 min ago" },
   { id: "r2", from: "u-kenji", account: "a2", pct: 10, duration: "Until stopped", note: "", ago: "1 h ago" },
 ];
 

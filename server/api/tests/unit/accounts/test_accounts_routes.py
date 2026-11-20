@@ -180,3 +180,71 @@ async def test_5_21_app_accounts_needs_exactly_one_group(api):
     r = await api.get("/api/app/accounts")
     assert r.status_code == 403 and r.json()["error"]["message"] == "Your account needs exactly one group"
     assert "accounts" not in r.json()
+
+
+async def test_rename_route_and_names_in_lists(api, fake_oauth):
+    """subscription-accounts "Account names": PATCH checks the name, lists carry it with the provider name."""
+    ids = []
+    for acct, label in (("acct-1", None), ("acct-2", "Work")):
+        body = {"provider_id": "claude", **({"label": label} if label else {})}
+        st = (await api.post("/api/app/logins", json=body)).json()
+        url = fake_oauth.approve(st["authorize_url"], acct)
+        ids.append((await api.post(f"/api/app/logins/{st['login_id']}/redirect", json={"redirect_url": url})).json())
+    own = (await api.get("/api/app/accounts")).json()
+    assert [(a["label"], a["provider_name"]) for a in own] == [("Claude", "Claude"), ("Work", "Claude")]
+    aid = own[0]["id"]
+    r = await api.patch(f"/api/app/accounts/{aid}", json={"label": " Home "})
+    assert r.status_code == 200 and r.json()["label"] == "Home" and r.json()["provider_name"] == "Claude"
+    assert (await api.patch(f"/api/app/accounts/{aid}", json={"label": "work"})).status_code == 409
+    bad = await api.patch(f"/api/app/accounts/{aid}", json={"label": "a\x07b"})
+    assert bad.status_code == 400 and bad.json()["error"]["message"] == "Names can't contain control characters."
+    assert (await api.patch(f"/api/app/accounts/{aid}", json={"label": "x" * 41})).status_code == 400
+    assert (await api.patch(f"/api/app/accounts/{aid}", json={"label": "x", "plan": "free"})).status_code == 422
+    web = (await api.get("/api/web/accounts")).json()
+    assert sorted((a["label"], a["provider_name"]) for a in web) == [("Home", "Claude"), ("Work", "Claude")]
+    api.who["p"] = Principal("priya", "g-platform", "one", False, "app")
+    assert (await api.patch(f"/api/app/accounts/{aid}", json={"label": "Mine"})).status_code == 404
+
+
+async def test_same_identity_status_message(api, fake_oauth):
+    results = []
+    for body in ({"provider_id": "claude", "label": "Work"}, {"provider_id": "claude"}):
+        st = (await api.post("/api/app/logins", json=body)).json()
+        url = fake_oauth.approve(st["authorize_url"], "acct-1")  # the browser kept the same Claude session
+        r = await api.post(f"/api/app/logins/{st['login_id']}/redirect", json={"redirect_url": url})
+        results.append(r.json())
+    assert [r["status"] for r in results] == ["done", "failed"]
+    assert results[1]["message"].startswith("This Claude account is already connected as 'Work'.")
+
+
+async def test_providers_name_the_sign_in_site(api):
+    by_id = {p["id"]: p for p in (await api.get("/api/app/providers")).json()}
+    assert by_id["claude"]["sign_in_site"] == "claude.ai"
+    assert by_id["chatgpt"]["sign_in_site"] == "chatgpt.com"
+    assert by_id["gemini"]["sign_in_site"] is None  # Google shows its account chooser: no sign-out needed
+    assert by_id["deepseek"]["sign_in_site"] is None
+
+
+async def test_plan_fee_and_email_in_own_accounts_and_patch_fee(api, fake_oauth):
+    """subscription-accounts "Plan fee from the detected plan": no fee at connect, the plan names the price, the
+    owner may correct it ("Plan fee") and clear it back; the provider email is the owner's only."""
+    fake_oauth.plans["acct-1"] = {"organization": {"rate_limit_tier": "default_claude_max_5x"}}
+    st = (await api.post("/api/app/logins", json={"provider_id": "claude"})).json()
+    url = fake_oauth.approve(st["authorize_url"], "acct-1")
+    await api.post(f"/api/app/logins/{st['login_id']}/redirect", json={"redirect_url": url})
+    (a,) = (await api.get("/api/app/accounts")).json()
+    assert (a["plan_name"], float(a["fee_usd"]), a["fee_by_owner"]) == ("Max", 100, False)
+    assert a["provider_email"] == "acct-1@example.com"
+    r = await api.patch(f"/api/app/accounts/{a['id']}", json={"fee_usd": "90.50"})
+    assert r.status_code == 200 and (float(r.json()["fee_usd"]), r.json()["fee_by_owner"]) == (90.5, True)
+    assert r.json()["label"] == "Claude"
+    r = await api.patch(f"/api/app/accounts/{a['id']}", json={"fee_usd": None})
+    assert (float(r.json()["fee_usd"]), r.json()["fee_by_owner"]) == (100, False)
+    assert (await api.patch(f"/api/app/accounts/{a['id']}", json={"fee_usd": "-1"})).status_code in (400, 422)
+    assert (await api.patch(f"/api/app/accounts/{a['id']}", json={})).status_code == 400
+    web = (await api.get("/api/web/accounts")).json()
+    assert "provider_email" not in web[0]  # group members never see the provider email
+
+
+async def test_providers_carry_no_default_fee(api):
+    assert all("default_fee_usd" not in p for p in (await api.get("/api/app/providers")).json())
