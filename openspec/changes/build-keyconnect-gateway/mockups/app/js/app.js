@@ -96,12 +96,12 @@ function ownRow(a) {
   const open = state.open[a.id]; const w = binding(a);
   const d = state.draft[a.id] || (state.draft[a.id] = { open: a.share.open, limit: a.share.limit, spare: a.share.spare });
   return html`<div class="card">
-    <button class="row row-btn" data-action="toggle" data-arg="${a.id}" aria-expanded="${!!open}">
+    <div class="row-head"><button class="row row-btn" data-action="toggle" data-arg="${a.id}" aria-expanded="${!!open}">
       <span class="logo" aria-hidden="true">${a.short}</span>
-      <span class="grow"><span class="title" style="display:block">${a.name}</span>
+      <span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub" style="display:block">${[a.provider, a.plan, a.email].filter(Boolean).join(" · ")}</span>
         ${a.status === "needs_login" ? html`<span class="badge danger">${icon("alert-triangle")}Sign in again</span>` : html`<span class="sub">${sharingLine(a)}</span>`}</span>
       <span class="free"><b>${free(a)}%</b><span class="sub">left</span></span>
-    </button>
+    </button>${btn({ ic: "pencil", kind: "ghost sm", action: "toast", arg: "Rename inline: the name becomes a text box, Enter saves (mockup)", title: `Rename ${a.name}` })}</div>
     <div style="padding:0 var(--space-3) var(--space-3)">${split(a, w)}<p class="hint" style="margin-top:2px">New tokens in ${w.resetIn}</p></div>
     ${open ? html`<div class="expand">
       <label class="kv" style="align-items:center"><span style="color:var(--text)">Let my group use it</span><input type="checkbox" class="switch" ${d.open ? "checked" : ""} data-bind="open" data-arg="${a.id}"></label>
@@ -112,6 +112,8 @@ function ownRow(a) {
       <label class="kv" style="align-items:flex-start;gap:var(--space-3)"><span><span style="color:var(--text);display:block">Give away what I won't use</span><span class="hint">Just before new tokens arrive, others can use what's left over. You couldn't use it anyway.</span></span><input type="checkbox" class="switch" ${d.spare ? "checked" : ""} data-bind="spare" data-arg="${a.id}"></label>` : html`<p class="hint">Only you can use it. Turn this on to let people in ${D.me.group} use some of your tokens.</p>`}
       ${a.share.gives.length ? html`<div class="field"><span class="label">You give</span>
         ${a.share.gives.map((g, i) => html`<div class="kv" style="align-items:center"><span style="color:var(--text)">${grantee(g.to)} · ${g.pct}% ${every(a)}</span>${btn({ label: "Stop", kind: "ghost sm", action: "revoke", arg: `${a.id}:${i}` })}</div>`)}</div>` : ""}
+      <div class="field"><label class="label" for="fee-${a.id}">Plan fee per month (optional)</label><input class="input" id="fee-${a.id}" inputmode="decimal" placeholder="${a.plan === "Ultra" ? "200.00" : ""}">
+        <p class="hint">${a.plan === "Ultra" ? "From your Ultra plan. Enter what you pay if it differs." : "Enter what you pay to compare value in Metrics."}</p></div>
       <div class="actions">${btn({ label: "Disconnect", kind: "ghost sm danger-text", action: "toast", arg: `${a.name} disconnected (mockup)` })}${btn({ label: "Save", kind: "primary sm", action: "save-share", arg: a.id })}</div>
     </div>` : ""}
   </div>`;
@@ -121,7 +123,7 @@ function sharedRow(a) {
   const left = myLeft(a); const w = binding(a);
   return html`<div class="card"><div class="row" style="padding-bottom:0">
       <span class="logo" aria-hidden="true">${a.short}</span>
-      <span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">${D.first(a.owner)} gives you ${a.myShare.pct}% ${every(a)}</span></span>
+      <span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">${a.provider} · ${D.first(a.owner)} gives you ${a.myShare.pct}% ${every(a)}</span></span>
       <span class="free"><b>${left}%</b><span class="sub">left for you</span></span></div>
     <div style="padding:0 var(--space-3) var(--space-3)">${myBar(a)}
       <div class="kv" style="font-size:var(--text-xs);align-items:center"><span>You used ${a.myShare.used}% · new tokens in ${w.resetIn}</span>${btn({ label: "Ask for more", kind: "ghost sm", action: "request", arg: a.id })}</div></div>
@@ -134,7 +136,7 @@ function otherRow(a) {
   const scope = a.status === "needs_login" ? `${who} needs to sign in again` : a.share.open ? `Group can use it up to ${a.share.limit}%` : `Only ${who} uses it`;
   return html`<div class="card"><div class="row">
     <span class="logo" aria-hidden="true">${a.short}</span>
-    <span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">${D.users[a.owner].name} · ${scope}</span></span>
+    <span class="grow"><span class="title" style="display:block">${a.name}</span><span class="sub">${D.users[a.owner].name} · ${a.provider} · ${scope}</span></span>
     ${pend ? html`<span class="badge accent">${icon("hourglass")}Asked for ${pend.pct}%</span>`
       : btn({ label: `Ask ${who}`, kind: "sm", action: "request", arg: a.id, disabled: a.status === "needs_login" })}
   </div></div>`;
@@ -142,13 +144,13 @@ function otherRow(a) {
 
 function chainCard() {
   const row = (id, i) => { const a = acc(id); const gift = !mine(a); const n = state.chain.length;
-    const sub = gift ? `${D.first(a.owner)} gives you ${a.myShare.pct}% ${every(a)} · ${a.myShare.ends ? `ends ${a.myShare.ends}` : "until stopped"}` : `Your account · ${free(a)}% left`;
+    const sub = gift ? `Gift from ${D.first(a.owner)}${a.myShare.ends ? " · until Fri" : ""}` : "Your account";
     return html`<li class="${state.fresh === id ? "fresh" : ""}"><span class="n">${i + 1}</span><span class="logo" aria-hidden="true">${a.short}</span><span class="grow"><span class="title" style="display:block">${a.name}${state.fresh === id ? html` <span class="badge accent">New</span>` : ""}</span><span class="sub">${sub}</span></span>
       ${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${a.name} up`, disabled: i === 0 })}${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${a.name} down`, disabled: i === n - 1 })}</li>`; };
   return html`<div class="section"><div class="section-head"><h2>Your queue</h2></div>
-    <div class="card chain"><p class="hint" style="padding:var(--space-3) var(--space-3) 0">KeyConnect uses number 1 first. When it runs out, it moves to the next. When someone says yes, their gift joins the end; when a gift ends, it leaves by itself.</p>
+    <div class="card chain"><p class="hint" style="padding:var(--space-3) var(--space-3) 0">Used top to bottom.</p>
       <ol aria-label="Your queue">${state.chain.map(row)}
-        <li class="last"><span class="n">${state.chain.length + 1}</span><span class="logo" aria-hidden="true">${icon("users")}</span><span class="grow"><span class="title" style="display:block">Group's spare tokens</span><span class="sub">Always last · shared accounts in ${D.me.group}</span></span></li></ol></div></div>`;
+        <li class="last"><span class="n">${state.chain.length + 1}</span><span class="logo" aria-hidden="true">${icon("users")}</span><span class="grow"><span class="title" style="display:block">Group's spare tokens</span><span class="sub">Always last</span></span></li></ol></div></div>`;
 }
 
 function accountsScreen() {
@@ -231,7 +233,9 @@ function sheet() {
     body = html`<div class="sheet-head"><h2 id="sheet-t">${p ? `Connect ${p.name}` : "Connect an account"}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
       ${!p ? html`<p class="hint">Pick the subscription or API you own. You decide later how much others may use.</p>
           <div class="provider-pick">${D.providers.map((x) => html`<button type="button" data-action="pick" data-arg="${x.id}"><span class="logo" aria-hidden="true">${x.short}</span>${x.name}</button>`)}</div>`
-        : p.how === "browser" ? html`<div class="empty" style="padding:var(--space-3)"><div class="spinner" role="status" aria-label="Waiting"></div><p>Sign in to ${p.name} in the browser window that just opened. KeyConnect stores the login on the server, never on this computer.</p></div>
+        : p.how === "browser" ? html`<label class="field"><span class="label">Name (optional)</span><input class="input" maxlength="40" placeholder="${D.accounts.some((a) => a.owner === D.me.id && a.provider === p.name) ? `${p.name} 2` : p.name}"></label>
+          ${p.site && D.accounts.some((a) => a.owner === D.me.id && a.provider === p.name) ? html`<p class="hint">To add another ${p.name} account, sign out of ${p.site} in your browser first, or use another browser profile.</p>` : ""}
+          <div class="empty" style="padding:var(--space-3)"><div class="spinner" role="status" aria-label="Waiting"></div><p>Sign in to ${p.name} in the browser window that just opened. KeyConnect stores the login on the server, never on this computer.</p></div>
           <div class="actions">${btn({ label: "Back", kind: "ghost", action: "pick", arg: "" })}${btn({ label: "Reopen browser", ic: "external-link", action: "toast", arg: "Browser reopened (mockup)" })}${btn({ label: "Done", kind: "primary", action: "connected" })}</div>`
         : p.how === "device" ? html`<p class="hint">Open github.com/login/device and enter this code:</p><div class="code" aria-label="Device code">K7QM-2XWD</div>
           <div class="actions">${btn({ label: "Back", kind: "ghost", action: "pick", arg: "" })}${btn({ label: "Copy and open", ic: "copy", action: "toast", arg: "Code copied, browser opened (mockup)" })}${btn({ label: "Done", kind: "primary", action: "connected" })}</div>`

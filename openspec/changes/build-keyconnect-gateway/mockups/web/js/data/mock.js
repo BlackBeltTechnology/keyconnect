@@ -84,7 +84,7 @@ export const accounts = [
     budget: { unit: "usd", period: "balance", cap: 200, used: 116.6 }, share: { mode: "usd", public: 40, period: "week", reserve: 0, guestConcurrency: 2, grants: [] }, models: 412 },
   { id: "a10", provider: "zai", label: "GLM Coding Plan", identity: "ben.miller (Z.ai)", owner: "u1", plan: "subscription_window", status: "active",
     windows: [W("5-hour window", 12, 260, { owner: 12, grant: 0, public: 0 })], share: { mode: "percent", public: 0, reserve: 100, guestConcurrency: 0, grants: [] },
-    tokenExpiresMin: null, monthlyFee: 15, valueMonth: 58.1, models: 6 },
+    tokenExpiresMin: null, monthlyFee: null, valueMonth: 58.1, models: 6 },
 ];
 
 export const userById = (id) => users.find((u) => u.id === id);

@@ -135,10 +135,10 @@ export function accountsView({ empty: isEmpty }) {
   const h = head("Accounts", `Quota use on ${who()} accounts: who used each window and how much is left.`);
   if (isEmpty || !rows.length) return html`${h}${empty()}`;
   return html`${h}<div class="stack">${asksNote(openAsks)}${panel({ flush: true, body: table({ caption: "Quota by account", columns: [
-    { label: "Account", render: (a) => html`<div class="row">${providerLogo(providers[a.provider])}<div class="cell-main"><span>${a.label}</span><small>${users.find((u) => u.id === a.owner).name}${scopeOf() === "all" ? ` · ${groupOf(a.owner)}` : ""}</small></div></div>` },
+    { label: "Account", render: (a) => html`<div class="row">${providerLogo(providers[a.provider])}<div class="cell-main"><span>${a.label}</span><small>${providers[a.provider]?.name ? `${providers[a.provider].name} · ` : ""}${users.find((u) => u.id === a.owner).name}${scopeOf() === "all" ? ` · ${groupOf(a.owner)}` : ""}</small></div></div>` },
     { label: "Usage", render: (a) => html`<div class="stack" style="gap:var(--space-3);min-width:320px">${a.windows ? a.windows.map((w) => splitBar(a, w, { compact: true }))
       : html`<span class="muted" style="font-size:var(--text-sm)">${a.budget.unit === "usd" ? `${f.usd(a.budget.used)} of ${f.usd(a.budget.cap)}` : `${f.tokens(a.budget.used)} of ${f.tokens(a.budget.cap)}`} this ${a.budget.period === "balance" ? "balance" : a.budget.period}</span>`}</div>` },
-    { label: "Value this month", align: "right", render: (a) => a.valueMonth ? html`<span class="num">${f.usd(a.valueMonth)}</span><div class="faint" style="font-size:var(--text-xs)">for ${f.usd(a.monthlyFee)} fee</div>` : html`<span class="faint">metered</span>` },
+    { label: "Value this month", align: "right", render: (a) => a.valueMonth ? html`<span class="num">${f.usd(a.valueMonth)}</span>${a.monthlyFee == null ? "" : html`<div class="faint" style="font-size:var(--text-xs)">for ${f.usd(a.monthlyFee)} fee</div>`}` : html`<span class="faint">metered</span>` },
     { label: "Status", render: (a) => status(a.status) }], rows }) })}</div>`;
 }
 

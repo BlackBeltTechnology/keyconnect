@@ -66,11 +66,11 @@ const KPI = {
     errors_over_time: [["provider_quota", 0.4], ["overloaded", 0.2], ["request_error", 0.1]].map(([name, b], i) => ({ name, points: points(q.range, b, b * 2, i) })),
     sticky_over_time: points(q.range, 0.93, 0.04) }),
   accounts: (q) => ({ meta: meta(q), accounts: [
-    { id: "a-1", label: "Ana's Claude Max", owner: person("u-ana", "Ana Lima"), plan: "subscription_window", status: "active",
+    { id: "a-1", label: "Ana's Claude Max", provider_name: "Claude", owner: person("u-ana", "Ana Lima"), plan: "subscription_window", status: "active",
       windows: [{ window: "5h", used_pct: 40, reset_at: iso(-90), owner_pct: 20, gifts_pct: 6, group_pct: 6, outside_pct: 8 },
         { window: "7d", used_pct: 32, reset_at: iso(-3000), owner_pct: 20, gifts_pct: 4, group_pct: 8, outside_pct: 0 }],
       spend_7d_usd: null, weekly_budget_usd: null, value_this_month_usd: 412.3, fee_usd: 200 },
-    { id: "a-4", label: "Team OpenAI key", owner: person("u-ben", "Ben Ortiz"), plan: "metered", status: "active", windows: [],
+    { id: "a-4", label: "Team OpenAI key", provider_name: "OpenAI", owner: person("u-ben", "Ben Ortiz"), plan: "metered", status: "active", windows: [],
       spend_7d_usd: 42.5, weekly_budget_usd: 150, value_this_month_usd: 96.1, fee_usd: null },
   ] }),
   people: (q) => ({ meta: meta(q), people: [

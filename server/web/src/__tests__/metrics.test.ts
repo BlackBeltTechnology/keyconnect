@@ -117,6 +117,8 @@ test("Accounts: split bar labels, Value this month with fee line only when a fee
   expect(row("Ana's Claude Max")).toContain("for $200.00 fee");
   expect(row("Team OpenAI key")).toContain("$96.10");
   expect(row("Team OpenAI key")).not.toContain("fee");
+  // the account name is the title, the provider and the owner under it (subscription-accounts "Account names")
+  expect(row("Ana's Claude Max")).toContain("Claude · Ana Lima");
 });
 
 const peopleOf = (rows: unknown[]) => (q: Record<string, string>) => ({ status: 200, body: { meta: { scope: q.scope, range: q.range, bucket_s: 3600, start: "", end: "", no_group: false }, people: rows } });

@@ -6,8 +6,9 @@ import AxeBuilder from "@axe-core/playwright";
 const person = (name: string) => ({ user_id: `u-${name.split(" ")[0].toLowerCase()}`, name });
 const win = (used: number) => ({ window: "week", used_pct: used, reset_at: new Date(Date.now() + 3 * 3600e3).toISOString(), known: true });
 const own = (id: string, label: string, o: Record<string, unknown> = {}) => ({
-  id, label, provider: "anthropic", plan: "subscription_window", status: "active", paused_by: null, windows: [win(35)], left_pct: 65,
-  sharing_enabled: false, limit_pct: 60, leftovers_enabled: false, limit_min_pct: 10, limit_max_pct: 80, weekly_budget_usd: null, gifts_given: [], ...o,
+  id, label, provider: "claude", provider_name: "Claude", plan: "subscription_window", status: "active", paused_by: null, windows: [win(35)], left_pct: 65,
+  sharing_enabled: false, limit_pct: 60, leftovers_enabled: false, limit_min_pct: 10, limit_max_pct: 80, weekly_budget_usd: null,
+  plan_name: null, fee_usd: null, fee_by_owner: false, provider_email: null, gifts_given: [], ...o,
 });
 const giftTo = (name: string, amount: string) => ({ gift_id: `g-${name}`, receiver: person(name), amount, unit: "pct", window_label: "week", ends_at: null });
 const ask = (id: string, name: string, amount = "10") => ({
@@ -208,7 +209,7 @@ test("12.56 cancel on Finish in your browser, then Run setup again", async ({ pa
 test("12.58 unsaved sharing edits are dropped when the popover closes", async ({ page }, info) => {
   onlyDark(info.project.name);
   const fx = fixtures(); await open(page, fx);
-  await page.getByRole("button", { name: /Claude Max/ }).click();
+  await page.getByRole("button", { name: /^Claude Max/ }).click();
   const slider = page.getByRole("slider", { name: "Don't let others go over" });
   await slider.fill("70");
   await expect(page.getByText("Others can use your tokens until 70% are used. You are never stopped.")).toBeVisible();
@@ -216,7 +217,7 @@ test("12.58 unsaved sharing edits are dropped when the popover closes", async ({
   await expect(page.getByText("Others can use your tokens until 70% are used. You are never stopped. Near the reset, others may also use what you likely won't.")).toBeVisible();
   await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
   await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: false, configurable: true }); });
-  await page.getByRole("button", { name: /Claude Max/ }).click();
+  await page.getByRole("button", { name: /^Claude Max/ }).click();
   await expect(page.getByRole("slider", { name: "Don't let others go over" })).toHaveValue("60");
   await expect(page.locator('[data-bind="spare"]')).not.toBeChecked();
   expect(fx.writes).toEqual([]);
@@ -235,7 +236,7 @@ test("12.60 answer from the notification updates the open popover", async ({ pag
   await expect(page.getByText("Ana asks: can I get 10% of your Claude Max every week?")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: /Asks/ }).locator(".count")).toHaveText("1");
   await page.getByRole("tab", { name: "Accounts" }).click();
-  await page.getByRole("button", { name: /Claude Max/ }).click();
+  await page.getByRole("button", { name: /^Claude Max/ }).click();
   await expect(page.getByText("Ana Silva · 10% every week")).toBeVisible();
 });
 
@@ -243,7 +244,7 @@ test("12.69 failed save shows no saved message", async ({ page }, info) => {
   onlyDark(info.project.name);
   const fx = fixtures(); fx.fail = { "PUT /api/app/accounts/a2/sharing": 500 };
   await open(page, fx);
-  await page.getByRole("button", { name: /Claude Max/ }).click();
+  await page.getByRole("button", { name: /^Claude Max/ }).click();
   await page.getByRole("slider", { name: "Don't let others go over" }).fill("70");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Something went wrong" })).toBeVisible();
@@ -260,7 +261,7 @@ test("12.63 every screen passes axe and has no em dash", async ({ page }) => {
     expect(await page.locator("body").innerText()).not.toContain("\u2014");
   };
   await open(page, fx);
-  await page.getByRole("button", { name: /Claude Max/ }).click();
+  await page.getByRole("button", { name: /^Claude Max/ }).click();
   await check("accounts");
   await page.getByRole("button", { name: "Ask Kenji" }).click();
   await check("ask sheet");
@@ -279,7 +280,7 @@ test("12.32 view half: busy loopback port offers a code only for providers that 
   onlyDark(info.project.name);
   const fx = fixtures();
   const prov = (id: string, name: string, device_code_fallback: boolean) =>
-    ({ id, name, family: id, login: "browser", plan: "subscription", default_fee_usd: null, needs_weekly_budget: false, device_code_fallback });
+    ({ id, name, family: id, login: "browser", plan: "subscription", needs_weekly_budget: false, device_code_fallback });
   fx.providers = [prov("codex", "ChatGPT Plus", true), prov("other", "Other Plan", false)];
   await page.addInitScript(() => {
     (globalThis as any).kcReplies = { connect_login: (a: any) => {
@@ -309,7 +310,8 @@ test("unknown usage reads in words, never a bare question mark", async ({ page }
   await open(page, fx);
   const card = page.locator(".card").filter({ hasText: "Claude" }).first();
   await expect(card.locator(".free")).toContainText("Not measured yet");
-  await expect(page.getByText("Your account · usage shows after your first request", { exact: true })).toBeVisible();
+  await expect(page.getByText("Your account", { exact: true })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("usage shows after your first request");
   await expect(page.locator("body")).not.toContainText("?%");
   await expect(page.locator(".free b", { hasText: /^\?$/ })).toHaveCount(0);
 });
@@ -366,7 +368,7 @@ test("12.78 plain Linux window stays opaque and Escape keeps it open", async ({ 
 // "Connect a subscription"): search, two groups, "More providers" for multi-field setups, generated field forms.
 const key = { name: "api_key", label: "API Key", kind: "secret", required: true, hint: null, options: null };
 const provider = (id: string, name: string, login: string, o: Record<string, unknown> = {}) => ({
-  id, name, family: id, login, plan: login === "api_key" ? "metered" : "subscription_window", default_fee_usd: null,
+  id, name, family: id, login, plan: login === "api_key" ? "metered" : "subscription_window", sign_in_site: login === "browser" ? `${id}.example` : null,
   needs_weekly_budget: login === "api_key", device_code_fallback: false, generated: login === "api_key", straightforward: true,
   needs_base_url: false, key_hint: null, model_count: 3, fields: login === "api_key" ? [key] : [], ...o,
 });
@@ -475,4 +477,126 @@ test("connect sheet passes axe in every theme (list, More providers, field forms
     await axe(`${name} form`);
     await page.getByRole("button", { name: "Back" }).click();
   }
+});
+
+// Accounts tab feedback (subscription-accounts "Account names", "Several accounts of one provider", "Plan fee from the
+// detected plan"; desktop-client "Your queue"): the name is the title, short queue text, no fee at connect.
+const DASH = /\u2014/;
+
+test("accounts: the name is the title, provider and plan under it, email for the owner; inline rename", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  fx.accounts = [own("a1", "Work", { plan_name: "Max", provider_email: "ben@claude.example" }), own("a2", "Claude 2")];
+  await open(page, fx);
+  await expect(page.locator(".section").first().locator(".card .title", { hasText: /^Work$/ })).toBeVisible();
+  await expect(page.getByText("Claude · Max · ben@claude.example", { exact: true })).toBeVisible();
+  await expect(page.getByText("Claude", { exact: true })).toBeVisible(); // "Claude 2": no plan, no email
+  await page.getByRole("button", { name: "Rename Work" }).click();
+  const box = page.getByRole("textbox", { name: "Account name" });
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("Work");
+  await page.keyboard.press("Escape"); // cancels the rename, keeps the popover
+  await expect(box).toHaveCount(0);
+  expect(await page.evaluate(() => (globalThis as any).kcCalls.map((c: any) => c.cmd))).not.toContain("hide");
+  await page.getByRole("button", { name: "Rename Work" }).click();
+  const patch = page.waitForRequest((r) => r.method() === "PATCH");
+  await box.fill(" Home ");
+  await box.press("Enter");
+  const req = await patch;
+  expect([new URL(req.url()).pathname, JSON.parse(req.postData() || "{}")]).toEqual(["/api/app/accounts/a1", { label: "Home" }]);
+  await expect(page.getByRole("status").filter({ hasText: "Renamed to Home" })).toBeVisible();
+});
+
+test("accounts: a refused rename keeps the box open with the server's message", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); fx.accounts = [own("a1", "Work"), own("a2", "Home")];
+  fx.fail = { "PATCH /api/app/accounts/a1": 409 };
+  await open(page, fx);
+  await page.getByRole("button", { name: "Rename Work" }).click();
+  await page.getByRole("textbox", { name: "Account name" }).fill("Home");
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Something went wrong");
+  await expect(page.getByRole("textbox", { name: "Account name" })).toHaveValue("Home");
+});
+
+test("queue: one short line and short subtitles, no em-dashes", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  const ends = new Date(Date.now() + 2 * 86400e3);
+  const day = ends.toLocaleDateString("en-US", { weekday: "short" });
+  fx.accounts = [own("a1", "Claude", { left_pct: null, windows: [] })];
+  fx.gifts.received = [{ gift_id: "g1", account_id: "x1", account_label: "Work", provider_name: "Claude", giver: person("Ben Miller"), receiver: person("Ana Silva"),
+    amount: "10", unit: "pct", window_label: "week", status: "active", left_pct: 80, used_pct: 20, reset_at: null, ends_at: ends.toISOString() },
+  { gift_id: "g2", account_id: "x2", account_label: "ChatGPT", provider_name: "ChatGPT", giver: person("Priya Raman"), receiver: person("Ana Silva"),
+    amount: "5", unit: "pct", window_label: "week", status: "active", left_pct: 80, used_pct: 20, reset_at: null, ends_at: null }];
+  fx.queue = { items: [{ kind: "own", account_id: "a1" }, { kind: "gift", gift_id: "g1" }, { kind: "gift", gift_id: "g2" }, { kind: "spare" }] };
+  await open(page, fx);
+  const q = page.getByRole("list", { name: "Your queue" });
+  await expect(page.getByText("Used top to bottom.", { exact: true })).toBeVisible();
+  await expect(q.locator(".sub")).toHaveText(["Your account", `Gift from Ben · until ${day}`, "Gift from Priya", "Always last"]);
+  await expect(q.locator(".title")).toHaveText(["Claude", "Work", "ChatGPT", "Group's spare tokens"]);
+  const text = await page.locator(".window").innerText();
+  expect(text).not.toContain("KeyConnect uses number 1 first");
+  expect(text).not.toContain("usage shows after your first request");
+  expect(text).not.toMatch(DASH);
+});
+
+test("connect sheet: a name instead of a fee; a second Claude shows the sign-out hint; same identity is named", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); fx.providers = catalog();
+  fx.accounts = [own("a1", "Claude")];
+  await page.addInitScript(() => {
+    (globalThis as any).kcReplies = { connect_login: () => ({ status: "failed", message: "This Claude account is already connected as 'Claude'. To add another one, sign out of claude.ai in your browser first, or use another browser profile." }) };
+  });
+  await open(page, fx);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Claude", exact: true }).click();
+  await expect(page.getByText(/Monthly fee|fee/i)).toHaveCount(0);
+  const name = page.getByRole("textbox", { name: "Name (optional)" });
+  await expect(name).toHaveAttribute("placeholder", "Claude 2");
+  await expect(page.getByText("To add another Claude account, sign out of claude.example in your browser first, or use another browser profile.", { exact: true })).toBeVisible();
+  await name.fill("Work");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("alert")).toContainText("This Claude account is already connected as 'Claude'.");
+  const bodies = await page.evaluate(() => (globalThis as any).kcCalls.filter((c: any) => c.cmd === "connect_login").map((c: any) => c.args.body));
+  expect(bodies).toEqual([{ provider_id: "claude", label: "Work" }]);
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "GitHub Copilot" }).click(); // nothing of it connected: no hint
+  await expect(page.getByText(/sign out of/)).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Name (optional)" })).toHaveAttribute("placeholder", "GitHub Copilot");
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Groq" }).click(); // dollar plans still need the weekly budget, never a fee
+  await expect(page.getByLabel("Weekly budget in dollars")).toBeVisible();
+  await expect(page.getByText(/fee/i)).toHaveCount(0);
+});
+
+test("accounts: plan fee in the account settings, from the plan or the owner's", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  fx.accounts = [own("a1", "Claude", { plan_name: "Max", fee_usd: "100.00" }), own("a2", "Work", { fee_usd: "90.00", fee_by_owner: true })];
+  await open(page, fx);
+  await page.getByRole("button", { name: /^Claude/ }).first().click();
+  const fee = page.getByRole("textbox", { name: "Plan fee per month (optional)" });
+  await expect(fee).toHaveValue("");
+  await expect(fee).toHaveAttribute("placeholder", "100.00");
+  await expect(page.getByText("From your Max plan. Enter what you pay if it differs.", { exact: true })).toBeVisible();
+  await fee.fill("80");
+  const patch = page.waitForRequest((r) => r.method() === "PATCH");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  expect(JSON.parse((await patch).postData() || "{}")).toEqual({ fee_usd: 80 });
+  await page.getByRole("button", { name: /^Work/ }).first().click();
+  const fee2 = page.getByRole("textbox", { name: "Plan fee per month (optional)" });
+  await expect(fee2).toHaveValue("90.00");
+  await fee2.fill("");
+  const clear = page.waitForRequest((r) => r.method() === "PATCH");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  expect(JSON.parse((await clear).postData() || "{}")).toEqual({ fee_usd: null });
+});
+
+test("other people's accounts carry the provider under the name", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  fx.askable = [{ account_id: "k1", label: "Work", provider_name: "Claude", owner: person("Kenji Watanabe"), unit: "pct", window_label: "week", max_amount: "50", can_ask: true, reason: null }];
+  await open(page, fx);
+  await expect(page.getByText("Kenji Watanabe · Claude", { exact: true })).toBeVisible();
 });
