@@ -210,7 +210,8 @@ class KeyConnectHandler(CustomLogger):
         self._start_copy()
         port = int(os.environ.get("KEYCONNECT_READY_PORT", str(readiness.DEFAULT_PORT)))
         if port and self._ready_task is None:
-            self._ready_task = loop.create_task(readiness.serve(self.copy, port))
+            app_port = int(os.environ.get("KEYCONNECT_LITELLM_PORT", str(readiness.LITELLM_PORT)))
+            self._ready_task = loop.create_task(readiness.serve(self.copy, port, app_port=app_port))
 
     def installed(self, router: Any) -> bool:
         fn = router._core.__dict__.get("_core_async_get_available_deployment")

@@ -161,3 +161,36 @@ async def _ask_yes(api, a):
     ask = (await api.post("/api/app/asks", json={"account_id": str(a), "amount": 20})).json()["ask_id"]
     api.as_("ben")
     return (await api.post(f"/api/app/asks/{ask}/answer", json={"answer": "yes"})).json()
+
+
+async def test_mirror_writes_never_reorder_with_a_later_commit(world, monkeypatch):
+    """X216 (8.41) race: a Yes's mirror write read the gift live, then a disconnect ended it and mirrored DEL
+    first; the late Yes write must not bring `kc:gift:*` back (mirror read + write are serialized)."""
+    import asyncio
+
+    from keyconnect_api.db.models import Gift
+    from keyconnect_api.sharing import mirror
+    from keyconnect_plugin.ledger.ops import Ledger
+
+    a = await world.account("ben")
+    gid = await world.gift(a, "priya", 10)
+    go, calls = asyncio.Event(), []
+    real = Ledger.mirror_apply
+
+    async def slow_first(self, ops):
+        calls.append(ops)
+        if len(calls) == 1:
+            await go.wait()
+        return await real(self, ops)
+
+    monkeypatch.setattr(Ledger, "mirror_apply", slow_first)
+    yes = asyncio.create_task(mirror.sync(gifts=[gid]))  # reads the gift live, stalls before writing
+    while not calls:
+        await asyncio.sleep(0.01)
+    async with world.sessions() as s, s.begin():
+        (await s.get(Gift, gid)).status = "ended"
+    gone = asyncio.create_task(mirror.sync(gifts=[gid]))
+    await asyncio.sleep(0.3)
+    go.set()
+    await asyncio.gather(yes, gone)
+    assert not await world.redis.exists(keys.gift(gift_id=str(gid)))

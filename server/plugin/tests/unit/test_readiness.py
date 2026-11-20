@@ -92,3 +92,21 @@ async def test_start_in_the_proxy_loop_runs_copy_and_listener(monkeypatch, redis
     finally:
         server.close()
         h2._copy_task.cancel()
+
+
+async def test_ready_only_while_the_litellm_port_answers():
+    """A loaded copy is not enough: until LiteLLM's own port accepts connections (its startup can finish after
+    the plugin's listener is up) the replica is not ready, else compose `--wait` and Caddy send traffic early."""
+    copy = state.Copy()
+    copy.ready = True
+    app = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
+    app_port = app.sockets[0].getsockname()[1]
+    server = await readiness.serve(copy, 0, host="127.0.0.1", app_port=app_port)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        assert await _get(port) == (200, "ready\n")
+        app.close()
+        await app.wait_closed()
+        assert (await _get(port))[0] == 503
+    finally:
+        server.close()

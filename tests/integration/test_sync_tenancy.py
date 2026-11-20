@@ -43,7 +43,8 @@ async def main():
         if op == "due":  # what the accounts runner would refresh / keep alive / poll now (clock offset applied)
             from keyconnect_api.accounts import quota, runner, service as acc
             refresh, keepalive = await runner._due(acc.get())
-            print(json.dumps([str(x) for x in [*refresh, *keepalive, *await quota._unknown(acc.get())]]))
+            polled = [a for a, _ in await quota._pollable(acc.get())]
+            print(json.dumps([str(x) for x in [*refresh, *keepalive, *polled]]))
             return
         aids = [uuid.UUID(i) for i in arg.get("accounts", [])]
         users = arg.get("users", [])

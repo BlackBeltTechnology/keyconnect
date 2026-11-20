@@ -168,8 +168,16 @@ def test_revoke_with_litellm_stopped_is_5xx_and_never_mixed(kc, rkc, platform):
         subprocess.run(
             [*COMPOSE, "up", "-d", "--wait", "litellm", "litellm-b"], cwd=ROOT, check=True, capture_output=True
         )
-    assert models_status(created["secret"], "a") == 200
+    # healthy (plugin readiness on :4001) can come before the proxy port answers: reset connections until then
+    assert wait_until(lambda: _models_ok(created["secret"]), timeout=60, interval=1)
     assert route("list", uid)["body"][0]["status"] == "active"
+
+
+def _models_ok(secret: str) -> bool:
+    try:
+        return models_status(secret, "a") == 200
+    except httpx.TransportError:
+        return False
 
 
 def test_key_is_one_team_key_without_litellm_user(kc, rkc, platform, litellm_admin):

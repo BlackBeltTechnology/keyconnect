@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OPS = ROOT / "ops"
 LONG = {"proxy", "litellm", "keyconnect-api", "keycloak", "postgres", "redis", "redis-kc", "backup"}
-ONE_SHOT = {"migrate", "model-map-init", "installers-init"}
+ONE_SHOT = {"migrate", "model-map-init", "installers-init", "realm-sync"}
 OWN_IMAGES = {"litellm", "keyconnect-api", "keycloak", "backup", "migrate", "model-map-init", "installers-init"}
 
 
@@ -49,7 +49,7 @@ def config(*overlays: str, **env: str) -> dict:
     return json.loads(out)
 
 
-def test_exactly_the_eleven_services():
+def test_exactly_the_twelve_services():
     services = config()["services"]
     assert set(services) == LONG | ONE_SHOT
     for name in ONE_SHOT:

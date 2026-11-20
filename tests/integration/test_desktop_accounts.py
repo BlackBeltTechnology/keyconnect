@@ -62,10 +62,11 @@ def gid(kc) -> str:
 
 
 @pytest.fixture(scope="module")
-def deepseek_at_fake(stack) -> None:
-    """DeepSeek's models list and deployment at the fake provider: the connect check (`/models` + one cheap call
-    through LiteLLM) never reaches api.deepseek.com, which refuses a made-up key on a runner with internet."""
-    assert api_py(POINT, f"{FAKE}/v1", f"deepseek={FAKE}/v1").strip() == "ok"
+def deepseek_at_fake(fo) -> None:  # noqa: F811
+    """DeepSeek's models list at the fake OAuth server (definitions take https URLs only) and its deployment at the
+    fake provider: the connect check (`/models` + one cheap call through LiteLLM) never reaches api.deepseek.com,
+    which refuses a made-up key on a runner with internet."""
+    assert api_py(POINT, FAKE_OAUTH, f"deepseek={FAKE}/v1").strip() == "ok"
 
 
 @pytest.fixture

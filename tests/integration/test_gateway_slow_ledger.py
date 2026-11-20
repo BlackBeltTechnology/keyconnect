@@ -13,6 +13,7 @@ import httpx
 import kc_test_containers as kct
 import pytest
 from kcstack import IMAGE_TAG, PROJECT, ROOT, replica_class, wait_until
+from keyconnect_plugin.state import COPY_REFRESH_S
 
 UNDER_MS, OVER_MS = 490, 501
 PROXY_SRC = ROOT / "tests/integration/fake_provider/delay_proxy.py"
@@ -61,7 +62,9 @@ def test_x231_under_500_ms_gated_from_the_ledger_501_ms_own_account_only(kc, fak
         )
 
     assert wait_until(lambda: send().status_code == 200, timeout=120, interval=3)  # deployments loaded, copy started
-    time.sleep(2)  # the replica's in-memory copy (degraded mode) has Priya and her account
+    # The replica's in-memory copy (degraded mode) has Priya and her account only after a refresh that started
+    # after they were written: on a stack with `kc:mirror:ready` the copy refreshes every COPY_REFRESH_S (30 s).
+    time.sleep(COPY_REFRESH_S + 3)
     _delay(proxy, UNDER_MS)
     fake.reset()
     r = send()

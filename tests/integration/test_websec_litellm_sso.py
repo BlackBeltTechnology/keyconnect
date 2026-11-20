@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from kcstack import COMPOSE, LITELLM, PROXY, ROOT, wait_until
+from kcstack import COMPOSE, LITELLM, PROXY, ROOT, api_replicas, wait_until
 from test_sync_admin import _admin_role, _clear_admins, _litellm_user, rkc  # noqa: F401 (fixture)
 from test_sync_events import admin_client, full_sync
 from test_websec_bff import reset_signin_limit
@@ -163,9 +163,23 @@ MANAGEMENT = [
 ]
 
 
+def _api_ips() -> set[str]:
+    """keyconnect-api replicas' addresses: their own LiteLLM admin calls (admin seat sync: `/user/new`) are not
+    requests that came through the proxy."""
+    ids = subprocess.run(
+        [*COMPOSE, "ps", "-q", *api_replicas()], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split()
+    fmt = "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"
+    out = subprocess.run(["docker", "inspect", "-f", fmt, *ids], capture_output=True, text=True, check=True)
+    return set(out.stdout.split())
+
+
 def _reached(since: float) -> list[str]:
-    seen = logs(since, "litellm", "litellm-b")
-    return [p for m, p in MANAGEMENT if f'"{m} {p}' in seen]
+    api = _api_ips()
+    seen = [
+        line for line in logs(since, "litellm", "litellm-b").splitlines() if not any(f" {ip}:" in line for ip in api)
+    ]
+    return [p for m, p in MANAGEMENT if any(f'"{m} {p}' in line for line in seen)]
 
 
 def test_management_paths_reach_litellm_only_on_the_gateway_host(kc, master_key):
