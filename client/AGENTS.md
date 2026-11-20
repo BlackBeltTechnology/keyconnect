@@ -31,13 +31,14 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 | `src-tauri/src/device.rs` | Device label rules (1..64 chars, empty falls back to the OS name). |
 | `src-tauri/src/events.rs` | SSE parser, connection state machine (90 s silence, 60 s polling, dedupe by id, footer text), `run` driver; a server-closed stream signs out only when `/api/app/me` says so, else reloads and reconnects. |
 | `src-tauri/src/login.rs` | Provider login: authorize URL check (https only), `provider_login` (start, loopback on the provider port, post the redirect, cancel on port busy), `port_busy_state` (message + "Use a code instead" offer). |
-| `src-tauri/src/loopback.rs` | Loopback redirect listener on 127.0.0.1 + ::1 (path + state or 404; port busy message; `late_404()` keeps answering 404 for 2 min after a cancelled Keycloak sign-in). |
+| `src-tauri/src/loopback.rs` | Loopback redirect listener on 127.0.0.1 + ::1 (path + state or 404; port busy message; `late_404()` keeps answering 404 for 2 min after a cancelled Keycloak sign-in). Success page `src/done.html` (KeyConnect layout, system light/dark, CSP, no script). |
+| `src-tauri/src/done.html` | Page the browser shows after a sign-in or connect redirect (served by `loopback.rs`). |
 | `src-tauri/src/notify.rs` | Event type to notification kind and per-type switches. |
 | `src-tauri/src/oidc.rs` | Keycloak PKCE (S256, `offline_access`), code exchange, refresh, revoke; public client. |
 | `src-tauri/src/session.rs` | Flows without Tauri types: `discover`, `resume` (app start, must-update latch), `sign_in` (device label to `PUT /api/app/device`), `sign_out` (revoke retried while offline). |
 | `src-tauri/src/settings.rs` | Settings file in the app config dir (server, issuer, used servers, label, theme, last event id); never a token. |
 | `src-tauri/src/sharing.rs` | Slider and amount rules (limit min/max, snap, round down, give range, ask and dollar options, gift bar). |
-| `src-tauri/src/shell.rs` | Tauri glue (`--smoke`: exit 0 after the view's first `status`): tray + menu (Linux menu carries every action), popover placement, commands for the view, deep link, notifications with actions, updater (deb/rpm notice), autostart; `--update-check <server>` runs the update code once and prints one JSON line (L2 updater tests; `KC_ACCESS_TOKEN` adds one `/api/app/me` call). |
+| `src-tauri/src/shell.rs` | Tauri glue (`--smoke`: exit 0 after the view's first `status`): tray + menu (Linux menu carries every action), popover placement, commands for the view, deep link, notifications with actions, updater (deb/rpm notice), autostart; `--update-check <server>` runs the update code once and prints one JSON line (L2 updater tests; `KC_ACCESS_TOKEN` adds one `/api/app/me` call). `BrowserFlow`: the popover stays open during a browser sign-in/connect and comes back to the front when it ends. |
 | `src-tauri/src/tokens.rs` | Keychain / memory secret stores, `Tokens` with single-flight refresh and memory-only fallback notice. |
 | `src-tauri/src/tray.rs` | Tray menu model. |
 | `src-tauri/src/updates.rs` | Update decision (numeric, no downgrade) and deb/rpm no-self-update rule. |

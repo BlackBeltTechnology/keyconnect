@@ -10,6 +10,7 @@ use crate::{address, config, deeplink, device, login, notify, tray, updates};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -186,6 +187,30 @@ fn build_menu(app: &AppHandle, server: &str, waiting: usize) -> tauri::Result<Me
 
 fn popover(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
+}
+
+/// True while a sign-in or account connection waits for the browser: the popover then stays open when the
+/// browser takes focus (it normally hides on blur).
+static BROWSER_FLOW: AtomicBool = AtomicBool::new(false);
+
+/// Marks a browser flow for its lifetime; on drop (done, failed or cancelled) the popover comes back to the front.
+struct BrowserFlow(AppHandle);
+
+impl BrowserFlow {
+    fn start(app: &AppHandle) -> Self {
+        BROWSER_FLOW.store(true, Ordering::SeqCst);
+        BrowserFlow(app.clone())
+    }
+}
+
+impl Drop for BrowserFlow {
+    fn drop(&mut self) {
+        BROWSER_FLOW.store(false, Ordering::SeqCst);
+        if let Some(w) = popover(&self.0) {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
 }
 
 /// Show the popover at the tray icon (no `rect` on Linux: a normal window, centred).
@@ -641,6 +666,7 @@ async fn sign_in(app: AppHandle, shell: State<'_, Shell>) -> Result<(), String> 
         )
     };
     let server = server.ok_or("No server")?;
+    let _flow = BrowserFlow::start(&app);
     let d = session::discover(&server)
         .await
         .map_err(|_| config::SERVER_UNUSABLE.to_string())?;
@@ -773,6 +799,7 @@ async fn connect_login(
         .as_ref()
         .map(|c| c.api.clone())
         .ok_or(json!({"status": 401}))?;
+    let _flow = BrowserFlow::start(&app);
     let open = |url: &str| {
         app.opener()
             .open_url(url, None::<&str>)
@@ -1001,7 +1028,9 @@ pub fn run() {
             if let Some(w) = popover(&handle) {
                 let w2 = w.clone();
                 w.on_window_event(move |e| match e {
-                    tauri::WindowEvent::Focused(false) if !LINUX => {
+                    tauri::WindowEvent::Focused(false)
+                        if !LINUX && !BROWSER_FLOW.load(Ordering::SeqCst) =>
+                    {
                         let _ = w2.hide();
                     }
                     tauri::WindowEvent::CloseRequested { api, .. } => {

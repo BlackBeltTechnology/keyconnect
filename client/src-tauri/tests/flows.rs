@@ -460,3 +460,21 @@ async fn refresh_token_never_written_to_files() {
         );
     }
 }
+
+// The page the browser shows after the redirect: a full KeyConnect-styled page that follows the system theme, is
+// self-contained (nothing fetched from the network, no script) and says the app comes back on its own.
+#[tokio::test]
+async fn loopback_done_page_is_a_styled_self_contained_page() {
+    let lb = loopback::bind(0).await.unwrap();
+    let port = lb.port();
+    let waiter = tokio::spawn(lb.wait("/callback".into(), "S".into()));
+    let resp = get(&format!("127.0.0.1:{port}"), "/callback?state=S&code=c").await;
+    waiter.await.unwrap();
+    let body = resp.split("\r\n\r\n").nth(1).unwrap();
+    assert!(body.starts_with("<!doctype html>"));
+    assert!(body.contains("<title>Signed in · KeyConnect</title>"));
+    assert!(body.contains("default-src 'none'")); // CSP: inline style only, no script, no fetches
+    assert!(body.contains("prefers-color-scheme: dark"));
+    assert!(body.contains("KeyConnect comes back on its own"));
+    assert!(!body.contains("<script") && !body.contains("http://") && !body.contains("https://"));
+}

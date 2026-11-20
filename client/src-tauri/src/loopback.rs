@@ -76,7 +76,8 @@ impl Drop for Waiting {
     }
 }
 
-const DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>KeyConnect</title><p>Signed in. You can close this window and go back to KeyConnect.</p>";
+/// Shown in the browser after the redirect: KeyConnect layout, system light/dark, self-contained (CSP, no script).
+const DONE_PAGE: &str = include_str!("done.html");
 
 async fn respond(sock: &mut TcpStream, status: &str, body: &str) {
     let msg = format!(
