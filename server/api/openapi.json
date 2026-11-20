@@ -5147,7 +5147,7 @@
         ]
       },
       "post": {
-        "description": "403 `keyconnect_group_required` without exactly one group; 429 over 10 creations per hour.",
+        "description": "403 `keyconnect_group_required` without exactly one group; 409 `keyconnect_conflict` for a name in use;\n429 over 10 creations per hour.",
         "operationId": "create_key_api_web_keys_post",
         "requestBody": {
           "content": {
@@ -5199,7 +5199,7 @@
     },
     "/api/web/keys/{key_id}": {
       "delete": {
-        "description": "Blocks the LiteLLM key and busts every replica's /key/info cache, then answers (the key stays listed as\nRevoked); the LiteLLM delete runs in the background (slow with a large spend table).",
+        "description": "Revoke = delete. Blocks the LiteLLM key and busts every replica's /key/info cache, then answers (the key\nis refused everywhere and no longer listed); the LiteLLM `/key/delete` runs in the background (slow with a\nlarge spend table; leftovers are deleted by reconcile `pending_delete`).",
         "operationId": "revoke_key_api_web_keys__key_id__delete",
         "parameters": [
           {

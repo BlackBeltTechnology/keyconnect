@@ -1,7 +1,7 @@
 // "API access": the one place tools connect. Endpoint, personal API keys, copy-only setup snippets per tool.
 // KeyConnect never writes tool config files; tools that read /v1/models stay current. Ported from mockups/web/js/views/api.js.
 import { html } from "../lib/html.js";
-import { icon, button, panel, pageHead, table, copyable, badge, alert, segmented, skeletonPanels, errorState, modal, field, input } from "../components/ui.js";
+import { icon, button, panel, pageHead, table, copyable, copyButton, badge, alert, segmented, skeletonPanels, errorState, modal, field, input } from "../components/ui.js";
 import { api } from "../api/client.js";
 import { state, render, load as reload, toast, openOverlay, closeOverlay, ago } from "../app.js";
 
@@ -47,7 +47,8 @@ export const view = ({ page }) => {
     actions: button({ label: "New key", icon: "plus", variant: "primary", action: "api-new-key" }) });
   if (page.status === "loading") return html`${h}${skeletonPanels(2)}`;
   if (page.status === "error") return html`${h}${panel({ body: errorState({}) })}`;
-  const { access, keys } = page.data;
+  const { access } = page.data;
+  const keys = page.data.keys.filter((k) => k.status !== "revoked"); // revoking deletes a key (an older server still lists it)
   const fams = access.chat_completions_families;
   const tools = toolSnippets(serverOf(access));
   const t = state.ui.tool || "pi"; const tool = tools[t];
@@ -57,16 +58,16 @@ export const view = ({ page }) => {
       <p class="faint text-sm">Register it as <b>OpenAI Responses</b> for every model${fams.length ? ` except ${families(fams)}` : ""}. Claude keeps its thinking between turns, and tool calls work the same for all models. Claude Code uses the Anthropic setting below instead.</p>
       ${fams.length ? html`<ul class="text-sm">${fams.map((x) => html`<li>Use chat completions for ${x}.</li>`)}</ul>` : ""}
       <p class="faint text-sm">The model list at <code>GET /v1/models</code> is served by KeyConnect with provider-prefixed ids such as <code>anthropic/claude-sonnet-4-5</code>. A bare id works when exactly one provider has it. The list follows your group's accounts and new releases within the hour, so tools that read it stay current on their own.</p></div>` })}
-    ${panel({ title: "Your API keys", sub: "Shown once when created. Revoke a key you no longer use.", icon: "key", flush: true, body: table({ caption: "Your API keys", columns: [
+    ${panel({ title: "Your API keys", sub: "Shown once when created. Revoking deletes a key you no longer use.", icon: "key", flush: true, body: table({ caption: "Your API keys", columns: [
       { label: "Name", key: "name" }, { label: "Key", render: (k) => html`<code>${k.prefix}…</code>` }, { label: "Models", key: "models" },
       { label: "Last used", render: (k) => (k.last_used_at ? ago(k.last_used_at) : "Never") },
-      { label: "Status", render: (k) => (k.status === "active" ? badge("Active", "ok", "circle-check") : k.status === "suspended" ? badge("Suspended", "warn", "clock") : badge("Revoked", "", "circle-x")) },
-      { label: "", align: "right", render: (k) => (k.status === "active" ? button({ label: "Revoke", size: "sm", variant: "ghost", action: "api-revoke", attrs: `data-id="${k.id}" data-name="${k.name}"` }) : "") },
+      { label: "Status", render: (k) => (k.status === "suspended" ? badge("Suspended", "warn", "clock") : badge("Active", "ok", "circle-check")) },
+      { label: "", align: "right", render: (k) => button({ label: "Revoke", size: "sm", variant: "ghost", action: "api-revoke", attrs: `data-id="${k.id}"` }) },
     ], rows: keys }) })}
     ${panel({ title: "Set up a tool", sub: "Copy this into the tool yourself. KeyConnect never edits files on your computer.", icon: "terminal-2", body: html`<div class="stack-lg">
       ${segmented(Object.entries(tools).map(([id, x]) => ({ id, label: x.name })), t, "api-tool", "Tool")}
       <div class="stack gap-2"><div class="row-between"><span class="faint text-sm">${icon("file-text", "icon-sm")} ${tool.where}</span>
-        ${button({ label: "Copy", icon: "copy", size: "sm", action: "copy", attrs: `data-copy="${tool.code.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}"` })}</div>
+        ${copyButton({ text: tool.code, label: "Copy" })}</div>
         <pre class="code">${tool.code}</pre></div>
       ${alert({ tone: "info", title: "Keep the key out of files", body: "Put the key in the KEYCONNECT_API_KEY environment variable or your password manager, not in a shared config." })}</div>` })}
   </div>`;
@@ -82,7 +83,14 @@ const newKeyModal = () => {
   }
   return modal({ title: "New key", body: html`<form id="new-key-form" data-form="api-create-key" class="stack">
       ${field({ id: "key-name", label: "Name", hint: "Where you use it, for example laptop or ci.", error: c.error, control: input({ id: "key-name", value: c.name || "", invalid: !!c.error, attrs: 'maxlength="64" autocomplete="off"' }) })}</form>`,
-    foot: html`${button({ label: "Cancel", action: "close-overlay" })}${button({ label: "Create key", variant: "primary", type: "submit", attrs: 'form="new-key-form"' })}` });
+    foot: html`${button({ label: "Cancel", action: "close-overlay" })}${button({ label: c.pending ? "Creating…" : "Create key", variant: "primary", type: "submit", disabled: c.pending, attrs: 'form="new-key-form"' })}` });
+};
+
+/** Revoke = delete, so it asks first. `state.ui.revoke` = { id, name, pending }. */
+const revokeModal = () => {
+  const r = state.ui.revoke;
+  return modal({ title: "Revoke key", body: html`<p>Revoke key <b>${r.name}</b>? Tools using it stop working immediately.</p>`,
+    foot: html`${button({ label: "Cancel", action: "close-overlay" })}${button({ label: r.pending ? "Revoking…" : "Revoke key", variant: "danger", action: "api-revoke-confirm", disabled: r.pending })}` });
 };
 
 export const actions = {
@@ -93,23 +101,35 @@ export const actions = {
     openOverlay(newKeyModal, () => { const created = state.ui.newKey?.secret; state.ui.newKey = null; if (created) reload(); });
   },
   "api-create-key": async (form) => {
+    // one key per submit: Enter, a click and a double click all land here; ignore them while a request is in flight
+    if (!state.ui.newKey || state.ui.newKey.pending || state.ui.newKey.secret) return;
     const name = form.querySelector("#key-name").value.trim();
     if (!name) { state.ui.newKey = { error: "Enter a name." }; render(); return; }
+    state.ui.newKey = { name, pending: true }; render();
     try {
       const k = await api.createKey(name);
       state.ui.newKey = { name: k.name, secret: k.secret };
     } catch (e) {
-      state.ui.newKey = { name, error: e.code === "keyconnect_group_required" ? "Your account needs exactly one group." : e.status === 429 ? "Too many new keys. Try again in an hour." : "Could not create the key. Try again." };
+      state.ui.newKey = { name, error: e.code === "keyconnect_group_required" ? "Your account needs exactly one group." : e.status === 409 ? "You already have a key with this name." : e.status === 429 ? "Too many new keys. Try again in an hour." : "Could not create the key. Try again." };
     }
-    render();
+    if (state.ui.newKey) render(); // not when the dialog was closed meanwhile
   },
   "api-key-done": () => closeOverlay(),
-  "api-revoke": async (el) => {
-    const { id, name } = el.dataset;
-    try { await api.revokeKey(id); } catch {
-      toast("Could not revoke the key", `${name} still works. Nothing was changed; try again.`, "alert-triangle"); return;
+  "api-revoke": (el) => {
+    const key = state.page.data.keys.find((k) => k.id === el.dataset.id);
+    state.ui.revoke = { id: key.id, name: key.name };
+    openOverlay(revokeModal, () => { state.ui.revoke = null; });
+  },
+  "api-revoke-confirm": async () => {
+    const r = state.ui.revoke;
+    if (!r || r.pending) return;
+    r.pending = true; render();
+    try { await api.revokeKey(r.id); } catch {
+      closeOverlay();
+      toast("Could not revoke the key", `${r.name} still works. Nothing was changed; try again.`, "alert-triangle"); return;
     }
-    toast("Key revoked", `${name} stops working within a minute.`, "circle-x");
+    closeOverlay();
+    toast("Key revoked", `${r.name} no longer works and is deleted.`, "circle-x");
     reload();
   },
 };

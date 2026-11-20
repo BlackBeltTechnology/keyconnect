@@ -81,7 +81,7 @@ def test_revoke_is_401_on_both_replicas_within_60s_while_delete_is_slow(kc, rkc,
         answered_s = time.monotonic() - start
         assert answered["status"] == 200, answered
         assert answered_s < 30, f"revoke answered after {answered_s:.0f} s"
-        assert route("list", uid)["body"][0]["status"] == "revoked"
+        assert route("list", uid)["body"] == []  # revoke = delete: no longer listed
         assert wait_until(lambda: models_status(secret, "a") == 401, timeout=60 - (time.monotonic() - start))
         assert wait_until(lambda: models_status(secret, "b") == 401, timeout=60 - (time.monotonic() - start))
         refused_s = time.monotonic() - start
@@ -99,4 +99,4 @@ def test_revoke_is_401_on_both_replicas_within_60s_while_delete_is_slow(kc, rkc,
              "AND pid <> pg_backend_pid()", check=False)  # fmt: skip
         if revoke is not None and revoke.poll() is None:
             revoke.kill()
-    assert route("list", uid)["body"][0]["status"] == "revoked"
+    assert route("list", uid)["body"] == []  # revoke = delete: no longer listed

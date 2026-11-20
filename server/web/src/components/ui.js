@@ -111,7 +111,15 @@ export const skeletonPanels = (n = 4) => html`<div class="grid grid-4">${Array.f
 
 export const kv = (pairs) => html`<dl class="kv">${pairs.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>`;
 
-export const copyable = (text, label = "Copy") => html`<div class="copyable"><code>${text}</code>${button({ icon: "copy", size: "sm", variant: "ghost", title: label, action: "copy", attrs: `data-copy="${text.replace(/"/g, "&quot;")}"` })}</div>`;
+/** Copy button. Both states are rendered up front and stacked (CSS `.btn-copy`), so the `copy` action only toggles
+ * `data-copied` + aria-label/title for 1.5 s: no re-render, no layout shift, focus stays. `label` shows text ("Copy"). */
+export const copyButton = ({ text, title = "Copy", label, variant = "" }) => {
+  const icons = html`<span class="copy-swap" aria-hidden="true">${icon("copy", "icon-sm copy-idle")}${icon("check", "icon-sm copy-done")}</span>`;
+  const labels = label ? html`<span class="copy-swap" aria-hidden="true"><span class="copy-idle">${label}</span><span class="copy-done">Copied</span></span>` : "";
+  return html`<button type="button" class="${cls("btn btn-sm btn-copy", variant && `btn-${variant}`, !label && "btn-icon")}" data-action="copy" data-copy="${text}" title="${title}" aria-label="${title}">${icons}${labels}</button>`;
+};
+
+export const copyable = (text, label = "Copy") => html`<div class="copyable"><code>${text}</code>${copyButton({ text, title: label, variant: "ghost" })}</div>`;
 
 export const pageHead = ({ title, desc, actions }) => html`<header class="page-head"><div><h1>${title}</h1>${desc ? html`<p>${desc}</p>` : ""}</div>${actions ? html`<div class="row wrap">${actions}</div>` : ""}</header>`;
 

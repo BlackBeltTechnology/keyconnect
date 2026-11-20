@@ -124,6 +124,10 @@ class ApiKey(Base):
     revoked_at: Mapped[datetime | None]
     last_used_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = _now()
+    __table_args__ = (
+        # one listed key per name and user (case-insensitive in the route; exact here, the double-submit race backstop)
+        Index("uq_api_keys_user_name", "user_id", "name", unique=True, postgresql_where=text("status <> 'revoked'")),
+    )
 
 
 class LitellmWriteLog(Base):

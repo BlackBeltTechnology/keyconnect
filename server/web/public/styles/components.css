@@ -214,6 +214,12 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
   padding: var(--space-3) var(--space-4); overflow-x: auto; white-space: pre; color: var(--text); line-height: 1.6; }
 .copyable { display: flex; align-items: center; gap: var(--space-2); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); }
 .copyable code { flex: 1; overflow-x: auto; white-space: nowrap; }
+/* copy feedback in place: both states stacked in one grid cell (width = the wider one), only visibility flips */
+.copy-swap { display: inline-grid; place-items: center; }
+.copy-swap > * { grid-area: 1 / 1; }
+.btn-copy .copy-done, .btn-copy[data-copied] .copy-idle { visibility: hidden; }
+.btn-copy[data-copied] .copy-done { visibility: visible; }
+.btn-copy[data-copied] { color: var(--ok); }
 .steps { display: flex; gap: var(--space-2); list-style: none; padding: 0; margin: 0 0 var(--space-4); }
 .steps li { flex: 1; display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-xs); color: var(--text-muted); }
 .steps li::before { content: ""; height: 3px; border-radius: 2px; background: var(--surface-3); }

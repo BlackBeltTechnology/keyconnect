@@ -39,6 +39,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `db/migrations/versions/0001_initial_schema.py` | Initial schema + `audit_events` append-only trigger. Frozen. |
 | `db/migrations/versions/0002_wp_kpi_pinned.py` | WP-kpi: `request_events.pinned` (sticky hit rate denominator). |
 | `db/migrations/versions/0003_wp_kpi_rollup.py` | WP-kpi: `request_rollup` / `request_rollup_hist` (3600 s and 86400 s buckets), `kc_rollup_bin`, statement triggers on `request_events` insert/delete, backfill (P311). |
+| `db/migrations/versions/0004_api_key_names.py` | API keys: listed duplicate names per user renamed " (2)", " (3)"…, then partial unique index `uq_api_keys_user_name` (user_id, name) WHERE status <> 'revoked'. |
 | `routes/__init__.py` | `ROUTERS` in mount order; route classes. |
 | `routes/common.py` | `StrictBody` (extra=forbid), `Unit`, `Plan`, `AccountStatus`, `Duration`, `Person`, `Group`, `Window`. |
 | `routes/public.py` | `GET /healthz` (live), `GET /api/public/config` (issuer, client ids, `API_VERSION`, `FEATURES`, minAppVersion, manifest URL). |
@@ -46,7 +47,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `routes/web_auth.py` | BFF sign-in `/api/web/auth/{login,callback,logout}` (login record per browser binding + state in redis-kc, `kc:api:loginbind` pending set; `__Host-kc-login` holds the binding and is cleared with the last pending sign-in; protocol via `security/oidc.py` Authlib; session cookie), `/api/web/auth/gate/{login,callback}` (`acr` below 2 -> one step-up round to Keycloak, then 403), `POST /api/keycloak/backchannel-logout` (realm-signed, `iat` within 2 min, `jti` once via `kc:api:logoutjti:{jti}`). |
 | `routes/web/__init__.py` | Browser-class router assembling `me`, `keys`, `accounts`. |
 | `routes/web/me.py` | `GET /api` 301 to `/api-access`; `/api/web/me` (user, group, csrf, open asks, admin-only `groups`); `/api/web/devices` list and revoke (Keycloak offline session deleted). |
-| `routes/web/keys.py` | `/api/web/access`; `/api/web/keys` list, create (secret once), revoke (WP-sync). |
+| `routes/web/keys.py` | `/api/web/access`; `/api/web/keys` list (revoked excluded), create (secret once; name unique per user, case-insensitive, 409 `keyconnect_conflict` under the sync lock; DB race loser 409 + its LiteLLM key purged), revoke = delete (block, background `/key/delete`, row kept revoked) (WP-sync). |
 | `routes/web/accounts.py` | `/api/web/accounts`, `/api/web/accounts/{id}` read-only (WP-accounts). |
 | `routes/kpi.py` | `/api/web/kpi/{overview,cost,performance,reliability,accounts,people,model-insight}` with response models (WP-kpi). |
 | `routes/app/__init__.py` | Desktop-class router assembling `session`, `events`, `accounts`, `sharing`. |
@@ -66,7 +67,7 @@ contract rules: `docs/architecture.md`. Paths below are under `src/keyconnect_ap
 | `tests/unit/test_release_routes.py` | L1 releases routes over a temp downloads dir, fakeredis test clock, overridden web principal. |
 | `tests/unit/test_settings.py` | Defaults, secrets fail at use and stay out of repr, every env var documented. |
 | `tests/unit/test_db.py` | Required tables, secrets as blobs/hashes, URL drivers, migrate job wiring. |
-| `tests/unit/test_migrations.py` | Docker Postgres 18 round trip: upgrade = models, audit append-only, downgrade, upgrade. Skips without Docker. |
+| `tests/unit/test_migrations.py` | Docker Postgres 18 round trip: upgrade = models, audit append-only, downgrade, upgrade; 0004 renames listed duplicate key names. Skips without Docker. |
 | `tests/unit/test_routes.py` | Every spec'd endpoint exists in one route class, stubs 501 (401 behind a credential) with envelope, Anthropic error shape, `/api` redirect, committed openapi.json current. |
 | `tests/unit/test_gateway_count_tokens.py` | WP-gateway: count_tokens forward (own group only, no redis writes, OAuth vs API-key headers, credential skip, 503, provider error pass-through, outbound guard: http / private / metadata address / redirect refused). |
 | `tests/unit/test_gateway_models.py` | WP-gateway: keyauth (401/403, cache 15 s, bust by key or user, deleted keys) and `/v1/models*` (reachable list, Anthropic shape, slash/bare/ambiguous ids). |

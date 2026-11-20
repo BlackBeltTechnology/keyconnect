@@ -69,16 +69,21 @@ async def test_create_without_one_group_is_403(web, fake_litellm):
     assert fake_litellm.writes("/key/generate") == []
 
 
-async def test_revoke_marks_revoked_and_is_idempotent(web, fake_litellm, sessions, sync):
-    """E332 L1 half (5.47): a second revoke makes no LiteLLM call and no second audit row."""
+async def test_revoke_deletes_and_is_idempotent(web, fake_litellm, sessions, sync):
+    """E332 L1 half (5.47): revoke = delete: blocked at once, `/key/delete` in LiteLLM, gone from the list; the row
+    stays Revoked (audit trail, reconcile knows the hash, KPI history). A second revoke makes no LiteLLM call and no
+    second audit row."""
     kid = (await web.post("/api/web/keys", json={"name": "laptop"})).json()["id"]
     assert (await web.delete(f"/api/web/keys/{kid}")).status_code == 204
     assert (await web.delete(f"/api/web/keys/{kid}")).status_code == 204
     await sync.drain()
     assert len(fake_litellm.writes("/key/block")) == 1
     assert len(fake_litellm.writes("/key/delete")) == 1
-    listed = (await web.get("/api/web/keys")).json()
-    assert listed[0]["status"] == "revoked"
+    assert (await web.get("/api/web/keys")).json() == []
+    async with sessions() as s:
+        row = await s.get(ApiKey, uuid.UUID(kid))
+        assert row.status == "revoked" and row.revoked_at is not None
+        assert row.token_hash not in fake_litellm.keys
     assert len(await _audit(sessions, "key.revoke")) == 1
 
 
@@ -125,7 +130,7 @@ async def test_revoke_blocks_first_and_answers_before_a_slow_delete(web, fake_li
     r = await asyncio.wait_for(web.delete(f"/api/web/keys/{kid}"), 5)
     assert r.status_code == 204
     assert fake_litellm.keys[secret_hash]["blocked"] is True  # refused before the answer
-    assert (await web.get("/api/web/keys")).json()[0]["status"] == "revoked"
+    assert (await web.get("/api/web/keys")).json() == []  # gone from the list before the slow delete ends
     release.set()
     await sync.drain()
     assert secret_hash not in fake_litellm.keys
@@ -176,3 +181,62 @@ async def test_access_lists_families_from_the_release_file(web, tmp_path, monkey
     assert (await web.get("/api/web/access")).json()["chat_completions_families"] == []
     f.write_text('{"Kimi": 1}')
     assert (await web.get("/api/web/access")).json()["chat_completions_families"] == []
+
+
+async def test_duplicate_name_is_409_without_a_litellm_write(web, fake_litellm):
+    """Names are unique per user among listed keys, case-insensitive: 409 `keyconnect_conflict`, nothing issued."""
+    assert (await web.post("/api/web/keys", json={"name": "Boti2"})).status_code == 201
+    r = await web.post("/api/web/keys", json={"name": "boti2"})
+    assert r.status_code == 409 and r.json()["error"]["type"] == "keyconnect_conflict"
+    assert len(fake_litellm.writes("/key/generate")) == 1
+    assert [k["name"] for k in (await web.get("/api/web/keys")).json()] == ["Boti2"]
+    web.who["p"] = Principal("ana", "G1", "one", False, "web")  # another user may use the same name
+    assert (await web.post("/api/web/keys", json={"name": "Boti2"})).status_code == 201
+
+
+async def test_double_submit_creates_one_key(web, fake_litellm):
+    """The staging bug: two POSTs of one form 35 ms apart. Exactly one key; the other answers 409."""
+    import asyncio
+
+    a, b = await asyncio.gather(
+        web.post("/api/web/keys", json={"name": "Boti2"}), web.post("/api/web/keys", json={"name": "Boti2"})
+    )
+    assert sorted([a.status_code, b.status_code]) == [201, 409]
+    assert len(fake_litellm.writes("/key/generate")) == 1
+    assert len((await web.get("/api/web/keys")).json()) == 1
+
+
+async def test_name_of_a_revoked_key_can_be_reused(web, sync):
+    kid = (await web.post("/api/web/keys", json={"name": "laptop"})).json()["id"]
+    assert (await web.delete(f"/api/web/keys/{kid}")).status_code == 204
+    await sync.drain()
+    assert (await web.post("/api/web/keys", json={"name": "laptop"})).status_code == 201
+
+
+async def test_db_refuses_two_listed_keys_with_one_name(web, sessions):
+    """Backstop for replicas (the sync lock is per process): partial unique index on (user_id, name) of non-revoked
+    keys; a create losing that race answers 409 and its LiteLLM key is deleted."""
+    import sqlalchemy as sa
+
+    assert (await web.post("/api/web/keys", json={"name": "ci"})).status_code == 201
+    async with sessions() as s:
+        s.add(ApiKey(user_id="ben", group_id="G1", name="ci", prefix="sk-kc-x", token_hash="h-dup", status="active"))
+        with pytest.raises(sa.exc.IntegrityError):
+            await s.commit()
+
+
+async def test_lost_race_at_the_db_answers_409_and_deletes_the_litellm_key(web, fake_litellm, sync, monkeypatch):
+    from keyconnect_api.routes.web import keys as route
+
+    monkeypatch.setattr(route, "_name_taken", _never_taken)
+    assert (await web.post("/api/web/keys", json={"name": "ci"})).status_code == 201
+    r = await web.post("/api/web/keys", json={"name": "ci"})
+    assert r.status_code == 409 and r.json()["error"]["type"] == "keyconnect_conflict"
+    await sync.drain()
+    assert len(fake_litellm.writes("/key/generate")) == 2
+    assert len(fake_litellm.keys) == 1  # the loser's key is deleted again
+    assert len((await web.get("/api/web/keys")).json()) == 1
+
+
+async def _never_taken(*_a, **_k) -> bool:
+    return False
