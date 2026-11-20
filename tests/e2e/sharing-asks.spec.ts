@@ -68,7 +68,7 @@ test("8.35 F204 yes answered during an SSE drop converges after the Last-Event-I
   await expect(queue).toHaveCount(4);
   await expect(queue.filter({ hasText: "Kenji Claude" })).toHaveCount(1);
   await expect(queue.nth(2)).toContainText("Kenji Claude");
-  await expect(queue.nth(2)).toContainText("Kenji gives you 25% every week");
+  await expect(queue.nth(2)).toContainText("Gift from Kenji"); // short queue subtitle (desktop-client "Your queue")
   await page.getByRole("tab", { name: /Asks/ }).click();
   const asked = page.locator(".section", { has: page.getByRole("heading", { name: "You asked" }) }).locator(".card");
   await expect(asked).toHaveCount(1);

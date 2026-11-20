@@ -6,7 +6,7 @@ test("8.32 F201 live sentence under the limit follows the slider and leftovers, 
   onlyDark(info);
   const fx = fixtures(); fx.accounts = [own("a1", "Claude Max")];
   await openDesktop(page, fx);
-  await page.getByRole("button", { name: /Claude Max/ }).click();
+  await page.getByRole("button", { name: /^Claude Max/ }).click();
   const say = page.locator('[data-out="say-a1"]');
   const base = "Others can use your tokens until 10% are used. You are never stopped.";
   const spare = `${base} Near the reset, others may also use what you likely won't.`;
@@ -24,7 +24,7 @@ test("8.34 F203 limit cannot drop below active gifts (15% + 20%)", async ({ page
   const fx = fixtures();
   fx.accounts = [own("a1", "Claude Max", { limit_pct: 40, limit_min_pct: 35, gifts_given: [giftTo("Ana Silva", "15"), giftTo("Tomás Herrera", "20")] })];
   await openDesktop(page, fx);
-  await page.getByRole("button", { name: /Claude Max/ }).click();
+  await page.getByRole("button", { name: /^Claude Max/ }).click();
   const slider = page.getByRole("slider", { name: "Don't let others go over" });
   await expect(slider).toHaveValue("40");
   await slider.focus();
