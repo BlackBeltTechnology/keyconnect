@@ -45,8 +45,22 @@ test("E428 split: outside is the rest of the provider total; over-attribution sc
     return document.body.textContent?.replace(/\s+/g, " ") ?? "";
   };
   expect(render(w(40, 20, 6, 6))).toContain("Outside KeyConnect 8%");
-  expect(render(w(32, 20, 6, 6))).toContain("Outside KeyConnect 0%");
+  // zero segments and their key items are hidden (mockup `quotaKey`: zero items dropped), so 0% is not drawn
+  expect(render(w(32, 20, 6, 6))).not.toContain("Outside KeyConnect");
   const t = render(w(30, 24, 6, 6));
-  for (const part of ["You 20%", "Gifts 5%", "Group 5%", "Outside KeyConnect 0%", "30% used"]) expect(t).toContain(part);
-  expect([...document.querySelectorAll(".quota-seg")].map((e) => Number((e as HTMLElement).dataset.w))).toEqual([20, 5, 5, 0]);
+  for (const part of ["You 20%", "Gifts 5%", "Group 5%", "30% used"]) expect(t).toContain(part);
+  expect(t).not.toContain("Outside KeyConnect");
+  expect([...document.querySelectorAll(".quota-seg")].map((e) => Number((e as HTMLElement).dataset.w))).toEqual([20, 5, 5]);
+  // all use outside KeyConnect (staging: 93%): one segment from the track's start (no zero-width segments
+  // whose 2px separator would inset the fill), one key item, labels in order
+  const all = render(w(93, 0, 0, 0));
+  expect([...document.querySelectorAll(".quota-seg")].map((e) => e.className)).toEqual(["quota-seg outside"]);
+  expect([...document.querySelectorAll(".quota-key-item")].map((e) => e.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Outside KeyConnect 93%"]);
+  expect(all).toContain("93% used");
+  // mockup window labels: "5-hour window", "Weekly"
+  expect(document.body.innerHTML = toString(splitBar(account, { ...w(32, 20, 6, 6), window: "7d" }, { compact: true, meId: "u-ana" }))).toBeTruthy();
+  expect(document.querySelector(".quota-top span")?.textContent).toBe("Weekly");
+  render(w(40, 20, 6, 6));
+  expect([...document.querySelectorAll(".quota-seg")].map((e) => e.className.replace("quota-seg ", ""))).toEqual(["owner", "grant", "public", "outside"]);
+  expect([...document.querySelectorAll(".quota-key-item")].map((e) => e.textContent?.replace(/\s+/g, " ").trim())).toEqual(["You 20%", "Gifts 6%", "Group 6%", "Outside KeyConnect 8%"]);
 });

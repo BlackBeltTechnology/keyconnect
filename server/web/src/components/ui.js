@@ -59,12 +59,12 @@ export const statPanel = (props) => panel({ body: html`<div class="pt-4">${stat(
 export const quotaBar = ({ label, right, segments, marker, meta, aria }) => html`
   <div class="quota">${label || right ? html`<div class="quota-top"><span>${label}</span><span class="num muted">${right || ""}</span></div>` : ""}
     <div class="quota-track" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(segments.reduce((a, s) => a + s.pct, 0))}" aria-label="${aria || label || (right ? `Usage ${right}` : "Usage")}">
-      ${segments.map((s) => html`<div class="quota-seg ${s.kind}" data-w="${Math.max(0, s.pct)}" title="${s.label || ""}"></div>`)}
+      ${segments.filter((s) => s.pct > 0).map((s) => html`<div class="quota-seg ${s.kind}" data-w="${Math.max(0, s.pct)}" title="${s.label || ""}"></div>`)}
       ${marker != null ? html`<div class="quota-marker" data-left="${marker}" title="Others stop here"></div>` : ""}
     </div>${meta ? html`<div class="quota-meta">${meta}</div>` : ""}</div>`;
 
 /** Direct-labelled key under a split bar: items [{kind,label,pct}] (zero items dropped) + free remainder. */
-export const quotaKey = (items, free) => html`<span class="quota-key">${items.filter((i) => i.pct > 0 || i.keep).map((i) => html`<span class="quota-key-item"><i class="sw ${i.kind}"></i>${i.label} <b class="num">${Math.round(i.pct)}%</b></span>`)}${free != null ? html`<span class="quota-key-item muted"><i class="sw free"></i>Free <b class="num">${Math.round(free)}%</b></span>` : ""}</span>`;
+export const quotaKey = (items, free) => html`<span class="quota-key">${items.filter((i) => i.pct > 0).map((i) => html`<span class="quota-key-item"><i class="sw ${i.kind}"></i>${i.label} <b class="num">${Math.round(i.pct)}%</b></span>`)}${free != null ? html`<span class="quota-key-item muted"><i class="sw free"></i>Free <b class="num">${Math.round(free)}%</b></span>` : ""}</span>`;
 
 export const usageTone = (used) => (used >= 90 ? "danger" : used >= 75 ? "warn" : "used");
 

@@ -15,13 +15,13 @@ Tests: `npm test` (vitest, jsdom) against the mock API in `src/api/mock.js`.
 | `vite.config.js` | Build names the entry `js/app.js` (root-absolute assets); vitest jsdom + `src/__tests__/setup.ts`. |
 | `public/js/theme-boot.js` | Copied 1:1: applies saved `kc-theme-pref` or the system theme before first paint. |
 | `public/styles/tokens.css, base.css, components.css` | Copied 1:1 from the mockup. Only `tokens.css` has raw literals. |
-| `public/styles/app.css` | Classes replacing the mockup's inline styles (`pt-4`, `text-sm`, `gap-2`, `w-group`, `btn-tall`, `modal[data-wide]`, ...) and the Outside KeyConnect segment colour. |
+| `public/styles/app.css` | Classes replacing the mockup's inline styles (`pt-4`, `text-sm`, `gap-2`, `w-group`, `btn-tall`, `modal[data-wide]`, ...) and the Outside KeyConnect segment colour (`--border-strong`, a quiet neutral; the mockup does not draw Outside). |
 | `public/vendor/` | Geist fonts (OFL), `icons.svg` Tabler sprite (MIT, referenced as `/vendor/icons.svg#i-<name>`), `uplot/uPlot.min.css`. |
 | `src/main.js` | Entry module: `boot()`. |
 | `src/app.js` | History router (`routes()`, `REDIRECTS` `/`→`/metrics`, `/api`→`/api-access`, "Page not found"), `state`, `load()` (me + page data per navigation, aborts and drops late answers), shell/sidebar (open asks badge from `me.open_asks`), theme button, toasts, overlays (`openOverlay(fn, onClose)`), signed-in devices dialog (label + last use + Revoke), sign out (`POST /api/web/auth/logout` → `end_session_url`), event delegation (`data-action`, `data-form`, page links). |
 | `src/api/client.js` | `request()` (CSRF header on changes, 401 → `signIn()` to `/api/web/auth/login?return_to=`, once per page load via `browser.leaving`), `ApiError` (`status`, `code`), `api.*` per `/api/web/*` route, `browser.go` (navigation seam for tests). |
 | `src/api/mock.js` | `createMock(overrides)` stateful fake of every `/api/web/*` route (shapes from `server/api/openapi.json`), fixtures `ME`, `DOWNLOADS`, `INSIGHT`; `installFetchMock()` for vitest. Also used by Playwright route interception. |
-| `src/components/ui.js` | Mockup components (icon, button, badge, status, panel, statPanel, quotaBar, quotaKey, table, segmented, field, input, select, alert, asksNote, emptyState, errorState, skeletonPanels, kv, copyable, pageHead, modal, ...). |
+| `src/components/ui.js` | Mockup components (icon, button, badge, status, panel, statPanel, quotaBar (zero segments not drawn, so the fill starts flush with the track), quotaKey (zero items dropped), table, segmented, field, input, select, alert, asksNote, emptyState, errorState, skeletonPanels, kv, copyable, pageHead, modal, ...). |
 | `src/lib/html.js, format.js` | Copied 1:1: escaping `html` template; number/currency/token formatters. |
 | `src/lib/charts.js` | `chart` (uPlot, token-themed, escaped tooltip), `barList`, `mountCharts`/`destroyCharts`. |
 | `src/lib/dom.js` | `applyStyles(root)`: `data-w`, `data-left`, `data-bg` → CSSOM after render. |
