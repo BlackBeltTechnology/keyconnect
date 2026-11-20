@@ -113,7 +113,7 @@ jobs:
         run: |
           mapfile -t files < <(printf "%s\n" tests/integration/test_*.py | awk -v i="${SHARD#l2-}" '(NR - 1) % 4 == i')
           npm ci --prefix tests/conformance  # pi client for test_release_compat's conformance smoke
-          KC_STACK_UP=1 uv run pytest "${files[@]}" -rfE --durations=20 --junitxml=l2-junit.xml
+          KC_STACK_UP=1 uv run pytest "${files[@]}" -rfE --durations=20 --junitxml=l2-junit.xml -o faulthandler_timeout=900  # a test stuck 15 min dumps every thread's stack
       # WP-release: LiteLLM hash check against the freshly built litellm image (rest of tests/release runs in `release`).
       - name: Release supply-chain checks on the built images
         if: matrix.part == 'checks'

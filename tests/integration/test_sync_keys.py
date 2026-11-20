@@ -79,6 +79,7 @@ def _py(code: str, *args: str) -> str:
         capture_output=True,
         text=True,
         check=False,
+        timeout=300,
     )
     assert p.returncode == 0, p.stderr[-2000:]
     return p.stdout.strip().splitlines()[-1]
@@ -160,13 +161,17 @@ def test_revoke_with_litellm_stopped_is_5xx_and_never_mixed(kc, rkc, platform):
     uid = _member(kc, rkc, "ben", platform)
     created = route("create", uid, "laptop")["body"]
     # both replicas: compose DNS "litellm" also names litellm-b (WP-gateway alias in compose.test.yaml)
-    subprocess.run([*COMPOSE, "stop", "litellm", "litellm-b"], cwd=ROOT, check=True, capture_output=True)
+    subprocess.run([*COMPOSE, "stop", "litellm", "litellm-b"], cwd=ROOT, check=True, capture_output=True, timeout=300)
     try:
         assert route("revoke", uid, created["id"]) == {"status": 503, "code": "keyconnect_unavailable"}
         assert route("list", uid)["body"][0]["status"] == "active"
     finally:
         subprocess.run(
-            [*COMPOSE, "up", "-d", "--wait", "litellm", "litellm-b"], cwd=ROOT, check=True, capture_output=True
+            [*COMPOSE, "up", "-d", "--wait", "litellm", "litellm-b"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            timeout=600,
         )
     # healthy (plugin readiness on :4001) can come before the proxy port answers: reset connections until then
     assert wait_until(lambda: _models_ok(created["secret"]), timeout=60, interval=1)
@@ -270,7 +275,9 @@ def test_dropped_group_delete_event_applied_by_backstop(kc, rkc):
     try:
         kc.delete(f"/groups/{gid}").raise_for_status()  # the listener's call finds no api
     finally:
-        subprocess.run([*COMPOSE, "up", "-d", "--wait", "keyconnect-api"], cwd=ROOT, check=True, capture_output=True)
+        subprocess.run(
+            [*COMPOSE, "up", "-d", "--wait", "keyconnect-api"], cwd=ROOT, check=True, capture_output=True, timeout=600
+        )
     assert wait_until(lambda: mirror_group(rkc, uid)[0] == "none", timeout=300)
     assert route("create", uid, "again") == {"status": 403, "code": "keyconnect_group_required"}
     assert wait_until(lambda: models_status(secret, "a") == 401 and models_status(secret, "b") == 401, timeout=70)
