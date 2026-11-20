@@ -182,7 +182,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_MIN_APP_VERSION` | `0.0.0` | Desktop apps below it get 426 |
 | `KEYCONNECT_WEB_DIST` | `/web` | Built web client |
 | `KEYCONNECT_DOWNLOADS_DIR` | `/downloads` | Installers and update files volume |
-| `KEYCONNECT_CONFIG_FILE` | `/etc/keyconnect/config.yaml` | Git-managed config: realm default sharing rules, `catalog.acceptNext` |
+| `KEYCONNECT_CONFIG_FILE` | `/etc/keyconnect/config.yaml` | Git-managed config: realm default sharing rules, `catalog.acceptNext`, `compat.claudeCode` |
 | `KEYCONNECT_DATABASE_URL` | secret | `postgresql://` URL of the keyconnect database |
 | `KEYCONNECT_REDIS_URL` | `redis://redis-kc:6379/0` | redis-kc |
 | `KEYCONNECT_TEST_CLOCK` | `false` | Tests only: test clock |

@@ -306,6 +306,52 @@ After a provider 429 with a reset (header or usage endpoint) the account SHALL c
 - **WHEN** an account returns two 5xx responses and then a 429 without a reset
 - **THEN** the 429 cooldown is 60 seconds
 
+### Requirement: Claude Code compat for Claude subscriptions
+Claude Code compat, on by default, SHALL apply only to Claude subscription deployments (`anthropic`, OAuth `sk-ant-oat` token), never to Anthropic API-key or Z.ai ones. It SHALL insert the identity line as a separate first system block before the unchanged client system prompt, in every dialect, and send `user-agent: claude-cli/<version> (external, cli)`, `x-app: cli` and the `claude-code-20250219` beta, merged with the other betas without duplicates.
+
+#### Scenario: pi request on a Claude Max account
+- **WHEN** pi sends a request with system prompt "Be brief." for `claude-haiku-5-5` in any dialect and it is routed to a Claude Max account
+- **THEN** the upstream system blocks are the identity line, then "Be brief."
+- **AND** the upstream headers carry `user-agent: claude-cli/<version> (external, cli)`, `x-app: cli` and an `anthropic-beta` holding `oauth-2025-04-20` and `claude-code-20250219` once each
+
+#### Scenario: Anthropic API-key account
+- **WHEN** a pi request is routed to an Anthropic API-key account
+- **THEN** no identity block, `claude-cli` user agent, `x-app` header or `claude-code-20250219` beta is added
+
+### Requirement: Claude Code compat skips Claude Code
+Claude Code compat MUST leave a request unchanged when it already comes from Claude Code (client user agent `claude-cli/*`, or the identity block already first). It MUST NOT add a prompt-cache breakpoint, and a compat failure MUST NOT block the request.
+
+#### Scenario: Claude Code itself
+- **WHEN** Claude Code (user agent `claude-cli/2.1.327`) sends a recorded Messages request routed to a Claude Max account
+- **THEN** the upstream body is the recorded body, with no second identity block and no duplicated beta
+
+### Requirement: Claude Code compat config
+Compat settings SHALL live in `compat.claudeCode` of the git-managed config file: `enabled` (default true), `identity`, `version` (set by hand) and optional `headers`. keyconnect-api SHALL validate them at load (no CR/LF, no `authorization` or `x-api-key`, betas only additive); an invalid section is refused with an error log and the last valid settings stay. A valid change SHALL apply without reconnecting accounts or restarting LiteLLM.
+
+#### Scenario: Invalid compat config
+- **WHEN** the admin sets `compat.claudeCode.headers` to `{authorization: "Bearer x"}` or a value containing a line break
+- **THEN** keyconnect-api logs an error naming the field and the last valid settings stay in force
+
+### Requirement: Per-model provider refusals
+A provider 429 on a Claude subscription account without `anthropic-ratelimit-unified-*` headers, or with the unified status still `allowed` and no window fully used, SHALL be a refusal of that model: only that (account, model) SHALL cool down, 30 seconds doubling up to 5 minutes (a `Retry-After` clamped to 5 minutes), and the account keeps serving other models. A unified status `rejected` or a utilization of at least 1 SHALL cool down the whole account ("Cooldown rules").
+
+#### Scenario: One model refused
+- **WHEN** a Claude Max account answers `claude-haiku-5-5` with 429 `rate_limit_error` "Error" and no unified headers
+- **THEN** only (account, `claude-haiku-5-5`) cools down for 30 seconds
+- **AND** a following `claude-haiku-4-5` request on the account succeeds
+
+#### Scenario: Window exhausted
+- **WHEN** a Claude Max account answers 429 with `anthropic-ratelimit-unified-status: rejected` and a reset 50 minutes away
+- **THEN** the whole account cools down for 50 minutes
+
+### Requirement: Provider refusal answered when every account refused
+When every candidate account refused the model, the client SHALL receive the provider's own status, error type and message in its dialect, secrets scrubbed, never `keyconnect_no_room` or a replaced or redacted message, with a `Retry-After` up to the earliest end of the model's cooldowns. The scrubbed provider message SHALL be logged for operators.
+
+#### Scenario: Only account refused the model
+- **WHEN** the only Claude Max account serving `claude-haiku-5-5` answers 429 `rate_limit_error` "Error" without unified headers
+- **THEN** the client receives 429 with type `rate_limit_error` and message "Error"
+- **AND** a `claude-haiku-5-5` request within 30 seconds gets the same 429 with a `Retry-After` and no upstream call
+
 ### Requirement: Auth failures refresh once
 On a provider 401 the gateway SHALL ask keyconnect-api to refresh the account's token once, at most one refresh per account per 60 seconds. A 403 MUST NOT trigger a refresh; it is a provider refusal and is returned. The request is retried only when gateway retry is enabled; otherwise the error goes to the client. Only a refresh rejected with an `invalid_grant`-class error SHALL mark the account "needs login" (see `subscription-accounts`).
 

@@ -100,7 +100,8 @@ Facts below are from `docs/research/litellm-extension-points.md` (v1.109.1 image
   the `litellm` and `keyconnect-api` environments.
 
 ### D2. Pass-through messaging; users register `openai-responses`; no silent drops
-The proxy never rewrites prompts or imitates a client. Users register KeyConnect as
+The proxy never rewrites prompts or imitates a client, with one exception: Claude Code compat on
+Claude subscription accounts (below). Users register KeyConnect as
 **`openai-responses`** at `https://<server>/v1`, for every model. Reason, verified in LiteLLM
 v1.109.1 source and pi-ai: LiteLLM's Responses bridge encodes Claude's signed `thinking_blocks`
 into the reasoning item's `encrypted_content` and decodes them back in the original order on the
@@ -130,6 +131,30 @@ DeepSeek are proven per family by the conformance suite (D5), not assumed.
   Claude. Tools that speak only chat completions work, but Claude's thinking is not replayed; in a
   thinking + tool loop Anthropic then returns an error, which is passed through. The API access
   page recommends `openai-responses`.
+<!-- claude-code-compat -->
+- **Claude Code compat (amendment, live evidence).** On a Claude Max OAuth token Anthropic serves
+  some models (e.g. `claude-haiku-5-5`) only to Claude Code: without the identity line "You are
+  Claude Code, Anthropic's official CLI for Claude." as the first system block it answers 429
+  `rate_limit_error` "Error" without `anthropic-ratelimit-unified-*` headers (Claude Code's headers
+  alone do not help; `claude-haiku-4-5` works without it). So a detachable plugin module
+  (`keyconnect_plugin/compat/claude_code.py`, deployment pre-call hook), **on by default**, applies
+  to Claude subscription (OAuth `sk-ant-oat`) deployments only, never to Anthropic API-key or Z.ai
+  ones: it inserts the identity line as a separate first system block (the client's system prompt
+  follows unchanged; Messages, the Responses bridge, Chat Completions), adds `user-agent:
+  claude-cli/<version> (external, cli)`, `x-app: cli` and the `claude-code-20250219` beta merged
+  with LiteLLM's OAuth beta and the client's betas (no duplicates). It skips requests that already
+  come from Claude Code (client user-agent `claude-cli/*`, or the identity block already first),
+  and adds no `cache_control` (a constant prefix: the client's breakpoints keep caching it). Config
+  `compat.claudeCode` in the git-managed config file (`enabled`, `identity`, `version` set by hand,
+  no auto-versioning, optional additive `headers`), validated by keyconnect-api and mirrored to
+  redis-kc, applied without reconnecting accounts. Admins can turn it off; the ToS/ban risk is
+  recorded under Risks.
+- **Per-model refusals.** A Claude subscription 429 whose unified headers are absent (or still say
+  `allowed`) is Anthropic refusing one model, not window exhaustion: only that (account, model)
+  cools down, briefly and capped; other models on the account keep routing. When every candidate
+  refused, the client gets the provider's status and message in its dialect (secrets scrubbed),
+  not `keyconnect_no_room`.
+<!-- /claude-code-compat -->
 
 ### D3. Model catalog: models.dev hourly, registered into LiteLLM at runtime
 - **Source:** `https://models.dev/api.json` (keyless; limits, prices, reasoning and effort levels,
@@ -611,6 +636,12 @@ where they differ.
   KeyConnect extension); errors pass through. Early acceptance spike: pi + Claude Max through
   KeyConnect, multi-turn thinking + tools. If it fails, Claude subscriptions work only from harnesses
   that add what Anthropic requires.
+<!-- claude-code-compat -->
+- Claude Code compat (D2) makes KeyConnect present pi's requests to Anthropic as Claude Code on
+  Claude subscriptions → may breach Anthropic's consumer terms and risk a ban of the subscription
+  account; the operator accepts it by leaving `compat.claudeCode.enabled` on (default) and can turn
+  it off. The pinned Claude Code version ages: an admin bumps `compat.claudeCode.version` by hand.
+<!-- /claude-code-compat -->
 - The official LiteLLM image may ship `litellm-enterprise` under its own licence → we neither import
   nor enable it; licence review is an open question.
 - KPIs read LiteLLM's spend tables only for a cost cross-check → spend-log contract test per bump.

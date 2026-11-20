@@ -93,6 +93,40 @@ second factor). From now on admins manage users and groups in the Keycloak conso
 both behind KeyConnect's admin gate (`keyconnect-admin` role, second factor, at most 5 LiteLLM admin seats in grant
 order). Then remove the temporary master admin: `kc delete users/<id> -r master`.
 
+### Claude Code compat (config file)
+
+On a Claude Pro/Max subscription Anthropic serves some models (e.g. `claude-haiku-5-5`) only to Claude Code: any
+other client gets 429 `rate_limit_error` "Error". So KeyConnect, **by default**, makes requests on Claude
+subscription (OAuth) accounts look like Claude Code: it puts Claude Code's identity line before the client's system
+prompt (as its own first block; the client's prompt is unchanged) and sends Claude Code's user agent, `x-app: cli`
+and the `claude-code-20250219` beta. Anthropic API-key and Z.ai accounts, and Claude Code itself, are left alone.
+
+**Risk:** presenting other clients as Claude Code may breach Anthropic's consumer terms and can get the
+subscription account banned. Leaving compat on means the operator accepts that risk; turn it off to stop it (those
+models then answer 429 again on subscriptions).
+
+Settings live in the git-managed config file (`$KEYCONNECT_CONFIG_DIR/config.yaml`, mounted at
+`/etc/keyconnect/config.yaml`); every key is optional:
+
+```yaml
+compat:
+  claudeCode:
+    enabled: true          # false turns compat off
+    identity: "You are Claude Code, Anthropic's official CLI for Claude."
+    version: "2.1.327"     # Claude Code version in the user agent; bump it by hand, nothing updates it
+    headers:               # optional extra headers; anthropic-beta values are added to the others
+      anthropic-beta: "some-beta-2025-01-01"
+```
+
+keyconnect-api checks the file at start and every 30 s and the gateway picks a change up within seconds: no
+restart, no reconnecting accounts. An invalid section (a line break in a value, an `authorization`/`x-api-key`
+header, a beta value that is not a plain beta name, an unknown key) is refused with an error in the keyconnect-api
+log (`compat.claudeCode in ... refused`) and the last valid settings stay in force.
+
+A model that Anthropic still refuses on one subscription cools down only for that account and model (30 s, doubling
+up to 5 min); the account keeps serving other models, and when no account can serve it the client gets Anthropic's
+own status and message.
+
 ## 4. Upgrade
 
 1. Change `KEYCONNECT_VERSION` in `ops/.env` (by hand, or merge the Renovate pull request in your deployment
