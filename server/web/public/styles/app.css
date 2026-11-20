@@ -23,3 +23,5 @@
    the visual focus; same token as the mockup's Free swatch outline */
 .quota-seg.outside, .sw.outside { background: var(--border-strong); }
 .nowrap { white-space: nowrap; }
+/* chart(): no values at all in the range */
+.chart-empty { display: grid; place-items: center; border: 1px dashed var(--border); border-radius: var(--radius-md); }

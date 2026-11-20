@@ -12,6 +12,7 @@ const points = (range, base, swing, phase = 0) => {
     partial: i === n - 1,
   }));
 };
+const withP95 = (p50, p95) => p50.map((p, i) => ({ ...p, p95: p95[i].v }));
 const meta = (q) => ({ scope: q.scope || "me", range: q.range || "24h", bucket_s: (RANGES[q.range] || RANGES["24h"])[1],
   start: new Date((END - 86400) * 1000).toISOString(), end: new Date(END * 1000).toISOString(), no_group: false });
 
@@ -54,7 +55,7 @@ const KPI = {
     models: MODELS.map((model, i) => ({ model, requests: [812, 433, 291, 240, 130][i], input_tokens: [14.2e6, 7.1e6, 4e6, 2.4e6, 0.7e6][i],
       output_tokens: [1.9e6, 1.1e6, 0.5e6, 0.3e6, 0.1e6][i], cache_read_tokens: [9.8e6, 4.2e6, 1.9e6, 1.6e6, 0.2e6][i], cost_usd: [104.6, 57.2, 22.4, 2.1, 1.4][i], estimate: i === 4 })) }),
   performance: (q) => ({ meta: meta(q), latency_p50_ms: 1840, latency_p95_ms: 5200, ttft_p50_ms: 640, ttft_p95_ms: 2100, output_speed_p50_tps: 84,
-    latency_over_time: points(q.range, 1700, 400), ttft_over_time: points(q.range, 620, 160, 2),
+    latency_over_time: withP95(points(q.range, 1700, 400), points(q.range, 5200, 900, 1)), ttft_over_time: withP95(points(q.range, 620, 160, 2), points(q.range, 2100, 400, 3)),
     models: [
       { model: MODELS[0], ttft_p50_ms: 690, ttft_p95_ms: 2200, latency_p50_ms: 1920, output_speed_p50_tps: 78,
         room: [{ account_id: "a-1", label: "Ana's Claude Max", room: 30, unit: "pct" }, { account_id: "a-2", label: "Ben's Claude Pro", room: 15, unit: "pct" }] },
@@ -62,7 +63,8 @@ const KPI = {
       { model: MODELS[4], ttft_p50_ms: 540, ttft_p95_ms: 1800, latency_p50_ms: 1650, output_speed_p50_tps: 70, room: [] },
     ] }),
   reliability: (q) => ({ meta: meta(q), success_rate: 0.987, errors: 41, failover_count: 37, sticky_rate: 0.934, accounts_in_cooldown: 2,
-    errors_over_time: [["provider_quota", 0.4], ["overloaded", 0.2], ["request_error", 0.1]].map(([name, b], i) => ({ name, points: points(q.range, b, b * 2, i) })) }),
+    errors_over_time: [["provider_quota", 0.4], ["overloaded", 0.2], ["request_error", 0.1]].map(([name, b], i) => ({ name, points: points(q.range, b, b * 2, i) })),
+    sticky_over_time: points(q.range, 0.93, 0.04) }),
   accounts: (q) => ({ meta: meta(q), accounts: [
     { id: "a-1", label: "Ana's Claude Max", owner: person("u-ana", "Ana Lima"), plan: "subscription_window", status: "active",
       windows: [{ window: "5h", used_pct: 40, reset_at: iso(-90), owner_pct: 20, gifts_pct: 6, group_pct: 6, outside_pct: 8 },
