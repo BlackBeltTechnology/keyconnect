@@ -518,6 +518,13 @@ Implementation tasks first in each group, then one test task per `automated` sce
 - [x] 9.49 Test L2 error-handling (test-plan #X311): usage-kpis: Model insight data is fetched daily and cached. input: AA endpoint hangs 60 s; trigger: daily fetch; expect: aborted at 30 s; clients keep the previous cache; next attempt ≥ 60 min later. Harness: see `tests/integration/test_stack_smoke.py`.
 - [x] 9.50 Test L2 error-handling (test-plan #X312): usage-kpis: Model insight data is fetched daily and cached. input: AA answers 302 to another host; trigger: daily fetch; expect: redirect not followed (0 requests to the target); cache kept; next attempt ≥ 60 min later. Harness: see `tests/integration/test_stack_smoke.py`.
 - [x] 9.51 Test L2 error-handling (test-plan #X313): usage-kpis: Per-user KPI API. input: Keycloak stopped; web session with an unexpired access token; trigger: KPI request scope me; expect: 200 (identity from the session, group from the membership store). Harness: see `tests/integration/test_stack_smoke.py`.
+<!-- people-members: People lists every group member (user decision) -->
+- [x] 9.101 Implement People over every current member of the scoped group(s) (identity store: enabled, one group), zero rows, own accounts, last sign-in (newest web/gate session or device) and `signed_in`, sort cost, requests, name; web People rows for everyone (muted "No requests in this range", "Not signed in yet" chip, empty state only without members); membership mirroring is the existing sync (`full()` reads every Keycloak user, events re-read one); verify the tests below.
+- [x] 9.102 Test L1 edge-case (test-plan #E3101-#E3104): usage-kpis: People KPIs. Harness: see `server/api/tests/unit/kpi/test_kpi_people.py`.
+- [x] 9.103 Test L1 performance (test-plan #P3101): usage-kpis: People lists every member, 2,003 members, p95 < 500 ms. Harness: see `server/api/tests/unit/kpi/test_kpi_people.py`.
+- [x] 9.104 Test L2 edge-case (test-plan #E3105): usage-kpis: People lists every member, Keycloak member mirrored without sign-in, removal, backstop. Harness: see `tests/integration/test_kpi_people.py`.
+- [x] 9.105 Test L1 + L3 frontend-quirk (test-plan #F4101): web-frontend: People lists members without requests. Harness: see `server/web/src/__tests__/metrics.test.ts`, `tests/e2e/people.spec.ts`.
+<!-- /people-members -->
 
 ## 10. Web security
 

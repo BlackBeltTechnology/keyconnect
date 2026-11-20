@@ -229,11 +229,11 @@ Accounts KPIs with scope "me" MUST include only the caller's own accounts. Scope
 - **THEN** the response contains all 4 accounts of "platform"
 
 ### Requirement: People KPIs
-For scope "group" (and "all" for admins) the API SHALL return, per person, requests, tokens, cost, number of own accounts and the share of their list-price cost served by other people's accounts ("used from others"). For scope "me" the People KPIs MUST NOT be returned.
+For scope "group" (and "all" for admins) the API SHALL return one row per current member of the scoped group(s) with requests, tokens, cost, number of own accounts, the share of their list-price cost served by other people's accounts ("used from others"), the last sign-in and whether the member ever signed in. For scope "me" the People KPIs MUST NOT be returned.
 
 #### Scenario: People in my group
 - **WHEN** a member of "platform" requests People KPIs with scope "group"
-- **THEN** the response lists only members of "platform" with requests, tokens, cost, own accounts and used from others
+- **THEN** the response lists only members of "platform" with requests, tokens, cost, own accounts, used from others, last sign-in and signed-in flag
 
 #### Scenario: Used from others by cost
 - **WHEN** Ana's usage cost $10 at list price and $4 of it was served by other people's accounts
@@ -242,6 +242,23 @@ For scope "group" (and "all" for admins) the API SHALL return, per person, reque
 #### Scenario: People with scope me
 - **WHEN** a user requests People KPIs with scope "me"
 - **THEN** the API returns no person rows and indicates that a group scope is required
+
+### Requirement: People lists every member
+People KPIs SHALL list every enabled member of the scoped group(s) as mirrored from Keycloak by the membership sync (see identity), including members without requests in the range (a zero row: requests, tokens, cost and used from others 0) and members who never signed in (last sign-in null). Rows SHALL be sorted by cost, then requests, descending, then by name. A person removed from the group SHALL no longer be listed; their requests stay attributed to the group they were made in.
+
+#### Scenario: Member without requests in the range
+- **WHEN** "platform" has members Ana (10 requests in the range) and Ben (none)
+- **THEN** the response lists Ana first and Ben with requests 0, tokens 0, cost 0 and used from others 0
+
+#### Scenario: Member who never signed in
+- **WHEN** an administrator adds Bob to "platform" in Keycloak and Bob has never signed in to KeyConnect
+- **THEN** People for "platform" lists Bob with a zero row, signed in false and last sign-in null
+- **AND** no API key or LiteLLM user is created for Bob
+
+#### Scenario: Member removed from the group
+- **WHEN** Ben made 4 requests in "platform" and is then removed from "platform" in Keycloak
+- **THEN** People for "platform" no longer lists Ben
+- **AND** the Overview for "platform" still counts Ben's 4 requests
 
 ### Requirement: Usage attribution by source
 Every successful request SHALL be attributed in `request_events` to the person who made it and to the source that served it: the person's own account, a gift (with the giver), or the group's spare tokens. KPIs and the "used from others" figure MUST be computed from this attribution. How window percent is estimated per request is defined in quota.

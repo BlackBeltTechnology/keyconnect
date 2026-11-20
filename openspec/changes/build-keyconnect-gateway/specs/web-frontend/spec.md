@@ -214,6 +214,11 @@ The six tabs SHALL render the KPIs from the KPI API (usage-kpis) for the chosen 
 - **WHEN** the user opens People with scope "Me"
 - **THEN** the page shows "Switch to your group" with a "Show my group" button that switches the scope to My group
 
+#### Scenario: People lists members without requests
+- **WHEN** the user opens People with scope "My group" and the group has a member with no requests in the range and a member who never signed in
+- **THEN** each member has a row; a member without requests shows "No requests in this range" in muted text instead of zeros, and a member who never signed in shows a "Not signed in yet" chip
+- **AND** the empty state appears only when the group has no members
+
 #### Scenario: Failover hidden without retry
 - **WHEN** the deployment runs without the retry option and the user opens Reliability
 - **THEN** the tab shows no failover count
