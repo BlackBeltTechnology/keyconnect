@@ -26,7 +26,19 @@ const inst = (os, arch, format, file_name, size_bytes) => ({ os, arch, format, f
   url: `/downloads/${VERSION}/${file_name}?expires=1763380800&sig=test`,
   signature_url: format === "deb" || format === "AppImage" ? `/downloads/${VERSION}/${file_name}.asc?expires=1763380800&sig=test` : null });
 
-export const DOWNLOADS = { version: VERSION, gpg_fingerprint: "7A3C 91E2 4B0D 5F68 C1A9  2E47 D803 6B5F 19C4 E2A0",
+const GH = `https://github.com/BlackBeltTechnology/keyconnect/releases/download/v${VERSION}`;
+const imagesFile = (arch) => ({ kind: "images", arch, file_name: `keyconnect-server-images-${VERSION}-${arch}.tar.gz`, size_bytes: null, sha256: "",
+  url: `${GH}/keyconnect-server-images-${VERSION}-${arch}.tar.gz`, signature_url: `${GH}/keyconnect-server-images-${VERSION}-${arch}.tar.gz.asc`,
+  install: "Offline servers: put it in /opt/keyconnect next to install.sh; ./install.sh up loads it" });
+const SERVER = [
+  { kind: "bundle", arch: null, file_name: `keyconnect-server-${VERSION}.tar.gz`, size_bytes: 412_000, sha256: "0".repeat(64),
+    url: `/downloads/${VERSION}/keyconnect-server-${VERSION}.tar.gz?expires=1763380800&sig=test`,
+    signature_url: `/downloads/${VERSION}/keyconnect-server-${VERSION}.tar.gz.asc?expires=1763380800&sig=test`,
+    install: `mkdir -p /opt/keyconnect && tar -xzf keyconnect-server-${VERSION}.tar.gz -C /opt/keyconnect --strip-components=1 && cd /opt/keyconnect && ./install.sh init` },
+  imagesFile("amd64"), imagesFile("arm64"),
+];
+
+export const DOWNLOADS = { version: VERSION, server: SERVER, gpg_fingerprint: "7A3C 91E2 4B0D 5F68 C1A9  2E47 D803 6B5F 19C4 E2A0",
   gpg_public_key_url: `/updates/${VERSION}/keyconnect-release.asc`, sha256sums_url: `/updates/${VERSION}/SHA256SUMS`,
   installers: [
     inst("macos", "arm64", "dmg", `KeyConnect-${VERSION}-arm64.dmg`, 13_900_000),

@@ -40,10 +40,14 @@ FILES = {
     f"keyconnect_{V}_amd64.deb.asc": b"gpg",
     f"keyconnect_{V}_arm64.deb": b"debarm",
     f"keyconnect_{V}_arm64.deb.asc": b"gpg",
+    f"keyconnect-server-{V}.tar.gz": b"server",
+    f"keyconnect-server-{V}.tar.gz.asc": b"gpg",
+    "release-url.txt": b"https://github.com/o/r/releases/download/v0.9.0\n",
     "keyconnect-gpg.asc": b"-----BEGIN PGP PUBLIC KEY BLOCK-----",
     "gpg-fingerprint.txt": b"ABCD 1234\n",
 }
 DMG = f"KeyConnect-{V}-arm64.dmg"
+BUNDLE = f"keyconnect-server-{V}.tar.gz"
 
 
 @pytest.fixture
@@ -115,6 +119,37 @@ def test_downloads_lists_the_ten_installers_with_signed_urls(env):
     assert body["gpg_fingerprint"] == "ABCD 1234"
     assert body["gpg_public_key_url"] == f"https://kc.test/updates/{V}/keyconnect-gpg.asc"
     assert body["sha256sums_url"] == f"https://kc.test/updates/{V}/SHA256SUMS"
+
+
+def test_downloads_lists_the_server_bundle_and_the_offline_image_sets(env):
+    """release-deployment "Server release artifacts": the bundle through a signed URL (size, sha256, .asc) and the
+    two image tarballs (amd64, arm64) at the GitHub release (too large for the installers image), each with a
+    one-line install instruction."""
+    client, _, _ = env
+    server = client.get("/api/web/downloads").json()["server"]
+    assert [(f["kind"], f["arch"], f["file_name"]) for f in server] == [
+        ("bundle", None, BUNDLE),
+        ("images", "amd64", f"keyconnect-server-images-{V}-amd64.tar.gz"),
+        ("images", "arm64", f"keyconnect-server-images-{V}-arm64.tar.gz"),
+    ]
+    bundle, amd64, _ = server
+    assert bundle["url"].startswith(f"https://kc.test/downloads/{V}/{BUNDLE}?expires=") and "&sig=" in bundle["url"]
+    assert bundle["size_bytes"] == 6 and len(bundle["sha256"]) == 64
+    assert f"/downloads/{V}/{BUNDLE}.asc?" in bundle["signature_url"]
+    assert "install.sh" in bundle["install"] and BUNDLE in bundle["install"]
+    base = "https://github.com/o/r/releases/download/v0.9.0"
+    assert amd64["url"] == f"{base}/keyconnect-server-images-{V}-amd64.tar.gz"
+    assert amd64["signature_url"] == f"{amd64['url']}.asc"
+    assert amd64["size_bytes"] is None and amd64["sha256"] == "" and "install.sh" in amd64["install"]
+    assert client.get(_path(bundle["url"])).content == b"server"
+
+
+def test_server_files_only_when_the_release_has_them(env, tmp_path):
+    client, _, _ = env
+    (tmp_path / V / "release-url.txt").unlink()
+    assert [f["kind"] for f in client.get("/api/web/downloads").json()["server"]] == ["bundle"]
+    (tmp_path / V / BUNDLE).unlink()
+    assert client.get("/api/web/downloads").json()["server"] == []
 
 
 def test_signed_url_lifetime_and_session(env):

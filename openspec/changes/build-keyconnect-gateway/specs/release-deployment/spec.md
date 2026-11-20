@@ -415,29 +415,56 @@ A maintainer SHALL be able to build the desktop installers of any commit on dema
 - **WHEN** a maintainer runs the on-demand build for `win32-x64` on commit c1
 - **THEN** only the Windows x64 leg runs, its Setup.exe and portable .zip are run artifacts named with a `-ci.` version, and no release, image or tag is created
 
-### Requirement: Deploy after release
-Deployment SHALL follow the release: a deploy workflow SHALL run after every successful release run, and on demand for a chosen version (default the newest release), in the protected GitHub environment `production`. It SHALL verify the cosign signature of every release image by digest before deploying. Until the Hetzner cluster rollout (pull by digest, `ops/upgrade.sh` per node, health check, rollback) is configured, it reports "Deploy to Hetzner: not configured (TODO)".
+### Requirement: Server release artifacts
+Every release SHALL carry the server next to the desktop installers: `keyconnect-server-<v>.tar.gz` (the production compose stack `compose.yaml` + `compose.prod.yaml` with every image pinned to that release's digest, the Caddyfile, the Keycloak realm and theme, the LiteLLM config, the Postgres init, backup and restore-check tooling, `.env.example` with placeholders and no secret, `install.sh` with `init`, `up`, `down`, `upgrade`, `backup`, `status`, `docs/deploy.md` and the LICENSE) and `keyconnect-server-images-<v>-<amd64|arm64>.tar.gz` (`docker save` of every image the stack runs, KeyConnect and pinned third-party, for that CPU). Both SHALL be listed in `SHA256SUMS` and carry detached GPG signatures when the release is GPG-signed; an image set of 2 GiB or more (the release asset limit) MUST fail the release. Before publishing, CI SHALL install the bundle on a fresh runner from the amd64 image set with generated test secrets, wait until every service is healthy, check `/healthz` and bring the stack down. The bundle SHALL also be in the installers image and listed on the web app's download page in a "Server" section (download, size, SHA-256, one-line install instruction); the image sets SHALL be listed there with links to the GitHub release (they contain the installers image, so it cannot contain them).
+
+#### Scenario: Server files of a release
+- **WHEN** release 0.9.0 is published
+- **THEN** it has `keyconnect-server-0.9.0.tar.gz` and `keyconnect-server-images-0.9.0-amd64.tar.gz` and `-arm64.tar.gz`, each in `SHA256SUMS`, and `tar -tzf` of the bundle lists `install.sh`, `compose.yaml`, `compose.prod.yaml`, `compose.release.yaml` with every KeyConnect image as `@sha256:` digest, and no `.env`
+
+#### Scenario: Offline install
+- **WHEN** a server without registry access has the bundle extracted in `/opt/keyconnect`, the image set of its CPU and `SHA256SUMS` next to `install.sh`, and runs `./install.sh init <domain>`, fills in `.env` and runs `./install.sh up`
+- **THEN** the image set is checked against `SHA256SUMS` and loaded, nothing is pulled, and every service becomes healthy
+
+#### Scenario: Tampered image set
+- **WHEN** the image set does not match its `SHA256SUMS` line
+- **THEN** `./install.sh up` stops before loading anything
+
+#### Scenario: Unfilled configuration
+- **WHEN** `.env` still has a `CHANGE_ME` value
+- **THEN** `./install.sh up` refuses and names the lines
+
+#### Scenario: Download page Server section
+- **WHEN** a signed-in user opens the Desktop app page of a server running 0.9.0
+- **THEN** a "Server" section lists the bundle with a signed download URL, size, SHA-256 and the install line, and the amd64 and arm64 image sets with links to the 0.9.0 GitHub release
+
+### Requirement: Deploy from a release
+Deployment SHALL be manual from the GitHub release: download the bundle (and the image set for the server's CPU when offline) and `SHA256SUMS`, verify, extract into the install directory, fill in `.env` (`./install.sh init` generates the secrets), and run `./install.sh up`. No CI workflow SHALL deploy automatically: `deploy.yml` runs only on demand (`workflow_dispatch`), states that it is not used yet, only verifies the cosign signatures of a release's images, and no other workflow needs it or its `production` environment. The planned Hetzner cluster rollout is described in `docs/deploy.md` only.
 
 #### Scenario: Release succeeded
 - **WHEN** the release run for 0.9.0 succeeds
-- **THEN** the deploy workflow starts in environment `production`, verifies the five 0.9.0 images' signatures and reports that the Hetzner deploy is not configured
+- **THEN** no deploy workflow starts; the operator deploys 0.9.0 from its release files
 
-#### Scenario: Release failed
-- **WHEN** the release run for 0.9.0 fails
-- **THEN** no deploy runs
+#### Scenario: Manual run of the deploy workflow
+- **WHEN** a maintainer runs `deploy.yml` by hand for 0.9.0
+- **THEN** it verifies the five 0.9.0 images' signatures and deploys nothing
 
 ### Requirement: Operator updates by version bump
-The operator SHALL update by changing `KEYCONNECT_VERSION` (by a Renovate pull request in their deployment repository or by hand) and running `ops/upgrade.sh`, the documented upgrade command, which verifies cosign signatures, takes a backup, pulls and restarts. KeyConnect has no admin updates page.
+The operator SHALL upgrade by extracting the newer release's bundle over the install directory and running `./install.sh upgrade`, the documented upgrade command, which takes a Postgres backup first, then verifies the cosign signatures and pulls (online, through the bundle's `upgrade.sh`) or checks and loads the offline image set, and restarts. A failed backup or signature check MUST stop before anything is pulled or restarted. A rollback is the same command with the previous release's bundle. KeyConnect has no admin updates page.
 
 #### Scenario: New version applied
-- **WHEN** `KEYCONNECT_VERSION` is changed to 0.9.1 and `ops/upgrade.sh` runs
+- **WHEN** the 0.9.1 bundle is extracted over a running 0.9.0 install and `./install.sh upgrade` runs
 - **THEN** a new backup exists and every service runs the 0.9.1 images
+
+#### Scenario: Backup fails
+- **WHEN** the pre-upgrade backup fails
+- **THEN** `./install.sh upgrade` stops, nothing is pulled or loaded and 0.9.0 keeps running
 
 ### Requirement: Rollback guarded by backups
 `ops/upgrade.sh` SHALL take a Postgres backup before every upgrade. CI SHALL compare LiteLLM Prisma migrations between the old and new digest, and the Keycloak and Postgres major versions between releases; if a LiteLLM migration is destructive or a Keycloak or Postgres major changes, the release notes MUST mark rollback as "restore the pre-upgrade backup" instead of a version revert.
 
 #### Scenario: Plain rollback
-- **WHEN** 0.9.1 has no destructive LiteLLM migration and the operator sets `KEYCONNECT_VERSION` back to 0.9.0 and runs `ops/upgrade.sh`
+- **WHEN** 0.9.1 has no destructive LiteLLM migration and the operator extracts the 0.9.0 bundle and runs `./install.sh upgrade` (it runs `upgrade.sh` with `KEYCONNECT_VERSION` 0.9.0)
 - **THEN** every service runs the 0.9.0 images healthy
 
 #### Scenario: Destructive LiteLLM migration

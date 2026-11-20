@@ -3,7 +3,10 @@
 under the release names, a Tauri `.sig` per update file, a detached `.asc` per .deb and AppImage with the GPG public
 key and fingerprint (none of the three with `--no-gpg`: no GPG key configured, Linux packages unsigned),
 SHA256SUMS covering every installer and update file with matching hashes, and no update manifest (keyconnect-api
-builds it). Usage: check_release_set.py <dir> <version> [--no-gpg]"""
+builds it). Server release artifacts ("Server release artifacts"): `--server bundle` (the set baked into the
+installers image) adds keyconnect-server-<v>.tar.gz and release-url.txt, `--server all` (the GitHub release) also
+keyconnect-server-images-<v>-<amd64|arm64>.tar.gz; each in SHA256SUMS, each with a detached `.asc` unless --no-gpg.
+Usage: check_release_set.py <dir> <version> [--no-gpg] [--server bundle|all]"""
 
 import hashlib
 import sys
@@ -27,9 +30,23 @@ def expected(v: str) -> tuple[set[str], set[str], set[str]]:
     return installers, updates, detached
 
 
-def problems(d: Path, v: str, gpg: bool = True) -> list[str]:
+def server_files(v: str, stage: str) -> set[str]:
+    if stage == "none":
+        return set()
+    out = {f"keyconnect-server-{v}.tar.gz"}
+    if stage == "all":
+        out |= {f"keyconnect-server-images-{v}-{a}.tar.gz" for a in DEB_ARCH.values()}
+    return out
+
+
+def problems(d: Path, v: str, gpg: bool = True, server: str = "none") -> list[str]:
     installers, updates, detached = expected(v)
+    served = server_files(v, server)
+    installers |= served  # hashed like the installers
+    detached |= {f"{n}.asc" for n in served}
     want = installers | updates | {f"{u}.sig" for u in updates} | {"SHA256SUMS"}
+    if served:
+        want.add("release-url.txt")
     if gpg:
         want |= detached | {"keyconnect-gpg.asc", "gpg-fingerprint.txt"}
     have = {f.name for f in d.iterdir() if f.is_file()}
@@ -49,6 +66,8 @@ def problems(d: Path, v: str, gpg: bool = True) -> list[str]:
 
 if __name__ == "__main__":
     gpg = "--no-gpg" not in sys.argv[3:]
-    found = problems(Path(sys.argv[1]), sys.argv[2], gpg)
+    stage = sys.argv[sys.argv.index("--server") + 1] if "--server" in sys.argv else "none"
+    assert stage in ("none", "bundle", "all"), stage
+    found = problems(Path(sys.argv[1]), sys.argv[2], gpg, stage)
     print("\n".join(found) or f"release set {sys.argv[2]}: complete{'' if gpg else ' (no GPG signatures)'}")
     sys.exit(1 if found else 0)
