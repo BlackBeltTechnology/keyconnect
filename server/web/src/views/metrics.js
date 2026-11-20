@@ -64,6 +64,9 @@ const tabView = (title, desc, isEmpty, body, emptyView = empty) => ({ page }) =>
 const dash = "-";
 const num = (v, fmt) => (v == null ? dash : fmt(v));
 const xs = (pts) => pts.map((p) => Date.parse(p.t) / 1000);
+const vs = (pts, k = "v") => pts.map((p) => p[k] ?? null);
+/** Latency or first token over time: p50 and p95 (dashed) on one seconds/ms axis. */
+const pctChart = (pts) => chart({ kind: "line", x: xs(pts), unit: "ms", series: [{ label: "p50", data: vs(pts) }, { label: "p95", data: vs(pts, "p95"), dash: true }] });
 const tok = (n) => (n >= 1e6 ? [(n / 1e6).toFixed(1), "M"] : n >= 1e3 ? [(n / 1e3).toFixed(1), "k"] : [String(n), ""]);
 const msParts = (v) => (v == null ? [dash, ""] : f.ms(v).split(" "));
 const pct1 = (r) => (r == null ? dash : (r * 100).toFixed(1));
@@ -79,8 +82,8 @@ const overview = tabView("Overview", () => `A summary of ${who()} AI usage.`, (d
       ${statPanel({ label: "Time to first token, p50", value: num(d.ttft_p50_ms, Math.round), unit: d.ttft_p50_ms == null ? "" : "ms", sub: d.ttft_p95_ms == null ? "" : `p95 ${f.ms(d.ttft_p95_ms)}` })}
     </div>
     <div class="grid grid-3">
-      ${panel({ title: "Requests and cost", sub: `Last ${state.range}`, span: "span-2", body: chart({ kind: "area", x: xs(d.requests_over_time), height: 240, fmt: (v) => v.toFixed(0),
-        series: [{ label: "Requests", data: d.requests_over_time.map((p) => p.v) }, { label: "Cost (USD)", data: d.cost_over_time.map((p) => p.v) }] }) })}
+      ${panel({ title: "Requests and cost", sub: `Last ${state.range}`, span: "span-2", body: chart({ kind: "area", x: xs(d.requests_over_time), height: 240, unit: "count",
+        series: [{ label: "Requests", data: vs(d.requests_over_time) }, { label: "Cost (USD)", unit: "usd", data: vs(d.cost_over_time) }] }) })}
       ${panel({ title: "Top models", sub: "By requests", body: barList(d.top_models.map((r) => ({ label: r.name, value: r.value })), { fmt: f.int }) })}
     </div>
     ${scopeOf() === "me" || !d.top_people ? "" : panel({ title: "Top people", sub: "By cost", body: barList(d.top_people.map((r) => ({ label: r.name, value: r.value })), { fmt: f.usd }) })}
@@ -94,8 +97,8 @@ const cost = tabView("Cost and tokens", () => `What ${who()} requests consumed, 
       ${[["Cost", f.usd(d.cost_usd), ""], ["Input tokens", ...tok(d.input_tokens)], ["Output tokens", ...tok(d.output_tokens)], ["Cache hit rate", pct1(d.cache_hit_rate), d.cache_hit_rate == null ? "" : "%"]].map(([label, value, unit]) => statPanel({ label, value, unit }))}
     </div>
     <div class="grid grid-2">
-      ${panel({ title: "Tokens by model", sub: "Stacked, input + output", body: d.tokens_by_model.length ? chart({ kind: "stacked", x: xs(d.tokens_by_model[0].points), fmt: f.tokens,
-        series: d.tokens_by_model.map((s) => ({ label: s.name, data: s.points.map((p) => p.v) })) }) : "" })}
+      ${panel({ title: "Tokens by model", sub: "Stacked, input + output", body: chart({ kind: "stacked", x: xs(d.tokens_by_model[0]?.points || []), unit: "tokens",
+        series: d.tokens_by_model.map((s) => ({ label: s.name, data: vs(s.points) })) }) })}
       ${panel({ title: "Cost by provider", sub: "USD at list price", body: barList(d.cost_by_provider.map((r) => ({ label: r.name, value: r.value })), { fmt: f.usd }) })}
     </div>
     ${panel({ title: "By model", flush: true, body: table({ caption: "Cost and tokens by model", columns: [
@@ -117,11 +120,11 @@ const performance = tabView("Performance", () => `How fast ${who()} requests wer
       ${statPanel({ label: "Output speed p50", value: num(d.output_speed_p50_tps, Math.round), unit: d.output_speed_p50_tps == null ? "" : "tok/s" })}
     </div>
     <div class="grid grid-2">
-      ${panel({ title: "Latency", sub: "End to end, all models", body: chart({ kind: "line", x: xs(d.latency_over_time), fmt: f.ms, series: [{ label: "p50", data: d.latency_over_time.map((p) => p.v) }] }) })}
-      ${panel({ title: "Time to first token", body: chart({ kind: "line", x: xs(d.ttft_over_time), fmt: f.ms, series: [{ label: "p50", data: d.ttft_over_time.map((p) => p.v) }] }) })}
+      ${panel({ title: "Latency", sub: "End to end, all models", body: pctChart(d.latency_over_time) })}
+      ${panel({ title: "Time to first token", sub: "Until the first token, all models", body: pctChart(d.ttft_over_time) })}
     </div>
     ${panel({ title: "By model", flush: true, body: table({ caption: "Performance by model", columns: [
-      { label: "Model", render: (r) => html`<span class="mono">${r.model}</span>` },
+      { label: "Model", render: (r) => html`<span class="mono nowrap">${r.model}</span>` },
       { label: "First token p50", align: "right", render: (r) => html`<span class="num">${num(r.ttft_p50_ms, f.ms)}</span>` },
       { label: "First token p95", align: "right", render: (r) => html`<span class="num">${num(r.ttft_p95_ms, f.ms)}</span>` },
       { label: "Latency p50", align: "right", render: (r) => html`<span class="num">${num(r.latency_p50_ms, f.ms)}</span>` },
@@ -142,9 +145,13 @@ const reliability = tabView("Reliability", () => `Errors, failovers and sticky r
       ${statPanel({ label: "Sticky hit rate", value: pct1(d.sticky_rate), unit: d.sticky_rate == null ? "" : "%", sub: "Prompt cache stays warm" })}
       ${statPanel({ label: "Cooldowns", value: f.int(d.accounts_in_cooldown), sub: "Accounts paused after a 429" })}
     </div>
-    ${panel({ title: "Errors by class", sub: d.failover_count == null ? "" : `Failed over before reaching you: ${d.failover_count} of ${d.errors}`,
-      body: d.errors_over_time.length ? chart({ kind: "stacked", x: xs(d.errors_over_time[0].points), fmt: (v) => v.toFixed(0),
-        series: d.errors_over_time.map((s) => ({ label: ERROR_CLASS[s.name] || s.name, data: s.points.map((p) => p.v) })) }) : "" })}
+    <div class="grid grid-2">
+      ${panel({ title: "Errors by class", sub: d.failover_count == null ? "" : `Failed over before reaching you: ${d.failover_count} of ${d.errors}`,
+        body: chart({ kind: "stacked", x: xs(d.errors_over_time[0]?.points || []), unit: "count",
+          series: d.errors_over_time.map((s) => ({ label: ERROR_CLASS[s.name] || s.name, data: vs(s.points) })) }) })}
+      ${panel({ title: "Sticky routing", sub: "Share of requests that kept their account",
+        body: chart({ kind: "area", x: xs(d.sticky_over_time || []), unit: "pct", series: [{ label: "hit rate", data: (d.sticky_over_time || []).map((p) => (p.v == null ? null : p.v * 100)) }] }) })}
+    </div>
   </div>`);
 
 /* ---------------- accounts (quota) ---------------- */

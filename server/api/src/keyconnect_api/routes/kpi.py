@@ -36,6 +36,10 @@ class Point(BaseModel):
     partial: bool = False
 
 
+class PctPoint(Point):
+    p95: float | None = None  # v is p50
+
+
 class Series(BaseModel):
     name: str  # model, provider or error class
     points: list[Point]
@@ -120,8 +124,8 @@ class Performance(BaseModel):
     ttft_p50_ms: float | None
     ttft_p95_ms: float | None
     output_speed_p50_tps: float | None
-    latency_over_time: list[Point]
-    ttft_over_time: list[Point]
+    latency_over_time: list[PctPoint]  # v = p50, p95; null where no successful request
+    ttft_over_time: list[PctPoint]
     models: list[ModelPerf]
 
 
@@ -133,6 +137,7 @@ class Reliability(BaseModel):
     sticky_rate: float | None
     accounts_in_cooldown: int
     errors_over_time: list[Series]  # provider_quota, keyconnect_no_room, key_limit, overloaded, request_error
+    sticky_over_time: list[Point]  # sticky hit rate (0-1) per bucket; null where no pinned turn
 
 
 class WindowSplit(BaseModel):

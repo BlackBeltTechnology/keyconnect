@@ -2570,6 +2570,47 @@
         "title": "OwnAccount",
         "type": "object"
       },
+      "PctPoint": {
+        "properties": {
+          "p95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "t": {
+            "title": "T",
+            "type": "string"
+          },
+          "v": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "V"
+          }
+        },
+        "required": [
+          "t",
+          "v"
+        ],
+        "title": "PctPoint",
+        "type": "object"
+      },
       "People": {
         "properties": {
           "meta": {
@@ -2594,7 +2635,7 @@
         "properties": {
           "latency_over_time": {
             "items": {
-              "$ref": "#/components/schemas/Point"
+              "$ref": "#/components/schemas/PctPoint"
             },
             "title": "Latency Over Time",
             "type": "array"
@@ -2644,7 +2685,7 @@
           },
           "ttft_over_time": {
             "items": {
-              "$ref": "#/components/schemas/Point"
+              "$ref": "#/components/schemas/PctPoint"
             },
             "title": "Ttft Over Time",
             "type": "array"
@@ -3079,6 +3120,13 @@
           "meta": {
             "$ref": "#/components/schemas/Meta"
           },
+          "sticky_over_time": {
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "title": "Sticky Over Time",
+            "type": "array"
+          },
           "sticky_rate": {
             "anyOf": [
               {
@@ -3109,7 +3157,8 @@
           "failover_count",
           "sticky_rate",
           "accounts_in_cooldown",
-          "errors_over_time"
+          "errors_over_time",
+          "sticky_over_time"
         ],
         "title": "Reliability",
         "type": "object"

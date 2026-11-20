@@ -161,3 +161,36 @@ test("People empty state only when the group has no members", async () => {
   expect(text()).not.toContain("No requests in this time range");
   expect(document.querySelector("tbody")).toBeNull();
 });
+
+test("every metrics tab draws its time series through the shared chart helper (one style, no ad-hoc charts)", async () => {
+  const { pendingCharts } = await import("../lib/charts.js");
+  const expected: Record<string, string[]> = {
+    "/metrics": ["Requests and cost"], "/metrics/cost": ["Tokens by model"], "/metrics/performance": ["Latency", "Time to first token"],
+    "/metrics/reliability": ["Errors by class", "Sticky routing"], "/metrics/accounts": [], "/metrics/people": [],
+  };
+  for (const [path, titles] of Object.entries(expected)) {
+    await open(path, { me: { is_admin: true } });
+    if (path === "/metrics/people") await click(byText('[data-action="metrics-scope"]', /My group/));
+    const charts = [...document.querySelectorAll("[data-kc-chart]")];
+    const titled = charts.map((c) => c.closest(".panel")?.querySelector(".panel-title, h2, h3")?.textContent?.trim());
+    expect(titled, path).toEqual(titles);
+    // every chart element is registered by chart() (mounted by mountCharts), no other canvas/svg plots
+    expect(charts.map((c) => c.id).sort(), path).toEqual(pendingCharts().sort());
+    expect(document.querySelectorAll("main canvas, main svg.chart"), path).toHaveLength(0);
+  }
+});
+
+test("Performance with one bucket of data still draws, with no data says Not enough data yet", async () => {
+  const pt = (v: number | null, i: number) => ({ t: new Date(Date.UTC(2026, 10, 20, 12) + i * 900e3).toISOString(), v, p95: v, partial: false });
+  const perf = (vals: (number | null)[]) => ({ meta: { scope: "group", range: "24h", bucket_s: 900, start: "", end: "", no_group: false },
+    latency_p50_ms: 3350, latency_p95_ms: 5260, ttft_p50_ms: 2580, ttft_p95_ms: 4070, output_speed_p50_tps: 96,
+    latency_over_time: vals.map(pt), ttft_over_time: vals.map(pt),
+    models: [{ model: "anthropic/claude-haiku-4-5", ttft_p50_ms: 2580, ttft_p95_ms: 4070, latency_p50_ms: 3350, output_speed_p50_tps: 96, room: [] }] });
+  await open("/metrics/performance", { performance: perf([null, null, 3350, null]) });
+  expect(document.querySelectorAll('[data-kc-chart="line"]')).toHaveLength(2);
+  expect(text()).not.toContain("Not enough data yet");
+  await open("/metrics/performance", { performance: perf([null, null, null]) });
+  expect(document.querySelectorAll('[data-kc-chart="empty"]')).toHaveLength(2);
+  expect(text()).toContain("Not enough data yet");
+  expect(text()).toContain("3.35"); // stat cards still show
+});

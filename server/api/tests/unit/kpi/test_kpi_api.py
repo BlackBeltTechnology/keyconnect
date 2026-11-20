@@ -154,6 +154,35 @@ async def test_performance_rows_only_for_models_in_range(api, sessions):
     assert (body["models"][1]["ttft_p50_ms"], body["models"][1]["ttft_p95_ms"]) == (321, 321)
 
 
+@pytest.mark.parametrize("range_,bucket", [("1h", 60), ("24h", 900), ("7d", 3600), ("30d", 86400)])
+async def test_performance_series_cover_the_range_in_aligned_buckets(api, sessions, range_, bucket):
+    """One request in range: every bucket of the range is returned, aligned to the bucket size, and exactly the
+    request's bucket carries p50 and p95 (the chart draws it as a point)."""
+    at = ago(minutes=20)
+    await add_rows(sessions, [ev(ts=at, ttft_ms=2580, latency_ms=3350)])
+    _, body = await get(api, "performance", range=range_)
+    length = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}[range_]
+    for key, value in (("latency_over_time", 3350), ("ttft_over_time", 2580)):
+        pts = body[key]
+        starts = [datetime.fromisoformat(p["t"].replace("Z", "+00:00")).timestamp() for p in pts]
+        assert all(t % bucket == 0 for t in starts)
+        assert starts == [starts[0] + i * bucket for i in range(len(pts))]
+        assert starts[0] <= NOW - length < starts[0] + bucket and starts[-1] < NOW <= starts[-1] + bucket
+        hit = [p for p in pts if p["v"] is not None]
+        assert [(p["v"], p["p95"]) for p in hit] == [(value, value)]
+        assert starts[pts.index(hit[0])] == (at.timestamp() // bucket) * bucket
+
+
+async def test_sticky_routing_over_time(api, sessions):
+    rows = [ev(ts=ago(minutes=5), sticky=True, pinned=True) for _ in range(3)]
+    rows += [ev(ts=ago(minutes=5), sticky=False, pinned=True), ev(ts=ago(hours=3))]
+    await add_rows(sessions, rows)
+    _, body = await get(api, "reliability")
+    vals = [p["v"] for p in body["sticky_over_time"] if p["v"] is not None]
+    assert vals == [0.75]  # the bucket without pinned turns has no rate, not 0
+    assert len(body["sticky_over_time"]) == 97
+
+
 async def test_reliability_classes_failover_and_sticky(api, sessions):
     rows = [ev(ts=ago(minutes=5), failover=True) for _ in range(37)]
     rows += [ev(ts=ago(minutes=5), status_class="provider_error", http_status=503) for _ in range(4)]

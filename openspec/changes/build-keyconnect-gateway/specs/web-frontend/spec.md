@@ -231,7 +231,7 @@ Every metrics tab SHALL start with the same header: title and description, time 
 - **THEN** the header shows range, Refresh and scope and no "Open full metrics" button
 
 ### Requirement: Metrics tabs content
-The six tabs SHALL render the KPIs from the KPI API (usage-kpis) for the chosen scope and range: Overview (Requests, Tokens, Cost at list price, Time to first token p50, Requests and cost chart, Top models, Top people outside "Me"), Cost and tokens, Performance, Reliability, Accounts (per-account usage bars per window, Value this month, Status) and People. The KPI data comes from KeyConnect's `request_events` only. The tabs are the only metrics interface for members and admins.
+The six tabs SHALL render the KPIs from the KPI API (usage-kpis) for the chosen scope and range: Overview (Requests, Tokens, Cost at list price, Time to first token p50, Requests and cost chart, Top models, Top people outside "Me"), Cost and tokens, Performance, Reliability, Accounts (per-account usage bars per window, Value this month, Status) and People. The KPI data comes from KeyConnect's `request_events` only. The tabs are the only metrics interface for members and admins. Every time-series chart uses one shared style (uPlot defaults themed by tokens: same axes, gridlines, font, legend below and tooltip), one unit per axis (a latency axis in seconds never shows "0 ms"), locale time ticks ("15:00", "Nov 20"); a value without a neighbour is drawn as a point, and a chart without any value says "Not enough data yet".
 
 #### Scenario: People with scope Me
 - **WHEN** the user opens People with scope "Me"
