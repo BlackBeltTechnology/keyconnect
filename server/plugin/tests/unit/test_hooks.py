@@ -57,7 +57,7 @@ async def gw(redis_kc, seed, monkeypatch):
     await seed.user(redis_kc, "priya", "platform")
     await seed.account(redis_kc, "A", "ben", "platform", [CLAUDE])
     await seed.account(redis_kc, "R", "cara", "research", [CLAUDE])
-    return SimpleNamespace(h=h, r=redis_kc, router=router)
+    return SimpleNamespace(h=h, r=redis_kc, router=router, seed_now=seed.NOW)
 
 
 def key(user="priya"):
@@ -458,6 +458,134 @@ async def test_e219_provider_401_reaches_the_client_when_no_other_account_serves
             await gw.h.route(CLAUDE, retry)
         assert got.value is e
     assert [s.kind for s in await events(gw.r, SIGNAL_STREAM)] == ["refresh"]
+
+
+# ---------------------------------------------------------------- per-(account, model) refusals (Claude subscription)
+HAIKU5, HAIKU4 = "anthropic/claude-haiku-5-5", "anthropic/claude-haiku-4-5"
+REFUSAL_BODY = '{"type":"error","error":{"type":"rate_limit_error","message":"Error"}}'
+
+
+def model_refusal():
+    """Anthropic's live answer to a Claude Max token for claude-haiku-5-5 without Claude Code's identity block."""
+    e = litellm.RateLimitError(message=f"AnthropicException - {REFUSAL_BODY}", llm_provider="anthropic", model="m")
+    e.litellm_response_headers = {}  # no anthropic-ratelimit-unified-* headers
+    return e
+
+
+async def call_model(gw, model, cid):
+    data = {**request(cid), "model": model}
+    await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    return await gw.h.route(model, {"litellm_call_id": cid})
+
+
+async def fail_model(gw, cid, dep_id="dep-A"):
+    await gw.h.async_post_call_failure_deployment_hook(
+        {"litellm_call_id": cid, "metadata": {"model_info": {"id": dep_id}}}, model_refusal(), "x"
+    )
+
+
+@pytest.fixture
+async def claude_max(gw, seed):
+    await gw.r.hset(keys.account(account_id="A"), "quota_headers", "anthropic_unified")
+    await gw.r.sadd(keys.account_models(account_id="A"), HAIKU5, HAIKU4)
+    return gw
+
+
+async def test_model_refusal_cools_only_that_model(claude_max, caplog):
+    gw = claude_max
+    caplog.set_level("WARNING", logger="keyconnect")
+    await call_model(gw, HAIKU5, "req-1")
+    await fail_model(gw, "req-1")
+    assert await gw.r.exists(keys.cooldown(account_id="A")) == 0  # the account is not cooled down
+    stored = json.loads(await gw.r.hget(keys.cooldown_model(account_id="A"), HAIKU5))
+    assert stored["until_ms"] == gw.seed_now + 30_000 and stored["message"] == "Error"
+    assert [s.kind for s in await events(gw.r, SIGNAL_STREAM)] == []  # no account cooldown signal (persisted)
+    # operators see the provider's error type and message (secrets scrubbed only)
+    assert "type=rate_limit_error" in caplog.text and "message='Error'" in caplog.text and "model=" in caplog.text
+    # another model on the same account keeps working
+    assert (await call_model(gw, HAIKU4, "req-2"))["model_info"]["id"] == "dep-A"
+
+
+async def test_model_refusal_retry_goes_to_another_account(claude_max, seed):
+    gw = claude_max
+    await seed.account(gw.r, "B", "kenji", "platform", [HAIKU5], windows=(("5h", 50.0),))
+    gw.router.deployments_.append(dep("dep-B"))
+    await call_model(gw, HAIKU5, "req-1")
+    await fail_model(gw, "req-1")
+    retry = {"litellm_call_id": "req-1", "metadata": {"previous_models": [{"deployment_id": "dep-A"}]}}
+    assert (await gw.h.route(HAIKU5, retry))["model_info"]["id"] == "dep-B"
+
+
+async def test_every_candidate_refused_the_model_client_gets_the_provider_error(claude_max):
+    # the retry finds no other account: the client gets Anthropic's 429 and message, not keyconnect_no_room
+    gw = claude_max
+    await call_model(gw, HAIKU5, "req-1")
+    await fail_model(gw, "req-1")
+    retry = {"litellm_call_id": "req-1", "metadata": {"previous_models": [{"deployment_id": "dep-A"}]}}
+    for _ in range(2):
+        with pytest.raises(litellm.RateLimitError) as got:
+            await gw.h.route(HAIKU5, retry)
+        assert "rate_limit_error" in str(got.value) and "keyconnect" not in str(got.value)
+    # a later request inside the model cooldown: the stored provider error again, with Retry-After
+    with pytest.raises(litellm.RateLimitError) as got:
+        await call_model(gw, HAIKU5, "req-3")
+    assert REFUSAL_BODY in str(got.value)
+    assert got.value.response.status_code == 429 and got.value.response.headers["retry-after"] == "30"
+    assert "keyconnect_no_room" not in str(got.value)
+
+
+async def test_window_exhaustion_still_cools_the_account(claude_max):
+    gw = claude_max
+    await call_model(gw, HAIKU5, "req-1")
+    e = model_refusal()
+    e.litellm_response_headers = {"anthropic-ratelimit-unified-status": "rejected"}
+    await gw.h.async_post_call_failure_deployment_hook(
+        {"litellm_call_id": "req-1", "metadata": {"model_info": {"id": "dep-A"}}}, e, "x"
+    )
+    assert int(await gw.r.hget(keys.cooldown(account_id="A"), "until_ms")) > gw.seed_now
+    assert await gw.r.exists(keys.cooldown_model(account_id="A")) == 0
+    with pytest.raises(Exception, match="No account with room") as got:
+        await call_model(gw, HAIKU4, "req-2")  # the whole account is closed
+    assert got.value.type == "keyconnect_no_room"
+
+
+# ---------------------------------------------------------------- Claude Code compat through the deployment hook
+OAT_KW = {"model": "anthropic/claude-haiku-5-5", "api_key": "sk-ant-oat01-x", "system": "Be brief.", "messages": []}
+
+
+async def test_deployment_hook_applies_claude_code_compat(gw):
+    out = await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages")
+    assert out["system"][0]["text"].startswith("You are Claude Code")
+    assert out["extra_headers"]["x-app"] == "cli"
+    # API-key deployment: untouched
+    assert (
+        await gw.h.async_pre_call_deployment_hook({**OAT_KW, "api_key": "sk-ant-api03-x"}, "anthropic_messages") is None
+    )
+
+
+async def test_deployment_hook_skips_claude_code_clients(gw):
+    data = {**request("req-cc", path="/v1/messages"), "model": CLAUDE}
+    data["proxy_server_request"]["headers"] = {"user-agent": "claude-cli/2.1.327 (external, cli)"}
+    await gw.h.async_pre_call_hook(key(), None, data, "anthropic_messages")
+    kw = {**OAT_KW, "litellm_call_id": "req-cc"}
+    assert await gw.h.async_pre_call_deployment_hook(kw, "anthropic_messages") is None
+
+
+async def test_compat_config_change_applies_without_reconnect(gw, monkeypatch):
+    from keyconnect_plugin.compat import claude_code
+
+    monkeypatch.setattr(hooks, "COMPAT_TTL_S", 0)
+    assert await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages") is not None
+    off = claude_code.to_json(claude_code.parse({"enabled": False}))
+    await gw.r.set(keys.cfg_compat(), off)
+    assert await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages") is None
+    s = claude_code.to_json(claude_code.parse({"version": "2.2.0"}))
+    await gw.r.set(keys.cfg_compat(), s)
+    out = await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages")
+    assert out["extra_headers"]["user-agent"] == "claude-cli/2.2.0 (external, cli)"
+    await gw.r.set(keys.cfg_compat(), "{not json")  # a broken mirror keeps the last good settings
+    out = await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages")
+    assert out["extra_headers"]["user-agent"] == "claude-cli/2.2.0 (external, cli)"
 
 
 async def test_degraded_when_ledger_unavailable(gw, seed, monkeypatch, caplog):

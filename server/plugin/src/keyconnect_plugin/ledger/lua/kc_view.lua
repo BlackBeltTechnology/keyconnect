@@ -4,7 +4,8 @@
 -- the `kc:` patterns in ledger/keys.py. Returns
 --   { queue, pin_account|false, cost_history, accounts }
 --   account = { id, head, models, cooldown, resv, inflight, active (withscores), pins, spend_7d,
---               windows = { {name, hash, rate|false, attribution}... }, gifts = { {id, hash, spend_7d}... } }
+--               windows = { {name, hash, rate|false, attribution}... }, gifts = { {id, hash, spend_7d}... },
+--               model cooldowns (`kc:coolm:<id>` hash: model -> JSON) }
 -- Hashes are flat field/value lists; sums are strings (%.17g). Only accounts whose deployment_id is in ARGV[5..].
 -- The 7-day spend (account and gift) is summed only for dollar plans, the only ones that use it: it costs one
 -- step per request of the last week.
@@ -79,6 +80,7 @@ for _, a in ipairs(ids) do
       metered and sum_tail(redis.call("ZRANGEBYSCORE", "kc:spend:" .. a, week_from, "+inf")) or "0",
       windows,
       gifts,
+      redis.call("HGETALL", "kc:coolm:" .. a),
     }
   end
 end

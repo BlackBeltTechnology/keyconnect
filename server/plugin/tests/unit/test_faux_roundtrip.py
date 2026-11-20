@@ -8,15 +8,11 @@ a dialect cannot carry. No stack, no network beyond 127.0.0.1."""
 import importlib.util
 import json
 import pathlib
-import socket
 import sys
-import threading
-import time
 
 import httpx
 import litellm
 import pytest
-import uvicorn
 from keyconnect_plugin import gemini_code_assist as gca
 from keyconnect_plugin import guard
 from keyconnect_plugin.events import Dialect
@@ -53,28 +49,6 @@ def wire(family: str, dialect: str) -> str:
     if family == "deepseek":
         return "anthropic" if dialect == "anthropic-messages" else "chat"
     return "chat" if dialect == "openai-completions" else "responses"
-
-
-@pytest.fixture(scope="module")
-def fake_base():
-    app = _load("fake_provider_app", ROOT / "tests/integration/fake_provider/app.py").app
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    base = f"http://127.0.0.1:{port}"
-    deadline = time.time() + 15
-    while time.time() < deadline:
-        try:
-            if httpx.get(f"{base}/healthz", timeout=1).status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.05)
-    yield base
-    server.should_exit = True
-    thread.join(timeout=5)
 
 
 class Recorder(KeyConnectHandler):

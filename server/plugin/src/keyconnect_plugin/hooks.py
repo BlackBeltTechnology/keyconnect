@@ -4,7 +4,10 @@
   when that fails), validates and remembers the request context (caller, key hash, conversation). It never
   routes (gateway-runtime "Pre-call hook does not route").
 - routing strategy (`route`): redis-kc view -> `routing.decide` -> reserve, pin, active set, heartbeat.
-- deployment failure hook: provider-origin cooldowns and refresh asks (spike 2.9).
+- deployment pre-call hook: Claude Code compat on Claude subscription deployments (`compat.claude_code.apply`,
+  settings mirrored by keyconnect-api in `kc:cfg:compat`, re-read every `COMPAT_TTL_S`).
+- deployment failure hook: provider-origin cooldowns (account, or one (account, model) for a Claude subscription
+  model refusal) and refresh asks (spike 2.9).
 - success / failure hooks: settle or release, observe nothing else, write one `RequestEvent`.
 - output guard: non-streamed in the success hook, streamed in the iterator hook (spike 2.14).
 - unrepresentable items (4.19): the deployment-level success / streaming hooks see the upstream Responses objects
@@ -44,6 +47,7 @@ from keyconnect_plugin import (
     state,
     thinking_guard,
 )
+from keyconnect_plugin.compat import claude_code
 from keyconnect_plugin.events import (
     REQUEST_STREAM,
     SIGNAL_STREAM,
@@ -65,6 +69,7 @@ thinking_guard.install()  # D2: no stripped-thinking retry inside LiteLLM's /v1/
 signature_guard.install()  # D2: a /v1/messages thinking block opens unsigned, its signature sent once (GEM-6)
 logscrub.install()  # WP-websec: provider error text (may echo the prompt) out of every log line (E165)
 CTX_MAX_AGE_S = 3600
+COMPAT_TTL_S = 5.0  # `kc:cfg:compat` re-read interval: a config change applies without reconnecting accounts
 STREAM_TOTAL_S = 600  # cooldown rules: a stream longer than this is a provider timeout (first byte: stream_timeout)
 REFRESH_ASK_TTL_S = 60
 RACE_TRIES = 8  # decide + atomic reserve attempts when concurrent holds take the room (7.52)
@@ -93,6 +98,10 @@ class Ctx:
     pinned: bool = False  # the turn carried a pin (kept or moved)
     unauthorized: BaseException | None = None  # provider 401 of a failed attempt: answered when no retry is possible
     route_ms: float = 0.0  # strategy + reservation time, summed over attempts (routing latency budget)
+    client_ua: str = ""  # the client's user-agent (Claude Code compat skips Claude Code itself)
+    model_refused: BaseException | None = None  # provider per-model refusal of a failed attempt
+    refused_deps: set[str] = field(default_factory=set)  # deployments that refused the model in this request
+    model_refusal: dict[str, Any] | None = None  # every serving account refused the model: the refusal to answer
 
 
 def dialect_of(data: dict[str, Any]) -> Dialect:
@@ -163,6 +172,8 @@ class KeyConnectHandler(CustomLogger):
         self.dropped: dict[str, tuple[str, Dialect, float, bool]] = {}
         self._finishing: set[asyncio.Task] = set()
         self.base_hosts: list[str] = []  # last `kc:cfg:base_hosts` read (redis-kc down: the last one)
+        self.compat = claude_code.Settings()  # last good `kc:cfg:compat` (none mirrored yet: the defaults, on)
+        self.compat_read = 0.0
 
     # ------------------------------------------------------------------ plumbing
     @property
@@ -254,6 +265,7 @@ class KeyConnectHandler(CustomLogger):
             conv,
             streamed=bool(data.get("stream")),
             model=str(data.get("model") or ""),
+            client_ua=_client_ua(data),
         )
         if self.ctx[cid].streamed:
             # LiteLLM's router reads a stream's first chunk itself, before the iterator hook (which caps the rest):
@@ -330,8 +342,13 @@ class KeyConnectHandler(CustomLogger):
                 decision = self._decide_degraded(ctx, model, set(by_id), now, str(e), frozenset(excluded))
             if decision.refusal is not None:
                 rf = decision.refusal
-                # a retry after a provider 401 that finds no other account answers the provider's 401 (6.23)
-                ctx.no_retry = ctx.unauthorized or failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
+                # a retry after a provider 401 that finds no other account answers the provider's 401 (6.23);
+                # every serving account refused the model: the provider's own refusal, not keyconnect_no_room
+                ctx.no_retry = (
+                    ctx.unauthorized
+                    or self._provider_refusal(ctx, now)
+                    or failure.refusal(rf.status, rf.code, rf.message, rf.retry_after_s)
+                )
                 raise ctx.no_retry
             choice = decision.choice
             assert choice is not None
@@ -378,6 +395,8 @@ class KeyConnectHandler(CustomLogger):
         snap = await state.load(self.r, caller, model, deployments, ctx.key_hash, ctx.conv, now)
         ctx.pinned = ctx.pinned or snap.pin_account is not None
         decision = routing.decide(snap, model, deployments, now, excluded=excluded)
+        if decision.refusal is not None and decision.refusal.code == "keyconnect_no_room":
+            ctx.model_refusal = routing.model_refused(snap, model, deployments, frozenset(ctx.refused_deps), now)
         if decision.drop_pin and snap.pin_account and decision.choice is not None:
             await self.ledger.unpin(ctx.key_hash, ctx.conv, snap.pin_account)
         for account_id in decision.refresh:
@@ -497,18 +516,89 @@ class KeyConnectHandler(CustomLogger):
         if f.origin is not Origin.PROVIDER or not dep:
             return
         ctx = self.ctx.get(str(request_data.get("litellm_call_id") or ""))
+        account_id = await self.r.get(keys.deployment_account(deployment_id=str(dep)))
+        if account_id and f.cooldown == "429":  # a Claude subscription may have refused just this model
+            kind = await self.r.hget(keys.account(account_id=account_id), "quota_headers")
+            f = failure.classify(exception, now, dep, kind)
         if ctx is not None and not failure.retryable(f):
             ctx.no_retry = exception
         if ctx is not None and f.refresh:
             ctx.unauthorized = exception
-        account_id = await self.r.get(keys.deployment_account(deployment_id=str(dep)))
         if not account_id:
+            return
+        if f.cooldown == "model":
+            model = (ctx.model if ctx else "") or _model_group(request_data)
+            if ctx is not None:
+                ctx.model_refused = exception
+                ctx.refused_deps.add(str(dep))
+            log.warning(
+                "keyconnect: provider refused model account=%s model=%s status=%d type=%s message=%r",
+                account_id,
+                model,
+                f.http_status,
+                f.provider_type,
+                f.provider_message,
+            )
+            if model:
+                retry_ms = max(0, f.reset_ms - now) if f.reset_ms else 0
+                await self.ledger.cooldown_model(
+                    account_id, now, model, retry_ms, f.http_status, f.provider_type, f.provider_message
+                )
             return
         if f.cooldown:
             failure.check_reset(account_id, f.reset_ms, now)
             await self._cooldown(account_id, now, f.cooldown, f.reset_ms)
         if f.refresh:
             await self._ask_refresh(account_id, now, "401")
+
+    def _provider_refusal(self, ctx: Ctx, now: int) -> BaseException | None:
+        """Every serving account refused the model: this request's provider error, else the stored one (a
+        request inside the per-model cooldown) with Retry-After = the earliest end."""
+        r = ctx.model_refusal
+        if r is None:
+            return None
+        if ctx.model_refused is not None:
+            return ctx.model_refused
+        import httpx
+        import litellm
+
+        body = json.dumps(
+            {"type": "error", "error": {"type": r["type"], "message": r["message"]}}, separators=(",", ":")
+        )
+        retry_after = str(max(1, -(-(int(r["until_ms"]) - now) // 1000)))
+        status, text = int(r["status"]), f"AnthropicException - {body}"
+        resp = httpx.Response(status, headers={"retry-after": retry_after})
+        e: BaseException = (
+            litellm.RateLimitError(text, "anthropic", ctx.model, response=resp)
+            if status == 429
+            else litellm.APIError(status, text, "anthropic", ctx.model)
+        )
+        e.litellm_response_headers = {"retry-after": retry_after}  # type: ignore[attr-defined]
+        e.failed_deployment_id = r.get("deployment_id")  # type: ignore[attr-defined]
+        return e
+
+    # ------------------------------------------------------------------ Claude Code compat
+    async def async_pre_call_deployment_hook(self, kwargs, call_type):
+        """After the strategy chose a deployment, before the call: Claude Code compat (one function)."""
+        try:
+            ctx = self.ctx.get(_call_id_of(kwargs))
+            ua = ctx.client_ua if ctx is not None else _client_ua(kwargs)
+            return claude_code.apply(kwargs, call_type, {"user-agent": ua}, await self._compat_settings())
+        except Exception:  # compat never blocks a request
+            log.warning("keyconnect: Claude Code compat skipped", exc_info=True)
+            return None
+
+    async def _compat_settings(self) -> claude_code.Settings:
+        if time.monotonic() - self.compat_read >= COMPAT_TTL_S:
+            self.compat_read = time.monotonic()
+            try:
+                raw = await self.r.get(keys.cfg_compat())
+                self.compat = claude_code.parse(raw) if raw else claude_code.Settings()
+            except (ValueError, TypeError) as e:
+                log.error("keyconnect: kc:cfg:compat invalid, keeping the last settings: %s", e)
+            except Exception as e:  # redis-kc down: the last settings
+                log.warning("keyconnect: kc:cfg:compat unreadable (%s)", type(e).__name__)
+        return self.compat
 
     async def _cooldown(self, account_id: str, now: int, reason: str, reset_ms: int) -> None:
         until = await self.ledger.cooldown(account_id, now, reason, reset_ms)
@@ -800,6 +890,18 @@ def _call_id_of(request_data: Any) -> str:
     params = request_data.get("litellm_params")
     nested = params.get("litellm_call_id") if isinstance(params, dict) else None
     return str(request_data.get("litellm_call_id") or nested or "")
+
+
+def _client_ua(data: Any) -> str:
+    h = ((data or {}).get("proxy_server_request") or {}).get("headers") or {}
+    return next((str(v) for k, v in h.items() if str(k).lower() == "user-agent"), "")
+
+
+def _model_group(request_data: dict[str, Any]) -> str:
+    for bucket in ("metadata", "litellm_metadata"):
+        if group := (request_data.get(bucket) or {}).get("model_group"):
+            return str(group)
+    return ""
 
 
 def _provider_headers(resp: Any) -> dict[str, str]:

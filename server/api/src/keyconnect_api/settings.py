@@ -39,7 +39,7 @@ class Settings:
     config_file: str = _v(
         "KEYCONNECT_CONFIG_FILE",
         "/etc/keyconnect/config.yaml",
-        "Git-managed config: realm default sharing rules, catalog.acceptNext.",
+        "Git-managed config: realm default sharing rules, catalog.acceptNext, compat.claudeCode.",
     )
     database_url: str | None = _s("KEYCONNECT_DATABASE_URL", "postgresql:// URL of the keyconnect database.")
     redis_url: str = _v("KEYCONNECT_REDIS_URL", "redis://redis-kc:6379/0", "redis-kc (ledger, streams, locks).")

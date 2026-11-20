@@ -309,6 +309,18 @@ cooldown = _spec(
     "until_ms, reason 429|5xx|timeout|overload, streak_429, streak_5xx, last_ms. Persisted by api from the "
     "signal stream (durable in Postgres `cooldowns`, rehydrated by api at start).",
 )
+cooldown_model = _spec(
+    "cooldown_model",
+    "kc:coolm:{account_id}",
+    H,
+    600,
+    "hooks (failure)",
+    "strategy",
+    False,
+    "Per-(account, model) refusal cooldowns: field = model, value = JSON {until_ms, streak, last_ms, status, type, "
+    "message} (provider status, error type and secret-scrubbed message). 30 s doubling to 5 min; the account's "
+    "other models keep routing. Short-lived, not persisted.",
+)
 pin = _spec(
     "pin",
     "kc:pin:{key_hash}:{conv_hash}",
@@ -496,6 +508,16 @@ cfg_base_hosts = _spec(
     True,
     "JSON list of `connect.allowedBaseHosts` (host, .suffix or CIDR): user endpoints that may be http/private.",
 )
+cfg_compat = _spec(
+    "cfg_compat",
+    "kc:cfg:compat",
+    KeyType.STRING,
+    None,
+    "api (compat mirror, from the config file)",
+    "hooks (deployment pre-call)",
+    True,
+    "JSON of the validated `compat.claudeCode` (enabled, identity, version, headers); missing = defaults (on).",
+)
 test_clock = _spec(
     "test_clock",
     "kc:test:clock_offset_ms",
@@ -585,6 +607,12 @@ OPS: dict[str, OpSpec] = {
         "hooks (failure, provider origin only)",
     ),
     "kc_cooldown_clear": OpSpec(("cooldown",), ("now_ms",), "1 if a streak was reset", "hooks (success)"),
+    "kc_cooldown_model": OpSpec(
+        ("cooldown_model",),
+        ("now_ms", "model", "retry_after_ms", "status", "type", "message"),
+        "new until_ms of the (account, model) refusal (30 s doubling to 5 min, a Retry-After clamped to 5 min)",
+        "hooks (failure, provider per-model refusal)",
+    ),
     "kc_pin": OpSpec(("pin", "account_pins"), ("account_id", "model", "now_ms", "ttl_ms"), "1 set", "strategy"),
     "kc_unpin": OpSpec(("pin", "account_pins"), (), "1 removed | 0 none", "strategy"),
     "kc_view": OpSpec(

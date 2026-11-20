@@ -56,6 +56,66 @@ def test_provider_429_with_and_without_reset():
     assert failure.classify(provider(rate_limit(), unified), NOW).reset_ms == NOW + 50 * 60_000
 
 
+ANTHROPIC_429 = '{"type":"error","error":{"type":"rate_limit_error","message":"Error"}}'
+UNIFIED = "anthropic_unified"  # the account's quota header kind: a Claude subscription
+
+
+def claude_429(headers=None, body=ANTHROPIC_429):
+    return provider(
+        litellm.RateLimitError(message=f"AnthropicException - {body}", llm_provider="anthropic", model="m"), headers
+    )
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},  # live staging: claude-haiku-5-5 on a Claude Max token, no unified headers
+        {"retry-after": "20"},
+        {"anthropic-ratelimit-unified-status": "allowed", "anthropic-ratelimit-unified-5h-utilization": "0.11"},
+        {"anthropic-ratelimit-unified-status": "allowed_warning", "anthropic-ratelimit-unified-7d-utilization": "0.89"},
+    ],
+)
+def test_claude_subscription_429_without_exhausted_window_is_a_model_refusal(headers):
+    f = failure.classify(claude_429(headers), NOW, quota_kind=UNIFIED)
+    assert (f.origin, f.http_status, f.cooldown) == (Origin.PROVIDER, 429, "model")
+    assert (f.provider_type, f.provider_message) == ("rate_limit_error", "Error")
+    assert f.reset_ms == (NOW + 20_000 if "retry-after" in headers else 0)
+    assert failure.retryable(f)  # another account may serve the model
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"anthropic-ratelimit-unified-status": "rejected"},
+        {"anthropic-ratelimit-unified-5h-status": "rejected"},
+        {"anthropic-ratelimit-unified-status": "allowed", "anthropic-ratelimit-unified-5h-utilization": "1.0"},
+        {"anthropic-ratelimit-unified-7d-utilization": "1.02"},
+    ],
+)
+def test_claude_subscription_window_exhaustion_cools_the_account(headers):
+    reset = {"anthropic-ratelimit-unified-reset": str((NOW + 50 * 60_000) // 1000)}
+    f = failure.classify(claude_429({**headers, **reset}), NOW, quota_kind=UNIFIED)
+    assert (f.cooldown, f.reset_ms) == ("429", NOW + 50 * 60_000)
+
+
+def test_other_providers_429_still_cool_the_account():
+    assert failure.classify(claude_429(), NOW).cooldown == "429"  # no quota kind: API key, OpenAI, ...
+    assert failure.classify(claude_429(), NOW, quota_kind="codex").cooldown == "429"
+
+
+def test_provider_error_text_kept_secrets_scrubbed():
+    body = (
+        '{"type":"error","error":{"type":"rate_limit_error","message":"key sk-ant-oat01-AbCdEfGhIjKlMnOp is limited"}}'
+    )
+    f = failure.classify(claude_429(body=body), NOW, quota_kind=UNIFIED)
+    assert f.provider_message == "key [redacted] is limited"
+    plain = provider(
+        litellm.RateLimitError(message="AnthropicException - too many", llm_provider="anthropic", model="m")
+    )
+    f = failure.classify(plain, NOW, quota_kind=UNIFIED)
+    assert (f.provider_type, f.provider_message) == ("rate_limit_error", "too many")
+
+
 def test_provider_5xx_overload_401_403():
     e5 = provider(litellm.InternalServerError(message="boom", llm_provider="openai", model="m"))
     assert failure.classify(e5, NOW).cooldown == "5xx"

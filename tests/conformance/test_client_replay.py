@@ -1,7 +1,8 @@
 """Conformance (protocol-conformance "Golden fixtures from real clients", 4.2): requests recorded from real client
 CLIs (`fixtures/clients/<client>.json`, written by `record_clients.py`) are replayed through the gateway; the
 provider must receive the client's request unchanged (the model id is the deployment's). `golden.diff` lists every
-differing field. Claude Code: `/v1/messages` turn 1 and turn 2 (signed thinking + tool_use + tool_result)."""
+differing field. Claude Code: `/v1/messages` turn 1 and turn 2 (signed thinking + tool_use + tool_result), on an
+API-key account and on a Claude subscription (where Claude Code compat must add nothing to Claude Code itself)."""
 
 import json
 import pathlib
@@ -11,6 +12,7 @@ import pytest
 from golden import check_replay
 from kcstack import LITELLM
 from streams import claude_sse, responses_sse, responses_text
+from test_claude_code_compat import IDENTITY, claude_max, sent
 from test_passthrough import claude, upstream
 
 CLIENTS = pathlib.Path(__file__).parent / "fixtures" / "clients"
@@ -45,6 +47,28 @@ def test_claude_code_request_reaches_claude_unchanged(kc, fake, turn):
     # the body's beta features (context_management, interleaved thinking, ...) keep their anthropic-beta flags
     beta = next(x["headers"] for x in fake.requests() if x["path"] == "/v1/messages").get("anthropic-beta", "")
     assert set(rec["headers"]["anthropic-beta"].split(",")) <= set(beta.split(",")), beta
+
+
+@pytest.mark.parametrize("turn", range(len(CLAUDE_CODE["requests"])), ids=lambda t: f"turn{t + 1}")
+def test_claude_code_request_reaches_a_claude_subscription_unchanged(kc, fake, turn):
+    # Claude Code itself (user-agent claude-cli/*) on a Claude Max account: Claude Code compat adds nothing, so
+    # nothing doubles; the request reaches Claude as recorded
+    ben = kc.user("ben", "platform")
+    rec = CLAUDE_CODE["requests"][turn]
+    model = rec["body"]["model"]
+    claude_max(kc, models=(model,))
+    headers = {**rec["headers"], "x-api-key": kc.key(ben)}
+    with httpx.stream(
+        "POST", f"{URL}/v1/messages", headers=headers, json={**rec["body"], "model": f"anthropic/{model}"}
+    ) as r:
+        assert r.status_code == 200, r.read()
+        r.read()
+    (up,) = sent(fake, model)
+    check_replay(f"claude-code on Claude Max turn {turn + 1}", rec["body"], up["body"])
+    assert IDENTITY not in json.dumps(up["body"]["system"])
+    beta = {k.lower(): v for k, v in up["headers"].items()}["anthropic-beta"].replace(" ", "").split(",")
+    assert len(beta) == len(set(beta))
+    assert set(beta) == set(rec["headers"]["anthropic-beta"].split(",")) | {"oauth-2025-04-20"}
 
 
 CODEX = recorded("codex")

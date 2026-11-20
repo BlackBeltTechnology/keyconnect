@@ -6,7 +6,7 @@ Guarantees that KeyConnect passes messages through without rewriting, impersonat
 ## ADDED Requirements
 
 ### Requirement: No prompt rewriting
-The gateway SHALL forward request content as sent by the client. It MUST NOT add, remove, reorder or rewrite system messages, user messages, tool definitions or tool results, other than the dialect conversion LiteLLM performs for the target provider.
+The gateway SHALL forward request content as sent by the client. It MUST NOT add, remove, reorder or rewrite system messages, user messages, tool definitions or tool results, other than the dialect conversion LiteLLM performs for the target provider and the Claude Code identity block that Claude Code compat inserts on Claude subscription accounts (`gateway-runtime` "Claude Code compat for Claude subscriptions").
 
 #### Scenario: Extra system messages kept
 - **WHEN** a client sends a Responses request with two system messages and a tool result
@@ -14,12 +14,16 @@ The gateway SHALL forward request content as sent by the client. It MUST NOT add
 - **AND** no system message is added by KeyConnect
 
 ### Requirement: No client impersonation
-KeyConnect MUST NOT add a client identity, system prompt, tool renaming, identifying headers or user agent, and MUST NOT run a client CLI (such as LiteLLM's Claude Code harness) to answer requests. Headers that LiteLLM's own provider implementation adds (the Anthropic OAuth beta header, the ChatGPT backend headers) are allowed. Whatever a provider requires of a client is the client harness's job (pi).
+KeyConnect MUST NOT add a client identity, system prompt, tool renaming, identifying headers or user agent, and MUST NOT run a client CLI (such as LiteLLM's Claude Code harness) to answer requests. Headers that LiteLLM's own provider implementation adds (the Anthropic OAuth beta header, the ChatGPT backend headers) are allowed. Exception: Claude Code compat on Claude subscription accounts (`gateway-runtime`). Anything else a provider requires is the harness's job (pi).
 
 #### Scenario: Claude subscription request
 - **WHEN** a pi request is routed to a Claude Pro/Max account
-- **THEN** the provider request carries no Claude Code system prompt, no renamed tools and no client headers added by KeyConnect
+- **THEN** the provider request carries pi's system prompt and tools unchanged after Claude Code's identity block, no renamed tools and no headers added by KeyConnect beyond Claude Code compat's
 - **AND** no Claude Code CLI process is started
+
+#### Scenario: Anthropic API-key request
+- **WHEN** a pi request is routed to an Anthropic API-key account
+- **THEN** the provider request carries no Claude Code identity block, no `claude-cli` user agent, no `x-app` header and no `claude-code-20250219` beta
 
 #### Scenario: ChatGPT subscription request
 - **WHEN** a pi request is routed to a ChatGPT subscription account

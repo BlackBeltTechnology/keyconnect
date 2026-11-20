@@ -110,12 +110,20 @@ keyconnect-api SHALL perform every provider login and write the resulting creden
 - **THEN** keyconnect-api exchanges the GitHub token for a Copilot token and writes only the short-lived Copilot token into the deployment
 - **AND** the GitHub token stays encrypted in the KeyConnect database
 
-### Requirement: Claude logins add nothing to requests
-For Claude subscriptions KeyConnect SHALL only sign in, store and refresh the token, and write it into the deployment. It MUST NOT add a client identity, system prompt, tool renaming or headers; the harness is responsible for what Anthropic requires. Request handling, including the headers LiteLLM's own provider implementation adds (such as its OAuth beta header) and passing provider rejections through unchanged, is defined in `gateway-runtime`.
+### Requirement: Claude logins add only Claude Code compat
+For Claude subscriptions KeyConnect SHALL sign in, store and refresh the token, and write it into the deployment. Beyond that it SHALL add only Claude Code compat, on by default for Claude subscription accounts (`gateway-runtime` "Claude Code compat for Claude subscriptions"). It MUST NOT rename tools or add anything else; any further requirement of Anthropic is the harness's job. Provider rejections pass through unchanged (`gateway-runtime`).
 
-#### Scenario: Request sent as the client wrote it
+#### Scenario: Request sent as the client wrote it plus compat
 - **WHEN** pi sends a Messages request that is routed to a Claude Pro account
+- **THEN** the upstream request carries Claude Code's identity block first, then the client's system prompt, tools and headers unchanged, apart from the OAuth token, LiteLLM's OAuth beta header and Claude Code compat's headers
+
+### Requirement: Claude Code compat risk and switch
+Presenting requests as Claude Code may breach Anthropic's consumer terms and risk a ban of the subscription account; the deploy guide SHALL document this risk. The admin SHALL be able to turn compat off in the git-managed config file (`compat.claudeCode.enabled: false`). The Claude Code version compat sends SHALL be set by hand; KeyConnect MUST NOT update it automatically.
+
+#### Scenario: Compat turned off
+- **WHEN** the admin sets `compat.claudeCode.enabled: false` and pi sends a Messages request routed to a Claude Pro account
 - **THEN** the upstream request carries the client's system prompt, tools and headers unchanged apart from the OAuth token and LiteLLM's OAuth beta header
+- **AND** no account is reconnected and LiteLLM is not restarted for the change to apply
 
 #### Scenario: Anthropic rejects the request
 - **WHEN** Anthropic answers a request on a Claude Max account with HTTP 400 and its own error message

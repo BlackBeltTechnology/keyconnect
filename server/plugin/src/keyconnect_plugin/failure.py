@@ -3,14 +3,22 @@
 origin = provider  <=> the exception has `failed_deployment_id` and `litellm_response_headers` (LiteLLM's
 mapping of an upstream answer; `{}` for a transport failure); `gateway` for KeyConnect refusals
 (`keyconnect_*`); else `litellm` (its own key limits). Only provider failures cool an account down.
+
+A Claude subscription 429 (account quota header kind `anthropic_unified`) is a real window exhaustion only when the
+unified headers say so (status `rejected`, or a window's utilization >= 1); without unified headers, or with the
+status still allowed, Anthropic refused that one model (it serves some models on a subscription only to Claude
+Code): cooldown `model`, for that (account, model) only, and the provider's type and secret-scrubbed message are
+kept so the client gets them when no other account serves the model.
 """
 
+import json
 import logging
 import time
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 
 from keyconnect_plugin.events import Origin, StatusClass
+from keyconnect_plugin.logscrub import secrets
 
 log = logging.getLogger("keyconnect.failure")
 MAX_COOLDOWN_MS = 31 * 86400 * 1000
@@ -47,9 +55,46 @@ class Failure:
     status_class: StatusClass
     http_status: int
     error_type: str | None
-    cooldown: str | None = None  # 429 | 5xx | timeout
+    cooldown: str | None = None  # 429 | 5xx | timeout | model (per-(account, model) refusal)
     reset_ms: int = 0
     refresh: bool = False  # provider 401: ask keyconnect-api for one refresh
+    provider_type: str = ""  # the provider's own error type and message (secrets scrubbed), on a model refusal
+    provider_message: str = ""
+
+
+UNIFIED = "anthropic-ratelimit-unified-"
+
+
+def window_exhausted(h: dict[str, str]) -> bool:
+    """Unified rate-limit headers of a Claude subscription 429 say a window is used up."""
+    for name, v in h.items():
+        if not name.startswith(UNIFIED):
+            continue
+        if name.endswith("status") and v.strip().lower() == "rejected":
+            return True
+        if name.endswith("-utilization"):
+            try:
+                if float(v) >= 1:
+                    return True
+            except ValueError:
+                continue
+    return False
+
+
+def provider_error(e: BaseException, fallback_type: str) -> tuple[str, str]:
+    """(type, message) of the provider's error body inside LiteLLM's exception text; secrets scrubbed only."""
+    text = str(getattr(e, "message", None) or e)
+    text = text.split("Exception - ", 1)[1] if "Exception - " in text else text.split(": ", 1)[-1]
+    etype, message = fallback_type, text.strip()
+    if "{" in text:
+        try:
+            body = json.loads(text[text.index("{") :])
+            err = body.get("error") if isinstance(body.get("error"), dict) else body
+            etype = str(err.get("type") or etype)
+            message = str(err.get("message") if err.get("message") is not None else message)
+        except (ValueError, AttributeError):
+            pass
+    return etype, secrets(message)[:2000]
 
 
 def _headers(e: BaseException) -> dict[str, str]:
@@ -90,8 +135,11 @@ def _status(e: BaseException) -> int:
     return 500
 
 
-def classify(e: BaseException, now_ms: int | None = None, deployment_id: str | None = None) -> Failure:
-    """`deployment_id`: the deployment a deployment-scope hook ran for (`failed_deployment_id` is stamped later)."""
+def classify(
+    e: BaseException, now_ms: int | None = None, deployment_id: str | None = None, quota_kind: str | None = None
+) -> Failure:
+    """`deployment_id`: the deployment a deployment-scope hook ran for (`failed_deployment_id` is stamped later);
+    `quota_kind`: the account's quota header kind (`anthropic_unified` = Claude subscription)."""
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
     status = _status(e)
     etype = getattr(e, "type", None)
@@ -108,7 +156,12 @@ def classify(e: BaseException, now_ms: int | None = None, deployment_id: str | N
         return Failure(Origin.LITELLM, cls, status, etype or type(e).__name__)
     name = type(e).__name__
     if status == 429:
-        reset = reset_from_headers(_headers(e), now_ms)
+        h = _headers(e)
+        if quota_kind == "anthropic_unified" and not window_exhausted(h):
+            ra = reset_from_headers({"retry-after": h["retry-after"]}, now_ms) if h.get("retry-after") else 0
+            ptype, msg = provider_error(e, "rate_limit_error")
+            return Failure(Origin.PROVIDER, StatusClass.PROVIDER_QUOTA, 429, ptype, "model", ra, False, ptype, msg)
+        reset = reset_from_headers(h, now_ms)
         return Failure(Origin.PROVIDER, StatusClass.PROVIDER_QUOTA, 429, "rate_limit_error", "429", reset)
     if "Timeout" in name or status == 408:
         return Failure(Origin.PROVIDER, StatusClass.PROVIDER_ERROR, status, "timeout", "timeout")

@@ -18,11 +18,18 @@ _PROVIDER_TEXT = re.compile(r"(\b\w*Exception - |Error code: \d{3} - )[^\n]*(?:\
 TOKEN_REDACTED = "[redacted]"
 _TOKENS = re.compile(
     r"\bgh[pousr]_[A-Za-z0-9]{20,}|\bAIza[0-9A-Za-z_-]{30,}|\bya29\.[\w.-]+|\b(?P<tid>tid=)[^\s\"',}]+"
+    r"|\bsk-[A-Za-z0-9][A-Za-z0-9_-]{15,}|\b(?P<bearer>[Bb]earer )[A-Za-z0-9._~+/=-]{8,}"
 )
 
 
 def _token(m: re.Match[str]) -> str:
-    return (m.group("tid") or "") + TOKEN_REDACTED
+    return (m.group("tid") or m.group("bearer") or "") + TOKEN_REDACTED
+
+
+def secrets(text: str) -> str:
+    """Only the token formats redacted (provider error text kept): the provider message passed to the client and
+    logged for operators on a refusal (Anthropic `sk-ant-*`, OpenAI `sk-*`, Bearer values and the formats above)."""
+    return _TOKENS.sub(_token, text)
 
 
 def scrub(text: str) -> str:

@@ -77,6 +77,19 @@ def parse_account(account_id: str, h: dict[str, str], models: set[str], **extra:
     )
 
 
+def _cooldowns(cool: dict[str, str], coolm: dict[str, str], model: str, now_ms: int) -> dict[str, Any]:
+    """The account cooldown, and the requested model's per-(account, model) refusal while it runs (failure
+    "model" cooldown): the account is closed for this model only."""
+    until = _i(cool, "until_ms")
+    try:
+        refusal = json.loads(coolm[model]) if model in coolm else None
+    except ValueError:
+        refusal = None
+    if not isinstance(refusal, dict) or int(refusal.get("until_ms") or 0) <= now_ms:
+        return {"cooldown_until_ms": until}
+    return {"cooldown_until_ms": max(until, int(refusal["until_ms"])), "model_refusal": refusal}
+
+
 def parse_holds(h: dict[str, str], now_ms: int) -> tuple[q.Hold, ...]:
     out = []
     for raw in h.values():
@@ -128,7 +141,7 @@ async def _load(
     args = [now_ms, q.ACTIVE_MS, q.WEEK_MS, ",".join(sorted(q.DOLLAR_PLANS)), *sorted(deployments)]
     queue, pin_account, hist, rows = await _view_script(r)(keys=ks, args=args, client=r)
     accounts: dict[str, q.Account] = {}
-    for a, head, models, cool, resv, infl, act, pins, spend, wins, gifts in rows:
+    for a, head, models, cool, resv, infl, act, pins, spend, wins, gifts, coolm in rows:
         windows = []
         attrs: dict[str, dict[str, str]] = {}
         for name, wh, rate, attr in wins:
@@ -163,7 +176,7 @@ async def _load(
             a,
             _hash(head),
             set(models),
-            cooldown_until_ms=_i(_hash(cool), "until_ms"),
+            **_cooldowns(_hash(cool), _hash(coolm), model, now_ms),
             windows=tuple(windows),
             holds=parse_holds(_hash(resv), now_ms),
             gifts=tuple(gift_list),
