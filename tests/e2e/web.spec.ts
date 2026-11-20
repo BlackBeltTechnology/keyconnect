@@ -191,7 +191,7 @@ test.describe("signed in", () => {
     await mockApi(page, { access: { base_url: "https://kc.test.example/v1", key_prefix: "sk-kc-", chat_completions_families: [] } });
     await page.goto("/api-access");
     await page.getByRole("button", { name: "Copy base URL" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Copied to clipboard" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible(); // in place, no toast
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("https://kc.test.example/v1");
   });
 
@@ -211,7 +211,7 @@ test.describe("signed in", () => {
     await mockApi(page);
     await page.goto("/api-access");
     await page.getByRole("button", { name: "New key" }).click();
-    await page.getByLabel("Name").fill("ci");
+    await page.getByLabel("Name").fill("build-server");
     await page.getByRole("button", { name: "Create key" }).click();
     const dialog = page.getByRole("dialog", { name: "Key created" });
     await expect(dialog).toContainText("sk-kc-N3w9xTqL2vR8mZ4pB7cY1dF6");
@@ -222,20 +222,25 @@ test.describe("signed in", () => {
     expect(await page.content()).not.toContain("sk-kc-N3w9xTqL2vR8mZ4pB7cY1dF6");
   });
 
-  test("revoke toast passes axe; X401 failed revoke keeps the key Active", async ({ page }) => {
+  test("revoke confirm dialog and toast pass axe; X401 failed revoke keeps the key Active", async ({ page }) => {
     await mockApi(page);
     await page.goto("/api-access");
     const laptop = page.getByRole("row").filter({ hasText: /^laptop/ });
     await laptop.getByRole("button", { name: "Revoke" }).click();
-    await expect(page.getByText("laptop stops working within a minute.")).toBeVisible();
-    await expect(laptop).toContainText("Revoked");
+    const confirm = page.getByRole("dialog", { name: "Revoke key" });
+    await expect(confirm).toContainText("Revoke key laptop? Tools using it stop working immediately.");
+    await expectAccessible(page);
+    await confirm.getByRole("button", { name: "Revoke key" }).click();
+    await expect(page.getByText("laptop no longer works and is deleted.")).toBeVisible();
+    await expect(laptop).toHaveCount(0);
     await expectAccessible(page);
     await page.unrouteAll();
     await mockApi(page, { revokeKey: () => ({ status: 502, body: { error: { type: "keyconnect_upstream", message: "LiteLLM 500" } } }) });
     await page.reload();
     await laptop.getByRole("button", { name: "Revoke" }).click();
+    await page.getByRole("dialog", { name: "Revoke key" }).getByRole("button", { name: "Revoke key" }).click();
     await expect(page.getByText("Could not revoke the key")).toBeVisible();
-    await expect(page.getByText("laptop stops working within a minute.")).toHaveCount(0);
+    await expect(page.getByText("laptop no longer works and is deleted.")).toHaveCount(0);
     await expect(laptop).toContainText("Active");
   });
 

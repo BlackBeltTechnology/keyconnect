@@ -197,7 +197,8 @@ const ACTIONS = {
   },
   "toggle-nav": () => { state.nav = state.nav === "open" ? "closed" : "open"; render(); },
   "cycle-theme": () => { state.theme = THEME_ORDER[(THEME_ORDER.indexOf(state.theme) + 1) % THEME_ORDER.length]; localStorage.setItem("kc-theme-pref", state.theme); render(); },
-  "close-overlay": closeOverlay,
+  // the 2nd click of a double click that opened a dialog lands on its backdrop: keep the dialog open
+  "close-overlay": (el, e) => { if (e?.detail > 1 && el.classList.contains("overlay")) return; closeOverlay(); },
   range: (el) => { state.range = el.dataset.value; load(); },
   refresh: () => load(),
   retry: () => load(),

@@ -155,6 +155,9 @@ test("revoke: confirm dialog first; Cancel changes nothing; Revoke deletes and t
   expect(dialog.textContent).toContain("Revoke key laptop?");
   expect(dialog.textContent).toContain("Tools using it stop working immediately.");
   expect(mock.state.calls.some((c) => c.startsWith("DELETE"))).toBe(false);
+  // a double click on Revoke: its 2nd click lands on the backdrop and must not close the dialog
+  document.querySelector(".overlay")!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+  expect(document.querySelector(".modal")).not.toBeNull();
   await click(byText(".modal button", "Cancel"));
   expect(document.querySelector(".modal")).toBeNull();
   expect(mock.state.calls.some((c) => c.startsWith("DELETE"))).toBe(false);

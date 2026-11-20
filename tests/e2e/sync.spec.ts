@@ -73,7 +73,7 @@ test("5.64 F301 the secret is shown once: Back and a hard reload leave only the 
   await mockApi(page);
   await page.goto("/api-access");
   await page.getByRole("button", { name: "New key" }).click();
-  await page.getByLabel("Name").fill("ci");
+  await page.getByLabel("Name").fill("build-server");
   await page.getByRole("button", { name: "Create key" }).click();
   const dialog = page.getByRole("dialog", { name: "Key created" });
   await expect(dialog).toContainText(SECRET);
@@ -87,14 +87,16 @@ test("5.64 F301 the secret is shown once: Back and a hard reload leave only the 
   expect(await secretAnywhere(page)).toBe(0);
 });
 
-test("5.65 F302 double-click Revoke within 100 ms: one request, row Revoked without a Revoke button, one toast", async ({ page }) => {
+test("5.65 F302 double-click Revoke, then double-click Revoke key: one dialog, one request, row gone, one toast", async ({ page }) => {
   const mock = await mockApi(page);
   await page.goto("/api-access");
   const laptop = page.getByRole("row").filter({ hasText: /^laptop/ });
   await laptop.getByRole("button", { name: "Revoke" }).dblclick({ delay: 50 });
-  await expect(laptop).toContainText("Revoked");
-  await expect(laptop.getByRole("button", { name: "Revoke" })).toHaveCount(0);
-  await expect(page.getByText("laptop stops working within a minute.")).toHaveCount(1);
+  const confirm = page.getByRole("dialog", { name: "Revoke key" });
+  await expect(confirm).toBeVisible(); // the 2nd click on the backdrop did not close it
+  await confirm.getByRole("button", { name: "Revoke key" }).dblclick({ delay: 50 });
+  await expect(laptop).toHaveCount(0);
+  await expect(page.getByText("laptop no longer works and is deleted.")).toHaveCount(1);
   expect(mock.state.calls.filter((c) => c.startsWith("DELETE /api/web/keys/"))).toHaveLength(1);
 });
 
@@ -109,7 +111,7 @@ function masterKey(): string {
   return (line ?? "").split("=", 2)[1].replace(/^"|"$/g, "");
 }
 
-test("5.63 F108 a key deleted by an admin in LiteLLM shows Revoked after reconcile and stays Revoked", async ({ page, request }, info) => {
+test("5.63 F108 a key deleted by an admin in LiteLLM is Revoked by reconcile: it leaves the list and is not recreated", async ({ page, request }, info) => {
   test.skip(info.project.name !== "light", "one real-stack run is enough");
   test.slow();
   await signInAs(page, undefined, "/api-access");
@@ -128,6 +130,6 @@ test("5.63 F108 a key deleted by an admin in LiteLLM shows Revoked after reconci
   for (let i = 0; i < 2; i++) {
     execFileSync("docker", [...COMPOSE, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-c", RECONCILE], { cwd: ROOT, stdio: "pipe" });
     await page.reload();
-    await expect(page.getByRole("row").filter({ hasText: name })).toContainText("Revoked");
+    await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(0);
   }
 });
