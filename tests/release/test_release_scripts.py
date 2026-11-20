@@ -152,6 +152,47 @@ def test_release_set_manifest_or_flipped_byte_fails(tmp_path):
     assert "unexpected: latest.json" in r.stdout and "SHA256SUMS mismatch: KeyConnect-0.9.0-arm64.AppImage" in r.stdout
 
 
+def _server(d: Path, v: str, images: bool, gpg: bool = True) -> None:
+    """Server files on top of the desktop set; SHA256SUMS rewritten over everything."""
+    names = [f"keyconnect-server-{v}.tar.gz"] + (
+        [f"keyconnect-server-images-{v}-{a}.tar.gz" for a in ("amd64", "arm64")] if images else []
+    )
+    for n in names:
+        (d / n).write_bytes(n.encode())
+        if gpg:
+            (d / f"{n}.asc").write_text("asc")
+    (d / "release-url.txt").write_text(f"https://github.com/o/r/releases/download/v{v}\n")
+    files = [f for f in d.iterdir() if f.name.lower().startswith(("keyconnect-", "keyconnect_"))]
+    files = [f for f in files if not f.name.endswith((".sig", ".asc"))]
+    (d / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in files))
+
+
+def test_release_set_server_stages(tmp_path):
+    """release-deployment "Server release artifacts": `--server bundle` (installers image: bundle, its .asc and the
+    release URL) and `--server all` (GitHub release: also both offline image sets); each in SHA256SUMS."""
+    d = tmp_path / "r"
+    _release(d, "0.9.0")
+    _server(d, "0.9.0", images=False)
+    assert py("check_release_set.py", str(d), "0.9.0").returncode == 1  # desktop-only stage: server files unexpected
+    assert py("check_release_set.py", str(d), "0.9.0", "--server", "bundle").returncode == 0
+    r = py("check_release_set.py", str(d), "0.9.0", "--server", "all")
+    assert "missing: keyconnect-server-images-0.9.0-arm64.tar.gz" in r.stdout
+    _server(d, "0.9.0", images=True)
+    assert py("check_release_set.py", str(d), "0.9.0", "--server", "all").returncode == 0, r.stdout
+    (d / "SHA256SUMS").write_text(
+        "".join(x + "\n" for x in (d / "SHA256SUMS").read_text().splitlines() if "amd64.tar" not in x)
+    )
+    r = py("check_release_set.py", str(d), "0.9.0", "--server", "all")
+    assert "not in SHA256SUMS: keyconnect-server-images-0.9.0-amd64.tar.gz" in r.stdout
+
+
+def test_release_set_server_without_gpg(tmp_path):
+    d = tmp_path / "r"
+    _release(d, "0.9.0", gpg=False)
+    _server(d, "0.9.0", images=True, gpg=False)
+    assert py("check_release_set.py", str(d), "0.9.0", "--no-gpg", "--server", "all").returncode == 0
+
+
 # ---- chat completions families (4.29)
 
 

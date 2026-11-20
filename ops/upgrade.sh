@@ -8,6 +8,7 @@
 # 3. pulls, 4. restarts (`up -d --wait`; `migrate` runs before keyconnect-api).
 # Any failure in 1-2 stops before the pull: the running version is unchanged.
 # Rollback: set KEYCONNECT_VERSION back and run this script again (one minor at most; else restore the backup).
+# `upgrade.sh --verify-only`: step 1 alone (install.sh up, first start from a release bundle).
 set -eu
 cd "$(dirname "$0")"
 [ -f .env ] || { echo "upgrade: ops/.env not found" >&2; exit 2; }
@@ -48,6 +49,7 @@ for name in api litellm keycloak backup installers; do
   image="$REGISTRY/keyconnect-$name:$VERSION"
   verify "$image" || fail "signature of $image does not verify"
 done
+[ "${1:-}" = --verify-only ] && exit 0
 
 echo "upgrade: pre-upgrade backup"
 docker compose exec -T backup /usr/local/bin/backup.sh now || fail "pre-upgrade backup failed (backup path full?)"

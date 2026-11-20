@@ -233,6 +233,26 @@ test("E419 Linux verify commands and E420 Open in app carries only the server ad
   expect(byText("a", "Open in app")?.getAttribute("href")).toBe("keyconnect://open?server=https://kc.test.example");
 });
 
+test("Server section: bundle through a signed URL with its install line, offline image sets per CPU from the release", async () => {
+  ua("Mozilla/5.0 (X11; Linux x86_64)");
+  await open("/download");
+  const panel = document.getElementById("server-downloads")!;
+  expect(panel.textContent).toContain("Server");
+  const links = [...panel.querySelectorAll("tbody a")].map((a) => a.getAttribute("href"));
+  expect(links).toEqual([
+    expect.stringMatching(/^\/downloads\/0\.9\.0\/keyconnect-server-0\.9\.0\.tar\.gz\?/),
+    expect.stringContaining("/releases/download/v0.9.0/keyconnect-server-images-0.9.0-amd64.tar.gz"),
+    expect.stringContaining("/releases/download/v0.9.0/keyconnect-server-images-0.9.0-arm64.tar.gz"),
+  ]);
+  expect(panel.textContent).toContain("./install.sh init");
+  expect(panel.textContent).toContain("./install.sh up loads it");
+});
+
+test("Server section absent when the release has no server files", async () => {
+  await open("/download", { downloads: { ...DOWNLOADS, server: [] } });
+  expect(document.getElementById("server-downloads")).toBeNull();
+});
+
 test("E421 Connect to this server: address, user and group, update line per OS", async () => {
   ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
   await open("/download");

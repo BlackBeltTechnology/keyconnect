@@ -1,7 +1,9 @@
 """Constants and helpers shared by L2 tests (import as `from kcstack import ...`)."""
 
+import contextlib
 import os
 import pathlib
+import subprocess
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -50,3 +52,36 @@ def replica_class():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod.Replica
+
+
+def api_replicas() -> list[str]:
+    """Running keyconnect-api services of this stack: `keyconnect-api`, plus `api-b` under the `api-replica`
+    profile (CI runs it). A test that takes "the api" down stops all of them."""
+    out = subprocess.run(
+        [
+            "docker",
+            "ps",
+            "--filter",
+            f"label=com.docker.compose.project={PROJECT}",
+            "--format",
+            '{{.Label "com.docker.compose.service"}}',
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    return [s for s in ("keyconnect-api", "api-b") if s in out]
+
+
+@contextlib.contextmanager
+def other_api_replicas_paused():
+    """`api-b` (when it runs) paused, so its background loops (catalog reconcile, map reload) cannot race a probe
+    that runs inside `keyconnect-api`."""
+    others = [s for s in api_replicas() if s != "keyconnect-api"]
+    if others:
+        subprocess.run([*COMPOSE, "pause", *others], cwd=ROOT, check=True, capture_output=True)
+    try:
+        yield
+    finally:
+        if others:
+            subprocess.run([*COMPOSE, "unpause", *others], cwd=ROOT, check=True, capture_output=True)

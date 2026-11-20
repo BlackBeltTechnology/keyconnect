@@ -7,6 +7,9 @@
 
 import json
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "support"))  # kc_test_containers (pytest's pythonpath)
 
 from kcfixtures import _env
 from test_sync_admin import _clear_admins

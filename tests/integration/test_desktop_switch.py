@@ -6,8 +6,10 @@ from urllib.parse import quote
 
 import httpx
 import pytest
+import redis
 from desktop_kit import DESKTOP_CLIENT, CaptureProxy, Driver, Keycloak, build_driver, sign_in
-from kcstack import PROXY, wait_until
+from kcstack import PROXY, REDIS_KC_PORT, wait_until
+from test_sync_events import full_sync, mirror_group, new_group
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +53,8 @@ def test_min_app_version(keycloak):
     0.9.9 shows must-update and makes 0 `/api/app/*` calls; 0.10.0 and 0.10.1 work."""
     drivers = {v: build_driver(v) for v in ("0.9.9", "0.10.0", "0.10.1")}
     build_driver()  # leave the plain driver for the other modules
+    gid = new_group(keycloak.admin, "minver")  # `/api/app/accounts` needs exactly one group
+    rkc = redis.Redis(port=REDIS_KC_PORT, decode_responses=True)
     for version, path in drivers.items():
         server = CaptureProxy()
         config = httpx.get(f"{PROXY}/api/public/config").json()
@@ -60,7 +64,12 @@ def test_min_app_version(keycloak):
         )
         d = Driver(path)
         try:
-            assert sign_in(d, server, keycloak.user())["answer"] == {"ok": True}
+            user = keycloak.user()
+            keycloak.admin.put(f"/users/{user[0]}/groups/{gid}").raise_for_status()
+            if not wait_until(lambda: mirror_group(rkc, user[0]) == ("one", gid), timeout=20):  # noqa: B023
+                full_sync()
+                assert wait_until(lambda: mirror_group(rkc, user[0]) == ("one", gid), timeout=20)  # noqa: B023
+            assert sign_in(d, server, user)["answer"] == {"ok": True}
             started = d.send("restart", issuer=server.issuer, client_id=DESKTOP_CLIENT)
             assert started["version"] == version
             assert started["must_update"] is (version == "0.9.9"), started

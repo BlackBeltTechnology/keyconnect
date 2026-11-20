@@ -119,7 +119,8 @@ export const copyButton = ({ text, title = "Copy", label, variant = "" }) => {
   return html`<button type="button" class="${cls("btn btn-sm btn-copy", variant && `btn-${variant}`, !label && "btn-icon")}" data-action="copy" data-copy="${text}" title="${title}" aria-label="${title}">${icons}${labels}</button>`;
 };
 
-export const copyable = (text, label = "Copy") => html`<div class="copyable"><code>${text}</code>${copyButton({ text, title: label, variant: "ghost" })}</div>`;
+// tabindex: a long value scrolls sideways, and a scrollable region must be reachable by keyboard (axe)
+export const copyable = (text, label = "Copy") => html`<div class="copyable"><code tabindex="0">${text}</code>${copyButton({ text, title: label, variant: "ghost" })}</div>`;
 
 export const pageHead = ({ title, desc, actions }) => html`<header class="page-head"><div><h1>${title}</h1>${desc ? html`<p>${desc}</p>` : ""}</div>${actions ? html`<div class="row wrap">${actions}</div>` : ""}</header>`;
 

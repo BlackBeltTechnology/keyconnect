@@ -19,7 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
-from kcstack import KEYCLOAK_ADMIN, PROXY, ROOT
+from kcstack import PROXY, ROOT
+from test_sync_events import admin_client
 
 REALM = "keyconnect"
 DESKTOP_CLIENT = "kc-desktop"
@@ -236,21 +237,7 @@ class Keycloak:
     """Admin calls on the `keyconnect` realm (bootstrap admin, test port)."""
 
     def __init__(self, stack: dict):
-        tok = httpx.post(
-            f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
-            data={
-                "grant_type": "password",
-                "client_id": "admin-cli",
-                "username": stack.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin"),
-                "password": stack["KC_BOOTSTRAP_ADMIN_PASSWORD"],
-            },
-        )
-        tok.raise_for_status()
-        self.admin = httpx.Client(
-            base_url=f"{KEYCLOAK_ADMIN}/admin/realms/{REALM}",
-            headers={"Authorization": f"Bearer {tok.json()['access_token']}"},
-            timeout=15,
-        )
+        self.admin = admin_client(stack)  # token renewed on 401: building drivers first outlives a 60 s token
         self.desktop = self.admin.get("/clients", params={"clientId": DESKTOP_CLIENT}).json()[0]["id"]
 
     def user(self, prefix: str = "desk") -> tuple[str, str, str]:

@@ -1047,6 +1047,14 @@
             "title": "Installers",
             "type": "array"
           },
+          "server": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ServerFile"
+            },
+            "title": "Server",
+            "type": "array"
+          },
           "sha256sums_url": {
             "default": "",
             "title": "Sha256Sums Url",
@@ -3337,6 +3345,84 @@
           "points"
         ],
         "title": "Series",
+        "type": "object"
+      },
+      "ServerFile": {
+        "description": "Server release artifacts: the bundle (compose files, config templates, install.sh; served like an installer)\nand the offline image sets per CPU (`docker save`, attached to the GitHub release only: too large for the\ninstallers image, which they contain).",
+        "properties": {
+          "arch": {
+            "anyOf": [
+              {
+                "enum": [
+                  "amd64",
+                  "arm64"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arch"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "install": {
+            "title": "Install",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "bundle",
+              "images"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "signature_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature Url"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "arch",
+          "file_name",
+          "size_bytes",
+          "sha256",
+          "url",
+          "signature_url",
+          "install"
+        ],
+        "title": "ServerFile",
         "type": "object"
       },
       "SharingSettings": {

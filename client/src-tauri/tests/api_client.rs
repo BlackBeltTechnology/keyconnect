@@ -30,7 +30,7 @@ async fn signed_in(server: &MockServer, access: &str, expires_in: i64) -> Arc<To
 
 fn account_json() -> serde_json::Value {
     serde_json::json!([{
-        "id": "6f1c5a1e-0000-4000-8000-000000000001", "label": "Claude Max", "provider": "anthropic",
+        "id": "6f1c5a1e-0000-4000-8000-000000000001", "label": "Claude Max", "provider": "anthropic", "provider_name": "Claude",
         "plan": "subscription_window", "status": "active", "paused_by": null,
         "windows": [{"window": "5h", "used_pct": 35.0, "reset_at": null, "known": true}],
         "left_pct": 65.0, "sharing_enabled": true, "limit_pct": 60, "leftovers_enabled": false,

@@ -1,7 +1,9 @@
 # Pull-request and branch (master, develop) CI: lint, types, L1, L2, L3, recorded conformance, secret scan.
+# Dispatch runs it on any branch before merge.
 name: ci
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [master, develop]
 
@@ -95,7 +97,11 @@ jobs:
         run: |
           ./ops/dev-env.sh
           echo "KC_SECRET_CANARY=kc-canary-$GITHUB_RUN_ID-$(openssl rand -hex 12)" >> ops/.env
-      - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
+      # One retry: an image build step that fetches from a registry (Maven Central for keycloak) can fail transiently.
+      - name: Stack up
+        run: |
+          up() { docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica up -d --wait --build; }
+          up || { sleep 30; up; }
       - name: No secret in the built images (layers, environment, history)
         if: matrix.part == 'checks'
         run: >-
@@ -106,7 +112,8 @@ jobs:
         env: { SHARD: "${{ matrix.part }}" }
         run: |
           mapfile -t files < <(printf "%s\n" tests/integration/test_*.py | awk -v i="${SHARD#l2-}" '(NR - 1) % 4 == i')
-          KC_STACK_UP=1 uv run pytest "${files[@]}" -rfE --durations=20 --junitxml=l2-junit.xml
+          npm ci --prefix tests/conformance  # pi client for test_release_compat's conformance smoke
+          KC_STACK_UP=1 uv run pytest "${files[@]}" -rfE --durations=20 --junitxml=l2-junit.xml -o faulthandler_timeout=900  # a test stuck 15 min dumps every thread's stack
       # WP-release: LiteLLM hash check against the freshly built litellm image (rest of tests/release runs in `release`).
       - name: Release supply-chain checks on the built images
         if: matrix.part == 'checks'
@@ -135,7 +142,7 @@ jobs:
           npx --prefix tests/e2e playwright install --with-deps chromium
           cd tests/e2e && npx playwright test
       - if: failure()
-        run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas logs --no-color > stack.log
+        run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica logs --no-color > stack.log
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

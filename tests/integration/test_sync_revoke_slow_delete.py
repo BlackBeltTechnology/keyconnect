@@ -37,7 +37,8 @@ def _sql(query: str, *, check: bool = True) -> str:
 @pytest.fixture
 def big_spend_table():
     """300k spend rows (DISK SAFETY: bounded, host free space and table size checked), removed afterwards."""
-    assert shutil.disk_usage(pathlib.Path.home()).free > 50 * 1024**3, "under 50 GB free on the host: not run"
+    # 20 GB: 10x the table bound below (a CI runner has about 35 GB free)
+    assert shutil.disk_usage(pathlib.Path.home()).free > 20 * 1024**3, "under 20 GB free on the host: not run"
     _sql(
         'INSERT INTO "LiteLLM_SpendLogs" (request_id, call_type, api_key, spend, total_tokens, "startTime", '
         '"endTime", model, metadata) '

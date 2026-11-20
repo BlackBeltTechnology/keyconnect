@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
-import { expect, resetSigninLimit, signInAs, skipPasskeyOffer, test } from "./fixtures";
+import { expect, resetSigninLimit, signInAs, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
 import { PAGES } from "./web-api";
 
@@ -157,8 +157,10 @@ test.describe("gateway host (LiteLLM admin seats are global: light project only)
     await gateSignIn(page, sixth);
     await expect(page.locator("body")).toContainText("LiteLLM admin seats are full");
     await resetSigninLimit();
-    await page.goto(`${BASE}/metrics`); // the Keycloak session from the gate sign-in, fresh: the passkey offer
-    await skipPasskeyOffer(page);
+    // Keycloak's auth_time has whole seconds: a gate sign-in less than a second before the web login cannot be told
+    // from a password entered for it (the passkey offer); a person never gets there that fast
+    await page.waitForTimeout(2_000);
+    await page.goto(`${BASE}/metrics`); // silent sign-in through the gate's Keycloak session: no passkey offer
     await expect(page.locator("main h1")).toBeVisible();
     await expect(page.locator('[data-action="metrics-scope"]').filter({ hasText: "All groups" })).toHaveCount(1);
   });
@@ -184,8 +186,7 @@ test.describe("gateway host (LiteLLM admin seats are global: light project only)
     // the static Next.js icon link comes first; LiteLLM's /get_favicon is declared last, and the last one wins
     const icon = await page.locator("link[rel~=icon]").last().getAttribute("href");
     expect((await bytes(icon!)).equals(brand("favicon.ico"))).toBe(true);
-    await page.goto(`${BASE}/metrics`);
-    await skipPasskeyOffer(page); // fresh gate sign-in: Keycloak offers a passkey
+    await page.goto(`${BASE}/metrics`); // silent sign-in through the gate's Keycloak session: no passkey offer
     await expect(page.locator("main h1")).toBeVisible();
     await expect(page.locator('link[href*="get_favicon"], img[src*="get_image"]')).toHaveCount(0); // no LiteLLM branding leaks in
   });

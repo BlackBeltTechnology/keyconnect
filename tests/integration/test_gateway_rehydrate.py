@@ -49,7 +49,7 @@ def restart_empty() -> None:
     """redis-kc killed and its AOF lost: kill, drop the container and its volume, start a fresh one."""
     compose("kill", "redis-kc")
     compose("rm", "-f", "redis-kc")
-    project = os.environ.get("COMPOSE_PROJECT_NAME", "ops")
+    project = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect")  # compose.yaml `name:`
     subprocess.run(["docker", "volume", "rm", f"{project}_redis-kc-data"], capture_output=True, check=True)
     compose("up", "-d", "--wait", "redis-kc")
 

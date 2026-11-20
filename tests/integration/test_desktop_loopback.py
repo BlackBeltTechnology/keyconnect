@@ -131,7 +131,12 @@ def test_port_in_use(app, server, busy):
     try:
         app.start("provider_login", body={"provider_id": "claude-max"})
         if busy:
-            assert app.answer() == {"error": "port_busy", "message": f"Port {port} is in use by another program"}
+            assert app.answer() == {
+                "error": "port_busy",
+                "message": f"Port {port} is in use by another program",
+                "port_busy": True,
+                "device_code": False,  # no "Use a code instead" without the provider's device_code_fallback
+            }
             assert len(calls(server, "DELETE", f"{LOGIN}/l1")) == 1
         else:
             app.event()

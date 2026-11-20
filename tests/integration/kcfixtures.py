@@ -70,8 +70,11 @@ class Fake:
     def set(self, model: str = "*", **rule):
         self.http.post("/_control", json={"model": model, **rule}).raise_for_status()
 
-    def requests(self) -> list[dict]:
-        return self.http.get("/_requests").json()
+    def requests(self, models: bool = False) -> list[dict]:
+        """Logged upstream calls; model-list GETs (an account's hourly allow-list check at the fake) only with
+        `models=True`, so they never count as routed requests."""
+        log = self.http.get("/_requests").json()
+        return log if models else [r for r in log if r.get("path") != "/v1/models"]
 
     def reset(self):
         self.http.post("/_reset").raise_for_status()

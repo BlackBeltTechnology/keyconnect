@@ -8,7 +8,10 @@ ARG MAVEN_IMAGE=maven@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a33
 FROM ${MAVEN_IMAGE} AS spi
 WORKDIR /spi
 COPY ops/keycloak/spi/pom.xml .
-RUN mvn -q -B dependency:go-offline
+# Full plugin coordinates: a prefix lookup reads Maven Central group metadata, which fails intermittently on CI.
+# Central also answers "could not find artifact" now and then: up to 5 tries, `-U` so a cached miss is fetched again.
+RUN for i in 1 2 3 4 5; do mvn -q -B -U org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline && exit 0; \
+      sleep $((i * 10)); done; exit 1
 COPY ops/keycloak/spi/src src
 RUN mvn -q -B package
 

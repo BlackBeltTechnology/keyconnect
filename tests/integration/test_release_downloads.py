@@ -52,8 +52,8 @@ def _signed_in(user) -> Browser:  # noqa: F811
 
 def _dmg_url(b: Browser) -> str:
     body = b.get("/api/web/downloads").json()
-    assert body["version"] == V and len(body["installers"]) == 9
-    u = urlsplit(next(i for i in body["installers"] if i["format"] == "dmg")["url"])
+    assert body["version"] == V and len(body["installers"]) == 10
+    u = urlsplit(next(i for i in body["installers"] if i["file_name"] == DMG)["url"])
     return f"{u.path}?{u.query}"
 
 
@@ -155,7 +155,7 @@ def test_installers_init_replaces_exactly_one_version(stack):
         )
         subprocess.run(["docker", "run", "--rm", "-v", f"{vol}:/downloads", tag, *command], check=True)
         listing = sh("cd /downloads && find . -type f | sort && cat 0.8.0/keep.deb", vol).split()
-        assert listing == ["./0.8.0/keep.deb", "./0.9.0/keyconnect_0.9.0_amd64.deb", "./0.9.0/SHA256SUMS", "old"]
+        assert listing == ["./0.8.0/keep.deb", "./0.9.0/SHA256SUMS", "./0.9.0/keyconnect_0.9.0_amd64.deb", "old"]
     finally:
         subprocess.run(["docker", "volume", "rm", "-f", vol], capture_output=True, check=False)
         subprocess.run(["docker", "rmi", "-f", tag], capture_output=True, check=False)

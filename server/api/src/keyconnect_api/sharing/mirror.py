@@ -11,13 +11,20 @@ from collections.abc import Iterable
 from typing import Any
 
 from keyconnect_plugin.ledger import keys
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Account, Gift, QueueItem
 from . import hooks, service
 
 Op = list[Any]
+
+
+async def _lock(session: AsyncSession) -> None:
+    """One mirror writer at a time across api replicas, until the session's transaction ends: a write reads the
+    rows and applies them under the lock, so a write that read older rows can never land after a later commit's
+    write (a Yes racing a disconnect would otherwise bring an ended gift back)."""
+    await session.execute(text("SELECT pg_advisory_xact_lock(hashtext('kc:sharing-mirror'))"))
 
 
 def _ms(t: Any) -> int:
@@ -102,6 +109,17 @@ async def write(
         await service.get().ledger().mirror_apply(ops)
 
 
+async def sync(
+    gifts: Iterable[uuid.UUID] = (),
+    accounts: Iterable[uuid.UUID] = (),
+    users: Iterable[str] = (),
+) -> None:
+    """Re-mirror these objects from committed rows, serialized with every other mirror writer."""
+    async with service.get().sessions() as s, s.begin():
+        await _lock(s)
+        await write(s, gifts, accounts, users)
+
+
 def mark(
     session: AsyncSession,
     gifts: Iterable[uuid.UUID] = (),
@@ -112,8 +130,7 @@ def mark(
     fresh: dict[str, set[Any]] = {"g": set(), "a": set(), "u": set()}
 
     async def run() -> None:
-        async with service.get().sessions() as s:
-            await write(s, fresh["g"], fresh["a"], fresh["u"])
+        await sync(fresh["g"], fresh["a"], fresh["u"])
 
     info = session.sync_session.info
     if hooks.after_commit(session, run, key="sharing-mirror"):
@@ -126,6 +143,7 @@ def mark(
 
 async def everything(session: AsyncSession) -> int:
     """Full rebuild of the sharing mirror from Postgres; returns the number of ops applied."""
+    await _lock(session)
     gifts = list((await session.execute(select(Gift).where(Gift.status != "ended"))).scalars())
     accounts = (await session.execute(select(Account.id).where(Account.status != "disconnected"))).scalars()
     users = (await session.execute(select(QueueItem.user_id).distinct())).scalars()

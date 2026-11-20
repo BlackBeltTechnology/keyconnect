@@ -9,7 +9,7 @@ import uuid
 
 import httpx
 import pytest
-from kcstack import LITELLM
+from kcstack import LITELLM, wait_until
 from test_sync_admin import RECONCILE
 from test_sync_keys import _py
 
@@ -29,6 +29,21 @@ def ll(master_key) -> httpx.Client:
 
 def _router(ll) -> dict:
     return ll.get("/router/settings").json()["current_values"]
+
+
+def _every_replica(ll, check) -> bool:
+    """`check(client)` on every running LiteLLM replica: an admin write lands on replica a, the others load it from
+    the database a few seconds later, and the reconcile reaches either one (compose DNS `litellm`)."""
+    out = []
+    for url in LITELLM.values():
+        c = httpx.Client(base_url=url, headers=ll.headers, timeout=30)
+        try:
+            out.append(check(c))
+        except httpx.TransportError:
+            continue  # replica not in this stack
+        finally:
+            c.close()
+    return bool(out) and all(out)
 
 
 def _update_router(ll, **values) -> None:
@@ -109,9 +124,18 @@ def test_masking_guardrail_and_cross_family_alias_disabled(ll, clean):
     _update_router(ll, model_group_alias={**(_router(ll).get("model_group_alias") or {}), cross: "openai/gpt-4.1"})
     clean.append(log_only := _guardrail(ll, f"kc-log-{tag}", "logging_only"))
     clean.append(masking := _guardrail(ll, f"kc-mask-{tag}", "pre_call"))
+    assert wait_until(
+        lambda: _every_replica(
+            ll, lambda c: cross in (_router(c).get("model_group_alias") or {}) and masking in _guardrails(c)
+        ),
+        timeout=60,
+    )
     audit0 = _audit_guard()
     _py(RECONCILE)
-    assert cross not in (_router(ll).get("model_group_alias") or {})
+    assert wait_until(
+        lambda: _every_replica(ll, lambda c: cross not in (_router(c).get("model_group_alias") or {})), timeout=60
+    )
+    assert wait_until(lambda: _guardrails(ll)[masking]["litellm_params"]["default_on"] is False, timeout=60)
     g = _guardrails(ll)
     assert g[masking]["litellm_params"]["default_on"] is False
     assert g[log_only]["litellm_params"]["default_on"] is True
