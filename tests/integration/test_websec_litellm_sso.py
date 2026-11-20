@@ -3,6 +3,7 @@ silently, because the Keycloak session from the gate sign-in exists (task 5.5). 
 env only. At most 5 admins hold a LiteLLM seat (5.75 X133, 5.15 E1013).
 """
 
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -175,10 +176,11 @@ def _api_ips() -> set[str]:
 
 
 def _reached(since: float) -> list[str]:
-    api = _api_ips()
-    seen = [
-        line for line in logs(since, "litellm", "litellm-b").splitlines() if not any(f" {ip}:" in line for ip in api)
-    ]
+    # access log line (JSON): `"message": "172.18.0.2:35278 - \\"POST /user/new HTTP/1.1\\" 200"`
+    ips = _api_ips()
+    assert ips, "no keyconnect-api address"
+    api = re.compile(r"(?<![\d.])(?:" + "|".join(re.escape(ip) for ip in ips) + r"):\d+ - ")
+    seen = [line for line in logs(since, "litellm", "litellm-b").splitlines() if not api.search(line)]
     return [p for m, p in MANAGEMENT if any(f'"{m} {p}' in line for line in seen)]
 
 
