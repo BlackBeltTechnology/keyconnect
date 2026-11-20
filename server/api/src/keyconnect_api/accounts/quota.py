@@ -1,19 +1,24 @@
 """Window snapshots on the keyconnect-api side (quota "Window snapshots from headers and usage endpoints",
-"Idle accounts refreshed while others wait"; task 7.1).
+"Usage endpoints polled every 15 minutes"; tasks 7.1, 7.101).
 
 - `parse_usage`: usage-endpoint bodies -> `WindowReading`s (header parsing lives in the plugin's
   `keyconnect_plugin.quota_headers`, called by the success hook).
 - `record`: one reading set -> `quota_snapshots` (latest per account and window) and redis-kc `kc:win:*`
   through `Ledger.observe_window`. Used by `poll` and by whoever persists header snapshots from the stream.
 - `poll`: read one account's usage endpoint; any failure (timeout, 5xx, bad body) leaves snapshots as they were.
-- `poll_due`: every 15 min per account, shared accounts on percent plans whose usage is unknown (no snapshot,
-  or one older than min(2 window lengths, 2 h)). Nobody records who waits, so a shared account with unknown
-  usage counts as waited for (build log decision). Accounts without a usage endpoint are never polled.
+- `poll_due`: every active account whose provider has a usage endpoint, at most once per 15 min each. Idle ones
+  every 15 min plus a per-account jitter (0-5 min; the first poll comes that jitter after the first look), so polls
+  spread out. Waited-for ones (shared, percent plan, usage unknown: no snapshot, or one older than min(2 window
+  lengths, 2 h)) as soon as the 15 min allow, without jitter. Nobody records who waits, so a shared account with
+  unknown usage counts as waited for (build log decision). Accounts needing login (any status but active) and
+  accounts without a usage endpoint are never polled. A poll is not use: it touches neither `kc:active` (refresh
+  timing) nor `request_events` (KPIs).
 - `usage_flips`: each runner tick, one `account.changed` (owner + group) when a shared account's usage turns
   unknown (a snapshot crossed its freshness bound) or known again (fresh snapshot), so open views converge (F208).
 """
 
 import asyncio
+import hashlib
 import logging
 import re
 import uuid
@@ -34,6 +39,7 @@ from .service import Deps
 
 log = logging.getLogger("keyconnect.accounts.quota")
 POLL_EVERY_S = 15 * 60
+POLL_JITTER_S = 5 * 60
 MONTH_S = 30 * 86400
 _UNIT_S = {"m": 60, "h": 3600, "d": 86400, "mo": MONTH_S}
 
@@ -185,13 +191,11 @@ async def poll(deps: Deps, account_id: uuid.UUID) -> bool:
     return True
 
 
-async def _unknown(deps: Deps) -> list[uuid.UUID]:
+async def _pollable(deps: Deps) -> list[tuple[uuid.UUID, bool]]:
+    """(account, waited for) for every active account whose provider has a usage endpoint."""
     now = deps.now()
     async with deps.sessions() as s:
-        q = select(Account).where(
-            Account.status == "active", Account.sharing_enabled.is_(True), Account.plan.in_(gate.PERCENT_PLANS)
-        )
-        accounts = list((await s.execute(q)).scalars())
+        accounts = list((await s.execute(select(Account).where(Account.status == "active"))).scalars())
         snaps = (
             await s.execute(select(QuotaSnapshot).where(QuotaSnapshot.account_id.in_([a.id for a in accounts])))
         ).scalars()
@@ -204,8 +208,8 @@ async def _unknown(deps: Deps) -> list[uuid.UUID]:
             if d is None or not d.quota.usage_url:
                 continue
             ws = by_account.get(a.id, [])
-            if not ws or any(stale(w.window, w.observed_at.timestamp(), now) for w in ws):
-                out.append(a.id)
+            unknown = not ws or any(stale(w.window, w.observed_at.timestamp(), now) for w in ws)
+            out.append((a.id, bool(a.sharing_enabled and a.plan in gate.PERCENT_PLANS and unknown)))
     return out
 
 
@@ -239,19 +243,37 @@ async def usage_flips(deps: Deps) -> list[uuid.UUID]:
     return list(flipped)
 
 
-async def _claim(deps: Deps, account_id: uuid.UUID) -> bool:
-    """At most one poll per account per 15 min (test-clock aware: the key holds the next due time)."""
+def poll_jitter_s(account_id: uuid.UUID) -> int:
+    """Stable per-account delay (0 .. 5 min) added to an idle account's 15 minutes."""
+    return int(hashlib.sha256(account_id.bytes).hexdigest(), 16) % POLL_JITTER_S
+
+
+def poll_wanted(next_ms: int | None, now_ms: int, waited: bool, jitter_s: int) -> bool:
+    """`next_ms`: earliest next poll (last poll + 15 min, or the first look's time; None = never looked at).
+    A waited-for account is polled as soon as that allows; any other one `jitter_s` later."""
+    if next_ms is None:
+        return waited
+    return now_ms >= next_ms + (0 if waited else jitter_s * 1000)
+
+
+async def _claim(deps: Deps, account_id: uuid.UUID, waited: bool) -> bool:
+    """At most one poll per account per 15 min (test-clock aware: the key holds the earliest next poll). An idle
+    account seen for the first time gets the key set to now, so its first poll comes after its jitter."""
     key = keys.api_job_lock(job=f"quotapoll:{account_id}")
     now_ms = int(deps.now() * 1000)
+    ttl_ms = 2 * POLL_EVERY_S * 1000
     due = await deps.redis.get(key)
-    if due is not None and now_ms < int(due):
+    if due is None and not waited:
+        await deps.redis.set(key, now_ms, px=ttl_ms, nx=True)
         return False
-    await deps.redis.set(key, now_ms + POLL_EVERY_S * 1000, px=2 * POLL_EVERY_S * 1000)
+    if not poll_wanted(None if due is None else int(due), now_ms, waited, poll_jitter_s(account_id)):
+        return False
+    await deps.redis.set(key, now_ms + POLL_EVERY_S * 1000, px=ttl_ms)
     return True
 
 
 async def poll_due(deps: Deps) -> list[uuid.UUID]:
-    """Polls every shared account with unknown usage that was not polled in the last 15 min."""
-    due = [aid for aid in await _unknown(deps) if await _claim(deps, aid)]
+    """Polls every active account with a usage endpoint that is due (see the module doc)."""
+    due = [aid for aid, waited in await _pollable(deps) if await _claim(deps, aid, waited)]
     await asyncio.gather(*(poll(deps, aid) for aid in due))
     return due

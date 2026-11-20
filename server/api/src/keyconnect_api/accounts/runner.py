@@ -3,7 +3,8 @@
 Start: provider definitions to the DB, then pending pairs left by a crash are adopted. Every `TICK_S`:
 due refreshes (80% of an access token in use, keep-alive for idle ones, backoff after a failure),
 "refresh failing" once a token expires while refresh fails, retries of failed deployment token writes
-and of failed disconnect deletes; usage polls of shared accounts with unknown usage (15 min each); hourly the
+and of failed disconnect deletes; usage polls of every active account with a usage endpoint (15 min each, jittered;
+waited-for ones without jitter); hourly the
 "expiring soon" check.
 """
 

@@ -1,5 +1,5 @@
 # ruff: noqa: F811  (pytest fixtures imported from test_accounts_logins / test_websec_bff are parameters here)
-"""WP-gateway L2 performance P203 (7.54): quota "Idle accounts refreshed while others wait".
+"""WP-gateway L2 performance P203 (7.54): quota "Usage endpoints polled every 15 minutes" (waited-for path).
 
 Ben's shared Claude account (accounts overlay, `accounts_compose.yaml`, fake OAuth provider) has unknown usage: its
 usage endpoint keeps failing, so it stays closed to others. Priya, in Ben's group, sends 12 requests a minute that
