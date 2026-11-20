@@ -14,6 +14,7 @@ import pytest
 from desktop_kit import CaptureProxy, Driver, build_driver, sign_in
 from kcfixtures import KcWorld
 from kcstack import wait_until
+from test_desktop_accounts import deepseek_at_fake  # noqa: F401  (fixture)
 from test_sharing_api import Person, _py, account, people
 from test_sync_events import admin_client, new_group
 
@@ -145,7 +146,7 @@ def gift_to(asker: Person, owner: Person, acct: str) -> str:
     return owner.answer(r.json()["ask_id"], amount=10).json()["gift"]["gift_id"]
 
 
-def test_new_own_account_joins_after_own_items(keycloak, apps):
+def test_new_own_account_joins_after_own_items(deepseek_at_fake, keycloak, apps):  # noqa: F811
     """12.45 (E4006): queue "Own A, Gift Ana, Own B, Gift Kenji, spare"; connecting own account C gives "Own A,
     Gift Ana, Own B, Own C, Gift Kenji, spare"."""
     tomas, ana, kenji = people(keycloak, new_group(keycloak, "dsk"), "Tomas", "Ana", "Kenji")

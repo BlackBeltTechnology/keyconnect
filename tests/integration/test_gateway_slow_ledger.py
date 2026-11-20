@@ -69,6 +69,6 @@ def test_x231_under_500_ms_gated_from_the_ledger_501_ms_own_account_only(kc, fak
     _delay(proxy, OVER_MS)
     fake.reset()
     r = send()
-    assert r.status_code == 200, r.text
+    assert r.status_code == 200, (r.text, rep.logs(time.time() - 60)[-4000:])
     assert [q["body"]["model"] for q in fake.requests()] == [own]  # degraded: her own account, 0 calls on Ben's
     assert "redis-kc unavailable" in rep.logs(time.time() - 60)

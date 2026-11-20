@@ -41,7 +41,8 @@ def world(litellm_admin):
 
 def connect(world: World, owner, label: str, *, sharing: bool = True, used_pct: float = 10.0, **kw) -> str:
     aid = str(uuid.uuid4())
-    account(owner, id=aid, deployment_id=f"dep-{aid}", label=label, sharing=sharing, **kw)
+    # models in the row too: an api start rewrites kc:acct from Postgres (queue restart test)
+    account(owner, id=aid, deployment_id=f"dep-{aid}", label=label, sharing=sharing, models=[world.model], **kw)
     world.account(aid, owner.id, owner.group, used_pct=used_pct, sharing="1" if sharing else "0")
     return aid
 

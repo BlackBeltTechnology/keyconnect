@@ -36,7 +36,7 @@ def parallel(base: str, keys: list[str], model: str) -> list[httpx.Response]:
 
 
 def upstream(fake) -> list[str]:
-    return [r["body"]["model"] for r in fake.requests() if r.get("body")]  # chat posts; not bodiless GETs (model list)
+    return [r["body"]["model"] for r in fake.requests()]
 
 
 def rate_limited(kc, name: str, owner: str, slots: int) -> str:

@@ -9,7 +9,7 @@ import time
 
 import httpx
 import pytest
-from kcstack import COMPOSE, LITELLM, ROOT, wait_until
+from kcstack import COMPOSE, LITELLM, ROOT, api_replicas, wait_until
 
 URL = LITELLM["a"]
 
@@ -111,7 +111,8 @@ def test_overflow_while_api_down_is_counted_and_alerted(kc, fake):
     def ids() -> list[str]:
         return [i for i, f in kc.r.xrange("kc:stream:requests") if f.get("user_id") == dan]
 
-    subprocess.run([*COMPOSE, "stop", "keyconnect-api"], check=True, capture_output=True, cwd=ROOT)
+    apis = api_replicas()  # api-b too: a running replica would consume the stream while "the api" is down
+    subprocess.run([*COMPOSE, "stop", *apis], check=True, capture_output=True, cwd=ROOT)
     try:
         assert chat(key, kc.model).status_code == 200  # ages out unread (24 h 01 m)
         assert wait_until(lambda: len(ids()) == 1, timeout=10, interval=0.1)
@@ -120,7 +121,7 @@ def test_overflow_while_api_down_is_counted_and_alerted(kc, fake):
         kept = ids()[1]
         kc.r.xtrim("kc:stream:requests", minid=kept, approximate=False)
     finally:
-        subprocess.run([*COMPOSE, "start", "keyconnect-api"], check=True, capture_output=True, cwd=ROOT)
+        subprocess.run([*COMPOSE, "start", *apis], check=True, capture_output=True, cwd=ROOT)
     assert wait_until(lambda: len(rows_of(dan)) == 1, timeout=60)
     assert int(kc.r.get("kc:stream:requests:dropped") or 0) - before == 1  # exactly the aged-out event
     alerts = sql("select detail->>'dropped' from operator_alerts where incident = 'request_events_dropped'")

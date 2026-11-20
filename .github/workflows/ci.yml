@@ -97,7 +97,11 @@ jobs:
         run: |
           ./ops/dev-env.sh
           echo "KC_SECRET_CANARY=kc-canary-$GITHUB_RUN_ID-$(openssl rand -hex 12)" >> ops/.env
-      - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica up -d --wait --build
+      # One retry: an image build step that fetches from a registry (Maven Central for keycloak) can fail transiently.
+      - name: Stack up
+        run: |
+          up() { docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica up -d --wait --build; }
+          up || { sleep 30; up; }
       - name: No secret in the built images (layers, environment, history)
         if: matrix.part == 'checks'
         run: >-
@@ -108,6 +112,7 @@ jobs:
         env: { SHARD: "${{ matrix.part }}" }
         run: |
           mapfile -t files < <(printf "%s\n" tests/integration/test_*.py | awk -v i="${SHARD#l2-}" '(NR - 1) % 4 == i')
+          npm ci --prefix tests/conformance  # pi client for test_release_compat's conformance smoke
           KC_STACK_UP=1 uv run pytest "${files[@]}" -rfE --durations=20 --junitxml=l2-junit.xml
       # WP-release: LiteLLM hash check against the freshly built litellm image (rest of tests/release runs in `release`).
       - name: Release supply-chain checks on the built images

@@ -35,7 +35,7 @@ async def main():
                 provider_version=1, family="anthropic", plan="subscription_window", label=arg.get("label", "Claude"),
                 provider_account_id=f"l2-{aid.hex[:8]}", status=arg.get("status", "active"),
                 limit_pct=arg.get("limit_pct", 60), sharing_enabled=arg.get("sharing", True),
-                deployment_id=arg.get("deployment_id", f"dep-l2-{aid.hex[:12]}"),
+                deployment_id=arg.get("deployment_id", f"dep-l2-{aid.hex[:12]}"), models=arg.get("models"),
                 connected_at=datetime.now(UTC)))
             await s.commit()
             out = str(aid)

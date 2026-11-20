@@ -9,21 +9,22 @@ import itertools
 import json
 import subprocess
 
-from kcstack import COMPOSE, ROOT
+from kcstack import COMPOSE, ROOT, other_api_replicas_paused
 
 PROBE = (ROOT / "tests/integration/fake_provider/catalog_probe.py").read_text()
 
 
 def probe(case: str) -> dict:
-    p = subprocess.run(
-        [*COMPOSE, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-", case],
-        cwd=ROOT,
-        input=PROBE,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=300,
-    )
+    with other_api_replicas_paused():  # api-b's own reconcile would reload replica 2 between the probe's tries
+        p = subprocess.run(
+            [*COMPOSE, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-", case],
+            cwd=ROOT,
+            input=PROBE,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=300,
+        )
     assert p.returncode == 0, p.stderr[-3000:]
     return json.loads(p.stdout.strip().splitlines()[-1])
 
