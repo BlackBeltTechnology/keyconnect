@@ -10,6 +10,7 @@ import time
 import uuid
 
 import httpx
+import pytest
 from kcstack import COMPOSE, PROXY, ROOT
 
 API_B = f"http://127.0.0.1:{os.environ.get('KC_PORT_API_B', '18001')}"
@@ -102,6 +103,7 @@ def test_revoked_keys_401_at_once_after_the_bust(kc):
     assert late == []
 
 
+@pytest.mark.skipif(os.environ.get("KC_PERF") != "1", reason="wall-clock budget: KC_PERF=1 on a quiet host")
 def test_model_list_p95_under_100ms_with_warm_cache(kc):
     """#P111: 50 concurrent callers, warm `/key/info` cache, p95 <= 100 ms (window KC_PERF_WINDOW_S, 10 min
     in the release run, 10 s by default)."""

@@ -498,6 +498,9 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 
 ### Performance
 
+Wall-clock budgets (latency/p95 thresholds) run on a quiet host with `KC_PERF=1` before a release; shared-runner
+CI skips them (the client load and the whole stack share one runner, so they fail from host noise alone).
+
 | id | requirement | technique | level | disposition | workload | metric + threshold | window |
 |----|----|----|----|----|----|----|----|
 | P101 | gateway-runtime: Revocation within 60 seconds on every replica | threshold (max) | L2 | automated | 2 LiteLLM replicas; 20 keys revoked one after another; each replica sends 1 request/s per key | max time revoke→first 401 ≤ 60 s on both replicas; 0 successes after 60 s | 20 revocations |

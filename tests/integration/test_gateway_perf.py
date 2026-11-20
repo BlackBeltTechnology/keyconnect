@@ -15,6 +15,7 @@ import uuid
 from collections import Counter
 
 import httpx
+import pytest
 from kcstack import LITELLM, PROJECT, replica_class, wait_until
 from keyconnect_plugin.events import REQUEST_STREAM, RequestEvent
 
@@ -117,6 +118,7 @@ def _cpu_ms(containers: list[str]) -> float:
     return total / 1000
 
 
+@pytest.mark.skipif(os.environ.get("KC_PERF") != "1", reason="wall-clock budget: KC_PERF=1 on a quiet host")
 def test_added_latency_under_load(kc, fake):
     """P110 (3.77) / P207 (7.56), definition agreed with the parent (the spec text says "strategy + reservation time";
     one worker per container, D16, so a closed loop of 50 requests per replica with an instant provider is deep

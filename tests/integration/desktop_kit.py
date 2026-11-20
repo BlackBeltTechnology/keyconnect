@@ -232,24 +232,43 @@ class CaptureProxy:
             self._srv = None
 
 
-class Keycloak:
-    """Admin calls on the `keyconnect` realm (bootstrap admin, test port)."""
+class _AdminToken(httpx.Auth):
+    """Bootstrap admin bearer token, fetched again when Keycloak answers 401 (it lives 60 s; a module that builds
+    several desktop drivers first outlives it)."""
 
     def __init__(self, stack: dict):
+        self.stack, self.token = stack, ""
+
+    def _fetch(self) -> None:
         tok = httpx.post(
             f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
             data={
                 "grant_type": "password",
                 "client_id": "admin-cli",
-                "username": stack.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin"),
-                "password": stack["KC_BOOTSTRAP_ADMIN_PASSWORD"],
+                "username": self.stack.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin"),
+                "password": self.stack["KC_BOOTSTRAP_ADMIN_PASSWORD"],
             },
         )
         tok.raise_for_status()
+        self.token = tok.json()["access_token"]
+
+    def auth_flow(self, request):
+        if not self.token:
+            self._fetch()
+        request.headers["Authorization"] = f"Bearer {self.token}"
+        response = yield request
+        if response.status_code == 401:
+            self._fetch()
+            request.headers["Authorization"] = f"Bearer {self.token}"
+            yield request
+
+
+class Keycloak:
+    """Admin calls on the `keyconnect` realm (bootstrap admin, test port)."""
+
+    def __init__(self, stack: dict):
         self.admin = httpx.Client(
-            base_url=f"{KEYCLOAK_ADMIN}/admin/realms/{REALM}",
-            headers={"Authorization": f"Bearer {tok.json()['access_token']}"},
-            timeout=15,
+            base_url=f"{KEYCLOAK_ADMIN}/admin/realms/{REALM}", auth=_AdminToken(stack), timeout=15
         )
         self.desktop = self.admin.get("/clients", params={"clientId": DESKTOP_CLIENT}).json()[0]["id"]
 
