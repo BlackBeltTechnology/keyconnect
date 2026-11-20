@@ -6,6 +6,7 @@ keeps the last good value of each out-of-bounds field and reports big changes; `
 on the LiteLLM base map (per-token prices), models.dev winning, OpenRouter filling gaps only.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -78,6 +79,8 @@ def normalise(raw: Any) -> dict[str, Entry]:
             mods = (m.get("modalities") or {}).get("input") or ["text"]
             if not isinstance(cost, dict) or not isinstance(limit, dict) or not isinstance(mods, list):
                 raise Invalid(f"{prov}/{mid}: bad cost, limit or modalities")
+            if not _text_out((m.get("modalities") or {}).get("output")):
+                continue
             ctx, mo = _num(limit.get("context")), _num(limit.get("output"))
             out[f"{prov}/{mid}"] = Entry(
                 input=_num(cost.get("input")),
@@ -89,6 +92,11 @@ def normalise(raw: Any) -> dict[str, Entry]:
                 inputs=tuple(str(x) for x in mods),
             )
     return out
+
+
+def _text_out(outs: Any) -> bool:
+    """A chat model answers in text: a model whose listed outputs lack text (TTS, image, video, music) is not one."""
+    return not isinstance(outs, list) or not outs or "text" in outs
 
 
 def provider_meta(raw: Any) -> dict[str, dict[str, Any]]:
@@ -129,6 +137,8 @@ def normalise_openrouter(raw: Any) -> dict[str, Entry]:
             raise Invalid(f"bad model row: {m!r:.80}")
         price, top = m.get("pricing") or {}, m.get("top_provider") or {}
         mods = (m.get("architecture") or {}).get("input_modalities") or ["text"]
+        if not _text_out((m.get("architecture") or {}).get("output_modalities")):
+            continue
         ctx, mo = _num(m.get("context_length")), _num(top.get("max_completion_tokens"))
         out[m["id"]] = Entry(
             input=_per_m(price.get("prompt")),
@@ -200,13 +210,29 @@ def merge(
 
     `aliases`: model prefix -> (LiteLLM backend provider, capability flags) of deployments that serve the prefix's
     models through another provider's dialect (Z.ai GLM on `anthropic/*`). LiteLLM looks such a model up as
-    `<backend>/<model>`, so each one also gets that entry (the flags win), unless the key already exists."""
+    `<backend>/<model>`, so each one also gets that entry (the flags win), unless the key already exists.
+
+    Provider attribution: LiteLLM expands a wildcard deployment (`anthropic/*`) to every key whose
+    `litellm_provider` is its provider. A new key `<p>/<model>` is therefore `p`'s (a reseller's copy of a Claude
+    model is the reseller's, never `anthropic`), a bundled key keeps LiteLLM's provider, `:batch` ids are dropped,
+    OpenRouter ids are folded to the provider's canonical spelling (`canonical_gaps`) and carry no provider (an
+    aggregator's claim, not the provider's catalog: a missing provider still matches LiteLLM's cost lookup but lists
+    under no wildcard), and so does an alias row of a gap or of a backend LiteLLM has a catalog of (`anthropic`,
+    `openai`, `chatgpt`). A models.dev provider whose LiteLLM id differs (`LITELLM_IDS`: `google` -> `gemini`) keeps
+    its own key (the KeyConnect family) and also gets `<litellm id>/<model>` under LiteLLM's id, so that provider's
+    wildcard lists the new model; a bundled key wins."""
     served = {k: dict(v) for k, v in base.items()}
     events: list[Event] = []
-    for k, e in [*primary.items(), *((k, e) for k, e in gaps.items() if k not in primary)]:
+    primary = {k: e for k, e in primary.items() if not k.endswith(BATCH)}
+    gaps = canonical_gaps(gaps, primary, base)
+    for k, e in [*primary.items(), *gaps.items()]:
         prov, _, bare = k.partition("/")
         cur = served.get(k) or served.get(bare) or {}
-        row = {**cur, "litellm_provider": cur.get("litellm_provider", prov)}
+        row = dict(cur)
+        if k in base or k in primary:
+            row["litellm_provider"] = base[k].get("litellm_provider", prov) if k in base else prov
+        else:
+            row.pop("litellm_provider", None)
         tiers = [f for f in cur if "_above_" in f]
         for src, dst in (
             (_per_tok(e.input), "input_cost_per_token"),
@@ -225,8 +251,81 @@ def merge(
             row[flag] = kind in e.inputs
         row.setdefault("mode", "chat")
         served[k] = row
-    for k in [*primary, *(k for k in gaps if k not in primary)]:
+    for k in primary:
+        prov, _, bare = k.partition("/")
+        lid = LITELLM_IDS.get(prov)
+        if lid and (base.get(bare) or {}).get("litellm_provider") != lid:
+            served.setdefault(f"{lid}/{bare}", {**served[k], "litellm_provider": lid})
+    catalogued = {v.get("litellm_provider") for v in base.values() if isinstance(v, dict)}
+    for k in [*primary, *gaps]:
         prov, _, bare = k.partition("/")
         for backend, flags in (aliases or {}).get(prov, ()):
-            served.setdefault(f"{backend}/{bare}", {**served[k], "litellm_provider": backend, **flags})
+            row = {**served[k], "litellm_provider": backend, **flags}
+            if backend in catalogued or "litellm_provider" not in served[k]:
+                del row["litellm_provider"]
+            served.setdefault(f"{backend}/{bare}", row)
     return served, events
+
+
+# models.dev provider id -> LiteLLM provider id, where they differ (hand-kept; a provider definition's models.dev
+# provider missing here is flagged by the drift test in tests/unit/test_gateway_catalog.py)
+LITELLM_IDS = {
+    "alibaba": "qwencloud",
+    "alibaba-cn": "dashscope",
+    "amazon-bedrock": "bedrock",
+    "cloudflare-workers-ai": "cloudflare",
+    "digitalocean": "gradient_ai",
+    "fireworks-ai": "fireworks_ai",
+    "friendli": "friendliai",
+    "github-copilot": "github_copilot",
+    "google": "gemini",
+    "google-vertex": "vertex_ai",
+    "google-vertex-anthropic": "vertex_ai",
+    "lmstudio": "lm_studio",
+    "moonshotai": "moonshot",
+    "novita-ai": "novita",
+    "nvidia": "nvidia_nim",
+    "togetherai": "together_ai",
+    "vercel": "vercel_ai_gateway",
+    "xiaomi": "xiaomi_mimo",
+}
+
+
+BATCH = ":batch"
+_DOT = re.compile(r"(?<!\d)(\d)\.(\d)(?!\d)")
+_DASH = re.compile(r"(?<!\d)\d-\d(?!\d)")
+
+
+def canonical_gaps(
+    gaps: dict[str, Entry], primary: dict[str, Entry], base: dict[str, dict[str, Any]]
+) -> dict[str, Entry]:
+    """OpenRouter entries that fill a gap, keyed by the provider's own spelling. OpenRouter routing variants
+    (`:batch`, `:free`, `:thinking`, ...) are never a provider's id and are dropped. A version written with a dot
+    (`claude-haiku-4.5`) takes the provider's separator (most of its known ids: Anthropic `4-5`, OpenAI `4.1`); an id
+    the provider already lists in either spelling is a duplicate, not a gap."""
+    known: dict[str, set[str]] = {}
+    for k, v in base.items():
+        prov, sep, bare = k.partition("/")
+        if not sep:
+            prov, bare = str((v if isinstance(v, dict) else {}).get("litellm_provider") or ""), k
+        known.setdefault(prov, set()).add(bare)
+    for k in primary:
+        prov, _, bare = k.partition("/")
+        known.setdefault(prov, set()).add(bare)
+    out: dict[str, Entry] = {}
+    for k, e in gaps.items():
+        prov, _, bare = k.partition("/")
+        if ":" in k:
+            continue
+        ids = known.get(prov, set())
+        dashed = _DOT.sub(r"\1-\2", bare)
+        if bare in ids:
+            key = k  # the provider's own spelling
+        elif dashed in ids:
+            continue  # the provider lists it in its own spelling: a duplicate
+        else:
+            dots, dashes = sum(bool(_DOT.search(i)) for i in ids), sum(bool(_DASH.search(i)) for i in ids)
+            key = f"{prov}/{dashed}" if dashes > dots else k
+        if key not in primary:
+            out[key] = e
+    return out

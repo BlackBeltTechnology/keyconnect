@@ -595,6 +595,37 @@ The served map SHALL convert models.dev data to LiteLLM's schema (per-million pr
 - **WHEN** models.dev changes the base input price of a model that has LiteLLM long-context tiers
 - **THEN** the base price is updated, the tiers are unchanged and a review log entry is written
 
+### Requirement: Served entries listed under the provider that serves them
+A served-map entry SHALL list under a provider's wildcard only when that provider serves it: a new entry carries its key's provider (bundled keys keep LiteLLM's) and is also served under LiteLLM's id when the models.dev id differs; `:batch` ids and models without text output MUST NOT be served; OpenRouter gaps take the provider's spelling and, like alias entries of gaps or of a backend LiteLLM catalogues, carry no provider.
+
+#### Scenario: Reseller copies stay with the reseller
+- **WHEN** models.dev lists `claude-sonnet-4-5` under `anthropic`, `azure`, `302ai` and `llmgateway` (as `anthropic/claude-sonnet-4-5`) and LiteLLM's bundled map has `claude-sonnet-4-5` as an `anthropic` model
+- **THEN** `azure/claude-sonnet-4-5`, `302ai/claude-sonnet-4-5` and `llmgateway/anthropic/claude-sonnet-4-5` carry `azure`, `302ai` and `llmgateway`, and only `anthropic/claude-sonnet-4-5` and the bundled entry carry `anthropic`
+
+#### Scenario: OpenRouter spellings and variants
+- **WHEN** OpenRouter lists `anthropic/claude-sonnet-4.5`, `anthropic/claude-sonnet-4.5:batch`, `anthropic/claude-opus-4.1` and `openai/gpt-4.5-preview`, and models.dev lists `anthropic/claude-sonnet-4-5` only
+- **THEN** the served map has `anthropic/claude-opus-4-1` (gap, Anthropic's spelling) and `openai/gpt-4.5-preview` (OpenAI's ids use dots), both priced and without `litellm_provider`, and no `anthropic/claude-sonnet-4.5`, no id with `:`
+
+#### Scenario: models.dev provider under LiteLLM's id
+- **WHEN** models.dev lists a new `google/gemini-3-pro`, `moonshotai/kimi-k2` and `togetherai/llama-5`, and LiteLLM's bundled map already has `together_ai/llama-4`
+- **THEN** `gemini/gemini-3-pro`, `moonshot/kimi-k2` and `together_ai/llama-5` are served with LiteLLM's ids, so a generated `gemini/*`, `moonshot/*` or `together_ai/*` account lists them without a LiteLLM release
+- **AND** `google/gemini-3-pro` keeps `google` (the KeyConnect family) and the bundled `together_ai/llama-4` is unchanged
+- **AND** every provider definition's models.dev provider maps to a LiteLLM provider id (a drift check flags an unmapped one)
+
+#### Scenario: Models without text output not served
+- **WHEN** models.dev lists `gemini-2.5-flash-preview-tts` (audio output) and `gemini-2.5-flash-image` (image and text output), and OpenRouter an image-only model
+- **THEN** the speech and image-only models are not in the served map and the image-and-text model is
+
+#### Scenario: Account wildcard lists only its provider's models
+- **WHEN** a Claude account's `anthropic/*` deployment is expanded by LiteLLM (`/model/info`) on a catalog whose Anthropic models equal the account's model list
+- **THEN** the expansion equals the account's `kc_models`
+- **AND** an OpenAI, ChatGPT, Gemini, DeepSeek, Mistral, OpenRouter or generated-provider wildcard expands to its own provider's models only
+
+#### Scenario: Alias entry of a catalogued backend
+- **WHEN** Z.ai GLM is served through `anthropic/*` and Kimi through `openai/*`
+- **THEN** `anthropic/glm-4.6` and `openai/kimi-k2` carry no `litellm_provider`, LiteLLM's cost and capability lookups still find them, and neither lists under `anthropic/*` or `openai/*`
+- **AND** `kc_gemini_code_assist/<model>` (a backend LiteLLM has no catalog for) carries `kc_gemini_code_assist`
+
 ### Requirement: New models usable within the hour
 Each account SHALL stay one wildcard deployment per provider (for example `anthropic/*`), so a new model id routes without a LiteLLM release. A routable model missing from every source SHALL still work; the success hook SHALL record its cost in `request_events` at the price of the highest-priced sibling of the same provider family, marked as an estimate, without relying on LiteLLM spend.
 
@@ -606,6 +637,11 @@ Each account SHALL stay one wildcard deployment per provider (for example `anthr
 - **WHEN** a user calls a model id the account can use but no catalog source lists
 - **THEN** the request succeeds
 - **AND** its `request_events` row carries the highest-priced sibling's price marked estimate, and its context window is reported as unknown
+
+#### Scenario: Account in LiteLLM's model list
+- **WHEN** an admin lists models in LiteLLM (`/model/info`)
+- **THEN** each account is one wildcard row expanded to its provider's catalog models ("Served entries listed under the provider that serves them"), not to its own `kc_models`: LiteLLM's bundled entries of that provider are included (for Claude, ids such as `claude-mythos-preview` or dated ids the subscription may not serve); Z.ai (`anthropic/*`), Kimi and Copilot (`openai/*`) expand to their backend's catalog
+- **AND** routing never depends on that expansion: the strategy enforces `kc_models`
 
 ### Requirement: Per-account model allow-list
 keyconnect-api SHALL ask each provider's model list with the account's own token hourly, jittered, using ETags where supported. The allowed model ids SHALL be stored in KeyConnect state and in the deployment's `kc_models` model_info, and the routing strategy SHALL route only allowed models to the account.

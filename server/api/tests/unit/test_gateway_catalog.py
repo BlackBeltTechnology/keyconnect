@@ -159,9 +159,234 @@ def test_merge_adds_backend_entries_for_models_served_through_another_dialect():
     }
     served, _ = rules.merge({}, primary, {}, aliases)
     glm = served["anthropic/glm-4.6"]
-    assert glm["litellm_provider"] == "anthropic" and glm["supports_reasoning"] is True
+    assert glm["litellm_provider"] == "anthropic" and glm["supports_reasoning"] is True  # no bundled anthropic
     assert glm["input_cost_per_token"] == served["zai/glm-4.6"]["input_cost_per_token"]
     assert served["zai/glm-4.6"]["supports_reasoning"] is False  # the prefixed entry is models.dev's
     assert served["openai/kimi-k2"]["litellm_provider"] == "openai" and served["openai/kimi-k2"]["supports_reasoning"]
     assert served["openai/gpt-5"]["input_cost_per_token"] == 1.25 / 1_000_000  # a real entry is never replaced
-    assert rules.merge({}, primary, {})[0].keys() == set(primary)  # no aliases, no extra keys
+    mapped = {"moonshot/kimi-k2", "github_copilot/gpt-5"}  # under LiteLLM's ids (LITELLM_IDS)
+    assert rules.merge({}, primary, {})[0].keys() == set(primary) | mapped  # no aliases, no alias keys
+
+
+# ---------------------------------------------------------------------------------------------- provider attribution
+# LiteLLM expands a wildcard deployment (`anthropic/*`) to every served-map key whose `litellm_provider` is the
+# deployment's provider, prefixing keys that lack it (`302ai/claude-x` -> `anthropic/302ai/claude-x`). A key may
+# therefore list under a provider only when that provider serves it (staging: a Claude account expanded to 462 names).
+
+ALIASES: dict = {
+    "zai": (("anthropic", {"supports_reasoning": True}),),
+    "moonshotai": (("openai", {"supports_reasoning": True}),),
+    "github-copilot": (("openai", {"supports_reasoning": True}),),
+    "openai": (("chatgpt", {}),),
+    "google": (("kc_gemini_code_assist", {}),),
+}
+BASE: dict[str, dict] = {  # LiteLLM's bundled map: bare keys for the big providers, prefixed for the rest
+    "claude-sonnet-4-5": {"litellm_provider": "anthropic", "mode": "chat", "input_cost_per_token": 3e-6},
+    "claude-haiku-4-5": {"litellm_provider": "anthropic", "mode": "chat", "input_cost_per_token": 1e-6},
+    "gpt-4.1": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 2e-6},
+    "gemini-2.5-pro": {"litellm_provider": "vertex_ai-language-models", "mode": "chat"},
+    "gemini/gemini-2.5-pro": {"litellm_provider": "gemini", "mode": "chat"},
+    "chatgpt/gpt-5": {"litellm_provider": "chatgpt", "mode": "chat"},
+    "together_ai/llama-4": {"litellm_provider": "together_ai", "mode": "chat", "input_cost_per_token": 1e-7},
+    "azure/gpt-4.1": {"litellm_provider": "azure", "mode": "chat"},
+}
+CLAUDE = ("claude-sonnet-4-5", "claude-sonnet-4-5-20250929", "claude-haiku-4-5", "claude-opus-4-8")
+TEXT = {"cost": {"input": 3, "output": 15}, "limit": {"context": 200000, "output": 64000}}
+MODELS_DEV = md(  # api.json: the providers' own models plus resellers' and aggregators' copies of them
+    {
+        **{f"anthropic/{m}": TEXT for m in CLAUDE},
+        **{f"{r}/claude-sonnet-4-5": TEXT for r in ("azure", "302ai", "requesty", "opencode")},
+        "llmgateway/anthropic/claude-sonnet-4-5": TEXT,
+        "hubris/anthropic/claude-opus-4-8": TEXT,  # nested id equal to a models.dev key processed before it
+        "anthropic/claude-opus-4-8:batch": TEXT,
+        "openai/gpt-4.1": TEXT,
+        "openai/gpt-5": TEXT,
+        "302ai/gpt-4.1": TEXT,
+        "google/gemini-2.5-pro": TEXT,
+        "google/gemini-3-pro": TEXT,  # new: no bundled key yet
+        "google/gemini-2.5-flash-image": {**TEXT, "modalities": {"input": ["text"], "output": ["image", "text"]}},
+        "google/gemini-2.5-flash-preview-tts": {**TEXT, "modalities": {"input": ["text"], "output": ["audio"]}},
+        "302ai/gemini-2.5-pro": TEXT,
+        "zai/glm-4.6": TEXT,
+        "moonshotai/kimi-k2": TEXT,
+        "github-copilot/claude-sonnet-4": TEXT,
+        "deepseek/deepseek-chat": TEXT,
+        "mistral/mistral-large": TEXT,
+        "openrouter/anthropic/claude-sonnet-4.5": TEXT,
+        "togetherai/llama-4": TEXT,
+        "togetherai/llama-5": TEXT,
+        "vercel/anthropic/claude-sonnet-4-5": TEXT,
+    }
+)
+OPENROUTER = {  # `/api/v1/models`: its vendor/model ids, other spellings, routing variants, a non-text model
+    "data": [
+        *(
+            {"id": i, "pricing": {"prompt": "0.000003", "completion": "0.000015"}}
+            for i in (
+                "anthropic/claude-sonnet-4.5",
+                "anthropic/claude-sonnet-4.5:batch",
+                "anthropic/claude-haiku-4.5:free",
+                "openai/gpt-4.1",
+                "openai/gpt-4.5-preview",
+                "mistralai/mistral-small",
+                "deepseek/deepseek-r1",
+                "google/gemma-2-9b-it",
+            )
+        ),
+        {"id": "anthropic/claude-opus-4.1", "pricing": {"prompt": "0.000015", "completion": "0.000075"}},
+        {"id": "openai/dall-e-4", "architecture": {"output_modalities": ["image"]}, "pricing": {"prompt": "0"}},
+    ]
+}
+
+
+def served_map() -> dict:
+    return rules.merge(BASE, rules.normalise(MODELS_DEV), rules.normalise_openrouter(OPENROUTER), ALIASES)[0]
+
+
+def expansion(served: dict, provider: str) -> set[str]:
+    """LiteLLM's wildcard expansion of `<provider>/*` (`get_valid_models`: keys of the provider, prefixed)."""
+    keys = [k for k, v in served.items() if v.get("litellm_provider") == provider]
+    return {k if k.startswith(f"{provider}/") else f"{provider}/{k}" for k in keys}
+
+
+def test_normalise_drops_models_without_text_output():
+    entries = rules.normalise(MODELS_DEV)
+    assert "google/gemini-2.5-flash-preview-tts" not in entries  # audio only: not a chat model
+    assert "google/gemini-2.5-flash-image" in entries  # text and image: kept
+    assert "openai/dall-e-4" not in rules.normalise_openrouter(OPENROUTER)
+
+
+def test_merge_entries_list_only_under_the_provider_that_serves_them():
+    served = served_map()
+    for k, v in served.items():
+        if k in BASE or "/" not in k or v.get("litellm_provider") is None:
+            continue
+        prov = k.split("/", 1)[0]
+        assert v["litellm_provider"] == prov or k in MAPPED, k  # a reseller's copy is the reseller's
+    assert served["azure/claude-sonnet-4-5"]["litellm_provider"] == "azure"
+    assert served["302ai/claude-sonnet-4-5"]["litellm_provider"] == "302ai"
+    assert served["hubris/anthropic/claude-opus-4-8"]["litellm_provider"] == "hubris"
+    assert served["google/gemini-2.5-pro"]["litellm_provider"] == "google"  # the KeyConnect family keeps its id
+    assert served["azure/gpt-4.1"]["litellm_provider"] == "azure"  # a bundled key keeps LiteLLM's provider
+    assert served["openrouter/anthropic/claude-sonnet-4.5"]["litellm_provider"] == "openrouter"
+
+
+MAPPED = {  # models.dev provider id != LiteLLM's: the model also under LiteLLM's id
+    "gemini/gemini-3-pro": "gemini",
+    "gemini/gemini-2.5-flash-image": "gemini",
+    "moonshot/kimi-k2": "moonshot",
+    "github_copilot/claude-sonnet-4": "github_copilot",
+    "together_ai/llama-5": "together_ai",
+    "vercel_ai_gateway/anthropic/claude-sonnet-4-5": "vercel_ai_gateway",
+}
+
+
+def test_merge_maps_models_dev_providers_to_litellm_ids():
+    served = served_map()
+    for k, lid in MAPPED.items():
+        assert served[k]["litellm_provider"] == lid, k
+    assert served["gemini/gemini-3-pro"]["input_cost_per_token"] == pytest.approx(3e-6)
+    assert served["together_ai/llama-4"] == BASE["together_ai/llama-4"]  # a bundled key wins
+    assert served["gemini/gemini-2.5-pro"] == BASE["gemini/gemini-2.5-pro"]
+    assert served["togetherai/llama-5"]["litellm_provider"] == "togetherai"  # models.dev's key stays its own
+
+
+def test_merge_drops_batch_and_routing_variants():
+    served = served_map()
+    assert not [k for k in served if ":" in k]
+    assert not [k for k in served if "tts" in k or "dall-e" in k]
+
+
+def test_merge_gap_spelling_variants_fold_into_the_providers_canonical_id():
+    served = served_map()
+    assert "anthropic/claude-sonnet-4.5" not in served  # models.dev has it as claude-sonnet-4-5: a duplicate
+    assert served["anthropic/claude-opus-4-1"]["input_cost_per_token"] == pytest.approx(15e-6)  # a real gap
+    assert "anthropic/claude-opus-4.1" not in served
+    assert "openai/gpt-4.5-preview" in served  # OpenAI's own ids use dots
+
+
+def test_merge_gaps_are_priced_but_listed_under_no_provider():
+    # OpenRouter's `<vendor>/<model>` is the aggregator's claim, not the vendor's catalog (`deepseek/deepseek-r1`
+    # is not a DeepSeek API id): LiteLLM's cost lookup treats a missing provider as a match, no wildcard lists it
+    served = served_map()
+    for k in ("anthropic/claude-opus-4-1", "openai/gpt-4.5-preview", "mistralai/mistral-small", "deepseek/deepseek-r1"):
+        assert "litellm_provider" not in served[k], k
+    assert "litellm_provider" not in served["kc_gemini_code_assist/gemma-2-9b-it"]  # alias row of a gap
+
+
+def test_merge_alias_rows_stay_out_of_another_providers_wildcard():
+    served = served_map()
+    # cost and capability lookups still find them (LiteLLM treats a missing provider as a match)
+    assert served["anthropic/glm-4.6"]["supports_reasoning"] is True
+    assert "litellm_provider" not in served["anthropic/glm-4.6"]
+    assert "litellm_provider" not in served["openai/kimi-k2"]
+    assert "litellm_provider" not in served["openai/claude-sonnet-4"]
+    assert "litellm_provider" not in served["chatgpt/gpt-4.1"]  # LiteLLM lists ChatGPT's own models
+    # a backend LiteLLM has no catalog for (KeyConnect's Gemini Code Assist provider) lists the family's models
+    assert served["kc_gemini_code_assist/gemini-2.5-pro"]["litellm_provider"] == "kc_gemini_code_assist"
+
+
+def test_claude_account_expansion_equals_its_allowed_models():
+    """Staging regression: one `anthropic/*` deployment expanded to 462 names (resellers, `:batch`, dotted ids, GLM)."""
+    from keyconnect_api.accounts import allowlist
+
+    kc_models = allowlist.parse("openai", "anthropic", {"data": [{"id": m} for m in CLAUDE]})
+    assert expansion(served_map(), "anthropic") == set(kc_models)
+
+
+@pytest.mark.parametrize(
+    ("provider", "expected"),
+    [
+        ("openai", {"openai/gpt-4.1", "openai/gpt-5"}),
+        ("chatgpt", {"chatgpt/gpt-5"}),
+        ("gemini", {"gemini/gemini-2.5-pro", "gemini/gemini-3-pro", "gemini/gemini-2.5-flash-image"}),
+        (
+            "kc_gemini_code_assist",
+            {f"kc_gemini_code_assist/{m}" for m in ("gemini-2.5-pro", "gemini-3-pro", "gemini-2.5-flash-image")},
+        ),
+        ("zai", {"zai/glm-4.6"}),
+        ("moonshot", {"moonshot/kimi-k2"}),
+        ("github_copilot", {"github_copilot/claude-sonnet-4"}),
+        ("deepseek", {"deepseek/deepseek-chat"}),
+        ("mistral", {"mistral/mistral-large"}),
+        ("openrouter", {"openrouter/anthropic/claude-sonnet-4.5"}),
+        ("together_ai", {"together_ai/llama-4", "together_ai/llama-5"}),
+        ("azure", {"azure/gpt-4.1", "azure/claude-sonnet-4-5"}),
+    ],
+)
+def test_every_family_expands_to_its_own_models(provider, expected):
+    assert expansion(served_map(), provider) == expected
+
+
+def _fixture(name: str) -> dict:
+    import json
+    from pathlib import Path
+
+    return json.loads((Path(__file__).parent / "accounts" / "fixtures" / name).read_text())
+
+
+def test_litellm_ids_cover_every_hand_written_definition():
+    from keyconnect_api.accounts import definitions
+
+    providers = _fixture("litellm_providers.json")["providers"]
+    for d in definitions.shipped().values():
+        prefix = d.deployment.model_prefix
+        assert rules.LITELLM_IDS.get(prefix, prefix) in providers, prefix
+
+
+def test_litellm_ids_drift_flags_an_unmapped_models_dev_provider_of_a_generated_definition():
+    # a generated definition (LiteLLM id) matched to a models.dev provider with another id: that id must be mapped,
+    # or the definition's wildcard never lists models.dev's new models
+    from keyconnect_api.accounts import definitions, generated
+
+    litellm, md_meta = _fixture("litellm_providers.json"), _fixture("models_dev_providers.json")
+    unmapped = set()
+    for d in generated.generate(litellm, md_meta, definitions.shipped()).values():
+        pid = d.deployment.model_prefix
+        hit = generated.match(pid, litellm["providers"][pid], md_meta)
+        mid = next((k for k, v in md_meta.items() if v is hit), pid)
+        if mid != pid and mid not in rules.LITELLM_IDS:
+            unmapped.add(mid)
+    assert not unmapped
+    for mid, lid in rules.LITELLM_IDS.items():
+        assert lid in litellm["providers"], mid
