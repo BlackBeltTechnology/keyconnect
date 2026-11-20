@@ -1,0 +1,56 @@
+//! Own popover placement logic left beside the plugins (desktop-client "Popover look per platform"): macOS uses a
+//! native NSPopover, Windows and Linux the positioner plugin. Pure, no Tauri types.
+
+/// Rectangle with its top-left corner at (`x`, `y`), physical px.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    pub fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
+        Rect { x, y, w, h }
+    }
+}
+
+/// Windows: gap between the flyout, the taskbar and the screen edge (Windows 11 quick settings use 12 px).
+pub const WIN_GAP: f64 = 12.0;
+
+/// Moves a window the positioner placed (by monitor, not work area) into the work area, `gap` from its edges:
+/// off the taskbar on any edge (Windows) and under the GNOME top bar.
+pub fn fit_in(work: Rect, x: f64, y: f64, w: f64, h: f64, gap: f64) -> (f64, f64) {
+    let fit = |v: f64, lo: f64, size: f64, len: f64| v.min(lo + len - size - gap).max(lo + gap);
+    (fit(x, work.x, w, work.w), fit(y, work.y, h, work.h))
+}
+
+/// Linux start-up decision for the GNOME panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinuxLook {
+    /// GNOME session: the popover is the top-right panel.
+    pub gnome: bool,
+    /// Set `GDK_BACKEND=x11` before GTK starts (Wayland session with XWayland, backend not chosen by the user).
+    pub force_x11: bool,
+    /// The window can be positioned (X11); otherwise it opens centred.
+    pub can_position: bool,
+}
+
+/// `desktop` = `XDG_CURRENT_DESKTOP` (e.g. `ubuntu:GNOME`), `wayland` = `WAYLAND_DISPLAY` set, `x11` = `DISPLAY`
+/// set (XWayland available under Wayland), `gdk_backend` = `GDK_BACKEND` if set.
+pub fn linux_look(desktop: &str, wayland: bool, x11: bool, gdk_backend: Option<&str>) -> LinuxLook {
+    let gnome = desktop
+        .split(':')
+        .any(|d| d.trim().eq_ignore_ascii_case("gnome"));
+    let (force_x11, can_position) = match gdk_backend {
+        Some(b) => (false, b.split(',').next() == Some("x11") || !wayland),
+        None if wayland => (gnome && x11, gnome && x11),
+        None => (false, true),
+    };
+    LinuxLook {
+        gnome,
+        force_x11,
+        can_position,
+    }
+}

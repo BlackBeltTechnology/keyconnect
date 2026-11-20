@@ -59,6 +59,8 @@ Rows also in `client/RELEASE-CHECKLIST.md`. Local macOS app to try: `cd client &
 - [ ] 12.64 Screens not drawn in the mockup (one OS): port busy, .deb/.rpm update notice, version mismatch, weekly
   budget and fee fields, "Usage unknown, shared use paused", ask-limit messages, "Paused by an admin", device label
   field. Compare with `openspec/changes/build-keyconnect-gateway/mockups/app`. Pass: existing components and tokens only.
+- [ ] 12.79 Popover look per platform: Windows 11 / 10 and Ubuntu GNOME (X11 and Wayland) rows of
+  `client/RELEASE-CHECKLIST.md` row 4. macOS checked by the user on the 12.76 build (opens from the key icon).
 
 ## Decisions
 - Run 6: the update module recreates keyconnect-api from a `docker commit` of the slot's running container
@@ -100,6 +102,22 @@ Rows also in `client/RELEASE-CHECKLIST.md`. Local macOS app to try: `cd client &
   writes the build/sign/scan/smoke summary and gates publish on the `desktop-checklist` environment (cfd9c3a).
 - Run 3: purges in `test_desktop_events.py` run 30 days ahead because other tests leave rows written under a moved
   test clock; they delete the slot's events, so do not share a slot with WP-sharing's event tests.
+- Popover look (12.76, user decision: ready-made components, no own geometry). macOS uses
+  `tauri-plugin-nspopover` (freethinkel/tauri-nspopover-plugin, git only, pinned to rev
+  `b571e0e665da7016d967bbf027b92951ac88f78e`, 4.1.0, MIT). Source review (src/lib.rs 190 lines, src/popover.rs 54):
+  `to_popover` moves the window's content view into an `NSViewController` of a new transient `NSPopover` sized to the
+  window frame and leaves an empty placeholder in the window; `show_popover` anchors it to the status-item button
+  (`NSRectEdge::MaxY`). No network, file, process or unsafe-pointer use beyond AppKit calls; `src/action.rs` is not
+  compiled (not in the module list, needs the absent `icrate`). Caveats handled in `shell.rs`: it looks the tray up
+  by the hard-coded id `"main"` (our `TRAY_ID` is now `"main"`) and unwraps it, so `to_popover` runs only when the
+  tray was built; its show/hide call AppKit on the caller's thread, so the shell wraps them in
+  `run_on_main_thread`; after `to_popover` the window itself must never be shown (it would be an empty window), so
+  every show goes through the popover. BrowserFlow switches the popover to `ApplicationDefined` for the flow and back
+  to `Transient`. It adds the old `cocoa` / `objc` crates (future-incompat warning from `block 0.1.6`).
+  Known: a show right at app start (first-run wizard) can open before macOS has placed the status item (its rect
+  reads the screen origin), so the popover appears away from the icon; clicking the icon opens it in place.
+  Windows / Linux: `tauri-plugin-positioner` (`TrayCenter`, `BottomRight` before the first tray click, GNOME
+  `TopRight`) plus `placement::fit_in` into the monitor work area (the positioner uses the full monitor).
 
 ## Contract gaps to raise (need other WPs)
 - `OwnAccount.windows` has no split (owner / gifts / group): `owner_pct`, `gifts_pct`, `group_pct` (additive).

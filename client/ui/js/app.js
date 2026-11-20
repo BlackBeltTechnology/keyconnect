@@ -485,12 +485,25 @@ document.addEventListener("input", (e) => {
   if (b === "req") { state.sheet.amount = v; out("rq-pct", fmt(v)); }
   if (b === "note") { state.sheet.note = v; }
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.sheet) { actions.close(); render(); } });
+// Popover look per platform (desktop-client "Popover look per platform"): the shell says how it placed the window.
+const doc = document.documentElement;
+function placed(p) {
+  if (!p) return;
+  doc.dataset.look = p.look;
+  doc.dataset.backdrop = p.translucent ? "translucent" : "opaque";
+  doc.classList.remove("kc-enter"); void doc.offsetWidth; doc.classList.add("kc-enter");
+}
+// Escape closes a sheet, else the popover (not a plain Linux window).
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (state.sheet) { actions.close(); render(); } else if (doc.dataset.look && doc.dataset.look !== "plain") call("hide");
+});
 // Closing the popover drops unsaved sharing edits (changes apply only on Save).
 document.addEventListener("visibilitychange", () => { if (document.hidden) { state.draft = {}; state.open = {}; state.sheet = null; render(); } });
 
 on("kc://status", applyStatus);
 on("kc://refresh", load);
+on("kc://placed", placed);
 on("kc://go", (s) => { if (actions.go(s) !== undefined) return; render(); });
 on("kc://event", async (ev) => {
   if (ev.type === "gift.ended") {
@@ -506,5 +519,6 @@ fetch("vendor/icons.svg").then((r) => r.text()).then(async (svg) => {
   const s = await call("status");
   if (s.theme && s.theme !== "system" && !localStorage.getItem("kc-app-theme-pref")) state.theme = s.theme;
   state.status = s;
+  placed(s.placed);
   if (s.setup) { state.screen = "setup"; state.step = s.server && !s.pending_link ? 1 : 0; render(); } else await load();
 });

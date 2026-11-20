@@ -1,5 +1,5 @@
 // L3 tests of the bundled desktop view against a fake /api/app/* (tasks 12.4, 12.15, 12.17, 12.21, 12.24, 12.34, 12.40, 12.44,
-// 12.56, 12.57, 12.58, 12.60, 12.63, 12.69). Shell events are pushed with `kcBridge.emit`, shell commands land in `kcCalls`.
+// 12.56, 12.57, 12.58, 12.60, 12.63, 12.69, 12.78). Shell events are pushed with `kcBridge.emit`, shell commands land in `kcCalls`.
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -328,4 +328,36 @@ test("settings rows: device name label and hint are not squeezed", async ({ page
   const input = page.getByRole("textbox", { name: "Device name" });
   const row = (await page.locator("#device-label").evaluate((e) => e.closest("label")!.getBoundingClientRect().width));
   expect((await input.boundingBox())!.width).toBeGreaterThan(row * 0.8);
+});
+
+test("12.78 popover look per platform: every look passes axe in all three themes, Escape hides", async ({ page }) => {
+  const fx = fixtures(); await open(page, fx);
+  const axe = async (what: string) => {
+    await page.waitForFunction(() => document.getAnimations().length === 0); // open animation done
+    const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(r.violations.map((v) => `${what}: ${v.id} ${v.nodes.map((n) => n.target).join(",")}`)).toEqual([]);
+  };
+  for (const p of [{ look: "mac", translucent: true }, { look: "win", translucent: true }, { look: "win", translucent: false }, { look: "gnome", translucent: false }]) {
+    await emit(page, "kc://placed", p);
+    await expect(page.locator("html")).toHaveAttribute("data-look", p.look);
+    await expect(page.locator("html")).toHaveAttribute("data-backdrop", p.translucent ? "translucent" : "opaque");
+    // The page behind the view is transparent so the NSPopover material or Mica shows.
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+    await emit(page, "kc://go", "accounts");
+    await expect(page.getByRole("tab", { name: /Accounts/ })).toBeVisible();
+    await axe(`${p.look} accounts`);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await axe(`${p.look} settings`);
+  }
+  await page.locator("body").press("Escape");
+  expect(await page.evaluate(() => (globalThis as any).kcCalls.map((c: any) => c.cmd))).toContain("hide");
+});
+
+test("12.78 plain Linux window stays opaque and Escape keeps it open", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); await open(page, fx);
+  await emit(page, "kc://placed", { look: "plain", translucent: false });
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  await page.locator("body").press("Escape");
+  expect(await page.evaluate(() => (globalThis as any).kcCalls.map((c: any) => c.cmd))).not.toContain("hide");
 });

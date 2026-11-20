@@ -6,16 +6,18 @@ use crate::events::{self, Footer, Out};
 use crate::session::{self, ConnectError, SignInError};
 use crate::settings::Settings;
 use crate::tokens::{self, Keychain, SecretStore};
-use crate::{address, config, deeplink, device, login, notify, tray, updates};
+use crate::{address, config, deeplink, device, login, notify, placement, tray, updates};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow};
+#[cfg(not(target_os = "macos"))]
+use tauri::PhysicalPosition;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_deep_link::DeepLinkExt as _;
 use tauri_plugin_notification::NotificationExt as _;
@@ -23,7 +25,8 @@ use tauri_plugin_opener::OpenerExt as _;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
-const TRAY_ID: &str = "kc";
+/// "main": the NSPopover plugin looks the tray icon up by this id.
+const TRAY_ID: &str = "main";
 const LINUX: bool = cfg!(target_os = "linux");
 
 struct Conn {
@@ -73,6 +76,7 @@ struct Status {
     os_name: String,
     autostart: bool,
     pending_link: Option<Value>,
+    placed: Placed,
 }
 
 fn status_of(app: &AppHandle, s: &Shared) -> Status {
@@ -122,6 +126,7 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
         os_name: device::os_name(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         pending_link,
+        placed: base_look(),
     }
 }
 
@@ -190,7 +195,7 @@ fn popover(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 /// True while a sign-in or account connection waits for the browser: the popover then stays open when the
-/// browser takes focus (it normally hides on blur).
+/// browser takes focus (it normally hides on blur; macOS: the NSPopover stops being transient).
 static BROWSER_FLOW: AtomicBool = AtomicBool::new(false);
 
 /// Marks a browser flow for its lifetime; on drop (done, failed or cancelled) the popover comes back to the front.
@@ -199,6 +204,7 @@ struct BrowserFlow(AppHandle);
 impl BrowserFlow {
     fn start(app: &AppHandle) -> Self {
         BROWSER_FLOW.store(true, Ordering::SeqCst);
+        keep_open(app, true);
         BrowserFlow(app.clone())
     }
 }
@@ -206,42 +212,227 @@ impl BrowserFlow {
 impl Drop for BrowserFlow {
     fn drop(&mut self) {
         BROWSER_FLOW.store(false, Ordering::SeqCst);
-        if let Some(w) = popover(&self.0) {
-            let _ = w.show();
-            let _ = w.set_focus();
+        keep_open(&self.0, false);
+        front(&self.0);
+    }
+}
+
+/// Popover look the view draws (desktop-client "Popover look per platform"), sent as `kc://placed` before every
+/// show and in the status: `mac` (inside a native NSPopover), `win` (flyout), `gnome` (top-right panel) or `plain`
+/// (other Linux desktops: a normal window). `translucent`: the NSPopover material or Mica / Acrylic is behind.
+#[derive(Clone, Serialize)]
+struct Placed {
+    look: &'static str,
+    translucent: bool,
+}
+
+static TRANSLUCENT: AtomicBool = AtomicBool::new(false);
+/// macOS: the window content moved into the NSPopover (needs the tray icon).
+static NSPOPOVER: AtomicBool = AtomicBool::new(false);
+/// Linux start-up decision (GNOME panel, X11 backend), made before GTK starts.
+static LINUX_LOOK: OnceLock<placement::LinuxLook> = OnceLock::new();
+
+fn gnome() -> bool {
+    LINUX_LOOK.get().is_some_and(|l| l.gnome)
+}
+
+fn base_look() -> Placed {
+    let look = if cfg!(target_os = "macos") {
+        "mac"
+    } else if cfg!(target_os = "windows") {
+        "win"
+    } else if gnome() {
+        "gnome"
+    } else {
+        "plain"
+    };
+    Placed {
+        look,
+        translucent: TRANSLUCENT.load(Ordering::SeqCst),
+    }
+}
+
+/// Windows: flyout at the tray icon (positioner `TrayCenter`; bottom right before the first tray click), kept off
+/// the taskbar. GNOME: positioner `TopRight`, under the top bar. Other Linux desktops, or GNOME on Wayland without
+/// XWayland: centred.
+#[cfg(not(target_os = "macos"))]
+fn place(w: &WebviewWindow) {
+    use tauri_plugin_positioner::{Position, WindowExt as _};
+    let gap = if cfg!(target_os = "windows") {
+        if w.move_window_constrained(Position::TrayCenter).is_err() {
+            let _ = w.move_window(Position::BottomRight);
+        }
+        placement::WIN_GAP
+    } else if gnome() && LINUX_LOOK.get().is_some_and(|l| l.can_position) {
+        let _ = w.move_window(Position::TopRight);
+        0.0 // the view's transparent padding is the margin
+    } else {
+        let _ = w.center();
+        return;
+    };
+    if let (Ok(p), Ok(s), Ok(Some(m))) = (w.outer_position(), w.outer_size(), w.current_monitor()) {
+        let a = m.work_area();
+        let work = placement::Rect::new(
+            a.position.x as f64,
+            a.position.y as f64,
+            a.size.width as f64,
+            a.size.height as f64,
+        );
+        let (x, y) = placement::fit_in(
+            work,
+            p.x as f64,
+            p.y as f64,
+            s.width as f64,
+            s.height as f64,
+            gap * m.scale_factor(),
+        );
+        let _ = w.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+/// macOS: the native NSPopover runs on the main thread; activating the app gives the view the keyboard.
+#[cfg(target_os = "macos")]
+fn on_main(app: &AppHandle, f: impl FnOnce(&AppHandle) + Send + 'static) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || f(&a));
+}
+
+#[cfg(target_os = "macos")]
+fn activate() {
+    if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+        #[allow(deprecated)] // `activate` needs macOS 14
+        objc2_app_kit::NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+    }
+}
+
+/// Brings the popover back to the front without moving it.
+fn front(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if NSPOPOVER.load(Ordering::SeqCst) {
+        use tauri_plugin_nspopover::AppExt as _;
+        return on_main(app, |a| {
+            activate();
+            a.show_popover();
+        });
+    }
+    if let Some(w) = popover(app) {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn is_shown(app: &AppHandle) -> bool {
+    #[cfg(target_os = "macos")]
+    if NSPOPOVER.load(Ordering::SeqCst) {
+        use tauri_plugin_nspopover::AppExt as _;
+        return app.is_popover_shown();
+    }
+    popover(app).is_some_and(|w| w.is_visible().unwrap_or(false))
+}
+
+fn dismiss(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if NSPOPOVER.load(Ordering::SeqCst) {
+        use tauri_plugin_nspopover::AppExt as _;
+        return on_main(app, |a| a.hide_popover());
+    }
+    if let Some(w) = popover(app) {
+        let _ = w.hide();
+    }
+}
+
+/// macOS: a transient NSPopover closes when another app takes focus; during a browser flow it must stay.
+fn keep_open(app: &AppHandle, on: bool) {
+    #[cfg(target_os = "macos")]
+    if NSPOPOVER.load(Ordering::SeqCst) {
+        use objc2_app_kit::NSPopoverBehavior;
+        use tauri_plugin_nspopover::AppExt as _;
+        on_main(app, move |a| {
+            let behavior = if on {
+                NSPopoverBehavior::ApplicationDefined
+            } else {
+                NSPopoverBehavior::Transient
+            };
+            a.ns_popover().setBehavior(behavior);
+        });
+    }
+    let _ = (app, on);
+}
+
+/// Windows: rounded corners, Mica on Windows 11 (Acrylic if Mica fails), opaque on Windows 10. Returns whether a
+/// translucent backdrop is on.
+#[cfg(target_os = "windows")]
+fn apply_backdrop(w: &WebviewWindow) -> bool {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    };
+    if let Ok(hwnd) = w.hwnd() {
+        let pref = DWMWCP_ROUND;
+        // SAFETY: valid window handle; the attribute value is a 4-byte DWM_WINDOW_CORNER_PREFERENCE.
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd.0 as _,
+                DWMWA_WINDOW_CORNER_PREFERENCE as _,
+                &pref as *const _ as *const std::ffi::c_void,
+                std::mem::size_of_val(&pref) as u32,
+            );
+        }
+    }
+    windows_version::OsVersion::current().build >= 22000
+        && (window_vibrancy::apply_mica(w, None).is_ok()
+            || window_vibrancy::apply_acrylic(w, None).is_ok())
+}
+
+/// The NSPopover material or the Mica backdrop follows a forced app theme, so it matches the view.
+fn apply_theme(app: &AppHandle, theme: Option<&str>) {
+    let dark = match theme {
+        Some("light") => Some(false),
+        Some("dark" | "contrast") => Some(true),
+        _ => None,
+    };
+    #[cfg(target_os = "macos")]
+    if NSPOPOVER.load(Ordering::SeqCst) {
+        use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua};
+        use tauri_plugin_nspopover::AppExt as _;
+        on_main(app, move |a| {
+            // SAFETY: main thread; AppKit's named appearances are static.
+            unsafe {
+                let look = dark.and_then(|d| {
+                    NSAppearance::appearanceNamed(if d {
+                        NSAppearanceNameDarkAqua
+                    } else {
+                        NSAppearanceNameAqua
+                    })
+                });
+                a.ns_popover().setAppearance(look.as_deref());
+            }
+        });
+    }
+    if cfg!(target_os = "windows") {
+        if let Some(w) = popover(app) {
+            let _ = w.set_theme(dark.map(|d| {
+                if d {
+                    tauri::Theme::Dark
+                } else {
+                    tauri::Theme::Light
+                }
+            }));
         }
     }
 }
 
-/// Show the popover at the tray icon (no `rect` on Linux: a normal window, centred).
-fn show(app: &AppHandle, at: Option<tauri::Rect>, screen: Option<&str>) {
+/// Show the popover in its platform place (macOS: NSPopover under the menu-bar icon; Windows: at the tray icon;
+/// GNOME: top right; other Linux desktops: centred).
+fn show(app: &AppHandle, screen: Option<&str>) {
     let Some(w) = popover(app) else { return };
-    match at {
-        Some(rect) if !LINUX => {
-            let scale = w.scale_factor().unwrap_or(1.0);
-            let pos = rect.position.to_physical::<f64>(scale);
-            let size = rect.size.to_physical::<f64>(scale);
-            let win = w.outer_size().unwrap_or_default();
-            let monitor_h = w
-                .current_monitor()
-                .ok()
-                .flatten()
-                .map(|m| m.size().height as f64)
-                .unwrap_or(f64::MAX);
-            let x = pos.x + size.width / 2.0 - win.width as f64 / 2.0;
-            let y = if pos.y < monitor_h / 2.0 {
-                pos.y + size.height
-            } else {
-                pos.y - win.height as f64
-            };
-            let _ = w.set_position(PhysicalPosition::new(x.max(0.0), y.max(0.0)));
-        }
-        _ => {
-            let _ = w.center();
-        }
+    let _ = app.emit("kc://placed", base_look());
+    #[cfg(not(target_os = "macos"))]
+    place(&w);
+    #[cfg(target_os = "macos")]
+    if !NSPOPOVER.load(Ordering::SeqCst) {
+        let _ = w.center(); // no tray icon: a plain window
     }
-    let _ = w.show();
-    let _ = w.set_focus();
+    front(app);
     if let Some(s) = screen {
         let _ = app.emit("kc://go", s);
     }
@@ -267,11 +458,11 @@ fn open_web(app: &AppHandle, page: &str) {
 
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
-        "open" => show(app, None, None),
-        "asks" => show(app, None, Some("requests")),
-        "ask" => show(app, None, Some("accounts")),
-        "connect" => show(app, None, Some("connect")),
-        "settings" => show(app, None, Some("settings")),
+        "open" => show(app, None),
+        "asks" => show(app, Some("requests")),
+        "ask" => show(app, Some("accounts")),
+        "connect" => show(app, Some("connect")),
+        "settings" => show(app, Some("settings")),
         "metrics" | "api-access" => open_web(app, id),
         "quit" => app.exit(0),
         _ => {}
@@ -416,7 +607,7 @@ async fn forget_session(app: &AppHandle) {
     }
     push_status(app).await;
     let _ = app.emit("kc://go", "signin");
-    show(app, None, None);
+    show(app, None);
 }
 
 /* ---------- notifications ---------- */
@@ -829,11 +1020,18 @@ async fn set_device_label(shell: State<'_, Shell>, label: String) -> Result<(), 
 }
 
 #[tauri::command]
-async fn set_theme(shell: State<'_, Shell>, theme: String) -> Result<(), ()> {
+async fn set_theme(app: AppHandle, shell: State<'_, Shell>, theme: String) -> Result<(), ()> {
+    apply_theme(&app, Some(&theme));
     let mut s = shell.lock().await;
     s.settings.theme = Some(theme);
     save(&s);
     Ok(())
+}
+
+/// Escape in the view (desktop-client "Popover look per platform").
+#[tauri::command]
+fn hide(app: AppHandle) {
+    dismiss(&app);
 }
 
 #[tauri::command]
@@ -918,25 +1116,59 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
                 _ => shell.lock().await.pending_link = Some(server),
             }
             push_status(&app).await;
-            show(&app, None, None);
+            show(&app, None);
         }
     });
 }
 
 /* ---------- app ---------- */
 
+/// Tray icon: the KeyConnect key (`scripts/tray-icons.mjs`); macOS a template image the menu bar tints.
+fn tray_icon() -> tauri::Result<tauri::image::Image<'static>> {
+    tauri::image::Image::from_bytes(if cfg!(target_os = "macos") {
+        include_bytes!("../icons/tray-template@2x.png").as_slice()
+    } else {
+        include_bytes!("../icons/tray-32.png").as_slice()
+    })
+}
+
 /// `--smoke`: start, show the view, exit 0 once the view asked for its status (release workflow startup smoke).
 fn smoke() -> bool {
     std::env::args().any(|a| a == "--smoke")
 }
 
+/// Linux: GNOME panel decision before GTK starts. GTK cannot place windows under Wayland, so a GNOME Wayland session
+/// with XWayland runs on X11 (`GDK_BACKEND=x11`, unless the user set `GDK_BACKEND`); without XWayland the panel
+/// opens centred.
+fn linux_start() {
+    if !LINUX {
+        return;
+    }
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let look = placement::linux_look(
+        &var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+        var("WAYLAND_DISPLAY").is_some(),
+        var("DISPLAY").is_some(),
+        var("GDK_BACKEND").as_deref(),
+    );
+    if look.force_x11 {
+        std::env::set_var("GDK_BACKEND", "x11");
+    }
+    let _ = LINUX_LOOK.set(look);
+}
+
 pub fn run() {
+    linux_start();
     let builder = tauri::Builder::default();
     // Must be first: a second launch with a keyconnect:// link hands it to the running app.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-        show(app, None, None)
+        show(app, None)
     }));
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let builder = builder.plugin(tauri_plugin_positioner::init());
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_plugin_nspopover::init());
     builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
@@ -958,6 +1190,7 @@ pub fn run() {
             connect_login,
             set_device_label,
             set_theme,
+            hide,
             set_autostart,
             open_page,
             dismiss_notice,
@@ -979,6 +1212,7 @@ pub fn run() {
                 ..Default::default()
             };
             let first_run = shared.settings.server.is_none();
+            let theme = shared.settings.theme.clone();
             app.manage::<Shell>(Arc::new(Mutex::new(shared)));
 
             let handle = app.handle().clone();
@@ -998,38 +1232,54 @@ pub fn run() {
 
             let menu = build_menu(&handle, "", 0)?;
             let tray = TrayIconBuilder::with_id(TRAY_ID)
-                .icon(app.default_window_icon().cloned().ok_or("no icon")?)
+                .icon(tray_icon()?)
+                .icon_as_template(cfg!(target_os = "macos"))
                 .menu(&menu)
                 .show_menu_on_left_click(LINUX)
                 .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
                 .on_tray_icon_event(|tray, e| {
+                    let app = tray.app_handle();
+                    #[cfg(any(target_os = "linux", target_os = "windows"))]
+                    tauri_plugin_positioner::on_tray_event(app, &e);
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
-                        rect,
                         ..
                     } = e
                     {
-                        let app = tray.app_handle();
-                        match popover(app) {
-                            Some(w) if w.is_visible().unwrap_or(false) => {
-                                let _ = w.hide();
-                            }
-                            _ => show(app, Some(rect), None),
+                        if is_shown(app) {
+                            dismiss(app);
+                        } else {
+                            show(app, None);
                         }
                     }
                 })
                 .build(app);
             if tray.is_err() {
                 // No tray host (e.g. stock GNOME without AppIndicator): open the window instead (spike 2.15).
-                show(&handle, None, None);
+                show(&handle, None);
             }
 
             if let Some(w) = popover(&handle) {
+                // macOS: the view moves into a native NSPopover at the menu-bar icon (its material is behind).
+                #[cfg(target_os = "macos")]
+                if tray.is_ok() {
+                    use tauri_plugin_nspopover::{ToPopoverOptions, WindowExt as _};
+                    w.to_popover(ToPopoverOptions {
+                        is_fullsize_content: false,
+                    });
+                    NSPOPOVER.store(true, Ordering::SeqCst);
+                    TRANSLUCENT.store(true, Ordering::SeqCst);
+                }
+                #[cfg(target_os = "windows")]
+                TRANSLUCENT.store(apply_backdrop(&w), Ordering::SeqCst);
+                apply_theme(&handle, theme.as_deref());
                 let w2 = w.clone();
+                // Blur hides the Windows flyout and the GNOME panel (the macOS NSPopover is transient by itself).
                 w.on_window_event(move |e| match e {
                     tauri::WindowEvent::Focused(false)
-                        if !LINUX && !BROWSER_FLOW.load(Ordering::SeqCst) =>
+                        if (cfg!(target_os = "windows") || gnome())
+                            && !BROWSER_FLOW.load(Ordering::SeqCst) =>
                     {
                         let _ = w2.hide();
                     }
@@ -1057,7 +1307,7 @@ pub fn run() {
                     s.conn.is_none() || !s.settings.setup_done
                 };
                 if first_run || needs_setup || smoke() {
-                    show(&h, None, None);
+                    show(&h, None);
                 }
                 // Update check every 6 hours.
                 loop {
@@ -1106,6 +1356,6 @@ async fn on_notification_action(
             }
         }
         "later" => {}
-        _ => show(app, None, Some("requests")),
+        _ => show(app, Some("requests")),
     }
 }

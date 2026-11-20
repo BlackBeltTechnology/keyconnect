@@ -13,7 +13,7 @@ tauri-build = { version = "2", features = [] }
 serde_json = "1"
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-notification = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-deep-link = "2"
@@ -34,6 +34,22 @@ whoami = "1"
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+
+# Popover look (desktop-client "Popover look per platform"). macOS: a real NSPopover (arrow, material, shadow and
+# animation from AppKit); git-only plugin pinned to a reviewed commit (docs/build-log/WP-desktop.md). Windows and Linux:
+# the official positioner plugin; Windows: Mica / Acrylic through window-vibrancy, rounded corners through DWM.
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-plugin-nspopover = { git = "https://github.com/freethinkel/tauri-nspopover-plugin", rev = "b571e0e665da7016d967bbf027b92951ac88f78e" }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSPopover", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSThread"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies.tauri-plugin-positioner]
+version = "2"
+features = ["tray-icon"]
+
+[target.'cfg(target_os = "windows")'.dependencies]
+window-vibrancy = "0.8"
+windows-sys = { version = ">=0.60, <=0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
 
 [dev-dependencies]
 wiremock = "0.6"

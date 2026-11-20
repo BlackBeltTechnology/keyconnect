@@ -1,0 +1,92 @@
+//! L1: own placement logic beside the plugins (task 12.77, test-plan F423; desktop-client "Popover look per
+//! platform"). Tray-relative positions come from tauri-plugin-positioner and macOS NSPopover and are not retested.
+
+use keyconnect_desktop::placement::*;
+
+const W: f64 = 420.0;
+const H: f64 = 640.0;
+
+fn r(x: f64, y: f64, w: f64, h: f64) -> Rect {
+    Rect::new(x, y, w, h)
+}
+
+#[test]
+fn flyout_above_a_bottom_taskbar() {
+    // Positioner's TrayCenter: window bottom at the icon top, inside the 48 px taskbar.
+    let work = r(0.0, 0.0, 1920.0, 1032.0);
+    let (x, y) = fit_in(work, 1400.0, 1044.0 - H, W, H, WIN_GAP);
+    assert_eq!((x, y), (1400.0, 1032.0 - H - WIN_GAP));
+}
+
+#[test]
+fn flyout_below_a_top_taskbar() {
+    // Scenario "Taskbar at the top": positioner puts the window under the icon (y 40), still on the taskbar edge.
+    let work = r(0.0, 48.0, 1920.0, 1032.0);
+    let (x, y) = fit_in(work, 1700.0, 40.0, W, H, WIN_GAP);
+    assert_eq!((x, y), (1920.0 - W - WIN_GAP, 48.0 + WIN_GAP));
+}
+
+#[test]
+fn flyout_beside_a_left_or_right_taskbar() {
+    let left = r(62.0, 0.0, 1858.0, 1080.0);
+    assert_eq!(
+        fit_in(left, 0.0, 400.0, W, H, WIN_GAP),
+        (62.0 + WIN_GAP, 400.0)
+    );
+    let right = r(0.0, 0.0, 1858.0, 1080.0);
+    assert_eq!(
+        fit_in(right, 1700.0, 400.0, W, H, WIN_GAP),
+        (1858.0 - W - WIN_GAP, 400.0)
+    );
+}
+
+#[test]
+fn gnome_panel_moves_under_the_top_bar() {
+    // Positioner's TopRight on a second monitor at x 1920 (2x scale, 64 px top bar).
+    let work = r(1920.0, 64.0, 3840.0, 2096.0);
+    assert_eq!(
+        fit_in(work, 5760.0 - 840.0, 0.0, 840.0, 1280.0, 0.0),
+        (5760.0 - 840.0, 64.0)
+    );
+}
+
+#[test]
+fn gnome_on_wayland_uses_xwayland_or_opens_centred() {
+    let x11 = linux_look("ubuntu:GNOME", false, true, None);
+    assert_eq!(
+        x11,
+        LinuxLook {
+            gnome: true,
+            force_x11: false,
+            can_position: true
+        }
+    );
+    let xwayland = linux_look("ubuntu:GNOME", true, true, None);
+    assert_eq!(
+        xwayland,
+        LinuxLook {
+            gnome: true,
+            force_x11: true,
+            can_position: true
+        }
+    );
+    // Scenario "Wayland without XWayland": centred.
+    let pure = linux_look("ubuntu:GNOME", true, false, None);
+    assert_eq!(
+        pure,
+        LinuxLook {
+            gnome: true,
+            force_x11: false,
+            can_position: false
+        }
+    );
+    // The user's own GDK_BACKEND is kept.
+    assert!(!linux_look("GNOME", true, true, Some("wayland")).can_position);
+    assert!(linux_look("GNOME", true, true, Some("x11")).can_position);
+}
+
+#[test]
+fn other_desktops_keep_their_behaviour() {
+    let kde = linux_look("KDE", true, true, None);
+    assert!(!kde.gnome && !kde.force_x11);
+}

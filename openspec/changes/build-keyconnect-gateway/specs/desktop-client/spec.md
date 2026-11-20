@@ -16,6 +16,29 @@ The app SHALL live in the menu bar (system tray on Windows and Linux) with no do
 - **WHEN** the app is connected to keyconnect.example.com
 - **THEN** the popover footer reads "Connected · keyconnect.example.com"
 
+### Requirement: Popover look per platform
+The popover SHALL look native per platform. macOS: a native NSPopover (arrow at the menu-bar icon, system material, shadow, animation). Windows 11: a flyout at the tray icon, off the taskbar on any edge, rounded, Mica (Acrylic fallback), opaque on Windows 10, short slide. Ubuntu GNOME: a rounded panel with shadow top right under the top bar, closed by Escape and focus loss. The tray icon is the KeyConnect key. All themes MUST keep WCAG 2.2 AA.
+
+#### Scenario: Arrow under the menu-bar icon
+- **WHEN** the user clicks the KeyConnect key icon in the macOS menu bar
+- **THEN** a native popover opens under the icon with its arrow pointing at it
+
+#### Scenario: Key icon follows the menu bar
+- **WHEN** the macOS menu bar is dark
+- **THEN** the key icon is drawn light, as a template image tinted by the system
+
+#### Scenario: Taskbar at the top
+- **WHEN** the Windows taskbar is at the top of the screen and the user clicks the tray icon
+- **THEN** the flyout opens at the tray icon just below the taskbar, inside the work area
+
+#### Scenario: GNOME panel from the tray menu
+- **WHEN** the user chooses Open KeyConnect in the tray menu on Ubuntu GNOME
+- **THEN** the panel opens at the top right under the top bar
+- **AND** pressing Escape or clicking another window closes it
+
+#### Scenario: Wayland without XWayland
+- **WHEN** the GNOME session runs Wayland without XWayland
+- **THEN** the panel opens centred on the screen
 
 ### Requirement: Connection state in the footer
 The popover footer SHALL read "Connected · <host>" while the event stream is up, "Reconnecting · <host>" while the stream is down and the app polls, "Offline · <host>" when the server cannot be reached and "Signed out" when the app has no session.

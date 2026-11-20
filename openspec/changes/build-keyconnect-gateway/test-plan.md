@@ -539,6 +539,9 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 | F420 | desktop-client: Screens not drawn in the mockup | visual/subjective | — | manual-only | port-busy, .deb/.rpm update, version mismatch, budget and fee fields, usage unknown, ask-limit messages, "Paused by an admin", device label field | reviewer compares with `mockups/app` | [judgment: existing components and tokens only] |
 | F421 | desktop-client: Switching to another server | state-transition (switch yes / no) | L2 | automated | app signed in to server A; link for server B | answer no; then receive the link again and answer yes | no: still on A, 0 requests to B; yes: Keycloak at A shows 0 offline sessions for the device and sign-in starts at B's issuer |
 | F422 | web-frontend: Every Keycloak page uses the KeyConnect layout | rendering (every login page x light/dark) | L3 | automated | realm with reset password, remember-me, OTP, WebAuthn, required actions set by kcadm (temporary password, CONFIGURE_TOTP, webauthn-register, UPDATE_PROFILE, VERIFY_EMAIL), expired action link, logout without id token | open each page Keycloak can show (sign-in, reset password, OTP, select authenticator, update password, configure OTP, security key setup, update profile, verify email, error, info, page expired, logout confirm) in light and dark | each page shows the KeyConnect card; 0 `i[class*="fa"]` and 0 `[class*="pf-"]` elements; every button and input carries KeyConnect classes; 0 serious axe violations; screenshots attached |
+| F423 | desktop-client: Popover look per platform | invariant (geometry) | L1 | automated | positioner results on Windows work areas with the taskbar bottom, top, left, right; GNOME `TopRight` on a monitor with a 64 px top bar; Wayland with and without XWayland | fit the window into the work area; pick the Linux look | flyout off the taskbar, `gap` from the work-area edges; GNOME panel under the top bar; XWayland: `GDK_BACKEND=x11`; no XWayland: centred; other desktops unchanged |
+| F424 | desktop-client: Popover look per platform | rendering (look x theme) | L3 | automated | bundled view; shell event with look mac (translucent), win (Mica and opaque), gnome; light, dark, high contrast | render Accounts and Settings, press Escape | page background transparent; 0 WCAG 2.2 AA violations; Escape asks the shell to hide the popover; a plain Linux window stays opaque and open |
+| F425 | desktop-client: Popover look per platform | visual/hardware | — | manual-only | release build on macOS, Windows 11, Windows 10, Ubuntu GNOME (X11 and Wayland) | open the popover from the tray in light and dark | [judgment: macOS native popover with arrow at the key icon, template icon follows the menu bar; Windows flyout at the tray icon off the taskbar, rounded, Mica (opaque on 10), slide; GNOME panel top right with shadow, closes on Escape and focus loss; colour key icon in the tray] |
 
 ### Error-handling
 
@@ -704,11 +707,11 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 
 ## Coverage summary
 
-- Requirements covered: 403/403 (gateway-runtime "Key format" and "Key moves to a new team" lost their fallback-only rows E135/X112; their primary path is tested by identity E327 and X303)
-- Scenarios by class: edge 428 · perf 35 · frontend 52 · error 155
-- Scenarios by level: L1 170 · L2 373 · L3 66 · ci 27 · conf 27 · — 7
-- Scenarios by disposition: automated 663 · manual-only 7
-- Per part: A (gateway-runtime, protocol-conformance, litellm-admin) 115/115 requirements; B (subscription-accounts, quota, share-requests) 87/87 requirements; C (identity, usage-kpis, web-security) 83/83 requirements; D (web-frontend, desktop-client, release-deployment) 117/117 requirements
+- Requirements covered: 404/404 (gateway-runtime "Key format" and "Key moves to a new team" lost their fallback-only rows E135/X112; their primary path is tested by identity E327 and X303)
+- Scenarios by class: edge 428 · perf 35 · frontend 55 · error 155
+- Scenarios by level: L1 171 · L2 373 · L3 67 · ci 27 · conf 27 · — 8
+- Scenarios by disposition: automated 665 · manual-only 8
+- Per part: A (gateway-runtime, protocol-conformance, litellm-admin) 115/115 requirements; B (subscription-accounts, quota, share-requests) 87/87 requirements; C (identity, usage-kpis, web-security) 83/83 requirements; D (web-frontend, desktop-client, release-deployment) 118/118 requirements
 
 ## New infra needed
 
