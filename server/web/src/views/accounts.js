@@ -14,14 +14,14 @@ export function splitWindow(w) {
   return { total, owner, gifts, group, outside: Math.max(0, total - attributed * k) };
 }
 
-const WINDOW_LABEL = { "5h": "5-hour window", "1d": "Daily window", "7d": "Weekly window", "1mo": "Monthly window" };
+const WINDOW_LABEL = { "5h": "5-hour window", "1d": "Daily window", "7d": "Weekly", "1mo": "Monthly window" };
 
 /** One split bar, labelled in place: owner (named), Gifts, Group, Outside KeyConnect. */
 export function splitBar(a, w, { compact, meId } = {}) {
   const s = splitWindow(w);
   const who = a.owner.user_id === meId ? "You" : a.owner.name.split(" ")[0];
   const items = [{ kind: "owner", label: compact ? who : `${who} (owner)`, pct: s.owner }, { kind: "grant", label: "Gifts", pct: s.gifts },
-    { kind: "public", label: "Group", pct: s.group }, { kind: "outside", label: "Outside KeyConnect", pct: s.outside, keep: true }];
+    { kind: "public", label: "Group", pct: s.group }, { kind: "outside", label: "Outside KeyConnect", pct: s.outside }];
   const label = WINDOW_LABEL[w.window] || w.window;
   // stale or missing snapshot (usage-kpis "Usage unknown"): no percentage anywhere, owner-only use
   if (w.used_pct == null) return quotaBar({ label, right: "Usage unknown, shared use paused", aria: `${a.label} ${label}`, segments: [] });

@@ -19,5 +19,7 @@
 .btn-tall { height: 44px; width: 100%; }
 .pull-up { margin-top: calc(-1 * var(--space-3)); }
 .modal[data-wide] { width: min(760px, calc(100vw - 32px)); }
-.quota-seg.outside, .sw.outside { background: var(--text-muted); }
+/* Outside KeyConnect (not in the mockup): a quiet neutral, not a split colour, so the owner/Gifts/Group split stays
+   the visual focus; same token as the mockup's Free swatch outline */
+.quota-seg.outside, .sw.outside { background: var(--border-strong); }
 .nowrap { white-space: nowrap; }
