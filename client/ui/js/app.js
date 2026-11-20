@@ -404,7 +404,9 @@ const toast = (msg) => { state.toast = msg; render(); clearTimeout(toastTimer); 
 const errMsg = (e) => (e?.type === "keyconnect_no_room" ? NO_ROOM : e?.message || "That did not work. Try again.");
 
 /* ---------- data ---------- */
+let loadedAt = 0;
 async function load() {
+  loadedAt = Date.now();
   const get = (path, key, map = (x) => x) => api("GET", path).then((v) => { state[key] = map(v); }).catch(() => {});
   await Promise.all([
     get("/api/app/me", "me", (m) => { state.prefs = { ...state.prefs, ...m.notifications }; return m; }),
@@ -621,7 +623,17 @@ document.addEventListener("keydown", (e) => {
   if (state.sheet) { actions.close(); render(); } else if (doc.dataset.look && doc.dataset.look !== "plain") call("hide");
 });
 // Closing the popover drops unsaved sharing edits (changes apply only on Save).
-document.addEventListener("visibilitychange", () => { if (document.hidden) { state.draft = {}; state.open = {}; state.sheet = null; state.rename = null; render(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { state.draft = {}; state.open = {}; state.sheet = null; state.rename = null; render(); } else autoRefresh(); });
+// Live numbers (like the web client): while the popover is shown its data reloads every 60 s, and at once when it is
+// shown again after that. Not during setup, nor while a sheet, an expanded account, a rename or a focused field is open
+// (a reload rebuilds the view); checked every 5 s.
+const REFRESH_MS = 60_000;
+const busy = () => !!state.sheet || !!state.rename || Object.values(state.open).some(Boolean) || !!document.activeElement?.matches("input, textarea, select");
+function autoRefresh() {
+  if (document.hidden || !loadedAt || !state.status || state.status.setup || Date.now() - loadedAt < REFRESH_MS || busy()) return;
+  load();
+}
+setInterval(autoRefresh, 5_000);
 
 on("kc://status", applyStatus);
 on("kc://refresh", load);

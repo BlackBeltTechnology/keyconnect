@@ -310,6 +310,35 @@ Each metrics tab SHALL show skeleton panels while loading, an error state with a
 - **WHEN** the selected range has no requests
 - **THEN** the tab shows "No requests in this time range" and "Show last 30 days" sets the range to 30d
 
+### Requirement: Pages refresh on their own
+Every metrics tab and the API access page SHALL refresh their data every 60 seconds while the browser tab is visible. A hidden tab MUST NOT refresh; shown again with data 60 seconds old or older, it SHALL refresh at once. No refresh SHALL run while a dialog is open or a field has focus; it runs once that ends. The Desktop app page does not refresh on its own.
+
+#### Scenario: Open tab stays current
+- **WHEN** a member keeps Overview open and visible for 2 minutes while requests come in
+- **THEN** the page refreshes twice without any action
+
+#### Scenario: Hidden tab
+- **WHEN** the tab is hidden for 10 minutes and then shown again
+- **THEN** no request is sent while it is hidden and the page refreshes once as soon as it is shown
+
+#### Scenario: Dialog open
+- **WHEN** the New key dialog is open on API access for 3 minutes
+- **THEN** the page does not refresh until the dialog closes
+
+### Requirement: Quiet refresh
+A refresh, automatic or by Refresh once the page has data, MUST be quiet: no skeleton, no flicker, no scroll jump and no focus loss; elements stay in place, charts get the new values in place and table rows are updated in place. Next to Refresh (on API access: next to New key) the page SHALL show "Updated <hh:mm>".
+
+#### Scenario: Values change in place
+- **WHEN** Overview refreshes while the user has scrolled down and Refresh has focus
+- **THEN** the numbers and charts change in place, the scroll position and focus stay, and the header shows "Updated" with the time of that refresh
+
+### Requirement: Failed refresh backs off
+A failed refresh MUST keep the shown data, add one inline "Couldn't refresh." before the "Updated" time and show no toast, then retry after 2, 4, 8 minutes, at most every 10 minutes. A successful refresh removes the note and returns to every 60 seconds.
+
+#### Scenario: Server unreachable
+- **WHEN** the KPI API answers 500 for 10 minutes
+- **THEN** the page keeps the last data with one "Couldn't refresh." note, shows no toast and tries again after 2, 4 and 8 minutes
+
 ### Requirement: Themes follow the system
 The web client and the Keycloak login theme SHALL default to the system theme: light or dark from the OS, and high contrast when the OS asks for more contrast, following live OS changes. One theme button SHALL cycle System, Light, Dark, High contrast; its label names the current and next theme. The choice MUST be remembered on the device.
 

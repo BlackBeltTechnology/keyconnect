@@ -463,6 +463,12 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 | E4206 | subscription-accounts: Several accounts of one provider | EP | L1 | automated | Gemini login | start | the authorize URL's `prompt` holds `select_account` and `consent`; providers list `sign_in_site` claude.ai, chatgpt.com, none for Gemini |
 | E4207 | subscription-accounts: Several accounts of one provider | state-transition | L2 | automated | the app connects Claude `max-1` (Max), `pro-1` named "Work", then `max-1` again; fake provider plans | connect through the app; PATCH | "Claude" Max $100 with its email, "Work" no plan and no fee, the third refused naming 'Claude'; rename to "Home" with fee $90; "home" on Work 409 |
 <!-- /account-names -->
+<!-- auto-refresh: pages and the popover update on their own; server polls every usage endpoint every 15 min (E4301-E4304, F4301-F4305, X4301; renames quota "Idle accounts refreshed while others wait" to "Usage endpoints polled every 15 minutes", adds quota "Usage polls are not use", web-frontend "Pages refresh on their own", "Quiet refresh", "Failed refresh backs off", desktop-client "Popover numbers stay current"; coverage summary counts not yet updated) -->
+| E4301 | quota: Usage endpoints polled every 15 minutes | decision-table (waited x last poll x jitter) | L1 | automated | `poll_wanted` with never looked at / looked at now / last poll + 15 min; waited or idle; jitter 120 s | evaluate | waited: at once when never polled, else at last + 15 min; idle: not at the first look, then at look + jitter and last + 15 min + jitter, never 1 ms earlier; jitter stable per account, 0..299 s, every 30 s slot used over 200 ids |
+| E4302 | quota: Usage endpoints polled every 15 minutes | state-transition (fake clock) | L1 | automated | Ben's Claude account, sharing off, fresh snapshot (nobody waits) | runner `poll_due` across 15 min + jitter | first poll exactly at the jitter after the first look; next exactly 15 min + jitter later, none 1 s earlier; 2 usage calls; snapshot source "endpoint" |
+| E4303 | quota: Usage endpoints polled every 15 minutes | state-transition (idle to waited) | L1 | automated | idle account polled by the schedule, then shared with a stale 5h snapshot | `poll_due` | polled at once when waited for (last poll > 15 min ago), then exactly 15 min later without jitter, never sooner |
+| E4304 | quota: Usage polls are not use | EP (status, side effects) | L1 | automated | account `needs_login`; active idle account | `poll_due` over 1 h; one poll | needs_login: 0 usage calls; poll: `kc:active` for the account empty, 0 `request_events` rows |
+<!-- /auto-refresh -->
 
 <!-- claude-code-compat: Claude Code compat on Claude subscription accounts, per-model refusals (E4601-E4610, X4601) -->
 | E4601 | gateway-runtime: Claude Code compat for Claude subscriptions | EP (dialect: Messages, Chat Completions, Responses bridge) | L1 | automated | pi-shaped request with system prompt "Be brief." on an `anthropic` `sk-ant-oat` deployment; the same on an API-key and a Z.ai deployment | deployment pre-call hook | identity line a separate first block, "Be brief." after it; `claude-cli/<version> (external, cli)`, `x-app: cli`, betas `claude-code-20250219` + `oauth-2025-04-20` + the client's once each; API-key/Z.ai untouched; no `cache_control` added, the client's kept |
@@ -492,7 +498,7 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 | P111 | gateway-runtime: Routing latency budget | threshold (p95) | L2 | automated | `GET /v1/models` at 50 concurrent callers with warm `/key/info` cache | p95 ≤ 100 ms | 10 min steady state |
 | P201 | quota: In-flight reservations | concurrency burst | L2 | automated | 2 LiteLLM replicas; account limit 60%, at 50%, leftovers off; 8 non-owner people start 200 parallel new conversations with 0.5% reservations; repeated 20 runs | final window usage − 60% ≤ 2.0 pp in every run | each run until all responses settle |
 | P202 | quota: Reservations expire | soak | L2 | automated | 50 rps streaming for 60 min; 20% of streams aborted by the client; one LiteLLM replica SIGKILLed every 10 min | live reservations in the ledger = 0 at 10 min after load stops | 70 min |
-| P203 | quota: Idle accounts refreshed while others wait | rate threshold | L2 | automated | Ben's idle account stale; Priya sends 12 requests/min that skip it | usage-endpoint calls for the account ≤ 9 in 2 h; consecutive calls 15 min apart (fake clock) | 2 h |
+| P203 | quota: Usage endpoints polled every 15 minutes | rate threshold | L2 | automated | Ben's idle account stale; Priya sends 12 requests/min that skip it | usage-endpoint calls for the account ≤ 9 in 2 h; consecutive calls 15 min apart (fake clock) | 2 h |
 | P204 | subscription-accounts: Single-flight refresh per account | concurrency | L2 | automated | 10 workers × 20 accounts trigger refresh at the same instant | provider refresh calls = exactly 20; no worker waits > 10 s | one burst |
 | P205 | subscription-accounts: Sign in again only on a revoked grant | storm | L2 | automated | one account answering 401 to 100 requests/s | refresh calls ≤ 4 in 3 min (≤ 1 per 60 s); account never "needs login" | 3 min |
 | P206 | quota: Rate-limited and unlimited plans share by concurrency | soak | L2 | automated | 7-slot `rate_limited` account; 3 others saturating; owner sends 1 request every 30 s | 100% of owner requests served by the account without queuing; max per-person in flight ≤ 2 | 30 min |
@@ -598,6 +604,13 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 | F4204 | desktop-client: Plan fee in the account settings | rendering | L3 | automated | Claude Max with fee $100 from the plan; "Work" with the owner's $90 | save 80; clear and save | placeholder 100.00 and the plan hint; PATCH `{fee_usd: 80}`; PATCH `{fee_usd: null}` |
 | F4205 | web-frontend: Accounts tab split and value | rendering | L1 | automated | accounts with provider names, one with a $200 fee, one unknown | open Metrics, Accounts | "Claude · Ana Lima" under the name; "for $200.00 fee" only on the first |
 <!-- /account-names -->
+<!-- auto-refresh -->
+| F4301 | web-frontend: Quiet refresh | invariant (node identity, fake timers) | L1 | automated | Overview open and visible; Requests 1,906 then 2,000; uPlot recorder | 60 s pass; Refresh clicked | 1 KPI call per 60 s (none at 59.999 s); same `#main`, stat and Refresh nodes; no skeleton; value "2,000"; "Updated 12:04" -> "Updated 12:05"; a drawn chart keeps its element and gets `setData`, other series rebuild it |
+| F4302 | web-frontend: Quiet refresh | invariant (table rows, focus) | L1 | automated | Cost and tokens, focus on Refresh, first model's requests change | 60 s pass | same first `tbody tr` node shows "4,242"; focus still on Refresh |
+| F4303 | web-frontend: Pages refresh on their own | state-transition (visibility) | L1 | automated | Overview open | hide 5 min; show; hide 10 s; show; wait 50 s | 0 calls while hidden; 1 at once when shown stale; none when shown 10 s old; next at the 60 s mark |
+| F4304 | web-frontend: Pages refresh on their own | state-transition (dialog, focused field) | L1 | automated | Signed-in devices dialog on Overview; focused field; New key dialog on API access | 3 min with each open, then close / blur | 0 refreshes while open; 1 within 5 s after; API access shows "Updated hh:mm"; Desktop app page: 0 extra calls in 5 min |
+| F4305 | desktop-client: Popover numbers stay current | state-transition (fake clock) | L3 | automated | popover shown, own account changes to 20% left; Connect sheet | 50 s, 65 s; sheet open 3 min, Escape | 0 reloads before 60 s, 1 after, row shows 20%; 0 while the sheet is open; 1 within 6 s after closing |
+<!-- /auto-refresh -->
 
 ### Error-handling
 
@@ -771,6 +784,9 @@ Spec gaps raised during design (66 after merging) were answered by the user (all
 | X4201 | subscription-accounts: Weekly budget at connect | EP | L1, L2 | automated | fee -$1, $0, $19.99 sent by an older app with a DeepSeek key | connect | each created with no fee, none refused |
 | X4202 | desktop-client: Weekly budget and fee values | BVA | L1 | automated | PATCH plan fee -$1, $1.234, $100,001, an empty body; another owner's account | PATCH | 400 each; 404 |
 <!-- /account-names -->
+<!-- auto-refresh -->
+| X4301 | web-frontend: Failed refresh backs off | fault injection (KPI 500) | L1 | automated | KPI API answers 500, then recovers | 60 s; 2 min; 4 min; recover; 8 min | retries at +2 and +4 min (none earlier); one "Couldn't refresh." note; data "1,906" kept; `#toast-root` empty; after recovery note gone and back to 60 s |
+<!-- /auto-refresh -->
 
 <!-- claude-code-compat -->
 | X4601 | gateway-runtime: Claude Code compat config | EP (invalid values) | L1 | automated | `headers` with `authorization`, `x-api-key`, a CR/LF value, a bad name, a non-additive beta; `enabled: "yes"`; `version` with a space; an unknown key | keyconnect-api loads the file | error log naming the field; `kc:cfg:compat` keeps the last valid settings; plugin keeps its last settings on an unparseable copy |

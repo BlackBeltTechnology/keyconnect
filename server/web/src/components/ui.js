@@ -136,4 +136,7 @@ export const drawer = ({ title, sub, body, foot }) => html`<div class="overlay" 
 
 export const steps = (items, current) => html`<ol class="steps">${items.map((s, i) => html`<li data-state="${i < current ? "done" : i === current ? "current" : "todo"}" ${i === current ? html`aria-current="step"` : ""}>${s}</li>`)}</ol>`;
 
+/** "Updated 12:04" beside Refresh on pages that refresh themselves; a failed refresh adds one quiet "Couldn't refresh." */
+export const updatedNote = (page) => (page.updatedAt == null ? "" : html`<span class="muted text-xs nowrap" data-kc-updated>${page.refreshFailed ? html`<span role="status">Couldn't refresh. </span>` : ""}Updated ${new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(page.updatedAt)}</span>`);
+
 export const timeRange = (current) => segmented([["1h", "1h"], ["24h", "24h"], ["7d", "7d"], ["30d", "30d"]].map(([id, label]) => ({ id, label })), current, "range", "Time range");

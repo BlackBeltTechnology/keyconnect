@@ -419,7 +419,7 @@ Implementation tasks first in each group, then one test task per `automated` sce
 - [x] 7.51 Test L1 edge-case (test-plan #E2012): quota: Lowered bounds clamp stored values. input: limit 60%, gifts Tomás 30% (first), Priya 10% (newest); trigger: highest lowered to 35%, separately to 30%; expect: 35: Priya 5%; 30: Priya's gift ends with a "gift ended" notification, Tomás stays 30%. Harness: see `server/plugin/tests/unit/test_smoke.py`.
 - [x] 7.52 Test L2 performance (test-plan #P201): quota: In-flight reservations. workload: 2 LiteLLM replicas; account limit 60%, at 50%, leftovers off; 8 non-owner people start 200 parallel new conversations with 0.5% reservations; repeated 20 runs; metric and threshold: final window usage − 60% ≤ 2.0 pp in every run; window: each run until all responses settle. Harness: see `tests/integration/test_stack_smoke.py`.
 - [x] 7.53 Test L2 performance (test-plan #P202): quota: Reservations expire. workload: 50 rps streaming for 60 min; 20% of streams aborted by the client; one LiteLLM replica SIGKILLed every 10 min; metric and threshold: live reservations in the ledger = 0 at 10 min after load stops; window: 70 min. Harness: see `tests/integration/test_stack_smoke.py`.
-- [x] 7.54 Test L2 performance (test-plan #P203): quota: Idle accounts refreshed while others wait. workload: Ben's idle account stale; Priya sends 12 requests/min that skip it; metric and threshold: usage-endpoint calls for the account ≤ 9 in 2 h; consecutive calls 15 min apart (fake clock); window: 2 h. Harness: see `tests/integration/test_stack_smoke.py`.
+- [x] 7.54 Test L2 performance (test-plan #P203): quota: Usage endpoints polled every 15 minutes. workload: Ben's idle account stale; Priya sends 12 requests/min that skip it; metric and threshold: usage-endpoint calls for the account ≤ 9 in 2 h; consecutive calls 15 min apart (fake clock); window: 2 h. Harness: see `tests/integration/test_stack_smoke.py`.
 - [x] 7.55 Test L2 performance (test-plan #P206): quota: Rate-limited and unlimited plans share by concurrency. workload: 7-slot `rate_limited` account; 3 others saturating; owner sends 1 request every 30 s; metric and threshold: 100% of owner requests served by the account without queuing; max per-person in flight ≤ 2; window: 30 min. Harness: see `tests/integration/test_stack_smoke.py`.
 - [x] 7.56 Test L2 performance (test-plan #P207): quota: Gate decisions use the shared ledger. workload: 2 replicas against 2 plugin-off clones (same image, database, deployments), stub provider, phases alternated; each mode's capacity measured (closed loop, 50 per replica, 30 s), then an open loop at 70% of that mode's own capacity (≤ 50 in flight per replica); then concurrency 1 per replica; metric and threshold: added latency p95(on) - p95(off) ≤ 10 ms and p99 difference ≤ 25 ms at 70% and at concurrency 1; plugin CPU per request (on - off) ≤ 3 ms; capacity cost reported; window: 10 min per mode. Harness: see `tests/integration/test_stack_smoke.py`.
 - [x] 7.57 Test L3 frontend-quirk (test-plan #F208): quota: Stale usage closes the account to others. input: Ben's account snapshot crosses 2 h age, then a fresh snapshot arrives; trigger: view open throughout; expect: row converges to "Usage unknown, shared use paused", then clears to the new tokens-left value. Harness: see `tests/e2e/smoke.spec.ts`.
@@ -432,6 +432,12 @@ Implementation tasks first in each group, then one test task per `automated` sce
 - [x] 7.64 Test L2 error-handling (test-plan #X229): quota: One reservation per request and account. input: account A answers 500 before the first byte; the strategy runs again for the same request id and picks B; trigger: retry; expect: ledger holds one reservation for the request id, on B; 0 on A. Harness: see `tests/integration/test_stack_smoke.py`.
 - [x] 7.65 Test L2 error-handling (test-plan #X230): quota: Reservations expire. input: provider holds a non-streaming answer for 9 min 30 s; trigger: inspect ledger at 9 min 20 s; expect: reservation present and counted; ≥ 4 renewals recorded. Harness: see `tests/integration/test_stack_smoke.py`.
 - [x] 7.66 Test L2 error-handling (test-plan #X231): quota: Slow ledger counts as unavailable. input: proxy delays `redis-kc` commands by 490 ms, then by 501 ms; Priya has her own account and a gift from Ben; trigger: Priya's request in each phase; expect: 490 ms: gated from `redis-kc`, gift may serve; 501 ms: served only by her own account, 0 calls on Ben's account. Harness: see `tests/integration/test_stack_smoke.py`.
+
+<!-- auto-refresh: usage endpoints polled every 15 minutes for every active account (user decision: "the page must update on its own") -->
+- [x] 7.101 Poll the usage endpoint of every active account with one every 15 min plus a stable per-account jitter (0-5 min, also before the first poll), never twice in 15 min; waited-for accounts (shared, percent plan, usage unknown) keep the fast path (at once once 15 min passed, no jitter); skip accounts needing login; a poll is not use (no `kc:active`, no `request_events`). Rename quota "Idle accounts refreshed while others wait" to "Usage endpoints polled every 15 minutes", add "Usage polls are not use". Harness: `server/api/src/keyconnect_api/accounts/quota.py` (`poll_due`, `poll_wanted`, `poll_jitter_s`).
+- [x] 7.102 Test L1 (test-plan #E4301): pure poll rules and jitter spread. Harness: see `server/api/tests/unit/accounts/test_accounts_quota.py`.
+- [ ] 7.103 Test L1 with Postgres (test-plan #E4302-#E4304): idle schedule, idle to waited, needs_login, poll is not use. Harness: see `server/api/tests/unit/accounts/test_accounts_quota.py`.
+<!-- /auto-refresh -->
 
 ## 8. Sharing
 
@@ -686,6 +692,11 @@ Implementation tasks first in each group, then one test task per `automated` sce
 - [x] 11.K2 Revoke = delete: confirm dialog, the key leaves the list (API excludes revoked rows; row + audit kept for reconcile and KPI history), LiteLLM `/key/delete` in the background, leftovers deleted by reconcile `pending_delete`. Tests: test-plan #FK04, F108, F302 updated.
 - [x] 11.K3 Copy feedback in place: copy buttons flip to "Copied" for 1.5 s without re-render (root cause of the blink: the "Copied to clipboard" toast called the full `render()`; toasts now redraw only `#toast-root`). Tests: test-plan #FK05, E411 updated.
 
+<!-- auto-refresh -->
+- [x] 11.101 Live pages (metrics tabs, API access) refresh every 60 s while visible (Page Visibility: paused when hidden, at once when shown stale), not while a dialog is open or a field has focus; quiet: the DOM is patched (`lib/morph.js`), charts get `setData` in place, no skeleton; "Updated hh:mm" beside Refresh / New key; failures keep the data with one "Couldn't refresh." and back off 2, 4, 8 min (cap 10), no toast; Refresh is quiet once the page has data. Harness: `server/web/src/app.js`.
+- [x] 11.102 Test L1 (test-plan #F4301-#F4304, #X4301). Harness: see `server/web/src/__tests__/autorefresh.test.ts`, `charts-refresh.test.ts`.
+<!-- /auto-refresh -->
+
 ## 12. Desktop app
 
 - [x] 12.1 Build the Tauri 2 shell (tray, popover, tray menu, open at login, bundled mockup view, strict CSP); verify its tests below.
@@ -776,6 +787,10 @@ Implementation tasks first in each group, then one test task per `automated` sce
 - [x] 12.102 Test L3 frontend-quirk (test-plan #F4201-#F4204). Harness: see `client/e2e/view.spec.ts`.
 - [x] 12.103 Web Metrics Accounts: provider under the name, fee line only when known (KPI `provider_name`); verify F4205 passes. Harness: see `server/web/src/__tests__/metrics.test.ts`.
 <!-- /account-names -->
+
+<!-- auto-refresh -->
+- [x] 12.111 The popover reloads its data every 60 s while shown and at once when shown again after 60 s; not during setup or while a sheet, an expanded account, a rename or a focused field is open (desktop-client "Popover numbers stay current"). Test L3 (test-plan #F4305). Harness: see `client/e2e/view.spec.ts`.
+<!-- /auto-refresh -->
 
 ## 13. Release and deployment
 

@@ -600,3 +600,24 @@ test("other people's accounts carry the provider under the name", async ({ page 
   await open(page, fx);
   await expect(page.getByText("Kenji Watanabe · Claude", { exact: true })).toBeVisible();
 });
+
+// desktop-client "Popover numbers stay current" (test-plan F4305): reload every 60 s while shown, never while a sheet is open.
+test("12.111 popover reloads its data every 60 s while shown, not while a sheet is open", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await page.clock.install();
+  const fx = fixtures(); await open(page, fx);
+  let reads = 0;
+  await page.route("**/api/app/accounts", (r) => { reads += 1; return r.fallback(); });
+  fx.accounts[0] = own("a1", "GLM Coding Plan", { windows: [win(80)], left_pct: 20 });
+  await page.clock.runFor(50_000);
+  expect(reads).toBe(0);
+  await page.clock.runFor(15_000);
+  await expect.poll(() => reads).toBe(1);
+  await expect(page.getByText("20%").first()).toBeVisible();
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.clock.runFor(3 * 60_000);
+  expect(reads).toBe(1);
+  await page.keyboard.press("Escape");
+  await page.clock.runFor(6_000);
+  await expect.poll(() => reads).toBe(2);
+});

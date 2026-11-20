@@ -144,12 +144,27 @@ A window snapshot older than the smaller of 2 window lengths and 2 hours, or a w
 - **WHEN** Ben turns on sharing for a new account that has served no request and has no usage endpoint reading yet
 - **THEN** others are not served by it until its first snapshot arrives
 
-### Requirement: Idle accounts refreshed while others wait
-While another person is waiting for an account (its unknown usage keeps them from being served), KeyConnect SHALL poll the provider usage endpoint for it every 15 minutes. An account without a usage endpoint SHALL stay closed to others until the owner's next request refreshes the snapshot.
+### Requirement: Usage endpoints polled every 15 minutes
+KeyConnect SHALL poll the usage endpoint of every active account whose provider has one every 15 minutes plus a stable per-account jitter of up to 5 minutes, never more than once in 15 minutes. While someone waits for an account (its unknown usage keeps them from being served), it SHALL be polled once its last poll is 15 minutes old, without the jitter. An account without a usage endpoint SHALL stay closed to others until the owner's next request refreshes the snapshot.
 
 #### Scenario: Polling while Priya waits
 - **WHEN** Ben's idle Claude account has a stale 5-hour snapshot and Priya's requests skip it
 - **THEN** KeyConnect reads its usage endpoint every 15 minutes and Priya is served once a fresh snapshot leaves room
+
+#### Scenario: Idle account nobody waits for
+- **WHEN** Ana's Claude account is not shared, has a fresh snapshot and serves no request for 2 hours
+- **THEN** KeyConnect reads its usage endpoint every 15 minutes plus the account's jitter (at most 9 reads in the 2 hours), never twice within 15 minutes
+
+### Requirement: Usage polls are not use
+Accounts that need a login (any status but active) MUST NOT be polled. A usage poll MUST NOT count as use: it is no request in the KPIs and does not mark the account's token in use for refresh timing.
+
+#### Scenario: Poll of an idle account
+- **WHEN** KeyConnect reads the usage endpoint of Ana's idle Claude account
+- **THEN** Ana's KPIs show no request and the account's token is not treated as in use
+
+#### Scenario: Account needing login
+- **WHEN** Ben's Claude account needs a new login
+- **THEN** its usage endpoint is not read until he signs in again
 
 #### Scenario: No usage endpoint
 - **WHEN** an idle account whose provider has no usage endpoint but sends rate-limit headers has a stale snapshot and Priya is waiting

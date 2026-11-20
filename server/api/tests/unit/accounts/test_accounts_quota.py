@@ -1,7 +1,8 @@
-"""Quota snapshots in keyconnect-api (quota "Window snapshots from headers and usage endpoints", "Idle
-accounts refreshed while others wait"; task 7.1): usage-endpoint formats, active poll, persisted snapshots,
-15-minute polling of shared accounts whose usage is unknown."""
+"""Quota snapshots in keyconnect-api (quota "Window snapshots from headers and usage endpoints", "Usage
+endpoints polled every 15 minutes"; tasks 7.1, 7.101): usage-endpoint formats, active poll, persisted snapshots,
+15-minute polling of every active account (jittered; waited-for ones at once)."""
 
+import uuid
 from datetime import UTC, datetime
 
 from keyconnect_api.accounts import quota
@@ -135,19 +136,86 @@ async def test_unknown_usage_on_shared_account_polled_every_15_min(deps, fake_oa
     assert await quota.poll_due(deps) == [aid]
 
 
-async def test_fresh_snapshot_or_sharing_off_not_polled(deps, fake_oauth, clock):
-    aid = await _claude(deps, fake_oauth)
-    now_ms = int(clock.t * 1000)
-    await quota.record(
-        deps, aid, [WindowReading("5h", 10, now_ms + 1, 18_000), WindowReading("7d", 10, now_ms + 1, 604_800)], "header"
-    )
+def test_7_101_poll_rules():
+    """Pure: waited-for accounts when the 15 min allow; idle ones 15 min plus their jitter (test-plan E4301)."""
+    t, j = NOW_MS, 120
+    assert quota.poll_wanted(None, t, waited=True, jitter_s=j)  # never polled, someone waits: now
+    assert not quota.poll_wanted(None, t, waited=False, jitter_s=j)  # first look at an idle one: after its jitter
+    assert not quota.poll_wanted(t + 1, t, waited=True, jitter_s=j)  # 15 min since the last poll not over
+    assert quota.poll_wanted(t, t, waited=True, jitter_s=j)
+    assert not quota.poll_wanted(t, t + j * 1000 - 1, waited=False, jitter_s=j)
+    assert quota.poll_wanted(t, t + j * 1000, waited=False, jitter_s=j)
+
+
+def test_7_101_jitter_stable_spread_and_bounded():
+    ids = [uuid.UUID(int=i * 7919) for i in range(200)]
+    js = [quota.poll_jitter_s(a) for a in ids]
+    assert all(0 <= j < quota.POLL_JITTER_S for j in js)
+    assert js == [quota.poll_jitter_s(a) for a in ids]  # same account, same slot (every replica agrees)
+    assert len({j // 30 for j in js}) == quota.POLL_JITTER_S // 30  # every 30 s slot of the 5 min is used
+
+
+async def test_7_101_idle_account_polled_every_15_min_plus_jitter(deps, fake_oauth, clock):
+    """Fresh snapshot, sharing off: still polled (test-plan E4302); never twice within 15 min."""
+    aid = await _claude(deps, fake_oauth, sharing=False)
+    jitter = quota.poll_jitter_s(aid)
+    fake_oauth.script("usage", *[(200, CLAUDE_USAGE)] * 5)
+    assert await quota.poll_due(deps) == []  # first look: due after the jitter
+    if jitter:
+        clock.advance(jitter - 1)
+        assert await quota.poll_due(deps) == []
+        clock.advance(1)
+    assert await quota.poll_due(deps) == [aid]
+    assert (await _snaps(deps, aid))["5h"][:2] == (52.0, "endpoint")
+    clock.advance(15 * 60 + jitter - 1)
     assert await quota.poll_due(deps) == []
-    clock.advance(2 * 3600 + 1)  # 5h window: bound = min(10 h, 2 h)
+    clock.advance(1)
+    assert await quota.poll_due(deps) == [aid]
+    assert fake_oauth.count("usage") == 2
+
+
+async def test_7_101_waiting_path_keeps_its_pace_and_the_15_min_floor(deps, fake_oauth, clock):
+    """An idle account polled by the schedule that then turns waited-for is polled again only 15 min after that
+    poll, without jitter (test-plan E4303)."""
+    aid = await _claude(deps, fake_oauth, sharing=False)
+    now_ms = int(clock.t * 1000)
+    fresh = [WindowReading("5h", 10, now_ms + 1, 18_000), WindowReading("7d", 10, now_ms + 1, 604_800)]
+    await quota.record(deps, aid, fresh, "header")
+    fake_oauth.script("usage", *[(500, {})] * 5)  # snapshots stay as they were
+    await quota.poll_due(deps)
+    clock.advance(quota.POLL_JITTER_S)
     assert await quota.poll_due(deps) == [aid]
     async with deps.sessions() as s, s.begin():
-        (await s.get(Account, aid)).sharing_enabled = False
-    clock.advance(15 * 60)
+        (await s.get(Account, aid)).sharing_enabled = True
+    clock.advance(2 * 3600 + 1 - quota.POLL_JITTER_S)  # 5h snapshot now stale: someone waits
+    assert await quota.poll_due(deps) == [aid]
+    clock.advance(15 * 60 - 1)
     assert await quota.poll_due(deps) == []
+    clock.advance(1)
+    assert await quota.poll_due(deps) == [aid]  # no jitter while someone waits
+
+
+async def test_7_101_account_needing_login_not_polled(deps, fake_oauth, clock):
+    aid = await _claude(deps, fake_oauth)
+    async with deps.sessions() as s, s.begin():
+        (await s.get(Account, aid)).status = "needs_login"
+    for _ in range(3):
+        assert await quota.poll_due(deps) == []
+        clock.advance(20 * 60)
+    assert fake_oauth.count("usage") == 0
+
+
+async def test_7_101_poll_is_not_use(deps, fake_oauth, clock):
+    """A poll touches neither `kc:active` (refresh timing: an idle token stays idle) nor `request_events` (KPIs)."""
+    from keyconnect_api.db.models import RequestEventRow
+    from sqlalchemy import func, select
+
+    aid = await _claude(deps, fake_oauth)
+    fake_oauth.script("usage", (200, CLAUDE_USAGE))
+    assert await quota.poll_due(deps) == [aid]
+    assert await deps.redis.zcard(keys.active(account_id=str(aid))) == 0
+    async with deps.sessions() as s:
+        assert await s.scalar(select(func.count()).select_from(RequestEventRow)) == 0
 
 
 async def test_provider_without_usage_endpoint_not_polled(deps, clock):
