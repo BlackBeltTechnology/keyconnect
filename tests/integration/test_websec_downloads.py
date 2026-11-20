@@ -6,10 +6,10 @@ from urllib.parse import urlsplit
 
 import httpx
 from kcstack import PROXY
-from test_release_downloads import P, V, release  # noqa: F401 (fixture)
+from test_release_downloads import V, release  # noqa: F401 (fixture)
 from test_websec_bff import Browser, admin, group, user  # noqa: F401 (fixtures)
 
-MSI = f"{P}x64.msi"
+SETUP = f"KeyConnect-Setup-{V}-x64.exe"
 
 
 def _signed(b: Browser, file_name: str) -> str:
@@ -38,24 +38,24 @@ def test_manifest_ignores_a_foreign_host(release):  # noqa: F811
 
 
 def test_signature_does_not_carry_to_another_file(release, user):  # noqa: F811
-    """E371 (10.14): a valid signed URL for the msi with the path changed to the AppImage, same signature and
+    """E371 (10.14): a valid signed URL for the Setup.exe with the path changed to the AppImage, same signature and
     expiry: 403, 0 bytes of either file."""
     b = _signed_in(user)
-    url = _signed(b, MSI)
-    assert MSI in url
-    r = b.get(url.replace(MSI, f"{P}x64.AppImage"))
+    url = _signed(b, SETUP)
+    assert SETUP in url
+    r = b.get(url.replace(SETUP, f"KeyConnect-{V}-x64.AppImage"))
     assert r.status_code == 403
-    assert P.encode() not in r.content
+    assert SETUP.encode() not in r.content and f"KeyConnect-{V}-x64.AppImage".encode() not in r.content
 
 
 def test_installer_url_lives_five_minutes(release, user, clock):  # noqa: F811
     """E3005 (10.47): signed at t0, opened with the session at t0+4:59 (200, the installer) and t0+5:01 (401/403,
     no installer bytes)."""
     b = _signed_in(user)
-    url = _signed(b, MSI)
+    url = _signed(b, SETUP)
     clock.advance(4 * 60 + 59)
     r = b.get(url)
-    assert r.status_code == 200 and r.content == MSI.encode()
+    assert r.status_code == 200 and r.content == SETUP.encode()
     clock.advance(2)
     r = b.get(url)
-    assert r.status_code in (401, 403) and MSI.encode() not in r.content
+    assert r.status_code in (401, 403) and SETUP.encode() not in r.content

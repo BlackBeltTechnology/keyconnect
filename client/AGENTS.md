@@ -11,7 +11,7 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 |---|---|
 | `scripts/scan-binary.sh` | 12.6: `strings` scan of release binaries for `example.com`, the CI domain and CI group names (CI unit job). |
 | `scripts/update-bundles.sh` | 12.35/12.73: `<out> <bundles>` builds 0.9.0 and 0.9.1 with a throwaway updater key, `createUpdaterArtifacts`, plain http allowed (tests only); target dir `<out>/target`. |
-| `scripts/linux-update-bundles.sh` | Same for AppImage/.deb/.rpm inside the spike 2.15 image `kc-tauri-spike-linux` (default out `/tmp/kc-desktop-update/linux`). |
+| `scripts/linux-update-bundles.sh` | Same for AppImage/.deb inside the spike 2.15 image `kc-tauri-spike-linux` (default out `/tmp/kc-desktop-update/linux`). |
 | `scripts/tray-icons.mjs` | 12.76: tray PNGs from the `i-key` glyph (Playwright Chromium): `icons/tray-template.png` / `@2x` (macOS template), `icons/tray-16/24/32.png` (key on the accent tile). Run from `client/`: `node scripts/tray-icons.mjs`. |
 | `scripts/startup-smoke.sh` | 12.39: runs a built binary with `--smoke` (exits 0 once the view called `status`), fails on crash or 90 s timeout; xvfb on Linux. |
 | `RELEASE-CHECKLIST.md` | Per-OS manual sign-off (12.55, 12.61, 12.64, 12.79) gating publish via the `desktop-checklist` environment. |

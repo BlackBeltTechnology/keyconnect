@@ -320,10 +320,11 @@ test.describe("signed in", () => {
 test.describe("download page by device", () => {
   const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
   const cases: [string, string, RegExp, string | null][] = [
-    ["macOS Intel", MAC, /KeyConnect-0\.9\.0-universal\.dmg/, null],
-    ["macOS Apple silicon", MAC.replace("Intel ", ""), /KeyConnect-0\.9\.0-universal\.dmg/, null],
-    ["Windows 11 ARM64", "Mozilla/5.0 (Windows NT 10.0; ARM64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-0\.9\.0-x64\.msi/, "Download the ARM64 .msi"],
-    ["Linux aarch64", "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-0\.9\.0-x86_64\.AppImage/, "See all Linux downloads"],
+    // Safari reports "Intel Mac OS X" on Apple silicon too: Apple silicon .dmg first, the Intel one linked
+    ["macOS Intel", MAC, /KeyConnect-0\.9\.0-arm64\.dmg/, "Download the Intel .dmg"],
+    ["macOS Apple silicon", MAC.replace("Intel ", ""), /KeyConnect-0\.9\.0-arm64\.dmg/, "Download the Intel .dmg"],
+    ["Windows 11 ARM64", "Mozilla/5.0 (Windows NT 10.0; ARM64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-Setup-0\.9\.0-x64\.exe/, "Download the ARM64 installer"],
+    ["Linux aarch64", "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-0\.9\.0-x64\.AppImage/, "See all Linux downloads"],
   ];
   for (const [name, ua, file, extra] of cases) {
     test(`E417 ${name}`, async ({ browser }) => {
@@ -333,14 +334,14 @@ test.describe("download page by device", () => {
       const main = page.locator("main a.btn-primary");
       await expect(main).toHaveAttribute("href", file);
       if (extra) await expect(page.getByRole("link", { name: extra })).toBeVisible();
-      if (name.startsWith("Linux")) for (const f of ["keyconnect_0.9.0_arm64.deb", "keyconnect-0.9.0.aarch64.rpm", "KeyConnect-0.9.0-aarch64.AppImage"]) await expect(page.getByText(f, { exact: true })).toBeVisible();
+      if (name.startsWith("Linux")) for (const f of ["keyconnect_0.9.0_arm64.deb", "KeyConnect-0.9.0-arm64.AppImage"]) await expect(page.getByText(f, { exact: true })).toBeVisible();
       await page.close();
     });
   }
 
   for (const [name, ua] of [["Android", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36"],
     ["iOS", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"], ["ChromeOS", "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 Chrome/130.0 Safari/537.36"]]) {
-    test(`E4012 ${name}: no OS selected, note above the table, 9 installers`, async ({ browser }) => {
+    test(`E4012 ${name}: no OS selected, note above the table, 10 installers`, async ({ browser }) => {
       const page = await (await browser.newContext({ userAgent: ua })).newPage();
       await mockApi(page);
       await page.goto("/download");
@@ -349,22 +350,21 @@ test.describe("download page by device", () => {
       await expect(note).toBeVisible();
       const table = page.locator("#all-downloads");
       expect((await note.boundingBox())!.y).toBeLessThan((await table.boundingBox())!.y);
-      await expect(table.locator("tbody tr")).toHaveCount(9);
+      await expect(table.locator("tbody tr")).toHaveCount(10);
       await expectAccessible(page);
       await page.close();
     });
   }
 
-  test("E419 Linux verification: 6 commands with the 0.9.0 names, fingerprint, key and SHA256SUMS links", async ({ browser }) => {
+  test("E419 Linux verification: 4 commands with the 0.9.0 names, fingerprint, key and SHA256SUMS links", async ({ browser }) => {
     const page = await (await browser.newContext({ userAgent: cases[3][1] })).newPage();
     await mockApi(page);
     await page.goto("/download");
     await expect(page.getByText("Verify your download")).toBeVisible();
     const cmds = await page.locator(".copyable code").allInnerTexts();
-    const verify = cmds.filter((c) => /^(gpg|rpm) /.test(c));
-    expect(verify).toHaveLength(6);
+    const verify = cmds.filter((c) => /^gpg /.test(c));
+    expect(verify).toHaveLength(4);
     expect(verify.filter((c) => /^gpg --verify (\S+)\.asc \1$/.test(c))).toHaveLength(4);
-    expect(verify.filter((c) => /^rpm --checksig keyconnect-0\.9\.0\.(x86_64|aarch64)\.rpm$/.test(c))).toHaveLength(2);
     await expect(page.getByText("7A3C 91E2 4B0D 5F68 C1A9  2E47 D803 6B5F 19C4 E2A0")).toBeVisible();
     for (const name of ["SHA256SUMS", "Public key"]) {
       const href = (await page.getByRole("link", { name }).getAttribute("href"))!;
@@ -380,7 +380,7 @@ test.describe("download page by device", () => {
     await expect(panel).toContainText("Ana Lima · platform");
     await expect(panel.getByRole("button", { name: "Copy server address" })).toBeVisible();
     for (const [os, updates] of [["macOS", "Automatic, from this server"], ["Windows", "Automatic, from this server"],
-      ["Linux", "AppImage: Automatic, from this server. .deb and .rpm: Download new versions from this page."]]) {
+      ["Linux", "AppImage: Automatic, from this server. .deb: Download new versions from this page."]]) {
       await page.locator('[data-action="dl-os"]', { hasText: os }).click();
       await expect(panel.locator("dt:text-is('Updates') + dd")).toHaveText(updates);
     }
@@ -392,15 +392,12 @@ test.describe("release 0.9.0 on the stack", () => {
   test.skip(process.env.KC_E2E_RELEASE !== "1", "needs KC_E2E_RELEASE=1 (real 0.9.0 installer set on the stack)");
   test.use({ userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36" });
 
-  test("E419 Linux verification: 6 commands with the 0.9.0 file names, fingerprint of the served key, links 200", async ({ page, request }) => {
+  test("E419 Linux verification: 4 commands with the 0.9.0 file names, fingerprint of the served key, links 200", async ({ page, request }) => {
     await signInAs(page, undefined, "/download");
     await expect(page.getByText("Verify your download")).toBeVisible();
-    const verify = (await page.locator(".copyable code").allInnerTexts()).filter((c) => /^(gpg|rpm) /.test(c));
-    const gpg = ["x64.AppImage", "arm64.AppImage", "x64.deb", "arm64.deb"].map((s) => `KeyConnect_0.9.0_${s}`);
-    expect(verify.sort()).toEqual([
-      ...gpg.map((f) => `gpg --verify ${f}.asc ${f}`),
-      ...["x64", "arm64"].map((a) => `rpm --checksig KeyConnect_0.9.0_${a}.rpm`),
-    ].sort());
+    const verify = (await page.locator(".copyable code").allInnerTexts()).filter((c) => /^gpg /.test(c));
+    const gpg = ["KeyConnect-0.9.0-x64.AppImage", "KeyConnect-0.9.0-arm64.AppImage", "keyconnect_0.9.0_amd64.deb", "keyconnect_0.9.0_arm64.deb"];
+    expect(verify.sort()).toEqual(gpg.map((f) => `gpg --verify ${f}.asc ${f}`).sort());
     const key = await request.get((await page.getByRole("link", { name: "Public key" }).getAttribute("href"))!);
     expect(key.status()).toBe(200);
     const cols = execFileSync("gpg", ["--homedir", mkdtempSync(join(tmpdir(), "kc-gpg-")), "--batch", "--with-colons", "--import-options", "show-only", "--import"], { input: await key.body() });
@@ -409,6 +406,6 @@ test.describe("release 0.9.0 on the stack", () => {
     expect(shown.replace(/\s/g, "")).toBe(fpr);
     const sums = await request.get((await page.getByRole("link", { name: "SHA256SUMS" }).getAttribute("href"))!);
     expect(sums.status()).toBe(200);
-    expect(await sums.text()).toContain("KeyConnect_0.9.0_x64.rpm");
+    expect(await sums.text()).toContain("KeyConnect-Setup-0.9.0-x64.exe");
   });
 });

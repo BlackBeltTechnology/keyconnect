@@ -28,15 +28,16 @@ const inst = (os, arch, format, file_name, size_bytes) => ({ os, arch, format, f
 export const DOWNLOADS = { version: VERSION, gpg_fingerprint: "7A3C 91E2 4B0D 5F68 C1A9  2E47 D803 6B5F 19C4 E2A0",
   gpg_public_key_url: `/updates/${VERSION}/keyconnect-release.asc`, sha256sums_url: `/updates/${VERSION}/SHA256SUMS`,
   installers: [
-    inst("macos", "universal", "dmg", `KeyConnect-${VERSION}-universal.dmg`, 14_200_000),
-    inst("windows", "x64", "msi", `KeyConnect-${VERSION}-x64.msi`, 9_800_000),
-    inst("windows", "arm64", "msi", `KeyConnect-${VERSION}-arm64.msi`, 9_600_000),
-    inst("linux", "x64", "AppImage", `KeyConnect-${VERSION}-x86_64.AppImage`, 16_400_000),
-    inst("linux", "arm64", "AppImage", `KeyConnect-${VERSION}-aarch64.AppImage`, 16_100_000),
+    inst("macos", "arm64", "dmg", `KeyConnect-${VERSION}-arm64.dmg`, 13_900_000),
+    inst("macos", "x64", "dmg", `KeyConnect-${VERSION}-x64.dmg`, 14_200_000),
+    inst("windows", "x64", "exe", `KeyConnect-Setup-${VERSION}-x64.exe`, 9_800_000),
+    inst("windows", "arm64", "exe", `KeyConnect-Setup-${VERSION}-arm64.exe`, 9_600_000),
+    inst("windows", "x64", "zip", `KeyConnect-${VERSION}-x64-portable.zip`, 9_700_000),
+    inst("windows", "arm64", "zip", `KeyConnect-${VERSION}-arm64-portable.zip`, 9_500_000),
+    inst("linux", "x64", "AppImage", `KeyConnect-${VERSION}-x64.AppImage`, 16_400_000),
+    inst("linux", "arm64", "AppImage", `KeyConnect-${VERSION}-arm64.AppImage`, 16_100_000),
     inst("linux", "x64", "deb", `keyconnect_${VERSION}_amd64.deb`, 10_100_000),
     inst("linux", "arm64", "deb", `keyconnect_${VERSION}_arm64.deb`, 9_900_000),
-    inst("linux", "x64", "rpm", `keyconnect-${VERSION}.x86_64.rpm`, 10_300_000),
-    inst("linux", "arm64", "rpm", `keyconnect-${VERSION}.aarch64.rpm`, 10_000_000),
   ] };
 
 const MODELS = ["anthropic/claude-sonnet-4-5", "openai/gpt-5.1", "google/gemini-2.5-pro", "anthropic/claude-haiku-4-5", "kimi/k2"];

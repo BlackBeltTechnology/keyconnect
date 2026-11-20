@@ -18,29 +18,32 @@ from keyconnect_plugin.clock import OFFSET_KEY
 
 V = "0.9.0"
 FILES = {
-    f"KeyConnect_{V}_universal.dmg": b"dmg",
-    f"KeyConnect_{V}_universal.app.tar.gz": b"app",
-    f"KeyConnect_{V}_universal.app.tar.gz.sig": b"sig-mac",
-    f"KeyConnect_{V}_x64.msi": b"msi64",
-    f"KeyConnect_{V}_x64.msi.sig": b"sig-win64",
-    f"KeyConnect_{V}_arm64.msi": b"msiarm",
-    f"KeyConnect_{V}_arm64.msi.sig": b"sig-winarm",
-    f"KeyConnect_{V}_x64.AppImage": b"ai64",
-    f"KeyConnect_{V}_x64.AppImage.sig": b"sig-lin64",
-    f"KeyConnect_{V}_x64.AppImage.asc": b"gpg",
-    f"KeyConnect_{V}_arm64.AppImage": b"aiarm",
-    f"KeyConnect_{V}_arm64.AppImage.sig": b"sig-linarm",
-    f"KeyConnect_{V}_arm64.AppImage.asc": b"gpg",
-    f"KeyConnect_{V}_x64.deb": b"deb64",
-    f"KeyConnect_{V}_x64.deb.asc": b"gpg",
-    f"KeyConnect_{V}_arm64.deb": b"debarm",
-    f"KeyConnect_{V}_arm64.deb.asc": b"gpg",
-    f"KeyConnect_{V}_x64.rpm": b"rpm64",
-    f"KeyConnect_{V}_arm64.rpm": b"rpmarm",
+    f"KeyConnect-{V}-arm64.dmg": b"dmg",
+    f"KeyConnect-{V}-x64.dmg": b"dmgx64",
+    f"KeyConnect-{V}-arm64.app.tar.gz": b"app",
+    f"KeyConnect-{V}-arm64.app.tar.gz.sig": b"sig-macarm",
+    f"KeyConnect-{V}-x64.app.tar.gz": b"appx64",
+    f"KeyConnect-{V}-x64.app.tar.gz.sig": b"sig-mac64",
+    f"KeyConnect-Setup-{V}-x64.exe": b"exe64",
+    f"KeyConnect-Setup-{V}-x64.exe.sig": b"sig-win64",
+    f"KeyConnect-Setup-{V}-arm64.exe": b"exearm",
+    f"KeyConnect-Setup-{V}-arm64.exe.sig": b"sig-winarm",
+    f"KeyConnect-{V}-x64-portable.zip": b"zip64",
+    f"KeyConnect-{V}-arm64-portable.zip": b"ziparm",
+    f"KeyConnect-{V}-x64.AppImage": b"ai64",
+    f"KeyConnect-{V}-x64.AppImage.sig": b"sig-lin64",
+    f"KeyConnect-{V}-x64.AppImage.asc": b"gpg",
+    f"KeyConnect-{V}-arm64.AppImage": b"aiarm",
+    f"KeyConnect-{V}-arm64.AppImage.sig": b"sig-linarm",
+    f"KeyConnect-{V}-arm64.AppImage.asc": b"gpg",
+    f"keyconnect_{V}_amd64.deb": b"deb64",
+    f"keyconnect_{V}_amd64.deb.asc": b"gpg",
+    f"keyconnect_{V}_arm64.deb": b"debarm",
+    f"keyconnect_{V}_arm64.deb.asc": b"gpg",
     "keyconnect-gpg.asc": b"-----BEGIN PGP PUBLIC KEY BLOCK-----",
     "gpg-fingerprint.txt": b"ABCD 1234\n",
 }
-DMG = f"KeyConnect_{V}_universal.dmg"
+DMG = f"KeyConnect-{V}-arm64.dmg"
 
 
 @pytest.fixture
@@ -51,7 +54,11 @@ def env(tmp_path: Path):
         (d / name).write_bytes(data)
     import hashlib
 
-    sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {n}\n" for n, data in FILES.items() if "KeyConnect_" in n)
+    sums = "".join(
+        f"{hashlib.sha256(data).hexdigest()}  {n}\n"
+        for n, data in FILES.items()
+        if n.lower().startswith("keyconnect-") or n.startswith("keyconnect_")
+    )
     (d / "SHA256SUMS").write_text(sums)
     (tmp_path / "0.8.0").mkdir()
     (tmp_path / "0.8.0" / DMG.replace(V, "0.8.0")).write_bytes(b"old")
@@ -90,20 +97,21 @@ def _path(url: str) -> str:
     return f"{u.path}?{u.query}"
 
 
-def test_downloads_lists_the_nine_installers_with_signed_urls(env):
+def test_downloads_lists_the_ten_installers_with_signed_urls(env):
     client, _, _ = env
     body = client.get("/api/web/downloads").json()
     assert body["version"] == V
     kinds = sorted((i["os"], i["arch"], i["format"]) for i in body["installers"])
     assert kinds == sorted(
-        [("macos", "universal", "dmg"), ("windows", "x64", "msi"), ("windows", "arm64", "msi")]
-        + [("linux", a, f) for a in ("x64", "arm64") for f in ("AppImage", "deb", "rpm")]
+        [("macos", a, "dmg") for a in ("x64", "arm64")]
+        + [("windows", a, f) for a in ("x64", "arm64") for f in ("exe", "zip")]
+        + [("linux", a, f) for a in ("x64", "arm64") for f in ("AppImage", "deb")]
     )
-    dmg = next(i for i in body["installers"] if i["format"] == "dmg")
+    dmg = next(i for i in body["installers"] if i["format"] == "dmg" and i["arch"] == "arm64")
     assert dmg["url"].startswith(f"https://kc.test/downloads/{V}/{DMG}?expires=") and "&sig=" in dmg["url"]
     assert dmg["size_bytes"] == 3 and len(dmg["sha256"]) == 64 and dmg["signature_url"] is None
     deb = next(i for i in body["installers"] if i["format"] == "deb" and i["arch"] == "arm64")
-    assert deb["signature_url"] and f"/downloads/{V}/KeyConnect_{V}_arm64.deb.asc?" in deb["signature_url"]
+    assert deb["signature_url"] and f"/downloads/{V}/keyconnect_{V}_arm64.deb.asc?" in deb["signature_url"]
     assert body["gpg_fingerprint"] == "ABCD 1234"
     assert body["gpg_public_key_url"] == f"https://kc.test/updates/{V}/keyconnect-gpg.asc"
     assert body["sha256sums_url"] == f"https://kc.test/updates/{V}/SHA256SUMS"
@@ -128,7 +136,7 @@ def test_tampered_signed_urls_refused(env):
     path, query = url.split("?")
     expires = int(query.split("expires=")[1].split("&")[0])
     variants = [
-        url.replace(DMG, f"KeyConnect_{V}_x64.msi"),
+        url.replace(DMG, f"KeyConnect-Setup-{V}-x64.exe"),
         url.replace(f"/{V}/", "/0.8.0/").replace(DMG, DMG.replace(V, "0.8.0")),
         url.replace(f"expires={expires}", f"expires={expires + 3600}"),
         url.replace(f"/downloads/{V}/", f"/downloads/{V}/../0.8.0/"),  # the cleaned path names another file
@@ -154,14 +162,17 @@ def test_update_manifest_public_with_own_urls(env):
         "linux-aarch64",
     }
     assert m["platforms"]["linux-aarch64"]["signature"] == "sig-linarm"
+    assert m["platforms"]["darwin-x86_64"]["signature"] == "sig-mac64"
+    assert m["platforms"]["windows-aarch64"]["url"] == f"https://kc.test/updates/{V}/KeyConnect-Setup-{V}-arm64.exe"
     for p in m["platforms"].values():
         assert p["url"].startswith(f"https://kc.test/updates/{V}/")
     r = client.get(urlsplit(m["platforms"]["linux-x86_64"]["url"]).path)
     assert r.status_code == 200 and r.content == b"ai64"
-    assert client.get(f"/updates/{V}/KeyConnect_{V}_x64.AppImage.sig").content == b"sig-lin64"
+    assert client.get(f"/updates/{V}/KeyConnect-{V}-x64.AppImage.sig").content == b"sig-lin64"
     assert client.get(f"/updates/{V}/SHA256SUMS").status_code == 200
     assert client.get(f"/updates/{V}/{DMG}").status_code == 404  # installers only through signed URLs
-    assert client.get(f"/updates/{V}/KeyConnect_{V}_x64.deb").status_code == 404
+    assert client.get(f"/updates/{V}/keyconnect_{V}_amd64.deb").status_code == 404
+    assert client.get(f"/updates/{V}/KeyConnect-{V}-x64-portable.zip").status_code == 404
     assert client.get("/updates/0.7.0/x.AppImage").status_code == 404
 
 

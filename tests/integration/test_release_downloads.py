@@ -15,13 +15,16 @@ from kcstack import PROXY, ROOT
 from test_websec_bff import Browser, admin, desktop_token, group, user  # noqa: F401 (fixtures)
 
 V = "dev"  # KEYCONNECT_VERSION of the test stack's keyconnect-api
-P = f"KeyConnect_{V}_"
-FILES = [f"{P}universal.dmg", f"{P}universal.app.tar.gz", f"{P}universal.app.tar.gz.sig", "SHA256SUMS"]
-FILES += [f"{P}{a}.{f}" for a in ("x64", "arm64") for f in ("msi", "AppImage", "deb", "rpm")]
-FILES += [f"{P}{a}.{f}.sig" for a in ("x64", "arm64") for f in ("msi", "AppImage")]
-FILES += [f"{P}{a}.{f}.asc" for a in ("x64", "arm64") for f in ("AppImage", "deb")] + ["keyconnect-gpg.asc"]
+ARCHES = ("x64", "arm64")
+UPDATES = [f"KeyConnect-{V}-{a}.{f}" for a in ARCHES for f in ("app.tar.gz", "AppImage")]
+UPDATES += [f"KeyConnect-Setup-{V}-{a}.exe" for a in ARCHES]
+DEBS = [f"keyconnect_{V}_{a}.deb" for a in ("amd64", "arm64")]
+FILES = [f"KeyConnect-{V}-{a}.{f}" for a in ARCHES for f in ("dmg", "app.tar.gz", "AppImage")] + ["SHA256SUMS"]
+FILES += [f"KeyConnect-Setup-{V}-{a}.exe" for a in ARCHES] + [f"KeyConnect-{V}-{a}-portable.zip" for a in ARCHES]
+FILES += DEBS + [f"{u}.sig" for u in UPDATES]
+FILES += [f"{n}.asc" for n in DEBS + [f"KeyConnect-{V}-{a}.AppImage" for a in ARCHES]] + ["keyconnect-gpg.asc"]
 BUSYBOX = "busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
-DMG = f"{P}universal.dmg"
+DMG = f"KeyConnect-{V}-arm64.dmg"
 
 
 def volume() -> str:
@@ -75,7 +78,7 @@ def test_tampered_signed_urls_refused(release, user):  # noqa: F811
     url = _dmg_url(b)
     exp = urlsplit(url).query.split("expires=")[1].split("&")[0]
     variants = [
-        url.replace(DMG, f"{P}x64.msi"),
+        url.replace(DMG, f"KeyConnect-Setup-{V}-x64.exe"),
         url.replace(f"/downloads/{V}/", "/downloads/0.8.0/"),
         url.replace(f"expires={exp}", f"expires={int(exp) + 3600}"),
         url.replace(f"/downloads/{V}/", f"/downloads/{V}/../../updates/{V}/"),
@@ -96,8 +99,8 @@ def test_public_manifest_and_update_files(release):
     for p in m["platforms"].values():
         assert p["url"].startswith(f"{PROXY}/updates/{V}/")
     ai = httpx.get(m["platforms"]["linux-x86_64"]["url"])
-    assert ai.status_code == 200 and ai.content == f"{P}x64.AppImage".encode()
-    assert m["platforms"]["linux-x86_64"]["signature"] == f"{P}x64.AppImage.sig"
+    assert ai.status_code == 200 and ai.content == f"KeyConnect-{V}-x64.AppImage".encode()
+    assert m["platforms"]["linux-x86_64"]["signature"] == f"KeyConnect-{V}-x64.AppImage.sig"
     assert httpx.get(f"{PROXY}/updates/{V}/{DMG}").status_code == 404
     for path, status in (("/healthz", 200), ("/api/web/me", 401), ("/api/web/nope", 404)):
         r = httpx.get(PROXY + path)
@@ -140,7 +143,7 @@ def test_installers_init_replaces_exactly_one_version(stack):
     tag = f"kc-release-test-installers:{os.getpid()}"
     subprocess.run(["docker", "volume", "create", vol], check=True, capture_output=True)
     try:
-        build = f"FROM {BUSYBOX}\nRUN mkdir /installers && cd /installers && echo a > {P.replace(V, '0.9.0')}x64.deb"
+        build = f"FROM {BUSYBOX}\nRUN mkdir /installers && cd /installers && echo a > keyconnect_0.9.0_amd64.deb"
         build += " && echo b > SHA256SUMS\n"
         subprocess.run(
             ["docker", "build", "-q", "-t", tag, "-"], input=build, check=True, capture_output=True, text=True
@@ -152,7 +155,7 @@ def test_installers_init_replaces_exactly_one_version(stack):
         )
         subprocess.run(["docker", "run", "--rm", "-v", f"{vol}:/downloads", tag, *command], check=True)
         listing = sh("cd /downloads && find . -type f | sort && cat 0.8.0/keep.deb", vol).split()
-        assert listing == ["./0.8.0/keep.deb", "./0.9.0/KeyConnect_0.9.0_x64.deb", "./0.9.0/SHA256SUMS", "old"]
+        assert listing == ["./0.8.0/keep.deb", "./0.9.0/keyconnect_0.9.0_amd64.deb", "./0.9.0/SHA256SUMS", "old"]
     finally:
         subprocess.run(["docker", "volume", "rm", "-f", vol], capture_output=True, check=False)
         subprocess.run(["docker", "rmi", "-f", tag], capture_output=True, check=False)

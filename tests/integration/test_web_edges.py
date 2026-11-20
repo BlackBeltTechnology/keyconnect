@@ -105,7 +105,7 @@ def release(stack):
 
 def test_e418_download_list_is_exactly_the_current_versions_installers(groups, make_user, release):
     """11.16 (E418): `downloads` holds 0.8.0 and 0.9.0, KEYCONNECT_VERSION=0.9.0: "All downloads" lists exactly
-    the 9 installers of 0.9.0, each size equals the file's byte size, no 0.8.0 file appears."""
+    the 10 installers of 0.9.0, each size equals the file's byte size, no 0.8.0 file appears."""
     b = signed_in(make_user(groups["platform"]))
     r = b.get("/api/web/downloads")
     assert r.status_code == 200, r.text

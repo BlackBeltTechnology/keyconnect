@@ -1372,7 +1372,6 @@
         "properties": {
           "arch": {
             "enum": [
-              "universal",
               "x64",
               "arm64"
             ],
@@ -1386,10 +1385,10 @@
           "format": {
             "enum": [
               "dmg",
-              "msi",
+              "exe",
+              "zip",
               "AppImage",
-              "deb",
-              "rpm"
+              "deb"
             ],
             "title": "Format",
             "type": "string"

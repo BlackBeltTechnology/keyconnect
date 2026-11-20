@@ -2,8 +2,8 @@
 
 Bundles at 0.9.0 and 0.9.1 signed with a throwaway updater key, plain http allowed (test builds only), under
 `KC_UPDATE_BUNDLES` (default /tmp/kc-desktop-update): `mac/` from `client/scripts/update-bundles.sh <dir>/mac app`,
-`linux/` from `client/scripts/linux-update-bundles.sh` (AppImage, .deb, .rpm, built in the spike 2.15 image),
-`win/` from `update-bundles.sh <dir>/win msi` on Windows. A case skips when its bundles, OS or image are missing.
+`linux/` from `client/scripts/linux-update-bundles.sh` (AppImage, .deb, built in the spike 2.15 image),
+`win/` from `update-bundles.sh <dir>/win nsis` on Windows. A case skips when its bundles, OS or image are missing.
 
 The module recreates keyconnect-api with `KEYCONNECT_VERSION=0.9.1` and copies the 0.9.1 update files into the
 slot's `downloads` volume under the release names, so the real `/updates/latest.json` offers them. The installed
@@ -15,6 +15,7 @@ host so the manifest's `http://localhost` URLs work, and every request the app s
 
 import json
 import os
+import platform
 import plistlib
 import shutil
 import subprocess
@@ -33,7 +34,7 @@ NEW = "0.9.1"
 BUNDLES = Path(os.environ.get("KC_UPDATE_BUNDLES", "/tmp/kc-desktop-update"))
 MAC, LINUX, WIN = BUNDLES / "mac", BUNDLES / "linux", BUNDLES / "win"
 PORT = urlsplit(PROXY).port or 80
-LINUX_IMAGES = {"appimage": "kc-tauri-spike-linux", "deb": "kc-tauri-spike-linux", "rpm": "kc-tauri-spike-fedora"}
+LINUX_IMAGES = {"appimage": "kc-tauri-spike-linux", "deb": "kc-tauri-spike-linux"}
 
 
 def _compose(*args: str, cmd: list[str] = COMPOSE) -> None:
@@ -52,12 +53,12 @@ def _arch(name: str) -> str:
 def update_files() -> dict[str, Path]:
     """Release name -> local 0.9.1 file, for every platform whose bundles were built."""
     files: dict[str, Path] = {}
-    if tar := _one(MAC / NEW, "*.app.tar.gz"):
-        files[f"KeyConnect_{NEW}_universal.app.tar.gz"] = tar
+    if tar := _one(MAC / NEW, "*.app.tar.gz"):  # built for this Mac's architecture
+        files[f"KeyConnect-{NEW}-{_arch(platform.machine())}.app.tar.gz"] = tar
     if appimage := _one(LINUX / NEW, "*.AppImage"):
-        files[f"KeyConnect_{NEW}_{_arch(appimage.name)}.AppImage"] = appimage
-    if msi := _one(WIN / NEW, "*.msi"):
-        files[f"KeyConnect_{NEW}_{_arch(msi.name)}.msi"] = msi
+        files[f"KeyConnect-{NEW}-{_arch(appimage.name)}.AppImage"] = appimage
+    if setup := _one(WIN / NEW, "*-setup.exe"):
+        files[f"KeyConnect-Setup-{NEW}-{_arch(setup.name)}.exe"] = setup
     for name, path in list(files.items()):
         files[f"{name}.sig"] = path.with_name(path.name + ".sig")
     return files
@@ -116,7 +117,7 @@ def check(binary: Path, token: str | None = None, timeout: float = 180) -> dict:
 def linux(mode: str, token: str | None = None) -> dict:
     """Runs desktop_update_linux.sh; returns RESULT1/RESULT2 (dicts), SHA0/SHA1, REQ (paths), ERR (lines)."""
     image = LINUX_IMAGES[mode]
-    if not _one(LINUX / "0.9.0", {"appimage": "*.AppImage", "deb": "*.deb", "rpm": "*.rpm"}[mode]):
+    if not _one(LINUX / "0.9.0", {"appimage": "*.AppImage", "deb": "*.deb"}[mode]):
         pytest.skip(f"no Linux {mode} bundle under {LINUX} (client/scripts/linux-update-bundles.sh)")
     if subprocess.run(["docker", "image", "inspect", image], capture_output=True, check=False).returncode:
         pytest.skip(f"docker image {image} missing (tests/spikes/tauri/linux)")
@@ -157,7 +158,7 @@ def _mac_bin(app: Path) -> Path:
     return app / "Contents/MacOS/keyconnect-desktop"
 
 
-# ---------- 12.35 (E477): .app, .msi, AppImage install 0.9.1; .deb/.rpm only tell ----------
+# ---------- 12.35 (E477): .app, NSIS, AppImage install 0.9.1; .deb only tells ----------
 
 
 def test_macos_app_installs_update(offered, tmp_path):
@@ -182,9 +183,9 @@ def test_appimage_installs_update(offered):
     assert any(p.startswith(f"/updates/{NEW}/") and p.endswith(".AppImage") for p in out["REQ"]), out["REQ"]
 
 
-@pytest.mark.parametrize("mode", ["deb", "rpm"])
-def test_deb_rpm_show_notice_and_download_nothing(offered, mode):
-    """E477 (12.35), .deb/.rpm at 0.9.0: "Update available, download from the Desktop app page", 0 update files."""
+@pytest.mark.parametrize("mode", ["deb"])
+def test_deb_shows_notice_and_downloads_nothing(offered, mode):
+    """E477 (12.35), .deb at 0.9.0: "Update available, download from the Desktop app page", 0 update files."""
     out = linux(mode)
     for key in ("RESULT1", "RESULT2"):
         r = out.get(key, {})
@@ -196,17 +197,17 @@ def test_deb_rpm_show_notice_and_download_nothing(offered, mode):
     assert not [p for p in out["REQ"] if p.startswith(f"/updates/{NEW}/")], out["REQ"]
 
 
-def test_windows_msi_installs_update(offered):
-    """E477 (12.35), Windows .msi at 0.9.0: the updater installs 0.9.1 (runs on a Windows runner only)."""
+def test_windows_nsis_installs_update(offered):
+    """E477 (12.35), Windows NSIS install at 0.9.0: the updater installs 0.9.1 (runs on a Windows runner only)."""
     if sys.platform != "win32":
-        pytest.skip("Windows .msi case runs on Windows")
-    msi = _one(WIN / "0.9.0", "*.msi")
-    if not msi:
+        pytest.skip("Windows NSIS case runs on Windows")
+    setup = _one(WIN / "0.9.0", "*-setup.exe")
+    if not setup:
         pytest.skip(f"no Windows bundle under {WIN}")
-    subprocess.run(["msiexec", "/i", str(msi), "/qn"], check=True)
+    subprocess.run([str(setup), "/S"], check=True)
     roots = [Path(os.environ.get(v, "")) for v in ("ProgramFiles", "LOCALAPPDATA")]
     exe = next(p for r in roots for p in r.glob("**/KeyConnect/keyconnect-desktop.exe"))
-    subprocess.run([str(exe), "--update-check", PROXY], timeout=180, check=False)  # exits into msiexec
+    subprocess.run([str(exe), "--update-check", PROXY], timeout=180, check=False)  # exits into the NSIS installer
     assert wait_until(lambda: check(exe)["version"] == NEW, 180, 5)
     assert check(exe)["result"] == "none"
 

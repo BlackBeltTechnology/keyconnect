@@ -6,9 +6,11 @@
 - `/api/web/downloads`: the installer set of the current version with fresh signed URLs (browser class).
 
 Files come from `KEYCONNECT_DOWNLOADS_DIR/<version>/` (filled by `installers-init` from the keyconnect-installers
-image). Names are set by the release workflow: `KeyConnect_<version>_<arch>.<format>`, arch `universal` (macOS),
-`x64`, `arm64`; update files `.app.tar.gz` (macOS), `.msi`, `.AppImage`, each with `<file>.sig`; detached GPG
-signatures `<file>.asc` (.deb, AppImage); `SHA256SUMS`, `keyconnect-gpg.asc`, `gpg-fingerprint.txt`.
+image). Names are set by the release workflow (product-prefixed, versioned, arch-tagged; arch `x64` or `arm64`):
+`KeyConnect-<v>-<arch>.dmg`, `KeyConnect-Setup-<v>-<arch>.exe` (NSIS), `KeyConnect-<v>-<arch>-portable.zip`,
+`KeyConnect-<v>-<arch>.AppImage`, `keyconnect_<v>_<amd64|arm64>.deb`; update files `KeyConnect-<v>-<arch>.app.tar.gz`
+(macOS), the Setup.exe and the AppImage, each with `<file>.sig`; detached GPG signatures `<file>.asc` (.deb,
+AppImage); `SHA256SUMS`, `keyconnect-gpg.asc`, `gpg-fingerprint.txt`.
 """
 
 import base64
@@ -30,22 +32,38 @@ from ..security import runtime
 router = APIRouter(tags=["releases"], responses=ERROR_RESPONSES)
 
 URL_TTL_S = 300
-_INSTALLER = re.compile(
-    r"^KeyConnect_(?P<v>[0-9A-Za-z.+-]+)_(?P<arch>universal|x64|arm64)\.(?P<fmt>dmg|msi|AppImage|deb|rpm)$"
+_VER = r"(?P<v>[0-9A-Za-z.+-]+?)"
+_INSTALLERS = (  # (pattern, format); arch group `a`
+    (re.compile(rf"^KeyConnect-{_VER}-(?P<a>x64|arm64)\.dmg$"), "dmg"),
+    (re.compile(rf"^KeyConnect-Setup-{_VER}-(?P<a>x64|arm64)\.exe$"), "exe"),
+    (re.compile(rf"^KeyConnect-{_VER}-(?P<a>x64|arm64)-portable\.zip$"), "zip"),
+    (re.compile(rf"^KeyConnect-{_VER}-(?P<a>x64|arm64)\.AppImage$"), "AppImage"),
+    (re.compile(rf"^keyconnect_{_VER}_(?P<a>amd64|arm64)\.deb$"), "deb"),
 )
-_UPDATE = re.compile(r"^KeyConnect_[0-9A-Za-z.+-]+_(universal\.app\.tar\.gz|(x64|arm64)\.(msi|AppImage))(\.sig)?$")
+_UPDATE = re.compile(
+    r"^(?:KeyConnect-[0-9A-Za-z.+-]+?-(?:x64|arm64)\.(?:app\.tar\.gz|AppImage)"
+    r"|KeyConnect-Setup-[0-9A-Za-z.+-]+?-(?:x64|arm64)\.exe)(?:\.sig)?$"
+)
 _PUBLIC_EXTRA = {"SHA256SUMS", "keyconnect-gpg.asc"}
 _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+-]*$")
-_OS = {"dmg": "macos", "msi": "windows", "AppImage": "linux", "deb": "linux", "rpm": "linux"}
-# Tauri v2 platform keys -> update file suffix (the macOS universal bundle serves both architectures).
+_OS = {"dmg": "macos", "exe": "windows", "zip": "windows", "AppImage": "linux", "deb": "linux"}
+# Tauri v2 platform keys -> update file name for version v.
 _PLATFORMS = {
-    "darwin-aarch64": "universal.app.tar.gz",
-    "darwin-x86_64": "universal.app.tar.gz",
-    "windows-x86_64": "x64.msi",
-    "windows-aarch64": "arm64.msi",
-    "linux-x86_64": "x64.AppImage",
-    "linux-aarch64": "arm64.AppImage",
+    "darwin-aarch64": "KeyConnect-{v}-arm64.app.tar.gz",
+    "darwin-x86_64": "KeyConnect-{v}-x64.app.tar.gz",
+    "windows-x86_64": "KeyConnect-Setup-{v}-x64.exe",
+    "windows-aarch64": "KeyConnect-Setup-{v}-arm64.exe",
+    "linux-x86_64": "KeyConnect-{v}-x64.AppImage",
+    "linux-aarch64": "KeyConnect-{v}-arm64.AppImage",
 }
+
+
+def _installer(name: str) -> tuple[str, str, str] | None:
+    """(version, arch x64|arm64, format) of a release installer name, else None."""
+    for rx, fmt in _INSTALLERS:
+        if m := rx.match(name):
+            return m["v"], "x64" if m["a"] == "amd64" else m["a"], fmt
+    return None
 
 
 class UpdatePlatform(BaseModel):
@@ -64,8 +82,8 @@ class UpdateManifest(BaseModel):
 
 class Installer(BaseModel):
     os: Literal["macos", "windows", "linux"]
-    arch: Literal["universal", "x64", "arm64"]
-    format: Literal["dmg", "msi", "AppImage", "deb", "rpm"]
+    arch: Literal["x64", "arm64"]
+    format: Literal["dmg", "exe", "zip", "AppImage", "deb"]
     file_name: str
     size_bytes: int
     sha256: str
@@ -128,8 +146,8 @@ def update_manifest() -> UpdateManifest:
     d = _release_dir(s.version)
     platforms: dict[str, UpdatePlatform] = {}
     newest = 0.0
-    for key, suffix in _PLATFORMS.items():
-        name = f"KeyConnect_{s.version}_{suffix}"
+    for key, pattern in _PLATFORMS.items():
+        name = pattern.format(v=s.version)
         if d is None or not (d / name).is_file() or not (d / f"{name}.sig").is_file():
             continue
         sig = d / f"{name}.sig"
@@ -171,15 +189,15 @@ async def downloads(who: WebUser) -> Downloads:
         fp = d / "gpg-fingerprint.txt"
         fingerprint = fp.read_text().strip() if fp.is_file() else ""
         for f in sorted(d.iterdir()):
-            m = _INSTALLER.match(f.name)
-            if not m or m["v"] != s.version:
+            m = _installer(f.name)
+            if not m or m[0] != s.version:
                 continue
-            fmt = m["fmt"]
+            _, arch, fmt = m
             asc = d / f"{f.name}.asc"
             installers.append(
                 Installer(
                     os=_OS[fmt],  # type: ignore[arg-type]
-                    arch=m["arch"],  # type: ignore[arg-type]
+                    arch=arch,  # type: ignore[arg-type]
                     format=fmt,  # type: ignore[arg-type]
                     file_name=f.name,
                     size_bytes=f.stat().st_size,

@@ -18,14 +18,12 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  REGISTRY: ghcr.io/${{ github.repository_owner }}
-
 jobs:
   prepare:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
+      registry: ${{ steps.v.outputs.registry }}  # ghcr.io/<owner>, lower case (the org name has capitals)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: v
@@ -33,6 +31,7 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "bad tag $GITHUB_REF_NAME"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
       - name: Enterprise scan (no LiteLLM enterprise imports in the plugin)
         run: python3 .github/scripts/enterprise_scan.py server/plugin/src
 
@@ -76,7 +75,7 @@ jobs:
       matrix:
         name: [api, litellm, keycloak, backup]
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/keyconnect-${{ matrix.name }}:${{ needs.prepare.outputs.version }}
+      IMAGE: ${{ needs.prepare.outputs.registry }}/keyconnect-${{ matrix.name }}:${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
@@ -193,6 +192,7 @@ jobs:
       id-token: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      REGISTRY: ${{ needs.prepare.outputs.registry }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 0 }
@@ -241,7 +241,7 @@ jobs:
             echo "- Windows Setup.exe and portable .zip (x64, arm64): $win"
             echo "- Linux AppImage and .deb (x64, arm64): $linux"
             echo "- Update files carry Tauri updater signatures (.sig); every file is listed in SHA256SUMS"
-            echo "- Images: ghcr.io/${GITHUB_REPOSITORY_OWNER}/keyconnect-{api,litellm,keycloak,backup,installers}:$VERSION, cosign keyless"
+            echo "- Images: $REGISTRY/keyconnect-{api,litellm,keycloak,backup,installers}:$VERSION, cosign keyless"
           } >> notes.md
       - name: GitHub release
         env:

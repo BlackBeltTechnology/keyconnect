@@ -42,7 +42,10 @@ Design and requirements: `openspec/changes/build-keyconnect-gateway/`; work pack
 
 ## Releases
 
-A `v<version>` tag runs `.github/workflows/release.yml`: dependency audit, multi-arch images signed with cosign,
-desktop installers for macOS (universal, notarized), Windows x64/ARM64 (signed) and Linux x64/arm64 (AppImage,
-.deb, .rpm with GPG signatures), Tauri update signatures, `SHA256SUMS`, and the `keyconnect-installers` image the
-server serves them from. LiteLLM updates arrive as Renovate pull requests gated by recorded and live conformance.
+A `v<version>` tag runs `.github/workflows/release.yml`: dependency audit, recorded conformance, multi-arch images
+signed with cosign, desktop installers from `.github/workflows/_desktop-build.yml` on 6 native runners (macOS .dmg
+arm64/x64, Windows NSIS Setup.exe + portable .zip x64/ARM64, Linux AppImage + .deb x64/arm64; signed and notarized
+where the signing secrets exist, otherwise published as unsigned), Tauri update signatures, `SHA256SUMS`, and the
+`keyconnect-installers` image the server serves them from; a successful release triggers `deploy.yml`. Unsigned
+test builds of any commit: Actions > ci-desktop > Run workflow. LiteLLM updates arrive as Renovate pull requests
+gated by recorded and live conformance.

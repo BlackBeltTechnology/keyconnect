@@ -498,7 +498,7 @@ When the server cannot be reached, Sign out SHALL forget the tokens locally and 
 - **THEN** the wizard shows at once, no token remains on the computer, and after the server returns the offline session is revoked
 
 ### Requirement: App self-update
-The app SHALL update itself with the Tauri updater from the server it is connected to on macOS, Windows and AppImage, using the update manifest URL of that server set at runtime and installing only an update file (macOS `.app.tar.gz`, Windows `.msi`, AppImage) whose Tauri `.sig` signature verifies against the public key built into the app (release-deployment). Installs from .deb or .rpm MUST NOT self-update and SHALL show "Update available, download from the Desktop app page".
+The app SHALL update itself with the Tauri updater from the server it is connected to on macOS, Windows and AppImage, using the update manifest URL of that server set at runtime and installing only an update file (macOS `.app.tar.gz`, Windows NSIS Setup.exe, AppImage) whose Tauri `.sig` signature verifies against the public key built into the app (release-deployment). Installs from .deb MUST NOT self-update and SHALL show "Update available, download from the Desktop app page".
 
 #### Scenario: AppImage update
 - **WHEN** the server offers 0.9.1 with a valid signature and the AppImage at 0.9.0 checks for updates
@@ -547,14 +547,18 @@ The app SHALL default to the System theme: light or dark from the OS, and high c
 - **THEN** the high contrast theme applies and stays after the app restarts
 
 ### Requirement: Desktop verification split
-CI SHALL build and sign the app for every platform, run a startup smoke test of each build, and test the bundled web view in a browser. Tray, popover and system notification behaviour SHALL be verified with a manual checklist on macOS, Windows and Linux before each release.
+CI SHALL build the app for every platform, sign it where the signing secrets exist (release-deployment "Signed installers"), run a startup smoke test and the package checks of each build, and test the bundled web view in a browser. Tray, popover and system notification behaviour SHALL be verified with a manual checklist on macOS, Windows and Linux before each release.
 
 #### Scenario: Release checklist
 - **WHEN** a release candidate is built
-- **THEN** CI reports build, signing and startup smoke results per platform and the release is blocked until the per-OS tray and notification checklist is signed off
+- **THEN** CI reports build, signing status, startup smoke and package check results per platform and the release is blocked until the per-OS tray and notification checklist is signed off
+
+#### Scenario: Package checks
+- **WHEN** CI has built the installers of a release candidate
+- **THEN** each macOS app passes `codesign --verify --deep --strict`, declares a minimum macOS no higher than 11 and starts from its DMG; the AppImage and .deb start on Ubuntu 22.04; the Windows Setup.exe installs silently with the KeyConnect name and version, starts, uninstalls cleanly and upgrades an install of the previous release
 
 ### Requirement: Screens not drawn in the mockup
-Screens the specs define but the app mockup does not draw SHALL follow the spec text and reuse the mockup's components and tokens (D13 exceptions): the port-busy message, the .deb and .rpm update message, the version mismatch message, the weekly budget and fee fields, "Usage unknown, shared use paused", the ask-limit messages, "Paused by an admin" and the device label field. Mockup data rows no spec defines are illustrative only.
+Screens the specs define but the app mockup does not draw SHALL follow the spec text and reuse the mockup's components and tokens (D13 exceptions): the port-busy message, the .deb update message, the version mismatch message, the weekly budget and fee fields, "Usage unknown, shared use paused", the ask-limit messages, "Paused by an admin" and the device label field. Mockup data rows no spec defines are illustrative only.
 
 #### Scenario: Version mismatch screen
 - **WHEN** the app shows "Your server and app versions don't match"

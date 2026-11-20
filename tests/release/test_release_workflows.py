@@ -206,7 +206,8 @@ def test_previous_release_api_runs_on_the_new_schema():
     readable, and no earlier tag means an explicit skip notice, not a silent pass."""
     job = load("ci.yml")["jobs"]["stack"]
     assert job["permissions"] == {"contents": "read", "packages": "read"}
-    assert job["steps"][0]["with"]["fetch-depth"] == 0
+    checkout = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["fetch-depth"] == 0
     names = [s.get("name", "") for s in job["steps"]]
     step = job["steps"][names.index("Previous release keyconnect-api on this schema (expand/contract)")]
     assert names.index("L2 integration") < names.index(step["name"]) < names.index("L3 e2e")
@@ -241,3 +242,20 @@ def test_desktop_build_refuses_an_empty_updater_pubkey():
     assert check < run.index("tauri build")
     conf = json.loads((ROOT / "client/src-tauri/tauri.conf.json").read_text())
     assert conf["plugins"]["updater"]["pubkey"].strip()
+
+
+def test_deploy_follows_a_successful_release_in_production_and_verifies_images():
+    """release-deployment "Deploy after release": deploy.yml runs after a successful `release` run or by hand, in the
+    protected `production` environment, verifies every release image's cosign signature by digest against this
+    repository's release.yml identity; the Hetzner rollout is a TODO that writes its summary and succeeds."""
+    wf = load("deploy.yml")
+    on = triggers(wf)
+    assert on["workflow_run"] == {"workflows": ["release"], "types": ["completed"]}
+    assert "version" in on["workflow_dispatch"]["inputs"]
+    job = wf["jobs"]["deploy"]
+    assert job["environment"] == "production"
+    assert "workflow_run.conclusion == 'success'" in job["if"]
+    text = yaml.safe_dump(job)
+    assert "cosign verify --certificate-identity" in text and "release.yml@refs/tags/v" in text
+    assert all(n in text for n in ("api", "litellm", "keycloak", "backup", "installers"))
+    assert "Deploy to Hetzner: not configured (TODO)" in text and "cosign sign" not in text

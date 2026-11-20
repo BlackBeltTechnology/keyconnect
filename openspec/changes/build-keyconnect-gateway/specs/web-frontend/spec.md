@@ -141,15 +141,19 @@ The Desktop app page SHALL preselect the visitor's operating system, offer a mac
 
 #### Scenario: Windows visitor
 - **WHEN** a user on Windows opens the Desktop app page
-- **THEN** Windows is preselected, "Download for Windows" downloads the x64 .msi and a link offers the ARM64 .msi
+- **THEN** Windows is preselected, "Download for Windows" downloads the x64 Setup.exe and a link offers the ARM64 Setup.exe
 
 #### Scenario: Linux visitor
 - **WHEN** a user on Linux opens the Desktop app page
-- **THEN** "Download for Linux" downloads the x86_64 AppImage and the page lists the .deb, .rpm and arm64 files
+- **THEN** "Download for Linux" downloads the x86_64 AppImage and the page lists the .deb and arm64 files
+
+#### Scenario: Mac visitor
+- **WHEN** a user on macOS opens the Desktop app page (browsers report "Intel" on Apple silicon too)
+- **THEN** "Download for macOS" downloads the Apple silicon (arm64) .dmg and a link offers the Intel (x64) .dmg
 
 #### Scenario: Every installer listed
 - **WHEN** the user views "All downloads"
-- **THEN** the table lists the macOS .dmg, the x64 and ARM64 .msi files, and the AppImage, .deb and .rpm for both x86_64 and arm64
+- **THEN** the table lists the macOS .dmg for arm64 and x64, the Windows Setup.exe and portable .zip for x64 and ARM64, and the AppImage and .deb for both x86_64 and arm64 (10 files)
 
 #### Scenario: Signed download link
 - **WHEN** a signed-in user clicks Download for the 0.9.0 macOS .dmg
@@ -164,15 +168,15 @@ When the visitor's operating system is not macOS, Windows or Linux, the Desktop 
 - **THEN** no OS is preselected, the note "not available for this device" is shown and the table lists every installer
 
 ### Requirement: Linux signature verification on the download page
-The Desktop app page SHALL show the GPG public key fingerprint used to sign the Linux installers, a link to the public key and the `SHA256SUMS` file, and a one-line verification command for each Linux format: `gpg --verify` against the detached `.asc` for .deb and AppImage, and `rpm --checksig` for .rpm. The mockup's single checksum command is replaced by these (exception to the mockup).
+The Desktop app page SHALL show the GPG public key fingerprint used to sign the Linux installers, a link to the public key and the `SHA256SUMS` file, and a one-line verification command for each Linux file that has a detached signature: `gpg --verify` against its `.asc` (.deb and AppImage). The mockup's single checksum command is replaced by these (exception to the mockup).
 
 #### Scenario: Verify a .deb
 - **WHEN** a Linux user opens "All downloads"
 - **THEN** the page shows the GPG key fingerprint and a command that checks the .deb against its detached signature
 
-#### Scenario: Verify an .rpm
+#### Scenario: Verify an AppImage
 - **WHEN** a Linux user views the verification commands
-- **THEN** the .rpm line uses `rpm --checksig` with the 0.9.0 .rpm file name
+- **THEN** the AppImage line is `gpg --verify KeyConnect-0.9.0-x64.AppImage.asc KeyConnect-0.9.0-x64.AppImage`
 
 ### Requirement: Open in app carries only the server address
 "Open in app" on the Desktop app page SHALL open the link `keyconnect://open?server=https://<server>` and carry nothing else: no code, token or user identity. The desktop app then signs in on its own (desktop-client).
@@ -182,11 +186,11 @@ The Desktop app page SHALL show the GPG public key fingerprint used to sign the 
 - **THEN** the browser opens `keyconnect://open?server=https://keyconnect.example.com` and the link contains no code or token
 
 ### Requirement: Connect to this server panel
-The Desktop app page SHALL show a "Connect to this server" panel with the server address and a copy button, the signed-in user and group, and update information: "Updates: Automatic, from this server" for macOS, Windows and AppImage, and "Download new versions from this page" for .deb and .rpm.
+The Desktop app page SHALL show a "Connect to this server" panel with the server address and a copy button, the signed-in user and group, and update information: "Updates: Automatic, from this server" for macOS, Windows and AppImage, and "Download new versions from this page" for .deb.
 
 #### Scenario: Linux package update note
 - **WHEN** the Linux switch is selected
-- **THEN** the panel says AppImage updates automatically and .deb and .rpm are updated from this page
+- **THEN** the panel says AppImage updates automatically and .deb is updated from this page
 
 ### Requirement: Shared metrics header
 Every metrics tab SHALL start with the same header: title and description, time range (1h, 24h, 7d, 30d) and Refresh. Below it a scope control offers "Me" and "My group (<group>)"; admins also get "All groups" with a Group filter. A note says "You can see only <group>." for members or "Admins can see every group." for admins. The header MUST NOT offer any button that leaves the web client for another metrics tool.

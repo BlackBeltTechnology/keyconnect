@@ -109,6 +109,21 @@ order). Then remove the temporary master admin: `kc delete users/<id> -r master`
 Desktop apps update themselves from `https://<domain>/updates/latest.json` (signed update files); raise
 `KEYCONNECT_MIN_APP_VERSION` to force older apps to update.
 
+### Automated deploy (release, then deploy)
+
+The order is always **release, then deploy**. `.github/workflows/deploy.yml` runs after every successful
+`release` run (and by hand: Actions > deploy > Run workflow, optional `version`, default the newest release) in
+the protected GitHub environment `production`. Today it only resolves the version and verifies the cosign
+signature of every release image (`keyconnect-{api,litellm,keycloak,backup,installers}`, by digest, against this
+repository's `release.yml` identity), then reports "Deploy to Hetzner: not configured (TODO)".
+
+Planned (TODO): on the Hetzner server cluster, node by node over SSH: pull the images by digest, run
+`ops/upgrade.sh` with the new `KEYCONNECT_VERSION` (steps 1-2 above), health-check (`/api/public/config`, LiteLLM
+`/ready`), and roll the node back (section 5) on any failure. Secrets it will need in `production`:
+`HETZNER_SSH_KEY`, `HETZNER_SSH_KNOWN_HOSTS`, `HETZNER_HOSTS`, `HETZNER_SSH_USER`, `HETZNER_OPS_DIR`,
+`GHCR_PULL_TOKEN` (the images are private packages of the GitHub organisation; registry
+`ghcr.io/blackbelttechnology`, set `KEYCONNECT_REGISTRY` and `KEYCONNECT_COSIGN_IDENTITY` in `ops/.env` to match).
+
 ## 5. Rollback
 
 KeyConnect migrations are expand/contract: the previous **minor** version runs on the new schema. Read the release

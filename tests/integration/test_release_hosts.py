@@ -154,7 +154,7 @@ def test_proxy_logs_redact_queries_and_referer(stack):
     """X440 (13.48)."""
     since = time.time() - 1
     httpx.get(f"{PROXY}/api/web/auth/callback?code=c0de&state=st4te")
-    httpx.get(f"{PROXY}/downloads/0.9.0/KeyConnect_0.9.0_x64.msi?sig=abc123&exp=1700000000")
+    httpx.get(f"{PROXY}/downloads/0.9.0/KeyConnect-Setup-0.9.0-x64.exe?sig=abc123&exp=1700000000")
     httpx.get(f"{PROXY}/api-access", headers={"Referer": f"{PROXY}/x?code=c0de"})
     time.sleep(1)
     seen = logs(since, "proxy")

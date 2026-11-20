@@ -1,5 +1,5 @@
 """WP-web: a release installer set on the running stack (E418, E419). Writes 0.8.0 and 0.9.0 into the slot's
-`downloads` volume (9 installers each with distinct sizes, real detached GPG signatures for .deb and AppImage,
+`downloads` volume (10 installers each with distinct sizes, real detached GPG signatures for .deb and AppImage,
 `SHA256SUMS`, the public key and its fingerprint, Tauri update files) and recreates keyconnect-api on
 `KEYCONNECT_VERSION=0.9.0` with a download URL secret. `down` recreates it on the default version.
 CLI for the L3 global setup: `python tests/integration/web_release.py up|down` (slot env from ops/test-stack.sh).
@@ -17,22 +17,31 @@ import tempfile
 from kcstack import COMPOSE, ROOT
 
 VERSION, OLD = "0.9.0", "0.8.0"
+# Release names (release-deployment "Installers per platform"); `{v}` = version.
 INSTALLERS = [
-    ("universal", "dmg"),
-    ("x64", "msi"),
-    ("arm64", "msi"),
-    ("x64", "AppImage"),
-    ("arm64", "AppImage"),
-    ("x64", "deb"),
-    ("arm64", "deb"),
-    ("x64", "rpm"),
-    ("arm64", "rpm"),
+    "KeyConnect-{v}-arm64.dmg",
+    "KeyConnect-{v}-x64.dmg",
+    "KeyConnect-Setup-{v}-x64.exe",
+    "KeyConnect-Setup-{v}-arm64.exe",
+    "KeyConnect-{v}-x64-portable.zip",
+    "KeyConnect-{v}-arm64-portable.zip",
+    "KeyConnect-{v}-x64.AppImage",
+    "KeyConnect-{v}-arm64.AppImage",
+    "keyconnect_{v}_amd64.deb",
+    "keyconnect_{v}_arm64.deb",
 ]
-UPDATES = ("universal.app.tar.gz", "x64.msi", "arm64.msi", "x64.AppImage", "arm64.AppImage")
+UPDATES = (
+    "KeyConnect-{v}-arm64.app.tar.gz",
+    "KeyConnect-{v}-x64.app.tar.gz",
+    "KeyConnect-Setup-{v}-x64.exe",
+    "KeyConnect-Setup-{v}-arm64.exe",
+    "KeyConnect-{v}-x64.AppImage",
+    "KeyConnect-{v}-arm64.AppImage",
+)
 
 
 def names(version: str) -> list[str]:
-    return [f"KeyConnect_{version}_{arch}.{fmt}" for arch, fmt in INSTALLERS]
+    return [n.format(v=version) for n in INSTALLERS]
 
 
 def size(version: str, i: int) -> int:
@@ -67,9 +76,10 @@ def _release_tar() -> bytes:
                 sums.append(f"{hashlib.sha256(body).hexdigest()}  {name}")
                 if name.endswith((".deb", ".AppImage")):
                     files[f"{v}/{name}.asc"] = _gpg(home, "--armor", "--detach-sign", "-o", "-", data=body)
-            for suffix in UPDATES:
-                files.setdefault(f"{v}/KeyConnect_{v}_{suffix}", b"update")  # .msi/.AppImage are the installers
-                files[f"{v}/KeyConnect_{v}_{suffix}.sig"] = b"minisign-signature"
+            for update in UPDATES:
+                name = update.format(v=v)
+                files.setdefault(f"{v}/{name}", b"update")  # Setup.exe/.AppImage are the installers
+                files[f"{v}/{name}.sig"] = b"minisign-signature"
             files[f"{v}/SHA256SUMS"] = ("\n".join(sums) + "\n").encode()
             files[f"{v}/keyconnect-gpg.asc"] = pub
             files[f"{v}/gpg-fingerprint.txt"] = fingerprint.encode()

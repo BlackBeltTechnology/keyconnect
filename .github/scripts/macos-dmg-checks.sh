@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # macOS release checks on the built DMG (release-deployment "Installers per platform"): the .app inside passes
-# `codesign --verify --deep --strict` (Developer ID when signed, ad-hoc otherwise), declares a minimum macOS no higher
-# than MIN_MACOS (Info.plist LSMinimumSystemVersion and the main binary's Mach-O minos), and launches from the DMG
+# `codesign --verify --deep --strict` (Developer ID when signed, ad-hoc otherwise), declares MIN_MACOS as its minimum
+# macOS (Info.plist LSMinimumSystemVersion) with the main binary's Mach-O minos no higher, and launches from the DMG
 # (`--smoke`). With NOTARIZED=1 `spctl --assess` must accept it too.
 # Usage: macos-dmg-checks.sh <dmg>
 set -euo pipefail
@@ -18,8 +18,10 @@ codesign -dv "$app" 2>&1 | grep -E '^(Identifier|Authority|Signature)=' || true
 if [ "${NOTARIZED:-0}" = 1 ]; then spctl --assess --type execute --verbose "$app"; fi
 plist_min=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
 bin="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")"
-minos=$(vtool -show-build "$bin" | awk '$1 == "minos" { print $2 }' | sort -V | tail -n1)
+# LC_BUILD_VERSION carries `minos`; older x86_64 links carry LC_VERSION_MIN_MACOSX with `version` instead.
+minos=$(otool -l "$bin" | awk '/cmd LC_BUILD_VERSION/ { b = 1 } /cmd LC_VERSION_MIN_MACOSX/ { m = 1 }
+  b && $1 == "minos" { print $2; b = 0 } m && $1 == "version" { print $2; m = 0 }' | sort -V | tail -n1)
 echo "LSMinimumSystemVersion=$plist_min minos=$minos floor=$min"
-le "$plist_min" "$min" || { echo "::error::LSMinimumSystemVersion $plist_min is above the $min floor"; exit 1; }
+[ "$plist_min" = "$min" ] || { echo "::error::LSMinimumSystemVersion $plist_min, expected $min"; exit 1; }
 [ -n "$minos" ] && le "$minos" "$min" || { echo "::error::binary minos '$minos' is above the $min floor"; exit 1; }
 "$(dirname "$0")/../../client/scripts/startup-smoke.sh" "$bin"

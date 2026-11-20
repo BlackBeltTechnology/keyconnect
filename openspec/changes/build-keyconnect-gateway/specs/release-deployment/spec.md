@@ -234,19 +234,30 @@ The `litellm` image SHALL be the official pinned image plus the plugin installed
 - **THEN** the hash check fails and the image is not published
 
 ### Requirement: Versioned release from CI
-On a release tag CI SHALL build multi-arch (amd64 and arm64) images, the desktop installers, the update files each with its Tauri `.sig` signature and a `SHA256SUMS` file, all with the same version, and publish them to the registry. CI builds no update manifest; keyconnect-api builds it at runtime. Installers MUST be built in CI, never on the server. File names are set by the release step.
+On a release tag CI SHALL build multi-arch (amd64 and arm64) images, the desktop installers, the update files each with its Tauri `.sig` signature and a `SHA256SUMS` file, all with the same version, and publish them to the registry. CI builds no update manifest; keyconnect-api builds it at runtime. Installers MUST be built in CI, never on the server. A pre-release version is published as a GitHub pre-release. A release runs only the recorded conformance suite (no real model call).
 
 #### Scenario: Tag v0.9.0
 - **WHEN** the tag for version 0.9.0 is pushed
 - **THEN** the registry holds amd64 and arm64 images for 0.9.0, the 0.9.0 installers, the 0.9.0 update files with their `.sig` files and `SHA256SUMS`
 
+#### Scenario: Pre-release tag
+- **WHEN** the tag `v0.1.0-rc.1` is pushed
+- **THEN** the GitHub release for 0.1.0-rc.1 is marked as a pre-release and no live conformance test runs
+
+### Requirement: Release file names
+The release step SHALL name every file product-prefixed, versioned and arch-tagged (`x64` or `arm64`), never a bare `Setup.exe`: `KeyConnect-<version>-<arch>.dmg`, `KeyConnect-Setup-<version>-<arch>.exe`, `KeyConnect-<version>-<arch>-portable.zip`, `KeyConnect-<version>-<arch>.AppImage`, `keyconnect_<version>_<amd64|arm64>.deb` (Debian convention) and `KeyConnect-<version>-<arch>.app.tar.gz` (macOS update file).
+
+#### Scenario: Release names
+- **WHEN** release 0.9.0 is built
+- **THEN** the Windows x64 installer is `KeyConnect-Setup-0.9.0-x64.exe`, the arm64 Debian package `keyconnect_0.9.0_arm64.deb`, and no file is named `Setup.exe`, `.msi` or `.rpm`
+
 ### Requirement: Installers per platform
-CI SHALL build on native runners: a macOS universal `.dmg`; Windows `.msi` for x64 and ARM64; Linux AppImage, `.deb` and `.rpm` for both x86_64 and arm64. Installers MUST NOT contain a server address, domain or group, so the same files serve every deployment.
+CI SHALL build on native runners (one reusable build workflow shared by the release, on-demand and nightly builds): a macOS `.dmg` for arm64 and x64; a Windows NSIS `Setup.exe` and a portable `.zip` for x64 and ARM64; a Linux AppImage and `.deb` for both x86_64 and arm64. Installers MUST NOT contain a server address, domain or group, so the same files serve every deployment.
 
 #### Scenario: Installer set for a release
 - **WHEN** release 0.9.0 is built
-- **THEN** it contains 1 macOS installer, 2 Windows installers and 6 Linux installers (AppImage, .deb, .rpm for x86_64 and arm64), each named with version 0.9.0
-- **AND** it contains the update files with their `.sig` files: the macOS `.app.tar.gz`, the 2 Windows `.msi` files and the 2 AppImages
+- **THEN** it contains 2 macOS installers, 4 Windows files (Setup.exe and portable .zip for x64 and ARM64) and 4 Linux installers (AppImage and .deb for x86_64 and arm64), each named with version 0.9.0
+- **AND** it contains the update files with their `.sig` files: the 2 macOS `.app.tar.gz` files, the 2 Windows Setup.exe files and the 2 AppImages
 
 #### Scenario: Generic installer
 - **WHEN** the same installer file is downloaded from two different KeyConnect servers
@@ -260,7 +271,7 @@ Every published image SHALL be signed with cosign, and `ops/upgrade.sh` MUST ver
 - **THEN** the upgrade stops and the running version is unchanged
 
 ### Requirement: Signed installers
-The macOS installer SHALL be signed and notarized, Windows installers signed, `.rpm` files GPG-signed, and `.deb` and AppImage files shipped with detached GPG signatures. Every installer SHALL be listed in `SHA256SUMS`. The GPG public key is shown on the Desktop app page (web-frontend).
+The macOS installers SHALL be signed with a Developer ID and notarized, Windows installers Authenticode-signed, and `.deb` and AppImage files shipped with detached GPG signatures. Update files are always signed with the Tauri updater key. Every installer SHALL be listed in `SHA256SUMS`. The GPG public key is shown on the Desktop app page (web-frontend).
 
 #### Scenario: Verify a Linux installer
 - **WHEN** a user checks the arm64 AppImage against its detached signature with the published GPG public key
@@ -270,8 +281,15 @@ The macOS installer SHALL be signed and notarized, Windows installers signed, `.
 - **WHEN** the 0.9.0 `.dmg` is checked with `spctl --assess`
 - **THEN** it is accepted as notarized
 
+### Requirement: Signing only when the secret exists
+Each installer signing step SHALL run only when its secret exists in the release environment; without it the release builds that part unsigned (macOS: ad-hoc signed bundle) and the release title and notes SHALL say "unsigned" for it. Every macOS build, signed or not, MUST pass `codesign --verify --deep --strict`.
+
+#### Scenario: No Apple or Windows signing secret
+- **WHEN** a release is built while the release environment holds no Apple and no Windows signing secret
+- **THEN** the release is published with ad-hoc signed macOS apps and unsigned Windows installers, its title ends with "(unsigned)" and its notes name each unsigned platform
+
 ### Requirement: Signing keys only in the release workflow
-All signing keys (cosign, Apple, Windows, GPG, Tauri updater) SHALL be held in the CI secret store and MUST be available only to the release workflow, never to pull request or Renovate workflows.
+All signing keys (cosign, Apple, Windows, GPG, Tauri updater) SHALL be held in the CI secret store of the protected `release` environment (deployment limited to `v*` tags) and MUST be available only to the release workflow, never to pull request, Renovate, on-demand or nightly workflows. The Tauri updater public key is committed in the app configuration.
 
 #### Scenario: Pull request workflow
 - **WHEN** a pull request workflow runs
@@ -323,7 +341,7 @@ A signed installer URL SHALL be valid for 5 minutes and MUST be used with a vali
 - **THEN** the download is refused with HTTP 401 or 403
 
 ### Requirement: Public update manifest and artifacts
-keyconnect-api SHALL build the app update manifest at runtime with absolute URLs to its own host and serve it and the signed update files (macOS `.app.tar.gz`, Windows `.msi`, AppImage, each with its `.sig`) at stable public URLs under `/updates/<version>/` without authentication. Their protection is the Tauri signature of each update file, which the app verifies against its built-in public key (desktop-client).
+keyconnect-api SHALL build the app update manifest at runtime with absolute URLs to its own host and serve it and the signed update files (macOS `.app.tar.gz` per architecture, Windows NSIS Setup.exe, AppImage, each with its `.sig`) at stable public URLs under `/updates/<version>/` without authentication. Their protection is the Tauri signature of each update file, which the app verifies against its built-in public key (desktop-client).
 
 #### Scenario: Server updated to a newer version
 - **WHEN** the server is updated from 0.9.0 to 0.9.1 and an app at 0.9.0 checks for updates without a session
@@ -389,6 +407,24 @@ The live conformance suite SHALL use dedicated low-tier subscription test accoun
 #### Scenario: Provider outage merge
 - **WHEN** a maintainer merges a failing pull request with the `provider-outage` label
 - **THEN** the next release notes name the label and the failing provider
+
+### Requirement: On-demand and nightly desktop builds
+A maintainer SHALL be able to build the desktop installers of any commit on demand, for all platforms or a chosen subset, with a pre-release version below the stable release of that version (`<version>-ci.<run>`). On-demand and nightly builds MUST be unsigned and MUST NOT publish anything: their installers are workflow artifacts only.
+
+#### Scenario: On-demand Windows build
+- **WHEN** a maintainer runs the on-demand build for `win32-x64` on commit c1
+- **THEN** only the Windows x64 leg runs, its Setup.exe and portable .zip are run artifacts named with a `-ci.` version, and no release, image or tag is created
+
+### Requirement: Deploy after release
+Deployment SHALL follow the release: a deploy workflow SHALL run after every successful release run, and on demand for a chosen version (default the newest release), in the protected GitHub environment `production`. It SHALL verify the cosign signature of every release image by digest before deploying. Until the Hetzner cluster rollout (pull by digest, `ops/upgrade.sh` per node, health check, rollback) is configured, it reports "Deploy to Hetzner: not configured (TODO)".
+
+#### Scenario: Release succeeded
+- **WHEN** the release run for 0.9.0 succeeds
+- **THEN** the deploy workflow starts in environment `production`, verifies the five 0.9.0 images' signatures and reports that the Hetzner deploy is not configured
+
+#### Scenario: Release failed
+- **WHEN** the release run for 0.9.0 fails
+- **THEN** no deploy runs
 
 ### Requirement: Operator updates by version bump
 The operator SHALL update by changing `KEYCONNECT_VERSION` (by a Renovate pull request in their deployment repository or by hand) and running `ops/upgrade.sh`, the documented upgrade command, which verifies cosign signatures, takes a backup, pulls and restarts. KeyConnect has no admin updates page.

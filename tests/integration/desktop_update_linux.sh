@@ -2,7 +2,7 @@
 # WP-desktop L2 (12.35, 12.73), run by test_desktop_update.py inside the Linux images of spike 2.15: install the
 # 0.9.0 bundle, run its `--update-check` twice as an unprivileged user against the test stack, print both result
 # lines (RESULT1/RESULT2), the installed file's hash before/after (SHA0/SHA1) and every HTTP request seen (REQ).
-# Usage: desktop_update_linux.sh appimage|deb|rpm   env: PORT (stack HTTP port), optional KC_ACCESS_TOKEN.
+# Usage: desktop_update_linux.sh appimage|deb   env: PORT (stack HTTP port), optional KC_ACCESS_TOKEN.
 # Bundles in /bundles/0.9.0. 127.0.0.1:$PORT forwards to the host so the manifest's http://localhost URLs work.
 set -u
 mode=$1
@@ -43,8 +43,6 @@ case $mode in
     cp /bundles/0.9.0/*.AppImage "$BIN" && chmod 755 "$BIN" && chown ana "$BIN" ;;
   deb)
     dpkg -i /bundles/0.9.0/*.deb >/dev/null && BIN=$(dpkg -L "$(dpkg-deb -f /bundles/0.9.0/*.deb Package)" | grep '^/usr/bin/.' | head -1) ;;
-  rpm)
-    dnf -y -q install /bundles/0.9.0/*.rpm >/dev/null 2>&1 && BIN=$(rpm -qlp /bundles/0.9.0/*.rpm | grep '^/usr/bin/' | head -1) ;;
 esac
 tok=${KC_ACCESS_TOKEN:+KC_ACCESS_TOKEN=$KC_ACCESS_TOKEN}
 run() {

@@ -88,11 +88,11 @@ Only `/healthz`, `/api/public/config`, the app update manifest, the update files
 - **THEN** the response carries the issuer URL, the desktop client id, `minAppVersion`, the API version and the feature flags
 
 ### Requirement: Update files are public and signed
-The update files SHALL be public at `/updates/<version>/`: macOS `.app.tar.gz`, Windows `.msi` and Linux AppImage, each with its CI-made Tauri `.sig`; they are generic bytes, not secret. CI SHALL build no update manifest; keyconnect-api SHALL build it at runtime with its own URLs and each file's signature (see release-deployment).
+The update files SHALL be public at `/updates/<version>/`: macOS `.app.tar.gz` (arm64, x64), Windows NSIS Setup.exe (x64, ARM64) and Linux AppImage (x86_64, arm64), each with its CI-made Tauri `.sig`; they are generic bytes, not secret. CI SHALL build no update manifest; keyconnect-api SHALL build it at runtime with its own URLs and each file's signature (see release-deployment).
 
 #### Scenario: Update files listed
 - **WHEN** release 0.9.0 is published
-- **THEN** `/updates/0.9.0/` serves the macOS `.app.tar.gz`, the Windows `.msi` and the AppImage, each beside its `.sig`, without authentication
+- **THEN** `/updates/0.9.0/` serves the macOS `.app.tar.gz`, the Windows Setup.exe and the AppImage, each beside its `.sig`, without authentication
 
 #### Scenario: Public update manifest
 - **WHEN** a client without credentials fetches the app update manifest from `https://keyconnect.example.com`

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Linux package smoke on the glibc floor (release-deployment "Installers per platform"): in a clean ubuntu:22.04
 # container (glibc 2.35, runtime libraries only, no -dev packages) the AppImage, extracted because a container has
-# no FUSE, resolves every shared object and passes the startup smoke under xvfb; then the .deb installs with apt
+# no FUSE, resolves every shared object on a GTK 3 desktop baseline and passes the startup smoke under xvfb; then the .deb installs with apt
 # and its binary passes the same smoke. Runs on the native runner of each arch.
 # Usage: linux-package-smoke.sh <dir with KeyConnect-*.AppImage and keyconnect_*.deb>
 set -euo pipefail
@@ -10,7 +10,9 @@ here=$(cd "$(dirname "$0")/../../client/scripts" && pwd)
 docker run --rm -v "$dir:/art:ro" -v "$here:/scripts:ro" ubuntu:22.04 bash -euo pipefail -c '
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends xvfb xauth ca-certificates file >/dev/null
+  # A desktop baseline: GTK 3 runtime (fontconfig, harfbuzz, fribidi, wayland, ...) and GBM, which AppImages
+  # expect from the host (linuxdeploy excludelist); WebKitGTK itself must come from the AppImage.
+  apt-get install -y -qq --no-install-recommends xvfb xauth ca-certificates file libgtk-3-0 libgbm1 >/dev/null
   ldd --version > /tmp/ldd-version.txt 2>&1; head -n1 /tmp/ldd-version.txt
   cd /tmp
   cp /art/KeyConnect-*.AppImage app.AppImage && chmod +x app.AppImage

@@ -148,7 +148,7 @@ The plugin hooks SHALL forward output items unchanged. The deployment-level hook
 - **THEN** the client receives HTTP 502 with an error object of type `keyconnect_unrepresentable_item` naming the item type instead of a response without it
 
 ### Requirement: Conformance suite gates every release and LiteLLM update
-The suite SHALL run multi-turn thinking plus tool conversations for every model family over `openai-responses`, driven by pi's own clients through the proxy on the pinned LiteLLM version. Recorded-fixture tests SHALL run on every pull request; the live suite SHALL run before every merge of a LiteLLM bump and before every release. Any failure MUST block the merge or release, except as defined for listed families below.
+The suite SHALL run multi-turn thinking plus tool conversations for every model family over `openai-responses`, driven by pi's own clients through the proxy on the pinned LiteLLM version. Recorded-fixture tests SHALL run on every pull request and every release; the live suite SHALL run before every merge of a LiteLLM bump, never in a release. Any failure MUST block the merge or release, except as defined for listed families below.
 
 #### Scenario: Regression in a LiteLLM update
 - **WHEN** a LiteLLM version bump breaks signature round-trip for Claude

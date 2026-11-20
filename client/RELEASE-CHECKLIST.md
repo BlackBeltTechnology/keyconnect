@@ -1,8 +1,11 @@
 # Desktop release checklist
 
 Signed off per release candidate before the release workflow publishes (desktop-client "Desktop verification
-split"). CI covers build, signing, the binary scan and the startup smoke (`scripts/startup-smoke.sh`) on every
-platform; the checks below need a person on each OS. Use the release candidate's own installers.
+split"). CI (`.github/workflows/_desktop-build.yml`) covers build, signing, the binary scan, the startup smoke
+(`scripts/startup-smoke.sh`) and the package checks (macOS codesign + minimum macOS + launch from the DMG; Linux
+AppImage and .deb on Ubuntu 22.04; Windows NSIS install, branding, launch, uninstall and upgrade) on every platform;
+the checks below need a person on each OS. Test both macOS DMGs (Apple silicon, Intel), the Windows Setup.exe and
+the portable .zip; an unsigned release candidate needs right-click > Open (macOS) and "Run anyway" (SmartScreen). Use the release candidate's own installers.
 
 Record per OS: tester, build (version + platform), pass/fail and a note for every fail. Approve the
 `desktop-checklist` environment in the release run only when every row passes on macOS, Windows and Linux.
@@ -11,5 +14,5 @@ Record per OS: tester, build (version + platform), pass/fail and a note for ever
 |---|---|---|---|---|
 | 1 | Background tray app (12.55): turn Open at login on, reboot, have someone create 2 asks, click the tray icon. Tray icon only (no dock or taskbar window), the indicator shows 2, the popover opens on click (Linux: tray menu, Open KeyConnect). | | | |
 | 2 | System notifications (12.61): on an ask notification click "Yes, give 10%"; where the OS shows no buttons, click the notification. Buttons shown where supported and the answer arrives; otherwise the click opens the popover on the Asks tab. | | | |
-| 3 | Screens not drawn in the mockup (12.64): port busy, .deb/.rpm update message, version mismatch, weekly budget and fee fields, "Usage unknown, shared use paused", ask-limit messages, "Paused by an admin", device label field. Compare with `openspec/changes/build-keyconnect-gateway/mockups/app`: existing components and tokens only. (One OS is enough.) | | | |
+| 3 | Screens not drawn in the mockup (12.64): port busy, .deb update message, version mismatch, weekly budget and fee fields, "Usage unknown, shared use paused", ask-limit messages, "Paused by an admin", device label field. Compare with `openspec/changes/build-keyconnect-gateway/mockups/app`: existing components and tokens only. (One OS is enough.) | | | |
 | 4 | Popover look per platform (12.79), in light and dark. macOS: the menu bar shows the key as a template icon (light on a dark menu bar); clicking it opens a native popover under the icon with its arrow on the icon, system material, shadow and open animation; clicking elsewhere closes it, a browser sign-in keeps it open. Windows 11: colour key in the tray; the flyout opens at the tray icon, fully off the taskbar (try the taskbar at the bottom and, on Windows 10, at the top, left and right), rounded corners, Mica backdrop showing the wallpaper tint, short slide up; Escape and a click elsewhere close it. Windows 10: same place, opaque background, square corners are acceptable. Ubuntu GNOME with the AppIndicator extension, X11 and Wayland sessions: tray menu, Open KeyConnect opens a rounded panel with a shadow at the top right just under the top bar (Wayland: through XWayland, `GDK_BACKEND=x11` set by the app; a session without XWayland opens it centred); Escape and a click on another window close it. Other Linux desktops: a normal window as before. | | | |

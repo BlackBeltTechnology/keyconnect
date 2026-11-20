@@ -73,21 +73,23 @@ test("E417/E4012 OS detection: macOS both CPUs, Windows ARM64, Linux aarch64, ph
 
 const ua = (s: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(s);
 
-test("E417 Windows ARM64 gets the x64 .msi with an ARM64 link; Linux aarch64 gets the x86_64 AppImage", async () => {
+test("E417 Windows ARM64 gets the x64 installer with an ARM64 link; Linux aarch64 gets the x86_64 AppImage; macOS Apple silicon with an Intel link", async () => {
   ua("Mozilla/5.0 (Windows NT 10.0; ARM64)");
   await open("/download");
-  expect(byText("a", "Download for Windows")?.getAttribute("href")).toMatch(/^\/downloads\/0\.9\.0\/KeyConnect-0\.9\.0-x64\.msi\?/);
-  expect(byText("a", "Download the ARM64 .msi")?.getAttribute("href")).toContain("KeyConnect-0.9.0-arm64.msi");
+  expect(byText("a", "Download for Windows")?.getAttribute("href")).toMatch(/^\/downloads\/0\.9\.0\/KeyConnect-Setup-0\.9\.0-x64\.exe\?/);
+  expect(byText("a", "Download the ARM64 installer")?.getAttribute("href")).toContain("KeyConnect-Setup-0.9.0-arm64.exe");
+  expect(text()).toContain("KeyConnect-0.9.0-arm64-portable.zip");
   ua("Mozilla/5.0 (X11; Linux aarch64)");
   await open("/download");
-  expect(byText("a", "Download for Linux")?.getAttribute("href")).toContain("KeyConnect-0.9.0-x86_64.AppImage");
-  for (const f of ["keyconnect_0.9.0_arm64.deb", "keyconnect-0.9.0.aarch64.rpm", "KeyConnect-0.9.0-aarch64.AppImage"]) expect(text()).toContain(f);
+  expect(byText("a", "Download for Linux")?.getAttribute("href")).toContain("KeyConnect-0.9.0-x64.AppImage");
+  for (const f of ["keyconnect_0.9.0_arm64.deb", "KeyConnect-0.9.0-arm64.AppImage"]) expect(text()).toContain(f);
   ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
   await open("/download");
-  expect(byText("a", "Download for macOS")?.getAttribute("href")).toContain("universal.dmg");
+  expect(byText("a", "Download for macOS")?.getAttribute("href")).toContain("KeyConnect-0.9.0-arm64.dmg");  // Safari reports "Intel" on Apple silicon too
+  expect(byText("a", "Download the Intel .dmg")?.getAttribute("href")).toContain("KeyConnect-0.9.0-x64.dmg");
 });
 
-test("E4012 unsupported OS: no OS selected, note above the table, all 9 installers", async () => {
+test("E4012 unsupported OS: no OS selected, note above the table, all 10 installers", async () => {
   ua("Mozilla/5.0 (Linux; Android 14; Pixel 8)");
   await open("/download");
   expect(document.querySelector('[data-action="dl-os"][aria-pressed="true"]')).toBeNull();
@@ -95,17 +97,15 @@ test("E4012 unsupported OS: no OS selected, note above the table, all 9 installe
   const note = byText(".alert", /not available for this device/)!;
   const table = document.getElementById("all-downloads")!;
   expect(note.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(table.querySelectorAll("tbody tr").length).toBe(9);
+  expect(table.querySelectorAll("tbody tr").length).toBe(10);
 });
 
 test("E419 Linux verify commands and E420 Open in app carries only the server address", async () => {
   expect(verifyCommands(DOWNLOADS.installers)).toEqual([
-    "gpg --verify KeyConnect-0.9.0-x86_64.AppImage.asc KeyConnect-0.9.0-x86_64.AppImage",
-    "gpg --verify KeyConnect-0.9.0-aarch64.AppImage.asc KeyConnect-0.9.0-aarch64.AppImage",
+    "gpg --verify KeyConnect-0.9.0-x64.AppImage.asc KeyConnect-0.9.0-x64.AppImage",
+    "gpg --verify KeyConnect-0.9.0-arm64.AppImage.asc KeyConnect-0.9.0-arm64.AppImage",
     "gpg --verify keyconnect_0.9.0_amd64.deb.asc keyconnect_0.9.0_amd64.deb",
     "gpg --verify keyconnect_0.9.0_arm64.deb.asc keyconnect_0.9.0_arm64.deb",
-    "rpm --checksig keyconnect-0.9.0.x86_64.rpm",
-    "rpm --checksig keyconnect-0.9.0.aarch64.rpm",
   ]);
   ua("Mozilla/5.0 (X11; Linux x86_64)");
   await open("/download", { access: { base_url: "https://kc.test.example/v1", key_prefix: "sk-kc-", chat_completions_families: [] } });
@@ -122,5 +122,5 @@ test("E421 Connect to this server: address, user and group, update line per OS",
   const updates = () => byText("dt", "Updates")!.nextElementSibling!.textContent;
   expect(updates()).toBe("Automatic, from this server");
   await click(byText('[data-action="dl-os"]', "Linux"));
-  expect(updates()).toBe("AppImage: Automatic, from this server. .deb and .rpm: Download new versions from this page.");
+  expect(updates()).toBe("AppImage: Automatic, from this server. .deb: Download new versions from this page.");
 });

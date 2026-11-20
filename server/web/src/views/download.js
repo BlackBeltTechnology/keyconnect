@@ -8,17 +8,19 @@ import { state, render } from "../app.js";
 import { serverOf } from "./api.js";
 
 const OS = {
-  macos: { name: "macOS", req: "macOS 12+, Apple silicon and Intel" },
-  windows: { name: "Windows", req: "Windows 10 or 11, x64. ARM64 is linked below." },
+  macos: { name: "macOS", req: "macOS 12+, Apple silicon. Intel is linked below." },
+  windows: { name: "Windows", req: "Windows 10 or 11, x64. ARM64 is linked below; a portable .zip is under All downloads." },
   linux: { name: "Linux", req: "AppImage for x64. Other formats and ARM64 are listed below." },
 };
-const ARCH = { universal: "Universal", x64: "x64", arm64: "ARM64" };
-const label = (i) => (i.format === "dmg" ? "Universal .dmg" : i.format === "msi" ? `${ARCH[i.arch]} .msi` : i.format === "AppImage" ? `AppImage ${ARCH[i.arch]}` : `.${i.format} ${ARCH[i.arch]}`);
-const autoUpdates = (i) => i.format !== "deb" && i.format !== "rpm";
+const ARCH = { x64: "x64", arm64: "ARM64" };
+const MAC = { arm64: "Apple silicon", x64: "Intel" };
+const label = (i) => (i.format === "dmg" ? `${MAC[i.arch]} .dmg` : i.format === "exe" ? `Installer ${ARCH[i.arch]}` : i.format === "zip" ? `Portable .zip ${ARCH[i.arch]}`
+  : i.format === "AppImage" ? `AppImage ${ARCH[i.arch]}` : `.${i.format} ${ARCH[i.arch]}`);
+const autoUpdates = (i) => i.format !== "deb";
 const updateNote = (i) => (autoUpdates(i) ? "Updates itself" : "Download new versions from this page");
 const size = (b) => `${(b / 1e6).toFixed(1)} MB`;
-/** The OS default: macOS .dmg, Windows x64 .msi, Linux x86_64 AppImage (whatever the CPU). */
-const DEFAULT = { macos: (i) => i.format === "dmg", windows: (i) => i.format === "msi" && i.arch === "x64", linux: (i) => i.format === "AppImage" && i.arch === "x64" };
+/** The OS default: macOS Apple silicon .dmg, Windows x64 installer, Linux x86_64 AppImage (whatever the CPU). */
+const DEFAULT = { macos: (i) => i.format === "dmg" && i.arch === "arm64", windows: (i) => i.format === "exe" && i.arch === "x64", linux: (i) => i.format === "AppImage" && i.arch === "x64" };
 
 /** macos | windows | linux, or null on phones, tablets and ChromeOS (no installer for them). */
 export const detectOS = (ua = navigator.userAgent) => {
@@ -30,9 +32,9 @@ export const detectOS = (ua = navigator.userAgent) => {
   return null;
 };
 
-/** Linux verification lines: detached GPG signatures for .deb and AppImage, the rpm's own signature for .rpm. */
-export const verifyCommands = (installers) => installers.filter((i) => i.os === "linux")
-  .map((i) => (i.format === "rpm" ? `rpm --checksig ${i.file_name}` : `gpg --verify ${i.file_name}.asc ${i.file_name}`));
+/** Linux verification lines: detached GPG signatures for .deb and AppImage (only files that have one). */
+export const verifyCommands = (installers) => installers.filter((i) => i.os === "linux" && i.signature_url)
+  .map((i) => `gpg --verify ${i.file_name}.asc ${i.file_name}`);
 
 export const load = async () => {
   const [downloads, access] = await Promise.all([api.downloads(), api.access()]);
@@ -52,17 +54,17 @@ export const view = ({ page }) => {
   const p = os && OS[os];
   const files = d.installers.filter((i) => i.os === os);
   const main = files.find(DEFAULT[os] || (() => false));
-  const alt = os === "windows" ? files.find((i) => i.arch === "arm64") : null;
-  const updates = os === "linux" ? "AppImage: Automatic, from this server. .deb and .rpm: Download new versions from this page."
-    : os ? "Automatic, from this server" : "macOS, Windows and AppImage: Automatic, from this server. .deb and .rpm: Download new versions from this page.";
+  const alt = os === "windows" ? files.find((i) => i.arch === "arm64" && i.format === "exe") : os === "macos" ? files.find((i) => i.arch === "x64") : null;
+  const updates = os === "linux" ? "AppImage: Automatic, from this server. .deb: Download new versions from this page."
+    : os ? "Automatic, from this server" : "macOS, Windows and AppImage: Automatic, from this server. .deb: Download new versions from this page.";
   return html`${h}
   <div class="stack-lg">${asksNote(me.open_asks)}<div class="grid grid-2">
     ${panel({ title: "Get the desktop app", sub: `Version ${d.version}`, icon: "download", body: html`<div class="stack-lg">
       ${segmented(Object.entries(OS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system")}
       ${main ? html`${dl(main, { label: `Download for ${p.name}`, variant: "primary", cls: "btn-tall" })}
       <p class="faint text-xs pull-up">${p.req}</p>` : html`<p class="muted text-sm">Choose your system above, or pick a file from All downloads.</p>`}
-      ${alt ? html`<p class="text-sm">On an ARM64 PC? <a href="${alt.url}" download="${alt.file_name}">Download the ARM64 .msi</a></p>` : ""}
-      ${os === "linux" ? html`<p class="text-sm">Need .deb, .rpm or ARM64? <a href="#all-downloads">See all Linux downloads</a></p>` : ""}
+      ${alt ? html`<p class="text-sm">${os === "macos" ? "On an Intel Mac?" : "On an ARM64 PC?"} <a href="${alt.url}" download="${alt.file_name}">Download the ${os === "macos" ? "Intel .dmg" : "ARM64 installer"}</a></p>` : ""}
+      ${os === "linux" ? html`<p class="text-sm">Need .deb or ARM64? <a href="#all-downloads">See all Linux downloads</a></p>` : ""}
       <div class="stack gap-2">${button({ label: "Open in app", icon: "external-link", href: `keyconnect://open?server=${server}` })}
         <p class="faint text-xs">Already installed? This opens the app with this server's address. Confirm it there and sign in.</p></div></div>` })}
     ${panel({ title: "Connect to this server", sub: "Only needed if you don't use Open in app", icon: "plug", body: html`<div class="stack-lg">

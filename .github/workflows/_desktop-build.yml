@@ -50,7 +50,7 @@ jobs:
           LEGS: ${{ inputs.legs }}
         run: |
           all='[
-            {"os":"macos-14","platform":"darwin","arch":"arm64","target":"aarch64-apple-darwin"},
+            {"os":"macos-15","platform":"darwin","arch":"arm64","target":"aarch64-apple-darwin"},
             {"os":"macos-15-intel","platform":"darwin","arch":"x64","target":"x86_64-apple-darwin"},
             {"os":"ubuntu-22.04","platform":"linux","arch":"x64","target":"x86_64-unknown-linux-gnu"},
             {"os":"ubuntu-22.04-arm","platform":"linux","arch":"arm64","target":"aarch64-unknown-linux-gnu"},
@@ -135,12 +135,13 @@ jobs:
           case $PLATFORM in darwin) bundles=app,dmg ;; win32) bundles=nsis ;; linux) bundles=appimage,deb ;; esac
           extra='{}'
           if [ "$PLATFORM" = darwin ]; then
+            extra="{\"macOS\":{\"minimumSystemVersion\":\"$MIN_MACOS\"}}"  # Info.plist = the binaries' deployment target
             if [ "$OS_SIGNED" = true ]; then
               export APPLE_CERTIFICATE=$MAC_CERT APPLE_CERTIFICATE_PASSWORD=$MAC_CERT_PW
               export APPLE_SIGNING_IDENTITY=$MAC_IDENTITY
               if [ "$NOTARIZED" = true ]; then export APPLE_ID=$NOTARY_ID APPLE_PASSWORD=$NOTARY_PW APPLE_TEAM_ID=$NOTARY_TEAM; fi
             else
-              extra='{"macOS":{"signingIdentity":"-"}}'  # ad-hoc: a sealed bundle, but no Developer ID
+              extra="{\"macOS\":{\"minimumSystemVersion\":\"$MIN_MACOS\",\"signingIdentity\":\"-\"}}"  # ad-hoc: sealed, no Developer ID
             fi
           fi
           if [ "$PLATFORM" = win32 ] && [ "$OS_SIGNED" = true ]; then
