@@ -3,6 +3,12 @@
 Key writes hold the identity sync lock (no reconcile pass sees a half-made change) and are followed by a
 reconcile pass (litellm-admin: reconcile right after each change). A LiteLLM failure answers 503 and
 leaves the key as it was. The 10 creations per hour limit is web-security's (WP-websec).
+
+Key names are unique per user among listed keys (case-insensitive): a second create with a name in use answers
+409 `keyconnect_conflict` before anything is issued. This also makes a double submit of the new-key form create
+one key (the second request waits for the lock, then finds the name); across replicas the partial unique index
+`uq_api_keys_user_name` is the backstop (the loser's LiteLLM key is deleted again). Revoking deletes the key: it
+leaves the list and LiteLLM; the row stays `revoked` (audit trail, reconcile, KPI history) and frees the name.
 """
 
 import json
@@ -15,7 +21,9 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import audit
 from ... import settings as settings_mod
@@ -73,6 +81,17 @@ def _out(k: ApiKey) -> dict:
     }
 
 
+def _taken(name: str) -> KeyConnectError:
+    return KeyConnectError(409, Code.CONFLICT, f"You already have a key named {name}")
+
+
+async def _name_taken(s: AsyncSession, user_id: str, name: str) -> bool:
+    q = select(ApiKey.id).where(
+        ApiKey.user_id == user_id, ApiKey.status != "revoked", func.lower(ApiKey.name) == name.lower()
+    )
+    return (await s.execute(q.limit(1))).first() is not None
+
+
 def _unavailable() -> KeyConnectError:
     return KeyConnectError(503, Code.UNAVAILABLE, "The gateway is not reachable right now. Try again in a minute.")
 
@@ -116,13 +135,18 @@ def access(who: WebUser) -> Access:
 @router.get("/api/web/keys")
 async def list_keys(who: WebUser) -> list[KeyOut]:
     async with service.get().sessions() as s:
-        q = select(ApiKey).where(ApiKey.user_id == who.user_id).order_by(ApiKey.created_at.desc())
+        q = (
+            select(ApiKey)
+            .where(ApiKey.user_id == who.user_id, ApiKey.status != "revoked")  # revoked = deleted
+            .order_by(ApiKey.created_at.desc())
+        )
         return [KeyOut(**_out(k)) for k in (await s.execute(q)).scalars()]
 
 
 @router.post("/api/web/keys", status_code=201, dependencies=[Depends(web_csrf)])
 async def create_key(body: KeyCreate, who: WebUser) -> KeyCreated:
-    """403 `keyconnect_group_required` without exactly one group; 429 over 10 creations per hour."""
+    """403 `keyconnect_group_required` without exactly one group; 409 `keyconnect_conflict` for a name in use;
+    429 over 10 creations per hour."""
     group_id = who.require_group()
     sync = service.get()
     try:
@@ -130,6 +154,8 @@ async def create_key(body: KeyCreate, who: WebUser) -> KeyCreated:
             group = await s.get(Group, group_id)
             if group is None or group.deleted_at is not None:
                 raise KeyConnectError(403, Code.GROUP_REQUIRED, "Your account needs exactly one group")
+            if await _name_taken(s, who.user_id, body.name):
+                raise _taken(body.name)
             team_id = await ensure_team(s, sync.ll, group)
             row, secret = await api_keys.create(
                 s, sync.ll, user_id=who.user_id, group_id=group_id, team_id=team_id, name=body.name
@@ -143,7 +169,13 @@ async def create_key(body: KeyCreate, who: WebUser) -> KeyCreated:
                 object_id=str(row.id),
                 group_id=group_id,
             )
-            await s.commit()
+            issued = row.token_hash
+            try:
+                await s.commit()
+            except IntegrityError:  # another replica won the name race: undo the issued key
+                await s.rollback()
+                sync.purge(issued)
+                raise _taken(body.name) from None
             out = KeyCreated(**_out(row), secret=secret)
     except (LiteLLMError, httpx.HTTPError) as e:
         log.warning("key create failed: %s", e)
@@ -154,8 +186,9 @@ async def create_key(body: KeyCreate, who: WebUser) -> KeyCreated:
 
 @router.delete("/api/web/keys/{key_id}", status_code=204, dependencies=[Depends(web_csrf)])
 async def revoke_key(key_id: uuid.UUID, who: WebUser) -> None:
-    """Blocks the LiteLLM key and busts every replica's /key/info cache, then answers (the key stays listed as
-    Revoked); the LiteLLM delete runs in the background (slow with a large spend table)."""
+    """Revoke = delete. Blocks the LiteLLM key and busts every replica's /key/info cache, then answers (the key
+    is refused everywhere and no longer listed); the LiteLLM `/key/delete` runs in the background (slow with a
+    large spend table; leftovers are deleted by reconcile `pending_delete`)."""
     sync = service.get()
     try:
         async with sync.lock, sync.sessions() as s:

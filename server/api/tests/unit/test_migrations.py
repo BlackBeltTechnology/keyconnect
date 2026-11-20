@@ -75,3 +75,42 @@ def test_round_trip(pg_url):
     migrate.upgrade_head(pg_url)
     assert _diff(engine) == []
     engine.dispose()
+
+
+def test_0004_renames_listed_duplicate_key_names(pg_url):
+    """Keys made twice by the double-submit bug get distinct names before the unique index (oldest keeps its name);
+    revoked keys are left alone."""
+    from alembic import command
+
+    migrate.downgrade_base(pg_url)
+    command.upgrade(migrate.config(pg_url), "0003")
+    engine = sa.create_engine(sync_url(pg_url))
+    t = models.ApiKey.__table__
+    with engine.begin() as c:
+        c.execute(models.User.__table__.insert().values(id="u1", username="u1", display_name="U1"))
+        for i, (name, status) in enumerate(
+            [("Boti2", "active"), ("Boti2", "active"), ("boti2", "suspended"), ("Boti2", "revoked"), ("ci", "active")]
+        ):
+            c.execute(
+                t.insert().values(
+                    id=uuid.uuid4(),
+                    user_id="u1",
+                    name=name,
+                    prefix="sk-kc-x",
+                    token_hash=f"h{i}",
+                    status=status,
+                    created_at=sa.text(f"now() + interval '{i} second'"),
+                )
+            )
+    migrate.upgrade_head(pg_url)
+    with engine.connect() as c:
+        rows = c.execute(sa.select(t.c.name, t.c.status).order_by(t.c.created_at)).all()
+    assert [tuple(r) for r in rows] == [
+        ("Boti2", "active"),
+        ("Boti2 (2)", "active"),
+        ("boti2 (3)", "suspended"),
+        ("Boti2", "revoked"),
+        ("ci", "active"),
+    ]
+    assert _diff(engine) == []
+    engine.dispose()
