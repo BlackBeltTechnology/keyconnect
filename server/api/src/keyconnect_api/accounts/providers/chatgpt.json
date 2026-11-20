@@ -1,11 +1,10 @@
 {
   "id": "chatgpt",
-  "version": 2,
+  "version": 3,
   "name": "ChatGPT",
   "family": "openai",
   "login": "browser",
   "plan": "subscription_window",
-  "defaultFeeUsd": 20,
   "deviceCodeFallback": true,
   "oauth": {
     "authorizeUrl": "https://auth.openai.com/oauth/authorize",
@@ -33,6 +32,9 @@
     "source": "id_jwt",
     "path": [
       "sub"
+    ],
+    "emailPath": [
+      "email"
     ]
   },
   "deployment": {
@@ -45,9 +47,34 @@
     "usageUrl": "https://chatgpt.com/backend-api/wham/usage",
     "usageFormat": "wham"
   },
+  "plans": {
+    "detect": {
+      "source": "access_jwt",
+      "paths": [
+        [
+          "https://api.openai.com/auth",
+          "chatgpt_plan_type"
+        ]
+      ]
+    },
+    "names": {
+      "go": "Go",
+      "plus": "Plus",
+      "pro": "Pro",
+      "team": "Business",
+      "business": "Business"
+    },
+    "pricesUsd": {
+      "Go": 8,
+      "Plus": 20
+    },
+    "pricesSource": "https://chatgpt.com/pricing",
+    "pricesChecked": "2026-11-20"
+  },
   "unverified": [
     "quota.usageUrl",
     "quota.usageFormat",
-    "device (Codex device auth may not be RFC 8628: device_auth_id + an authorization code to exchange)"
+    "device (Codex device auth may not be RFC 8628: device_auth_id + an authorization code to exchange)",
+    "plans.detect"
   ]
 }

@@ -12,7 +12,6 @@ import json
 import secrets
 import socket
 import uuid
-from decimal import Decimal
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
@@ -187,19 +186,14 @@ def test_api_key_weekly_budget_values(app, person, budget, saved):
         assert r["error"] == "http" and r["status"] in (400, 422), r
 
 
-@pytest.mark.parametrize("fee,stored", [(None, None), (0, "0.00"), (19.99, "19.99"), (-1, "refused")])
-def test_api_key_fee_values(app, person, fee, stored):
-    """12.48 (E4009) fees: empty stored null (not 0), $0 and $19.99 stored, -$1 refused."""
+@pytest.mark.parametrize("fee", [None, 0, 19.99, -1])
+def test_api_key_fee_sent_by_an_older_app_is_ignored(app, person, fee):
+    """12.48 (E4009) as amended (plan fee from the detected plan): no fee at connect; a fee an older app still
+    sends is ignored, never stored and never refused."""
     body = {"provider_id": "deepseek", "api_key": f"sk-{uuid.uuid4().hex}", "weekly_budget_usd": 1, "fee_usd": fee}
     r = app.send("call", method="POST", path="/api/app/accounts", body=body)
-    rows = stored_accounts(person.id)
-    if stored == "refused":
-        assert r["error"] == "http" and r["status"] in (400, 422) and rows == [], r
-    else:
-        assert r["ok"] is True, r
-        assert [a["fee"] for a in rows] == [stored]
-        if stored is not None:
-            assert Decimal(rows[0]["fee"]) == Decimal(str(fee))
+    assert r["ok"] is True, r
+    assert [a["fee"] for a in stored_accounts(person.id)] == [None]
 
 
 def connect(app: Driver, fo, body: dict) -> dict:  # noqa: F811
@@ -214,9 +208,10 @@ def connect(app: Driver, fo, body: dict) -> dict:  # noqa: F811
 
 def test_connect_sends_only_the_redirect_and_keeps_no_tokens(app, server, person, fo):  # noqa: F811
     """12.28 (E468): the app posts the redirect URL only to keyconnect-api, makes 0 provider token calls, and its
-    files and keychain hold no `sk-ant-oat` or refresh token. 12.31 (E472): the cleared fee is stored null."""
+    files and keychain hold no `sk-ant-oat` or refresh token. 12.31 (E472, as amended): no fee at connect; the plan
+    is unknown here, so the fee stays null."""
     fo.post("/_control/reset")
-    done = connect(app, fo, {"provider_id": "claude", "fee_usd": None})
+    done = connect(app, fo, {"provider_id": "claude"})
     assert done["ok"] is True and done["body"]["status"] == "done", done
     tokens = [*fo.get("/_control/tokens").json()["access"], *fo.get("/_control/tokens").json()["refresh"]]
     assert tokens
@@ -232,8 +227,8 @@ def test_connect_sends_only_the_redirect_and_keeps_no_tokens(app, server, person
     assert keychain == {"refresh": True}  # only the KeyConnect refresh token, under the server's key
     (row,) = stored_accounts(person.id)
     assert row["fee"] is None and row["provider"] == "claude"
-    listed = app.send("call", method="GET", path="/api/app/accounts")["body"]
-    assert "fee" not in json.dumps(listed)  # no "value vs fee" data for the Accounts tab
+    (listed,) = app.send("call", method="GET", path="/api/app/accounts")["body"]
+    assert (listed["fee_usd"], listed["plan_name"]) == (None, None)  # Metrics: "Value this month" without a fee
 
 
 def test_device_code_states(app, fo, clock):  # noqa: F811
@@ -325,3 +320,37 @@ def test_stale_usage_reads_unknown(app, person, clock):
     stale = row()
     assert [(w["window"], w["known"]) for w in stale["windows"]] == [("5h", False)]
     assert stale["sharing_enabled"] is True  # -> "Usage unknown, shared use paused"
+
+
+def test_two_claude_accounts_names_plan_fee_and_the_same_identity(app, person, fo):  # noqa: F811
+    """Accounts tab feedback (subscription-accounts "Account names", "Several accounts of one provider", "Plan fee
+    from the detected plan"): two Claude logins of different identities give "Claude" and "Work"; the Max plan
+    prices the fee at $100; the same identity again is refused naming the account; rename and the owner's fee."""
+    fo.post("/_control/reset")
+    for acct, tier in (("max-1", "default_claude_max_5x"), ("pro-1", "claude_pro_unknown_tier")):
+        fo.post("/_control/plan", json={"account": acct, "answer": {"organization": {"rate_limit_tier": tier}}})
+
+    def login(acct: str, **body) -> dict:
+        app.start("provider_login", body={"provider_id": "claude", **body})
+        url = app.event()["url"]
+        approved = fo.post("/_control/approve", json={"authorize_url": url, "account": acct})
+        assert httpx.get(approved.json()["redirect_url"], timeout=30).status_code == 200
+        return app.answer(timeout=60)
+
+    assert login("max-1")["body"]["status"] == "done"
+    assert login("pro-1", label="Work")["body"]["status"] == "done"
+    again = login("max-1")["body"]  # the browser kept the claude.ai session of the first account
+    assert again["status"] == "failed"
+    assert again["message"].startswith("This Claude account is already connected as 'Claude'. To add another one, sign")
+    own = {a["label"]: a for a in app.send("call", method="GET", path="/api/app/accounts")["body"]}
+    assert sorted(own) == ["Claude", "Work"]
+    claude, work = own["Claude"], own["Work"]
+    assert (claude["provider_name"], claude["plan_name"], float(claude["fee_usd"])) == ("Claude", "Max", 100)
+    assert claude["provider_email"] == "max-1@example.com"
+    assert (work["plan_name"], work["fee_usd"]) == (None, None)  # unknown plan: no fee
+    r = app.send(
+        "call", method="PATCH", path=f"/api/app/accounts/{claude['id']}", body={"label": "Home", "fee_usd": "90"}
+    )
+    assert r["ok"] is True and (r["body"]["label"], float(r["body"]["fee_usd"])) == ("Home", 90), r
+    r = app.send("call", method="PATCH", path=f"/api/app/accounts/{work['id']}", body={"label": "home"})
+    assert r["error"] == "http" and r["status"] == 409, r

@@ -12,12 +12,14 @@ L1 tests for accounts. Postgres via Docker (skipped without it), fakeredis, fake
 | `test_accounts_oauth.py` | Loopback redirect rules, PKCE, error classes, 5 MB cap. |
 | `test_accounts_ssrf.py` | Security review 14.2 M4: provider calls through the outbound guard (private address refused before connecting, pinned IP + SNI, no redirects, form body, foreign host refused), https-only definition URLs, Copilot exchange `api_base` on `apiBaseHosts`, test-only private hosts. |
 | `test_accounts_schedule.py` | Timing rules (80%, keep-alive, jitter, backoff, failing, expiring soon, disabled owner). |
-| `test_accounts_logins.py` | Logins: closed list, TTL, 3 pending, PKCE, reopen, loopback, duplicates + 429, parallel replay, budgets/fees, mirror, defaults, device code. |
+| `test_accounts_logins.py` | Logins: closed list, TTL, 3 pending, PKCE, reopen, loopback, duplicates + 429, parallel replay, budgets, fees from older apps ignored, mirror, defaults, device code, Google account chooser. |
 | `test_accounts_refresh.py` | Refresh: single flight, lock timeout drop, burst, pending pair, error classes, Copilot exchange, definition v2, failing state, notices (group members hear needs_login and its end, 6.41), unsynced deployment. |
 | `test_accounts_credentials.py` | `credential_for`. |
 | `test_accounts_disconnect.py` | Disconnect: ties end via `sharing.account_gone` (events, redis gift gone), delete before credentials, backoff 30/60/120 s, owner only. |
-| `test_accounts_routes.py` | `/api/app/providers|accounts|logins` and `/api/web/accounts` over ASGI with the principal overridden: no token in bodies, reopen URL, group scope, 403 without group. |
+| `test_accounts_routes.py` | `/api/app/providers|accounts|logins` and `/api/web/accounts` over ASGI with the principal overridden: no token in bodies, reopen URL, group scope, 403 without group; rename and plan fee PATCH, plan/fee/email in own accounts (email never in web), no `default_fee_usd`. |
 | `test_accounts_runner.py` | Runner: 80% in use vs idle, keep-alive and disabled-owner cutoff, startup pending-pair recovery, expired while failing, usage poll on tick. |
 | `test_accounts_allowlist.py` | Allow-list: parse/aliases, connect-time list (routable at once, `kc_models`), hourly check writes only on change (304 = none), failure keeps the list, catalog fallback (no list endpoint, failed list at connect). |
 | `test_accounts_quota.py` | Usage formats (Claude, ChatGPT wham, Copilot monthly), malformed bodies, record to DB + `kc:win:*`, poll failure keeps snapshot, 15-min polling of shared unknown-usage accounts, freshness bound, mirror `quota_headers`. |
 | `test_accounts_signals.py` | Signal handlers: refresh ask -> background refresh (non-UUID dropped), window signal -> snapshot row only (no redis write), registration. |
+| `test_accounts_naming.py` | Account names: defaults "Claude", "Claude 2", chosen names, rename rules, `kc_label`, same-identity answers per provider (sign-out vs account-chooser hint). |
+| `test_accounts_plans.py` | Plan fee from the detected plan: Claude profile, ChatGPT claim, Gemini tier, unknown and failed detection, older app fee ignored, owner fee wins until cleared, re-read on sign-in, backfill of the prefilled default, documented price tables. |

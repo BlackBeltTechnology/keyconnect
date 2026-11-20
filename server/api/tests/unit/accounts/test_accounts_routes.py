@@ -221,5 +221,30 @@ async def test_providers_name_the_sign_in_site(api):
     by_id = {p["id"]: p for p in (await api.get("/api/app/providers")).json()}
     assert by_id["claude"]["sign_in_site"] == "claude.ai"
     assert by_id["chatgpt"]["sign_in_site"] == "chatgpt.com"
-    assert by_id["gemini"]["sign_in_site"] == "your Google account"
+    assert by_id["gemini"]["sign_in_site"] is None  # Google shows its account chooser: no sign-out needed
     assert by_id["deepseek"]["sign_in_site"] is None
+
+
+async def test_plan_fee_and_email_in_own_accounts_and_patch_fee(api, fake_oauth):
+    """subscription-accounts "Plan fee from the detected plan": no fee at connect, the plan names the price, the
+    owner may correct it ("Plan fee") and clear it back; the provider email is the owner's only."""
+    fake_oauth.plans["acct-1"] = {"organization": {"rate_limit_tier": "default_claude_max_5x"}}
+    st = (await api.post("/api/app/logins", json={"provider_id": "claude"})).json()
+    url = fake_oauth.approve(st["authorize_url"], "acct-1")
+    await api.post(f"/api/app/logins/{st['login_id']}/redirect", json={"redirect_url": url})
+    (a,) = (await api.get("/api/app/accounts")).json()
+    assert (a["plan_name"], float(a["fee_usd"]), a["fee_by_owner"]) == ("Max", 100, False)
+    assert a["provider_email"] == "acct-1@example.com"
+    r = await api.patch(f"/api/app/accounts/{a['id']}", json={"fee_usd": "90.50"})
+    assert r.status_code == 200 and (float(r.json()["fee_usd"]), r.json()["fee_by_owner"]) == (90.5, True)
+    assert r.json()["label"] == "Claude"
+    r = await api.patch(f"/api/app/accounts/{a['id']}", json={"fee_usd": None})
+    assert (float(r.json()["fee_usd"]), r.json()["fee_by_owner"]) == (100, False)
+    assert (await api.patch(f"/api/app/accounts/{a['id']}", json={"fee_usd": "-1"})).status_code in (400, 422)
+    assert (await api.patch(f"/api/app/accounts/{a['id']}", json={})).status_code == 400
+    web = (await api.get("/api/web/accounts")).json()
+    assert "provider_email" not in web[0]  # group members never see the provider email
+
+
+async def test_providers_carry_no_default_fee(api):
+    assert all("default_fee_usd" not in p for p in (await api.get("/api/app/providers")).json())

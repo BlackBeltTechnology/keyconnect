@@ -30,15 +30,33 @@
       "AccountPatch": {
         "additionalProperties": false,
         "properties": {
+          "fee_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Usd"
+          },
           "label": {
-            "maxLength": 200,
-            "title": "Label",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           }
         },
-        "required": [
-          "label"
-        ],
         "title": "AccountPatch",
         "type": "object"
       },
@@ -77,6 +95,10 @@
               "unlimited"
             ],
             "title": "Plan",
+            "type": "string"
+          },
+          "provider_name": {
+            "title": "Provider Name",
             "type": "string"
           },
           "spend_7d_usd": {
@@ -128,6 +150,7 @@
         "required": [
           "id",
           "label",
+          "provider_name",
           "owner",
           "plan",
           "status",
@@ -267,7 +290,6 @@
           "fee_usd": {
             "anyOf": [
               {
-                "minimum": 0.0,
                 "type": "number"
               },
               {
@@ -1738,7 +1760,6 @@
           "fee_usd": {
             "anyOf": [
               {
-                "minimum": 0.0,
                 "type": "number"
               },
               {
@@ -2479,6 +2500,21 @@
       },
       "OwnAccount": {
         "properties": {
+          "fee_by_owner": {
+            "title": "Fee By Owner",
+            "type": "boolean"
+          },
+          "fee_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Usd"
+          },
           "gifts_given": {
             "items": {
               "$ref": "#/components/schemas/GiftGiven"
@@ -2570,9 +2606,31 @@
             "title": "Plan",
             "type": "string"
           },
+          "plan_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Name"
+          },
           "provider": {
             "title": "Provider",
             "type": "string"
+          },
+          "provider_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Email"
           },
           "provider_name": {
             "title": "Provider Name",
@@ -2629,6 +2687,10 @@
           "limit_min_pct",
           "limit_max_pct",
           "weekly_budget_usd",
+          "plan_name",
+          "fee_usd",
+          "fee_by_owner",
+          "provider_email",
           "gifts_given"
         ],
         "title": "OwnAccount",
@@ -2902,17 +2964,6 @@
       },
       "Provider": {
         "properties": {
-          "default_fee_usd": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default Fee Usd"
-          },
           "device_code_fallback": {
             "title": "Device Code Fallback",
             "type": "boolean"
@@ -3006,7 +3057,6 @@
           "family",
           "login",
           "plan",
-          "default_fee_usd",
           "needs_weekly_budget",
           "device_code_fallback",
           "generated",
@@ -3633,7 +3683,7 @@
         ]
       },
       "patch": {
-        "description": "Owner only: the account name (`label`), used wherever the account appears; 409 when the owner has it.",
+        "description": "Owner only: the account name (`label`, used wherever the account appears; 409 when the owner has it) and\nthe plan fee (`fee_usd`; null: back to the detected plan's price). At least one of them.",
         "operationId": "rename_account_api_app_accounts__account_id__patch",
         "parameters": [
           {

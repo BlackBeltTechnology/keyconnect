@@ -79,6 +79,7 @@ async def test_windows_split_and_freshness(api, sessions, redis):
     assert (w5["window"], w5["used_pct"], w5["outside_pct"], w5["group_pct"]) == ("5h", 60, 15, 10)
     assert (w7["window"], w7["used_pct"]) == ("7d", None)  # 2 h 0 m 1 s old: "Usage unknown"
     assert acct["fee_usd"] is None and acct["spend_7d_usd"] is None and acct["owner"]["name"] == "Ana"
+    assert acct["provider_name"] == "Claude"  # the account name is the title, the provider under it
 
 
 async def test_dollar_plan_rolling_week_and_value_vs_fee(api, sessions, redis):

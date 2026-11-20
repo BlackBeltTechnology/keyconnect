@@ -3,7 +3,7 @@
 same-identity answer for the owner's own account."""
 
 import pytest
-from keyconnect_api.accounts import logins, naming
+from keyconnect_api.accounts import definitions, logins, naming
 from keyconnect_api.db.models import Account, AuditEvent
 from keyconnect_api.errors import KeyConnectError
 from sqlalchemy import func, select
@@ -115,15 +115,18 @@ async def test_same_identity_names_the_owners_account(deps, fake_oauth):
     assert dups == 2
 
 
-@pytest.mark.parametrize(("pid", "site"), [("chatgpt", "chatgpt.com"), ("gemini", "your Google account")])
-async def test_same_identity_message_per_provider(deps, fake_oauth, pid, site):
+@pytest.mark.parametrize(
+    ("pid", "hint"),
+    [
+        ("chatgpt", "sign out of chatgpt.com in your browser first, or use another browser profile."),
+        ("gemini", "choose a different account when you sign in."),  # Google's account chooser
+    ],
+)
+async def test_same_identity_message_per_provider(deps, fake_oauth, pid, hint):
     await connect(deps, fake_oauth, provider=pid, account="p-1", label="Work")
     dup = await connect(deps, fake_oauth, provider=pid, account="p-1")
     name = {"chatgpt": "ChatGPT", "gemini": "Gemini"}[pid]
-    assert dup.message == (
-        f"This {name} account is already connected as 'Work'. To add another one, sign out of {site} in your "
-        "browser first, or use another browser profile."
-    )
+    assert dup.message == f"This {name} account is already connected as 'Work'. To add another one, {hint}"
 
 
 async def test_pasted_key_connected_twice_by_its_owner(deps):
@@ -150,3 +153,14 @@ def test_clean_and_shown():
     assert naming.shown("Claude", "Claude") == "Claude"
     assert naming.shown("Claude 2", "Claude") == "Claude 2"
     assert naming.shown("Work", "Claude") == "'Work' (Claude)"
+
+
+def test_same_identity_with_an_account_chooser_needs_no_sign_out():
+    shipped = definitions.shipped()
+    assert naming.same_identity(shipped["gemini"], "Gemini") == (
+        "This Gemini account is already connected as 'Gemini'. To add another one, choose a different account "
+        "when you sign in."
+    )
+    assert naming.same_identity(shipped["claude"], "Work").startswith(
+        "This Claude account is already connected as 'Work'. To add another one, sign out of claude.ai"
+    )

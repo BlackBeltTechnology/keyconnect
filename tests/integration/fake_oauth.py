@@ -44,6 +44,9 @@ class FakeOAuth:
         self.refresh_tokens: dict[str, str] = {}  # refresh -> provider account id
         self.access_tokens: dict[str, str] = {}  # access -> provider account id
         self.github_tokens: dict[str, str] = {}
+        # account -> what the provider says about its plan: the Claude profile / Gemini loadCodeAssist answer, and
+        # claims merged into the access and id tokens (ChatGPT `https://api.openai.com/auth`)
+        self.plans: dict[str, dict[str, Any]] = {}
         self.revoked: set[str] = set()
         self.devices: dict[str, dict[str, Any]] = {}
         self.scripts: dict[str, list[tuple[int, dict[str, Any]]]] = {}
@@ -75,7 +78,8 @@ class FakeOAuth:
                 d["script"] = list(answers)
 
     def script(self, kind: str, *answers: tuple[int, dict[str, Any]]) -> None:
-        """Next answers for `kind` (code|refresh|device_start|exchange|userinfo|usage), before normal behaviour."""
+        """Next answers for `kind` (code|refresh|device_start|exchange|userinfo|usage|plan), before normal
+        behaviour."""
         self.scripts.setdefault(kind, []).extend(answers)
 
     def revoke(self, refresh_token: str) -> None:
@@ -88,13 +92,13 @@ class FakeOAuth:
     def _pair(self, account: str, refresh: bool = True) -> dict[str, Any]:
         access = self.access_prefix + secrets.token_urlsafe(16)
         if self.access_prefix == "jwt":
-            access = jwt({"sub": account, "n": secrets.token_hex(4)})
+            access = jwt({"sub": account, "n": secrets.token_hex(4), **self.plans.get(account, {})})
         self.access_tokens[access] = account
         body: dict[str, Any] = {
             "access_token": access,
             "token_type": "Bearer",
             "expires_in": self.expires_in,
-            "id_token": jwt({"sub": account, "email": f"{account}@example.com"}),
+            "id_token": jwt({"sub": account, "email": f"{account}@example.com", **self.plans.get(account, {})}),
             "account": {"uuid": account, "email_address": f"{account}@example.com"},
         }
         if refresh:
@@ -163,6 +167,12 @@ class FakeOAuth:
                     setattr(fake, k, b[k])
             return {}
 
+        @app.post("/_control/plan")
+        async def _plan(request: Request) -> dict:
+            b = await request.json()  # {account, answer}: the profile / tier answer and token claims of that account
+            fake.plans[b["account"]] = b["answer"]
+            return {}
+
         @app.post("/_control/device")
         async def _device(request: Request) -> dict:
             b = await request.json()
@@ -201,6 +211,14 @@ class FakeOAuth:
                         "expires_in": 900,
                     }
                 )
+            if path.endswith("loadCodeAssist"):  # Gemini Code Assist tier (plan detection)
+                await _record(request, "plan")
+                if r := _scripted("plan"):
+                    return r
+                account = fake.access_tokens.get(request.headers.get("authorization", "").split(" ", 1)[-1])
+                if account is None:
+                    return _err("unauthorized", 401)
+                return JSONResponse(fake.plans.get(account, {"currentTier": {"id": "free-tier"}}))
             body = await _record(request, "token")
             grant = body.get("grant_type")
             kind = {"authorization_code": "code", "refresh_token": "refresh"}.get(grant or "", "device_poll")
@@ -253,6 +271,15 @@ class FakeOAuth:
                         "refresh_in": 1500,
                         "endpoints": {"api": "https://api.individual.githubcopilot.com"},
                     }
+                )
+            if path.endswith("oauth/profile"):  # Claude profile (plan detection)
+                await _record(request, "plan")
+                if r := _scripted("plan"):
+                    return r
+                if auth not in fake.access_tokens:
+                    return JSONResponse({"error": "unauthorized"}, status_code=401)
+                return JSONResponse(
+                    {"account": {"uuid": fake.access_tokens[auth]}, **fake.plans.get(fake.access_tokens[auth], {})}
                 )
             if path.endswith(("oauth/usage", "wham/usage", "copilot_internal/user")):  # quota usage endpoints
                 await _record(request, "usage")

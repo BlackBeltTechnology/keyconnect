@@ -214,14 +214,11 @@ async def test_6_55_budget_range(deps, budget, ok):
             )
 
 
-@pytest.mark.parametrize(("fee", "ok"), [(Decimal("-1"), False), (Decimal("0"), True), (Decimal("19.99"), True)])
-async def test_6_55_fee_range(deps, fee, ok):
-    call = logins.connect_api_key(deps, "ben", "g-platform", "deepseek", {"api_key": f"sk-f{fee}"}, 10, fee)
-    if ok:
-        assert (await call).subscription_fee_usd == fee
-    else:
-        with pytest.raises(KeyConnectError):
-            await call
+@pytest.mark.parametrize("fee", [Decimal("-1"), Decimal("0"), Decimal("19.99")])
+async def test_6_55_fee_at_connect_is_ignored(deps, fee):
+    """No fee is asked at connect (plan fee from the detected plan); an older app's fee is dropped, never refused."""
+    a = await logins.connect_api_key(deps, "ben", "g-platform", "deepseek", {"api_key": f"sk-f{fee}"}, 10, fee)
+    assert a.subscription_fee_usd is None and a.fee_by_owner is False
 
 
 async def test_6_15_credentials_encrypted_at_rest(deps, fake_oauth, fake_litellm):
@@ -296,3 +293,13 @@ async def test_6_52_slow_down_expiry_denial(deps, fake_oauth, clock):
     fake_oauth.device_script(st2.user_code, ["access_denied"])
     assert await logins.poll_once(deps, st2.login_id) is None
     assert (await logins.status(deps, "ben", st2.login_id)).message == "Sign-in was denied"
+
+
+async def test_google_login_offers_the_account_chooser(deps):
+    """Several Gemini accounts per person: Google shows its account chooser instead of reusing the browser
+    session (Claude and ChatGPT have no such switch: the sign-out hint covers them)."""
+    from urllib.parse import parse_qs, urlsplit
+
+    st = await logins.start(deps, "ben", "g-platform", "gemini")
+    prompt = parse_qs(urlsplit(st.authorize_url).query)["prompt"][0].split()
+    assert "select_account" in prompt and "consent" in prompt

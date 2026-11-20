@@ -12,6 +12,7 @@ retry + operator alert, `retry` = everything else, gap G31).
 import base64
 import hashlib
 import json
+import logging
 import secrets
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -21,6 +22,8 @@ import httpx
 
 from .. import outbound
 from .definitions import Definition
+
+log = logging.getLogger("keyconnect.accounts")
 
 TIMEOUT_S = 30.0
 MAX_BYTES = 5_000_000
@@ -168,6 +171,7 @@ def provider_hosts(d: Definition) -> frozenset[str]:
         *((d.identity.url,) if d.identity and d.identity.url else ()),
         *((d.quota.usage_url,) if d.quota.usage_url else ()),
         *((d.models.url,) if d.models else ()),
+        *((d.plans.detect.url,) if d.plans and d.plans.detect.url else ()),
     ]
     return frozenset(h for u in urls if (h := urlsplit(u).hostname))
 
@@ -360,15 +364,48 @@ class ProviderClient:
             raise ProviderError("retry", f"models {status}", status)
         return b, rh.get("etag")
 
+    async def plan(self, d: Definition, access: str, id_token: str | None = None) -> str | None:
+        """The provider's raw plan value (`plans.detect`), or None when it can't tell; never raises."""
+        p = d.plans.detect if d.plans else None
+        if p is None:
+            return None
+        if p.source == "url":
+            assert p.url
+            try:
+                status, body = await self._send(
+                    d,
+                    "POST" if p.body is not None else "GET",
+                    p.url,
+                    js=p.body,
+                    headers={**p.headers, "Authorization": f"Bearer {access}"},
+                )
+            except ProviderError as e:
+                log.info("plan detection failed for %s: %s", d.id, e.kind)
+                return None
+            if status >= 400:
+                log.info("plan detection answered %s for %s", status, d.id)
+                return None
+        else:
+            body = _jwt_claims(access if p.source == "access_jwt" else id_token or "")
+        for path in p.paths:
+            v = _dig(body, path)
+            if isinstance(v, str) and v in d.plans.names:  # type: ignore[union-attr]
+                return v
+        return None
+
     async def account_id(self, d: Definition, t: TokenSet) -> str:
+        return (await self.identity(d, t))[0]
+
+    async def identity(self, d: Definition, t: TokenSet) -> tuple[str, str | None]:
+        """(provider account id, provider email or None); the email is shown to the owner only."""
         idn = d.identity
         assert idn is not None
         if idn.source == "token":
-            v = _dig(t.raw, idn.path)
+            b: Any = t.raw
         elif idn.source == "access_jwt":
-            v = _dig(_jwt_claims(t.access), idn.path)
+            b = _jwt_claims(t.access)
         elif idn.source == "id_jwt":
-            v = _dig(_jwt_claims(str(t.raw.get("id_token") or "")), idn.path)
+            b = _jwt_claims(str(t.raw.get("id_token") or ""))
         else:
             assert idn.url
             auth = "token" if d.exchange else "Bearer"
@@ -377,7 +414,8 @@ class ProviderClient:
             )
             if status >= 400:
                 raise ProviderError("retry", f"userinfo {status}", status)
-            v = _dig(b, idn.path)
+        v = _dig(b, idn.path)
         if v in (None, ""):
             raise ProviderError("retry", "no provider account id")
-        return str(v)
+        email = _dig(b, idn.email_path) if idn.email_path else None
+        return str(v), email[:320] if isinstance(email, str) and "@" in email else None

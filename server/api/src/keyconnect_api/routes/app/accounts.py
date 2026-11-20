@@ -13,9 +13,10 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from ...accounts import allowlist, definitions, logins, naming, service, views
+from ...accounts import allowlist, definitions, logins, naming, plans, service, views
 from ...accounts import disconnect as disconnect_mod
 from ...auth import AppUser
+from ...errors import Code, KeyConnectError
 from ..common import AccountStatus, Person, Plan, StrictBody, Unit, Window
 
 router = APIRouter()
@@ -36,7 +37,6 @@ class Provider(BaseModel):
     family: str
     login: Literal["browser", "device", "api_key"]
     plan: Plan
-    default_fee_usd: Decimal | None
     needs_weekly_budget: bool  # metered and prepaid plans
     device_code_fallback: bool  # browser login with a device flow: offered when the loopback port is busy
     generated: bool  # built from LiteLLM's provider list + models.dev
@@ -74,6 +74,10 @@ class OwnAccount(BaseModel):
     limit_min_pct: int | None  # max(10, gifts given rounded up to 5)
     limit_max_pct: int | None  # group highest, or the provider highest when lower
     weekly_budget_usd: int | None
+    plan_name: str | None  # detected plan ("Max"); None: unknown
+    fee_usd: Decimal | None  # the detected plan's price or the owner's "Plan fee"; None: unknown
+    fee_by_owner: bool
+    provider_email: str | None  # the owner's only; group members never see it
     gifts_given: list[GiftGiven]
 
 
@@ -81,7 +85,7 @@ class LoginStart(StrictBody):
     provider_id: str = Field(max_length=100)
     account_id: uuid.UUID | None = None  # sign in again
     weekly_budget_usd: int | None = Field(default=None, ge=1, le=100_000)
-    fee_usd: Decimal | None = Field(default=None, ge=0)
+    fee_usd: Decimal | None = None  # ignored (older apps): the fee comes from the detected plan
     use_device_code: bool = False  # device-code fallback (provider `device_code_fallback`)
     label: str | None = Field(default=None, max_length=200)  # account name; default "Claude", "Claude 2", ...
 
@@ -120,12 +124,14 @@ class ApiKeyAccount(StrictBody):
     # the provider's other form fields by name (`fields` of /api/app/providers); secrets are sealed like the key
     fields: dict[str, str] = Field(default_factory=dict, max_length=20)
     weekly_budget_usd: int | None = Field(default=None, ge=1, le=100_000)
-    fee_usd: Decimal | None = Field(default=None, ge=0)
+    fee_usd: Decimal | None = None  # ignored (older apps)
     label: str | None = Field(default=None, max_length=200)  # account name; default the provider name, numbered
 
 
 class AccountPatch(StrictBody):
-    label: str = Field(max_length=200)  # trimmed, 1-40 characters, no control characters, unique per owner
+    label: str | None = Field(default=None, max_length=200)  # trimmed, 1-40 characters, no control chars, unique
+    # "Plan fee": USD per month, 0 to 100,000 with cents; null returns to the detected plan's price (or unknown)
+    fee_usd: Decimal | None = None
 
 
 def _started(s: logins.Started) -> LoginStarted:
@@ -204,11 +210,18 @@ async def _own(deps: service.Deps, user_id: str, account_id: uuid.UUID) -> OwnAc
 
 @router.patch("/api/app/accounts/{account_id}")
 async def rename_account(account_id: uuid.UUID, body: AccountPatch, who: AppUser) -> OwnAccount:
-    """Owner only: the account name (`label`), used wherever the account appears; 409 when the owner has it."""
+    """Owner only: the account name (`label`, used wherever the account appears; 409 when the owner has it) and
+    the plan fee (`fee_usd`; null: back to the detected plan's price). At least one of them."""
     who.require_group()
     deps = service.get()
-    a = await naming.rename(deps, who.user_id, account_id, body.label)
-    return await _own(deps, who.user_id, a.id)
+    if not body.model_fields_set & {"label", "fee_usd"} or ("label" in body.model_fields_set and body.label is None):
+        raise KeyConnectError(400, Code.BAD_REQUEST, "Send a name or a plan fee.")
+    plans.check_fee(body.fee_usd)  # before the rename: a bad fee changes nothing
+    if body.label is not None:
+        await naming.rename(deps, who.user_id, account_id, body.label)
+    if "fee_usd" in body.model_fields_set:
+        await plans.set_fee(deps, who.user_id, account_id, body.fee_usd)
+    return await _own(deps, who.user_id, account_id)
 
 
 @router.delete("/api/app/accounts/{account_id}", status_code=204)

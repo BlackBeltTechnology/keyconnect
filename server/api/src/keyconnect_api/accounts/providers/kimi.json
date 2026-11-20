@@ -1,11 +1,10 @@
 {
   "id": "kimi",
-  "version": 2,
+  "version": 3,
   "name": "Kimi",
   "family": "moonshot",
   "login": "device",
   "plan": "subscription_window",
-  "defaultFeeUsd": 19,
   "device": {
     "deviceCodeUrl": "https://auth.kimi.com/api/oauth/device_authorization",
     "tokenUrl": "https://auth.kimi.com/api/oauth/token",
@@ -24,7 +23,6 @@
     "apiBase": "https://api.kimi.com/coding/v1"
   },
   "unverified": [
-    "identity.path",
-    "defaultFeeUsd"
+    "identity.path"
   ]
 }

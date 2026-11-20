@@ -1,11 +1,10 @@
 {
   "id": "copilot",
-  "version": 3,
+  "version": 4,
   "name": "GitHub Copilot",
   "family": "github-copilot",
   "login": "device",
   "plan": "subscription_requests",
-  "defaultFeeUsd": 10,
   "device": {
     "deviceCodeUrl": "https://github.com/login/device/code",
     "tokenUrl": "https://github.com/login/oauth/access_token",

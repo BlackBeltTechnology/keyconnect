@@ -29,8 +29,9 @@ log = logging.getLogger("keyconnect.accounts")
 MAX_LEN = 40
 _BAD = {"Cc", "Cf", "Cs", "Zl", "Zp"}
 _ZWJ = "\u200d"  # emoji sequences
-# Where the provider keeps the browser session that a second login would reuse (same-identity hint).
-SIGN_IN_SITE = {"claude": "claude.ai", "chatgpt": "chatgpt.com", "gemini": "your Google account"}
+# Where the provider keeps the browser session that a second login would reuse (same-identity hint). A login
+# with an account chooser (`prompt=select_account`, Google) never reuses it silently: no site.
+SIGN_IN_SITE = {"claude": "claude.ai", "chatgpt": "chatgpt.com"}
 
 
 def _bad(message: str, status: int = 400, code: Code = Code.BAD_REQUEST) -> KeyConnectError:
@@ -57,8 +58,12 @@ def shown(label: str, provider_name: str) -> str:
     return label if lo == p or lo.startswith(p + " ") else f"'{label}' ({provider_name})"
 
 
+def _chooser(d: Definition) -> bool:
+    return d.oauth is not None and "select_account" in str(d.oauth.extra_authorize.get("prompt", "")).split()
+
+
 def sign_in_site(d: Definition) -> str | None:
-    if d.login == "api_key":
+    if d.login == "api_key" or _chooser(d):
         return None
     if d.id in SIGN_IN_SITE:
         return SIGN_IN_SITE[d.id]
@@ -70,6 +75,11 @@ def same_identity(d: Definition, label: str) -> str:
     """Answer when the owner connects an account they already have (another user's stays generic)."""
     if d.login == "api_key":
         return f"This key is already connected as '{label}'."
+    if _chooser(d):
+        return (
+            f"This {d.name} account is already connected as '{label}'. To add another one, choose a different "
+            "account when you sign in."
+        )
     return (
         f"This {d.name} account is already connected as '{label}'. To add another one, sign out of "
         f"{sign_in_site(d)} in your browser first, or use another browser profile."

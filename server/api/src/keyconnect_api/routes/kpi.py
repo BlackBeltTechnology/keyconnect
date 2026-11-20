@@ -152,7 +152,8 @@ class WindowSplit(BaseModel):
 
 class AccountQuota(BaseModel):
     id: uuid.UUID
-    label: str
+    label: str  # the account name (title)
+    provider_name: str  # "Claude", shown under the name
     owner: Person
     plan: Plan
     status: AccountStatus

@@ -118,6 +118,10 @@ async def own(session: AsyncSession, user_id: str) -> list[dict[str, Any]]:
                 "limit_min_pct": lo,
                 "limit_max_pct": hi,
                 "weekly_budget_usd": a.weekly_budget_usd,
+                "plan_name": a.plan_name or None,
+                "fee_usd": a.subscription_fee_usd,
+                "fee_by_owner": a.fee_by_owner,
+                "provider_email": a.provider_email,
                 "gifts_given": [
                     {
                         "gift_id": g.id,
