@@ -200,6 +200,15 @@ def test_on_demand_and_nightly_builds_are_unsigned_prereleases_never_published()
     assert "legs" in triggers(load("ci-desktop.yml"))["workflow_dispatch"]["inputs"]
 
 
+def test_ci_branches_are_master_and_develop_and_no_workflow_names_main():
+    """`develop` is the work (default) branch, `master` the release branch; there is no `main` branch. CI can be
+    dispatched on any branch (pre-merge runs of a feature branch)."""
+    on = triggers(load("ci.yml"))
+    assert on["push"]["branches"] == ["master", "develop"] and "workflow_dispatch" in on
+    for f in WORKFLOWS.glob("*.yml"):
+        assert not re.search(r"\bmain\b(?!-stable)", f.read_text()), f.name
+
+
 def test_previous_release_api_runs_on_the_new_schema():
     """13.18 (E498): the `stack` job starts the previous release's keyconnect-api on the schema this build migrated
     and reruns the smoke suite (the script itself is L2 `test_release_compat.py`); tags are fetched, ghcr is

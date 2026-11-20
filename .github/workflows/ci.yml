@@ -1,7 +1,9 @@
 # Pull-request and branch (master, develop) CI: lint, types, L1, L2, L3, recorded conformance, secret scan.
+# Dispatch runs it on any branch before merge.
 name: ci
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [master, develop]
 
@@ -95,7 +97,7 @@ jobs:
         run: |
           ./ops/dev-env.sh
           echo "KC_SECRET_CANARY=kc-canary-$GITHUB_RUN_ID-$(openssl rand -hex 12)" >> ops/.env
-      - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
+      - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica up -d --wait --build
       - name: No secret in the built images (layers, environment, history)
         if: matrix.part == 'checks'
         run: >-
@@ -135,7 +137,7 @@ jobs:
           npx --prefix tests/e2e playwright install --with-deps chromium
           cd tests/e2e && npx playwright test
       - if: failure()
-        run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas logs --no-color > stack.log
+        run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica logs --no-color > stack.log
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
