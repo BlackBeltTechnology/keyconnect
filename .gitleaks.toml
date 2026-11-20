@@ -5,7 +5,7 @@ useDefault = true
 [allowlist]
 description = "Invented test keys, recorded fixtures with hashed keys, and a public OAuth installed-app client"
 paths = [
-  '''openspec/changes/[^/]+/mockups/.*''',                      # mockup sample data
+  '''openspec/changes/(archive/[^/]+/|[^/]+/)mockups/.*''',                      # mockup sample data
   '''server/plugin/tests/unit/test_logscrub\.py''',             # log-scrub tests: invented keys must be redacted
   '''server/api/tests/unit/test_websec_v1_hardening\.py''',     # same, api side
   '''server/api/tests/unit/websec/test_websec_logs\.py''',      # same

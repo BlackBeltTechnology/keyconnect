@@ -37,7 +37,7 @@ uv run pytest tests/release                              # release and deploymen
 Side-by-side test stacks: `ops/test-stack.sh <slot> up -d --wait --build`, then
 `eval "$(ops/test-stack.sh env <slot>)"; KC_STACK_UP=1 uv run pytest tests/integration`.
 
-Design and requirements: `openspec/changes/build-keyconnect-gateway/`; work packages and contracts:
+Design and requirements: `openspec/changes/archive/2026-11-20-build-keyconnect-gateway/`; work packages and contracts:
 [docs/architecture.md](docs/architecture.md); contributor rules: [AGENTS.md](AGENTS.md).
 
 ## Releases

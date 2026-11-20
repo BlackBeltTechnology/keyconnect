@@ -8,7 +8,7 @@ a web client and a Tauri 2 desktop app. Server: a thin LiteLLM plugin (`server/p
 points only, never a fork) plus `keyconnect-api` (`server/api`, Python, uv); web client
 `server/web` (Vite); desktop app `client/` (Rust, Tauri 2); stack `ops/`. Main goal: no silent
 message drops and no lost thinking signatures. Design and requirements:
-`openspec/changes/build-keyconnect-gateway/` (see `PROJECT.md`), research in `docs/research/`.
+`openspec/specs/` (current), history in `openspec/changes/archive/2026-11-20-build-keyconnect-gateway/` (see `PROJECT.md`), research in `docs/research/`.
 
 > Keep this root file lean. It loads into every agent turn — verbose doctrine
 > buries the rules the model must follow (signal dilution). Route per-file and

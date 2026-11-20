@@ -1,7 +1,7 @@
 # KeyConnect UI contract
 
 Single source of truth for cross-screen consistency. Every value references a token in
-`openspec/changes/build-keyconnect-gateway/mockups/app/styles/tokens.css` (moves to the live app's
+`openspec/changes/archive/2026-11-20-build-keyconnect-gateway/mockups/app/styles/tokens.css` (moves to the live app's
 theme layer on promote). No raw colour or size literals outside the token file.
 
 Design Read: `native utility app · developers and team admins · calm, small, glanceable · VARIANCE 2 / MOTION 2 / DENSITY 5`

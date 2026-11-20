@@ -1,0 +1,602 @@
+# desktop-client Specification
+
+## Purpose
+Define the small background desktop app (Tauri 2 tray app) that gives everyone notifications and quick sharing actions in plain words, copied 1:1 from the approved app mockup, with no API keys, no tool setup and no admin screen.
+
+## Requirements
+
+### Requirement: Background tray app
+The app SHALL live in the menu bar (system tray on Windows and Linux) with no dock window and SHALL open at login when "Open at login" is on. Clicking the tray icon MUST open a popover with Accounts and Asks tabs, the Asks tab showing the number of waiting asks. The footer MUST show the connection state and the server address.
+
+#### Scenario: Waiting asks badge
+- **WHEN** two people are waiting for an answer
+- **THEN** the Asks tab shows the count 2 and the tray icon shows an indicator
+
+#### Scenario: Connection footer
+- **WHEN** the app is connected to keyconnect.example.com
+- **THEN** the popover footer reads "Connected · keyconnect.example.com"
+
+### Requirement: Popover look per platform
+The popover SHALL look native per platform. macOS: a native NSPopover (arrow at the menu-bar icon, system material, shadow, animation). Windows 11: a flyout at the tray icon, off the taskbar on any edge, rounded, Mica (Acrylic fallback), opaque on Windows 10, short slide. Ubuntu GNOME: a rounded panel with shadow top right under the top bar, closed by Escape and focus loss. The tray icon is the KeyConnect key. All themes MUST keep WCAG 2.2 AA.
+
+#### Scenario: Arrow under the menu-bar icon
+- **WHEN** the user clicks the KeyConnect key icon in the macOS menu bar
+- **THEN** a native popover opens under the icon with its arrow pointing at it
+
+#### Scenario: Key icon follows the menu bar
+- **WHEN** the macOS menu bar is dark
+- **THEN** the key icon is drawn light, as a template image tinted by the system
+
+#### Scenario: Taskbar at the top
+- **WHEN** the Windows taskbar is at the top of the screen and the user clicks the tray icon
+- **THEN** the flyout opens at the tray icon just below the taskbar, inside the work area
+
+#### Scenario: GNOME panel from the tray menu
+- **WHEN** the user chooses Open KeyConnect in the tray menu on Ubuntu GNOME
+- **THEN** the panel opens at the top right under the top bar
+- **AND** pressing Escape or clicking another window closes it
+
+#### Scenario: Wayland without XWayland
+- **WHEN** the GNOME session runs Wayland without XWayland
+- **THEN** the panel opens centred on the screen
+
+### Requirement: Connection state in the footer
+The popover footer SHALL read "Connected · <host>" while the event stream is up, "Reconnecting · <host>" while the stream is down and the app polls, "Offline · <host>" when the server cannot be reached and "Signed out" when the app has no session.
+
+#### Scenario: Stream down, polling works
+- **WHEN** the SSE stream to keyconnect.example.com is down and polling succeeds
+- **THEN** the footer reads "Reconnecting · keyconnect.example.com"
+
+#### Scenario: Server unreachable
+- **WHEN** neither the stream nor polling reaches keyconnect.example.com
+- **THEN** the footer reads "Offline · keyconnect.example.com"
+
+### Requirement: Tray menu
+Right-clicking the tray icon SHALL show a menu with: People asking you (with count), Ask for tokens…, Connect an account…, Open metrics, API access, Settings… and Quit KeyConnect. Open metrics and API access MUST open those pages of the web client in the browser.
+
+#### Scenario: API access from the tray
+- **WHEN** the user chooses API access in the tray menu
+- **THEN** the web client's API access page opens in the default browser
+
+#### Scenario: Open metrics from the tray
+- **WHEN** the user chooses Open metrics in the tray menu
+- **THEN** the web client's `/metrics` page opens in the default browser
+
+### Requirement: Setup wizard
+On first run the app SHALL show a setup wizard with four steps: Server, Sign in, Notifications, Background. The server step accepts the server address from the website's "Open in app" link or a typed server address. "Run setup again" in Settings MUST restart the wizard at step 1.
+
+#### Scenario: Sign in step
+- **WHEN** the user clicks Sign in on step 2
+- **THEN** the company sign-in opens in the browser and the app shows "Finish in your browser" with a Cancel button
+
+#### Scenario: Finish setup
+- **WHEN** the user clicks Done on the Background step
+- **THEN** the popover opens on Accounts and the message "Setup done. KeyConnect is in the menu bar." appears
+
+### Requirement: Generic installer, server from the user
+The app SHALL contain no compiled server address, domain or group. It MUST get the server address from the website's "Open in app" link or from the address the user types once, and get group, accounts, models and rules from the server API.
+
+#### Scenario: Typed server address
+- **WHEN** the user types `keyconnect.example.com` on the Server step
+- **THEN** the app uses `https://keyconnect.example.com` for every server call
+
+### Requirement: Typed server address rules
+A typed server address without a scheme SHALL get `https://`. An `http://` address MUST be refused. The port SHALL be kept, any path and trailing slash dropped and the host lowercased.
+
+#### Scenario: Address with port, path and capitals
+- **WHEN** the user types `KeyConnect.Example.com:8443/metrics/`
+- **THEN** the app uses `https://keyconnect.example.com:8443` for every server call
+
+#### Scenario: Typed plain HTTP
+- **WHEN** the user types `http://keyconnect.example.com`
+- **THEN** the app refuses the address and does not contact it
+
+### Requirement: Server discovery before sign-in
+Before sign-in the app SHALL read the public `/api/public/config` of the server (Keycloak issuer, client ids, `minAppVersion`, API version and feature flags) and use that issuer and the desktop client id for sign-in. The app MUST accept the config only if the issuer is `https://<same host>/auth/...`, the same origin as the server address, and MUST use only the features the server lists.
+
+#### Scenario: Config read on connect
+- **WHEN** the user confirms `https://keyconnect.example.com`
+- **THEN** the app requests `https://keyconnect.example.com/api/public/config` without a token and starts sign-in at the issuer it returns
+
+#### Scenario: Feature not listed
+- **WHEN** the app supports a feature flag that the server's config does not list
+- **THEN** the app hides that feature and makes no call for it
+
+#### Scenario: Issuer on another host
+- **WHEN** `https://keyconnect.example.com/api/public/config` returns the issuer `https://login.other.example/auth/realms/keyconnect`
+- **THEN** the app refuses the config, starts no sign-in and shows that the server could not be used
+
+### Requirement: Open in app link needs confirmation
+The app SHALL accept `keyconnect://open?server=<https address>` links and read only the server address from them. On the first use of a server the app MUST show that server's host name and ask the user to confirm before connecting. A link to a non-HTTPS address MUST be refused.
+
+#### Scenario: First Open in app
+- **WHEN** the app receives `keyconnect://open?server=https://keyconnect.example.com` for a server it has never used
+- **THEN** it shows "Connect to keyconnect.example.com?" and connects only after the user confirms
+
+#### Scenario: Plain HTTP link
+- **WHEN** the app receives `keyconnect://open?server=http://keyconnect.example.com`
+- **THEN** it refuses the link and does not contact that address
+
+### Requirement: Switching to another server
+The app SHALL use one server at a time. An "Open in app" link for another server while signed in MUST ask "Switch to <host>?"; on yes the app signs out of the current server, revoking its offline session, and then signs in to the new one; on no nothing changes.
+
+#### Scenario: Link for a second server
+- **WHEN** the app is signed in to `keyconnect.example.com` and receives `keyconnect://open?server=https://other.example.org`
+- **THEN** it asks "Switch to other.example.org?" and, after yes, the offline session at keyconnect.example.com is revoked and sign-in starts at other.example.org
+
+#### Scenario: Switch declined
+- **WHEN** the user answers no to "Switch to other.example.org?"
+- **THEN** the app stays signed in to keyconnect.example.com and makes no request to other.example.org
+
+### Requirement: Own sign-in with Keycloak PKCE
+The app SHALL sign in as a public Keycloak client using authorization code with PKCE in the system browser, requesting `offline_access`; the app never sees the password. Its offline session is independent of the browser session. The app MUST call `/api/app/*` with the access token as a bearer token, without cookies or CSRF tokens (web-security), and refresh tokens single-flight.
+
+#### Scenario: Browser already signed in
+- **WHEN** the user confirms the server and the system browser already has a Keycloak session for it
+- **THEN** the sign-in completes without asking for a password and the app is signed in as that user
+
+#### Scenario: Bearer token on API calls
+- **WHEN** the signed-in app requests `/api/app/accounts`
+- **THEN** the request carries `Authorization: Bearer <access token>` and no session cookie
+
+#### Scenario: Browser sign-out
+- **WHEN** the user signs out of the web client in the browser
+- **THEN** the app stays signed in and its next `/api/app/*` call succeeds
+
+#### Scenario: Parallel calls at token expiry
+- **WHEN** the access token expires and the app makes 3 server calls at once
+- **THEN** the app sends exactly 1 refresh request and all 3 calls use the new access token
+
+### Requirement: Device label at sign-in
+At sign-in the app SHALL send a device label, by default the computer name the OS shows to the user, which the user can edit in Settings. The server shows it in the web client's devices list. The label has 1 to 64 characters; an empty label falls back to the OS computer name. A Settings edit applies at the next sign-in. The Settings field is not in the mockup (exception to the mockup).
+
+#### Scenario: Default label
+- **WHEN** the app signs in on a computer named "work-laptop"
+- **THEN** the web client's devices list shows "work-laptop" for that session
+
+#### Scenario: Empty label
+- **WHEN** the user clears the device label in Settings and signs in again on "work-laptop"
+- **THEN** the devices list shows "work-laptop"
+
+#### Scenario: Edit applies at next sign-in
+- **WHEN** the user renames the label to "desk" while signed in
+- **THEN** the devices list keeps the old label until the app signs in again, then shows "desk"
+
+### Requirement: Token storage
+The app SHALL keep its refresh token in the OS keychain and in no file. On Linux without a secret service, the app MUST keep tokens in memory only, ask the user to sign in at each start and show a notice that sign-in cannot be remembered on this computer.
+
+#### Scenario: Linux without secret service
+- **WHEN** the AppImage starts on a Linux desktop with no secret service
+- **THEN** the app shows the notice, asks the user to sign in and writes no token to disk
+
+### Requirement: Live notifications from the server
+The app SHALL receive server events over SSE at `/api/app/events` with its bearer token, resume with `Last-Event-ID` after a reconnect and receive undelivered events kept up to 14 days. While SSE is down the app MUST poll `/api/app/events?since=<last id>` every 60 seconds. When the server closes the stream because the session was revoked, the app MUST show the sign-in step.
+
+#### Scenario: Reconnect after sleep
+- **WHEN** the computer wakes after 3 days asleep and the app reconnects with `Last-Event-ID: 41`
+- **THEN** the app receives every event after 41 created in those 3 days
+
+#### Scenario: SSE blocked
+- **WHEN** the SSE connection fails
+- **THEN** the app calls `/api/app/events?since=<last id>` every 60 seconds until SSE works again
+
+#### Scenario: Revoked while streaming
+- **WHEN** the user revokes this device in the web client while the SSE stream is open
+- **THEN** within 5 minutes the server closes the stream and the app shows the sign-in step
+
+### Requirement: Stream heartbeat and resync
+The server SHALL send a heartbeat comment on `/api/app/events` every 30 seconds. After 90 seconds without any data the app MUST treat the stream as down, poll every 60 seconds and keep trying to reconnect. When the resume id is older than the kept events, the server SHALL send a `resync` event and the app MUST reload all its state.
+
+#### Scenario: Silent stream
+- **WHEN** the stream stays open but no data arrives for 90 seconds
+- **THEN** the app starts polling `/api/app/events?since=<last id>` every 60 seconds and retries the stream
+
+#### Scenario: Resume past retention
+- **WHEN** the app reconnects with `Last-Event-ID: 41` and event 41 is older than 14 days
+- **THEN** the server sends a `resync` event and the app reloads accounts, gifts, queue and asks
+
+### Requirement: Your accounts
+Accounts SHALL list the user's own accounts, each with name, how it is shared in one line ("Only you use it", "Group can use it up to 60%", "Ana gets 10%"), the percent left, a usage bar labelled You, Your gifts and Group with "Others stop at N%", and "New tokens in <time>". When the group can use it and gifts exist, the line joins both, for example "Group can use it up to 60%, Ana gets 10%". An account whose login expired MUST show a "Sign in again" badge.
+
+#### Scenario: Shared account row
+- **WHEN** the user owns a Claude account shared with the group up to 60% that is 35% used
+- **THEN** the row shows "Group can use it up to 60%", "65% left" and a bar key with "Others stop at 60%"
+
+#### Scenario: Expired login
+- **WHEN** an own account's login can no longer be refreshed
+- **THEN** its row shows the "Sign in again" badge instead of the sharing line
+
+#### Scenario: Usage unknown
+- **WHEN** an own shared account's usage snapshot is older than the freshness limit (quota)
+- **THEN** its row shows "Usage unknown, shared use paused"
+
+#### Scenario: Shared and gifted
+- **WHEN** an own account is shared with the group up to 60% and gives Ana 10%
+- **THEN** the row reads "Group can use it up to 60%, Ana gets 10%"
+
+### Requirement: Popover numbers stay current
+Besides reloading on server events, the popover SHALL reload its data every 60 seconds while it is shown, and at once when it is shown again after 60 seconds or more. It MUST NOT reload while hidden, during setup, or while a sheet, an expanded account, a rename or a focused field is open (a reload redraws the view); it reloads once that ends.
+
+#### Scenario: Usage changes while the popover is open
+- **WHEN** the server's 15-minute usage poll lowers an own account to 20% left while the popover stays open
+- **THEN** the row shows "20% left" within 60 seconds without any action
+
+#### Scenario: Sheet open
+- **WHEN** the Connect sheet is open for 3 minutes
+- **THEN** the popover does not reload until the sheet closes
+
+### Requirement: No accounts yet
+With no own accounts and no gifts received, Accounts SHALL show "No accounts yet. Connect a subscription you pay for, or ask someone in <group> for some of their tokens." with one "Connect account" button.
+
+#### Scenario: New user
+- **WHEN** a new user with no accounts and no gifts finishes setup
+- **THEN** Accounts shows "No accounts yet. Connect a subscription you pay for, or ask someone in <group> for some of their tokens." and one "Connect account" button
+
+### Requirement: Sharing controls per account
+Expanding an own account SHALL show "Let my group use it", a "Don't let others go over" slider in 5% steps with the live sentence "Others can use your tokens until N% are used. The other M% stay yours unless you give away what you won't use.", "Give away what I won't use", the gifts given with Stop, Disconnect and Save. Changes apply only on Save.
+
+#### Scenario: Move the slider
+- **WHEN** the user moves the slider to 70%
+- **THEN** the sentence reads "Others can use your tokens until 70% are used. The other 30% stay yours unless you give away what you won't use."
+
+#### Scenario: Save
+- **WHEN** the user turns on "Let my group use it" at 60% and clicks Save
+- **THEN** the message "Saved. Others stop at 60% of <account>." appears
+
+#### Scenario: Stop a gift
+- **WHEN** the user clicks Stop next to "Ana · 10% every week"
+- **THEN** the message "Ana no longer gets tokens from <account>" appears and the gift is removed
+
+### Requirement: Sharing slider bounds
+The "Don't let others go over" slider SHALL range from the larger of 10% and the sum of active gifts on the account rounded up to 5%, to the admin's highest limit (default 80%) or the provider's highest limit when set lower (10% to the group's highest, in 5% steps). For rate-limited and unlimited accounts the app MUST show only "Let my group use it", with no slider and no gifts (quota).
+
+#### Scenario: Slider maximum
+- **WHEN** the admin's highest limit is 80%
+- **THEN** the slider cannot be set above 80%
+
+#### Scenario: Gifts raise the minimum
+- **WHEN** the account has active gifts of 10% and 12%
+- **THEN** the slider cannot be set below 25%
+
+#### Scenario: Unlimited account
+- **WHEN** the user expands an own account of plan type unlimited
+- **THEN** only "Let my group use it" is shown and there is no slider and no gift list
+
+### Requirement: Tokens people give you
+"People give you" SHALL list gifts the user receives with "<name> gives you N% every <window>", naming the account's longest window, percent "left for you", a bar of the user's use of the gift (warning at 75% used, danger at 90%), "You used N% · new tokens in <time>" and "Ask for more".
+
+#### Scenario: Nearly used gift
+- **WHEN** the user has used 18% of a 20% gift
+- **THEN** the gift bar uses the danger style
+
+#### Scenario: Claude gift label
+- **WHEN** Kenji gives the user 10% of a Claude account with a 5-hour and a weekly window
+- **THEN** the row reads "Kenji gives you 10% every week"
+
+### Requirement: Your queue
+"Your queue" SHALL show the order KeyConnect uses as numbered items: own accounts first, then gifts in approval order, with "Group's spare tokens" always last and not movable. The user MUST be able to move any other item up or down. A newly connected own account MUST be placed right after the last own account in the current order; a newly approved gift at the end of the gifts, marked New.
+
+#### Scenario: Reorder
+- **WHEN** the user moves item 3 up
+- **THEN** it becomes number 2 and the server uses the new order for the next request
+
+#### Scenario: New gift placement
+- **WHEN** the queue is "Own A, Gift from Ana, Group's spare tokens" and a gift from Kenji is approved
+- **THEN** the queue becomes "Own A, Gift from Ana, Gift from Kenji (New), Group's spare tokens"
+
+#### Scenario: New own account after a reorder
+- **WHEN** the queue is "Gift from Ana, Own A, Gift from Kenji, Group's spare tokens" and own account B is connected
+- **THEN** the queue becomes "Gift from Ana, Own A, Own B, Gift from Kenji, Group's spare tokens"
+
+### Requirement: Short queue text
+The queue SHALL explain itself in one line, "Used top to bottom." (longer text only as its tooltip). Each item SHALL be titled with the account name and carry a short subtitle: "Your account", "Gift from <first name>" plus " · until <weekday>" (or " · until <month day>" a week or more away) when the gift ends, and "Always last" for the spare tokens. No usage text and no em-dashes.
+
+#### Scenario: Short queue text
+- **WHEN** Ana's queue holds her "Claude" (never used yet), Ben's gift "Work" ending on Friday and the spare tokens
+- **THEN** it reads "Used top to bottom." and the subtitles "Your account", "Gift from Ben · until Fri" and "Always last"
+- **AND** no "usage shows after your first request" text appears
+
+### Requirement: Ended gifts leave the queue
+An ended gift SHALL leave the queue by itself and the app MUST tell the user.
+
+#### Scenario: Gift ends
+- **WHEN** a gift's duration runs out
+- **THEN** it is removed from the queue and the message "<name>'s gift on <account> ended. It left your queue." appears
+
+### Requirement: Ask someone for tokens
+"Ask someone in <group>" SHALL list other people's accounts in the user's group that are shared or can take gifts, each with an "Ask <name>" button, disabled while the owner needs to sign in again. The ask sheet MUST offer "How much every <window>?" from 5% to the admin's biggest gift (default 50%) in 5% steps, "For how long?" (1 day, 1 week, Until stopped), an optional message, Cancel and Send.
+
+#### Scenario: Send an ask
+- **WHEN** the user asks Kenji for 20% for 1 week and clicks Send
+- **THEN** the message "Sent. Kenji gets a notification." appears and the account shows "Asked for 20%"
+
+#### Scenario: Owner needs sign-in
+- **WHEN** the account owner's login has expired
+- **THEN** the row says "<name> needs to sign in again" and "Ask <name>" is disabled
+
+### Requirement: Ask message
+The optional ask message SHALL be plain text of at most 200 characters. Control characters MUST be stripped and line breaks become spaces. A longer message MUST be refused with HTTP 400 and the sheet keeps Send disabled.
+
+#### Scenario: Message with line breaks
+- **WHEN** the user sends the message "Need it\nfor a demo"
+- **THEN** the owner sees "Need it for a demo"
+
+#### Scenario: Message too long
+- **WHEN** an ask with a 201-character message is posted
+- **THEN** the server answers HTTP 400 and no ask is created
+
+### Requirement: Dollar plan asks and gifts
+For dollar plan accounts the ask sheet and the answer slider SHALL use dollars per rolling 7 days instead of percent, labelled "every week", up to the biggest gift percent of the owner's weekly budget; the answer slider maximum follows the same rule as for percent (Answer asks), in dollars.
+
+#### Scenario: Dollar plan ask
+- **WHEN** the user asks for tokens on an API key account with a $100 weekly budget and a biggest gift of 50%
+- **THEN** the amount is offered in dollars per week from $5 to $50
+
+#### Scenario: Dollar gift label
+- **WHEN** the owner gives Ana $20 on an API key account
+- **THEN** the gift reads "Ana gets $20 every week" and counts against the account's rolling 7-day spend
+
+### Requirement: Ask limits shown in the app
+The app SHALL disable "Ask <name>" and show the reason when an ask is not allowed (share-requests): an open ask on that account ("Asked for N%"), a "No thanks" on that account less than 24 hours ago, 5 open asks already, an account paused by an admin ("Paused by an admin"), an account whose refresh is failing ("Not available right now") or under 5% room ("Not enough room to ask").
+
+#### Scenario: Ask already open
+- **WHEN** the user has an open ask for 20% on Kenji's account
+- **THEN** the account shows "Asked for 20%" and "Ask Kenji" is disabled
+
+#### Scenario: Five open asks
+- **WHEN** the user has 5 open asks
+- **THEN** every "Ask <name>" button is disabled with "You have 5 open asks. Wait for an answer first."
+
+#### Scenario: Account paused by an admin
+- **WHEN** an admin has paused Kenji's account
+- **THEN** the account shows "Paused by an admin" and "Ask Kenji" is disabled
+
+#### Scenario: Refresh failing
+- **WHEN** Kenji's account is in the "refresh failing" state
+- **THEN** the account shows "Not available right now" and "Ask Kenji" is disabled
+
+### Requirement: Answer asks
+The Asks tab SHALL show "People asking you" as cards reading "<name> asks: can I get N% of your <account> every <window>?" with duration, age and optional message, a "Give <name>" slider from 5% to the smaller of the group's biggest gift and the limit minus gifts already given, and "No thanks" and "Yes, give N%". "You asked" SHALL list the user's asks with Waiting, Said yes or Said no.
+
+#### Scenario: Say yes with less
+- **WHEN** Ana asks for 20% and the user sets the slider to 10% and clicks "Yes, give 10%"
+- **THEN** the message "Ana now gets 10% of <account> every week" appears and the ask leaves the list
+
+#### Scenario: Slider maximum
+- **WHEN** the limit is 80%, gifts already given total 10% and the biggest gift is 50%
+- **THEN** the "Give <name>" slider cannot be set above 50%
+
+#### Scenario: Say no
+- **WHEN** the user clicks "No thanks"
+- **THEN** the message "Told Ana no, nicely" appears and the ask leaves the list
+
+#### Scenario: Nobody asking
+- **WHEN** there are no waiting asks
+- **THEN** the section shows "Nobody is asking right now."
+
+### Requirement: Slider maximums round down
+A slider maximum that is not a multiple of its step SHALL be rounded down to the step: 68% becomes 65% and $47.50 becomes $45. When the rounded maximum is below 5% or $5, no gift is possible and the Yes button MUST be disabled.
+
+#### Scenario: Percent maximum rounded
+- **WHEN** the limit is 80%, gifts given total 12% and the biggest gift is 100%
+- **THEN** the "Give <name>" slider maximum is 65%
+
+#### Scenario: Dollar maximum rounded
+- **WHEN** the dollar maximum computes to $47.50
+- **THEN** the slider maximum is $45
+
+### Requirement: Not enough room to give
+When the room left under the account's limit is below 5%, the ask card SHALL disable the Yes button and show "Not enough room left to give". The server checks the room again when the answer is saved (share-requests).
+
+#### Scenario: Room below 5%
+- **WHEN** an account has a 60% limit and active gifts totalling 57%
+- **THEN** the ask card shows "Not enough room left to give" and the Yes button is disabled
+
+### Requirement: Connect a subscription
+"Connect" SHALL open a sheet to pick a provider: a search field, then "Sign in with your plan" and "Use an API key" (A-Z; multi-field providers behind "More providers"). Browser providers: the app opens the server's authorize URL, catches the redirect on the loopback port and posts it to the server; device-code providers show the code; API-key providers show the provider's fields. `keyconnect-api` runs the flow (subscription-accounts); the app MUST NOT exchange, refresh or keep provider tokens.
+
+#### Scenario: Connect Claude
+- **WHEN** the user picks Claude
+- **THEN** the browser opens the Claude sign-in and the sheet says "KeyConnect stores the login on the server, never on this computer."
+
+#### Scenario: Search providers
+- **WHEN** the user opens Connect
+- **THEN** "Search providers" has focus; typing "gro" shows only Groq at once (by name or id), ArrowDown moves into the list, Enter picks, Escape clears the search and a second Escape closes the sheet
+- **AND** a search with no match shows "No provider matches 'zzz'"
+
+#### Scenario: More providers
+- **WHEN** the sheet opens
+- **THEN** "Use an API key" lists only providers that take one key; Bedrock, Vertex AI, Azure, SageMaker, watsonx and self-hosted endpoints appear (also in search) only after "More providers"
+
+#### Scenario: Provider fields
+- **WHEN** the user picks Amazon Bedrock
+- **THEN** the sheet shows its LiteLLM fields (secrets as password inputs, JSON with a file picker, optional ones marked "(optional)") and posts them as `fields`
+
+#### Scenario: Redirect goes to the server
+- **WHEN** the provider redirects to the app's loopback port with an authorization code
+- **THEN** the app posts the full redirect URL to `keyconnect-api` and no provider token is written on the computer
+
+#### Scenario: Connected
+- **WHEN** the connection completes
+- **THEN** the message "<provider> connected. Not shared until you choose." appears
+
+### Requirement: Device code sign-in states
+For device code providers the app SHALL follow the server's device code state: it MUST show "The code expired, start again" when the code expires and "Sign-in was denied" when the user refuses. A device code login counts toward the 3 pending logins (subscription-accounts).
+
+#### Scenario: Code expired
+- **WHEN** the device code reaches its `expires_in` without approval
+- **THEN** the sheet shows "The code expired, start again"
+
+### Requirement: Checks on server-provided login data
+The app SHALL open an authorize URL only if it uses https and no custom scheme. The loopback listener MUST bind both 127.0.0.1 and ::1 on the provider port, and no other interface, and accept only the path and `state` from the start-login response; any other request gets HTTP 404 and is not posted to the server.
+
+#### Scenario: Non-https authorize URL
+- **WHEN** the server's start-login response gives `http://auth.example.com/authorize`
+- **THEN** the app opens no browser and shows that the sign-in could not start
+
+#### Scenario: Wrong state on loopback
+- **WHEN** a request reaches the loopback port with a `state` other than the expected one
+- **THEN** the listener answers HTTP 404 and nothing is posted to the server
+
+#### Scenario: Browser resolves localhost to IPv6
+- **WHEN** the provider redirects to `http://localhost:1455/auth/callback` and the browser connects to `[::1]:1455`
+- **THEN** the listener receives the redirect and the app posts the full redirect URL to the server
+
+### Requirement: Budget and name at connect
+When connecting a dollar plan account the sheet SHALL ask for a weekly budget in dollars. It SHALL NOT ask for a monthly fee for any plan (subscription-accounts "Plan fee from the detected plan"). Every connect SHALL offer an optional "Name" whose placeholder is the default name ("Claude", or "Claude 2" when the user has "Claude"). A refused login SHALL show the server's message with the form ready to try again.
+
+#### Scenario: API key account
+- **WHEN** the user connects an OpenAI API key account
+- **THEN** the sheet asks for a weekly budget and the account is not saved without one, and no fee field is shown
+
+#### Scenario: No fee field
+- **WHEN** Ben opens Connect and picks Claude
+- **THEN** the sheet shows the Name field and no fee field
+
+### Requirement: Second account of a provider at connect
+The sheet SHALL always list every provider. When the user already has an account of a provider whose login reuses the browser session, it SHALL show "To add another <provider> account, sign out of <site> in your browser first, or use another browser profile." A login refused for the user's own identity SHALL show "This <provider> account is already connected as '<name>'."
+
+#### Scenario: Second Claude account
+- **WHEN** Ben, who has "Claude", opens Connect and picks Claude
+- **THEN** the Name placeholder is "Claude 2" and the sign-out hint for claude.ai is shown
+- **AND** a login that returns the same identity shows "This Claude account is already connected as 'Claude'."
+
+### Requirement: Account card name
+Each own account card SHALL show the account name as its title, under it the provider with its plan and the provider email ("Claude · Max · ben@example.com") with the provider's initial as logo, and a rename button ("Rename <name>") that turns the title into a text box: Enter or Save saves, Escape cancels without hiding the popover, a refusal keeps the box open with the server's message. Other people's accounts SHALL show the provider under the name, never the email.
+
+#### Scenario: Inline rename
+- **WHEN** Ben clicks "Rename Work", types " Home " and presses Enter
+- **THEN** the account is renamed "Home" and the app shows "Renamed to Home"
+
+### Requirement: Plan fee in the account settings
+The expanded card of a subscription account SHALL offer "Plan fee per month (optional)". When the fee comes from the plan the field is empty, its placeholder is the detected price and its hint "From your <plan> plan. Enter what you pay if it differs."; an owner's fee shows with "Set by you. Clear it to use the plan's price.". Save sends it; clearing it returns to the plan's price.
+
+#### Scenario: Plan fee
+- **WHEN** Ben's Claude Max card shows the plan fee placeholder 100.00 and he saves 80
+- **THEN** the fee is $80 and Metrics show "for $80.00 fee"
+
+### Requirement: Weekly budget and fee values
+The weekly budget SHALL be whole dollars from $1 to $100,000; an empty, 0, negative, fractional or larger value MUST be refused. The plan fee (account settings only) SHALL be $0 to $100,000 with cents allowed, or empty for the plan's price.
+
+#### Scenario: Budget bounds
+- **WHEN** the user enters a weekly budget of $0, $1, $100,000, $100,001 and $12.50
+- **THEN** only $1 and $100,000 are accepted
+
+#### Scenario: Fee with cents
+- **WHEN** the user enters a plan fee of $19.99 in the account's settings
+- **THEN** the account is saved with a fee of $19.99
+
+### Requirement: Loopback port in use
+When the provider's fixed loopback port is taken by another program on 127.0.0.1 or on ::1, the app SHALL show "Port N is in use by another program" and offer device code sign-in where the provider supports it.
+
+#### Scenario: Port busy
+- **WHEN** the user picks a provider whose loopback port 1455 is already in use
+- **THEN** the sheet shows "Port 1455 is in use by another program" and, if the provider supports device code, a "Use a code instead" option
+
+#### Scenario: Busy on IPv6 only
+- **WHEN** port 1455 is free on 127.0.0.1 but taken on ::1
+- **THEN** the sheet shows "Port 1455 is in use by another program"
+
+### Requirement: System notifications
+The app SHALL send system notifications for: someone asks for tokens (with "Yes, give N%", Open and Later), someone answers an ask ("<name> said yes. You get N% of <account> every <window>. It's number N in your queue."), a login about to expire (one click to sign in again) and tokens given to the user almost gone. Each type MUST be switchable in setup and Settings.
+
+#### Scenario: Answer from the notification
+- **WHEN** an ask notification shows and the user clicks "Yes, give 10%"
+- **THEN** the server checks the room and the gift is created without opening the popover
+
+#### Scenario: No room when answering from the notification
+- **WHEN** the user clicks "Yes, give 10%" in a notification and the room left is below 5%
+- **THEN** no gift is created and the notification shows "Not enough room left to give"
+
+#### Scenario: Ask type turned off
+- **WHEN** "Someone asks you for tokens" is off
+- **THEN** new asks appear in the Asks tab but raise no system notification
+
+### Requirement: Settings without keys or admin
+Settings SHALL show the user's name, email, group (with "You see and share only inside your group"), the device label, a link to "API key and tool setup" on the website, Open at login, Notifications, Run setup again, Theme, a link to "Usage metrics", the server address and Sign out. The app MUST NOT show API keys, set up tools, contain an admin screen or link to the LiteLLM admin site.
+
+#### Scenario: Admin settings
+- **WHEN** a user with the `keyconnect-admin` role opens Settings
+- **THEN** Settings looks the same as for a member, with no role chip, no admin screen and no admin site link
+
+#### Scenario: Sign out
+- **WHEN** the user clicks Sign out
+- **THEN** the app deletes its offline session, forgets its tokens and shows the setup wizard, and the browser session stays signed in
+
+### Requirement: Sign out while offline
+When the server cannot be reached, Sign out SHALL forget the tokens locally and show the setup wizard at once, and the app MUST retry the server-side revoke of its offline session later.
+
+#### Scenario: Offline sign-out
+- **WHEN** the user clicks Sign out with the server unreachable and the server comes back 10 minutes later
+- **THEN** the wizard shows at once, no token remains on the computer, and after the server returns the offline session is revoked
+
+### Requirement: App self-update
+The app SHALL update itself with the Tauri updater from the server it is connected to on macOS, Windows and AppImage, using the update manifest URL of that server set at runtime and installing only an update file (macOS `.app.tar.gz`, Windows NSIS Setup.exe, AppImage) whose Tauri `.sig` signature verifies against the public key built into the app (release-deployment). Installs from .deb MUST NOT self-update and SHALL show "Update available, download from the Desktop app page".
+
+#### Scenario: AppImage update
+- **WHEN** the server offers 0.9.1 with a valid signature and the AppImage at 0.9.0 checks for updates
+- **THEN** the app downloads and installs 0.9.1
+
+#### Scenario: Installed from .deb
+- **WHEN** the server offers 0.9.1 and the app was installed from a .deb at 0.9.0
+- **THEN** the app shows "Update available, download from the Desktop app page" and installs nothing
+
+### Requirement: No downgrade through the updater
+The app SHALL refuse an update whose version is lower than the installed version, even when its update file signature verifies.
+
+#### Scenario: Server rolled back
+- **WHEN** the installed app is 0.9.1 and the server's manifest offers 0.9.0
+- **THEN** the app installs nothing and stays on 0.9.1
+
+### Requirement: Server API compatibility
+The app SHALL send `X-KeyConnect-App: <version>` on every `/api/app/*` call and read the API version and `minAppVersion` from `/api/public/config`. On a matching API major it MUST keep working with the listed features; on a different major it SHALL show "Your server and app versions don't match". An app older than `minAppVersion`, or answered HTTP 426, MUST show that it must update and make no `/api/app/*` call; the updater still checks for updates.
+
+#### Scenario: Same major
+- **WHEN** the app speaks API 1.3 and the server's config reports API 1.2
+- **THEN** the app works normally and uses only the features in the server's config
+
+#### Scenario: Major differs
+- **WHEN** the app speaks API 2.0 and the server's config reports API 1.4
+- **THEN** the app shows "Your server and app versions don't match"
+
+#### Scenario: App older than minimum
+- **WHEN** the app is 0.9.0 and the server's config reports `minAppVersion` 0.10.0
+- **THEN** the app shows that it must update and makes no `/api/app/*` call
+- **AND** the updater fetches the update manifest and installs a newer update file
+
+#### Scenario: Version header
+- **WHEN** the app at 0.9.0 requests `/api/app/accounts`
+- **THEN** the request carries `X-KeyConnect-App: 0.9.0`
+
+### Requirement: Themes follow the system
+The app SHALL default to the System theme: light or dark from the OS, and high contrast when the OS asks for more contrast, following live OS changes. Settings SHALL offer System, Light, Dark and High contrast, remembered on the device. Every screen MUST pass WCAG 2.2 AA in all three themes and use no em dashes in visible text.
+
+#### Scenario: System dark
+- **WHEN** the preference is System and the OS is in dark mode without more contrast
+- **THEN** the dark theme is applied
+
+#### Scenario: Pick high contrast
+- **WHEN** the user selects High contrast in Settings
+- **THEN** the high contrast theme applies and stays after the app restarts
+
+### Requirement: Desktop verification split
+CI SHALL build the app for every platform, sign it where the signing secrets exist (release-deployment "Signed installers"), run a startup smoke test and the package checks of each build, and test the bundled web view in a browser. Tray, popover and system notification behaviour SHALL be verified with a manual checklist on macOS, Windows and Linux before each release.
+
+#### Scenario: Release checklist
+- **WHEN** a release candidate is built
+- **THEN** CI reports build, signing status, startup smoke and package check results per platform and the release is blocked until the per-OS tray and notification checklist is signed off
+
+#### Scenario: Package checks
+- **WHEN** CI has built the installers of a release candidate
+- **THEN** each macOS app passes `codesign --verify --deep --strict`, declares a minimum macOS no higher than 11 and starts from its DMG; the AppImage and .deb start on Ubuntu 22.04; the Windows Setup.exe installs silently with the KeyConnect name and version, starts, uninstalls cleanly and upgrades an install of the previous release
+
+### Requirement: Screens not drawn in the mockup
+Screens the specs define but the app mockup does not draw SHALL follow the spec text and reuse the mockup's components and tokens (D13 exceptions): the port-busy message, the .deb update message, the version mismatch message, the weekly budget and name fields, the plan fee field, "Usage unknown, shared use paused", the ask-limit messages, "Paused by an admin" and the device label field. Mockup data rows no spec defines are illustrative only.
+
+#### Scenario: Version mismatch screen
+- **WHEN** the app shows "Your server and app versions don't match"
+- **THEN** the message uses an existing mockup component and theme tokens and no new component is introduced
+
+#### Scenario: Budget field at connect
+- **WHEN** the user connects an API key account
+- **THEN** the weekly budget and name fields use the mockup's existing form field component

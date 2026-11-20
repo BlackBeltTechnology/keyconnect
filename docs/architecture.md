@@ -1,7 +1,7 @@
 # KeyConnect architecture and wave contracts
 
 Source of truth for how the system is cut into work packages (WPs) and the contracts between them,
-frozen in wave 0 of `openspec/changes/build-keyconnect-gateway`. Design decisions (D1 to D17) and spike
+frozen in wave 0 of `openspec/changes/archive/2026-11-20-build-keyconnect-gateway`. Design decisions (D1 to D17) and spike
 results stay in `design.md`; this file says where they live in the code. Changing a contract follows
 "Shared files and contract changes" below.
 
@@ -77,7 +77,7 @@ All api paths are under `server/api/src/keyconnect_api/`. Tests live beside thei
 | `ops/postgres/init-databases.sh` | WP-release | WP-kpi (spend read-only role) and WP-websec (audit purge role) send the SQL to WP-release. |
 | `tests/integration/kcfixtures.py`, `kcstack.py`, `conftest.py` | WP-gateway | Append fixtures; never change an existing fixture's behaviour. |
 | `.github/workflows/ci.yml` | WP-release | Append steps for your area. |
-| `openspec/changes/build-keyconnect-gateway/tasks.md` | each WP for its own ids | Tick only your ids. |
+| `openspec/changes/archive/2026-11-20-build-keyconnect-gateway/tasks.md` | each WP for its own ids | Tick only your ids. |
 | `server/api/src/keyconnect_api/services.py` | shared hook (WP-sync wrote it) | Background services started by the app lifespan: append one `register(name, start, stop)` line in `_register_all()`; skipped without `KEYCONNECT_DATABASE_URL`. |
 
 Cross-WP functions frozen now (owner implements first, others call them; until then callers mock them):

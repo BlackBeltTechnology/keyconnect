@@ -58,7 +58,7 @@ Rows also in `client/RELEASE-CHECKLIST.md`. Local macOS app to try: `cd client &
   supports them and the answer arrives; otherwise clicking the notification opens the popover on Asks.
 - [ ] 12.64 Screens not drawn in the mockup (one OS): port busy, .deb/.rpm update notice, version mismatch, weekly
   budget and fee fields, "Usage unknown, shared use paused", ask-limit messages, "Paused by an admin", device label
-  field. Compare with `openspec/changes/build-keyconnect-gateway/mockups/app`. Pass: existing components and tokens only.
+  field. Compare with `openspec/changes/archive/2026-11-20-build-keyconnect-gateway/mockups/app`. Pass: existing components and tokens only.
 - [ ] 12.79 Popover look per platform: Windows 11 / 10 and Ubuntu GNOME (X11 and Wayland) rows of
   `client/RELEASE-CHECKLIST.md` row 4. macOS checked by the user on the 12.76 build (opens from the key icon).
 

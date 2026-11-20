@@ -1,5 +1,5 @@
 // Visual regression: the web Accounts tab split bar against the approved mockup
-// (openspec/changes/build-keyconnect-gateway/mockups/web, Metrics -> Accounts, "Claude Max 20x").
+// (openspec/changes/archive/2026-11-20-build-keyconnect-gateway/mockups/web, Metrics -> Accounts, "Claude Max 20x").
 // Config: visual.config.ts (Vite dev server + `mockApi`, no stack), projects light and dark.
 // - "mock parity": the real bars on the mockup's data must match baselines screenshotted FROM THE MOCKUP.
 //   Regenerate those baselines from the mockup (never from the real client):

@@ -2,7 +2,7 @@
 
 ## Security review 14.2 fix run (slot 4; one builder acting as WP-websec, WP-accounts, WP-sync, WP-release)
 Ticked: 14.2 (all 7 mediums fixed, each with a test written first and seen failing). Per-finding resolution with
-commits: `openspec/changes/build-keyconnect-gateway/reviews/security-review-14.2.md` "Resolution".
+commits: `openspec/changes/archive/2026-11-20-build-keyconnect-gateway/reviews/security-review-14.2.md` "Resolution".
 Commits: `3785164` (M7), `fbb6448` (M6), `56a10e1` (M1 M2 M3 M5), `439766b` (M4), `e6b1605` (L1-L5, L9),
 compose.test limits, docs. Full `uv run pytest server` 957 passed. L2 on slot 4 (clean worktree, accounts overlay):
 websec caddy/hardening/bff/logs/gate/keys/events/clientip/downloads/litellm_sso, web_session, sync_realm,

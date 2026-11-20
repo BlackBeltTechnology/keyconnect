@@ -1,6 +1,6 @@
 # server/web
 
-Web client (Vite, plain ES modules), ported 1:1 from `openspec/changes/build-keyconnect-gateway/mockups/web`
+Web client (Vite, plain ES modules), ported 1:1 from `openspec/changes/archive/2026-11-20-build-keyconnect-gateway/mockups/web`
 (design D13) with real history paths (`/metrics…`, `/api-access`, `/download`) and the mockup's inline styles moved
 to classes (CSP `style-src 'self'`; dynamic widths/colours go through `lib/dom.js`). Built assets (`dist/`, entry
 `/js/app.js`) are served by `keyconnect-api`. All data comes from `/api/web/*` through `src/api/client.js`.
