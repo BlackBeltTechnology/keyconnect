@@ -165,9 +165,11 @@ class KcWorld:
         models: list[str] | None = None,
         used_pct: float = 10.0,
         litellm_params: dict | None = None,
+        model_name: str | None = None,
         **fields,
     ) -> str:
-        """`litellm_params` replaces the fake OpenAI deployment (`{aid}` in its `model` is the account id)."""
+        """`litellm_params` replaces the fake OpenAI deployment (`{aid}` in its `model` is the account id);
+        `model_name` replaces the world's model group (a wildcard `anthropic/*` as keyconnect-api writes them)."""
         aid, gid, dep = self.id(name), self.id(group), f"dep-{self.id(name)}"
         params = {"model": f"openai/{aid}", "api_base": FAKE_INTERNAL, "api_key": "fake"}
         if litellm_params:
@@ -175,7 +177,7 @@ class KcWorld:
         r = self.admin.post(
             "/model/new",
             json={
-                "model_name": self.model,
+                "model_name": model_name or self.model,
                 "litellm_params": params,
                 "model_info": {"id": dep},
             },
@@ -218,6 +220,7 @@ class KcWorld:
                 f"kc:acct:{aid}:pins",
                 f"kc:inflight:{aid}",
                 f"kc:cool:{aid}",
+                f"kc:coolm:{aid}",
                 f"kc:active:{aid}",
                 f"kc:spend:{aid}",
             }

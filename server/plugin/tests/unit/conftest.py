@@ -1,9 +1,18 @@
-"""Unit fixtures: in-memory redis-kc and a `seed` helper writing mirror state the way keyconnect-api does."""
+"""Unit fixtures: in-memory redis-kc, a `seed` helper writing mirror state the way keyconnect-api does, and the L2
+fake provider app served in process (`fake_base`)."""
 
+import importlib.util
+import pathlib
+import socket
+import sys
+import threading
+import time
 from types import SimpleNamespace
 
 import fakeredis
+import httpx
 import pytest
+import uvicorn
 from keyconnect_plugin.ledger import keys
 from keyconnect_plugin.ledger.ops import Ledger
 
@@ -81,3 +90,38 @@ def ledger(redis_kc):
 @pytest.fixture
 def seed():
     return SimpleNamespace(user=user, account=account, NOW=NOW, H=H)
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[4]
+
+
+def load_module(name: str, path: pathlib.Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def fake_base():
+    """tests/integration/fake_provider served on 127.0.0.1 (uvicorn thread); its base URL."""
+    app = load_module("fake_provider_app", ROOT / "tests/integration/fake_provider/app.py").app
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{port}"
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        try:
+            if httpx.get(f"{base}/healthz", timeout=1).status_code == 200:
+                break
+        except httpx.HTTPError:
+            time.sleep(0.05)
+    yield base
+    server.should_exit = True
+    thread.join(timeout=5)

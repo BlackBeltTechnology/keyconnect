@@ -197,6 +197,30 @@ def decide(
     return d
 
 
+def model_refused(
+    snap: Snapshot, model: str, deployments: set[str], refused_now: frozenset[str], now_ms: int
+) -> dict | None:
+    """Every group account serving the model refused that model (in this request, deployments `refused_now`, or
+    inside its per-(account, model) cooldown): the latest stored refusal (+ `deployment_id`), else None."""
+    serving = [
+        a
+        for a in snap.accounts.values()
+        if a.group_id == snap.group_id and a.deployment_id in deployments and model in a.models
+    ]
+    found: list[dict] = []
+    for a in serving:
+        r = a.model_refusal
+        if r is not None:
+            found.append({**r, "deployment_id": a.deployment_id})
+        elif a.deployment_id not in refused_now:
+            return None
+    if not serving:
+        return None
+    if not found:  # refused only in this request (the hook answers with the exception it holds)
+        return {"until_ms": now_ms, "status": 429, "type": "", "message": "", "deployment_id": ""}
+    return max(found, key=lambda r: int(r.get("last_ms", 0)))
+
+
 def _try_item(item: str, pool: dict[str, q.Account], snap: Snapshot, now_ms: int, degraded: bool) -> Choice | None:
     me = snap.user_id
     if item.startswith("own:"):

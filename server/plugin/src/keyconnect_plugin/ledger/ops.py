@@ -140,6 +140,12 @@ class Ledger:
     async def cooldown(self, account_id: str, now_ms: int, reason: str, reset_ms: int = 0) -> int:
         return int(await self._run("kc_cooldown", [keys.cooldown(account_id=account_id)], [now_ms, reason, reset_ms]))
 
+    async def cooldown_model(
+        self, account_id: str, now_ms: int, model: str, retry_after_ms: int, status: int, etype: str, message: str
+    ) -> int:
+        args = [now_ms, model, retry_after_ms, status, etype, message]
+        return int(await self._run("kc_cooldown_model", [keys.cooldown_model(account_id=account_id)], args))
+
     async def cooldown_clear(self, account_id: str, now_ms: int) -> bool:
         return bool(await self._run("kc_cooldown_clear", [keys.cooldown(account_id=account_id)], [now_ms]))
 

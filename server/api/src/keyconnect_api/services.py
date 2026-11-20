@@ -54,6 +54,9 @@ def _register_all() -> None:
     from .gateway import durable  # WP-gateway: cooldown/empty-output handlers, rehydration after a redis-kc restart
 
     register("ledger-rehydrate", durable.start, durable.stop)
+    from .gateway import compat  # Claude Code compat settings: config file -> redis-kc `kc:cfg:compat`
+
+    register("compat-mirror", compat.start, compat.stop)
 
 
 @asynccontextmanager

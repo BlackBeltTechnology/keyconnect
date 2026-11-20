@@ -1,5 +1,7 @@
 """L1: ledger Lua ops (reservations, cooldowns, windows, pins, mirror) on an in-memory redis-kc."""
 
+import json
+
 import pytest
 from keyconnect_plugin.ledger import keys
 
@@ -156,6 +158,40 @@ async def test_clear_keeps_a_provider_reset(ledger, redis_kc):
     await ledger.cooldown("A", T0, "429", T0 + 50 * MIN)
     await ledger.cooldown_clear("A", T0 + MIN)
     assert int(await redis_kc.hget(keys.cooldown(account_id="A"), "until_ms")) == T0 + 50 * MIN
+
+
+# ------------------------------------------------------------------ per-(account, model) refusal cooldowns
+M5, M4 = "anthropic/claude-haiku-5-5", "anthropic/claude-haiku-4-5"
+
+
+async def _model_durations(ledger, events):
+    return [
+        (await ledger.cooldown_model("A", at, model, 0, 429, "rate_limit_error", "Error") - at) // S
+        for at, model in events
+    ]
+
+
+async def test_model_cooldown_doubling_capped_per_model(ledger, redis_kc):
+    assert await _model_durations(ledger, [(T0 + i, M5) for i in range(6)]) == [30, 60, 120, 240, 300, 300]
+    assert await _model_durations(ledger, [(T0 + 10, M4)]) == [30]  # another model has its own streak
+    stored = json.loads(await redis_kc.hget(keys.cooldown_model(account_id="A"), M5))
+    assert (stored["status"], stored["type"], stored["message"], stored["streak"]) == (
+        429,
+        "rate_limit_error",
+        "Error",
+        6,
+    )
+    assert await redis_kc.exists(keys.cooldown(account_id="A")) == 0  # the account itself is not cooled down
+    assert 0 < await redis_kc.ttl(keys.cooldown_model(account_id="A")) <= 600
+
+
+async def test_model_cooldown_retry_after_clamped_and_quiet_reset(ledger, redis_kc):
+    assert await ledger.cooldown_model("A", T0, M5, 90 * S, 429, "t", "m") == T0 + 90 * S
+    assert await ledger.cooldown_model("A", T0, M4, 3600 * S, 429, "t", "m") == T0 + 300 * S
+    # a quiet period longer than the cap resets the streak; the expired field of the other model is pruned
+    later = T0 + 3600 * S + 6 * MIN
+    assert await _model_durations(ledger, [(later, M5)]) == [30]
+    assert list(await redis_kc.hgetall(keys.cooldown_model(account_id="A"))) == [M5]
 
 
 # ------------------------------------------------------------------ windows and tokens per percent (7.47)

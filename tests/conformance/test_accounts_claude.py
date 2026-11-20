@@ -1,9 +1,11 @@
-"""Conformance (WP-accounts, subscription-accounts "Claude logins add nothing to requests"): a pi Messages request
-routed to a Claude Pro account (LiteLLM `anthropic/*` deployment holding an OAuth `sk-ant-oat` token, api_base =
-the fake provider) reaches the provider with the client's body unchanged and no added client identity.
+"""Conformance (WP-accounts, subscription-accounts "Claude logins add only Claude Code compat"): a pi Messages
+request routed to a Claude Pro account (LiteLLM `anthropic/*` deployment holding an OAuth `sk-ant-oat` token,
+api_base = the fake provider) reaches the provider with the client's body unchanged apart from Claude Code compat
+(identity line as a separate first system block, `user-agent: claude-cli/...`, `x-app: cli`, the
+`claude-code-20250219` beta; on by default, design D2 amendment).
 
 Tasks 6.34, 3.39 (the same request through a plain LiteLLM without KeyConnect's plugin reaches the provider the
-same way).
+same way bar exactly the compat additions).
 """
 
 import json
@@ -17,7 +19,9 @@ from kcstack import LITELLM, wait_until
 
 FAKE_ROOT = "http://fake-provider:9000"
 OAT = "sk-ant-oat01-conformance-token"
-IDENTITY_HEADERS = ("x-app", "x-stainless-helper-method", "anthropic-client-name")
+IDENTITY_HEADERS = ("x-stainless-helper-method", "anthropic-client-name")
+CC_IDENTITY = {"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."}
+CC_HEADERS = ("user-agent", "x-app", "anthropic-beta", "content-length")  # compat's headers (and the longer body)
 # LiteLLM's own OAuth handling (litellm/llms/anthropic/common_utils.py) sends these with an `sk-ant-oat` token
 LITELLM_OAUTH = {"anthropic-dangerous-direct-browser-access": "true"}
 
@@ -124,21 +128,28 @@ def test_3_39_plugin_on_and_off_send_the_same_request(kc, fake, master_key, tmp_
         off_body, off_h = _upstream(fake)
     finally:
         plain.stop()
-    assert on_body == off_body
+    assert on_body == {**off_body, "system": [CC_IDENTITY, {"type": "text", "text": off_body["system"]}]}
     assert on_h.get("authorization") == off_h.get("authorization") == f"Bearer {OAT}"
-    assert on_h == off_h
+    assert {k: v for k, v in on_h.items() if k not in CC_HEADERS} == {
+        k: v for k, v in off_h.items() if k not in CC_HEADERS
+    }
+    betas = lambda h: set(h.get("anthropic-beta", "").replace(" ", "").split(","))  # noqa: E731
+    assert betas(on_h) == betas(off_h) | {"claude-code-20250219"}
+    assert on_h["x-app"] == "cli" and on_h["user-agent"].startswith("claude-cli/") and "x-app" not in off_h
 
 
-def test_6_34_claude_login_adds_nothing(kc, fake):
+def test_6_34_claude_login_adds_only_claude_code_compat(kc, fake):
     body, up_body, h = _send(kc, fake)
     # LiteLLM states the default `stream: false` explicitly (same meaning); the model id is the deployment's
     sent = {k: v for k, v in up_body.items() if k != "model" and (k, v) != ("stream", False)}
-    assert sent == {k: v for k, v in body.items() if k != "model"}  # no system block added, no tool rename
+    expected = {k: v for k, v in body.items() if k != "model"}
+    # compat: the identity line as a separate first block, the client's system prompt after it; no tool rename
+    assert sent == {**expected, "system": [CC_IDENTITY, {"type": "text", "text": body["system"]}]}
     assert h.get("authorization") == f"Bearer {OAT}" and "x-api-key" not in h
-    assert "oauth-2025-04-20" in h.get("anthropic-beta", "")
+    assert {"oauth-2025-04-20", "claude-code-20250219"} <= set(h.get("anthropic-beta", "").replace(" ", "").split(","))
     assert not [k for k in IDENTITY_HEADERS if k in h]
     assert all(h.get(k) == v for k, v in LITELLM_OAUTH.items())
-    assert "claude-cli" not in h.get("user-agent", "") and "claude-code" not in h.get("user-agent", "")
+    assert h["x-app"] == "cli" and h["user-agent"].startswith("claude-cli/")
 
 
 def test_6_34_client_headers_reach_the_provider(kc, fake):

@@ -87,7 +87,8 @@ class Account:
     token_expires_ms: int = 0  # 0 = no expiry (API key)
     refresh_failures: int = 0
     refresh_first_fail_ms: int = 0
-    cooldown_until_ms: int = 0
+    cooldown_until_ms: int = 0  # account cooldown, or the snapshot model's per-model refusal cooldown if later
+    model_refusal: dict | None = None  # the snapshot model's active per-(account, model) refusal (provider error)
     windows: tuple[Window, ...] = ()
     holds: tuple[Hold, ...] = ()
     gifts: tuple[Gift, ...] = ()

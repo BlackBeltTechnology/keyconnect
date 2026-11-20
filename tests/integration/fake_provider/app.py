@@ -7,6 +7,9 @@ Control per model with POST /_control: {"model", "status", "delay_ms", "headers"
 `by_path` ({path: {status, body, sse}}) answers per upstream path (the faux round-trip suite renders one script in
 every wire format; the path LiteLLM picks decides which one is sent). `queue` (a list of rules) answers one request
 per entry in order; the last entry stays.
+`claude_code_only: true` reproduces Anthropic's live answer for a model served on a Claude subscription only to Claude
+Code: a `/v1/messages` request whose first system block (after a billing-header block) is not Claude Code's identity
+line gets 429 `rate_limit_error` "Error" with no `anthropic-ratelimit-unified-*` headers.
 GET /_requests returns every request received (path, headers, body), also to unknown paths (answered 404); POST
 /_reset clears rules and log.
 """
@@ -71,6 +74,17 @@ def _rule_for(model: str) -> dict | None:
     return rule
 
 
+CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude."
+
+
+def _claude_code_first(body: dict) -> bool:
+    system = body.get("system")
+    blocks = [{"text": system}] if isinstance(system, str) else system if isinstance(system, list) else []
+    texts = [str(b.get("text") or "") for b in blocks if isinstance(b, dict)]
+    texts = [t for t in texts if not t.startswith("x-anthropic-billing-header:")]
+    return bool(texts) and texts[0].strip() == CLAUDE_CODE_IDENTITY
+
+
 def _for_path(rule: dict, path: str) -> dict:
     """The rule with its `by_path` entry for `path` applied."""
     return {**rule, **(rule.get("by_path") or {}).get(path, {})}
@@ -84,6 +98,9 @@ async def _apply(request: Request, dialect: str):
         await asyncio.sleep(rule["delay_ms"] / 1000)
     headers = rule.get("headers", {})
     status = rule.get("status", 200)
+    if rule.get("claude_code_only") and dialect == "anthropic" and not _claude_code_first(body):
+        error = {"type": "error", "error": {"type": "rate_limit_error", "message": "Error"}}
+        return JSONResponse(error, 429, {"request-id": f"req_{uuid.uuid4().hex[:12]}"})
     if rule.get("fail_every"):  # every n-th request of the rule fails with 500 (perf mixes, e.g. 20 = 5%)
         rule["_n"] = rule.get("_n", 0) + 1
         if rule["_n"] % rule["fail_every"] == 0:

@@ -90,6 +90,9 @@ def test_install_is_idempotent():
         ("gemini AIzaSyABCDEFabcdef0123456789abcdef01234 rejected", "AIzaSy"),
         ("google ya29.a0ABCDEF-abcdef_0123456789 expired", "ya29.a0"),
         ('{"detail": "bad api_key tid=abcdef0123456789;exp=1700000000;sku=x:deadbeefcafe"}', "abcdef0123456789"),
+        ("claude sk-ant-oat01-AbCdEfGhIjKlMnOp refused", "AbCdEfGhIjKlMnOp"),
+        ("openai sk-proj-AbCdEfGhIjKlMnOpQr refused", "AbCdEfGhIjKlMnOpQr"),
+        ("header Authorization: Bearer eyJhbGciOi.abc.def", "eyJhbGciOi"),
     ],
 )
 def test_provider_token_formats_are_redacted(capture, line, secret):
@@ -98,3 +101,10 @@ def test_provider_token_formats_are_redacted(capture, line, secret):
     log.warning("upstream said: %s", line)
     out = buf.getvalue()
     assert secret not in out and logscrub.TOKEN_REDACTED in out, out
+    assert secret not in logscrub.secrets(line)
+
+
+def test_secrets_keeps_the_provider_text():
+    # the refusal message passed to the client and logged for operators keeps its words, only tokens go
+    assert logscrub.secrets("AnthropicException - Error") == "AnthropicException - Error"
+    assert logscrub.secrets("rate limited for sk-ant-api03-AbCdEfGhIjKlMnOp") == "rate limited for [redacted]"
