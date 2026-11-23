@@ -66,14 +66,20 @@ async def resolve(
     from .identity import service as identity_service
 
     r = await store.resolve(user_id, db)
-    if r is None or (r.group_state != "one" and _due(user_id)):
-        # not synced yet, or stored before the admin gave the group (a sync between "created" and "added to a
-        # group"): read from Keycloak now instead of refusing until the next sync
+    if r is None:
         try:
             await identity_service.get().user(user_id)
         except keycloak.KeycloakUnavailable:
             raise unavailable() from None
         r = await store.resolve(user_id)
+    elif r.group_state != "one" and _due(user_id):
+        # stored before the admin gave the group (a sync between "created" and "added to a group"): re-read from
+        # Keycloak now instead of refusing until the next sync; any failure keeps the stored state
+        try:
+            await identity_service.get().user(user_id)
+            r = await store.resolve(user_id) or r
+        except Exception:  # best effort; the store stays authoritative
+            pass
     if r is None or not r.enabled:
         raise unauthenticated()
     return Principal(r.user_id, r.group_id, r.group_state, r.is_admin, kind, session_id)
