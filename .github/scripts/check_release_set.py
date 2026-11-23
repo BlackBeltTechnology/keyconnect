@@ -45,9 +45,12 @@ def problems(d: Path, v: str, gpg: bool = True, server: str = "none", sig: bool 
     served = server_files(v, server)
     installers |= served  # hashed like the installers
     detached |= {f"{n}.asc" for n in served}
-    want = installers | updates | {"SHA256SUMS"}
     if sig:
-        want |= {f"{u}.sig" for u in updates}
+        want_sigs = {f"{u}.sig" for u in updates}
+    else:  # dry run: without the updater key Tauri builds no macOS update archive
+        updates = {u for u in updates if not u.endswith(".app.tar.gz")}
+        want_sigs = set()
+    want = installers | updates | {"SHA256SUMS"} | want_sigs
     if served:
         want.add("release-url.txt")
     if gpg:

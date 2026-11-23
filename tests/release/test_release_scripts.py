@@ -96,7 +96,9 @@ def _release(d: Path, v: str, gpg: bool = True, sig: bool = True) -> None:
     """The release names (release-deployment "Installers per platform"): 10 installers, 6 update files."""
     d.mkdir()
     debs = [f"keyconnect_{v}_{a}.deb" for a in ("amd64", "arm64")]
-    updates = [f"KeyConnect-{v}-{a}.{f}" for a in ("x64", "arm64") for f in ("app.tar.gz", "AppImage")]
+    # without the updater key Tauri builds no macOS update archive (createUpdaterArtifacts needs the key)
+    kinds = ("app.tar.gz", "AppImage") if sig else ("AppImage",)
+    updates = [f"KeyConnect-{v}-{a}.{f}" for a in ("x64", "arm64") for f in kinds]
     updates += [f"KeyConnect-Setup-{v}-{a}.exe" for a in ("x64", "arm64")]
     files = updates + debs + [f"KeyConnect-{v}-{a}.dmg" for a in ("x64", "arm64")]
     files += [f"KeyConnect-{v}-{a}-portable.zip" for a in ("x64", "arm64")]
@@ -127,7 +129,8 @@ def test_release_set_without_gpg_needs_the_flag(tmp_path):
 
 def test_release_set_without_updater_signatures_only_with_the_dry_run_flag(tmp_path):
     """Dry run (workflow_dispatch, no `release` environment): no Tauri `.sig` files; the set passes only with
-    `--no-updater-sig`, which also rejects a stray `.sig`."""
+    `--no-updater-sig`, which also rejects a stray `.sig`. Without the key Tauri builds no macOS `.app.tar.gz`, so the
+    dry run does not expect them (run 45151825818)."""
     _release(tmp_path / "r", "0.9.0", sig=False)
     r = py("check_release_set.py", str(tmp_path / "r"), "0.9.0")
     assert r.returncode == 1 and "missing: KeyConnect-0.9.0-x64.AppImage.sig" in r.stdout
