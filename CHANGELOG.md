@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.0
+## 0.1.1
 
-First release.
+First release (0.1.0 was never published).
 
 ### Features
 
@@ -16,8 +16,15 @@ First release.
 - Usage KPIs per user; LiteLLM admin from the web client.
 - Web client (Vite) and the KeyConnect desktop app (Tauri 2) for macOS, Windows and Linux: tray app, system
   notifications, self-update.
-- Server release: `keyconnect-server-0.1.0.tar.gz` (compose stack pinned to image digests, `install.sh`) and offline
+- Server release: `keyconnect-server-0.1.1.tar.gz` (compose stack pinned to image digests, `install.sh`) and offline
   image sets for amd64 and arm64; see docs/deploy.md "Deploy from a release".
+
+- Several accounts per provider with your own names ("Claude", "Claude 2"); the browser and the app show the real
+  sign-in result; a refused duplicate names the provider account's email; "Copy sign-in link" for a private window.
+- Claude Code compat for Claude subscription accounts (on by default; admin can turn it off) and per-model cooldown
+  on a model-specific 429.
+- Passkeys as the main sign-in (Touch ID, Windows Hello, phone); password + one-time code stays as fallback.
+- Metrics pages and the desktop popover refresh themselves; People lists every group member.
 
 ### Unsigned in this release
 

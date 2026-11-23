@@ -2397,7 +2397,7 @@ dependencies = [
 
 [[package]]
 name = "keyconnect-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -2425,7 +2425,7 @@ dependencies = [
  "url",
  "whoami",
  "window-vibrancy",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
  "windows-version",
  "wiremock",
 ]
