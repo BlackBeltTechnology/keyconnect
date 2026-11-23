@@ -1893,6 +1893,17 @@
       },
       "LoginStatus": {
         "properties": {
+          "account_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Email"
+          },
           "account_id": {
             "anyOf": [
               {
@@ -1904,6 +1915,17 @@
               }
             ],
             "title": "Account Id"
+          },
+          "account_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Label"
           },
           "authorize_url": {
             "anyOf": [

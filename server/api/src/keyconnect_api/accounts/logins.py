@@ -16,7 +16,7 @@ from decimal import Decimal
 from typing import Any
 
 from keyconnect_plugin.ledger import keys
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -72,6 +72,8 @@ class Status:
     account_id: uuid.UUID | None
     message: str | None
     authorize_url: str | None = None
+    account_label: str | None = None  # done: the connected account's name and email (the owner's own login)
+    account_email: str | None = None
 
 
 def _bad(message: str, status: int = 400, code: Code = Code.BAD_REQUEST) -> KeyConnectError:
@@ -208,7 +210,17 @@ def _status(deps: Deps, login: PendingLogin, now: float, d: Definition | None = 
     if st == "pending" and login.kind == "pkce" and d is not None:
         secret = deps.ring.open_json(login.secret_blob, login.key_id)
         url = oauth.authorize_url(d, secret["state"], oauth.challenge_of(secret["verifier"]))
-    return Status(login.id, st, login.result_account_id, msg, url)
+    opts = login.options or {}
+    done = st == "done"
+    return Status(
+        login.id,
+        st,
+        login.result_account_id,
+        msg,
+        url,
+        opts.get("account_label") if done else None,
+        opts.get("account_email") if done else None,
+    )
 
 
 async def status(deps: Deps, user_id: str, login_id: uuid.UUID) -> Status:
@@ -398,7 +410,13 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
     await _retire_removed(deps, session, d, login.user_id, provider_account_id)
     taken = await _taken(session, d, provider_account_id)
     if taken is not None:
-        await _duplicate(deps, session, login, d, _dup_message(d, login.user_id, taken))
+        if taken[0] == login.user_id and email:  # connected before emails were stored: fill it in now
+            await session.execute(
+                update(Account)
+                .where(Account.id == taken[2], Account.provider_email.is_(None))
+                .values(provider_email=email)
+            )
+        await _duplicate(deps, session, login, d, _dup_message(d, login.user_id, taken, email))
         return
     plan_name, fee = await plans.detect(deps, d, t.access, t.raw.get("id_token"))
     await naming.lock_owner(session, login.user_id)
@@ -430,7 +448,13 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
         log.warning("deployment create failed: %s", e.status)
         _fail(login, FAILED)
         return
+    _done(login, acc)
+
+
+def _done(login: PendingLogin, acc: Account) -> None:
+    """Done, with the account's name and email for the owner's "Connected as '<name>'" (app and browser page)."""
     login.status, login.result_account_id = "done", acc.id
+    login.options = {**login.options, "account_label": acc.label, "account_email": acc.provider_email}
 
 
 async def _retire_removed(
@@ -451,21 +475,22 @@ async def _retire_removed(
         await store.mirror(deps.redis, old, None)
 
 
-async def _taken(session: AsyncSession, d: Definition, provider_account_id: str) -> tuple[str, str] | None:
-    """(owner, label) of the live account with this provider identity, if any."""
-    q = select(Account.owner_id, Account.label).where(
+async def _taken(session: AsyncSession, d: Definition, provider_account_id: str) -> tuple[str, str, uuid.UUID] | None:
+    """(owner, label, id) of the live account with this provider identity, if any."""
+    q = select(Account.owner_id, Account.label, Account.id).where(
         Account.family == d.family,
         Account.provider_account_id == provider_account_id,
         Account.status.notin_(store.GONE),
     )
     row = (await session.execute(q.limit(1))).first()
-    return None if row is None else (row[0], row[1])
+    return None if row is None else (row[0], row[1], row[2])
 
 
-def _dup_message(d: Definition, user_id: str, taken: tuple[str, str]) -> str:
-    """The owner's own account is named (with the sign-out hint); someone else's stays generic (G6)."""
-    owner, label = taken
-    return naming.same_identity(d, label) if owner == user_id else DUPLICATE
+def _dup_message(d: Definition, user_id: str, taken: tuple[str, str, uuid.UUID], who: str | None = None) -> str:
+    """The owner's own account is named with the email this login returned (and the sign-out hint); someone
+    else's stays generic (G6)."""
+    owner, label, _ = taken
+    return naming.same_identity(d, label, who) if owner == user_id else DUPLICATE
 
 
 def _refresh_lifetime(d: Definition, t: oauth.TokenSet) -> int | None:
@@ -615,7 +640,7 @@ async def _relogin(
     await store.mirror(deps.redis, acc, cred)
     if was != acc.status:
         await refresh.notify_status(session, acc)
-    login.status, login.result_account_id = "done", acc.id
+    _done(login, acc)
 
 
 # ---------------------------------------------------------------- API-key accounts

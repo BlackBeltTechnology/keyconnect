@@ -396,16 +396,37 @@ class ProviderClient:
     async def account_id(self, d: Definition, t: TokenSet) -> str:
         return (await self.identity(d, t))[0]
 
+    async def profile_email(self, d: Definition, access: str) -> str | None:
+        """The email (or login) of a connected account from its profile endpoint, or None; never raises."""
+        idn = d.identity
+        if idn is None:
+            return None
+        if idn.profile is not None:
+            url, headers, paths = idn.profile.url, idn.profile.headers, idn.profile.email_paths
+        elif idn.source == "userinfo" and idn.url and (idn.email_path or idn.login_path):
+            url, headers, paths = idn.url, idn.headers, [idn.email_path or []]
+        else:
+            return None
+        auth = "token" if d.exchange else "Bearer"
+        try:
+            status, b = await self._send(d, "GET", url, headers={**headers, "Authorization": f"{auth} {access}"})
+        except ProviderError as e:
+            log.info("profile read failed for %s: %s", d.id, e.kind)
+            return None
+        if status >= 400:
+            log.info("profile read answered %s for %s", status, d.id)
+            return None
+        for p in paths:
+            if who := _who(b, p, None):
+                return who
+        return _who(b, None, idn.login_path)
+
     async def identity(self, d: Definition, t: TokenSet) -> tuple[str, str | None]:
-        """(provider account id, provider email or None); the email is shown to the owner only."""
+        """(provider account id, provider email or login or None); shown to the owner only."""
         idn = d.identity
         assert idn is not None
-        if idn.source == "token":
-            b: Any = t.raw
-        elif idn.source == "access_jwt":
-            b = _jwt_claims(t.access)
-        elif idn.source == "id_jwt":
-            b = _jwt_claims(str(t.raw.get("id_token") or ""))
+        if idn.source != "userinfo":
+            b: Any = _token_body(d, t)
         else:
             assert idn.url
             auth = "token" if d.exchange else "Bearer"
@@ -417,5 +438,31 @@ class ProviderClient:
         v = _dig(b, idn.path)
         if v in (None, ""):
             raise ProviderError("retry", "no provider account id")
-        email = _dig(b, idn.email_path) if idn.email_path else None
-        return str(v), email[:320] if isinstance(email, str) and "@" in email else None
+        return str(v), _who(b, idn.email_path, idn.login_path)
+
+
+def _token_body(d: Definition, t: TokenSet) -> Any:
+    idn = d.identity
+    assert idn is not None
+    if idn.source == "access_jwt":
+        return _jwt_claims(t.access)
+    if idn.source == "id_jwt":
+        return _jwt_claims(str(t.raw.get("id_token") or ""))
+    return t.raw
+
+
+def _who(b: Any, email_path: list[str] | None, login_path: list[str] | None) -> str | None:
+    """The provider email, else its login (GitHub without a public email), else None."""
+    email = _dig(b, email_path) if email_path else None
+    if isinstance(email, str) and "@" in email:
+        return email[:320]
+    login = _dig(b, login_path) if login_path else None
+    return login[:320] if isinstance(login, str) and login.strip() else None
+
+
+def who_in(d: Definition, t: TokenSet) -> str | None:
+    """The email (or login) a token answer carries (a refresh answer too); None for userinfo sources."""
+    idn = d.identity
+    if idn is None or idn.source == "userinfo":
+        return None
+    return _who(_token_body(d, t), idn.email_path, idn.login_path)

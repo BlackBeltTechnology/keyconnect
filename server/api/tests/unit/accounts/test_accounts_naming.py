@@ -9,7 +9,8 @@ from keyconnect_api.errors import KeyConnectError
 from sqlalchemy import func, select
 
 OWN_CLAUDE = (
-    "This Claude account is already connected as 'Work'. To add another one, sign out of claude.ai in your "
+    "This Claude account (acct-1@example.com) is already connected as 'Work'. To add another one, sign out of "
+    "claude.ai in your "
     "browser first, or use another browser profile."
 )
 
@@ -126,7 +127,10 @@ async def test_same_identity_message_per_provider(deps, fake_oauth, pid, hint):
     await connect(deps, fake_oauth, provider=pid, account="p-1", label="Work")
     dup = await connect(deps, fake_oauth, provider=pid, account="p-1")
     name = {"chatgpt": "ChatGPT", "gemini": "Gemini"}[pid]
-    assert dup.message == f"This {name} account is already connected as 'Work'. To add another one, {hint}"
+    assert (
+        dup.message
+        == f"This {name} account (p-1@example.com) is already connected as 'Work'. To add another one, {hint}"
+    )
 
 
 async def test_pasted_key_connected_twice_by_its_owner(deps):

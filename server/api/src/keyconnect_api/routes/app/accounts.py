@@ -112,6 +112,8 @@ class LoginStatus(BaseModel):
     account_id: uuid.UUID | None
     message: str | None  # e.g. "This account can't be connected here"
     authorize_url: str | None = None  # pending browser login: the same URL again ("Reopen browser")
+    account_label: str | None = None  # done: "Connected as '<name>'" in the app and the browser page
+    account_email: str | None = None  # done: the provider email (or login), the owner's own login only
 
 
 class LoginRedirect(StrictBody):

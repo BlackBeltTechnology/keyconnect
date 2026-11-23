@@ -71,17 +71,19 @@ def sign_in_site(d: Definition) -> str | None:
     return urlsplit(url).hostname or None
 
 
-def same_identity(d: Definition, label: str) -> str:
-    """Answer when the owner connects an account they already have (another user's stays generic)."""
+def same_identity(d: Definition, label: str, who: str | None = None) -> str:
+    """Answer when the owner connects an account they already have (another user's stays generic); `who` is the
+    email (or login) the provider returned for this login, shown to its owner so they see which account it was."""
     if d.login == "api_key":
         return f"This key is already connected as '{label}'."
+    this = f"This {d.name} account ({who})" if who else f"This {d.name} account"
     if _chooser(d):
         return (
-            f"This {d.name} account is already connected as '{label}'. To add another one, choose a different "
+            f"{this} is already connected as '{label}'. To add another one, choose a different "
             "account when you sign in."
         )
     return (
-        f"This {d.name} account is already connected as '{label}'. To add another one, sign out of "
+        f"{this} is already connected as '{label}'. To add another one, sign out of "
         f"{sign_in_site(d)} in your browser first, or use another browser profile."
     )
 

@@ -67,12 +67,22 @@ class Exchange(_M):
     headers: dict[str, str] = {}
 
 
+class Profile(_M):
+    """Where a connected account's email is read later with its access token (backfill on refresh)."""
+
+    url: str = Field(pattern=r"^https://")
+    headers: dict[str, str] = {}
+    email_paths: list[list[str]]
+
+
 class Identity(_M):
     """Where the provider account id comes from: token response, a JWT in it, or a userinfo GET."""
 
     source: Literal["token", "access_jwt", "id_jwt", "userinfo"]
     path: list[str]
     email_path: list[str] | None = None  # same source: the provider email, shown to the owner only
+    login_path: list[str] | None = None  # same source: the login shown instead when there is no email (GitHub)
+    profile: Profile | None = None  # backfill source when the token answer lacks the email (userinfo: its url)
     url: str | None = Field(default=None, pattern=r"^https://")
     headers: dict[str, str] = {}
 
