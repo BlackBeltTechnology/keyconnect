@@ -195,7 +195,13 @@ async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRin
     q = select(Account).where(
         Account.deployment_id.is_not(None), Account.status.notin_(NOT_DEPLOYED), Account.admin_removed.is_(False)
     )
-    ours = list((await session.execute(q.order_by(Account.connected_at, Account.id).with_for_update())).scalars())
+    # SKIP LOCKED: an account a request holds right now (Yes, disconnect, refresh) waits for the next pass. A
+    # blocking lock on every account deadlocked with a Yes racing a disconnect (CI run 45191315799, X216).
+    q = q.order_by(Account.connected_at, Account.id)
+    all_ids = {str(d) for d in (await session.execute(q.with_only_columns(Account.deployment_id))).scalars()}
+    ours = list((await session.execute(q.with_for_update(skip_locked=True))).scalars())
+    for busy in all_ids - {a.deployment_id for a in ours}:
+        live.pop(busy, None)  # ours, only busy: never counted as foreign or missing
     touched: list[uuid.UUID] = []
     missing: list[Account] = []
     for a in ours:
