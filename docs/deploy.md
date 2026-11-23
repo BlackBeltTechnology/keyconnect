@@ -326,3 +326,33 @@ ops/staging.sh ps                     # any compose command: ps, logs -f keyconn
 ops/staging.sh down                   # stop and free the port; volumes stay
 ops/staging.sh down -v                # also delete the staging data (needed after realm changes)
 ```
+
+## 10. How to release (maintainers)
+
+`develop` is the work branch (default), `master` the release branch; there are no release branches and no manual
+version bumps. Pushing a version tag is the whole release:
+
+```bash
+git tag vX.Y.Z <commit on develop>   # or on master; a pre-release: vX.Y.Z-rc.N
+git push origin vX.Y.Z
+```
+
+`release.yml` then, before anything builds (job `stamp`):
+
+1. refuses a tag whose commit is on neither `origin/master` nor `origin/develop`;
+2. writes X.Y.Z into every version location (`.github/scripts/set-version.py`: Tauri config, Cargo.toml/.lock,
+   npm manifests and lockfiles, pyprojects, uv.lock, `__version__`, openapi.json, `ops/.env.example`; Python
+   locations take the PEP 440 form of a pre-release) and adds a `## X.Y.Z (date)` CHANGELOG section from the commit
+   subjects since the previous tag (a section you wrote before tagging is kept);
+3. commits that as `release X.Y.Z: version stamp [skip ci]` (github-actions[bot]; no commit if nothing changed),
+   fast-forwards `master` to it (a merge when master has its own commits), merges `master` back into `develop`
+   (`--no-ff`, `[skip ci]`) and moves the tag to the stamp commit;
+4. builds, checks, signs and publishes exactly that commit (the rest of the release, sections above).
+
+Re-running a failed run stamps nothing twice (the stamp commit is deterministic; an already-stamped tag is reused).
+GITHUB_TOKEN cannot move `master` over commits that change `.github/workflows/`: then either add a repository
+secret `RELEASE_PUSH_TOKEN` (fine-grained token, contents + workflows write) or push master yourself
+(`git push origin vX.Y.Z^{commit}:master`) and re-run. Pull `develop` after a release (CI merged into it).
+
+Dry run (no tag, no commit, no push, no release; each job stamps only its own workspace, so it builds what the tag
+would): `gh workflow run release.yml --ref develop -f dry_run=true -f version=X.Y.Z`.
