@@ -7,6 +7,12 @@ AppImage and .deb on Ubuntu 22.04; Windows NSIS install, branding, launch, unins
 the checks below need a person on each OS. Test both macOS DMGs (Apple silicon, Intel), the Windows Setup.exe and
 the portable .zip; an unsigned release candidate needs right-click > Open (macOS) and "Run anyway" (SmartScreen). Use the release candidate's own installers.
 
+How to release: `git tag vX.Y.Z <commit on develop> && git push origin vX.Y.Z` is the whole release; no manual
+version bump. The release workflow stamps the version files and CHANGELOG, commits, updates master and develop,
+moves the tag to that commit and builds it (docs/deploy.md "How to release"). This checklist is the
+`desktop-checklist` approval in that run. Rehearse first with a dry run:
+`gh workflow run release.yml --ref develop -f dry_run=true -f version=X.Y.Z`.
+
 Record per OS: tester, build (version + platform), pass/fail and a note for every fail. Approve the
 `desktop-checklist` environment in the release run only when every row passes on macOS, Windows and Linux.
 

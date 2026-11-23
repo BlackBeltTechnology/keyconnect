@@ -59,9 +59,9 @@ def test_release_dry_run_publishes_and_signs_nothing():
     wf = load("release.yml")
     inputs = triggers(wf)["workflow_dispatch"]["inputs"]
     assert inputs["dry_run"]["default"] is True and inputs["dry_run"]["type"] == "boolean"
-    prepare = json.dumps(wf["jobs"]["prepare"])
-    assert "tauri.conf.json" in prepare and "only a version tag publishes" in prepare
-    publishing = ("cosign sign", "gh release create", "push: true")
+    stamp = json.dumps(wf["jobs"]["stamp"])
+    assert "tauri.conf.json" in stamp and "only a version tag publishes" in stamp
+    publishing = ("cosign sign", "gh release create", "push: true", "git push", "git tag", "git commit")
     for name, job in wf["jobs"].items():
         if "environment" in job:
             assert TAG in job["environment"], name
@@ -70,10 +70,72 @@ def test_release_dry_run_publishes_and_signs_nothing():
             if step.get("if") == TAG.replace("==", "!="):  # dry-run step: may only echo the release command
                 assert not any(p in text for p in publishing[::2]) and "\ngh release" not in step.get("run", "")
             elif any(p in text for p in publishing):
-                assert step.get("if") == TAG, (name, step.get("name"))
+                assert step.get("if", "").startswith(TAG), (name, step.get("name"))  # stamp: + guard
     assert "--no-updater-sig" in (ROOT / ".github/scripts/release-sums.sh").read_text()
     for name in ("images", "installers"):
         assert "type=oci" in json.dumps(wf["jobs"][name]), name
+
+
+def test_tag_is_the_whole_release_stamp_first():
+    """release-deployment "Tag-driven release": the first job stamps the tag's version (set-version.py + CHANGELOG),
+    refuses a commit outside master/develop, commits as github-actions[bot] with [skip ci], updates master and
+    develop, moves the tag; only it may write; every job builds its `sha`, never github.ref; the stamp's own tag
+    push is skipped; a dry run stamps each job's workspace only."""
+    wf = load("release.yml")
+    jobs = wf["jobs"]
+    assert next(iter(jobs)) == "stamp" and jobs["prepare"]["needs"] == "stamp"
+    assert wf["permissions"] == {"contents": "read"} and jobs["stamp"]["permissions"] == {"contents": "write"}
+    for name, job in jobs.items():
+        if name != "publish":  # publish: contents write for `gh release create` only
+            assert job.get("permissions", {}).get("contents", "read") in ("read", "write" if name == "stamp" else "")
+    assert wf["concurrency"] == {"group": "release-${{ github.ref }}", "cancel-in-progress": False}
+    steps = {s.get("id"): s for s in jobs["stamp"]["steps"] if s.get("id")}
+    run = steps["stamp"]["run"]
+    assert steps["stamp"]["if"] == f"{TAG} && steps.guard.outputs.skip != 'true'"
+    for piece in (
+        'merge-base --is-ancestor "$t" origin/master || git merge-base --is-ancestor "$t" origin/develop',
+        "is on neither master nor develop: refused",
+        'set-version.py "$VERSION" --changelog',
+        '--check "$VERSION"',
+        'git commit -q -m "release $VERSION: version stamp [skip ci]"',
+        'push origin "$s:refs/heads/master"',
+        'merge -q --no-ff -m "release $VERSION: merge master into develop [skip ci]"',
+        'git tag -f "$TAG" "$s"',
+        'push -f origin "refs/tags/$TAG"',
+        "git diff --cached --quiet",
+        "GIT_COMMITTER_DATE",
+    ):
+        assert piece in run, piece
+    order = ("git commit", 'push origin "$s:refs/heads/master"', "push origin develop", "git tag -f")
+    assert [run.index(p) for p in order] == sorted(run.index(p) for p in order)
+    assert "github-actions[bot]" in run
+    guard = steps["guard"]["run"]
+    assert "version stamp [skip ci]" in guard and "BEFORE" in guard and "skip=true" in guard
+    assert jobs["prepare"]["if"] == "needs.stamp.outputs.skip != 'true'"
+    dry = steps["dry"]
+    assert dry["if"] == TAG.replace("==", "!=") and "set-version.py" in dry["run"] and "git " in dry["run"]
+    assert not any(p in dry["run"] for p in ("git push", "git commit", "git tag"))
+    assert wf["env"]["SET_VERSION"] == f"${{{{ {TAG} && '--check' || '--write' }}}}"
+    later = json.dumps({k: v for k, v in jobs.items() if k != "stamp"})
+    assert "github.ref" not in later.replace("github.ref_name", "")
+    for name, job in jobs.items():
+        if name == "stamp":
+            continue
+        if "uses" in job:
+            assert job["with"]["ref"] == "${{ needs.prepare.outputs.sha }}" and job["with"]["set_version"] is True
+            continue
+        for i, step in enumerate(job["steps"]):
+            if step.get("uses", "").startswith("actions/checkout@"):
+                sha = "needs.stamp.outputs.sha" if name == "prepare" else "needs.prepare.outputs.sha"
+                assert step["with"]["ref"] == f"${{{{ {sha} }}}}", name
+                stamp = job["steps"][i + 1]
+                assert stamp["run"] == 'python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"', name
+    desktop = desktop_build()["build"]["steps"]
+    names = [s.get("name", "") for s in desktop]
+    i = names.index("Version stamp (a tag build is already stamped; dry run - this workspace only)")
+    assert desktop[i]["if"] == "inputs.set_version" and i < next(
+        n for n, s in enumerate(desktop) if s.get("run") == "npm ci --prefix client"
+    )
 
 
 def test_pull_request_workflows_have_no_signing_or_id_token():

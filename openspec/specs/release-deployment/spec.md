@@ -267,6 +267,30 @@ On a release tag CI SHALL build multi-arch (amd64 and arm64) images, the desktop
 - **AND** no tag, no GitHub release and no registry image is created; the publish job only records the release command it would run (not a pre-release for 0.1.0)
 - **AND** a manual start with `dry_run` false fails: only a version tag publishes
 
+### Requirement: Tag-driven release
+Pushing a version tag `vX.Y.Z[-pre]` on a commit of `develop` (the work branch) or `master` (the release branch) SHALL be the whole release; nobody bumps a version by hand and there are no release branches. Before anything builds, the release workflow SHALL stamp the tag's version into every version location (desktop, web, server packages, lockfile entries of the workspace packages only, `__version__`, the OpenAPI contract, the production `.env` example) and add a CHANGELOG section from the commit subjects since the previous tag unless one exists, commit that as `release X.Y.Z: version stamp [skip ci]`, bring `master` to it and merge `master` back into `develop`, and move the tag to the stamp commit; every later job SHALL build that commit. Only the stamp job may write to the repository.
+
+#### Scenario: Tag to release
+- **WHEN** `v0.2.0` is pushed on a `develop` commit whose manifests say 0.1.9
+- **THEN** a `release 0.2.0: version stamp [skip ci]` commit by github-actions[bot] sets 0.2.0 in every location and adds `## 0.2.0 (<date>)` to the CHANGELOG, `master` fast-forwards to it, `develop` gets a no-ff merge of `master`, `v0.2.0` points at the stamp commit
+- **AND** the images, installers and server bundle are built from the stamp commit and published as release 0.2.0
+
+#### Scenario: Tag outside master and develop
+- **WHEN** a version tag is pushed on a commit reachable from neither `origin/master` nor `origin/develop`
+- **THEN** the stamp job fails, nothing is committed, pushed, built or published
+
+#### Scenario: Re-run does not double-stamp
+- **WHEN** a release run is re-run, or the stamp job's own forced tag push reaches the workflow
+- **THEN** no second stamp commit is made (the tag's stamp commit is reused; a stamp commit is deterministic) and the moved-tag push starts no second release
+
+#### Scenario: Dry run stamps the workspace only
+- **WHEN** the release workflow is started by hand with `dry_run` true and version 0.2.0
+- **THEN** every job stamps 0.2.0 into its own checkout and builds it, and no commit, push or tag move happens
+
+#### Scenario: A new version location
+- **WHEN** a tracked file starts to carry the current version outside the known locations
+- **THEN** the release tests fail until the stamp script covers it or names it as no location
+
 ### Requirement: Release file names
 The release step SHALL name every file product-prefixed, versioned and arch-tagged (`x64` or `arm64`), never a bare `Setup.exe`: `KeyConnect-<version>-<arch>.dmg`, `KeyConnect-Setup-<version>-<arch>.exe`, `KeyConnect-<version>-<arch>-portable.zip`, `KeyConnect-<version>-<arch>.AppImage`, `keyconnect_<version>_<amd64|arm64>.deb` (Debian convention) and `KeyConnect-<version>-<arch>.app.tar.gz` (macOS update file).
 

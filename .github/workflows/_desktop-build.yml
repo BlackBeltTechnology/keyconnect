@@ -28,6 +28,10 @@ on:
         description: Use the `release` environment's signing secrets (release.yml only)
         type: boolean
         default: false
+      set_version:
+        description: Stamp `version` into every version location first (set-version.py; release.yml only)
+        type: boolean
+        default: false
       retention_days:
         type: number
         default: 14
@@ -84,6 +88,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { ref: "${{ inputs.ref }}" }
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        if: inputs.set_version
+      - name: Version stamp (a tag build is already stamped; dry run - this workspace only)
+        if: inputs.set_version
+        run: uv run --no-project python .github/scripts/set-version.py "$VERSION"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24 }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch (toolchain pinned in `with`)
