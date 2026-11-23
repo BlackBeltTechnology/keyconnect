@@ -2,6 +2,7 @@
 `kc_status`, admin delete vs. failed creation vs. mass disappearance, foreign deployments, `/model/info` down.
 Fake LiteLLM (sync conftest), real Postgres; L2 halves run on the stack."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -272,3 +273,18 @@ async def test_foreign_deployment_is_disabled_once_with_audit_and_alert(sync, se
     assert len(await _audits(sessions, "deployment.foreign_disable")) == 1
     assert await _alerts(sessions) == ["foreign_deployment:admin-made"]
     assert (await _run(sync, sessions, ring)).foreign == []
+
+
+async def test_reconcile_skips_an_account_another_transaction_holds(sync, sessions, ring, world, fake_litellm):
+    """X216 root cause (CI run 45191315799): reconcile locked every account and deadlocked with a Yes racing a
+    disconnect. An account held by a request is skipped (next pass) without waiting, and its deployment is
+    neither foreign nor missing; the other accounts are still reconciled."""
+    held, other = await world(n=0), await world(n=1)
+    del fake_litellm.models[acc_dep.deployment_id(str(held))]  # would count as vanished if it were not skipped
+    _info(fake_litellm, other)["kc_owner"] = "mallory"
+    async with sessions() as lock, lock.begin():
+        await lock.execute(select(Account).where(Account.id == held).with_for_update())
+        report = await asyncio.wait_for(_run(sync, sessions, ring), timeout=10)
+    assert report.restored == [str(other)]
+    assert report.removed == [] and report.recreated == [] and report.foreign == []
+    assert (await _acc(sessions, held)).status == "active"
