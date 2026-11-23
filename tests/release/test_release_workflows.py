@@ -22,7 +22,10 @@ def triggers(wf: dict) -> dict:
 
 
 TAG = "github.event_name == 'push'"  # release.yml: a version tag; workflow_dispatch is the dry run
-SIGNING_ENV = {"release.yml": f"${{{{ {TAG} && 'release' || '' }}}}", "_desktop-build.yml": "${{ inputs.signing && 'release' || '' }}"}
+SIGNING_ENV = {
+    "release.yml": f"${{{{ {TAG} && 'release' || '' }}}}",
+    "_desktop-build.yml": "${{ inputs.signing && 'release' || '' }}",
+}
 
 
 def test_signing_secrets_only_in_release_environment():
