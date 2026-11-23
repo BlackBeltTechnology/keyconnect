@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <meta name="color-scheme" content="light dark">
-<title>Signed in · KeyConnect</title>
+<title>{{TITLE}} · KeyConnect</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiByeD0iNS41NCIgZmlsbD0iIzk3NGQwYyIvPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDEyIDEyKSBzY2FsZSgwLjY2KSB0cmFuc2xhdGUoLTEyIC0xMikiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSIyLjI1IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xNi41NTUgMy44NDNsMy42MDIgMy42MDJhMi44NzcgMi44NzcgMCAwIDEgMCA0LjA2OWwtMi42NDMgMi42NDNhMi44NzcgMi44NzcgMCAwIDEgLTQuMDY5IDBsLS4zMDEgLS4zMDFsLTYuNTU4IDYuNTU4YTIgMiAwIDAgMSAtMS4yMzkgLjU3OGwtLjE3NSAuMDA4aC0xLjE3MmExIDEgMCAwIDEgLS45OTMgLS44ODNsLS4wMDcgLS4xMTd2LTEuMTcyYTIgMiAwIDAgMSAuNDY3IC0xLjI4NGwuMTE5IC0uMTNsLjQxNCAtLjQxNGgydi0yaDJ2LTJsMi4xNDQgLTIuMTQ0bC0uMzAxIC0uMzAxYTIuODc3IDIuODc3IDAgMCAxIDAgLTQuMDY5bDIuNjQzIC0yLjY0M2EyLjg3NyAyLjg3NyAwIDAgMSA0LjA2OSAwIi8+PHBhdGggZD0iTTE1IDloLjAxIi8+PC9nPjwvc3ZnPg==">
 <style>
   :root {
     --bg: hsl(240 8% 97%); --surface: hsl(240 10% 99.5%); --border: hsl(240 6% 87%);
     --text: hsl(240 8% 11%); --text-muted: hsl(240 4% 36%);
     --accent: hsl(28 85% 32%); --accent-fg: hsl(0 0% 99%); --ok: hsl(145 55% 28%); --ok-soft: hsl(145 55% 32% / 0.12);
+    --danger: hsl(0 65% 42%); --danger-soft: hsl(0 65% 45% / 0.12); --wait-soft: hsl(28 85% 32% / 0.12);
     --shadow: 0 8px 24px hsl(240 10% 20% / 0.14);
   }
   @media (prefers-color-scheme: dark) {
@@ -19,6 +20,7 @@
       --bg: hsl(240 6% 7%); --surface: hsl(240 5% 10%); --border: hsl(240 4% 21%);
       --text: hsl(240 5% 92%); --text-muted: hsl(240 4% 66%);
       --accent: hsl(32 78% 56%); --accent-fg: hsl(240 6% 8%); --ok: hsl(145 48% 52%); --ok-soft: hsl(145 48% 52% / 0.14);
+      --danger: hsl(0 72% 66%); --danger-soft: hsl(0 72% 66% / 0.14); --wait-soft: hsl(32 78% 56% / 0.14);
       --shadow: 0 8px 24px hsl(240 10% 2% / 0.5);
     }
   }
@@ -32,6 +34,9 @@
     display: grid; place-items: center; }
   .done { width: 40px; height: 40px; border-radius: 50%; background: var(--ok-soft); color: var(--ok);
     display: grid; place-items: center; margin-bottom: 16px; }
+  .fail { background: var(--danger-soft); color: var(--danger); }
+  .wait { background: var(--wait-soft); color: var(--accent); }
+  .who { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
   h1 { font-size: 20px; line-height: 1.3; margin: 0 0 8px; letter-spacing: -0.01em; }
   p { margin: 0; color: var(--text-muted); }
   p + p { margin-top: 8px; }
@@ -42,10 +47,9 @@
 <body>
 <main class="card">
   <div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.555 3.843l3.602 3.602a2.877 2.877 0 0 1 0 4.069l-2.643 2.643a2.877 2.877 0 0 1 -4.069 0l-.301 -.301l-6.558 6.558a2 2 0 0 1 -1.239 .578l-.175 .008h-1.172a1 1 0 0 1 -.993 -.883l-.007 -.117v-1.172a2 2 0 0 1 .467 -1.284l.119 -.13l.414 -.414h2v-2h2v-2l2.144 -2.144l-.301 -.301a2.877 2.877 0 0 1 0 -4.069l2.643 -2.643a2.877 2.877 0 0 1 4.069 0"/><path d="M15 9h.01"/></svg></span>KeyConnect</div>
-  <div class="done"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg></div>
-  <h1>You're signed in</h1>
-  <p>KeyConnect comes back on its own and finishes there.</p>
-  <p>You can close this tab.</p>
+  <div class="{{KIND}}">{{ICON}}</div>
+  <h1>{{HEADING}}</h1>
+  {{BODY}}
   <div class="foot">KeyConnect · Self-hosted</div>
 </main>
 </body>

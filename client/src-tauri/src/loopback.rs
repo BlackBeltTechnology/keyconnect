@@ -76,8 +76,94 @@ impl Drop for Waiting {
     }
 }
 
-/// Shown in the browser after the redirect: KeyConnect layout, system light/dark, self-contained (CSP, no script).
-const DONE_PAGE: &str = include_str!("done.html");
+/// Page template for the browser after the redirect: KeyConnect layout, system light/dark, self-contained (CSP,
+/// no script). `page` fills it.
+const TEMPLATE: &str = include_str!("done.html");
+
+const ICON_OK: &str = r#"<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg>"#;
+const ICON_FAIL: &str = r#"<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg>"#;
+const ICON_WAIT: &str = r#"<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v5l3 3"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/></svg>"#;
+
+/// What the browser page says (desktop-client "Sign-in outcome in the browser").
+pub enum Page<'a> {
+    /// Keycloak sign-in: the app finishes on its own.
+    SignedIn,
+    /// Provider account connected; the email (or login) is the owner's own.
+    Connected {
+        name: &'a str,
+        email: Option<&'a str>,
+    },
+    /// The server's message (same identity, denied, expired, unreachable).
+    Failed { message: &'a str },
+    /// The server takes longer than the page wait: the app shows the result.
+    Finishing,
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+pub fn page(p: &Page) -> String {
+    let close = "<p>You can close this tab.</p>";
+    let (title, kind, icon, heading, body) = match p {
+        Page::SignedIn => (
+            "Signed in".to_string(),
+            "done",
+            ICON_OK,
+            "You&#39;re signed in".to_string(),
+            format!("<p>KeyConnect comes back on its own and finishes there.</p>\n  {close}"),
+        ),
+        Page::Connected { name, email } => (
+            "Connected".to_string(),
+            "done",
+            ICON_OK,
+            format!("Connected as {}", esc(&format!("'{name}'"))),
+            match email {
+                Some(e) => format!(
+                    "<p>Account <span class=\"who\">{}</span></p>\n  {close}",
+                    esc(e)
+                ),
+                None => close.to_string(),
+            },
+        ),
+        Page::Failed { message } => (
+            "Not connected".to_string(),
+            "done fail",
+            ICON_FAIL,
+            "Not connected".to_string(),
+            format!(
+                "<p>{}</p>\n  <p>KeyConnect shows this too. You can close this tab.</p>",
+                esc(message)
+            ),
+        ),
+        Page::Finishing => (
+            "Finishing".to_string(),
+            "done wait",
+            ICON_WAIT,
+            "Finishing in KeyConnect…".to_string(),
+            format!("<p>KeyConnect shows the result when the server is done.</p>\n  {close}"),
+        ),
+    };
+    TEMPLATE
+        .replace("{{TITLE}}", &title)
+        .replace("{{KIND}}", kind)
+        .replace("{{ICON}}", icon)
+        .replace("{{HEADING}}", &heading)
+        .replace("{{BODY}}", &body)
+}
+
+/// The browser's redirect request, held open until the outcome is known (`answer`).
+pub struct Held(TcpStream);
+
+impl Held {
+    pub async fn answer(mut self, p: &Page<'_>) {
+        respond(&mut self.0, "200 OK", &page(p)).await;
+    }
+}
 
 async fn respond(sock: &mut TcpStream, status: &str, body: &str) {
     let msg = format!(
@@ -126,8 +212,16 @@ impl Loopback {
             .collect()
     }
 
-    /// Wait for `GET <path>?state=<state>...`; returns the full redirect URL. Drop the future to cancel.
+    /// Wait for `GET <path>?state=<state>...`; answers "You're signed in" and returns the full redirect URL. Drop
+    /// the future to cancel.
     pub async fn wait(self, path: String, state: String) -> String {
+        let (url, held) = self.wait_held(path, state).await;
+        held.answer(&Page::SignedIn).await;
+        url
+    }
+
+    /// Like `wait`, but the browser's request stays open: the caller answers it with the real outcome.
+    pub async fn wait_held(self, path: String, state: String) -> (String, Held) {
         let port = self.port;
         let mut held = Waiting(Some((self.v4, self.v6)), self.late_404);
         loop {
@@ -147,9 +241,8 @@ impl Loopback {
                         .any(|(k, v)| k == "state" && v == state.as_str())
             });
             if ok {
-                respond(&mut sock, "200 OK", DONE_PAGE).await;
                 held.0 = None;
-                return format!("http://localhost:{port}{target}");
+                return (format!("http://localhost:{port}{target}"), Held(sock));
             }
             respond(&mut sock, "404 Not Found", "").await;
         }

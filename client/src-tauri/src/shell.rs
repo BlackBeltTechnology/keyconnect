@@ -997,6 +997,8 @@ async fn connect_login(
         .ok_or(json!({"status": 401}))?;
     let _flow = BrowserFlow::start(&app);
     let open = |url: &str| {
+        // The view offers "Open browser" again and "Copy sign-in link" (a private window for another account).
+        let _ = app.emit("kc://login-url", url);
         app.opener()
             .open_url(url, None::<&str>)
             .map_err(|e| e.to_string())
@@ -1045,11 +1047,11 @@ fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
     if on { l.enable() } else { l.disable() }.map_err(|e| e.to_string())
 }
 
-/// Web client pages (`metrics`, `api-access`) or a provider's device-code page (https only).
+/// Web client pages (`metrics`, `api-access`), a provider's device-code page or sign-in link (https only).
 #[tauri::command]
 fn open_page(app: AppHandle, page: String, url: Option<String>) {
     match (page.as_str(), url) {
-        ("device", Some(u)) => {
+        ("device" | "login", Some(u)) => {
             if let Ok(u) = login::check_authorize_url(&u) {
                 let _ = app.opener().open_url(u.as_str(), None::<&str>);
             }

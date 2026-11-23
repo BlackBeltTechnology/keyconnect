@@ -362,7 +362,11 @@ function sheet() {
       ${!p ? html`<p class="hint">Pick the subscription or API you own. You decide later how much others may use.</p>
           <label class="field"><span class="label">Search providers</span><input class="input" id="provider-q" type="search" placeholder="Search providers" autocomplete="off" value="${s.q || ""}" data-bind="provider-q" aria-controls="provider-list"></label>
           <div id="provider-list" class="field u-gap3">${providerList(s)}</div>`
-        : s.phase === "browser" ? html`<div class="empty u-p3"><div class="spinner" role="status" aria-label="Waiting"></div><p>Sign in to ${p.name} in the browser window that just opened. KeyConnect stores the login on the server, never on this computer.</p></div>${err}<div class="actions">${back}</div>`
+        : s.phase === "browser" ? html`<div class="empty u-p3"><div class="spinner" role="status" aria-label="Waiting"></div><p>Sign in to ${p.name} in the browser window that just opened. KeyConnect stores the login on the server, never on this computer.</p></div>
+          ${s.authUrl ? html`<p class="hint">Signed in to ${p.sign_in_site || p.name} with another account? Open this link in a private window.</p>` : ""}${err}
+          <div class="actions">${back}${s.authUrl ? html`${btn({ label: "Copy sign-in link", ic: "copy", action: "login-copy" })}${btn({ label: "Open browser", ic: "external-link", action: "login-open" })}` : ""}</div>`
+        : s.phase === "failed" ? html`<div class="empty u-p3"><h3>Not connected</h3><p class="error" role="alert">${s.error}</p></div>
+          <div class="actions">${back}${btn({ label: "Try again", ic: "refresh", kind: "primary", action: "connect-go" })}</div>`
         : s.phase === "device" ? html`<p class="hint">Open ${s.device.verification_uri} and enter this code:</p><div class="code" aria-label="Device code">${s.device.user_code}</div>${err}
           <div class="actions">${back}${btn({ label: "Copy and open", ic: "copy", action: "device-open" })}</div>`
         : p.login === "api_key" ? html`${(p.fields?.length ? p.fields : [{ name: "api_key", label: "API key", kind: "secret", required: true }]).map((f) => connectField(f, p))}${money}
@@ -437,14 +441,19 @@ const dollars = (v, { whole } = {}) => {
   if (!/^\d+(\.\d{1,2})?$/.test(t) || (whole && !/^\d+$/.test(t))) return NaN;
   return Number(t);
 };
+// The real outcome of a provider login (desktop-client "Sign-in outcome in the app"): success names the account and
+// the email the provider returned; a failure stays in the sheet until dismissed, with "Try again".
+const connected = (p, r) => `Connected as '${r?.account_label || p.name}'${r?.account_email ? ` (${r.account_email})` : ""}. Not shared until you choose.`;
+const notConnected = (st, expired = "This sign-in expired. Start again.") =>
+  st.message || (st.status === "expired" ? expired : st.status === "denied" ? "Sign-in was denied" : "Sign-in did not finish");
 async function pollDevice(loginId, interval) {
   for (;;) {
     await new Promise((r) => setTimeout(r, Math.max(2, interval) * 1000));
     if (state.sheet?.loginId !== loginId) return;
     let st; try { st = await api("GET", `/api/app/logins/${loginId}`); } catch { continue; }
     if (st.status === "pending") continue;
-    if (st.status === "done") { const p = state.providers.find((x) => x.id === state.sheet.provider); state.sheet = null; await load(); return toast(`${p.name} connected. Not shared until you choose.`); }
-    state.sheet.error = st.status === "expired" ? "The code expired, start again" : st.status === "denied" ? "Sign-in was denied" : st.message || "Sign-in did not finish";
+    if (st.status === "done") { const p = state.providers.find((x) => x.id === state.sheet.provider); state.sheet = null; await load(); return toast(connected(p, st)); }
+    Object.assign(state.sheet, { phase: "failed", error: notConnected(st, "The code expired, start again") });
     return render();
   }
 }
@@ -495,14 +504,22 @@ const actions = {
         const fields = Object.fromEntries([...document.querySelectorAll("[data-field]")].map((el) => [el.dataset.field, el.value]).filter(([, v]) => v.trim() !== ""));
         await api("POST", "/api/app/accounts", { provider_id: p.id, fields, ...money });
       } else {
-        const code = how === "code"; s.codeOffer = false; s.phase = code ? "" : p.login; render();
+        const code = how === "code"; s.codeOffer = false; s.authUrl = ""; s.phase = !code && p.login === "browser" ? "browser" : ""; render();
         const r = await call("connect_login", { body: { provider_id: p.id, ...money, ...(code ? { use_device_code: true } : {}) }, deviceCode: !!p.device_code_fallback });
+        if (state.sheet !== s) return; // closed meanwhile
         if (r?.kind === "device") { Object.assign(s, { phase: "device", device: r.device, loginId: r.login_id }); pollDevice(r.login_id, r.device.interval_s); return; }
-        if (r?.status && r.status !== "done") { s.phase = ""; s.error = r.message || "Sign-in did not finish"; return; }
+        if (r?.status && r.status !== "done") { Object.assign(s, { phase: "failed", error: notConnected(r) }); return; }
+        state.sheet = null; await load(); return connected(p, r);
       }
-    } catch (e) { s.phase = ""; s.error = errMsg(e); s.codeOffer = !!(e?.port_busy && e?.device_code); return; }
+    } catch (e) {
+      if (state.sheet !== s) return;
+      const keep = p.login === "api_key" || e?.port_busy; // the form stays: fix the key, or "Use a code instead"
+      Object.assign(s, { phase: keep ? "" : "failed", error: errMsg(e) }); s.codeOffer = !!(e?.port_busy && e?.device_code); return;
+    }
     state.sheet = null; await load(); return `${p.name} connected. Not shared until you choose.`;
   },
+  "login-copy": () => { navigator.clipboard?.writeText(state.sheet.authUrl).catch(() => {}); return "Sign-in link copied"; },
+  "login-open": () => { call("open_page", { page: "login", url: state.sheet.authUrl }); },
   "device-open": () => { navigator.clipboard?.writeText(state.sheet.device.user_code).catch(() => {}); call("open_page", { page: "device", url: state.sheet.device.verification_uri }); return "Code copied"; },
   close: () => { if (state.sheet?.loginId) api("DELETE", `/api/app/logins/${state.sheet.loginId}`).catch(() => {}); state.sheet = null; },
   "save-share": async (id) => {
@@ -638,6 +655,7 @@ setInterval(autoRefresh, 5_000);
 on("kc://status", applyStatus);
 on("kc://refresh", load);
 on("kc://placed", placed);
+on("kc://login-url", (url) => { const s = state.sheet; if (s?.type === "connect" && s.phase === "browser") { s.authUrl = url; render(); } });
 on("kc://go", (s) => { if (actions.go(s) !== undefined) return; render(); });
 on("kc://event", async (ev) => {
   if (ev.type === "gift.ended") {
