@@ -9,10 +9,27 @@
 # publish (GitHub release with every file, SHA256SUMS over all, prerelease for a `-` version). Nothing is pushed
 # before sign-set passes. CI builds no update manifest (keyconnect-api builds it). Deployment is manual from the
 # release (docs/deploy.md "Deploy from a release"); deploy.yml runs only by hand.
+# Dry run (workflow_dispatch, dry_run must stay true; release-deployment "Release dry run"): the same jobs with the
+# version from the input or client/src-tauri/tauri.conf.json, outside the `release` environment (no secrets: no
+# updater .sig, nothing signed), images built to OCI archives (artifacts) instead of pushed, the offline sets pulled
+# from a runner-local registry, publish only previews the `gh release create` call. No tag, no release, no push.
 name: release
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Dry run (must stay true; only a version tag publishes)
+        type: boolean
+        default: true
+      version:
+        description: Version (empty = client/src-tauri/tauri.conf.json)
+        type: string
+        default: ""
+
+env:
+  DRY_RUN: ${{ github.event_name != 'push' }}  # read by release-sums.sh
 
 permissions:
   contents: read
@@ -30,9 +47,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: v
+        env:
+          DRY: ${{ inputs.dry_run }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           v="${GITHUB_REF_NAME#v}"
-          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "bad tag $GITHUB_REF_NAME"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            [ "$DRY" = true ] || { echo "::error::dry_run=false refused: only a version tag publishes"; exit 1; }
+            v="${INPUT_VERSION:-$(jq -r .version client/src-tauri/tauri.conf.json)}"
+            echo "::notice::release dry run of $v: nothing is pushed, signed or published"
+          fi
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "bad tag $GITHUB_REF_NAME ($v)"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
       - name: Enterprise scan (no LiteLLM enterprise imports in the plugin)
@@ -69,7 +94,7 @@ jobs:
     # nothing is published before the full file set is verified and both conformance suites passed
     needs: [prepare, audit, conformance, sign-set, desktop-checklist]
     runs-on: ubuntu-24.04
-    environment: release
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
     permissions:
       contents: read
       packages: write
@@ -110,6 +135,7 @@ jobs:
           python3 .github/scripts/image_secret_scan.py --env ops/.env --env ops/.backup-identity.txt
           local/keyconnect-${{ matrix.name }}:check
       - name: Build and push amd64 + arm64
+        if: github.event_name == 'push'
         id: push
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
@@ -119,8 +145,38 @@ jobs:
           push: true
           tags: ${{ env.IMAGE }}
       - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+        if: github.event_name == 'push'
       - name: Sign (keyless, this workflow's identity)
+        if: github.event_name == 'push'
         run: cosign sign --yes "${IMAGE%:*}@${{ steps.push.outputs.digest }}"
+      - name: Dry run - build amd64 + arm64 to an OCI archive (nothing pushed)
+        if: github.event_name != 'push'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ops/${{ matrix.name }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=keyconnect-${{ matrix.name }}.oci.tar
+          tags: ${{ env.IMAGE }}
+      - name: Dry run - index digest
+        if: github.event_name != 'push'
+        run: tar -xOf "keyconnect-$NAME.oci.tar" index.json | jq -r '.manifests[0].digest' | tee "keyconnect-$NAME.digest"
+        env: { NAME: "${{ matrix.name }}" }
+      - if: github.event_name != 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: oci-${{ matrix.name }}
+          path: keyconnect-${{ matrix.name }}.oci.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - if: github.event_name != 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: digest-${{ matrix.name }}
+          path: keyconnect-${{ matrix.name }}.digest
+          if-no-files-found: error
+          retention-days: 3
 
   desktop:
     # _desktop-build.yml with the `release` environment's signing secrets (each signing step only when its secret
@@ -132,7 +188,7 @@ jobs:
       version: ${{ needs.prepare.outputs.version }}
       ref: ${{ github.ref }}
       legs: all
-      signing: true
+      signing: ${{ github.event_name == 'push' }}  # dry run: no `release` environment, no secrets, no updater .sig
       retention_days: 90
 
   desktop-checklist:
@@ -140,7 +196,7 @@ jobs:
     # environment only when every row passes on macOS, Windows and Linux. Nothing is published without it.
     needs: [prepare, desktop]
     runs-on: ubuntu-24.04
-    environment: desktop-checklist
+    environment: ${{ github.event_name == 'push' && 'desktop-checklist' || '' }}
     steps:
       - run: echo "Desktop checklist (client/RELEASE-CHECKLIST.md) approved for ${{ needs.prepare.outputs.version }}"
 
@@ -148,7 +204,7 @@ jobs:
     # GPG signatures, SHA256SUMS and the file-set check; publishes nothing (a wrong version or set stops here).
     needs: [prepare, desktop]
     runs-on: ubuntu-24.04
-    environment: release
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -177,7 +233,7 @@ jobs:
     # carries (check --server bundle). Publishes nothing.
     needs: [prepare, images, sign-set]
     runs-on: ubuntu-24.04
-    environment: release
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
     permissions: { contents: read, packages: read }
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -194,7 +250,21 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - if: github.event_name != 'push'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: digests
+      - name: Dry run - image digests of this release (OCI archives, nothing pushed)
+        if: github.event_name != 'push'
+        run: |
+          for n in api litellm keycloak backup; do
+            echo "$n $(cat "digests/keyconnect-$n.digest")"
+          done | jq -Rn '[inputs | split(" ") | {(.[0]): .[1]}] | add' > digests.json
+          cat digests.json
       - name: Image digests of this release
+        if: github.event_name == 'push'
         run: |
           for n in api litellm keycloak backup; do
             d=$(docker buildx imagetools inspect "$REGISTRY/keyconnect-$n:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
@@ -206,7 +276,7 @@ jobs:
           uv run --no-project --with pyyaml python .github/scripts/server_bundle.py bundle "$VERSION" "$REGISTRY" "$GITHUB_REPOSITORY" digests.json dist
           uv run --no-project --with pyyaml python .github/scripts/server_bundle.py check "dist/keyconnect-server-$VERSION.tar.gz" "$VERSION"
           tar -tzf "dist/keyconnect-server-$VERSION.tar.gz"
-          echo "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" > dist/release-url.txt
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION" > dist/release-url.txt
       - name: GPG signature of the bundle
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
@@ -224,7 +294,7 @@ jobs:
     # keyconnect-installers: desktop set + server bundle, served by installers-init (download page, app updates).
     needs: [prepare, server-bundle]
     runs-on: ubuntu-24.04
-    environment: release
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
     permissions:
       contents: read
       packages: write
@@ -246,6 +316,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: keyconnect-installers image
+        if: github.event_name == 'push'
         id: push
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
@@ -255,7 +326,26 @@ jobs:
           push: true
           tags: ${{ env.REGISTRY }}/keyconnect-installers:${{ env.VERSION }}
       - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
-      - run: cosign sign --yes "$REGISTRY/keyconnect-installers@${{ steps.push.outputs.digest }}"
+        if: github.event_name == 'push'
+      - if: github.event_name == 'push'
+        run: cosign sign --yes "$REGISTRY/keyconnect-installers@${{ steps.push.outputs.digest }}"
+      - name: Dry run - keyconnect-installers image to an OCI archive (nothing pushed)
+        if: github.event_name != 'push'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: dist
+          file: ops/installers/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=keyconnect-installers.oci.tar
+          tags: ${{ env.REGISTRY }}/keyconnect-installers:${{ env.VERSION }}
+      - if: github.event_name != 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: oci-installers
+          path: keyconnect-installers.oci.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
 
   server-images:
     # Offline image sets: `docker save` of every image in the bundle's images.lock (KeyConnect incl. installers,
@@ -269,6 +359,7 @@ jobs:
         arch: [amd64, arm64]
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      REGISTRY: ${{ needs.prepare.outputs.registry }}
       ARCH: ${{ matrix.arch }}
     steps:
       - name: Free disk space (unused preinstalled SDKs)
@@ -282,14 +373,32 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - if: github.event_name != 'push'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: oci-*
+          merge-multiple: true
+          path: oci
+      - name: Dry run - this run's images in a runner-local registry (nothing on ghcr)
+        if: github.event_name != 'push'
+        run: |
+          command -v skopeo > /dev/null || { sudo apt-get update -q && sudo apt-get install -y -q skopeo; }
+          docker run -d -p 127.0.0.1:5000:5000 --name registry registry:2
+          for f in oci/*.oci.tar; do
+            n=$(basename "$f" .oci.tar)
+            skopeo copy -q --all --preserve-digests --dest-tls-verify=false "oci-archive:$f" "docker://localhost:5000/$n:$VERSION"
+            rm "$f"
+          done
+          echo "PULL_FROM=localhost:5000" >> "$GITHUB_ENV"
       - name: docker save
         run: |
           tar -xzOf "dist/keyconnect-server-$VERSION.tar.gz" "keyconnect-server-$VERSION/images.lock" > images.lock
           tags=""
           while read -r ref; do
-            docker pull -q --platform "linux/$ARCH" "$ref"
+            src=$ref; [ -z "${PULL_FROM:-}" ] || src=${ref/#"$REGISTRY"/$PULL_FROM}  # dry run: local registry
+            docker pull -q --platform "linux/$ARCH" "$src"
             tag=${ref%@*}
-            docker tag "$ref" "$tag"
+            docker tag "$src" "$tag"
             got=$(docker image inspect -f '{{.Architecture}}' "$tag")
             [ "$got" = "$ARCH" ] || { echo "::error::$ref is $got, not $ARCH (pin a multi-arch index digest)"; exit 1; }
             tags="$tags $tag"
@@ -352,7 +461,7 @@ jobs:
   publish:
     needs: [prepare, conformance, images, sign-set, desktop-checklist, installers, server-images, server-smoke]
     runs-on: ubuntu-24.04
-    environment: release
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
     permissions:
       contents: write
     env:
@@ -380,7 +489,9 @@ jobs:
       - name: Release notes (rollback guard, provider-outage merges)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .github/scripts/release-notes.sh "$GITHUB_REF_NAME" > notes.md
+        run: |
+          ref=$GITHUB_REF_NAME; [ "$DRY_RUN" != true ] || ref=HEAD  # dry run: no tag yet
+          .github/scripts/release-notes.sh "$ref" | sed "1s|^## KeyConnect HEAD\$|## KeyConnect v$VERSION|" > notes.md
       - name: Signing status in the notes (unsigned parts named)
         env:
           APPLE: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
@@ -407,8 +518,26 @@ jobs:
             echo "- keyconnect-server-images-$VERSION-{amd64,arm64}.tar.gz: every image for offline servers (docker load)."
           } >> notes.md
       - name: GitHub release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           pre=""; case $VERSION in *-*) pre=--prerelease ;; esac
           gh release create "$GITHUB_REF_NAME" $pre --title "$TITLE" --notes-file notes.md dist/*
+      - name: Dry run - the release that would be created (no tag, no release)
+        if: github.event_name != 'push'
+        run: |
+          pre=""; case $VERSION in *-*) pre=--prerelease ;; esac
+          files=$(find dist -maxdepth 1 -type f -printf '%f ')
+          echo "gh release create v$VERSION $pre --title \"$TITLE\" --notes-file notes.md $files" | tee release-command.txt
+          echo "prerelease: ${pre:-no}" | tee -a release-command.txt
+          cp dist/SHA256SUMS .
+      - if: github.event_name != 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-dryrun
+          path: |
+            release-command.txt
+            notes.md
+            SHA256SUMS
+          if-no-files-found: error

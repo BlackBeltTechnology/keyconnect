@@ -92,7 +92,7 @@ def test_audit_moderate_passes_high_and_critical_fail(tmp_path):
 # ---- release set (13.32, 13.33)
 
 
-def _release(d: Path, v: str, gpg: bool = True) -> None:
+def _release(d: Path, v: str, gpg: bool = True, sig: bool = True) -> None:
     """The release names (release-deployment "Installers per platform"): 10 installers, 6 update files."""
     d.mkdir()
     debs = [f"keyconnect_{v}_{a}.deb" for a in ("amd64", "arm64")]
@@ -102,7 +102,7 @@ def _release(d: Path, v: str, gpg: bool = True) -> None:
     files += [f"KeyConnect-{v}-{a}-portable.zip" for a in ("x64", "arm64")]
     for n in files:
         (d / n).write_bytes(n.encode())
-    for n in updates:
+    for n in updates if sig else []:
         (d / f"{n}.sig").write_text("sig")
     (d / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in files))
     if gpg:
@@ -123,6 +123,16 @@ def test_release_set_without_gpg_needs_the_flag(tmp_path):
     r = py("check_release_set.py", str(tmp_path / "r"), "0.9.0")
     assert r.returncode == 1 and "missing: keyconnect_0.9.0_amd64.deb.asc" in r.stdout
     assert py("check_release_set.py", str(tmp_path / "r"), "0.9.0", "--no-gpg").returncode == 0
+
+
+def test_release_set_without_updater_signatures_only_with_the_dry_run_flag(tmp_path):
+    """Dry run (workflow_dispatch, no `release` environment): no Tauri `.sig` files; the set passes only with
+    `--no-updater-sig`, which also rejects a stray `.sig`."""
+    _release(tmp_path / "r", "0.9.0", sig=False)
+    r = py("check_release_set.py", str(tmp_path / "r"), "0.9.0")
+    assert r.returncode == 1 and "missing: KeyConnect-0.9.0-x64.AppImage.sig" in r.stdout
+    r = py("check_release_set.py", str(tmp_path / "r"), "0.9.0", "--no-updater-sig")
+    assert r.returncode == 0 and "no updater signatures" in r.stdout, r.stdout
 
 
 def test_release_set_names_are_product_prefixed_versioned_and_arch_tagged(tmp_path):

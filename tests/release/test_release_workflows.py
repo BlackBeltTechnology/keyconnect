@@ -21,7 +21,8 @@ def triggers(wf: dict) -> dict:
     return wf.get("on") or wf.get(True)  # PyYAML reads the key `on` as True
 
 
-SIGNING_ENV = {"release.yml": "release", "_desktop-build.yml": "${{ inputs.signing && 'release' || '' }}"}
+TAG = "github.event_name == 'push'"  # release.yml: a version tag; workflow_dispatch is the dry run
+SIGNING_ENV = {"release.yml": f"${{{{ {TAG} && 'release' || '' }}}}", "_desktop-build.yml": "${{ inputs.signing && 'release' || '' }}"}
 
 
 def test_signing_secrets_only_in_release_environment():
@@ -38,13 +39,38 @@ def test_signing_secrets_only_in_release_environment():
                 assert job.get("environment") == SIGNING_ENV[f.name], (f.name, name)
             if job.get("uses") == "./.github/workflows/_desktop-build.yml":
                 signing = job["with"]["signing"]
-                assert signing is (f.name == "release.yml"), (f.name, name)
-                assert ("secrets" in job) is signing, (f.name, name)
+                assert signing == (f"${{{{ {TAG} }}}}" if f.name == "release.yml" else False), (f.name, name)
+                assert ("secrets" in job) is (f.name == "release.yml"), (f.name, name)
 
 
 def test_release_runs_only_on_version_tags():
     on = triggers(load("release.yml"))
-    assert set(on) == {"push"} and set(on["push"]) == {"tags"}
+    assert set(on) == {"push", "workflow_dispatch"} and set(on["push"]) == {"tags"}
+
+
+def test_release_dry_run_publishes_and_signs_nothing():
+    """release-deployment "Release dry run": workflow_dispatch runs every job up to server-smoke and a publish
+    preview with the manifests' version, outside the `release` environment (no secrets, no updater .sig), pushes
+    no image (OCI archives as artifacts, a runner-local registry for the offline sets), signs nothing, creates no
+    tag or release. dry_run=false is refused: only a tag publishes."""
+    wf = load("release.yml")
+    inputs = triggers(wf)["workflow_dispatch"]["inputs"]
+    assert inputs["dry_run"]["default"] is True and inputs["dry_run"]["type"] == "boolean"
+    prepare = json.dumps(wf["jobs"]["prepare"])
+    assert "tauri.conf.json" in prepare and "only a version tag publishes" in prepare
+    publishing = ("cosign sign", "gh release create", "push: true")
+    for name, job in wf["jobs"].items():
+        if "environment" in job:
+            assert TAG in job["environment"], name
+        for step in job.get("steps", []):
+            text = json.dumps(step)
+            if step.get("if") == TAG.replace("==", "!="):  # dry-run step: may only echo the release command
+                assert not any(p in text for p in publishing[::2]) and "\ngh release" not in step.get("run", "")
+            elif any(p in text for p in publishing):
+                assert step.get("if") == TAG, (name, step.get("name"))
+    assert "--no-updater-sig" in (ROOT / ".github/scripts/release-sums.sh").read_text()
+    for name in ("images", "installers"):
+        assert "type=oci" in json.dumps(wf["jobs"][name]), name
 
 
 def test_pull_request_workflows_have_no_signing_or_id_token():
@@ -135,7 +161,7 @@ def test_nothing_published_before_the_set_check_and_audit():
     jobs = load("release.yml")["jobs"]
     assert {"audit", "sign-set"} <= set(jobs["images"]["needs"])
     assert "release-sums.sh" in yaml.safe_dump(jobs["sign-set"])
-    assert "push" not in yaml.safe_dump(jobs["sign-set"]).replace("--pinentry", "")
+    assert "push" not in yaml.safe_dump(jobs["sign-set"]).replace("--pinentry", "").replace(TAG, "")
     assert {"images", "sign-set"} <= set(jobs["publish"]["needs"])
     steps = [s.get("name", "") for s in jobs["images"]["steps"]]
     assert steps.index("LiteLLM files unchanged by the plugin") < steps.index("Build and push amd64 + arm64")
@@ -163,7 +189,7 @@ def test_desktop_verification_split():
     for step in ("build", "scan", "smoke", "nsis", "upgrade"):
         assert f"steps.{step}.outcome" in yaml.safe_dump(report)
     gate = jobs["desktop-checklist"]
-    assert gate["environment"] == "desktop-checklist" and "desktop" in gate["needs"]
+    assert gate["environment"] == f"${{{{ {TAG} && 'desktop-checklist' || '' }}}}" and "desktop" in gate["needs"]
     assert "desktop-checklist" in jobs["publish"]["needs"] and "desktop-checklist" in jobs["images"]["needs"]
     assert "RELEASE-CHECKLIST.md" in yaml.safe_dump(gate)
 
