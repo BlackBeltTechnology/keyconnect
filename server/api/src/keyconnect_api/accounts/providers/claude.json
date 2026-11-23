@@ -1,6 +1,6 @@
 {
   "id": "claude",
-  "version": 2,
+  "version": 3,
   "name": "Claude",
   "family": "anthropic",
   "login": "browser",
@@ -29,7 +29,23 @@
     "emailPath": [
       "account",
       "email_address"
-    ]
+    ],
+    "profile": {
+      "url": "https://api.anthropic.com/api/oauth/profile",
+      "headers": {
+        "anthropic-beta": "oauth-2025-04-20"
+      },
+      "emailPaths": [
+        [
+          "account",
+          "email"
+        ],
+        [
+          "account",
+          "email_address"
+        ]
+      ]
+    }
   },
   "refresh": {
     "refreshTokenLifetimeS": 2592000
@@ -89,6 +105,7 @@
     "quota.usageUrl",
     "quota.usageFormat",
     "models.url",
-    "plans.detect"
+    "plans.detect",
+    "identity.profile"
   ]
 }

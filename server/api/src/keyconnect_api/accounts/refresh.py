@@ -44,6 +44,7 @@ class NewToken:
     deploy_key: str
     expires_at: float
     api_base: str | None
+    who: str | None = None  # the email (or login) the refresh answer carries, if any
 
 
 async def _lock(session: AsyncSession, account_id: uuid.UUID) -> AccountCredential | None:
@@ -69,7 +70,16 @@ async def _call_provider(deps: Deps, d: Definition, secret: dict[str, Any]) -> N
         return NewToken({"refresh": secret["refresh"]}, ex.token, ex.expires_at, ex.api_base)
     t = await deps.provider.refresh(d, secret["refresh"])
     life = t.expires_in or d.refresh.default_access_lifetime_s
-    return NewToken({"access": t.access, "refresh": t.refresh}, t.access, now + life, None)
+    return NewToken({"access": t.access, "refresh": t.refresh}, t.access, now + life, None, oauth.who_in(d, t))
+
+
+async def _backfill_email(deps: Deps, d: Definition, a: Account, secret: dict[str, Any], new: NewToken) -> None:
+    """An account connected before emails were stored gets it from the refresh answer, else the profile endpoint
+    (Copilot: the GitHub token reads the GitHub profile)."""
+    if a.provider_email is not None or d.identity is None:
+        return
+    token = secret["refresh"] if d.exchange is not None else new.payload["access"]
+    a.provider_email = new.who or await deps.provider.profile_email(d, token)
 
 
 async def _write_pending(deps: Deps, account_id: uuid.UUID, payload: dict[str, Any]) -> None:
@@ -177,6 +187,7 @@ async def _refresh(deps: Deps, account_id: uuid.UUID, requested_at: float | None
             if d.exchange is None:
                 await _write_pending(deps, a.id, new.payload)
             _store(deps, d, cred, new, now)
+            await _backfill_email(deps, d, a, secret, new)
             await session.execute(delete(PendingRefresh).where(PendingRefresh.account_id == a.id))
             await _push(deps, session, a, cred, new)
             if a.status == "refresh_failing" and cred.deployment_synced:

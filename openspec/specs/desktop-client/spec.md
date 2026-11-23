@@ -418,7 +418,40 @@ When the room left under the account's limit is below 5%, the ask card SHALL dis
 
 #### Scenario: Connected
 - **WHEN** the connection completes
-- **THEN** the message "<provider> connected. Not shared until you choose." appears
+- **THEN** the message "Connected as '<name>' (<email>). Not shared until you choose." appears (without the parenthesis when the provider returned no email or login)
+
+### Requirement: Sign-in outcome in the browser
+The loopback listener SHALL hold the browser's redirect request open until `keyconnect-api` answered the redirect post, then answer with the real outcome: "Connected as '<name>'" with the account email, or "Not connected" with the server's message (same identity, denied, expired, refused, unreachable). The page SHALL use the KeyConnect card layout, follow the system theme and be self-contained (CSP, no script), with server text escaped. The Keycloak sign-in keeps "You're signed in".
+
+#### Scenario: Same identity in the browser
+- **WHEN** Ben signs in to the claude.ai account already connected as "Claude1"
+- **THEN** the browser page says "Not connected" and "This Claude account (ben@example.com) is already connected as 'Claude1'. …", never "You're signed in"
+
+#### Scenario: Connected in the browser
+- **WHEN** the server connected the account "Claude2"
+- **THEN** the browser page says "Connected as 'Claude2'" with its email and "You can close this tab."
+
+#### Scenario: Slow server
+- **WHEN** the redirect post takes longer than 20 s
+- **THEN** the page says "Finishing in KeyConnect…" and the app shows the result when it arrives
+
+### Requirement: Sign-in outcome in the app
+The connect sheet SHALL show the outcome of every provider login (browser and device code): a refused or failed login shows "Not connected" with the server's message in the sheet until the user dismisses it (Back or Close), with a "Try again" action that starts the same login again; it MUST NOT close silently. A busy loopback port and a refused API key keep the form with the error.
+
+#### Scenario: Refused, then try again
+- **WHEN** a Claude login is refused for the same identity
+- **THEN** the sheet shows "Not connected" and the message with the returned email, and "Try again" starts a new login with the same name
+
+#### Scenario: Device code refused
+- **WHEN** a GitHub Copilot login returns an identity already connected
+- **THEN** after polling the sheet shows "This GitHub Copilot account (<login or email>) is already connected as '<name>'." with "Try again"
+
+### Requirement: Copy the sign-in link
+While a browser login waits, the sheet SHALL offer "Open browser" (the same authorize URL again) and "Copy sign-in link" with the hint "Signed in to <site> with another account? Open this link in a private window." The loopback listener receives the redirect from any local browser, a private window included.
+
+#### Scenario: Second account in a private window
+- **WHEN** Ben copies the sign-in link and opens it in a private window signed in to another Claude account
+- **THEN** the redirect reaches the app and the second account connects as "Claude 2"
 
 ### Requirement: Device code sign-in states
 For device code providers the app SHALL follow the server's device code state: it MUST show "The code expired, start again" when the code expires and "Sign-in was denied" when the user refuses. A device code login counts toward the 3 pending logins (subscription-accounts).
@@ -454,12 +487,12 @@ When connecting a dollar plan account the sheet SHALL ask for a weekly budget in
 - **THEN** the sheet shows the Name field and no fee field
 
 ### Requirement: Second account of a provider at connect
-The sheet SHALL always list every provider. When the user already has an account of a provider whose login reuses the browser session, it SHALL show "To add another <provider> account, sign out of <site> in your browser first, or use another browser profile." A login refused for the user's own identity SHALL show "This <provider> account is already connected as '<name>'."
+The sheet SHALL always list every provider. When the user already has an account of a provider whose login reuses the browser session, it SHALL show "To add another <provider> account, sign out of <site> in your browser first, or use another browser profile." A login refused for the user's own identity SHALL show "This <provider> account (<email or login>) is already connected as '<name>'."
 
 #### Scenario: Second Claude account
 - **WHEN** Ben, who has "Claude", opens Connect and picks Claude
 - **THEN** the Name placeholder is "Claude 2" and the sign-out hint for claude.ai is shown
-- **AND** a login that returns the same identity shows "This Claude account is already connected as 'Claude'."
+- **AND** a login that returns the same identity shows "This Claude account (<email>) is already connected as 'Claude'."
 
 ### Requirement: Account card name
 Each own account card SHALL show the account name as its title, under it the provider with its plan and the provider email ("Claude · Max · ben@example.com") with the provider's initial as logo, and a rename button ("Rename <name>") that turns the title into a text box: Enter or Save saves, Escape cancels without hiding the popover, a refusal keeps the box open with the server's message. Other people's accounts SHALL show the provider under the name, never the email.

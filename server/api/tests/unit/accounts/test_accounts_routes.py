@@ -214,7 +214,7 @@ async def test_same_identity_status_message(api, fake_oauth):
         r = await api.post(f"/api/app/logins/{st['login_id']}/redirect", json={"redirect_url": url})
         results.append(r.json())
     assert [r["status"] for r in results] == ["done", "failed"]
-    assert results[1]["message"].startswith("This Claude account is already connected as 'Work'.")
+    assert results[1]["message"].startswith("This Claude account (acct-1@example.com) is already connected as 'Work'.")
 
 
 async def test_providers_name_the_sign_in_site(api):

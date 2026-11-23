@@ -325,15 +325,36 @@ A person SHALL be able to connect several accounts of one provider; the connect 
 
 #### Scenario: Second Claude account, same browser session
 - **WHEN** Ben, who has "Claude" connected, connects Claude again and the browser signs in with the same claude.ai session
-- **THEN** the sheet shows "This Claude account is already connected as 'Claude'. To add another one, sign out of claude.ai in your browser first, or use another browser profile."
+- **THEN** the sheet shows "This Claude account (ben@example.com) is already connected as 'Claude'. To add another one, sign out of claude.ai in your browser first, or use another browser profile." naming the email Anthropic returned for this login
 - **AND** no second account is created
 
 #### Scenario: Second Claude account, another identity
 - **WHEN** Ben signs out of claude.ai and connects Claude again with another Claude account
 - **THEN** the account is created as "Claude 2"
 
+#### Scenario: Every login kind takes a second account
+- **WHEN** Ben connects a second account of a browser provider (Claude, ChatGPT, Gemini), a device-code provider (GitHub Copilot, Kimi) or an API-key provider (a different key)
+- **THEN** both are connected, named "<Provider>" and "<Provider> 2"
+- **AND** the same identity again (the same key) is refused with "This <Provider> account (<email or login>) is already connected as '<name>'." ("This key is already connected as '<name>'." for keys); without an email or login from the provider (Kimi) the parenthesis is left out
+
+#### Scenario: No account chooser at Claude
+- **WHEN** the Claude authorize URL is built
+- **THEN** it carries no `prompt` parameter: claude.ai documents no account chooser (`prompt=select_account` / `login` is not supported; the Claude Code request for it, anthropics/claude-code#87922, was closed unimplemented), so the sign-out hint and the copyable sign-in link for a private window cover a second account
+
+### Requirement: Provider email shown to the owner
+The server SHALL store the email the provider returns at connect (`identity.emailPath`; GitHub: the login when the email is private, `identity.loginPath`) as the account's provider email, shown to the owner only, never to the group. An account without one SHALL get it on its next successful token refresh (the refresh answer, else the profile endpoint `identity.profile` or the userinfo URL) or from a refused login of the owner's own identity.
+
+#### Scenario: Account connected before emails were stored
+- **WHEN** the access token of Ben's "Claude1" without a stored email is refreshed
+- **THEN** its provider email is the refresh answer's `account.email_address`, or the profile endpoint's when the answer has none
+- **AND** Ben sees it under the account name
+
+#### Scenario: Refused login names the account
+- **WHEN** Ben's login is refused for the identity of "Claude1", which has no stored email
+- **THEN** the message names the email of this login and "Claude1" stores it
+
 ### Requirement: Same identity connected again
-When a login returns an identity the same person already connected, the answer SHALL name the account: "This Claude account is already connected as '<name>'." plus "To add another one, sign out of claude.ai in your browser first, or use another browser profile." (chooser providers: "To add another one, choose a different account when you sign in."). An identity connected by someone else SHALL keep "This account can't be connected here".
+When a login returns an identity the same person already connected, the answer SHALL name the account and the email (or login) returned for this login: "This Claude account (<email>) is already connected as '<name>'." plus "To add another one, sign out of claude.ai in your browser first, or use another browser profile." (chooser providers: "To add another one, choose a different account when you sign in."). An identity connected by someone else SHALL keep "This account can't be connected here".
 
 #### Scenario: Someone else's identity
 - **WHEN** Priya connects the Claude account Ben already connected

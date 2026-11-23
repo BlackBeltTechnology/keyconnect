@@ -16,7 +16,7 @@ const ask = (id: string, name: string, amount = "10") => ({
   duration: "1w", window_label: "week", message: null, status: "open", created_at: new Date(Date.now() - 600e3).toISOString(), max_give: "50", room_ok: true,
 });
 
-type Fx = { me: any; accounts: any[]; gifts: any; queue: any; askable: any[]; asks: any; writes: string[]; fail?: Record<string, number>; providers?: any[] };
+type Fx = { me: any; accounts: any[]; gifts: any; queue: any; askable: any[]; asks: any; writes: string[]; fail?: Record<string, number>; providers?: any[]; get?: Record<string, unknown> };
 function fixtures(): Fx {
   return {
     me: { user_id: "u-ben", name: "Ben Miller", email: "ben@example.com", group: { id: "g1", name: "platform" }, group_state: "member",
@@ -39,7 +39,7 @@ async function open(page: Page, fx: Fx, status: Record<string, unknown> = {}) {
     if (m === "GET") {
       const map: Record<string, unknown> = { "/api/app/me": fx.me, "/api/app/accounts": fx.accounts, "/api/app/gifts": fx.gifts, "/api/app/queue": fx.queue,
         "/api/app/group/accounts": fx.askable, "/api/app/asks": fx.asks, "/api/app/providers": fx.providers ?? [] };
-      return json(map[path] ?? {});
+      return json(fx.get?.[path] ?? map[path] ?? {});
     }
     const answer = path.match(/^\/api\/app\/asks\/(.+)\/answer$/);
     if (answer) {
@@ -568,6 +568,64 @@ test("connect sheet: a name instead of a fee; a second Claude shows the sign-out
   await page.getByRole("button", { name: "Groq" }).click(); // dollar plans still need the weekly budget, never a fee
   await expect(page.getByLabel("Weekly budget in dollars")).toBeVisible();
   await expect(page.getByText(/fee/i)).toHaveCount(0);
+});
+
+// desktop-client "Sign-in outcome in the app", "Copy the sign-in link": the link for a private window while the
+// browser sign-in runs; the real outcome stays in the sheet until dismissed, with "Try again"; success names the account.
+test("connect sheet: copy the sign-in link, the outcome stays with Try again, success names the account", async ({ page, context }, info) => {
+  onlyDark(info.project.name);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const fx = fixtures(); fx.providers = catalog();
+  fx.accounts = [own("a1", "Claude1")];
+  await page.addInitScript(() => {
+    (globalThis as any).kcReplies = { connect_login: () => new Promise((r) => { (globalThis as any).kcFinish = r; }) };
+  });
+  await open(page, fx);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Claude", exact: true }).click();
+  await page.getByRole("textbox", { name: "Name (optional)" }).fill("Claude2");
+  await page.getByRole("button", { name: "Continue" }).click();
+  const link = "https://claude.example/oauth/authorize?state=S";
+  await emit(page, "kc://login-url", link);
+  await expect(page.getByText("Signed in to claude.example with another account? Open this link in a private window.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Copy sign-in link" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  await page.getByRole("button", { name: "Open browser" }).click();
+  const opened = await page.evaluate(() => (globalThis as any).kcCalls.filter((c: any) => c.cmd === "open_page").map((c: any) => c.args));
+  expect(opened).toEqual([{ page: "login", url: link }]);
+  const msg = "This Claude account (bob@example.com) is already connected as 'Claude1'. To add another one, sign out of claude.example in your browser first, or use another browser profile.";
+  await page.evaluate((m) => (globalThis as any).kcFinish({ status: "failed", message: m }), msg);
+  await expect(page.getByRole("alert")).toHaveText(msg);
+  await expect(page.getByRole("heading", { name: "Not connected" })).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("alert")).toHaveText(msg); // stays until dismissed
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.evaluate(() => (globalThis as any).kcFinish({ status: "done", account_label: "Claude2", account_email: "ann@example.com" }));
+  await expect(page.getByText("Connected as 'Claude2' (ann@example.com). Not shared until you choose.")).toBeVisible();
+  await expect(page.locator(".sheet")).toHaveCount(0);
+  const bodies = await page.evaluate(() => (globalThis as any).kcCalls.filter((c: any) => c.cmd === "connect_login").map((c: any) => c.args.body));
+  expect(bodies).toEqual([{ provider_id: "claude", label: "Claude2" }, { provider_id: "claude", label: "Claude2" }]);
+});
+
+test("connect sheet: a device-code login shows the real outcome with the login the provider returned", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); fx.providers = catalog();
+  fx.accounts = [own("a1", "GitHub Copilot")];
+  const msg = "This GitHub Copilot account (octocat) is already connected as 'GitHub Copilot'.";
+  fx.get = { "/api/app/logins/l9": { login_id: "l9", status: "failed", account_id: null, message: msg } };
+  await page.clock.install();
+  await page.addInitScript(() => {
+    (globalThis as any).kcReplies = { connect_login: () => ({ kind: "device", login_id: "l9", device: { verification_uri: "https://github.com/login/device", user_code: "ABCD-1234", interval_s: 5 } }) };
+  });
+  await open(page, fx);
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "GitHub Copilot", exact: true }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByLabel("Device code")).toHaveText("ABCD-1234");
+  await page.clock.runFor(6_000);
+  await expect(page.getByRole("alert")).toHaveText(msg);
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 test("accounts: plan fee in the account settings, from the plan or the owner's", async ({ page }, info) => {

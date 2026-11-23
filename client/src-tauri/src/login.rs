@@ -1,8 +1,8 @@
 //! Provider login from the app (desktop-client "Connect a subscription", "Checks on server-provided login data",
 //! "Loopback port in use").
 
-use crate::api::{Api, ApiError, LoginRedirect, LoginStarted};
-use crate::loopback::{self, PortBusy};
+use crate::api::{Api, ApiError, LoginRedirect, LoginStarted, LoginStatus};
+use crate::loopback::{self, Page, PortBusy};
 use serde_json::{json, Value};
 use std::time::Duration;
 use url::Url;
@@ -41,6 +41,9 @@ pub fn port_busy_state(busy: &PortBusy, device_code_fallback: bool) -> Value {
 /// How long the loopback listener waits for the provider redirect.
 pub const REDIRECT_WAIT: Duration = Duration::from_secs(600);
 
+/// How long the browser's redirect waits for the server's answer before the page says "Finishing in KeyConnect…".
+pub const PAGE_WAIT: Duration = Duration::from_secs(20);
+
 /// Connect a provider account (desktop-client "Connect a subscription"): the server runs the OAuth flow; the app
 /// only opens the authorize URL, catches the redirect on the provider's loopback port and posts the full redirect
 /// URL back. Device code logins return `LoginStarted` for the view to show the code.
@@ -48,6 +51,44 @@ pub async fn provider_login(
     api: &Api,
     body: Value,
     open_browser: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<Value, ProviderLoginError> {
+    provider_login_within(api, body, open_browser, PAGE_WAIT).await
+}
+
+/// The browser page for the server's answer (desktop-client "Sign-in outcome in the browser").
+fn outcome_page(r: &Result<LoginStatus, ApiError>) -> Page<'_> {
+    match r {
+        Ok(s) if s.status == "done" => Page::Connected {
+            name: s.account_label.as_deref().unwrap_or("your account"),
+            email: s.account_email.as_deref(),
+        },
+        Ok(s) => Page::Failed {
+            message: s.message.as_deref().unwrap_or(match s.status.as_str() {
+                "denied" => "Sign-in was denied",
+                "expired" => "This sign-in expired. Start again.",
+                _ => "Sign-in did not finish",
+            }),
+        },
+        Err(ApiError::Http {
+            detail: Some(d), ..
+        }) => Page::Failed {
+            message: &d.message,
+        },
+        Err(ApiError::Network(_)) => Page::Failed {
+            message: "The server cannot be reached",
+        },
+        Err(_) => Page::Failed {
+            message: "Sign-in did not finish",
+        },
+    }
+}
+
+/// `provider_login` with the page wait as a parameter (tests).
+pub async fn provider_login_within(
+    api: &Api,
+    body: Value,
+    open_browser: impl FnOnce(&str) -> Result<(), String>,
+    page_wait: Duration,
 ) -> Result<Value, ProviderLoginError> {
     let started: LoginStarted = serde_json::from_value(
         api.proxy("POST", "/api/app/logins", Some(body))
@@ -79,18 +120,26 @@ pub async fn provider_login(
         .map(|(_, v)| v.into_owned())
         .unwrap_or_default();
     open_browser(url.as_str()).map_err(|_| ProviderLoginError::CouldNotStart)?;
-    let redirect = tokio::time::timeout(REDIRECT_WAIT, lb.wait(path, state))
+    let (redirect, held) = tokio::time::timeout(REDIRECT_WAIT, lb.wait_held(path, state))
         .await
         .map_err(|_| ProviderLoginError::TimedOut)?;
-    let status = api
-        .finish_login(
-            &started.login_id,
-            &LoginRedirect {
-                redirect_url: redirect,
-            },
-        )
-        .await
-        .map_err(ProviderLoginError::Api)?;
+    let body = LoginRedirect {
+        redirect_url: redirect,
+    };
+    let finish = api.finish_login(&started.login_id, &body);
+    tokio::pin!(finish);
+    // The browser keeps waiting for the real outcome; past `page_wait` it is told the app shows it.
+    let result = match tokio::time::timeout(page_wait, &mut finish).await {
+        Ok(r) => {
+            held.answer(&outcome_page(&r)).await;
+            r
+        }
+        Err(_) => {
+            held.answer(&Page::Finishing).await;
+            finish.await
+        }
+    };
+    let status = result.map_err(ProviderLoginError::Api)?;
     serde_json::to_value(status)
         .map_err(|e| ProviderLoginError::Api(ApiError::Decode(e.to_string())))
 }

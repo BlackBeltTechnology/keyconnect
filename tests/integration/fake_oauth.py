@@ -279,7 +279,10 @@ class FakeOAuth:
                 if auth not in fake.access_tokens:
                     return JSONResponse({"error": "unauthorized"}, status_code=401)
                 return JSONResponse(
-                    {"account": {"uuid": fake.access_tokens[auth]}, **fake.plans.get(fake.access_tokens[auth], {})}
+                    {
+                        "account": {"uuid": (who := fake.access_tokens[auth]), "email": f"{who}@example.com"},
+                        **fake.plans.get(who, {}),
+                    }
                 )
             if path.endswith(("oauth/usage", "wham/usage", "copilot_internal/user")):  # quota usage endpoints
                 await _record(request, "usage")
@@ -303,7 +306,7 @@ class FakeOAuth:
             account = fake.access_tokens.get(auth)
             if account is None:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
-            return JSONResponse({"id": account, "email": f"{account}@example.com", "sub": account})
+            return JSONResponse({"id": account, "login": account, "email": f"{account}@example.com", "sub": account})
 
         return app
 

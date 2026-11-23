@@ -343,14 +343,21 @@ def test_two_claude_accounts_names_plan_fee_and_the_same_identity(app, person, f
         app.start("provider_login", body={"provider_id": "claude", **body})
         url = app.event()["url"]
         approved = fo.post("/_control/approve", json={"authorize_url": url, "account": acct})
-        assert httpx.get(approved.json()["redirect_url"], timeout=30).status_code == 200
+        page = httpx.get(approved.json()["redirect_url"], timeout=30)  # held until the server finished
+        assert page.status_code == 200
+        pages.append(page.text)
         return app.answer(timeout=60)
 
+    pages: list[str] = []
     assert login("max-1")["body"]["status"] == "done"
+    assert "Connected as &#39;Claude&#39;" in pages[-1] and "max-1@example.com" in pages[-1]
     assert login("pro-1", label="Work")["body"]["status"] == "done"
     again = login("max-1")["body"]  # the browser kept the claude.ai session of the first account
     assert again["status"] == "failed"
-    assert again["message"].startswith("This Claude account is already connected as 'Claude'. To add another one, sign")
+    assert again["message"].startswith(
+        "This Claude account (max-1@example.com) is already connected as 'Claude'. To add another one, sign"
+    )
+    assert "Not connected" in pages[-1] and "(max-1@example.com) is already connected as &#39;Claude&#39;" in pages[-1]
     own = {a["label"]: a for a in app.send("call", method="GET", path="/api/app/accounts")["body"]}
     assert sorted(own) == ["Claude", "Work"]
     claude, work = own["Claude"], own["Work"]

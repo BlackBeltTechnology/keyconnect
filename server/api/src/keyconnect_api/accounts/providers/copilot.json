@@ -1,6 +1,6 @@
 {
   "id": "copilot",
-  "version": 4,
+  "version": 5,
   "name": "GitHub Copilot",
   "family": "github-copilot",
   "login": "device",
@@ -31,7 +31,13 @@
     "url": "https://api.github.com/user",
     "headers": {
       "User-Agent": "GitHubCopilotChat/0.35.0"
-    }
+    },
+    "emailPath": [
+      "email"
+    ],
+    "loginPath": [
+      "login"
+    ]
   },
   "deployment": {
     "modelInfo": {"supports_reasoning": true},
