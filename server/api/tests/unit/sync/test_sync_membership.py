@@ -380,3 +380,29 @@ async def test_keycloak_unreachable_keeps_state_and_opens_one_alert(sync, keyclo
     keycloak.down = False
     await sync.tick()
     assert all(a.resolved_at is not None for a in await alerts())
+
+
+async def test_member_stored_before_joining_a_group_resolves_with_the_group_at_once(
+    sync, keycloak, sessions, monkeypatch
+):
+    """CI run 45202266925: a full sync stored the new user between "user created" and "added to a group" in
+    Keycloak; resolve kept answering "needs exactly one group" until the next sync. A stored user without exactly
+    one group is re-read from Keycloak (at most every 30 s per user)."""
+    from keyconnect_api import auth
+    from keyconnect_api.identity import service as identity_service
+
+    keycloak.group("G1", "platform")
+    keycloak.user("ana")  # created, no group yet
+    await sync.full()
+    assert (await _get(sessions, User, "ana")).group_state == "none"
+    keycloak.user("ana", "G1")  # the admin adds the group; no event, no sync yet
+    monkeypatch.setattr(store, "sessions", lambda: sessions)  # the api's own session factory
+    identity_service.set_sync(sync)
+    try:
+        auth._reread.clear()
+        p = await auth.resolve("ana", "web", None)
+        assert p.group_state == "one" and p.group_id == "G1"
+        keycloak.user("ana")  # removed again: within 30 s no second Keycloak read
+        assert (await auth.resolve("ana", "web", None)).group_id == "G1"
+    finally:
+        identity_service.set_sync(None)
