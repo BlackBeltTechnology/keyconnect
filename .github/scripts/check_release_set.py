@@ -6,7 +6,8 @@ SHA256SUMS covering every installer and update file with matching hashes, and no
 builds it). Server release artifacts ("Server release artifacts"): `--server bundle` (the set baked into the
 installers image) adds keyconnect-server-<v>.tar.gz and release-url.txt, `--server all` (the GitHub release) also
 keyconnect-server-images-<v>-<amd64|arm64>.tar.gz; each in SHA256SUMS, each with a detached `.asc` unless --no-gpg.
-Usage: check_release_set.py <dir> <version> [--no-gpg] [--server bundle|all]"""
+`--no-updater-sig`: release dry run only (workflow_dispatch, outside the tag-only `release` environment): no `.sig`.
+Usage: check_release_set.py <dir> <version> [--no-gpg] [--no-updater-sig] [--server bundle|all]"""
 
 import hashlib
 import sys
@@ -39,12 +40,14 @@ def server_files(v: str, stage: str) -> set[str]:
     return out
 
 
-def problems(d: Path, v: str, gpg: bool = True, server: str = "none") -> list[str]:
+def problems(d: Path, v: str, gpg: bool = True, server: str = "none", sig: bool = True) -> list[str]:
     installers, updates, detached = expected(v)
     served = server_files(v, server)
     installers |= served  # hashed like the installers
     detached |= {f"{n}.asc" for n in served}
-    want = installers | updates | {f"{u}.sig" for u in updates} | {"SHA256SUMS"}
+    want = installers | updates | {"SHA256SUMS"}
+    if sig:
+        want |= {f"{u}.sig" for u in updates}
     if served:
         want.add("release-url.txt")
     if gpg:
@@ -66,8 +69,10 @@ def problems(d: Path, v: str, gpg: bool = True, server: str = "none") -> list[st
 
 if __name__ == "__main__":
     gpg = "--no-gpg" not in sys.argv[3:]
+    sig = "--no-updater-sig" not in sys.argv[3:]
     stage = sys.argv[sys.argv.index("--server") + 1] if "--server" in sys.argv else "none"
     assert stage in ("none", "bundle", "all"), stage
-    found = problems(Path(sys.argv[1]), sys.argv[2], gpg, stage)
-    print("\n".join(found) or f"release set {sys.argv[2]}: complete{'' if gpg else ' (no GPG signatures)'}")
+    found = problems(Path(sys.argv[1]), sys.argv[2], gpg, stage, sig)
+    notes = ("" if gpg else " (no GPG signatures)") + ("" if sig else " (dry run: no updater signatures)")
+    print("\n".join(found) or f"release set {sys.argv[2]}: complete{notes}")
     sys.exit(1 if found else 0)

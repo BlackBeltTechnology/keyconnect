@@ -261,6 +261,12 @@ On a release tag CI SHALL build multi-arch (amd64 and arm64) images, the desktop
 - **WHEN** the tag `v0.1.0-rc.1` is pushed
 - **THEN** the GitHub release for 0.1.0-rc.1 is marked as a pre-release and no live conformance test runs
 
+#### Scenario: Release dry run
+- **WHEN** the release workflow is started by hand on a branch with `dry_run` true and the manifests at version 0.1.0
+- **THEN** every job up to the offline install smoke runs for 0.1.0 outside the `release` environment, the images are built but not pushed (the offline image sets come from a registry local to the runner), nothing is signed, no update `.sig` is expected, and all files are uploaded as workflow artifacts
+- **AND** no tag, no GitHub release and no registry image is created; the publish job only records the release command it would run (not a pre-release for 0.1.0)
+- **AND** a manual start with `dry_run` false fails: only a version tag publishes
+
 ### Requirement: Release file names
 The release step SHALL name every file product-prefixed, versioned and arch-tagged (`x64` or `arm64`), never a bare `Setup.exe`: `KeyConnect-<version>-<arch>.dmg`, `KeyConnect-Setup-<version>-<arch>.exe`, `KeyConnect-<version>-<arch>-portable.zip`, `KeyConnect-<version>-<arch>.AppImage`, `keyconnect_<version>_<amd64|arm64>.deb` (Debian convention) and `KeyConnect-<version>-<arch>.app.tar.gz` (macOS update file).
 

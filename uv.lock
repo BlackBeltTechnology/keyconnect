@@ -1026,7 +1026,7 @@ wheels = [
 
 [[package]]
 name = "keyconnect"
-version = "0.0.0"
+version = "0.1.0"
 source = { virtual = "." }
 
 [package.dev-dependencies]
@@ -1053,7 +1053,7 @@ dev = [
 
 [[package]]
 name = "keyconnect-api"
-version = "0.0.0"
+version = "0.1.0"
 source = { editable = "server/api" }
 dependencies = [
     { name = "alembic" },
@@ -1092,7 +1092,7 @@ requires-dist = [
 
 [[package]]
 name = "keyconnect-plugin"
-version = "0.0.0"
+version = "0.1.0"
 source = { editable = "server/plugin" }
 
 [package.dev-dependencies]
