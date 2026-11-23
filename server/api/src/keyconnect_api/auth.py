@@ -6,6 +6,7 @@ these and nothing else (API keys: `keyauth.api_key_principal`, WP-gateway). Test
 `app.dependency_overrides[web_principal] = lambda: Principal(...)`.
 """
 
+import time
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
@@ -21,6 +22,22 @@ from .security import appversion, ratelimit, runtime, sessions
 from .security.oidc import KeycloakUnavailable, TokenInvalid
 
 GroupState = Literal["one", "none", "many"]
+
+REREAD_S = 30.0
+_reread: dict[str, float] = {}  # user id -> monotonic time of the last group re-read (per process)
+
+
+def _due(user_id: str) -> bool:
+    """At most one Keycloak re-read per user without exactly one group every REREAD_S seconds."""
+    now = time.monotonic()
+    if now - _reread.get(user_id, -REREAD_S) < REREAD_S:
+        return False
+    if len(_reread) > 10_000:
+        _reread.clear()
+    _reread[user_id] = now
+    return True
+
+
 PrincipalKind = Literal["web", "app", "gate", "api_key"]
 
 
@@ -49,7 +66,9 @@ async def resolve(
     from .identity import service as identity_service
 
     r = await store.resolve(user_id, db)
-    if r is None:
+    if r is None or (r.group_state != "one" and _due(user_id)):
+        # not synced yet, or stored before the admin gave the group (a sync between "created" and "added to a
+        # group"): read from Keycloak now instead of refusing until the next sync
         try:
             await identity_service.get().user(user_id)
         except keycloak.KeycloakUnavailable:
