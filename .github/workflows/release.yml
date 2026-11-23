@@ -1,7 +1,8 @@
 # Release on a version tag (release-deployment, design D16). Signing secrets live only in the protected `release`
 # environment (deployment policy: tags v*): cosign keyless via OIDC; APPLE_*, WINDOWS_*, GPG_*, TAURI_SIGNING_*,
-# each used only when set (an absent one = that part unsigned, named in the release notes). Order: version +
-# enterprise scan + dependency audit; desktop installers (_desktop-build.yml, 6 native legs) -> sign-set (GPG when
+# each used only when set (an absent one = that part unsigned, named in the release notes). Order: stamp (the tag
+# is the whole release: version files + CHANGELOG committed by CI, master/develop updated, tag moved to the stamp
+# commit; every later job builds that sha) -> version + enterprise scan + dependency audit; desktop installers (_desktop-build.yml, 6 native legs) -> sign-set (GPG when
 # the key exists, SHA256SUMS, file-set check); recorded conformance (fake provider, output-drop tests incl.; no
 # live suite in a release: no real model calls) -> images (LiteLLM hash check before push, cosign) -> server-bundle
 # (keyconnect-server-<v>.tar.gz pinned to those digests) -> installers (keyconnect-installers image: desktop set +
@@ -12,7 +13,8 @@
 # Dry run (workflow_dispatch, dry_run must stay true; release-deployment "Release dry run"): the same jobs with the
 # version from the input or client/src-tauri/tauri.conf.json, outside the `release` environment (no secrets: no
 # updater .sig, nothing signed), images built to OCI archives (artifacts) instead of pushed, the offline sets pulled
-# from a runner-local registry, publish only previews the `gh release create` call. No tag, no release, no push.
+# from a runner-local registry, publish only previews the `gh release create` call. No tag, no release, no push;
+# set-version.py stamps each job's workspace only, so the dry run builds exactly what that tag would.
 name: release
 on:
   push:
@@ -30,22 +32,39 @@ on:
 
 env:
   DRY_RUN: ${{ github.event_name != 'push' }}  # read by release-sums.sh
+  SET_VERSION: ${{ github.event_name == 'push' && '--check' || '--write' }}  # tag: verify the stamp; dry run: stamp
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref }}  # one run per tag (dry run: per branch)
   cancel-in-progress: false
 
 jobs:
-  prepare:
+  stamp:
+    # Tag-driven release: the tag is the whole release. On a tag: refuse a commit outside master/develop, stamp the
+    # tag's version into every location (set-version.py) + a CHANGELOG section from the commit subjects since the
+    # previous tag (an existing section is kept), commit "release X.Y.Z: version stamp [skip ci]" (nothing to
+    # commit = none), fast-forward (or merge) master to it, merge master back into develop (--no-ff), move the tag
+    # to the stamp commit before anything builds. Every later job builds `sha`. Idempotent: a re-run reuses the
+    # moved tag's stamp commit. The forced tag push starts no second release (GITHUB_TOKEN pushes start no workflow;
+    # with RELEASE_PUSH_TOKEN the stamp commit's [skip ci] and the `guard` step skip it). Dry run: version only;
+    # each job stamps its own workspace (no commit, no push, no tag move).
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.v.outputs.version }}
-      registry: ${{ steps.v.outputs.registry }}  # ghcr.io/<owner>, lower case (the org name has capitals)
+      sha: ${{ steps.stamp.outputs.sha || steps.dry.outputs.sha }}
+      skip: ${{ steps.guard.outputs.skip }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          # GITHUB_TOKEN cannot move a branch over .github/workflows changes; an optional token
+          # (contents + workflows write) can. Its pushes would start workflows: [skip ci] + guard.
+          token: ${{ secrets.RELEASE_PUSH_TOKEN || github.token }}
       - id: v
         env:
           DRY: ${{ inputs.dry_run }}
@@ -59,14 +78,112 @@ jobs:
           fi
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "bad tag $GITHUB_REF_NAME ($v)"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - name: Guard - the stamp's own forced tag push is no new release
+        id: guard
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          subject=$(git log -1 --format=%s "$GITHUB_SHA")
+          if [ "$subject" = "release $VERSION: version stamp [skip ci]" ] && [ -n "${BEFORE//0/}" ]; then
+            echo "::notice::$GITHUB_REF_NAME was moved to its stamp commit by the release run; nothing to do"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Dry run - stamp this workspace only (no commit, no push, no tag)
+        id: dry
+        if: github.event_name != 'push'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          python3 .github/scripts/set-version.py "$VERSION"
+          python3 .github/scripts/set-version.py --check "$VERSION"
+          git diff --stat
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Stamp, master, develop, move the tag
+        id: stamp
+        if: github.event_name == 'push' && steps.guard.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          TAG: ${{ github.ref_name }}
+          PUSHED_AT: ${{ github.event.repository.pushed_at }}  # the tag push; same on a re-run
+        run: |
+          set -euo pipefail
+          # deterministic stamp commit (same parent, tree, message, dates): a re-run after a failed push recreates
+          # the very commit an earlier attempt pushed instead of a second stamp
+          export GIT_AUTHOR_DATE="@$PUSHED_AT +0000" GIT_COMMITTER_DATE="@$PUSHED_AT +0000"
+          push() {
+            git push "$@" || { echo "::error::git push $* refused. GITHUB_TOKEN cannot move a branch over .github/workflows changes: set the RELEASE_PUSH_TOKEN secret (contents + workflows write) or push master to the tagged commit yourself, then re-run this run"; exit 1; }
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --force origin "+refs/tags/$TAG:refs/tags/$TAG" "+refs/heads/master:refs/remotes/origin/master" "+refs/heads/develop:refs/remotes/origin/develop"
+          t=$(git rev-parse "$TAG^{commit}")  # where the tag is now (a re-run: the stamp commit)
+          git merge-base --is-ancestor "$t" origin/master || git merge-base --is-ancestor "$t" origin/develop \
+            || { echo "::error::$TAG ($t) is on neither master nor develop: refused"; exit 1; }
+          git checkout -q --detach "$t"
+          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude "$TAG" "$t" 2>/dev/null || true)
+          git log --no-merges --format=%s ${prev:+"$prev.."}"$t" | grep -v ': version stamp \[skip ci\]$' > "$RUNNER_TEMP/subjects" || true
+          python3 .github/scripts/set-version.py "$VERSION" --changelog "$RUNNER_TEMP/subjects" --date "$(date -u -d "@$PUSHED_AT" +%F)"
+          python3 .github/scripts/set-version.py --check "$VERSION"
+          git add -u
+          if git diff --cached --quiet; then
+            s=$t; echo "::notice::$t already carries $VERSION: no stamp commit"
+          else
+            git commit -q -m "release $VERSION: version stamp [skip ci]"; s=$(git rev-parse HEAD)
+          fi
+          if git merge-base --is-ancestor origin/master "$s"; then
+            push origin "$s:refs/heads/master"  # fast-forward (no-op when equal)
+          elif ! git merge-base --is-ancestor "$s" origin/master; then
+            git checkout -q -B master origin/master
+            git merge -q --no-ff -m "release $VERSION: merge into master [skip ci]" "$s"
+            push origin master
+          fi
+          git fetch -q origin "+refs/heads/master:refs/remotes/origin/master"
+          if ! git merge-base --is-ancestor origin/master origin/develop; then
+            git checkout -q -B develop origin/develop
+            git merge -q --no-ff -m "release $VERSION: merge master into develop [skip ci]" origin/master
+            push origin develop
+          fi
+          if [ "$t" != "$s" ]; then
+            if [ "$(git cat-file -t "$TAG")" = tag ]; then
+              msg=$(git tag -l --format='%(contents)' "$TAG"); git tag -f -a -m "${msg:-$TAG}" "$TAG" "$s"
+            else
+              git tag -f "$TAG" "$s"
+            fi
+            push -f origin "refs/tags/$TAG"
+          fi
+          echo "sha=$s" >> "$GITHUB_OUTPUT"
+          echo "::notice::$TAG builds $s (master $(git rev-parse --short origin/master))"
+
+  prepare:
+    needs: stamp
+    if: needs.stamp.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ needs.stamp.outputs.version }}
+      sha: ${{ needs.stamp.outputs.sha }}  # every job builds this commit, never github.ref
+      registry: ${{ steps.v.outputs.registry }}  # ghcr.io/<owner>, lower case (the org name has capitals)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ needs.stamp.outputs.sha }}" }
+      - name: Version stamp (tag - check; dry run - this workspace only)
+        run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
+        env: { STAMP_VERSION: "${{ needs.stamp.outputs.version }}" }
+      - id: v
+        run: echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
       - name: Enterprise scan (no LiteLLM enterprise imports in the plugin)
         run: python3 .github/scripts/enterprise_scan.py server/plugin/src
 
   audit:
+    needs: prepare
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ needs.prepare.outputs.sha }}" }
+      - name: Version stamp (tag - check; dry run - this workspace only)
+        run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
+        env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
       - name: osv-scanner over uv.lock, Cargo.lock and npm lockfiles
         run: |
           docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:v2.2.2 scan source --format json \
@@ -77,10 +194,15 @@ jobs:
 
   conformance:
     # Recorded suite (fake provider; output-drop tests included) on the tagged code. No secrets.
+    needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ needs.prepare.outputs.sha }}" }
+      - name: Version stamp (tag - check; dry run - this workspace only)
+        run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
+        env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24 }
@@ -106,6 +228,10 @@ jobs:
       IMAGE: ${{ needs.prepare.outputs.registry }}/keyconnect-${{ matrix.name }}:${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ needs.prepare.outputs.sha }}" }
+      - name: Version stamp (tag - check; dry run - this workspace only)
+        run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
+        env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -186,7 +312,8 @@ jobs:
     secrets: inherit
     with:
       version: ${{ needs.prepare.outputs.version }}
-      ref: ${{ github.ref }}
+      ref: ${{ needs.prepare.outputs.sha }}
+      set_version: true  # dry run: stamp the workspace like a tag would
       legs: all
       signing: ${{ github.event_name == 'push' }}  # dry run: no `release` environment, no secrets, no updater .sig
       retention_days: 90
@@ -209,6 +336,10 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ needs.prepare.outputs.sha }}" }
+      - name: Version stamp (tag - check; dry run - this workspace only)
+        run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
+        env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: desktop-*
@@ -240,6 +371,10 @@ jobs:
       REGISTRY: ${{ needs.prepare.outputs.registry }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ needs.prepare.outputs.sha }}" }
+      - name: Version stamp (tag - check; dry run - this workspace only)
+        run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
+        env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -304,6 +439,10 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ needs.prepare.outputs.sha }}" }
+      - name: Version stamp (tag - check; dry run - this workspace only)
+        run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
+        env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-set-server
@@ -473,7 +612,10 @@ jobs:
       REGISTRY: ${{ needs.prepare.outputs.registry }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with: { fetch-depth: 0 }
+        with: { ref: "${{ needs.prepare.outputs.sha }}", fetch-depth: 0 }
+      - name: Version stamp (tag - check; dry run - this workspace only)
+        run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
+        env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-set-server
