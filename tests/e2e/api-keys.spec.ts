@@ -43,7 +43,8 @@ test.describe("API keys (real stack)", () => {
       (document.querySelector('button[form="new-key-form"]') as HTMLButtonElement).click();
     });
     const created = page.getByRole("dialog", { name: "Key created" });
-    await expect(created).toBeVisible();
+    // real round trip (sync lock + LiteLLM key generate): slower than 5 s on a busy CI runner
+    await expect(created).toBeVisible({ timeout: 20_000 });
     const secret = (await created.locator(".copyable code").textContent())!.trim();
     expect(secret).toMatch(/^sk-kc-/);
     await expect.poll(() => modelsStatus(page, secret)).toBe(200);
