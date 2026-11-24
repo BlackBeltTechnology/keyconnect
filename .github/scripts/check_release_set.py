@@ -46,7 +46,8 @@ def problems(d: Path, v: str, gpg: bool = True, server: str = "none", sig: bool 
     installers |= served  # hashed like the installers
     detached |= {f"{n}.asc" for n in served}
     if sig:
-        want_sigs = {f"{u}.sig" for u in updates}
+        # with the updater key Tauri also signs the .deb bundles (first tag run, v0.1.1): shipped like the others
+        want_sigs = {f"{u}.sig" for u in updates} | {f"keyconnect_{v}_{a}.deb.sig" for a in DEB_ARCH.values()}
     else:  # dry run: without the updater key Tauri builds no macOS update archive
         updates = {u for u in updates if not u.endswith(".app.tar.gz")}
         want_sigs = set()

@@ -104,7 +104,7 @@ def _release(d: Path, v: str, gpg: bool = True, sig: bool = True) -> None:
     files += [f"KeyConnect-{v}-{a}-portable.zip" for a in ("x64", "arm64")]
     for n in files:
         (d / n).write_bytes(n.encode())
-    for n in updates if sig else []:
+    for n in (updates + debs) if sig else []:
         (d / f"{n}.sig").write_text("sig")
     (d / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in files))
     if gpg:

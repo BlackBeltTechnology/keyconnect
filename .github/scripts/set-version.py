@@ -143,7 +143,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--write", action="store_true", help="rewrite (the default)")
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     ap.add_argument("--changelog", metavar="SUBJECTS", help="subject lines file ('-' = stdin)")
-    ap.add_argument("--date", default=datetime.datetime.now(datetime.timezone.utc).date().isoformat())
+    today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()  # noqa: UP017 - Python < 3.11 too
+    ap.add_argument("--date", default=today)
     args = ap.parse_args(argv)
     try:
         pep440(args.version)
