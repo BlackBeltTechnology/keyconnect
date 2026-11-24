@@ -6,7 +6,7 @@ same code. Admin-role state is reset first so the 5-seat cap is not filled by ea
 
 import json
 import subprocess
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -127,6 +127,22 @@ def test_admin_unblock_of_suspended_key_is_reverted(kc, rkc, litellm_admin):
 
 # Gateway visits of earlier tests (e.g. test_release_gate.py's admin) fall inside the 2-minute window when they ran
 # shortly before: clear them so the window holds only this test's rows.
+MOVE_GATE_LOG = """
+import asyncio, sys
+from datetime import datetime
+from sqlalchemy import update
+from keyconnect_api.db.models import GateAccessLog
+from keyconnect_api.identity import store
+uid, at = sys.argv[1:3]
+async def main():
+    async with store.sessions()() as s:
+        q = update(GateAccessLog).where(GateAccessLog.user_id == uid, GateAccessLog.host.like("gateway.%"))
+        n = (await s.execute(q.values(at=datetime.fromisoformat(at)))).rowcount
+        await s.commit()
+    print("ok" if n == 1 else f"moved {n}")
+asyncio.run(main())
+"""
+
 CLEAR_GATE_LOG = """
 import asyncio
 from sqlalchemy import delete
@@ -142,10 +158,15 @@ asyncio.run(main())
 
 
 def _edit_then_log(litellm_admin, secret: str, admin: str, before_s: int) -> None:
+    if before_s < 120:
+        # the api's own 5-minute pass may restore the edit before the exact row below exists (CI run
+        # 45355273255): a row written first, well inside the window, attributes that pass to the same admin
+        assert _py(GATE_LOG, admin, (datetime.now(UTC) - timedelta(seconds=60)).isoformat()) == "ok"
     litellm_admin["a"].post("/key/update", json={"key": secret, "rpm_limit": 500}).raise_for_status()
     raw = litellm_admin["a"].get("/key/info", params={"key": secret}).json()["info"]["updated_at"]
     edit = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    assert _py(GATE_LOG, admin, (edit - timedelta(seconds=before_s)).isoformat()) == "ok"
+    exact = (edit - timedelta(seconds=before_s)).isoformat()
+    assert _py(MOVE_GATE_LOG if before_s < 120 else GATE_LOG, admin, exact) == "ok"
 
 
 def test_restore_attributes_the_admin_within_two_minutes(kc, rkc, litellm_admin):
