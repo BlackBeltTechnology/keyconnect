@@ -5,7 +5,7 @@ split"). CI (`.github/workflows/_desktop-build.yml`) covers build, signing, the 
 (`scripts/startup-smoke.sh`) and the package checks (macOS codesign + minimum macOS + launch from the DMG; Linux
 AppImage and .deb on Ubuntu 22.04; Windows NSIS install, branding, launch, uninstall and upgrade) on every platform;
 the checks below need a person on each OS. Test both macOS DMGs (Apple silicon, Intel), the Windows Setup.exe and
-the portable .zip; an unsigned release candidate needs right-click > Open (macOS) and "Run anyway" (SmartScreen). Use the release candidate's own installers.
+the portable .zip; an unsigned release candidate needs `xattr -dr com.apple.quarantine /Applications/KeyConnect.app` (macOS 15+; or Privacy & Security > Open Anyway) and "Run anyway" (SmartScreen). Use the release candidate's own installers.
 
 How to release: `git tag vX.Y.Z <commit on develop> && git push origin vX.Y.Z` is the whole release; no manual
 version bump. The release workflow stamps the version files and CHANGELOG, commits, updates master and develop,

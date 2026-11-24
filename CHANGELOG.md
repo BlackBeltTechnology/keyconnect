@@ -28,7 +28,7 @@ First release (0.1.0 was never published).
 
 ### Unsigned in this release
 
-- macOS .dmg (arm64, x64): no Developer ID, not notarized (ad-hoc signature): right-click > Open on first start.
+- macOS .dmg (arm64, x64): no Developer ID, not notarized (ad-hoc signature). First start: `xattr -dr com.apple.quarantine /Applications/KeyConnect.app`, or System Settings > Privacy & Security > Open Anyway (right-click > Open no longer works on macOS 15+).
 - Windows Setup.exe and portable .zip (x64, arm64): no Authenticode signature: SmartScreen "Run anyway".
 - Linux AppImage and .deb, server bundle and offline image sets: no detached GPG signatures; verify with SHA256SUMS.
 - Signed: the app update files (Tauri updater `.sig`) and the container images (cosign keyless).

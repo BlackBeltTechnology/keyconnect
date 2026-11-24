@@ -644,7 +644,7 @@ jobs:
           NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' }}
           WINDOWS: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
         run: |
-          mac="unsigned (ad-hoc signature only; right-click > Open on first start)"
+          mac="unsigned (ad-hoc signature only; first start: xattr -dr com.apple.quarantine /Applications/KeyConnect.app, or System Settings > Privacy & Security > Open Anyway)"
           [ "$APPLE" = true ] && mac="signed (Developer ID)" && [ "$NOTARY" = true ] && mac="signed and notarized"
           win="unsigned (SmartScreen warns on first start)"; [ "$WINDOWS" = true ] && win="signed (Authenticode)"
           linux="unsigned (no detached GPG signatures)"; [ -f dist/keyconnect-gpg.asc ] && linux="detached GPG signatures (.asc)"
