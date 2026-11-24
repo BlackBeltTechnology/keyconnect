@@ -21,6 +21,15 @@ async def _setup(sync, keycloak, sessions):
         return row
 
 
+async def _age(sessions, row):
+    """Created a minute ago: older than any reconcile pass's key list."""
+    async with sessions() as s:
+        k = await s.get(ApiKey, row.id)
+        k.created_at = datetime.now(UTC) - timedelta(minutes=1)
+        await s.commit()
+    return row
+
+
 async def _run(sync, sessions):
     async with sessions() as s:
         report = await reconcile(s, sync.ll)
@@ -118,7 +127,7 @@ async def test_admin_unblock_of_suspended_key_is_reverted(sync, keycloak, fake_l
 
 async def test_admin_deleted_key_is_revoked_not_recreated(sync, keycloak, fake_litellm, sessions):
     """F108 L1 half (5.63): two reconciles, key stays Revoked, no /key/generate."""
-    row = await _setup(sync, keycloak, sessions)
+    row = await _age(sessions, await _setup(sync, keycloak, sessions))
     del fake_litellm.keys[row.token_hash]
     generated = len(fake_litellm.writes("/key/generate"))
     await _run(sync, sessions)
@@ -170,3 +179,14 @@ async def test_clean_state_changes_nothing(sync, keycloak, fake_litellm, session
     assert report.restored == [] and len([c for c in fake_litellm.calls if c[0] == "POST"]) == writes
     async with sessions() as s:
         assert (await s.get(User, "ben")).group_id == "G1"
+
+
+async def test_key_created_during_the_pass_is_not_revoked(sync, keycloak, fake_litellm, sessions):
+    """CI run 45291405304 (E3004): a key created while reconcile fetched LiteLLM's list is missing from that list;
+    it is left for the next pass, not revoked as "deleted in LiteLLM"."""
+    row = await _setup(sync, keycloak, sessions)
+    del fake_litellm.keys[row.token_hash]  # what the list looked like a moment before the key was generated
+    await _run(sync, sessions)
+    async with sessions() as s:
+        assert (await s.get(ApiKey, row.id)).status != "revoked"
+    assert await _audit(sessions, "reconcile.key_deleted") == []

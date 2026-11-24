@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import redis.asyncio as aioredis
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
@@ -25,6 +25,7 @@ from .keys import MAX_PARALLEL, RPM_LIMIT, bust
 
 UNKNOWN_ADMIN = "unknown admin (LiteLLM admin site)"
 ATTRIBUTION_WINDOW = timedelta(minutes=2)
+LIST_GRACE = timedelta(seconds=5)  # clock skew between the DB and LiteLLM
 UI_TEAM = "litellm-dashboard"  # LiteLLM's own admin-UI session keys
 log = logging.getLogger("keyconnect.litellm_admin")
 
@@ -70,12 +71,17 @@ async def _alert(session: AsyncSession, incident: str, detail: dict[str, Any]) -
 async def reconcile(session: AsyncSession, ll: LiteLLM, r: aioredis.Redis | None = None) -> Report:
     """One pass over keys and teams. Caller commits."""
     report = Report()
+    # A key created while the list is fetched is not in it: only keys older than the list can be "deleted in
+    # LiteLLM" (CI run 45291405304 revoked a key created during a pass). The DB clock decides, like created_at.
+    listed_at = (await session.execute(select(func.now()))).scalar_one() - LIST_GRACE
     live: dict[str, dict[str, Any]] = {str(k["token"]): k for k in await ll.list_keys() if k.get("token")}
     teams = {t["team_id"]: t for t in await ll.list_teams() if t.get("team_id")}
     groups = {g.id: g for g in (await session.execute(select(Group))).scalars()}
     ours = list((await session.execute(select(ApiKey).where(ApiKey.status != "revoked"))).scalars())
     for row in ours:
         k = live.get(row.token_hash)
+        if k is None and row.created_at >= listed_at:
+            continue  # created during this pass: the next pass decides
         if k is None:
             row.status = "revoked"
             row.revoked_at = datetime.now().astimezone()
