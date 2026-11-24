@@ -51,6 +51,24 @@ export const detectOS = (ua = navigator.userAgent) => {
 export const verifyCommands = (installers) => installers.filter((i) => i.os === "linux" && i.signature_url)
   .map((i) => `gpg --verify ${i.file_name}.asc ${i.file_name}`);
 
+// Claims only what this release has: GPG parts only with a fingerprint (an unsigned release has none; v0.1.1).
+const verifyPanel = (d) => {
+  const gpg = Boolean(d.gpg_fingerprint);
+  const sums = html`<a href="${d.sha256sums_url || `/updates/${d.version}/SHA256SUMS`}">${icon("file-text", "icon-sm")} SHA256SUMS</a>`;
+  const body = gpg
+    ? html`<div class="stack-lg"><div class="row wrap gap-4 text-sm">${sums}
+        <a href="${d.gpg_public_key_url}">${icon("key", "icon-sm")} Public key</a></div>
+      ${kv([["GPG key fingerprint", html`<code>${d.gpg_fingerprint}</code>`]])}
+      <div class="stack gap-2"><span class="faint text-sm">In the download folder, after importing the public key:</span>
+        ${verifyCommands(d.installers).map((c) => copyable(c, "Copy verify command"))}</div></div>`
+    : html`<div class="stack-lg"><div class="row wrap gap-4 text-sm">${sums}</div>
+      <div class="stack gap-2"><span class="faint text-sm">In the download folder, next to SHA256SUMS:</span>
+        ${copyable("shasum -a 256 -c --ignore-missing SHA256SUMS", "Copy check command")}</div></div>`;
+  const sub = gpg ? "Optional. Linux files carry GPG signatures; every file is listed in SHA256SUMS."
+    : "Optional. Every file is listed in SHA256SUMS.";
+  return panel({ title: "Verify your download", sub, icon: "shield-check", body });
+};
+
 export const load = async () => {
   const [downloads, access] = await Promise.all([api.downloads(), api.access()]);
   return { downloads, access };
@@ -93,12 +111,7 @@ export const view = ({ page }) => {
     { label: "", align: "right", render: (i) => dl(i, { size: "sm" }) },
   ], rows: d.installers }) })}
   ${serverPanel(d.server)}
-  ${panel({ title: "Verify your download", sub: "Optional. macOS and Windows installers are signed and checked by the system; Linux files carry GPG signatures.", icon: "shield-check", body: html`<div class="stack-lg">
-    <div class="row wrap gap-4 text-sm"><a href="${d.sha256sums_url || `/updates/${d.version}/SHA256SUMS`}">${icon("file-text", "icon-sm")} SHA256SUMS</a>
-      <a href="${d.gpg_public_key_url}">${icon("key", "icon-sm")} Public key</a></div>
-    ${kv([["GPG key fingerprint", html`<code>${d.gpg_fingerprint}</code>`]])}
-    <div class="stack gap-2"><span class="faint text-sm">In the download folder, after importing the public key:</span>
-      ${verifyCommands(d.installers).map((c) => copyable(c, "Copy verify command"))}</div></div>` })}</div>`;
+  ${verifyPanel(d)}</div>`;
 };
 
 export const actions = {

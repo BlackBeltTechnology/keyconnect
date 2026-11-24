@@ -233,6 +233,23 @@ test("E419 Linux verify commands and E420 Open in app carries only the server ad
   expect(byText("a", "Open in app")?.getAttribute("href")).toBe("keyconnect://open?server=https://kc.test.example");
 });
 
+test("Verify panel of an unsigned release (v0.1.1): no signing claims, no empty fingerprint or key, a SHA256SUMS check", async () => {
+  const unsigned = { ...DOWNLOADS, gpg_fingerprint: "", installers: DOWNLOADS.installers.map((i) => ({ ...i, signature_url: null })) };
+  await open("/download", { downloads: unsigned });
+  expect(text()).not.toMatch(/are signed|carry GPG signatures/);
+  expect(text()).not.toContain("GPG key fingerprint");
+  expect(byText("a", "Public key")).toBeFalsy();
+  expect(text()).toContain("shasum -a 256 -c --ignore-missing SHA256SUMS");
+});
+
+test("Verify panel of a GPG-signed release: fingerprint, public key and gpg commands", async () => {
+  await open("/download");
+  expect(text()).not.toMatch(/macOS and Windows installers are signed/);
+  expect(text()).toContain("GPG key fingerprint");
+  expect(byText("a", "Public key")).toBeTruthy();
+  expect(text()).toContain("gpg --verify keyconnect_0.9.0_amd64.deb.asc keyconnect_0.9.0_amd64.deb");
+});
+
 test("Server section: bundle through a signed URL with its install line, offline image sets per CPU from the release", async () => {
   ua("Mozilla/5.0 (X11; Linux x86_64)");
   await open("/download");
