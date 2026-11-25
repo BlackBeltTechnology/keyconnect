@@ -32,9 +32,10 @@ ErrorKind = Literal["invalid_grant", "invalid_client", "retry"]
 
 
 class ProviderError(Exception):
-    def __init__(self, kind: ErrorKind, detail: str, status: int | None = None):
+    def __init__(self, kind: ErrorKind, detail: str, status: int | None = None, retry_after_s: int | None = None):
         super().__init__(f"{kind}: {detail}")
         self.kind, self.detail, self.status = kind, detail, status
+        self.retry_after_s = retry_after_s  # the provider's Retry-After (seconds), when it sent one
 
 
 class RedirectRejected(Exception):
@@ -343,11 +344,12 @@ class ProviderClient:
         q = d.quota
         assert q.usage_url
         scheme = "token" if d.exchange is not None else "Bearer"
-        status, b = await self._send(
+        status, b, rh = await self._send_h(
             d, "GET", q.usage_url, headers={**q.usage_headers, "Authorization": f"{scheme} {token}"}
         )
         if status >= 400:
-            raise ProviderError("retry", f"usage {status}", status)
+            ra = rh.get("retry-after", "")
+            raise ProviderError("retry", f"usage {status}", status, int(ra) if ra.isdigit() else None)
         return b
 
     async def models(self, d: Definition, token: str, etag: str | None) -> tuple[dict[str, Any] | None, str | None]:

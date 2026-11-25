@@ -40,6 +40,7 @@ from .service import Deps
 log = logging.getLogger("keyconnect.accounts.quota")
 POLL_EVERY_S = 15 * 60
 POLL_JITTER_S = 5 * 60
+MAX_RETRY_AFTER_S = 6 * 3600  # a larger Retry-After is capped: usage would stay unknown too long
 MONTH_S = 30 * 86400
 _UNIT_S = {"m": 60, "h": 3600, "d": 86400, "mo": MONTH_S}
 
@@ -181,7 +182,10 @@ async def poll(deps: Deps, account_id: uuid.UUID) -> bool:
     try:
         body = await deps.provider.usage(d, str(token))
     except oauth.ProviderError as e:
-        log.info("usage poll of %s failed: %s", account_id, e)
+        wait = min(e.retry_after_s or 0, MAX_RETRY_AFTER_S)
+        if wait > POLL_EVERY_S:  # the provider asks for a longer pause: polling earlier only extends it
+            await _defer(deps, account_id, wait)
+        log.warning("usage poll of %s failed: %s%s", account_id, e, f" (next poll in {wait} s)" if wait else "")
         return False
     readings = parse_usage(d.quota.usage_format, body, int(deps.now() * 1000))
     if not readings:
@@ -270,6 +274,13 @@ async def _claim(deps: Deps, account_id: uuid.UUID, waited: bool) -> bool:
         return False
     await deps.redis.set(key, now_ms + POLL_EVERY_S * 1000, px=ttl_ms)
     return True
+
+
+async def _defer(deps: Deps, account_id: uuid.UUID, wait_s: int) -> None:
+    """Move the account's earliest next poll to now + wait_s (Retry-After)."""
+    key = keys.api_job_lock(job=f"quotapoll:{account_id}")
+    now_ms = int(deps.now() * 1000)
+    await deps.redis.set(key, now_ms + wait_s * 1000, px=(wait_s + 2 * POLL_EVERY_S) * 1000)
 
 
 async def poll_due(deps: Deps) -> list[uuid.UUID]:

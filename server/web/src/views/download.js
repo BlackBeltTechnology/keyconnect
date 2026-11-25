@@ -51,6 +51,9 @@ export const detectOS = (ua = navigator.userAgent) => {
 export const verifyCommands = (installers) => installers.filter((i) => i.os === "linux" && i.signature_url)
   .map((i) => `gpg --verify ${i.file_name}.asc ${i.file_name}`);
 
+// coreutils on Linux (shasum needs perl, absent on minimal systems); shasum ships with macOS
+export const SUMS_CHECKS = ["sha256sum -c --ignore-missing SHA256SUMS", "shasum -a 256 -c --ignore-missing SHA256SUMS"];
+
 // Claims only what this release has: GPG parts only with a fingerprint (an unsigned release has none; v0.1.1).
 const verifyPanel = (d) => {
   const gpg = Boolean(d.gpg_fingerprint);
@@ -62,8 +65,8 @@ const verifyPanel = (d) => {
       <div class="stack gap-2"><span class="faint text-sm">In the download folder, after importing the public key:</span>
         ${verifyCommands(d.installers).map((c) => copyable(c, "Copy verify command"))}</div></div>`
     : html`<div class="stack-lg"><div class="row wrap gap-4 text-sm">${sums}</div>
-      <div class="stack gap-2"><span class="faint text-sm">In the download folder, next to SHA256SUMS:</span>
-        ${copyable("shasum -a 256 -c --ignore-missing SHA256SUMS", "Copy check command")}</div></div>`;
+      <div class="stack gap-2"><span class="faint text-sm">In the download folder, next to SHA256SUMS (Linux, then macOS):</span>
+        ${SUMS_CHECKS.map((c) => copyable(c, "Copy check command"))}</div></div>`;
   const sub = gpg ? "Optional. Linux files carry GPG signatures; every file is listed in SHA256SUMS."
     : "Optional. Every file is listed in SHA256SUMS.";
   return panel({ title: "Verify your download", sub, icon: "shield-check", body });

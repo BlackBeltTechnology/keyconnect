@@ -288,3 +288,28 @@ async def test_reconcile_skips_an_account_another_transaction_holds(sync, sessio
     assert report.restored == [str(other)]
     assert report.removed == [] and report.recreated == [] and report.foreign == []
     assert (await _acc(sessions, held)).status == "active"
+
+
+async def test_account_committed_while_the_list_is_fetched_is_not_removed(sync, sessions, ring, world, fake_litellm):
+    """Review of 3fd08ec: a connect commits its account row (deployment already in LiteLLM) while reconcile fetches
+    LiteLLM's deployment list, taken before the deployment existed. Rows are read before the list, so the new
+    account is not seen by this pass: never 'deleted by an admin', never admin_removed."""
+    aid = await world()
+    dep_id = acc_dep.deployment_id(str(aid))
+    async with sessions() as s:
+        (await s.get(Account, aid)).status = "disconnected"  # stands for "not committed yet"
+        await s.commit()
+    real = sync.ll.list_models
+
+    async def listed_before_the_deployment_existed():
+        deps = [d for d in await real() if str((d.get("model_info") or {}).get("id")) != dep_id]
+        async with sessions() as s:  # the connect transaction commits now
+            (await s.get(Account, aid)).status = "active"
+            await s.commit()
+        return deps
+
+    sync.ll.list_models = listed_before_the_deployment_existed
+    report = await _run(sync, sessions, ring)
+    assert report.removed == [] and report.recreated == []
+    a = await _acc(sessions, aid)
+    assert a.status == "active" and a.admin_removed is False

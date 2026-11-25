@@ -124,6 +124,21 @@ async def test_failed_poll_leaves_snapshot_unchanged(deps, fake_oauth, clock):
     assert await _snaps(deps, aid) == before
 
 
+async def test_usage_429_waits_for_retry_after_before_the_next_poll(deps, fake_oauth, clock, caplog):
+    """Staging, Nov 2026: Anthropic's usage endpoint answered 429 with Retry-After 3589 s; polling again every 15
+    min kept the account "Usage unknown" for 25 h. The next poll waits for Retry-After; the failure is a warning."""
+    aid = await _claude(deps, fake_oauth)
+    fake_oauth.script("usage", (429, {"error": {"type": "rate_limit_error"}}, {"retry-after": "3600"}))
+    assert await quota.poll_due(deps) == [aid]
+    assert any(r.levelname == "WARNING" and "429" in r.getMessage() for r in caplog.records)
+    clock.advance(15 * 60)
+    assert await quota.poll_due(deps) == []  # still inside Retry-After
+    clock.advance(3600 - 15 * 60)
+    fake_oauth.script("usage", (200, CLAUDE_USAGE))
+    assert await quota.poll_due(deps) == [aid]
+    assert (await _snaps(deps, aid))["5h"][:2] == (52.0, "endpoint")
+
+
 # ---------------------------------------------------------------- idle polling
 async def test_unknown_usage_on_shared_account_polled_every_15_min(deps, fake_oauth, clock):
     aid = await _claude(deps, fake_oauth)

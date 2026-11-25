@@ -316,6 +316,30 @@ test("unknown usage reads in words, never a bare question mark", async ({ page }
   await expect(page.locator(".free b", { hasText: /^\?$/ })).toHaveCount(0);
 });
 
+test("every window has its own bar and reset; an unknown window shows no percentage", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  const past = new Date(Date.now() - 20 * 3600e3).toISOString(); const later = new Date(Date.now() + 50 * 3600e3).toISOString();
+  fx.accounts = [own("a1", "Claude1", { sharing_enabled: true, limit_pct: 70, left_pct: 79, windows: [
+    { window: "5h", used_pct: 4, reset_at: new Date(Date.now() + 2 * 3600e3).toISOString(), known: true },
+    { window: "7d", used_pct: 21, reset_at: later, known: true }] })];
+  await open(page, fx);
+  const card = page.locator(".card").filter({ hasText: "Claude1" }).first();
+  await expect(card.getByRole("meter")).toHaveCount(2);
+  await expect(card.getByText(/^5-hour · New tokens in /)).toBeVisible();
+  await expect(card.getByText(/^Weekly · New tokens in /)).toBeVisible();
+  await expect(card.getByText("Others stop at 70%")).toHaveCount(2);
+  fx.accounts = [own("a1", "Claude1", { sharing_enabled: true, limit_pct: 70, left_pct: null, windows: [
+    { window: "5h", used_pct: null, reset_at: past, known: false }, { window: "7d", used_pct: null, reset_at: past, known: false }] })];
+  await open(page, fx);
+  await expect(card.getByRole("meter")).toHaveCount(0);
+  await expect(card.getByText("5-hour · Usage unknown")).toBeVisible();
+  await expect(card.getByText("Weekly · Usage unknown")).toBeVisible();
+  await expect(card).not.toContainText("New tokens in 0 min");
+  await expect(card).not.toContainText("% left");
+  await expect(card).not.toContainText("Not measured yet");
+});
+
 test("settings rows: device name label and hint are not squeezed", async ({ page }, info) => {
   onlyDark(info.project.name);
   await open(page, fixtures());

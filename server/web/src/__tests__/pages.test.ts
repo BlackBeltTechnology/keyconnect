@@ -239,6 +239,7 @@ test("Verify panel of an unsigned release (v0.1.1): no signing claims, no empty 
   expect(text()).not.toMatch(/are signed|carry GPG signatures/);
   expect(text()).not.toContain("GPG key fingerprint");
   expect(byText("a", "Public key")).toBeFalsy();
+  expect(text()).toContain("sha256sum -c --ignore-missing SHA256SUMS");
   expect(text()).toContain("shasum -a 256 -c --ignore-missing SHA256SUMS");
 });
 

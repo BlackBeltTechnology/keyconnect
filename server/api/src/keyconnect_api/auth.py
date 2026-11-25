@@ -6,6 +6,8 @@ these and nothing else (API keys: `keyauth.api_key_principal`, WP-gateway). Test
 `app.dependency_overrides[web_principal] = lambda: Principal(...)`.
 """
 
+import asyncio
+import logging
 import time
 from dataclasses import dataclass
 from typing import Annotated, Literal
@@ -21,10 +23,15 @@ from .errors import Code, KeyConnectError, group_required, unauthenticated, unav
 from .security import appversion, ratelimit, runtime, sessions
 from .security.oidc import KeycloakUnavailable, TokenInvalid
 
+log = logging.getLogger(__name__)
+
 GroupState = Literal["one", "none", "many"]
 
 REREAD_S = 30.0
+REREAD_QUEUE = 50  # re-reads waiting at once (per process)
+REREAD_WAIT_S = 2.0  # a request waits at most this long for the re-read (it queues behind a full sync's lock)
 _reread: dict[str, float] = {}  # user id -> monotonic time of the last group re-read (per process)
+_rereading: set[asyncio.Task[object]] = set()  # running re-reads (strong refs until they finish)
 
 
 def _due(user_id: str) -> bool:
@@ -32,10 +39,41 @@ def _due(user_id: str) -> bool:
     now = time.monotonic()
     if now - _reread.get(user_id, -REREAD_S) < REREAD_S:
         return False
-    if len(_reread) > 10_000:
-        _reread.clear()
+    if len(_reread) > 10_000:  # drop expired stamps first: a clear lets every user re-read at once
+        for uid in [u for u, t in _reread.items() if now - t >= REREAD_S]:
+            del _reread[uid]
+        if len(_reread) > 10_000:  # 10k users without a group inside 30 s: bound memory over Keycloak load
+            _reread.clear()
     _reread[user_id] = now
     return True
+
+
+async def _reread_group(user_id: str) -> None:
+    """Re-read one user from Keycloak, waiting at most REREAD_WAIT_S; the read itself runs on in the background
+    (it holds the sync lock and a session, so it is never cancelled half way). Any failure keeps the store."""
+    from .identity import service as identity_service
+
+    if len(_rereading) >= REREAD_QUEUE:  # behind a long sync: no herd on the lock; the next sync brings the group
+        return
+    try:
+        task = asyncio.ensure_future(identity_service.get().user(user_id))
+    except Exception as e:  # no identity service in this process: the store stays authoritative
+        log.warning("group re-read not started: %s", e)
+        return
+    _rereading.add(task)
+    task.add_done_callback(_reread_done)
+    try:
+        await asyncio.wait_for(asyncio.shield(task), REREAD_WAIT_S)
+    except TimeoutError:
+        log.info("group re-read of %s still queued after %.0f s; answering from the store", user_id, REREAD_WAIT_S)
+    except Exception:  # logged by _reread_done
+        pass
+
+
+def _reread_done(task: asyncio.Task[object]) -> None:
+    _rereading.discard(task)
+    if not task.cancelled() and task.exception() is not None:
+        log.warning("group re-read failed (stored state kept): %s", task.exception())
 
 
 PrincipalKind = Literal["web", "app", "gate", "api_key"]
@@ -75,11 +113,8 @@ async def resolve(
     elif r.group_state != "one" and _due(user_id):
         # stored before the admin gave the group (a sync between "created" and "added to a group"): re-read from
         # Keycloak now instead of refusing until the next sync; any failure keeps the stored state
-        try:
-            await identity_service.get().user(user_id)
-            r = await store.resolve(user_id) or r
-        except Exception:  # best effort; the store stays authoritative
-            pass
+        await _reread_group(user_id)
+        r = await store.resolve(user_id) or r
     if r is None or not r.enabled:
         raise unauthenticated()
     return Principal(r.user_id, r.group_id, r.group_state, r.is_admin, kind, session_id)

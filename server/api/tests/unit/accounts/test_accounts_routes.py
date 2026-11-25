@@ -118,6 +118,9 @@ async def test_snapshot_older_than_2_h_reads_unknown(api, deps, clock):
         body = (await api.get(path)).json()
         acct = next(x for x in body if x["id"] == zid) if isinstance(body, list) else body
         assert {w["window"]: w["known"] for w in acct["windows"]} == {"5h": False, "7d": True}, path
+        # usage-kpis "instead of a percentage": an unknown window has no used_pct, and "left" counts known ones
+        assert {w["window"]: w["used_pct"] for w in acct["windows"]} == {"5h": None, "7d": 20.0}, path
+    assert next(x for x in (await api.get("/api/app/accounts")).json() if x["id"] == zid)["left_pct"] == 80.0
 
 
 async def test_api_key_account_windows_gifts_and_disconnect(api, deps):

@@ -191,7 +191,6 @@ async def _foreign(session: AsyncSession, ll: LiteLLM, dep_id: str, dep: dict[st
 async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRing | None = None) -> DeploymentReport:
     """One pass over account deployments. Caller commits, then `tenancy.remirror`s the touched accounts."""
     report = DeploymentReport()
-    live = {str((d.get("model_info") or {}).get("id")): d for d in await ll.list_models()}
     q = select(Account).where(
         Account.deployment_id.is_not(None), Account.status.notin_(NOT_DEPLOYED), Account.admin_removed.is_(False)
     )
@@ -200,6 +199,9 @@ async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRin
     q = q.order_by(Account.connected_at, Account.id)
     all_ids = {str(d) for d in (await session.execute(q.with_only_columns(Account.deployment_id))).scalars()}
     ours = list((await session.execute(q.with_for_update(skip_locked=True))).scalars())
+    # Rows before LiteLLM's list: a connect commits its row after creating the deployment, so a row read here has
+    # its deployment in the list below; one committed during the fetch is not seen (and carries kc_account).
+    live = {str((d.get("model_info") or {}).get("id")): d for d in await ll.list_models()}
     for busy in all_ids - {a.deployment_id for a in ours}:
         live.pop(busy, None)  # ours, only busy: never counted as foreign or missing
     touched: list[uuid.UUID] = []

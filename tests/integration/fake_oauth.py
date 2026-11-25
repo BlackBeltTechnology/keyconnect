@@ -49,7 +49,7 @@ class FakeOAuth:
         self.plans: dict[str, dict[str, Any]] = {}
         self.revoked: set[str] = set()
         self.devices: dict[str, dict[str, Any]] = {}
-        self.scripts: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+        self.scripts: dict[str, list[tuple[Any, ...]]] = {}
         self.delay_s: dict[str, float] = {}
         self.calls: list[dict[str, Any]] = []
         self.expires_in = 28800
@@ -77,7 +77,7 @@ class FakeOAuth:
             if d["user_code"] == user_code:
                 d["script"] = list(answers)
 
-    def script(self, kind: str, *answers: tuple[int, dict[str, Any]]) -> None:
+    def script(self, kind: str, *answers: tuple[Any, ...]) -> None:
         """Next answers for `kind` (code|refresh|device_start|exchange|userinfo|usage|plan), before normal
         behaviour."""
         self.scripts.setdefault(kind, []).extend(answers)
@@ -139,8 +139,12 @@ class FakeOAuth:
         def _scripted(kind: str) -> Response | None:
             s = fake.scripts.get(kind)
             if s:
-                status, body = s.pop(0)
-                return _Dropped() if status == 0 else JSONResponse(body, status_code=status)
+                status, body, *headers = s.pop(0)  # optional third item: response headers
+                return (
+                    _Dropped()
+                    if status == 0
+                    else JSONResponse(body, status_code=status, headers=headers[0] if headers else None)
+                )
             return None
 
         def _err(error: str, status: int = 400) -> JSONResponse:

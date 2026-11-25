@@ -28,7 +28,6 @@ const num = (v) => (v === null || v === undefined || v === "" ? null : Number(v)
 const floor5 = (v) => Math.floor((v + 1e-9) / 5) * 5;
 const amt = (amount, unit) => (unit === "usd" ? `$${num(amount)}` : `${num(amount)}%`);
 const every = (window) => (window ? `every ${window}` : "every reset");
-const binding = (a) => (a.windows || []).reduce((m, w) => ((w.used_pct ?? -1) > (m?.used_pct ?? -1) ? w : m), null);
 const shareable = (a) => !["rate_limited", "unlimited"].includes(a.plan);
 const giftSum = (a) => (a.gifts_given || []).reduce((s, g) => s + (num(g.amount) || 0), 0);
 const usageUnknown = (a) => a.sharing_enabled && (a.windows || []).some((w) => !w.known);
@@ -149,8 +148,17 @@ function tabs() {
   </div>`;
 }
 
+const WINDOW_NAME = { "5h": "5-hour", "1d": "Daily", "7d": "Weekly", week: "Weekly", "1mo": "Monthly" };
+/** One quota window of an own account: its name and next reset, then its bar; unknown usage has no percentage. */
+const windowRow = (a, w, i) => {
+  const name = WINDOW_NAME[w.window] || w.window; const gap = i ? "u-mt1" : "u-mt2px";
+  if (w.used_pct == null) return html`<p class="hint ${gap}">${name} · Usage unknown</p>`;
+  const reset = w.reset_at && Date.parse(w.reset_at) > Date.now() ? ` · New tokens in ${inTime(w.reset_at)}` : "";
+  return html`<p class="hint ${gap}">${name}${reset}</p>${split(a, w)}`;
+};
+
 function ownRow(a) {
-  const open = state.open[a.id]; const w = binding(a); const b = limitBounds(a);
+  const open = state.open[a.id]; const b = limitBounds(a);
   const d = state.draft[a.id] || (state.draft[a.id] = { open: a.sharing_enabled, limit: a.limit_pct ?? b.max, spare: a.leftovers_enabled, fee: a.fee_by_owner ? a.fee_usd ?? "" : "" });
   const gives = a.gifts_given || [];
   const sub = a.status === "needs_login" ? html`<span class="badge danger">${icon("alert-triangle")}Sign in again</span>`
@@ -164,14 +172,14 @@ function ownRow(a) {
       ${btn({ label: "Save", kind: "primary sm", action: "rename-save", arg: a.id, title: "Save name" })}${btn({ ic: "x", kind: "ghost sm", action: "rename-cancel", title: "Cancel rename" })}</div>`
     : html`<div class="row-head"><button class="row row-btn" data-action="toggle" data-arg="${a.id}" aria-expanded="${!!open}">
       ${logo}<span class="grow"><span class="title u-block">${a.label}</span><span class="sub u-block">${meta(a)}</span>${sub}</span>
-      ${freeLine(a.left_pct, "left")}
+      ${a.left_pct == null && (a.windows || []).length ? "" : freeLine(a.left_pct, "left")}
     </button>${btn({ ic: "pencil", kind: "ghost sm", action: "rename", arg: a.id, title: `Rename ${a.label}` })}</div>`;
   const fee = DOLLAR_PLANS.includes(a.plan) ? "" : html`<div class="field"><label class="label" for="fee-${a.id}">Plan fee per month (optional)</label>
       <input class="input" id="fee-${a.id}" inputmode="decimal" autocomplete="off" placeholder="${a.fee_by_owner ? "" : a.fee_usd ?? ""}" value="${d.fee}" data-bind="fee" data-arg="${a.id}" aria-describedby="fee-h-${a.id}">
       <p class="hint" id="fee-h-${a.id}">${feeHint(a)}</p></div>`;
   return html`<div class="card">
     ${top}
-    <div class="u-pad-bar">${split(a, w)}${w?.reset_at ? html`<p class="hint u-mt2px">New tokens in ${inTime(w.reset_at)}</p>` : ""}</div>
+    <div class="u-pad-bar">${(a.windows || []).map((x, i) => windowRow(a, x, i))}</div>
     ${open ? html`<div class="expand">
       <label class="kv u-center"><span class="u-text">Let my group use it</span><input type="checkbox" class="switch" ${d.open ? "checked" : ""} data-bind="open" data-arg="${a.id}"></label>
       ${!shareable(a) ? "" : d.open || gives.length ? html`<div class="field">

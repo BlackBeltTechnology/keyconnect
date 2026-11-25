@@ -41,7 +41,13 @@ async def _windows(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUI
         for q in rows:
             known = not quota.stale(q.window, q.observed_at.timestamp(), now)
             out[q.account_id].append(
-                {"window": q.window, "used_pct": q.used_pct, "reset_at": _iso(q.reset_at), "known": known}
+                # unknown: no percentage anywhere (usage-kpis "Usage unknown"); a stale one may be past its reset
+                {
+                    "window": q.window,
+                    "used_pct": q.used_pct if known else None,
+                    "reset_at": _iso(q.reset_at),
+                    "known": known,
+                }
             )
     for ws in out.values():
         ws.sort(key=lambda w: WINDOW_ORDER.index(w["window"]) if w["window"] in WINDOW_ORDER else 99)

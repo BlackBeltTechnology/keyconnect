@@ -181,12 +181,73 @@ async def test_clean_state_changes_nothing(sync, keycloak, fake_litellm, session
         assert (await s.get(User, "ben")).group_id == "G1"
 
 
-async def test_key_created_during_the_pass_is_not_revoked(sync, keycloak, fake_litellm, sessions):
-    """CI run 45291405304 (E3004): a key created while reconcile fetched LiteLLM's list is missing from that list;
-    it is left for the next pass, not revoked as "deleted in LiteLLM"."""
-    row = await _setup(sync, keycloak, sessions)
-    del fake_litellm.keys[row.token_hash]  # what the list looked like a moment before the key was generated
+async def test_key_committed_while_the_list_is_fetched_is_not_revoked(sync, keycloak, fake_litellm, sessions):
+    """CI run 45291405304 (E3004) + review: a key row committed while reconcile fetches LiteLLM's key list (another
+    api replica; its create transaction began a minute earlier, before LiteLLM issued the key) is missing from that
+    list. Rows are read before the list, so such a key is not seen by this pass and is never revoked."""
+    row = await _age(sessions, await _setup(sync, keycloak, sessions))
+    async with sessions() as s:
+        (await s.get(ApiKey, row.id)).status = "revoked"  # not committed yet, as far as this pass can tell
+        await s.commit()
+    real = sync.ll.list_keys
+
+    async def listed_before_the_key_existed():
+        keys = [k for k in await real() if k.get("token") != row.token_hash]
+        async with sessions() as s:  # the creating transaction commits now
+            (await s.get(ApiKey, row.id)).status = "active"
+            await s.commit()
+        return keys
+
+    sync.ll.list_keys = listed_before_the_key_existed
     await _run(sync, sessions)
     async with sessions() as s:
-        assert (await s.get(ApiKey, row.id)).status != "revoked"
+        assert (await s.get(ApiKey, row.id)).status == "active"
     assert await _audit(sessions, "reconcile.key_deleted") == []
+
+
+async def test_key_suspended_while_the_list_is_fetched_stays_blocked(sync, keycloak, fake_litellm, sessions):
+    """Doubt review (cycle 2): a key suspended during the fetch (row `suspended` + LiteLLM block, committed) must not
+    be unblocked by a pass deciding from a row read before the fetch: drift is judged on rows read after it."""
+    row = await _age(sessions, await _setup(sync, keycloak, sessions))
+    real = sync.ll.list_keys
+
+    async def suspended_during_the_fetch():
+        async with sessions() as s:
+            k = await s.get(ApiKey, row.id)
+            await sync.ll.block_key(s, k.token_hash)
+            k.status = "suspended"
+            await s.commit()
+        return await real()
+
+    sync.ll.list_keys = suspended_during_the_fetch
+    await _run(sync, sessions)
+    assert fake_litellm.keys[row.token_hash].get("blocked") is True
+    async with sessions() as s:
+        assert (await s.get(ApiKey, row.id)).status == "suspended"
+    assert await _audit(sessions, "reconcile.restore") == []
+
+
+async def test_key_blocked_by_another_replica_before_its_commit_is_not_unblocked(
+    sync, keycloak, fake_litellm, sessions
+):
+    """Doubt review (cycle 3): replica X suspends a key: LiteLLM block first, row commit after. This pass listed the
+    key blocked and read the row still `active`; before flipping `blocked` it re-reads both, and X has committed."""
+    row = await _age(sessions, await _setup(sync, keycloak, sessions))
+    real_list, real_info = sync.ll.list_keys, sync.ll.key_info
+
+    async def x_blocked_in_litellm():
+        async with sessions() as s:
+            await sync.ll.block_key(s, row.token_hash)  # X: LiteLLM first ...
+            await s.commit()
+        return await real_list()
+
+    async def x_committed_meanwhile(token):
+        async with sessions() as s:  # ... X's row commit lands before the re-check
+            (await s.get(ApiKey, row.id)).status = "suspended"
+            await s.commit()
+        return await real_info(token)
+
+    sync.ll.list_keys, sync.ll.key_info = x_blocked_in_litellm, x_committed_meanwhile
+    await _run(sync, sessions)
+    assert fake_litellm.keys[row.token_hash].get("blocked") is True
+    assert await _audit(sessions, "reconcile.restore") == []

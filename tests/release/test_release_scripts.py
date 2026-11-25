@@ -127,6 +127,14 @@ def test_release_set_without_gpg_needs_the_flag(tmp_path):
     assert py("check_release_set.py", str(tmp_path / "r"), "0.9.0", "--no-gpg").returncode == 0
 
 
+def test_release_set_needs_the_tauri_signature_of_each_deb(tmp_path):
+    """A tag run with the updater key: Tauri also signs the .deb bundles (v0.1.1); a missing one is refused."""
+    _release(tmp_path / "r", "0.9.0")
+    (tmp_path / "r" / "keyconnect_0.9.0_arm64.deb.sig").unlink()
+    r = py("check_release_set.py", str(tmp_path / "r"), "0.9.0")
+    assert r.returncode == 1 and "missing: keyconnect_0.9.0_arm64.deb.sig" in r.stdout
+
+
 def test_release_set_without_updater_signatures_only_with_the_dry_run_flag(tmp_path):
     """Dry run (workflow_dispatch, no `release` environment): no Tauri `.sig` files; the set passes only with
     `--no-updater-sig`, which also rejects a stray `.sig`. Without the key Tauri builds no macOS `.app.tar.gz`, so the

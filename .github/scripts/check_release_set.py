@@ -1,6 +1,6 @@
 """Checks a release file set before anything is published (release-deployment "Versioned release from CI",
 "Installers per platform", "Signed installers"): exactly the 10 installers and 6 update files of the tag's version
-under the release names, a Tauri `.sig` per update file, a detached `.asc` per .deb and AppImage with the GPG public
+under the release names, a Tauri `.sig` per update file and per .deb, a detached `.asc` per .deb and AppImage with the GPG public
 key and fingerprint (none of the three with `--no-gpg`: no GPG key configured, Linux packages unsigned),
 SHA256SUMS covering every installer and update file with matching hashes, and no update manifest (keyconnect-api
 builds it). Server release artifacts ("Server release artifacts"): `--server bundle` (the set baked into the

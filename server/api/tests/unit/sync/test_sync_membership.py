@@ -406,3 +406,59 @@ async def test_member_stored_before_joining_a_group_resolves_with_the_group_at_o
         assert (await auth.resolve("ana", "web", None)).group_id == "G1"
     finally:
         identity_service.set_sync(None)
+
+
+async def test_group_reread_never_holds_a_request_behind_a_long_sync(sync, keycloak, sessions, monkeypatch):
+    """Review of cd1ed51 (contract: bounded): the re-read takes the sync lock, which a full sync or reconcile can
+    hold for minutes. The request waits at most REREAD_WAIT_S and answers from the store; the re-read finishes in
+    the background and the next request has the group."""
+    import asyncio
+
+    from keyconnect_api import auth
+    from keyconnect_api.identity import service as identity_service
+
+    keycloak.group("G1", "platform")
+    keycloak.user("ana")
+    await sync.full()
+    keycloak.user("ana", "G1")
+    monkeypatch.setattr(store, "sessions", lambda: sessions)
+    identity_service.set_sync(sync)
+    try:
+        auth._reread.clear()
+        async with sync.lock:  # a long full sync holds the lock
+            p = await asyncio.wait_for(auth.resolve("ana", "web", None), timeout=auth.REREAD_WAIT_S + 2)
+            assert p.group_state == "none"  # answered from the store, not blocked
+        for _ in range(50):  # lock released: the background re-read completes
+            await asyncio.sleep(0.05)
+            if (await _get(sessions, User, "ana")).group_state == "one":
+                break
+        assert (await auth.resolve("ana", "web", None)).group_id == "G1"
+    finally:
+        identity_service.set_sync(None)
+
+
+async def test_group_rereads_queue_at_most_reread_queue_tasks(sync, keycloak, sessions, monkeypatch):
+    """Doubt review (cycle 3): behind a long sync every grouped-late user would park one re-read on the lock and
+    stampede Keycloak when it is released; at most REREAD_QUEUE wait, the rest answer from the store at once."""
+    import asyncio
+
+    from keyconnect_api import auth
+    from keyconnect_api.identity import service as identity_service
+
+    monkeypatch.setattr(auth, "REREAD_QUEUE", 2)
+    monkeypatch.setattr(auth, "REREAD_WAIT_S", 0.05)
+    keycloak.group("G1", "platform")
+    for u in ("ana", "ben", "cid"):
+        keycloak.user(u)
+    await sync.full()
+    monkeypatch.setattr(store, "sessions", lambda: sessions)
+    identity_service.set_sync(sync)
+    try:
+        auth._reread.clear()
+        async with sync.lock:
+            for u in ("ana", "ben", "cid"):
+                assert (await auth.resolve(u, "web", None)).group_state == "none"
+            assert len(auth._rereading) == 2
+        await asyncio.gather(*list(auth._rereading))
+    finally:
+        identity_service.set_sync(None)

@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import redis.asyncio as aioredis
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
@@ -25,7 +25,6 @@ from .keys import MAX_PARALLEL, RPM_LIMIT, bust
 
 UNKNOWN_ADMIN = "unknown admin (LiteLLM admin site)"
 ATTRIBUTION_WINDOW = timedelta(minutes=2)
-LIST_GRACE = timedelta(seconds=5)  # clock skew between the DB and LiteLLM
 UI_TEAM = "litellm-dashboard"  # LiteLLM's own admin-UI session keys
 log = logging.getLogger("keyconnect.litellm_admin")
 
@@ -68,20 +67,34 @@ async def _alert(session: AsyncSession, incident: str, detail: dict[str, Any]) -
         session.add(OperatorAlert(incident=incident, detail=detail))
 
 
+async def _blocked_drift(session: AsyncSession, ll: LiteLLM, row: ApiKey) -> bool | None:
+    """The `blocked` value to restore, re-checked right before acting: a suspend/revoke on another replica writes
+    LiteLLM first and commits the row after, so the list can be newer than the row (doubt review). Fresh key first,
+    then the fresh row; None = they agree now (or the key is gone or revoked)."""
+    fresh = await ll.key_info(row.token_hash)
+    await session.refresh(row)
+    if fresh is None or row.status == "revoked":
+        return None
+    want = row.status == "suspended"
+    return want if bool(fresh.get("blocked")) != want else None
+
+
 async def reconcile(session: AsyncSession, ll: LiteLLM, r: aioredis.Redis | None = None) -> Report:
     """One pass over keys and teams. Caller commits."""
     report = Report()
-    # A key created while the list is fetched is not in it: only keys older than the list can be "deleted in
-    # LiteLLM" (CI run 45291405304 revoked a key created during a pass). The DB clock decides, like created_at.
-    listed_at = (await session.execute(select(func.now()))).scalar_one() - LIST_GRACE
+    # Only a key whose row was committed BEFORE the list fetch can be "deleted in LiteLLM": its key was issued before
+    # that commit, so the list has it unless an admin deleted it. A key committed during the fetch (another replica;
+    # CI run 45291405304) waits for the next pass. Everything else is judged on rows read AFTER the lists, so a key
+    # suspended or moved during the fetch is never put back from a stale row (doubt review).
+    listed = set((await session.execute(select(ApiKey.token_hash).where(ApiKey.status != "revoked"))).scalars())
     live: dict[str, dict[str, Any]] = {str(k["token"]): k for k in await ll.list_keys() if k.get("token")}
     teams = {t["team_id"]: t for t in await ll.list_teams() if t.get("team_id")}
     groups = {g.id: g for g in (await session.execute(select(Group))).scalars()}
     ours = list((await session.execute(select(ApiKey).where(ApiKey.status != "revoked"))).scalars())
     for row in ours:
         k = live.get(row.token_hash)
-        if k is None and row.created_at >= listed_at:
-            continue  # created during this pass: the next pass decides
+        if k is None and row.token_hash not in listed:
+            continue  # committed during the fetch: the next pass decides
         if k is None:
             row.status = "revoked"
             row.revoked_at = datetime.now().astimezone()
@@ -107,9 +120,11 @@ async def reconcile(session: AsyncSession, ll: LiteLLM, r: aioredis.Redis | None
         if drift:
             await ll.update_key(session, row.token_hash, drift)
         if bool(k.get("blocked")) != want_blocked:
-            before["blocked"] = bool(k.get("blocked"))
-            drift["blocked"] = want_blocked
-            await (ll.block_key if want_blocked else ll.unblock_key)(session, row.token_hash)
+            flip = await _blocked_drift(session, ll, row)
+            if flip is not None:
+                before["blocked"] = not flip
+                drift["blocked"] = flip
+                await (ll.block_key if flip else ll.unblock_key)(session, row.token_hash)
         if drift:
             report.restored.append(str(row.id))
             audit.record(
