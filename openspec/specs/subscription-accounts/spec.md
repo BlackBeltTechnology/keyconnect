@@ -383,7 +383,7 @@ Each provider's endpoints, client id, loopback host and path, headers and quota 
 - **THEN** the test suite fails
 
 ### Requirement: Access token refresh timing
-The server SHALL refresh the access token of an account that served a request since its last refresh when the token reaches 80% of its lifetime. No refresh SHALL run in the request path: the routing strategy SHALL skip an account whose access token is past expiry, send the request to the next source and ask keyconnect-api to refresh it in the background. A provider's minimum refresh interval MUST NOT delay a refresh the access token needs.
+The server SHALL refresh the access token of an account that served a request since its last refresh when the token reaches 80% of its lifetime. No refresh SHALL run in the request path: the routing strategy SHALL skip an account whose access token is past expiry, send the request to the next source and ask keyconnect-api to refresh it in the background. When no other source can take the request, the strategy SHALL wait for that background refresh, at most 10 seconds, and then serve the request from the refreshed account; without a new token by then the request is refused as before. A provider's minimum refresh interval MUST NOT delay a refresh the access token needs.
 
 #### Scenario: Refresh at 80 percent
 - **WHEN** an account in use has an access token with an 8-hour lifetime
@@ -393,6 +393,11 @@ The server SHALL refresh the access token of an account that served a request si
 - **WHEN** an idle account's access token expired 2 hours ago and it is the first item in Priya's queue that serves her model
 - **THEN** the request is sent to the next source in her queue without waiting
 - **AND** keyconnect-api refreshes the token in the background and the account is routable again once the new token is written
+
+#### Scenario: Expired on first use, no other source
+- **WHEN** Ben's only Claude account has been idle overnight, its access token expired, and Ben sends a request
+- **THEN** keyconnect-api refreshes the token in the background while the request waits
+- **AND** the request is served from that account once the new token is written, within 10 seconds
 
 #### Scenario: Minimum interval does not block
 - **WHEN** a provider's minimum refresh interval is 1 hour, the access token lifetime is 30 minutes and the account is in use

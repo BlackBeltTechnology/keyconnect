@@ -72,6 +72,8 @@ CTX_MAX_AGE_S = 3600
 COMPAT_TTL_S = 5.0  # `kc:cfg:compat` re-read interval: a config change applies without reconnecting accounts
 STREAM_TOTAL_S = 600  # cooldown rules: a stream longer than this is a provider timeout (first byte: stream_timeout)
 REFRESH_ASK_TTL_S = 60
+REFRESH_WAIT_S = 10.0  # the only source's token expired: wait this long for its background refresh
+REFRESH_POLL_S = 0.2
 RACE_TRIES = 8  # decide + atomic reserve attempts when concurrent holds take the room (7.52)
 
 
@@ -88,6 +90,7 @@ class Ctx:
     model: str = ""
     choice: routing.Choice | None = None
     degraded: bool = False
+    refresh_waited: bool = False  # waited once for an expired only source's refresh
     failover: bool = False
     finished: bool = False
     empty: bool = False
@@ -342,6 +345,16 @@ class KeyConnectHandler(CustomLogger):
             except LedgerUnavailable as e:
                 decision = self._decide_degraded(ctx, model, set(by_id), now, str(e), frozenset(excluded))
             if decision.refusal is not None:
+                if decision.refresh and decision.refusal.code == "keyconnect_no_room" and not ctx.refresh_waited:
+                    # no other source can take it: wait for the refresh just asked for instead of refusing the
+                    # first request after an idle spell (subscription-accounts "no other source")
+                    ctx.refresh_waited = True
+                    if not ctx.degraded and await self._await_refresh(decision.refresh, model):
+                        # `/model/update` rebuilt LiteLLM's deployments: the ones read above carry the old token
+                        router = _router()
+                        candidates = list(router.registry().deployments(model) or []) if router is not None else []
+                        by_id = {_deployment_id(d): d for d in candidates}
+                        continue
                 rf = decision.refusal
                 # a retry after a provider 401 that finds no other account answers the provider's 401 (6.23);
                 # every serving account refused the model: the provider's own refusal, not keyconnect_no_room
@@ -479,6 +492,24 @@ class KeyConnectHandler(CustomLogger):
                         length_s=w.length_s,
                     )
                 )
+
+    async def _await_refresh(self, account_ids: list[str], model: str) -> bool:
+        """True once one of the accounts is usable again on THIS replica: its LiteLLM deployment here carries the
+        new token (`model_info.kc_token_expires`; `/model/update` rebuilds only the replica that served it, others
+        sync later) and redis-kc has the new expiry the next decision reads. False after REFRESH_WAIT_S."""
+        deadline = time.monotonic() + REFRESH_WAIT_S
+        while time.monotonic() < deadline:
+            await asyncio.sleep(REFRESH_POLL_S)
+            now = await self.now_ms()
+            router = _router()
+            here = {_deployment_id(d): d for d in (router.registry().deployments(model) or [])} if router else {}
+            for aid in account_ids:
+                h = await self.r.hmget(keys.account(account_id=aid), "token_expires_ms", "deployment_id")
+                d = here.get(str(h[1] or ""))
+                local = int((d or {}).get("model_info", {}).get("kc_token_expires") or 0)
+                if h[0] and int(h[0]) > now and local > now:
+                    return True
+        return False
 
     async def _ask_refresh(self, account_id: str, now: int, reason: str) -> bool:
         """At most one refresh ask per account per 60 s (SET NX EX 60), sent on the signal stream."""

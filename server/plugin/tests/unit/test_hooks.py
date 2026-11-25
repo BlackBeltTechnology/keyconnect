@@ -1077,3 +1077,38 @@ def test_served_map_scanned_once_per_map(monkeypatch, priced):
     reloaded["openai/claude-opus-9"] = {"litellm_provider": "openai"}  # registered in place: length changes
     with pytest.raises(Exception, match="Several providers"):
         hooks.bare_to_prefixed("claude-opus-9")
+
+
+async def test_only_source_with_expired_token_waits_for_the_refresh(gw, monkeypatch):
+    """subscription-accounts "Expired on first use, no other source": the first request after an idle night found
+    the only account's token expired and got keyconnect_no_room (staging, Nov 2026). With no other source the
+    strategy asks the refresh, waits for the new token (at most REFRESH_WAIT_S) and serves the request."""
+    monkeypatch.setattr(hooks, "REFRESH_WAIT_S", 3.0)
+    await gw.r.hset(keys.account(account_id="A"), "token_expires_ms", gw.seed_now - 60_000)
+
+    async def api_refreshes():  # keyconnect-api: `/model/update` (LiteLLM rebuilds its deployments), then the mirror
+        await asyncio.sleep(0.3)
+        await gw.r.hset(keys.account(account_id="A"), "token_expires_ms", gw.seed_now + 8 * 3600_000)
+        await asyncio.sleep(0.3)  # another replica wrote the mirror; this replica's router syncs a moment later
+        fresh = dep("dep-A")
+        fresh["litellm_params"]["api_key"] = "new-token"
+        fresh["model_info"]["kc_token_expires"] = gw.seed_now + 8 * 3600_000
+        gw.router.deployments_ = [fresh, dep("dep-R")]
+
+    refresh = asyncio.create_task(api_refreshes())
+    t0 = time.perf_counter()
+    _, chosen = await call(gw)
+    await refresh
+    assert chosen["model_info"]["id"] == "dep-A"
+    assert chosen["litellm_params"].get("api_key") == "new-token"  # the rebuilt deployment, not the one seen first
+    assert 0.5 < time.perf_counter() - t0 < 3.0
+    assert [s.kind for s in await events(gw.r, SIGNAL_STREAM)] == ["refresh"]
+
+
+async def test_only_source_whose_refresh_does_not_come_is_refused_after_the_wait(gw, monkeypatch):
+    monkeypatch.setattr(hooks, "REFRESH_WAIT_S", 0.5)
+    await gw.r.hset(keys.account(account_id="A"), "token_expires_ms", gw.seed_now - 60_000)
+    t0 = time.perf_counter()
+    with pytest.raises(Exception, match="No account with room"):
+        await call(gw)
+    assert 0.4 < time.perf_counter() - t0 < 2.0

@@ -376,11 +376,15 @@ On a provider 401 the gateway SHALL ask keyconnect-api to refresh the account's 
 - **THEN** no new refresh is requested and the 401 goes to the client
 
 ### Requirement: No synchronous refresh on the request path
-The strategy SHALL skip an account whose access token is past expiry, ask keyconnect-api asynchronously to refresh it and route the request to the next source. An account SHALL be unroutable and labelled "refresh failing" after 3 refresh failures with 15 minutes since the first, or when its access token expired while refresh is failing, whichever comes first.
+The strategy SHALL skip an account whose access token is past expiry, ask keyconnect-api asynchronously to refresh it and route the request to the next source. When no other source has room, the strategy SHALL wait for the requested refresh, at most 10 seconds, and decide again. An account SHALL be unroutable and labelled "refresh failing" after 3 refresh failures with 15 minutes since the first, or when its access token expired while refresh is failing, whichever comes first.
 
 #### Scenario: Expired token on first use
 - **WHEN** a request would use account A whose access token expired 2 minutes ago and account B of the same family has room
 - **THEN** the request is routed to account B without waiting and a refresh of A is requested asynchronously
+
+#### Scenario: Expired token, no other source
+- **WHEN** a request's only routable account A has an access token that expired 2 hours ago
+- **THEN** a refresh of A is requested, the strategy waits for the new token (at most 10 seconds) and routes the request to A
 
 #### Scenario: Refresh failing
 - **WHEN** account A's refresh has failed 3 times and the first failure was 15 minutes ago
