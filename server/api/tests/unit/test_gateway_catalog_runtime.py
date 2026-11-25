@@ -310,6 +310,45 @@ async def test_replica_not_running_is_skipped_not_alerted(sessions):
     assert not await rows(sessions, OperatorAlert)
 
 
+async def test_replica_booting_during_the_reload_is_reloaded_once_up(sessions):
+    """A replica that loaded the old map while booting and was not yet listening when the new map went live (CI
+    run 45614645718: models.dev map on the api, LiteLLM's base map on both replicas for an hour) is re-checked every
+    15 s and reloaded once it answers; no drift alert."""
+    reps = Replicas({"10.0.0.1": "v6", "10.0.0.2": "v6"})
+    reps.down.add("10.0.0.2")
+    sleeps: list[float] = []
+
+    async def sleep(s: float) -> None:
+        sleeps.append(s)
+        if len(sleeps) == 2:
+            reps.down.discard("10.0.0.2")  # booted, still on the map it loaded at boot
+
+    async def resolve(host: str) -> list[str]:
+        return sorted(reps.version)
+
+    kw = dict(host="litellm", port=4000, master_key="mk", resolve=resolve, transport=reps.transport("v7"), sleep=sleep)
+    lag = await runtime.converge(sessions, "v7", **kw)
+    assert lag == [] and set(reps.version.values()) == {"v7"} and sleeps == [15.0, 15.0]
+    assert not await rows(sessions, OperatorAlert)
+
+
+async def test_replica_down_for_good_is_given_up_after_the_boot_window(sessions):
+    reps = Replicas({"10.0.0.1": "v6", "10.0.0.2": "v6"})
+    reps.down.add("10.0.0.2")
+    sleeps: list[float] = []
+
+    async def sleep(s: float) -> None:
+        sleeps.append(s)
+
+    async def resolve(host: str) -> list[str]:
+        return sorted(reps.version)
+
+    kw = dict(host="litellm", port=4000, master_key="mk", resolve=resolve, transport=reps.transport("v7"), sleep=sleep)
+    assert await runtime.converge(sessions, "v7", **kw) == []
+    assert sum(sleeps) == runtime.BOOT_WINDOW_S and reps.version["10.0.0.1"] == "v7"
+    assert not await rows(sessions, OperatorAlert)
+
+
 def test_backend_aliases_come_from_the_provider_definitions():
     # deployments whose LiteLLM backend differs from the model prefix (definitions' `litellmModel` / provider)
     a = runtime.backend_aliases()

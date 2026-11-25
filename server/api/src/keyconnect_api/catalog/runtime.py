@@ -9,7 +9,9 @@
   base, else the bare base map, so LiteLLM boots before the first accepted download).
 - `reconcile`: every LiteLLM replica (compose DNS) reports the live `kc_map_version`; a lagging replica is
   reloaded (`/reload/model_cost_map`), retried 3 times 10 s apart, then `reconcile_drift` is alerted. A replica
-  refusing connections is skipped: it is not running and loads the live map when it boots.
+  refusing connections is skipped (no alert).
+- `converge`: `reconcile`, then every 15 s again while a replica refused connections, up to 10 min: a replica
+  still booting may already have loaded the previous map (it fetches at boot, listens later).
 - `start`/`stop`: the `catalog` service (MAP_VERSION listener on every replica; the hourly job under a
   redis-kc lock, one replica at a time).
 """
@@ -53,6 +55,7 @@ ACCEPT_NEXT_USED = "catalog.accept_next_used"
 MD_PROVIDERS = "md-providers"  # models.dev provider metadata (name, env, api) of an accepted download
 INTERVAL_S = 3600.0
 RELOAD_TRIES, RELOAD_GAP_S = 3, 10.0
+BOOT_RETRY_S, BOOT_WINDOW_S = 15.0, 600.0  # converge: a replica refusing connections may be booting
 LOCK = "kc:lock:catalog"
 Fetch = Callable[..., Awaitable[httpx.Response]]
 Sessions = async_sessionmaker[AsyncSession]
@@ -318,8 +321,10 @@ async def reload_replicas(
     resolve: Callable[[str], Awaitable[list[str]]] = resolve_all,
     transport: httpx.AsyncBaseTransport | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    unreachable: list[str] | None = None,
 ) -> list[str]:
-    """Bring every replica to `version`; returns the replicas that still lag after 3 retries 10 s apart."""
+    """Bring every replica to `version`; returns the replicas that still lag after 3 retries 10 s apart. Replicas
+    refusing connections are appended to `unreachable` (when given), not to the result."""
     lagging: list[str] = []
     async with httpx.AsyncClient(transport=transport, timeout=30) as c:
         for ip in await resolve(host):
@@ -337,8 +342,10 @@ async def reload_replicas(
                     log.warning(
                         "replica %s not on map %s (attempt %d): HTTP %s", ip, version, attempt + 1, r.status_code
                     )
-                except httpx.ConnectError as e:  # not running: it loads the live map when it boots
+                except httpx.ConnectError as e:  # not running or still booting (converge re-checks it)
                     log.info("replica %s not reachable (%s); skipped", ip, e)
+                    if unreachable is not None:
+                        unreachable.append(ip)
                     break
                 except (httpx.HTTPError, ValueError) as e:
                     log.warning("replica %s not on map %s (attempt %d): %s", ip, version, attempt + 1, e)
@@ -359,6 +366,22 @@ async def reconcile(sessions: Sessions, version: str, **kw: Any) -> list[str]:
         else:
             await _resolve(s, "reconcile_drift")
     return lagging
+
+
+async def converge(sessions: Sessions, version: str, **kw: Any) -> list[str]:
+    """`reconcile`, repeated every BOOT_RETRY_S while a replica refuses connections, for at most BOOT_WINDOW_S: a
+    booting LiteLLM loads the map before it listens, so it can miss a map that went live in between."""
+    sleep = kw.get("sleep", asyncio.sleep)
+    waited = 0.0
+    while True:
+        unreachable: list[str] = []
+        lagging = await reconcile(sessions, version, **kw, unreachable=unreachable)
+        if not unreachable or waited >= BOOT_WINDOW_S:
+            if unreachable:
+                log.warning("replicas %s unreachable for %.0f s; the next run retries", unreachable, waited)
+            return lagging
+        await sleep(BOOT_RETRY_S)
+        waited += BOOT_RETRY_S
 
 
 # ---------------------------------------------------------------------------------------------- service
@@ -394,7 +417,7 @@ async def _hourly() -> None:
                 live = await sync_live(sessions)
                 if new:
                     await r.publish(Channel.MAP_VERSION, json.dumps({"kc_map_version": new}))
-                await reconcile(sessions, live, **_replicas_kw(cfg))
+                await converge(sessions, live, **_replicas_kw(cfg))
             await r.aclose()
         except asyncio.CancelledError:
             raise

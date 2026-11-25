@@ -106,7 +106,8 @@ def test_tag_is_the_whole_release_stamp_first():
         "GIT_COMMITTER_DATE",
     ):
         assert piece in run, piece
-    assert ":refs/heads/master\"" not in run and "push origin " not in run.replace("push -f origin ", "")  # after publish
+    assert ':refs/heads/master"' not in run  # branches move after publish
+    assert "push origin " not in run.replace("push -f origin ", "")
     assert run.index("git commit") < run.index("git tag -f")
     assert "github-actions[bot]" in run
     # a re-run finds the tag on its stamp commit (not yet on a branch): the check uses the stamp's parent
@@ -405,4 +406,4 @@ def test_stable_release_is_pinned_latest_prerelease_never():
     publish = load("release.yml")["jobs"]["publish"]["steps"]
     for name in ("GitHub release", "Dry run - the release that would be created (no tag, no release)"):
         run = next(s for s in publish if s.get("name") == name)["run"]
-        assert 'pre="--latest"; case $VERSION in *-*) pre="--prerelease --latest=false" ;; esac' in run, name
+        assert "flags=(--latest); case $VERSION in *-*) flags=(--prerelease --latest=false) ;; esac" in run, name

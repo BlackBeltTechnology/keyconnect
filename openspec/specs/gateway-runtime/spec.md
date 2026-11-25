@@ -553,7 +553,7 @@ The served map SHALL carry a sentinel entry `kc_map_version`. The plugin MUST as
 - **THEN** keyconnect-api `/healthz` still reports healthy
 
 ### Requirement: Model map reload reaches every replica
-LiteLLM SHALL run one worker per container. After each catalog change keyconnect-api SHALL call `/reload/model_cost_map` on every LiteLLM replica, discovered through compose DNS, and verify that each reports the new `kc_map_version`. A replica that does not SHALL be retried 3 times 10 seconds apart, then raise an operator alert; the next reconcile retries.
+LiteLLM SHALL run one worker per container. After each catalog change keyconnect-api SHALL call `/reload/model_cost_map` on every LiteLLM replica, discovered through compose DNS, and verify that each reports the new `kc_map_version`. A replica that does not SHALL be retried 3 times 10 seconds apart, then raise an operator alert; the next reconcile retries. A replica refusing connections raises no alert but SHALL be re-checked every 15 seconds for up to 10 minutes and reloaded once it answers, because a booting LiteLLM loads the map before it listens and can miss a map that went live in between.
 
 #### Scenario: Reload reaches every replica
 - **WHEN** the catalog adds a model and there are two LiteLLM replicas
@@ -566,6 +566,10 @@ LiteLLM SHALL run one worker per container. After each catalog change keyconnect
 #### Scenario: Replica never updates
 - **WHEN** a replica still reports the old `kc_map_version` after 3 retries 10 seconds apart
 - **THEN** keyconnect-api raises an operator alert for reconcile drift and the next reconcile retries the reload
+
+#### Scenario: Replica booting during the reload
+- **WHEN** a replica loaded the previous map while booting and was not yet listening when the new map went live
+- **THEN** keyconnect-api re-checks it every 15 seconds, reloads it once it answers, and raises no alert
 
 ### Requirement: Hourly catalog from models.dev
 keyconnect-api SHALL fetch `https://models.dev/api.json` hourly. OpenRouter's model list SHALL be used only to fill gaps, never to override models.dev prices. On any validation failure keyconnect-api MUST keep the last good copy and log the failure.

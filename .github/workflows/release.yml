@@ -657,15 +657,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          pre="--latest"; case $VERSION in *-*) pre="--prerelease --latest=false" ;; esac
-          gh release create "$GITHUB_REF_NAME" $pre --title "$TITLE" --notes-file notes.md dist/*
+          flags=(--latest); case $VERSION in *-*) flags=(--prerelease --latest=false) ;; esac
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" --title "$TITLE" --notes-file notes.md dist/*
       - name: Dry run - the release that would be created (no tag, no release)
         if: github.event_name != 'push'
         run: |
-          pre="--latest"; case $VERSION in *-*) pre="--prerelease --latest=false" ;; esac
+          flags=(--latest); case $VERSION in *-*) flags=(--prerelease --latest=false) ;; esac
           files=$(find dist -maxdepth 1 -type f -printf '%f ')
-          echo "gh release create v$VERSION $pre --title \"$TITLE\" --notes-file notes.md $files" | tee release-command.txt
-          echo "flags: $pre" | tee -a release-command.txt
+          echo "gh release create v$VERSION ${flags[*]} --title \"$TITLE\" --notes-file notes.md $files" | tee release-command.txt
+          echo "flags: ${flags[*]}" | tee -a release-command.txt
           cp dist/SHA256SUMS .
       - if: github.event_name != 'push'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
