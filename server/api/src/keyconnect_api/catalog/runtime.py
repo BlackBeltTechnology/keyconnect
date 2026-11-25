@@ -10,7 +10,8 @@
 - `reconcile`: every LiteLLM replica (compose DNS) reports the live `kc_map_version`; a lagging replica is
   reloaded (`/reload/model_cost_map`), retried 3 times 10 s apart, then `reconcile_drift` is alerted. A replica
   refusing connections is skipped (no alert).
-- `converge`: `reconcile`, then every 15 s again while a replica refused connections, up to 10 min: a replica
+- `converge`: `reconcile`, then every 15 s again while a replica refused connections (or no replica name
+  resolves yet), up to 10 min: a replica
   still booting may already have loaded the previous map (it fetches at boot, listens later).
 - `start`/`stop`: the `catalog` service (MAP_VERSION listener on every replica; the hourly job under a
   redis-kc lock, one replica at a time).
@@ -326,8 +327,15 @@ async def reload_replicas(
     """Bring every replica to `version`; returns the replicas that still lag after 3 retries 10 s apart. Replicas
     refusing connections are appended to `unreachable` (when given), not to the result."""
     lagging: list[str] = []
+    try:
+        ips = await resolve(host)
+    except socket.gaierror as e:  # no replica container yet (fresh stack: LiteLLM starts after the api)
+        log.info("no replica behind %s yet (%s)", host, e)
+        if unreachable is not None:
+            unreachable.append(host)
+        return lagging
     async with httpx.AsyncClient(transport=transport, timeout=30) as c:
-        for ip in await resolve(host):
+        for ip in ips:
             base = f"http://{ip}:{port}"
             for attempt in range(1 + RELOAD_TRIES):
                 try:

@@ -332,6 +332,28 @@ async def test_replica_booting_during_the_reload_is_reloaded_once_up(sessions):
     assert not await rows(sessions, OperatorAlert)
 
 
+async def test_no_replica_container_yet_is_waited_for(sessions):
+    """Fresh stack: LiteLLM starts after the api is healthy, so the first run finds no `litellm` name (gaierror;
+    staging slot 1: `catalog run failed`, next try an hour later). converge waits and reloads it once it answers."""
+    import socket
+
+    reps = Replicas({"10.0.0.1": "v6"})
+    sleeps: list[float] = []
+
+    async def sleep(s: float) -> None:
+        sleeps.append(s)
+
+    async def resolve(host: str) -> list[str]:
+        if len(sleeps) < 2:
+            raise socket.gaierror(-2, "Name or service not known")
+        return sorted(reps.version)
+
+    kw = dict(host="litellm", port=4000, master_key="mk", resolve=resolve, transport=reps.transport("v7"), sleep=sleep)
+    assert await runtime.converge(sessions, "v7", **kw) == []
+    assert reps.version == {"10.0.0.1": "v7"} and sleeps == [15.0, 15.0]
+    assert not await rows(sessions, OperatorAlert)
+
+
 async def test_replica_down_for_good_is_given_up_after_the_boot_window(sessions):
     reps = Replicas({"10.0.0.1": "v6", "10.0.0.2": "v6"})
     reps.down.add("10.0.0.2")
