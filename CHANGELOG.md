@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 (2026-11-25)
+
+- gateway: the only source with an expired token waits (<= 10 s) for its background refresh instead of refusing the first request after an idle spell (staging: keyconnect_no_room at 10:23:56); ready = this replica's router deployment carries the new token + redis-kc expiry; specs subscription-accounts + gateway-runtime
+- doubt review + quota windows: reconcile reads rows around LiteLLM's lists safely (no revoke/remove/recreate of objects committed during the fetch, no unblock of a key suspended on another replica), bounded group re-read; desktop card shows every quota window, unknown usage has no stale percentage, usage poll honours Retry-After (staging 25 h 'Usage unknown')
+- web: Verify your download claims only what the release has (unsigned 0.1.1 showed 'installers are signed', an empty GPG fingerprint and a dead public key link); without GPG: a SHA256SUMS check command
+- test(X151): the near admin's gate row is written before the LiteLLM edit and moved to edit-1:59 after it, so the api's own 5-minute reconcile landing in between attributes the same admin (CI run 45355273255)
+- release notes: macOS first start via xattr -dr com.apple.quarantine (right-click > Open no longer bypasses Gatekeeper on macOS 15+)
+
 ## 0.1.1
 
 First release (0.1.0 was never published).
