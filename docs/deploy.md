@@ -344,10 +344,13 @@ git push origin vX.Y.Z
    npm manifests and lockfiles, pyprojects, uv.lock, `__version__`, openapi.json, `ops/.env.example`; Python
    locations take the PEP 440 form of a pre-release) and adds a `## X.Y.Z (date)` CHANGELOG section from the commit
    subjects since the previous tag (a section you wrote before tagging is kept);
-3. commits that as `release X.Y.Z: version stamp [skip ci]` (github-actions[bot]; no commit if nothing changed),
-   fast-forwards `master` to it (a merge when master has its own commits), merges `master` back into `develop`
-   (`--no-ff`, `[skip ci]`) and moves the tag to the stamp commit;
-4. builds, checks, signs and publishes exactly that commit (the rest of the release, sections above).
+3. commits that as `release X.Y.Z: version stamp [skip ci]` (github-actions[bot]; no commit if nothing changed)
+   and moves the tag to the stamp commit;
+4. builds, checks, signs and publishes exactly that commit (the rest of the release, sections above); a stable
+   version becomes the repository's Latest release, a pre-release never does;
+5. only after the release is published (last job `branches`): fast-forwards `master` to the stamp commit (a merge
+   when master has its own commits) and merges `master` back into `develop` (`--no-ff`, `[skip ci]`). A failed or
+   cancelled run moves no branch.
 
 Re-running a failed run stamps nothing twice (the stamp commit is deterministic; an already-stamped tag is reused).
 GITHUB_TOKEN cannot move `master` over commits that change `.github/workflows/`: then either add a repository

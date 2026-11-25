@@ -1,13 +1,14 @@
 # Release on a version tag (release-deployment, design D16). Signing secrets live only in the protected `release`
 # environment (deployment policy: tags v*): cosign keyless via OIDC; APPLE_*, WINDOWS_*, GPG_*, TAURI_SIGNING_*,
 # each used only when set (an absent one = that part unsigned, named in the release notes). Order: stamp (the tag
-# is the whole release: version files + CHANGELOG committed by CI, master/develop updated, tag moved to the stamp
-# commit; every later job builds that sha) -> version + enterprise scan + dependency audit; desktop installers (_desktop-build.yml, 6 native legs) -> sign-set (GPG when
+# is the whole release: version files + CHANGELOG committed by CI, tag moved to the stamp commit; every later job
+# builds that sha; master/develop move only in the last job, `branches`, after publish succeeded) -> version + enterprise scan + dependency audit; desktop installers (_desktop-build.yml, 6 native legs) -> sign-set (GPG when
 # the key exists, SHA256SUMS, file-set check); recorded conformance (fake provider, output-drop tests incl.; no
 # live suite in a release: no real model calls) -> images (LiteLLM hash check before push, cosign) -> server-bundle
 # (keyconnect-server-<v>.tar.gz pinned to those digests) -> installers (keyconnect-installers image: desktop set +
 # bundle) -> server-images (offline `docker save` sets per CPU) -> server-smoke (offline install on a runner) ->
-# publish (GitHub release with every file, SHA256SUMS over all, prerelease for a `-` version). Nothing is pushed
+# publish (GitHub release with every file, SHA256SUMS over all, prerelease for a `-` version) -> branches (master
+# fast-forwards to the stamp commit, merged back into develop; a failed run leaves both untouched). Nothing is pushed
 # before sign-set passes. CI builds no update manifest (keyconnect-api builds it). Deployment is manual from the
 # release (docs/deploy.md "Deploy from a release"); deploy.yml runs only by hand.
 # Dry run (workflow_dispatch, dry_run must stay true; release-deployment "Release dry run"): the same jobs with the
@@ -46,9 +47,9 @@ jobs:
     # Tag-driven release: the tag is the whole release. On a tag: refuse a commit outside master/develop, stamp the
     # tag's version into every location (set-version.py) + a CHANGELOG section from the commit subjects since the
     # previous tag (an existing section is kept), commit "release X.Y.Z: version stamp [skip ci]" (nothing to
-    # commit = none), fast-forward (or merge) master to it, merge master back into develop (--no-ff), move the tag
-    # to the stamp commit before anything builds. Every later job builds `sha`. Idempotent: a re-run reuses the
-    # moved tag's stamp commit. The forced tag push starts no second release (GITHUB_TOKEN pushes start no workflow;
+    # commit = none), move the tag to the stamp commit before anything builds (no branch moves: job `branches`,
+    # after publish). Every later job builds `sha`. Idempotent: a re-run reuses the moved tag's stamp commit (the
+    # master/develop check then uses its parent). The forced tag push starts no second release (GITHUB_TOKEN pushes start no workflow;
     # with RELEASE_PUSH_TOKEN the stamp commit's [skip ci] and the `guard` step skip it). Dry run: version only;
     # each job stamps its own workspace (no commit, no push, no tag move).
     runs-on: ubuntu-24.04
@@ -119,7 +120,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch -q --force origin "+refs/tags/$TAG:refs/tags/$TAG" "+refs/heads/master:refs/remotes/origin/master" "+refs/heads/develop:refs/remotes/origin/develop"
           t=$(git rev-parse "$TAG^{commit}")  # where the tag is now (a re-run: the stamp commit)
-          git merge-base --is-ancestor "$t" origin/master || git merge-base --is-ancestor "$t" origin/develop \
+          b=$t; [ "$(git log -1 --format=%s "$t")" = "release $VERSION: version stamp [skip ci]" ] && b=$t^
+          git merge-base --is-ancestor "$b" origin/master || git merge-base --is-ancestor "$b" origin/develop \
             || { echo "::error::$TAG ($t) is on neither master nor develop: refused"; exit 1; }
           git checkout -q --detach "$t"
           prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude "$TAG" "$t" 2>/dev/null || true)
@@ -132,19 +134,6 @@ jobs:
           else
             git commit -q -m "release $VERSION: version stamp [skip ci]"; s=$(git rev-parse HEAD)
           fi
-          if git merge-base --is-ancestor origin/master "$s"; then
-            push origin "$s:refs/heads/master"  # fast-forward (no-op when equal)
-          elif ! git merge-base --is-ancestor "$s" origin/master; then
-            git checkout -q -B master origin/master
-            git merge -q --no-ff -m "release $VERSION: merge into master [skip ci]" "$s"
-            push origin master
-          fi
-          git fetch -q origin "+refs/heads/master:refs/remotes/origin/master"
-          if ! git merge-base --is-ancestor origin/master origin/develop; then
-            git checkout -q -B develop origin/develop
-            git merge -q --no-ff -m "release $VERSION: merge master into develop [skip ci]" origin/master
-            push origin develop
-          fi
           if [ "$t" != "$s" ]; then
             if [ "$(git cat-file -t "$TAG")" = tag ]; then
               msg=$(git tag -l --format='%(contents)' "$TAG"); git tag -f -a -m "${msg:-$TAG}" "$TAG" "$s"
@@ -154,7 +143,7 @@ jobs:
             push -f origin "refs/tags/$TAG"
           fi
           echo "sha=$s" >> "$GITHUB_OUTPUT"
-          echo "::notice::$TAG builds $s (master $(git rev-parse --short origin/master))"
+          echo "::notice::$TAG builds $s (master/develop move after publish)"
 
   prepare:
     needs: stamp
@@ -668,15 +657,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          pre=""; case $VERSION in *-*) pre=--prerelease ;; esac
+          pre="--latest"; case $VERSION in *-*) pre="--prerelease --latest=false" ;; esac
           gh release create "$GITHUB_REF_NAME" $pre --title "$TITLE" --notes-file notes.md dist/*
       - name: Dry run - the release that would be created (no tag, no release)
         if: github.event_name != 'push'
         run: |
-          pre=""; case $VERSION in *-*) pre=--prerelease ;; esac
+          pre="--latest"; case $VERSION in *-*) pre="--prerelease --latest=false" ;; esac
           files=$(find dist -maxdepth 1 -type f -printf '%f ')
           echo "gh release create v$VERSION $pre --title \"$TITLE\" --notes-file notes.md $files" | tee release-command.txt
-          echo "prerelease: ${pre:-no}" | tee -a release-command.txt
+          echo "flags: $pre" | tee -a release-command.txt
           cp dist/SHA256SUMS .
       - if: github.event_name != 'push'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -687,3 +676,52 @@ jobs:
             notes.md
             SHA256SUMS
           if-no-files-found: error
+
+  branches:
+    # The release is out: fast-forward master to the stamp commit (a merge when master has its own commits) and
+    # merge master back into develop (--no-ff, [skip ci]). Runs only after publish succeeded, so a failed or
+    # cancelled run never moves a branch. Re-run safe (an equal master and a develop that already has it = no-op).
+    needs: [prepare, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          # GITHUB_TOKEN cannot move a branch over .github/workflows changes; RELEASE_PUSH_TOKEN can ([skip ci]).
+          token: ${{ secrets.RELEASE_PUSH_TOKEN || github.token }}
+      - name: Version stamp (tag - check; dry run - this workspace only)
+        run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
+        env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
+      - name: master to the release, merged back into develop
+        id: branches
+        if: github.event_name == 'push'
+        env:
+          S: ${{ needs.prepare.outputs.sha }}
+        run: |
+          set -euo pipefail
+          push() {
+            git push "$@" || { echo "::error::git push $* refused. GITHUB_TOKEN cannot move a branch over .github/workflows changes: set the RELEASE_PUSH_TOKEN secret (contents + workflows write) or push master to the tagged commit yourself, then re-run this job"; exit 1; }
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin "+refs/heads/master:refs/remotes/origin/master" "+refs/heads/develop:refs/remotes/origin/develop"
+          s=$S
+          if git merge-base --is-ancestor origin/master "$s"; then
+            push origin "$s:refs/heads/master"  # fast-forward (no-op when equal)
+          elif ! git merge-base --is-ancestor "$s" origin/master; then
+            git checkout -q -B master origin/master
+            git merge -q --no-ff -m "release $VERSION: merge into master [skip ci]" "$s"
+            push origin master
+          fi
+          git fetch -q origin "+refs/heads/master:refs/remotes/origin/master"
+          if ! git merge-base --is-ancestor origin/master origin/develop; then
+            git checkout -q -B develop origin/develop
+            git merge -q --no-ff -m "release $VERSION: merge master into develop [skip ci]" origin/master
+            push origin develop
+          fi
+          echo "::notice::master $(git rev-parse --short origin/master), develop has it"

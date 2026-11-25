@@ -78,37 +78,51 @@ def test_release_dry_run_publishes_and_signs_nothing():
 
 def test_tag_is_the_whole_release_stamp_first():
     """release-deployment "Tag-driven release": the first job stamps the tag's version (set-version.py + CHANGELOG),
-    refuses a commit outside master/develop, commits as github-actions[bot] with [skip ci], updates master and
-    develop, moves the tag; only it may write; every job builds its `sha`, never github.ref; the stamp's own tag
-    push is skipped; a dry run stamps each job's workspace only."""
+    refuses a commit outside master/develop, commits as github-actions[bot] with [skip ci], moves the tag; only it
+    (and `branches`, after publish) may write; every job builds its `sha`, never github.ref; the stamp's own tag
+    push is skipped; a dry run stamps each job's workspace only. master/develop move only after a successful
+    publish (job `branches`): a failed build leaves both untouched."""
     wf = load("release.yml")
     jobs = wf["jobs"]
     assert next(iter(jobs)) == "stamp" and jobs["prepare"]["needs"] == "stamp"
     assert wf["permissions"] == {"contents": "read"} and jobs["stamp"]["permissions"] == {"contents": "write"}
     for name, job in jobs.items():
         if name != "publish":  # publish: contents write for `gh release create` only
-            assert job.get("permissions", {}).get("contents", "read") in ("read", "write" if name == "stamp" else "")
+            writer = name in ("stamp", "branches")
+            assert job.get("permissions", {}).get("contents", "read") in ("read", "write" if writer else "")
     assert wf["concurrency"] == {"group": "release-${{ github.ref }}", "cancel-in-progress": False}
     steps = {s.get("id"): s for s in jobs["stamp"]["steps"] if s.get("id")}
     run = steps["stamp"]["run"]
     assert steps["stamp"]["if"] == f"{TAG} && steps.guard.outputs.skip != 'true'"
     for piece in (
-        'merge-base --is-ancestor "$t" origin/master || git merge-base --is-ancestor "$t" origin/develop',
+        'merge-base --is-ancestor "$b" origin/master || git merge-base --is-ancestor "$b" origin/develop',
         "is on neither master nor develop: refused",
         'set-version.py "$VERSION" --changelog',
         '--check "$VERSION"',
         'git commit -q -m "release $VERSION: version stamp [skip ci]"',
-        'push origin "$s:refs/heads/master"',
-        'merge -q --no-ff -m "release $VERSION: merge master into develop [skip ci]"',
         'git tag -f "$TAG" "$s"',
         'push -f origin "refs/tags/$TAG"',
         "git diff --cached --quiet",
         "GIT_COMMITTER_DATE",
     ):
         assert piece in run, piece
-    order = ("git commit", 'push origin "$s:refs/heads/master"', "push origin develop", "git tag -f")
-    assert [run.index(p) for p in order] == sorted(run.index(p) for p in order)
+    assert ":refs/heads/master\"" not in run and "push origin " not in run.replace("push -f origin ", "")  # after publish
+    assert run.index("git commit") < run.index("git tag -f")
     assert "github-actions[bot]" in run
+    # a re-run finds the tag on its stamp commit (not yet on a branch): the check uses the stamp's parent
+    assert 'b=$t; [ "$(git log -1 --format=%s "$t")" = "release $VERSION: version stamp [skip ci]" ] && b=$t^' in run
+    branches = jobs["branches"]
+    assert list(jobs)[-1] == "branches" and branches["needs"] == ["prepare", "publish"]
+    assert branches["permissions"] == {"contents": "write"} and "environment" not in branches
+    move = next(s for s in branches["steps"] if s.get("id") == "branches")
+    assert move["if"] == TAG
+    for piece in (
+        'push origin "$s:refs/heads/master"',
+        'merge -q --no-ff -m "release $VERSION: merge master into develop [skip ci]"',
+        "github-actions[bot]",
+    ):
+        assert piece in move["run"], piece
+    assert move["run"].index("refs/heads/master") < move["run"].index("push origin develop")
     guard = steps["guard"]["run"]
     assert "version stamp [skip ci]" in guard and "BEFORE" in guard and "skip=true" in guard
     assert jobs["prepare"]["if"] == "needs.stamp.outputs.skip != 'true'"
@@ -383,3 +397,12 @@ def test_release_builds_the_server_artifacts_before_publishing():
         assert step in smoke, step
     assert {"installers", "server-images", "server-smoke"} <= set(jobs["publish"]["needs"])
     assert 'release-sums.sh dist "$VERSION" all' in runs(jobs["publish"])
+
+
+def test_stable_release_is_pinned_latest_prerelease_never():
+    """release-deployment "Tag-driven release": a stable version is published explicitly as the repository's Latest
+    release; a `-` pre-release is a prerelease and never becomes Latest. The dry-run preview shows the same flags."""
+    publish = load("release.yml")["jobs"]["publish"]["steps"]
+    for name in ("GitHub release", "Dry run - the release that would be created (no tag, no release)"):
+        run = next(s for s in publish if s.get("name") == name)["run"]
+        assert 'pre="--latest"; case $VERSION in *-*) pre="--prerelease --latest=false" ;; esac' in run, name
