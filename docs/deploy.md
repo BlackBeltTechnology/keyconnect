@@ -329,17 +329,19 @@ ops/staging.sh down -v                # also delete the staging data (needed aft
 
 ## 10. How to release (maintainers)
 
-`develop` is the work branch (default), `master` the release branch; there are no release branches and no manual
+`develop` is the work branch (default) and the only branch releases are tagged from; `master` only follows
+published releases (the release workflow moves it, nobody pushes to it, no CI runs on it); there are no release
+branches and no manual
 version bumps. Pushing a version tag is the whole release:
 
 ```bash
-git tag vX.Y.Z <commit on develop>   # or on master; a pre-release: vX.Y.Z-rc.N
+git tag vX.Y.Z <commit on develop>   # a pre-release: vX.Y.Z-rc.N
 git push origin vX.Y.Z
 ```
 
 `release.yml` then, before anything builds (job `stamp`):
 
-1. refuses a tag whose commit is on neither `origin/master` nor `origin/develop`;
+1. refuses a tag whose commit is not on `origin/develop`;
 2. writes X.Y.Z into every version location (`.github/scripts/set-version.py`: Tauri config, Cargo.toml/.lock,
    npm manifests and lockfiles, pyprojects, uv.lock, `__version__`, openapi.json, `ops/.env.example`; Python
    locations take the PEP 440 form of a pre-release) and adds a `## X.Y.Z (date)` CHANGELOG section from the commit

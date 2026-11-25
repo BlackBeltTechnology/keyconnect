@@ -1,11 +1,11 @@
-# Pull-request and branch (master, develop) CI: lint, types, L1, L2, L3, recorded conformance, secret scan.
+# Pull-request and develop CI (master only follows releases: no CI): lint, types, L1, L2, L3, recorded conformance, secret scan.
 # Dispatch runs it on any branch before merge.
 name: ci
 on:
   pull_request:
   workflow_dispatch:
   push:
-    branches: [master, develop]
+    branches: [develop]
 
 permissions:
   contents: read

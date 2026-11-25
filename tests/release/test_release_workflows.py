@@ -78,10 +78,10 @@ def test_release_dry_run_publishes_and_signs_nothing():
 
 def test_tag_is_the_whole_release_stamp_first():
     """release-deployment "Tag-driven release": the first job stamps the tag's version (set-version.py + CHANGELOG),
-    refuses a commit outside master/develop, commits as github-actions[bot] with [skip ci], moves the tag; only it
-    (and `branches`, after publish) may write; every job builds its `sha`, never github.ref; the stamp's own tag
-    push is skipped; a dry run stamps each job's workspace only. master/develop move only after a successful
-    publish (job `branches`): a failed build leaves both untouched."""
+    refuses a commit outside develop (releases are tagged from develop only), commits as github-actions[bot] with
+    [skip ci], moves the tag; only it (and `branches`, after publish) may write; every job builds its `sha`, never
+    github.ref; the stamp's own tag push is skipped; a dry run stamps each job's workspace only. master/develop
+    move only after a successful publish (job `branches`): a failed build leaves both untouched."""
     wf = load("release.yml")
     jobs = wf["jobs"]
     assert next(iter(jobs)) == "stamp" and jobs["prepare"]["needs"] == "stamp"
@@ -95,8 +95,8 @@ def test_tag_is_the_whole_release_stamp_first():
     run = steps["stamp"]["run"]
     assert steps["stamp"]["if"] == f"{TAG} && steps.guard.outputs.skip != 'true'"
     for piece in (
-        'merge-base --is-ancestor "$b" origin/master || git merge-base --is-ancestor "$b" origin/develop',
-        "is on neither master nor develop: refused",
+        'git merge-base --is-ancestor "$b" origin/develop',
+        "is not on develop: refused",
         'set-version.py "$VERSION" --changelog',
         '--check "$VERSION"',
         'git commit -q -m "release $VERSION: version stamp [skip ci]"',
@@ -107,6 +107,7 @@ def test_tag_is_the_whole_release_stamp_first():
     ):
         assert piece in run, piece
     assert ':refs/heads/master"' not in run  # branches move after publish
+    assert 'is-ancestor "$b" origin/master' not in run  # a tag on a master-only commit is refused
     assert "push origin " not in run.replace("push -f origin ", "")
     assert run.index("git commit") < run.index("git tag -f")
     assert "github-actions[bot]" in run
@@ -306,11 +307,12 @@ def test_on_demand_and_nightly_builds_are_unsigned_prereleases_never_published()
     assert "legs" in triggers(load("ci-desktop.yml"))["workflow_dispatch"]["inputs"]
 
 
-def test_ci_branches_are_master_and_develop_and_no_workflow_names_main():
-    """`develop` is the work (default) branch, `master` the release branch; there is no `main` branch. CI can be
-    dispatched on any branch (pre-merge runs of a feature branch)."""
+def test_ci_branch_is_develop_and_no_workflow_names_main():
+    """`develop` is the work (default) branch releases are tagged from; `master` only follows published releases
+    (moved by the release workflow, `[skip ci]`), so no CI on it; there is no `main` branch. CI can be dispatched
+    on any branch (pre-merge runs of a feature branch)."""
     on = triggers(load("ci.yml"))
-    assert on["push"]["branches"] == ["master", "develop"] and "workflow_dispatch" in on
+    assert on["push"]["branches"] == ["develop"] and "workflow_dispatch" in on
     for f in WORKFLOWS.glob("*.yml"):
         assert not re.search(r"\bmain\b(?!-stable)", f.read_text()), f.name
 

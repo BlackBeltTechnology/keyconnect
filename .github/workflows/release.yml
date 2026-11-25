@@ -44,12 +44,12 @@ concurrency:
 
 jobs:
   stamp:
-    # Tag-driven release: the tag is the whole release. On a tag: refuse a commit outside master/develop, stamp the
+    # Tag-driven release: the tag is the whole release. On a tag: refuse a commit outside develop, stamp the
     # tag's version into every location (set-version.py) + a CHANGELOG section from the commit subjects since the
     # previous tag (an existing section is kept), commit "release X.Y.Z: version stamp [skip ci]" (nothing to
     # commit = none), move the tag to the stamp commit before anything builds (no branch moves: job `branches`,
     # after publish). Every later job builds `sha`. Idempotent: a re-run reuses the moved tag's stamp commit (the
-    # master/develop check then uses its parent). The forced tag push starts no second release (GITHUB_TOKEN pushes start no workflow;
+    # develop check then uses its parent). The forced tag push starts no second release (GITHUB_TOKEN pushes start no workflow;
     # with RELEASE_PUSH_TOKEN the stamp commit's [skip ci] and the `guard` step skip it). Dry run: version only;
     # each job stamps its own workspace (no commit, no push, no tag move).
     runs-on: ubuntu-24.04
@@ -101,7 +101,7 @@ jobs:
           python3 .github/scripts/set-version.py --check "$VERSION"
           git diff --stat
           echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-      - name: Stamp, master, develop, move the tag
+      - name: Stamp, move the tag (branches move after publish)
         id: stamp
         if: github.event_name == 'push' && steps.guard.outputs.skip != 'true'
         env:
@@ -118,11 +118,11 @@ jobs:
           }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch -q --force origin "+refs/tags/$TAG:refs/tags/$TAG" "+refs/heads/master:refs/remotes/origin/master" "+refs/heads/develop:refs/remotes/origin/develop"
+          git fetch -q --force origin "+refs/tags/$TAG:refs/tags/$TAG" "+refs/heads/develop:refs/remotes/origin/develop"
           t=$(git rev-parse "$TAG^{commit}")  # where the tag is now (a re-run: the stamp commit)
           b=$t; [ "$(git log -1 --format=%s "$t")" = "release $VERSION: version stamp [skip ci]" ] && b=$t^
-          git merge-base --is-ancestor "$b" origin/master || git merge-base --is-ancestor "$b" origin/develop \
-            || { echo "::error::$TAG ($t) is on neither master nor develop: refused"; exit 1; }
+          git merge-base --is-ancestor "$b" origin/develop \
+            || { echo "::error::$TAG ($t) is not on develop: refused (releases are tagged from develop)"; exit 1; }
           git checkout -q --detach "$t"
           prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude "$TAG" "$t" 2>/dev/null || true)
           git log --no-merges --format=%s ${prev:+"$prev.."}"$t" | grep -v ': version stamp \[skip ci\]$' > "$RUNNER_TEMP/subjects" || true

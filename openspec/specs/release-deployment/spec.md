@@ -268,7 +268,7 @@ On a release tag CI SHALL build multi-arch (amd64 and arm64) images, the desktop
 - **AND** a manual start with `dry_run` false fails: only a version tag publishes
 
 ### Requirement: Tag-driven release
-Pushing a version tag `vX.Y.Z[-pre]` on a commit of `develop` (the work branch) or `master` (the release branch) SHALL be the whole release; nobody bumps a version by hand and there are no release branches. Before anything builds, the release workflow SHALL stamp the tag's version into every version location (desktop, web, server packages, lockfile entries of the workspace packages only, `__version__`, the OpenAPI contract, the production `.env` example) and add a CHANGELOG section from the commit subjects since the previous tag unless one exists, commit that as `release X.Y.Z: version stamp [skip ci]` and move the tag to the stamp commit; every later job SHALL build that commit. Only after the release is published SHALL the workflow bring `master` to the stamp commit and merge `master` back into `develop`; a failed or cancelled run MUST NOT move a branch. A stable version SHALL be published as the repository's Latest release; a pre-release MUST NOT become Latest. Only the stamp job and the final branch job may write to the repository.
+Pushing a version tag `vX.Y.Z[-pre]` on a commit of `develop` (the work branch, the only branch releases are tagged from) SHALL be the whole release; `master` only follows published releases (moved by the release workflow, never pushed to by hand, no CI); nobody bumps a version by hand and there are no release branches. Before anything builds, the release workflow SHALL stamp the tag's version into every version location (desktop, web, server packages, lockfile entries of the workspace packages only, `__version__`, the OpenAPI contract, the production `.env` example) and add a CHANGELOG section from the commit subjects since the previous tag unless one exists, commit that as `release X.Y.Z: version stamp [skip ci]` and move the tag to the stamp commit; every later job SHALL build that commit. Only after the release is published SHALL the workflow bring `master` to the stamp commit and merge `master` back into `develop`; a failed or cancelled run MUST NOT move a branch. A stable version SHALL be published as the repository's Latest release; a pre-release MUST NOT become Latest. Only the stamp job and the final branch job may write to the repository.
 
 #### Scenario: Tag to release
 - **WHEN** `v0.2.0` is pushed on a `develop` commit whose manifests say 0.1.9
@@ -284,8 +284,8 @@ Pushing a version tag `vX.Y.Z[-pre]` on a commit of `develop` (the work branch) 
 - **WHEN** `v0.3.0-rc.1` is released
 - **THEN** it is published as a prerelease and the Latest release stays the newest stable one
 
-#### Scenario: Tag outside master and develop
-- **WHEN** a version tag is pushed on a commit reachable from neither `origin/master` nor `origin/develop`
+#### Scenario: Tag outside develop
+- **WHEN** a version tag is pushed on a commit not reachable from `origin/develop` (for example a commit only on `master`)
 - **THEN** the stamp job fails, nothing is committed, pushed, built or published
 
 #### Scenario: Re-run does not double-stamp
