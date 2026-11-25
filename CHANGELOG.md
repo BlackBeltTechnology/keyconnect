@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 (2026-11-25)
+
+- release: tags only on develop (a tag on a master-only commit is refused); master only follows published releases: no CI on master pushes; spec release-deployment, docs/deploy.md
+- fix: the first catalog run on a fresh stack finds no litellm DNS name yet (LiteLLM starts after the api) and waits for it (converge) instead of failing the run until the next hour
+- fix: a LiteLLM replica that booted on the previous model map (fetched before the new map went live, not yet listening at the reload) is re-checked every 15 s for up to 10 min and reloaded (CI run 45614645718: models.dev map on the api, LiteLLM's base map on both replicas); release.yml: gh release flags as a bash array (shellcheck SC2086), ruff line length
+- release: master/develop move only after a successful publish (last job branches; a failed or cancelled run moves no branch); a stable version is published as Latest, a pre-release never; spec release-deployment
+
 ## 0.1.2 (2026-11-25)
 
 - gateway: the only source with an expired token waits (<= 10 s) for its background refresh instead of refusing the first request after an idle spell (staging: keyconnect_no_room at 10:23:56); ready = this replica's router deployment carries the new token + redis-kc expiry; specs subscription-accounts + gateway-runtime

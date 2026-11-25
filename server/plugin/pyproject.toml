@@ -1,6 +1,6 @@
 [project]
 name = "keyconnect-plugin"
-version = "0.1.2"
+version = "0.1.3"
 description = "KeyConnect hooks and routing strategy, loaded by the unmodified LiteLLM proxy."
 requires-python = ">=3.13,<3.14"
 # Installed into the LiteLLM image with --no-deps; litellm is provided by the image.
