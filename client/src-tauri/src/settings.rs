@@ -30,6 +30,28 @@ impl Settings {
             .unwrap_or_default()
     }
 
+    /// After a sign-in (or a start that read the server's checked config): remember the server, its issuer and
+    /// desktop client id, and the server as used. Other values stay (desktop-keep-login).
+    pub fn remember(&mut self, server: &str, issuer: &str, client_id: &str) {
+        self.server = Some(server.into());
+        self.issuer = Some(issuer.into());
+        self.client_id = Some(client_id.into());
+        if !self.used_servers.iter().any(|s| s == server) {
+            self.used_servers.push(server.into());
+        }
+    }
+
+    /// Issuer and client id of `server`, only when both are remembered.
+    pub fn remembered_config(&self) -> Option<(String, String)> {
+        self.issuer.clone().zip(self.client_id.clone())
+    }
+
+    /// The server changes: the previous server's issuer and client id must never be used with the new one.
+    pub fn forget_server_config(&mut self) {
+        self.issuer = None;
+        self.client_id = None;
+    }
+
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;

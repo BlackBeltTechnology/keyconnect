@@ -1,7 +1,97 @@
 //! L1 rule tests for the desktop core (tasks 12.5, 12.7, 12.8, 12.18-12.20, 12.22, 12.23, 12.26, 12.27,
 //! 12.29, 12.33, 12.36, 12.37, 12.41, 12.47). Pure functions, no network.
 
-use keyconnect_desktop::{address, config, deeplink, login, notify, sharing, tray, updates};
+use keyconnect_desktop::{
+    address, config, deeplink, login, notify, settings, sharing, tray, updates,
+};
+
+// desktop-keep-login: a sign-in remembers server, issuer, client id and the server as used (once).
+#[test]
+fn settings_remember_after_sign_in() {
+    let mut s = settings::Settings {
+        theme: Some("dark".into()),
+        last_event_id: 7,
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        s.remember(
+            "https://keyconnect.example.com",
+            "https://keyconnect.example.com/auth/realms/keyconnect",
+            "kc-desktop",
+        );
+    }
+    assert_eq!(s.server.as_deref(), Some("https://keyconnect.example.com"));
+    assert_eq!(
+        s.issuer.as_deref(),
+        Some("https://keyconnect.example.com/auth/realms/keyconnect")
+    );
+    assert_eq!(s.client_id.as_deref(), Some("kc-desktop"));
+    assert_eq!(s.used_servers, vec!["https://keyconnect.example.com"]);
+    // Other values written by other commands stay.
+    assert_eq!((s.theme.as_deref(), s.last_event_id), (Some("dark"), 7));
+    assert_eq!(
+        s.remembered_config(),
+        Some((
+            "https://keyconnect.example.com/auth/realms/keyconnect".into(),
+            "kc-desktop".into()
+        ))
+    );
+}
+
+// desktop-keep-login: changing the server forgets the previous server's issuer and client id, keeps used servers.
+#[test]
+fn settings_forget_server_config() {
+    let mut s = settings::Settings::default();
+    s.remember(
+        "https://a.example.com",
+        "https://a.example.com/auth/realms/k",
+        "kc-desktop",
+    );
+    s.forget_server_config();
+    assert_eq!((s.issuer.as_ref(), s.client_id.as_ref()), (None, None));
+    assert_eq!(s.used_servers, vec!["https://a.example.com"]);
+    assert_eq!(s.remembered_config(), None);
+    // Only one of the two values: nothing usable is remembered.
+    s.issuer = Some("https://a.example.com/auth/realms/k".into());
+    assert_eq!(s.remembered_config(), None);
+    s.issuer = None;
+    s.client_id = Some("kc-desktop".into());
+    assert_eq!(s.remembered_config(), None);
+}
+
+// desktop-keep-login: a remembered issuer passes the same checks as the config's issuer at sign-in.
+#[test]
+fn remembered_issuer_checks() {
+    let server = "https://keyconnect.example.com";
+    assert!(
+        config::check_issuer_str(server, "https://keyconnect.example.com/auth/realms/x").is_ok()
+    );
+    assert!(config::check_issuer_str(
+        "http://127.0.0.1:8080",
+        "http://127.0.0.1:8080/auth/realms/x"
+    )
+    .is_ok());
+    for bad in [
+        "https://login.other.example/auth/realms/x",
+        "https://keyconnect.example.com:8443/auth/realms/x",
+        "http://keyconnect.example.com/auth/realms/x",
+        "https://u:p@keyconnect.example.com/auth/realms/x",
+        "https://keyconnect.example.com/realms/x",
+        "not a url",
+        "",
+    ] {
+        assert!(
+            config::check_issuer_str(server, bad).is_err(),
+            "{bad} must be refused"
+        );
+    }
+    // A plain-http server that is not loopback is never accepted.
+    assert!(config::check_issuer_str(
+        "http://keyconnect.example.com",
+        "http://keyconnect.example.com/auth/realms/x"
+    )
+    .is_err());
+}
 
 // 12.41 (#E4002) Typed server address rules.
 #[test]

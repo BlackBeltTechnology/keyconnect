@@ -703,3 +703,60 @@ test("12.111 popover reloads its data every 60 s while shown, not while a sheet 
   await page.clock.runFor(6_000);
   await expect.poll(() => reads).toBe(2);
 });
+
+// desktop-keep-login: the view starts before the shell's resume finishes, so the first status says setup.
+const signedOut = { setup: true, signed_in: false, footer: "signed_out", footer_text: "Signed out", notices: [], pending_link: null };
+const step = (page: Page) => page.locator('.steps [aria-current="step"]');
+
+test("keep-login: a resumed session leaves the Sign in step for Accounts", async ({ page }) => {
+  await open(page, fixtures(), signedOut);
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  await emit(page, "kc://status", { ...signedOut, setup: false, signed_in: true, footer: "connected", footer_text: "Connected · keyconnect.example.com" });
+  await expect(page.getByText("Claude Max", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toHaveCount(0);
+  await expect(new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze().then((r) => r.violations)).resolves.toEqual([]);
+});
+
+test("keep-login: signed in but setup not finished continues at Notifications", async ({ page }) => {
+  await open(page, fixtures(), { ...signedOut, signed_in: true });
+  await expect(step(page)).toContainText("Notifications");
+  await expect(page.getByRole("heading", { name: "What should notify you?" })).toBeVisible();
+});
+
+test("keep-login: resume after the first status moves Sign in on to Notifications", async ({ page }) => {
+  await open(page, fixtures(), signedOut);
+  await expect(step(page)).toContainText("Sign in");
+  await emit(page, "kc://status", { ...signedOut, signed_in: true });
+  await expect(step(page)).toContainText("Notifications");
+});
+
+test("keep-login: no session keeps the Sign in step with the keychain notice", async ({ page }) => {
+  const notice = "Sign-in could not be read from the keychain. Sign in again.";
+  await open(page, fixtures(), { ...signedOut, notices: [notice] });
+  await expect(step(page)).toContainText("Sign in");
+  await expect(page.getByRole("status").filter({ hasText: notice })).toBeVisible();
+  await expect(new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze().then((r) => r.violations)).resolves.toEqual([]);
+});
+
+test("keep-login: status pushes never move a rerun of setup", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await open(page, fixtures(), { setup: false, signed_in: true });
+  await expect(page.getByText("Claude Max", { exact: true })).toBeVisible();
+  // Run setup again while signed in: the wizard starts at Server and stays there on footer updates.
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: /Run setup again/ }).click();
+  await emit(page, "kc://status", { ...signedOut, signed_in: true, footer: "connected" });
+  await expect(step(page)).toContainText("Server");
+  await emit(page, "kc://status", { ...signedOut, signed_in: true, footer: "reconnecting" });
+  await expect(step(page)).toContainText("Server");
+});
+
+test("keep-login: the sign-in in progress is not interrupted by its own status push", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { sign_in: () => new Promise(() => {}) }; });
+  await open(page, fixtures(), signedOut);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Finish in your browser" })).toBeVisible();
+  await emit(page, "kc://status", { ...signedOut, signed_in: true });
+  await expect(page.getByRole("heading", { name: "Finish in your browser" })).toBeVisible();
+});

@@ -485,3 +485,21 @@ async fn loopback_done_page_is_a_styled_self_contained_page() {
     assert!(body.contains("KeyConnect comes back on its own"));
     assert!(!body.contains("<script") && !body.contains("http://") && !body.contains("https://"));
 }
+
+// desktop-keep-login: the remembered server values survive a save and a load (the next start reads them).
+#[test]
+fn remembered_server_values_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut s = settings::Settings::default();
+    s.remember(
+        "https://keyconnect.example.com",
+        "https://keyconnect.example.com/auth/realms/keyconnect",
+        "kc-desktop",
+    );
+    s.save(&path).unwrap();
+    let back = settings::Settings::load(&path);
+    assert_eq!(back, s);
+    assert!(back.remembered_config().is_some());
+    assert_eq!(back.used_servers, vec!["https://keyconnect.example.com"]);
+}

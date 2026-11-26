@@ -10,6 +10,7 @@ use tokio::time::{Duration, Instant};
 
 pub const NOT_REMEMBERED: &str =
     "Sign-in cannot be remembered on this computer. You will sign in at each start.";
+pub const KEYCHAIN_UNREADABLE: &str = "Sign-in could not be read from the keychain. Sign in again.";
 const KEYCHAIN_SERVICE: &str = "com.keyconnect.desktop";
 /// Refresh this long before the access token expires.
 const SKEW: Duration = Duration::from_secs(20);
@@ -88,6 +89,16 @@ impl Tokens {
     /// `key` names the keychain entry (the server origin). A stored refresh token is picked up.
     pub fn new(oidc: Oidc, store: Arc<dyn SecretStore>, key: &str) -> Self {
         let refresh = store.get(key).ok().flatten();
+        Self::with_refresh(oidc, store, key, refresh)
+    }
+
+    /// Like `new` with the refresh token already read from `store` (resume reads it once, before discovery).
+    pub fn with_refresh(
+        oidc: Oidc,
+        store: Arc<dyn SecretStore>,
+        key: &str,
+        refresh: Option<String>,
+    ) -> Self {
         let remembered = AtomicBool::new(true);
         Tokens {
             oidc,

@@ -150,15 +150,16 @@ async fn main() {
             }
             // App start with the stored session (`session::resume`, as the shell does at launch).
             "restart" => {
-                let (issuer, client) = (s("issuer"), s("client_id"));
-                let resumed = session::resume(&server, &issuer, &client, store.clone()).await;
+                let remembered = Some((s("issuer"), s("client_id")));
+                let resumed = session::resume(&server, remembered, store.clone()).await;
                 out(match resumed {
-                    Some(r) => {
+                    session::ResumeOutcome::Resumed(r) => {
                         let must_update = r.must_update;
                         *conn.lock().await = Some(r.conn);
                         json!({"ok": true, "must_update": must_update, "version": keyconnect_desktop::app_version()})
                     }
-                    None => json!({"error": "signed_out"}),
+                    session::ResumeOutcome::NeedsSignIn { .. } => json!({"error": "signed_out"}),
+                    session::ResumeOutcome::Mismatch => json!({"error": "mismatch"}),
                 })
             }
             "provider_login" => {

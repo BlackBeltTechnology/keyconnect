@@ -63,6 +63,8 @@ fn save(s: &Shared) {
 #[derive(Serialize)]
 struct Status {
     setup: bool,
+    /// A session is connected (the wizard then continues after its Sign in step).
+    signed_in: bool,
     server: Option<String>,
     host: String,
     footer: Footer,
@@ -109,6 +111,7 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
     });
     Status {
         setup: s.conn.is_none() || !s.settings.setup_done,
+        signed_in: s.conn.is_some(),
         server: s.settings.server.clone(),
         footer_text: events::footer_text(footer, &host),
         host,
@@ -475,20 +478,41 @@ fn on_menu(app: &AppHandle, id: &str) {
 /// Build the connection from the remembered server and keychain token (app start).
 async fn resume(app: &AppHandle) {
     let shell = app.state::<Shell>().inner().clone();
-    let (server, issuer, client_id) = {
+    let (server, remembered) = {
         let s = shell.lock().await;
-        (
-            s.settings.server.clone(),
-            s.settings.issuer.clone(),
-            s.settings.client_id.clone(),
-        )
+        (s.settings.server.clone(), s.settings.remembered_config())
     };
-    let (Some(server), Some(issuer), Some(client_id)) = (server, issuer, client_id) else {
+    let Some(server) = server else {
         return;
     };
-    let Some(r) = session::resume(&server, &issuer, &client_id, store()).await else {
-        return;
+    let r = match session::resume(&server, remembered, store()).await {
+        session::ResumeOutcome::Resumed(r) => r,
+        session::ResumeOutcome::NeedsSignIn {
+            keychain_unreadable,
+        } => {
+            if keychain_unreadable {
+                shell
+                    .lock()
+                    .await
+                    .notices
+                    .push(tokens::KEYCHAIN_UNREADABLE.into());
+                push_status(app).await;
+            }
+            return;
+        }
+        session::ResumeOutcome::Mismatch => {
+            shell
+                .lock()
+                .await
+                .notices
+                .push(config::VERSION_MISMATCH.into());
+            push_status(app).await;
+            return;
+        }
     };
+    if let Some(cfg) = &r.remember {
+        remember_server(app, &server, cfg).await;
+    }
     attach(
         app,
         Conn {
@@ -499,6 +523,18 @@ async fn resume(app: &AppHandle) {
         },
     )
     .await;
+}
+
+/// Remember `server`'s checked issuer and client id under a fresh lock, only if the server did not change
+/// meanwhile (a link can change it during a minutes-long browser sign-in).
+async fn remember_server(app: &AppHandle, server: &str, cfg: &crate::api::PublicConfig) {
+    let shell = app.state::<Shell>().inner().clone();
+    let mut s = shell.lock().await;
+    if s.settings.server.as_deref() == Some(server) {
+        s.settings
+            .remember(server, &cfg.issuer, &cfg.desktop_client_id);
+        save(&s);
+    }
 }
 
 /// Make `conn` current: start the event stream, load asks and notification switches, check for updates.
@@ -840,12 +876,8 @@ async fn check_server(
         ConnectError::Mismatch => config::VERSION_MISMATCH.to_string(),
     })?;
     let mut s = shell.lock().await;
-    s.settings.server = Some(server.clone());
-    s.settings.issuer = Some(d.config.issuer.clone());
-    s.settings.client_id = Some(d.config.desktop_client_id.clone());
-    if !s.settings.used_servers.contains(&server) {
-        s.settings.used_servers.push(server.clone());
-    }
+    s.settings
+        .remember(&server, &d.config.issuer, &d.config.desktop_client_id);
     save(&s);
     drop(s);
     push_status(&app).await;
@@ -892,6 +924,10 @@ async fn sign_in(app: AppHandle, shell: State<'_, Shell>) -> Result<(), String> 
             .await
             .notices
             .push(tokens::NOT_REMEMBERED.into());
+    }
+    remember_server(&app, &server, &d.config).await;
+    if let Some(old) = c.replaced {
+        session::retry_revoke(c.tokens.oidc().clone(), old, Duration::from_secs(60));
     }
     if d.must_update {
         c.api.set_must_update();
@@ -1080,6 +1116,9 @@ async fn answer_link(app: AppHandle, shell: State<'_, Shell>, yes: bool) -> Resu
         }
         {
             let mut s = shell.lock().await;
+            if s.settings.server.as_deref() != Some(server.as_str()) {
+                s.settings.forget_server_config();
+            }
             s.settings.server = Some(server);
             s.settings.setup_done = false;
             save(&s);
@@ -1115,6 +1154,9 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
                 deeplink::Next::Nothing => {}
                 deeplink::Next::Connect => {
                     let mut s = shell.lock().await;
+                    if s.settings.server.as_deref() != Some(server.as_str()) {
+                        s.settings.forget_server_config();
+                    }
                     s.settings.server = Some(server);
                     save(&s);
                     drop(s);

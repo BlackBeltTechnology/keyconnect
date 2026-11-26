@@ -25,7 +25,12 @@ pub fn check(server: &str, body: &[u8]) -> Result<PublicConfig, ConfigError> {
 
 /// The issuer must be `https://<same host[:port]>/auth/...`.
 pub fn check_issuer(server: &str, cfg: &PublicConfig) -> Result<(), ConfigError> {
-    let issuer = Url::parse(&cfg.issuer).map_err(|_| ConfigError::Issuer)?;
+    check_issuer_str(server, &cfg.issuer)
+}
+
+/// Same check for an issuer remembered in the settings file (desktop-keep-login).
+pub fn check_issuer_str(server: &str, issuer: &str) -> Result<(), ConfigError> {
+    let issuer = Url::parse(issuer).map_err(|_| ConfigError::Issuer)?;
     let server = Url::parse(server).map_err(|_| ConfigError::Issuer)?;
     // https only; plain http is accepted for a loopback server (local dev and test stacks), never typed by users
     // (`address::normalise` refuses http).

@@ -53,39 +53,82 @@ pub enum SignInError {
 pub struct Connected {
     pub api: Arc<Api>,
     pub tokens: Arc<Tokens>,
+    /// The session this sign-in replaced, when revoking it failed: retry with `retry_revoke`.
+    pub replaced: Option<String>,
 }
 
 pub struct Resumed {
     pub conn: Connected,
     pub must_update: bool,
     pub features: Vec<String>,
+    /// The server's checked config when its issuer or client id differ from the remembered ones: remember it.
+    pub remember: Option<PublicConfig>,
 }
 
-/// App start with a stored session: re-read the server's config, and below `minAppVersion` latch the client to
-/// must-update so it makes no `/api/app/*` call. `None` without a stored session.
+pub enum ResumeOutcome {
+    Resumed(Box<Resumed>),
+    /// Show the sign-in step for the same server; a stored token is kept.
+    NeedsSignIn {
+        keychain_unreadable: bool,
+    },
+    /// Different API major: "Your server and app versions don't match"; the stored token is kept.
+    Mismatch,
+}
+
+/// App start (desktop-keep-login): read the stored session, then the server's config once. A remembered
+/// issuer is used only if it passes the sign-in checks; the readable config's values win and are returned in
+/// `remember` when they differ. Below `minAppVersion` the client is latched to must-update (no `/api/app/*`).
+/// With the server unreachable the session resumes on valid remembered values, else asks for sign-in.
 pub async fn resume(
     server: &str,
-    issuer: &str,
-    client_id: &str,
+    remembered: Option<(String, String)>,
     store: Arc<dyn SecretStore>,
-) -> Option<Resumed> {
-    let tokens = Arc::new(Tokens::new(Oidc::new(issuer, client_id), store, server));
-    if !tokens.has_session().await {
-        return None;
-    }
-    let (must_update, features) = match discover(server).await {
-        Ok(d) => (d.must_update, d.config.features),
-        Err(_) => (false, vec![]),
+) -> ResumeOutcome {
+    let refresh = match store.get(server) {
+        Ok(Some(r)) => r,
+        Ok(None) => {
+            return ResumeOutcome::NeedsSignIn {
+                keychain_unreadable: false,
+            }
+        }
+        Err(_) => {
+            return ResumeOutcome::NeedsSignIn {
+                keychain_unreadable: true,
+            }
+        }
     };
+    let remembered = remembered.filter(|(i, _)| config::check_issuer_str(server, i).is_ok());
+    let (issuer, client_id, must_update, features, remember) =
+        match (discover(server).await, remembered) {
+            (Err(ConnectError::Mismatch), _) => return ResumeOutcome::Mismatch,
+            (Ok(d), r) => {
+                let pair = (d.config.issuer.clone(), d.config.desktop_client_id.clone());
+                let remember = (r.as_ref() != Some(&pair)).then(|| d.config.clone());
+                (pair.0, pair.1, d.must_update, d.config.features, remember)
+            }
+            (Err(ConnectError::Unusable), Some((i, c))) => (i, c, false, vec![], None),
+            (Err(ConnectError::Unusable), None) => {
+                return ResumeOutcome::NeedsSignIn {
+                    keychain_unreadable: false,
+                }
+            }
+        };
+    let oidc = Oidc::new(&issuer, &client_id);
+    let tokens = Arc::new(Tokens::with_refresh(oidc, store, server, Some(refresh)));
     let api = Arc::new(Api::new(server, Some(tokens.clone())));
     if must_update {
         api.set_must_update();
     }
-    Some(Resumed {
-        conn: Connected { api, tokens },
+    ResumeOutcome::Resumed(Box::new(Resumed {
+        conn: Connected {
+            api,
+            tokens,
+            replaced: None,
+        },
         must_update,
         features,
-    })
+        remember,
+    }))
 }
 
 /// Authorization code + PKCE in the system browser, redirect to `http://127.0.0.1:<port>/callback`.
@@ -98,6 +141,7 @@ pub async fn sign_in(
     open_browser: impl FnOnce(String) -> Result<(), String>,
 ) -> Result<Connected, SignInError> {
     let oidc = Oidc::new(&cfg.issuer, &cfg.desktop_client_id);
+    let old = store.get(server).ok().flatten();
     let pkce = oidc::pkce();
     let state = oidc::random_token();
     let lb = loopback::bind(0)
@@ -123,8 +167,16 @@ pub async fn sign_in(
             OidcError::Refused => SignInError::Refused,
             OidcError::Network(e) => SignInError::Network(e),
         })?;
-    let tokens = Arc::new(Tokens::new(oidc, store, server));
+    let new_refresh = t.refresh_token.clone();
+    let tokens = Arc::new(Tokens::new(oidc.clone(), store, server));
     tokens.signed_in(t).await;
+    // The replaced offline session is revoked (Keycloak revokes per session), so repeated sign-ins leave none.
+    let mut replaced = None;
+    if let Some(old) = old.filter(|o| Some(o) != new_refresh.as_ref()) {
+        if oidc.revoke(&old).await.is_err() {
+            replaced = Some(old);
+        }
+    }
     let api = Arc::new(Api::new(server, Some(tokens.clone())));
     // The server shows the label in the web client's devices list. Best effort: sign-in stands without it.
     let _ = api
@@ -133,7 +185,27 @@ pub async fn sign_in(
             app_version: app_version().into(),
         })
         .await;
-    Ok(Connected { api, tokens })
+    Ok(Connected {
+        api,
+        tokens,
+        replaced,
+    })
+}
+
+/// Revoke `refresh` every `every` until the server accepts it ("Sign out while offline").
+pub fn retry_revoke(
+    oidc: Oidc,
+    refresh: String,
+    every: Duration,
+) -> JoinHandle<Result<(), OidcError>> {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(every).await;
+            if oidc.revoke(&refresh).await.is_ok() {
+                return Ok(());
+            }
+        }
+    })
 }
 
 /// Forget tokens locally at once; revoke the offline session now, or keep retrying in the background while
@@ -148,13 +220,6 @@ pub async fn sign_out(
     let oidc = tokens.oidc().clone();
     match oidc.revoke(&refresh).await {
         Ok(()) => None,
-        Err(_) => Some(tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(retry_every).await;
-                if oidc.revoke(&refresh).await.is_ok() {
-                    return Ok(());
-                }
-            }
-        })),
+        Err(_) => Some(retry_revoke(oidc, refresh, retry_every)),
     }
 }

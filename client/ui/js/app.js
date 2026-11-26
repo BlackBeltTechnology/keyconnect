@@ -119,7 +119,7 @@ function setup() {
       : html`<h1>Connect to your server</h1><p class="muted">Easiest: on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>
       <label class="field"><span class="label">Or enter the server address</span><input class="input" id="server-addr" placeholder="https://keyconnect.your-company.tld" aria-label="Server address" autocomplete="url"></label>${err}`,
     () => waiting ? html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Your company sign-in (Keycloak) opened in the browser.</p>`
-      : html`<h1>Sign in</h1><p class="muted">Opens your company sign-in (Keycloak) in the browser. The app never sees your password.</p>${err}`,
+      : html`<h1>Sign in</h1><p class="muted">Opens your company sign-in (Keycloak) in the browser. The app never sees your password.</p>${err}${notices()}`,
     () => html`<h1>What should notify you?</h1><div class="card u-px3">${PREFS.map(([k, l, s]) => sw(k, l, s))}</div>`,
     () => html`<h1>Runs in the background</h1><p class="muted">KeyConnect lives in the menu bar (system tray on Windows and Linux). Click the icon for quick actions. Tools connect through <b>API access</b> on the website, not through this app.</p>
       <div class="card u-px3">${sw("autostart", "Open at login", "", "autostart")}</div>`,
@@ -431,7 +431,11 @@ async function load() {
 async function applyStatus(s) {
   const was = state.status;
   state.status = s;
+  // The stored session came back after start (desktop-keep-login): leave the Sign in step it was waiting on.
+  const resumed = s.signed_in && !was?.signed_in && state.screen === "setup" && state.signin !== "waiting";
   if (s.setup && state.screen !== "setup") { state.screen = "setup"; state.step = s.pending_link || !s.server ? 0 : was ? 1 : 0; }
+  else if (resumed && !s.setup) { state.screen = "accounts"; state.step = 0; render(); return load(); }
+  else if (resumed && state.step <= 1) state.step = 2;
   render();
 }
 
@@ -680,5 +684,5 @@ fetch("vendor/icons.svg").then((r) => r.text()).then(async (svg) => {
   if (s.theme && s.theme !== "system" && !localStorage.getItem("kc-app-theme-pref")) state.theme = s.theme;
   state.status = s;
   placed(s.placed);
-  if (s.setup) { state.screen = "setup"; state.step = s.server && !s.pending_link ? 1 : 0; render(); } else await load();
+  if (s.setup) { state.screen = "setup"; state.step = s.signed_in ? 2 : s.server && !s.pending_link ? 1 : 0; render(); } else await load();
 });
