@@ -69,6 +69,6 @@ issuer that fails the sign-in checks; no stale issuer after a server change; no 
 
 ## Migration Plan
 
-No data migration; the settings file gains values on the next sign-in or start. Rolling back to 0.1.3 keeps
+No data migration; the settings file gains values on the next sign-in or start. Rolling back to the previous release keeps
 working: the old app reads the now-filled issuer and client id and resumes (an old link to another server
 reintroduces the old stale-issuer bug only in the old binary).

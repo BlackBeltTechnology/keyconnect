@@ -36,7 +36,9 @@ test("5.58 F101 admin: no gateway./kcadmin. links on any sidebar route; /admin r
 test("5.59 F103 admin without a group: me -> All groups -> group -> me; final state equals the first visit", async ({ page }) => {
   await mockApi(page, { me: { is_admin: true, group: null, group_state: "none" } });
   await page.goto("/metrics");
-  const first = await page.locator("main").innerText();
+  // "Updated hh:mm" follows the clock; a minute can roll over during the test (CI run 45835023514).
+  const text = async () => (await page.locator("main").innerText()).replace(/Updated \d{1,2}:\d{2}/g, "Updated <time>");
+  const first = await text();
   await expect(page.getByText("You have no group")).toBeVisible();
   await scopes(page).filter({ hasText: "All groups" }).click();
   await expect(page.getByText("You have no group")).toHaveCount(0);
@@ -45,7 +47,7 @@ test("5.59 F103 admin without a group: me -> All groups -> group -> me; final st
   await expect(page.getByText("You have no group")).toBeVisible();
   await scopes(page).filter({ hasText: /^Me$/ }).click();
   await expect(page.getByText("You have no group")).toBeVisible();
-  expect(await page.locator("main").innerText()).toBe(first);
+  expect(await text()).toBe(first);
 });
 
 test("5.67 F316 admin in two groups: All groups renders data, My group says needs exactly one group", async ({ page }) => {
