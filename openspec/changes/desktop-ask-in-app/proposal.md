@@ -27,6 +27,8 @@ Mockups (dark and light, with every text cut listed): `mockups/ask-in-app/index.
   this <window>" with Ask and dismiss (until the next window), and the app sends one notification per window ("<N>% left
   this <window>" / "Ask someone in <group>?") and one when nothing before the spare tokens is left ("Out of tokens" /
   "Using the group's spare tokens."), behind a new notification switch "Running low" (mockup 1, 2, 4).
+- **Big teams**: lists show the 3 with the most room plus "See all <N>" / "<N> more"; the picker sorts by room and scrolls (mockup M1-M3).
+- **More than one team**: one team per person stays; the app explains "You're in more than one team" instead of failing with 403s (mockup M4).
 - **Less text**: the cuts listed in mockup row T and per screen (queue line, ask and answer hints, sharing line,
   sign-in text).
 - **Server**: `GET /api/app/queue` also returns the spare tokens' accounts with the room each leaves for the caller's

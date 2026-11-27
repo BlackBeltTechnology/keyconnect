@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="styles/app.css">
 <link rel="stylesheet" href="styles/desktop.css">
 <link rel="stylesheet" href="mock.css">
-<link rel="stylesheet" href="ask.css?v=5">
+<link rel="stylesheet" href="ask.css?v=8">
 </head>
 <body>
 <div class="topbar"><h1>Asking in the app, less text. Bob is in team and has no account; Ben shares Claude1.</h1><a href="v1.html">First version (more text)</a></div>
@@ -182,66 +182,71 @@
   </div>
 </template>
 
-<template data-n="G3" data-title="Add a group account to your queue" data-tag="Decision: new queue item"
-  data-cut="(no way today, only an ask that becomes a gift)|Add to queue on each group account;Group's spare tokens always last, one block|Claude1 · Ben · Group is its own item, movable">
+
+
+
+
+
+
+
+
+<template data-n="M1" data-title="Big team: Asks tab shows the top 3" data-tag="23 shared accounts"
+  data-cut="Every shared account as a card (23 cards)|The 3 with the most room;(nothing)|See all 23 (opens the picker)">
   <div class="window popover app mock">
     <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
-    <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
+    <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="false">Accounts</button><button class="tab" role="tab" aria-selected="true">Asks</button></div>
     <main class="body">
-      <div class="section"><div class="section-head"><h2>Your queue</h2></div>
-        <div class="card chain"><ol aria-label="Your queue">
-          <li><span class="n">1</span><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben · group</span></span><button type="button" class="btn ghost sm icon-only" aria-label="Move Claude1 down"><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></li>
-          <li><span class="n">2</span><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="title u-block">Claude Pro</span><span class="sub">Yours</span></span><button type="button" class="btn ghost sm icon-only" aria-label="Move Claude Pro up"><svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></button></li>
-          <li class="last"><span class="n">3</span><span class="logo" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg></span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">The rest</span></span></li>
-        </ol></div></div>
-      <div class="section"><div class="section-head"><h2>Shared in team</h2></div>
-        <div class="card"><div class="row"><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben · 54%</span></span><span class="badge ok"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>In queue</span></div></div>
-        <div class="card"><div class="row"><span class="logo" aria-hidden="true">GP</span><span class="grow"><span class="title u-block">GPT Team</span><span class="sub">Kenji · 30%</span></span><button type="button" class="btn sm"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add to queue</button></div></div>
-      </div>
+      <div class="section"><div class="section-head"><h2>Ask someone in team</h2><button type="button" class="btn ghost sm"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Ask</button></div>
+        <div class="card"><div class="row"><span class="logo" aria-hidden="true">CM</span><span class="grow"><span class="title u-block">Claude Max</span><span class="sub">Ben · 54%</span></span><button type="button" class="btn sm">Ask</button></div></div><div class="card"><div class="row"><span class="logo" aria-hidden="true">C</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ana · 48%</span></span><button type="button" class="btn sm">Ask</button></div></div><div class="card"><div class="row"><span class="logo" aria-hidden="true">GT</span><span class="grow"><span class="title u-block">GPT Team</span><span class="sub">Kenji · 41%</span></span><button type="button" class="btn sm">Ask</button></div></div>
+        <button type="button" class="btn ghost sm see-all">See all 23</button></div>
     </main>
     <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
   </div>
 </template>
 
+<template data-n="M2" data-title="Big team: the picker scrolls, most room first" data-tag="23 shared accounts"
+  data-cut="Owner only in the subtitle|Owner · % left for you to ask;(unsorted)|Most room first, signed out last;(fixed height)|Grid scrolls inside the sheet, search stays on top">
+  <div class="window flat mock-sheet"><div class="sheetlike tall">
+    <div class="sheet-head"><h2>Ask for tokens</h2><button type="button" class="btn ghost icon-only" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <label class="field"><span class="label">Search accounts</span><input class="input" type="search" placeholder="Account, owner or provider" autocomplete="off" data-q></label>
+    <div class="field scroll" role="group" aria-label="Shared with you"><h3 class="label">Shared with you · 23</h3>
+      <div class="provider-pick"><button type="button" data-pick data-terms="claude"><span class="logo" aria-hidden="true">CM</span><span class="grow"><span class="u-block">Claude Max</span><span class="sub">Ben · 54%</span></span></button><button type="button" data-pick data-terms="claude"><span class="logo" aria-hidden="true">C</span><span class="grow"><span class="u-block">Claude1</span><span class="sub">Ana · 48%</span></span></button><button type="button" data-pick data-terms="chatgpt"><span class="logo" aria-hidden="true">GT</span><span class="grow"><span class="u-block">GPT Team</span><span class="sub">Kenji · 41%</span></span></button><button type="button" data-pick data-terms="claude"><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="u-block">Claude Pro</span><span class="sub">Tomás · 33%</span></span></button><button type="button" data-pick data-terms="gemini"><span class="logo" aria-hidden="true">G</span><span class="grow"><span class="u-block">Gemini</span><span class="sub">Kenji · 30%</span></span></button><button type="button" data-pick data-terms="github copilot"><span class="logo" aria-hidden="true">C</span><span class="grow"><span class="u-block">Copilot</span><span class="sub">Priya · 27%</span></span></button><button type="button" data-pick data-terms="claude"><span class="logo" aria-hidden="true">CW</span><span class="grow"><span class="u-block">Claude Work</span><span class="sub">Mei · 22%</span></span></button><button type="button" data-pick data-terms="chatgpt"><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="u-block">ChatGPT Plus</span><span class="sub">Lars · 19%</span></span></button><button type="button" data-pick data-terms="glm"><span class="logo" aria-hidden="true">GC</span><span class="grow"><span class="u-block">GLM Coding Plan</span><span class="sub">Sven · 15%</span></span></button><button type="button" data-pick data-terms="gemini"><span class="logo" aria-hidden="true">GU</span><span class="grow"><span class="u-block">Gemini Ultra</span><span class="sub">Noor · 12%</span></span></button><button type="button" data-pick data-terms="claude"><span class="logo" aria-hidden="true">CT</span><span class="grow"><span class="u-block">Claude Team</span><span class="sub">Iva · 9%</span></span></button><button type="button" data-pick data-terms="chatgpt"><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="u-block">ChatGPT Pro</span><span class="sub">Omar · 6%</span></span></button><button type="button" data-pick data-terms="github copilot" disabled><span class="logo" aria-hidden="true">CB</span><span class="grow"><span class="u-block">Copilot Biz</span><span class="sub">Eva · signed out</span></span></button></div></div>
+    <p class="hint" role="status" data-none hidden>No shared account matches</p>
+  </div></div>
+</template>
 
-<template data-n="G4" data-title="Move the whole pool" data-tag="Option 3"
-  data-cut="Group's spare tokens always last|Group's spare tokens moves like any item;(no per-account choice)|Still one block: you can't pick Claude1 over GPT Team">
+<template data-n="M3" data-title="Big team: spare tokens show the top 3" data-tag="23 shared accounts"
+  data-cut="Every account in the pool|The 3 with the most room;(nothing)|20 more (opens the same list, read-only)">
   <div class="window popover app mock">
     <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
     <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
     <main class="body">
       <div class="section"><div class="section-head"><h2>Your queue</h2></div>
         <div class="card chain"><ol aria-label="Your queue">
-          <li class="open"><span class="n">1</span><span class="logo" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg></span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">2 accounts</span></span><button type="button" class="btn ghost sm icon-only" aria-label="Move group's spare tokens down"><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></li>
+          <li><span class="n">1</span><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="title u-block">Claude Pro</span><span class="sub">Your account</span></span></li>
+          <li class="last open"><span class="n">2</span><span class="logo" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg></span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">23 accounts</span></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></li>
         </ol>
-        <ul class="pool" aria-label="In the group's spare tokens">
-          <li><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben</span></span><span class="free"><b>54%</b><span class="sub">for team</span></span></li>
-          <li><span class="logo" aria-hidden="true">GP</span><span class="grow"><span class="title u-block">GPT Team</span><span class="sub">Kenji</span></span><span class="free"><b>30%</b><span class="sub">for team</span></span></li>
-        </ul>
-        <ol class="cont" aria-label="Your queue, continued">
-          <li><span class="n">2</span><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="title u-block">Claude Pro</span><span class="sub">Yours</span></span><button type="button" class="btn ghost sm icon-only" aria-label="Move Claude Pro up"><svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></button></li>
-        </ol></div></div>
+        <ul class="pool" aria-label="In the group's spare tokens"><li><span class="logo" aria-hidden="true">CM</span><span class="grow"><span class="title u-block">Claude Max</span><span class="sub">Ben</span></span><span class="free"><b>54%</b><span class="sub">for team</span></span></li><li><span class="logo" aria-hidden="true">C</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ana</span></span><span class="free"><b>48%</b><span class="sub">for team</span></span></li><li><span class="logo" aria-hidden="true">GT</span><span class="grow"><span class="title u-block">GPT Team</span><span class="sub">Kenji</span></span><span class="free"><b>41%</b><span class="sub">for team</span></span></li><li class="more"><button type="button" class="btn ghost sm">20 more</button></li></ul></div></div>
     </main>
     <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
   </div>
 </template>
 
-<section class="rec">
-  <h2>The three options side by side</h2>
-  <table class="cmp">
-    <thead><tr><th></th><th>1. Show the pool (G1 + G2)</th><th>2. + Add to queue (G3)</th><th>3. + Move the pool (G4)</th></tr></thead>
-    <tbody>
-      <tr><th>See which accounts you can use</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
-      <tr><th>Bob sees he can use Claude1</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
-      <tr><th>Use the team's Claude1 before your own account</th><td>No</td><td>Yes, just Claude1</td><td>Yes, but the whole pool</td></tr>
-      <tr><th>Pick Claude1 over GPT Team</th><td>No (most room wins)</td><td>Yes</td><td>No</td></tr>
-      <tr><th>Owner's limit and fair split still apply</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
-      <tr><th>What changes</th><td>Desktop app</td><td>Server queue + routing + desktop</td><td>Server reorder rule + desktop</td></tr>
-      <tr><th>Risk</th><td>None new</td><td>A new queue item kind; conversations stay pinned to their account as today</td><td>People drain the group before their own subscription</td></tr>
-    </tbody>
-  </table>
-  <p>My pick: <b>1 now</b> (it closes the hidden part, desktop only), <b>2 next</b> as its own change. I'd skip 3: it encourages using the group first without letting you choose which account.</p>
-</section>
+
+<template data-n="M4" data-title="In more than one team" data-tag="Gap: errors today"
+  data-cut="(403 errors, nothing explained)|You're in more than one team / Sharing is off until your admin keeps you in one.;(ask list, queue)|Hidden: no asking, no spare tokens;Group 60% (own account)|Paused">
+  <div class="window popover app mock">
+    <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+    <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
+    <main class="body">
+      <div class="card notice low" role="status"><svg class="icon" aria-hidden="true"><use href="#i-alert-triangle"/></svg>
+        <span class="grow"><b class="u-block">You're in more than one team</b><span class="sub">Sharing is off until your admin keeps you in one.</span></span></div>
+      <div class="section"><div class="section-head"><h2>Your accounts</h2></div>
+        <div class="card"><div class="row"><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Only you</span></span><span class="badge">Paused</span></div></div></div>
+    </main>
+    <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+  </div>
+</template>
 
 <section class="rec">
   <h2>Rule I used</h2>
@@ -253,6 +258,6 @@
   </ol>
 </section>
 
-<script src="ask.js?v=5"></script>
+<script src="ask.js?v=7"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 # Design
 
-Mockups: `mockups/ask-in-app/index.html` (accepted: A, +1, +2, 0, 1, 2, 4, G1, G2, T; each in dark and light with
+Mockups: `mockups/ask-in-app/index.html` (accepted: A, +1, +2, 0, 1, 2, 4, G1, G2, M1-M4, T; each in dark and light with
 the text cut beside it), `mockups/ask-in-app/v1.html` (first version, all ideas incl. B, 3, G3, G4 not taken).
 
 ## Context
@@ -45,7 +45,9 @@ quota or gift rules; the web client (asking stays desktop-only).
    list gain "Running low".
 5. **Asks tab layout.** Sections in order: "Ask someone in <group>" (with "+ Ask"), "People asking you", "You
    asked"; the last two hidden while empty. The Accounts tab loses the ask list.
-6. **Text cuts** exactly as listed in the mockups' "Text cut" columns (row T and each screen).
+6. **Big teams.** Lists show the 3 with the most room; the picker carries everything (sorted by room, scrolling grid, count in the heading). The spare tokens' "<N> more" opens the same picker sheet read-only. Sorting uses the `left_pct` the server already returns (askable: room to ask; spare: room for the group).
+7. **One team per person stays.** For `group_state` `none`/`many` (from `/api/app/me`) the view renders the notice and skips the group routes, so no 403 reaches the user. Several teams per person is out of scope (own change if ever wanted).
+8. **Text cuts** exactly as listed in the mockups' "Text cut" columns (row T and each screen).
 
 ## Risks / Trade-offs
 

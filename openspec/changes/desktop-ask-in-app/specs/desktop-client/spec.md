@@ -68,6 +68,29 @@ Under the notification type "Running low" (on by default) the app SHALL send at 
 - **WHEN** "Running low" is off
 - **THEN** the banner still shows but no notification is sent
 
+### Requirement: Big teams show the top three
+The Asks tab list and the opened spare tokens SHALL show at most the 3 accounts with the most room, followed by "See all <N>" (opens the ask picker) or "<N> more" (opens the full spare tokens list, read-only, with the same search). The picker SHALL sort accounts by room, most first, unavailable ones last, show the owner and the percent as the subtitle ("Ben · 54%"), count them in its heading ("Shared with you · 23") and scroll its grid under the fixed search field.
+
+#### Scenario: 23 shared accounts
+- **WHEN** the user's team shares 23 accounts
+- **THEN** the Asks tab shows the 3 with the most room and "See all 23"
+- **AND** the picker lists all 23, most room first, under "Shared with you · 23"
+
+#### Scenario: Spare tokens in a big team
+- **WHEN** the spare tokens hold 23 accounts
+- **THEN** opening them shows 3 and "20 more"
+
+### Requirement: More than one team
+When the user is in no team or in more than one, the app SHALL show on Accounts "You're in more than one team" (or "You're not in a team") / "Sharing is off until your admin keeps you in one.", hide asking, the queue and the spare tokens, and show own accounts as Paused; it MUST NOT show the server's 403 errors.
+
+#### Scenario: Two teams
+- **WHEN** an admin adds Bob to a second team
+- **THEN** Bob's app shows "You're in more than one team" and no Ask buttons, queue or spare tokens
+
+#### Scenario: Back to one team
+- **WHEN** the admin removes Bob from the second team
+- **THEN** after the next refresh the notice is gone and asking is available again
+
 ## MODIFIED Requirements
 
 ### Requirement: Your accounts

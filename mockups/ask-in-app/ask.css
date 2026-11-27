@@ -40,7 +40,7 @@
 @media (max-width: 1100px) { .pair { grid-template-columns: 1fr; } }
 .pair > * { min-width: 0; }
 .themed > .window { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
-.themed .window.mock { height: 480px; }
+.themed .window.mock { height: 540px; }
 /* desktop.css locks the popover page; a mockup page must scroll. */
 html, body { height: auto; overflow: auto; }
 body { background: var(--bg); }
@@ -59,3 +59,7 @@ body { background: var(--bg); }
 .provider-pick button .grow { min-width: 0; line-height: 1.25; }
 .provider-pick button:disabled { cursor: not-allowed; opacity: 0.55; }
 .provider-pick button[hidden] { display: none; }
+.see-all { justify-self: start; margin-top: var(--space-1); }
+.sheetlike.tall { max-height: 520px; display: flex; flex-direction: column; }
+.sheetlike .scroll { overflow: auto; min-height: 0; flex: 1; padding-right: 2px; }
+.pool li.more { padding-left: 0; }

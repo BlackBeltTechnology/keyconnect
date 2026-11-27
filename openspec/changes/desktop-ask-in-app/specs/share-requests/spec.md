@@ -32,6 +32,13 @@ The queue response SHALL carry `low` when the item before the spare tokens with 
 - **WHEN** Bob turned "Running low" off
 - **THEN** his queue still reports low but no event is emitted
 
+### Requirement: Askable accounts carry their room
+The askable accounts response SHALL include for each account the percent that can still be asked for now (the room left to give under the owner's limit, at least 0), so the app can sort by it.
+
+#### Scenario: Room in the list
+- **WHEN** Ben's "Claude Max" has a 60% limit and gifts of 6% given
+- **THEN** it is listed with 54%
+
 ## MODIFIED Requirements
 
 ### Requirement: Ask someone for tokens
