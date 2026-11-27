@@ -90,3 +90,37 @@ fn other_desktops_keep_their_behaviour() {
     let kde = linux_look("KDE", true, true, None);
     assert!(!kde.gnome && !kde.force_x11);
 }
+
+// desktop-keep-login: a login start (`--background`) never opens the popover; a start by the user opens it only
+// while setup is not finished.
+#[test]
+fn popover_at_start() {
+    for (first_run, needs_setup) in [(true, true), (false, true), (false, false)] {
+        assert!(!open_at_start(
+            &["KeyConnect", "--background"],
+            first_run,
+            needs_setup
+        ));
+    }
+    assert!(open_at_start(&["KeyConnect"], true, true));
+    assert!(open_at_start(&["KeyConnect"], false, true));
+    assert!(!open_at_start(&["KeyConnect"], false, false));
+    // Only the exact flag counts.
+    assert!(open_at_start(
+        &["KeyConnect", "--background-x"],
+        false,
+        true
+    ));
+}
+
+// desktop-keep-login: the menu-bar icon counts as placed only with a size and away from the screen origin (the
+// NSPopover of an unplaced status item opens at the bottom-left corner).
+#[test]
+fn tray_icon_placed() {
+    assert!(icon_placed(Some(r(1210.0, 0.0, 44.0, 24.0))));
+    assert!(icon_placed(Some(r(1800.0, 1040.0, 32.0, 40.0)))); // Windows taskbar at the bottom
+    assert!(!icon_placed(None));
+    assert!(!icon_placed(Some(r(0.0, 0.0, 0.0, 0.0))));
+    assert!(!icon_placed(Some(r(0.0, 0.0, 44.0, 24.0))));
+    assert!(!icon_placed(Some(r(1210.0, 0.0, 0.0, 24.0))));
+}

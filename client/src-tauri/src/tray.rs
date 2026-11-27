@@ -50,3 +50,14 @@ pub fn menu(server: &str, waiting_asks: usize, linux: bool) -> Vec<Item> {
     ]);
     m
 }
+
+/// Tray tooltip: waiting asks, or that sign-in is needed (a login start opens no popover; desktop-keep-login).
+pub fn tooltip(waiting: usize, signed_out: bool) -> String {
+    if signed_out {
+        "KeyConnect: sign in needed".into()
+    } else if waiting > 0 {
+        format!("KeyConnect: {waiting} waiting")
+    } else {
+        "KeyConnect".into()
+    }
+}

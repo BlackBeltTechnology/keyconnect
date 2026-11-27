@@ -53,7 +53,20 @@ issuer that fails the sign-in checks; no stale issuer after a server change; no 
    bootstrap call and `applyStatus` pick the Notifications step (2) when the status reports a connected session
    but `setup_done` is false. Status gains `signed_in` (connection present).
 
+7. **A login start never opens the popover.** The autostart plugin already starts the app with `--background`,
+   but nothing read it, so a login start with no session opened the wizard. `placement::open_at_start(args,
+   first_run, needs_setup)` decides; a signed-out app says so in the tray tooltip (`tray::tooltip`).
+8. **App-opened popovers wait for the icon.** On this Mac the start opened the NSPopover before the status item
+   was placed, so it appeared at the bottom-left corner with its arrow there. `show_placed` polls `tray.rect()`
+   (up to 5 s, `placement::icon_placed`) before showing; on macOS it shows nothing rather than a misplaced
+   popover. Used for the start, links and a session ended at the server; tray clicks keep `show`.
+
 ## Risks / Trade-offs
+
+- [Keychain prompt after each new build] Unsigned (ad-hoc) builds get a new code signature per build, so macOS
+  asks for the login keychain password before the app can read its stored session; the start waits on that
+  dialog. Seen on this Mac with a dev build. Clicking Allow once per build fixes it; Developer ID signing removes
+  it for releases (not part of this change).
 
 - [Keycloak revoke scope] Keycloak <= 26.0 revoked every offline session of the user for the client on a
   refresh-token revoke, which would end the new session too; from 26.1 it revokes the token's own session. The

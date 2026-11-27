@@ -169,11 +169,35 @@ fn rebuild_tray(app: &AppHandle, s: &Shared) {
     } else {
         None::<String>
     });
-    let _ = tray.set_tooltip(Some(if s.waiting > 0 {
-        format!("KeyConnect: {} waiting", s.waiting)
-    } else {
-        "KeyConnect".into()
-    }));
+    let signed_out = s.conn.is_none() && s.settings.server.is_some();
+    let _ = tray.set_tooltip(Some(tray::tooltip(s.waiting, signed_out)));
+}
+
+/// The tray icon's screen rectangle, if the platform reports one.
+fn tray_rect(app: &AppHandle) -> Option<placement::Rect> {
+    let r = app.tray_by_id(TRAY_ID)?.rect().ok()??;
+    let (p, s) = (
+        r.position.to_physical::<f64>(1.0),
+        r.size.to_physical::<f64>(1.0),
+    );
+    Some(placement::Rect::new(p.x, p.y, s.width, s.height))
+}
+
+/// Popover opened by the app itself (start, link, session ended): wait up to 5 s for the tray icon to be placed so
+/// it opens at the icon. macOS: an NSPopover of an unplaced status item opens at the bottom-left of the screen, so
+/// it is not opened at all then (desktop-keep-login).
+async fn show_placed(app: &AppHandle) {
+    for _ in 0..50 {
+        if placement::icon_placed(tray_rect(app)) {
+            return show(app, None);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    #[cfg(target_os = "macos")]
+    if NSPOPOVER.load(Ordering::SeqCst) {
+        return;
+    }
+    show(app, None);
 }
 
 fn build_menu(app: &AppHandle, server: &str, waiting: usize) -> tauri::Result<Menu<tauri::Wry>> {
@@ -644,7 +668,7 @@ async fn forget_session(app: &AppHandle) {
     }
     push_status(app).await;
     let _ = app.emit("kc://go", "signin");
-    show(app, None);
+    show_placed(app).await;
 }
 
 /* ---------- notifications ---------- */
@@ -1165,7 +1189,7 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
                 _ => shell.lock().await.pending_link = Some(server),
             }
             push_status(&app).await;
-            show(&app, None);
+            show_placed(&app).await;
         }
     });
 }
@@ -1355,8 +1379,11 @@ pub fn run() {
                     let s = shell.lock().await;
                     s.conn.is_none() || !s.settings.setup_done
                 };
-                if first_run || needs_setup || smoke() {
+                let args: Vec<String> = std::env::args().collect();
+                if smoke() {
                     show(&h, None);
+                } else if placement::open_at_start(&args, first_run, needs_setup) {
+                    show_placed(&h).await;
                 }
                 // Update check every 6 hours.
                 loop {

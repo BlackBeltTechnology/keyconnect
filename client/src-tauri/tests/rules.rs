@@ -5,6 +5,15 @@ use keyconnect_desktop::{
     address, config, deeplink, login, notify, settings, sharing, tray, updates,
 };
 
+// desktop-keep-login: the tray tooltip tells a signed-out app (a login start opens no popover).
+#[test]
+fn tray_tooltip() {
+    assert_eq!(tray::tooltip(0, false), "KeyConnect");
+    assert_eq!(tray::tooltip(2, false), "KeyConnect: 2 waiting");
+    assert_eq!(tray::tooltip(0, true), "KeyConnect: sign in needed");
+    assert_eq!(tray::tooltip(3, true), "KeyConnect: sign in needed");
+}
+
 // desktop-keep-login: a sign-in remembers server, issuer, client id and the server as used (once).
 #[test]
 fn settings_remember_after_sign_in() {

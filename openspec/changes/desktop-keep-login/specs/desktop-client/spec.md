@@ -65,6 +65,28 @@ When the app signs in to a server for which a session is already stored, it SHAL
 - **WHEN** a session for `https://keyconnect.example.com` is stored and the user signs in to the same server again
 - **THEN** the new session is stored and the previous offline session is revoked at the server
 
+### Requirement: Start at login stays in the menu bar
+When the app starts at login ("Open at login"), it SHALL stay in the menu bar (system tray) and MUST NOT open the popover by itself, also when sign-in is needed; the tray icon's tooltip then reads "KeyConnect: sign in needed" and a click on the icon opens the sign-in step. A start by the user (opening the app) opens the popover when setup is not finished.
+
+#### Scenario: Login start without a session
+- **WHEN** the computer starts, the app opens at login, and no session is stored for its server
+- **THEN** no popover opens; the tooltip reads "KeyConnect: sign in needed" and clicking the icon shows the sign-in step
+
+#### Scenario: Login start with a session
+- **WHEN** the app opens at login with a stored session
+- **THEN** no popover opens and the app is signed in
+
+#### Scenario: User opens the app before finishing setup
+- **WHEN** the user opens KeyConnect from Applications (or the Start menu) and setup is not finished
+- **THEN** the popover opens at the tray icon on the setup step
+
+### Requirement: Popover opened by the app appears at the tray icon
+Whenever the app opens the popover by itself (a start by the user, an "Open in app" link, a session ended at the server), it SHALL appear where a click on the icon opens it ("Popover look per platform"). It MUST wait until the menu-bar or tray icon is placed on the screen (up to 5 seconds); on macOS, if the icon is still not placed, it MUST NOT open the popover anywhere else.
+
+#### Scenario: Opened right after start
+- **WHEN** the app opens the popover within a second of starting, before macOS has placed the menu-bar icon
+- **THEN** the popover appears under the menu-bar icon with its arrow pointing at it, never at the bottom-left of the screen
+
 ## MODIFIED Requirements
 
 ### Requirement: Open in app link needs confirmation

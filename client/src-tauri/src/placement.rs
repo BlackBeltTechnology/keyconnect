@@ -54,3 +54,15 @@ pub fn linux_look(desktop: &str, wayland: bool, x11: bool, gdk_backend: Option<&
         can_position,
     }
 }
+
+/// Start-up: the login item starts the app with `--background` (autostart plugin args); such a start never opens
+/// the popover. A start by the user opens it while setup is not finished (desktop-keep-login).
+pub fn open_at_start<S: AsRef<str>>(args: &[S], first_run: bool, needs_setup: bool) -> bool {
+    !args.iter().any(|a| a.as_ref() == "--background") && (first_run || needs_setup)
+}
+
+/// The tray / menu-bar icon is on screen: it has a size and is away from the origin (an NSPopover shown for an
+/// unplaced status item opens at the bottom-left corner of the screen).
+pub fn icon_placed(icon: Option<Rect>) -> bool {
+    icon.is_some_and(|r| r.w > 0.0 && r.h > 0.0 && (r.x != 0.0 || r.y != 0.0))
+}
