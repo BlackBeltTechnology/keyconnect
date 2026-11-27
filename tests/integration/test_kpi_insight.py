@@ -66,13 +66,14 @@ def run(at_ms: list[int], behaviours: list[str] = ()) -> dict:
 
 @pytest.fixture(autouse=True)
 def fresh_insight():
-    """This slot's stack only: no cached copy, no fetch state."""
-    psql(
-        "delete from settings where key = 'kpi.model_insight'; delete from model_insight;"
-        " delete from model_insight_map",
-        "keyconnect",
+    """This slot's stack only: no cached copy, no fetch state, before and after (the fake clock writes copies up to
+    72 h ahead, which would shadow later tests' copies, e.g. test_web_edges E426)."""
+    clean = (
+        "delete from settings where key = 'kpi.model_insight'; delete from model_insight; delete from model_insight_map"
     )
+    psql(clean, "keyconnect")
     yield
+    psql(clean, "keyconnect")
 
 
 def test_fetched_at_most_once_per_24h_and_never_by_clients(make_user):
