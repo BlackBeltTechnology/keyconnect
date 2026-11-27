@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.5 (2026-11-27)
+
+- openspec: archive ask-in-app; sync desktop-client, share-requests, identity, quota, gateway-runtime specs (+15 requirements, 15 modified)
+- test(E426): test_kpi_insight cleans its fake-clock model insight copies after itself too (up to 72 h ahead, they shadowed test_web_edges' copy once the new L2 files moved both into one CI shard, run 46026808170)
+- ask-in-app: ask from the Asks tab with a picker, spare tokens contents, running low, ask across teams
+- openspec ask-in-app: ask across teams (keyconnect.homeGroup; ask-only groups: asks and gifts both ways, never spare tokens; gate and routing admit another group's account only through a received gift), more-than-one-team notice; identity, quota, gateway-runtime deltas; mockups M4 wording, M5 picker with an ask-only section
+- openspec ask-in-app (was desktop-ask-in-app): ask across teams (keyconnect.homeGroup, ask-only groups: asks and gifts both ways, never spare tokens), routing/gate admit foreign accounts only through received gifts, more-than-one-team notice back in; mockups M4 wording, M5 picker with an ask-only section
+- openspec desktop-ask-in-app: more than one team (M4) left out of round one
+- openspec desktop-ask-in-app: big teams (top 3 + See all, picker sorted by room and scrolling), one team per person explained in the app (no 403s), askable room; mockups M1-M4, rejected movable-group options off the accepted page
+- openspec: desktop-ask-in-app (ask from the Asks tab with the Connect picker, spare tokens contents, running low banner + notifications, less text); mockups/ask-in-app (dark + light, text cuts)
+- openspec: archive desktop-keep-login (shipped in 0.1.4); sync desktop-client spec (+7 requirements, Open in app link modified)
+
 ## 0.1.4 (2026-11-27)
 
 - desktop: a login start never opens the popover; app-opened popovers wait for the tray icon (desktop-keep-login)

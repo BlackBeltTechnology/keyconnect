@@ -1,6 +1,6 @@
 [project]
 name = "keyconnect-api"
-version = "0.1.4"
+version = "0.1.5"
 description = "KeyConnect service: web client, KPI API, sessions, provider OAuth, LiteLLM sync."
 requires-python = ">=3.13,<3.14"
 dependencies = [
