@@ -1,0 +1,30 @@
+# Tasks
+
+Commands from the repo root: `uv run pytest server` (L1 Python), `npx --prefix client playwright test -c client/e2e`
+(desktop view, dark/light/contrast), `cargo test --manifest-path client/src-tauri/Cargo.toml` + clippy
+`--all-targets -D warnings`, L2 on a test stack (`ops/test-stack.sh`). Mockups: `mockups/ask-in-app/index.html`.
+
+## 1. Server: spare tokens contents and running low
+
+- [ ] 1.1 Tests first in `server/api/tests/unit/sharing/`: `rules.running_low` returns None above 15%, `low(pct, window, reset)` for the item with the most left at 15% or less (8% gift + 3% own -> 8%), `out` when all are 0, ignores the spare tokens, unknown usage counts as not low. Implement. Verify: red, then green.
+- [ ] 1.2 Tests first: `views.queue` adds `spare` (other members' accounts with sharing on, own excluded, `needs_sign_in` for `needs_login`, `left_pct` = min over windows of the group room, never below 0) and `low`. Implement + `Queue` model fields; regenerate `openapi.json` and the desktop codegen. Verify: green; `client/src-tauri/tests/codegen.rs` green.
+- [ ] 1.3 Tests first: `NotificationPrefs.running_low` default true and round trip; sweeper emits `queue.low` once per window+reset (two ticks, one event), `queue.out` once, none with the pref off. Implement in `sweep.tick` with `notify.emit(..., dedupe_key=...)` and the new `AppEventType`s. Verify: green; tick timing logged.
+- [ ] 1.4 L2 `tests/integration/test_queue_spare_low.py` on the test stack: Bob (no account) reads his queue with Ben's shared account and its percent; usage driven to 8% emits exactly one `queue.low` over two sweeps. Verify: green.
+
+## 2. Desktop view
+
+- [ ] 2.1 Tests first in `client/e2e/view.spec.ts` (all three themes, axe WCAG tags): Asks tab starts with "Ask someone in team", rows "Claude1 / Ben" with Ask, "Signed out" badge, "+ Ask"; empty sections hidden; "Nobody in team is sharing yet." without "+ Ask"; the Accounts tab has no ask list. Implement `requestsScreen`. Verify: red, then green.
+- [ ] 2.2 Tests first: "+ Ask" opens "Ask for tokens" with "Search accounts"; "kenji" -> GPT Team + Gemini, "openai" -> GPT Team, "zzz" -> "No shared account matches"; disabled "Priya · signed out"; pick -> "Ask Ben" with Every week / How long / Message (optional) / Back / Send; Back keeps the search; Send posts the ask. Extract the shared picker from the connect sheet; connect-sheet tests stay green. Verify: red, then green.
+- [ ] 2.3 Tests first: spare tokens item "2 accounts" opens to "Claude1 · Ben · 54% for team" and "GLM Coding Plan · Priya · Signed out"; Bob with no accounts sees the queue with it plus "Ask for tokens" and "Connect"; with an empty pool "No accounts yet." plus both buttons. Implement. Verify: red, then green.
+- [ ] 2.4 Tests first: `low` shows "8% left this week" with Ask (opens the picker) and dismiss; dismiss hides it until the reset; `out` shows nothing extra in the popover. Implement. Verify: red, then green.
+- [ ] 2.5 Text cuts (mockup row T and screens): sharing line "Group 60% · Ana 10%", "Only you", no "Used top to bottom.", no ask-card hint, ask sheet labels; update the existing view tests that assert the old texts. Verify: full view suite green in all themes.
+
+## 3. Desktop shell
+
+- [ ] 3.1 Tests first in `tests/rules.rs`: `notify::Prefs` has `running_low` (default true); `should_notify` maps `queue.low`/`queue.out` to it; notification texts "<N>% left this <window>" / "Ask someone in <group>?" and "Out of tokens" / "Using the group's spare tokens.". Implement in `notify.rs`; the Ask action opens the popover on the picker (`kc://go` "ask"). Verify: red, then green; clippy clean.
+- [ ] 3.2 Setup and Settings switch "Running low" (view) saved through `PUT /api/app/me/notifications`. Verify: view test green.
+
+## 4. Close
+
+- [ ] 4.1 Update `AGENTS.md` rows (client, sharing, routes, tests). Full L1 + L2 + view suite green; CI green on push.
+- [ ] 4.2 On this Mac with staging: the desktop app as admin shows "Nobody in team is sharing yet."; signed in as Bob it shows Claude1 in the spare tokens, and Bob asks for it through "+ Ask"; admin gets the ask.

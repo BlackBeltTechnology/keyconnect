@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyConnect: asking in the app</title>
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/app.css">
+<link rel="stylesheet" href="styles/desktop.css">
+<link rel="stylesheet" href="mock.css">
+<link rel="stylesheet" href="ask.css?v=3">
+</head>
+<body>
+<div class="topbar">
+  <h1>Asking in the app: Bob (team, no account of his own) and Ben's Claude1</h1>
+  <label>Theme <select id="theme" aria-label="Theme"><option value="dark">Dark</option><option value="light">Light</option><option value="contrast">High contrast</option></select></label>
+</div>
+
+<h2 class="group-title">Ask from the Asks tab</h2>
+<main class="cols">
+
+  <!-- A: list on the Asks tab -->
+  <section class="col" aria-labelledby="ha">
+    <header><span class="badge accent"><span class="step">A</span> Recommended</span><h2 id="ha">Asks tab: list + Ask</h2></header>
+    <div class="window popover app mock">
+      <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+      <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="false">Accounts</button><button class="tab" role="tab" aria-selected="true">Asks</button></div>
+      <main class="body">
+        <div class="section"><div class="section-head"><h2>Ask someone in team</h2><button type="button" class="btn ghost sm" data-open="pick"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Ask</button></div>
+          <div class="card"><div class="row"><span class="logo" aria-hidden="true">C1</span>
+            <span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben Miller · Claude</span></span>
+            <button type="button" class="btn sm" data-open="ask">Ask Ben</button></div></div>
+          <div class="card"><div class="row"><span class="logo" aria-hidden="true">GC</span>
+            <span class="grow"><span class="title u-block">GLM Coding Plan</span><span class="sub">Priya Raman · GLM · Priya needs to sign in again</span></span>
+            <button type="button" class="btn sm" disabled>Ask Priya</button></div></div>
+        </div>
+        <div class="section"><div class="section-head"><h2>People asking you</h2></div>
+          <p class="hint">Nobody is asking right now.</p></div>
+        <div class="section"><div class="section-head"><h2>You asked</h2></div>
+          <p class="hint">You haven't asked anyone yet.</p></div>
+      </main>
+      <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+    </div>
+    <p class="cap">Asking lives in one place, at the top of Asks. Each account has its own button; "+ Ask" in the header opens the same sheet with a picker. The list leaves the Accounts tab. "Nobody is asking" shrinks to one line.</p>
+  </section>
+
+  <!-- B: only + Ask -->
+  <section class="col" aria-labelledby="hb">
+    <header><span class="badge"><span class="step">B</span> Minimal</span><h2 id="hb">Asks tab: just "+ Ask"</h2></header>
+    <div class="window popover app mock">
+      <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+      <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="false">Accounts</button><button class="tab" role="tab" aria-selected="true">Asks</button></div>
+      <main class="body">
+        <div class="section"><div class="section-head"><h2>People asking you</h2></div>
+          <div class="card empty u-p4"><svg class="icon" aria-hidden="true"><use href="#i-circle-check"/></svg><p>Nobody is asking right now.</p></div></div>
+        <div class="section"><div class="section-head"><h2>You asked</h2><button type="button" class="btn ghost sm" data-open="pick"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Ask</button></div>
+          <div class="card"><div class="row u-start"><span class="logo" aria-hidden="true">C1</span>
+            <span class="grow"><span class="title u-block">Claude1</span><span class="sub">You asked Ben for 20% every week · 2 min ago</span></span>
+            <span class="badge accent"><svg class="icon" aria-hidden="true"><use href="#i-hourglass"/></svg>Waiting</span></div></div>
+        </div>
+      </main>
+      <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+    </div>
+    <p class="cap">Today's Asks tab plus one "+ Ask" button next to "You asked" (like "+ Connect" next to Your accounts). Fewest changes, but you only see who you can ask after the tap.</p>
+  </section>
+
+  <!-- picker sheet -->
+  <section class="col" aria-labelledby="hp">
+    <header><span class="badge"><span class="step">+</span> After "+ Ask"</span><h2 id="hp">Ask for tokens</h2></header>
+    <div class="window flat mock-sheet"><div class="sheetlike">
+      <div class="sheet-head"><h2>Ask for tokens</h2><button type="button" class="btn ghost icon-only" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+      <div class="field"><span class="label" id="whol">From</span>
+        <div class="pick" role="radiogroup" aria-labelledby="whol">
+          <button type="button" role="radio" aria-checked="true"><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben Miller · up to 50% a week</span></span></button>
+          <button type="button" role="radio" aria-checked="false" disabled><span class="logo" aria-hidden="true">GC</span><span class="grow"><span class="title u-block">GLM Coding Plan</span><span class="sub">Priya needs to sign in again</span></span></button>
+        </div></div>
+      <div class="field"><div class="kv u-baseline"><label for="amt">How much every week?</label><span class="big-pct" id="amtv">20%</span></div>
+        <input type="range" id="amt" min="5" max="50" step="5" value="20"></div>
+      <div class="field"><span class="label" id="dl">For how long?</span>
+        <div class="seg" role="group" aria-labelledby="dl"><button type="button" aria-pressed="false">1 day</button><button type="button" aria-pressed="true">1 week</button><button type="button" aria-pressed="false">Until stopped</button></div></div>
+      <label class="field"><span class="label">Message for Ben (optional)</span><textarea class="input" placeholder="What do you need it for?" maxlength="200"></textarea></label>
+      <div class="actions"><button class="btn ghost">Cancel</button><button class="btn primary">Send</button></div>
+    </div></div>
+    <p class="cap">Today's ask sheet with a "From" picker on top (already chosen when you tap "Ask Ben"). Accounts you can't ask stay visible with the reason, not hidden.</p>
+  </section>
+
+  <!-- nothing to ask -->
+  <section class="col" aria-labelledby="hn">
+    <header><span class="badge"><span class="step">0</span> Nothing to ask for</span><h2 id="hn">Says why</h2></header>
+    <div class="window popover app mock">
+      <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+      <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="false">Accounts</button><button class="tab" role="tab" aria-selected="true">Asks</button></div>
+      <main class="body">
+        <div class="section"><div class="section-head"><h2>Ask someone in team</h2><button type="button" class="btn ghost sm" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Ask</button></div>
+          <div class="card empty u-p4"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg><p>Nobody in team shares an account yet. When someone does, you can ask them here.</p></div></div>
+        <div class="section"><div class="section-head"><h2>People asking you</h2></div><p class="hint">Nobody is asking right now.</p></div>
+        <div class="section"><div class="section-head"><h2>You asked</h2></div><p class="hint">You haven't asked anyone yet.</p></div>
+      </main>
+      <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+    </div>
+    <p class="cap">Your staging today: only your own Claude1 exists, so there is nothing to ask for. The app says so instead of showing nothing.</p>
+  </section>
+</main>
+
+<h2 class="group-title">Running low: tell the user they can ask, or that the group's spare tokens take over</h2>
+<main class="cols">
+
+  <!-- L1: banner -->
+  <section class="col" aria-labelledby="hl1">
+    <header><span class="badge accent"><span class="step">1</span> Recommended</span><h2 id="hl1">Banner on Accounts</h2></header>
+    <div class="window popover app mock">
+      <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+      <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
+      <main class="body">
+        <div class="card notice low" role="status"><svg class="icon" aria-hidden="true"><use href="#i-alert-triangle"/></svg>
+          <span class="grow"><b class="u-block">Running low: 8% left this week</b><span class="sub">Ask someone in team. When you run out, the group's spare tokens take over.</span></span></div>
+        <div class="low-actions"><button type="button" class="btn primary sm" data-open="pick"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Ask for tokens</button><button type="button" class="btn ghost sm">Not now</button></div>
+        <div class="section"><div class="section-head"><h2>Your accounts</h2><button type="button" class="btn ghost sm"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Connect</button></div>
+          <div class="card"><div class="row"><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="title u-block">Claude Pro</span><span class="sub">Only you</span></span><span class="free"><b class="warn-t">8%</b><span class="sub">left</span></span></div></div></div>
+        <div class="section"><div class="section-head"><h2>Your queue</h2></div>
+          <div class="card chain"><ol aria-label="Your queue">
+            <li><span class="n">1</span><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="title u-block">Claude Pro</span><span class="sub">Your account · 8% left</span></span></li>
+            <li class="last"><span class="n">2</span><span class="logo" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg></span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">Next when Claude Pro runs out</span></span></li></ol></div></div>
+      </main>
+      <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+    </div>
+    <p class="cap">When everything in your queue together has 15% or less left. "Not now" hides it until the next quota window. Without spare tokens in the group the second sentence becomes "When you run out, requests stop until new tokens arrive."</p>
+  </section>
+
+  <!-- L2: empty queue -->
+  <section class="col" aria-labelledby="hl2">
+    <header><span class="badge"><span class="step">2</span> Nothing in the queue</span><h2 id="hl2">No accounts, no gifts</h2></header>
+    <div class="window popover app mock">
+      <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+      <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
+      <main class="body">
+        <div class="empty"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>
+          <p>No accounts yet. Until you have one, you use the group's spare tokens.</p>
+          <div class="stack"><button type="button" class="btn primary" data-open="pick"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Ask for tokens</button>
+          <button type="button" class="btn"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>Connect an account</button></div></div>
+      </main>
+      <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+    </div>
+    <p class="cap">Bob today. Two clear ways forward instead of one: ask (primary, most people have no subscription) or connect. With no spare tokens: "Until you have one, ask someone in team."</p>
+  </section>
+
+  <!-- L3: in the queue -->
+  <section class="col" aria-labelledby="hl3">
+    <header><span class="badge"><span class="step">3</span> Quieter</span><h2 id="hl3">Hint inside the queue</h2></header>
+    <div class="window flat mock-part">
+      <div class="section"><div class="section-head"><h2>Your queue</h2></div>
+        <div class="card chain"><ol aria-label="Your queue">
+          <li><span class="n">1</span><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="title u-block">Claude Pro</span><span class="sub warn-t">8% left this week</span></span></li>
+          <li><span class="n">2</span><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Gift from Ben · 3% left</span></span><button type="button" class="btn ghost sm">Ask for more</button></li>
+          <li class="last"><span class="n">3</span><span class="logo" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg></span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">Takes over when these run out</span></span></li></ol>
+          <div class="queue-tip"><span class="grow">Running low.</span><button type="button" class="btn sm" data-open="pick"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Ask for tokens</button></div></div></div>
+    </div>
+    <p class="cap">No banner: the queue itself turns amber and gets one button. Easy to miss when you don't open the popover; pairs with 4.</p>
+  </section>
+
+  <!-- L4: notification -->
+  <section class="col" aria-labelledby="hl4">
+    <header><span class="badge"><span class="step">4</span> Outside the popover</span><h2 id="hl4">One notification</h2></header>
+    <div class="toastcard" role="status">
+      <div class="share-row"><span class="mark" aria-hidden="true">K</span><span class="grow"><b>KeyConnect: 8% left this week</b><span class="sub u-block">Ask someone in team for tokens? Otherwise the group's spare tokens take over.</span></span></div>
+      <div class="actions"><button class="btn primary sm" data-open="pick">Ask</button><button class="btn ghost sm">Later</button></div>
+    </div>
+    <div class="toastcard" role="status">
+      <div class="share-row"><span class="mark" aria-hidden="true">K</span><span class="grow"><b>KeyConnect: your tokens ran out</b><span class="sub u-block">Now using the group's spare tokens.</span></span></div>
+      <div class="actions"><button class="btn primary sm" data-open="pick">Ask</button><button class="btn ghost sm">OK</button></div>
+    </div>
+    <p class="cap">At most once per quota window, behind a new Settings switch "Running low" (on by default). "Ask" opens the popover on the ask sheet. Works even when the popover is closed, which is most of the time.</p>
+  </section>
+</main>
+
+<section class="rec">
+  <h2>My recommendation</h2>
+  <ol>
+    <li><b>A</b> on the Asks tab (list + "+ Ask" header button, sheet with a From picker), and <b>0</b> when there is nothing to ask for.</li>
+    <li><b>1</b> banner on Accounts at 15% or less across the queue, <b>2</b> for an empty queue, and <b>4</b> the notification (once per window, can be switched off).</li>
+    <li>Skip <b>B</b> (you'd only see who to ask after tapping) and <b>3</b> (duplicates 1).</li>
+  </ol>
+</section>
+
+<script src="v1.js?v=3"></script>
+</body>
+</html>

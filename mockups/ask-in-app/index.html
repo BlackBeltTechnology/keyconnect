@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyConnect: asking in the app, less text</title>
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/app.css">
+<link rel="stylesheet" href="styles/desktop.css">
+<link rel="stylesheet" href="mock.css">
+<link rel="stylesheet" href="ask.css?v=5">
+</head>
+<body>
+<div class="topbar"><h1>Asking in the app, less text. Bob is in team and has no account; Ben shares Claude1.</h1><a href="v1.html">First version (more text)</a></div>
+
+<!-- Each screen is written once and shown in dark and light. -->
+<main class="rows" id="rows"></main>
+
+<!-- ===================== screens ===================== -->
+<template data-n="A" data-title="Asks tab: list + Ask" data-tag="Recommended"
+  data-cut="Ben Miller · Claude|Ben;Ask Ben|Ask;Nobody is asking right now. (card)|(section hidden while empty);You haven't asked anyone yet.|(section hidden while empty);Priya needs to sign in again|Signed out">
+  <div class="window popover app mock">
+    <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+    <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="false">Accounts</button><button class="tab" role="tab" aria-selected="true">Asks</button></div>
+    <main class="body">
+      <div class="section"><div class="section-head"><h2>Ask someone in team</h2><button type="button" class="btn ghost sm"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Ask</button></div>
+        <div class="card"><div class="row"><span class="logo" aria-hidden="true">C1</span>
+          <span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben</span></span>
+          <button type="button" class="btn sm">Ask</button></div></div>
+        <div class="card"><div class="row"><span class="logo" aria-hidden="true">GC</span>
+          <span class="grow"><span class="title u-block">GLM Coding Plan</span><span class="sub">Priya</span></span>
+          <span class="badge">Signed out</span></div></div>
+      </div>
+    </main>
+    <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+  </div>
+</template>
+
+<template data-n="+1" data-title="Ask for tokens: pick the account (same picker as Connect)" data-tag="From + Ask"
+  data-cut="From (radio list of accounts)|Search accounts + the Connect picker grid;Search team|Search accounts (name, owner or provider);People in team|Shared with you;Ben / Claude1|Claude1 / Ben;Priya needs to sign in again|GLM Coding Plan / Priya · signed out (greyed)">
+  <div class="window flat mock-sheet"><div class="sheetlike">
+    <div class="sheet-head"><h2>Ask for tokens</h2><button type="button" class="btn ghost icon-only" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <label class="field"><span class="label">Search accounts</span><input class="input" type="search" placeholder="Account, owner or provider" autocomplete="off" data-q></label>
+    <div class="field" role="group" aria-label="Shared with you"><h3 class="label">Shared with you</h3>
+      <div class="provider-pick">
+        <button type="button" data-pick data-terms="claude"><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="u-block">Claude1</span><span class="sub">Ben</span></span></button>
+        <button type="button" data-pick data-terms="chatgpt openai"><span class="logo" aria-hidden="true">GT</span><span class="grow"><span class="u-block">GPT Team</span><span class="sub">Kenji</span></span></button>
+        <button type="button" data-pick data-terms="google"><span class="logo" aria-hidden="true">GE</span><span class="grow"><span class="u-block">Gemini</span><span class="sub">Kenji</span></span></button>
+        <button type="button" data-pick disabled data-terms="glm zhipu"><span class="logo" aria-hidden="true">GC</span><span class="grow"><span class="u-block">GLM Coding Plan</span><span class="sub">Priya · signed out</span></span></button>
+      </div></div>
+    <p class="hint" role="status" data-none hidden>No shared account matches</p>
+  </div></div>
+</template>
+
+<template data-n="+2" data-title="Ask for tokens: how much" data-tag="After picking Ben"
+  data-cut="How much every week?|Every week;For how long?|How long;Message for Ben (optional)|Message (optional);If Ben says yes, you get this much fresh every week. When it runs out, KeyConnect uses your next source.|(removed);Cancel|Back (to the picker, like Connect)">
+  <div class="window flat mock-sheet"><div class="sheetlike">
+    <div class="sheet-head"><h2>Ask Ben</h2><button type="button" class="btn ghost icon-only" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="row card"><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Claude</span></span></div>
+    <div class="field"><div class="kv u-baseline"><label>Every week</label><span class="big-pct" data-amtv>20%</span></div>
+      <input type="range" min="5" max="50" step="5" value="20" aria-label="Every week" data-amt></div>
+    <div class="field"><span class="label">How long</span>
+      <div class="seg" role="group" aria-label="How long"><button type="button" aria-pressed="false">1 day</button><button type="button" aria-pressed="true">1 week</button><button type="button" aria-pressed="false">Until stopped</button></div></div>
+    <textarea class="input" placeholder="Message (optional)" maxlength="200" aria-label="Message (optional)"></textarea>
+    <div class="actions"><button class="btn ghost">Back</button><button class="btn primary">Send</button></div>
+  </div></div>
+</template>
+
+<template data-n="0" data-title="Nothing to ask for" data-tag="Your staging today"
+  data-cut="Nobody in team shares an account yet. When someone does, you can ask them here.|Nobody in team is sharing yet.">
+  <div class="window popover app mock">
+    <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+    <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="false">Accounts</button><button class="tab" role="tab" aria-selected="true">Asks</button></div>
+    <main class="body">
+      <div class="section"><div class="section-head"><h2>Ask someone in team</h2></div>
+        <div class="card empty u-p4"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg><p>Nobody in team is sharing yet.</p></div></div>
+    </main>
+    <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+  </div>
+</template>
+
+<template data-n="1" data-title="Running low: banner on Accounts" data-tag="Recommended"
+  data-cut="Running low: 8% left this week|8% left this week;Ask someone in team. When you run out, the group's spare tokens take over.|(removed: the queue's last row says what comes next);Ask for tokens / Not now|Ask / ×;Next when Claude Pro runs out|Next">
+  <div class="window popover app mock">
+    <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+    <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
+    <main class="body">
+      <div class="card notice low" role="status"><svg class="icon" aria-hidden="true"><use href="#i-alert-triangle"/></svg>
+        <span class="grow"><b>8% left this week</b></span>
+        <button type="button" class="btn primary sm">Ask</button><button type="button" class="btn ghost sm icon-only" aria-label="Dismiss"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+      <div class="section"><div class="section-head"><h2>Your accounts</h2><button type="button" class="btn ghost sm"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Connect</button></div>
+        <div class="card"><div class="row"><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="title u-block">Claude Pro</span><span class="sub">Only you</span></span><span class="free"><b class="warn-t">8%</b><span class="sub">left</span></span></div></div></div>
+      <div class="section"><div class="section-head"><h2>Your queue</h2></div>
+        <div class="card chain"><ol aria-label="Your queue">
+          <li><span class="n">1</span><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="title u-block">Claude Pro</span></span></li>
+          <li class="last"><span class="n">2</span><span class="logo" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg></span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">Next</span></span></li></ol></div></div>
+    </main>
+    <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+  </div>
+</template>
+
+<template data-n="2" data-title="Nothing in the queue" data-tag="Bob today"
+  data-cut="No accounts yet. Connect a subscription you pay for, or ask someone in team for some of their tokens. (today)|Using the group's spare tokens.;Connect account (only button)|Ask for tokens + Connect account">
+  <div class="window popover app mock">
+    <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+    <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
+    <main class="body">
+      <div class="empty"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg>
+        <p>Using the group's spare tokens.</p>
+        <div class="stack"><button type="button" class="btn primary"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Ask for tokens</button>
+        <button type="button" class="btn"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>Connect account</button></div></div>
+    </main>
+    <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+  </div>
+</template>
+
+<template data-n="4" data-title="Notifications" data-tag="Popover closed"
+  data-cut="KeyConnect: 8% left this week / Ask someone in team for tokens? Otherwise the group's spare tokens take over.|8% left this week / Ask someone in team?;Your tokens ran out / Now using the group's spare tokens.|Out of tokens / Using the group's spare tokens.">
+  <div class="notes">
+    <div class="toastcard" role="status">
+      <div class="share-row"><span class="mark" aria-hidden="true">K</span><span class="grow"><b class="u-block">8% left this week</b><span class="sub">Ask someone in team?</span></span></div>
+      <div class="actions"><button class="btn primary sm">Ask</button><button class="btn ghost sm">Later</button></div>
+    </div>
+    <div class="toastcard" role="status">
+      <div class="share-row"><span class="mark" aria-hidden="true">K</span><span class="grow"><b class="u-block">Out of tokens</b><span class="sub">Using the group's spare tokens.</span></span></div>
+      <div class="actions"><button class="btn primary sm">Ask</button></div>
+    </div>
+  </div>
+</template>
+
+<template data-n="T" data-title="Too much text in the app today" data-tag="Same treatment"
+  data-cut="Used top to bottom. (queue card)|(removed: the numbers 1, 2, 3 say it);Fresh every week. It comes out of what others may use, so the rest stays yours. (answering an ask)|(removed);Less than 5% is left to give: your gifts already fill what others may use.|Nothing left to give;Group can use it up to 60%, Ana gets 10%|Group 60% · Ana 10%;Opens your company sign-in (Keycloak) in the browser. The app never sees your password.|Opens in your browser.">
+  <div class="window flat mock-part">
+    <div class="card u-askcard">
+      <div class="row u-p0 u-start"><span class="avatar" aria-hidden="true">PR</span>
+        <span class="grow"><span class="title u-block u-wrap">Priya asks for 10% of Claude1 every week</span><span class="sub">1 week · 10 min ago</span></span></div>
+      <div class="field"><div class="kv"><label>Give Priya</label><span class="mid-pct">10%</span></div>
+        <input type="range" min="5" max="50" step="5" value="10" aria-label="Give Priya"></div>
+      <div class="actions"><button class="btn sm">No thanks</button><button class="btn primary sm">Give 10%</button></div>
+    </div>
+    <div class="card"><div class="row"><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Group 60% · Ana 10%</span></span><span class="free"><b>66%</b><span class="sub">left</span></span></div></div>
+  </div>
+</template>
+
+
+<template data-n="G1" data-title="What is in the group's spare tokens" data-tag="Gap: hidden today"
+  data-cut="Group's spare tokens · Always last (nothing else)|Group's spare tokens, opens to: Claude1 · Ben · 54%;(none)|GLM Coding Plan · Priya · Signed out">
+  <div class="window popover app mock">
+    <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+    <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
+    <main class="body">
+      <div class="section"><div class="section-head"><h2>Your queue</h2></div>
+        <div class="card chain"><ol aria-label="Your queue">
+          <li><span class="n">1</span><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="title u-block">Claude Pro</span><span class="sub">Yours</span></span></li>
+          <li class="last open"><span class="n">2</span><span class="logo" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg></span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">2 accounts</span></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></li>
+        </ol>
+        <ul class="pool" aria-label="In the group's spare tokens">
+          <li><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben</span></span><span class="free"><b>54%</b><span class="sub">for team</span></span></li>
+          <li class="off"><span class="logo" aria-hidden="true">GC</span><span class="grow"><span class="title u-block">GLM Coding Plan</span><span class="sub">Priya</span></span><span class="badge">Signed out</span></li>
+        </ul></div></div>
+    </main>
+    <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+  </div>
+</template>
+
+<template data-n="G2" data-title="Bob: he can already use Ben's Claude1" data-tag="Gap: hidden today"
+  data-cut="No accounts yet. Connect a subscription you pay for, or ask someone in team for some of their tokens.|Your queue: 1 Group's spare tokens (Claude1 · Ben · 54%);Connect account|Ask for tokens + Connect">
+  <div class="window popover app mock">
+    <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+    <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
+    <main class="body">
+      <div class="section"><div class="section-head"><h2>Your queue</h2></div>
+        <div class="card chain"><ol aria-label="Your queue">
+          <li class="last open"><span class="n">1</span><span class="logo" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg></span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">1 account</span></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></li>
+        </ol>
+        <ul class="pool" aria-label="In the group's spare tokens">
+          <li><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben</span></span><span class="free"><b>54%</b><span class="sub">for team</span></span></li>
+        </ul></div></div>
+      <div class="actions-row"><button type="button" class="btn primary sm"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Ask for tokens</button><button type="button" class="btn sm"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>Connect</button></div>
+    </main>
+    <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+  </div>
+</template>
+
+<template data-n="G3" data-title="Add a group account to your queue" data-tag="Decision: new queue item"
+  data-cut="(no way today, only an ask that becomes a gift)|Add to queue on each group account;Group's spare tokens always last, one block|Claude1 · Ben · Group is its own item, movable">
+  <div class="window popover app mock">
+    <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+    <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
+    <main class="body">
+      <div class="section"><div class="section-head"><h2>Your queue</h2></div>
+        <div class="card chain"><ol aria-label="Your queue">
+          <li><span class="n">1</span><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben · group</span></span><button type="button" class="btn ghost sm icon-only" aria-label="Move Claude1 down"><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></li>
+          <li><span class="n">2</span><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="title u-block">Claude Pro</span><span class="sub">Yours</span></span><button type="button" class="btn ghost sm icon-only" aria-label="Move Claude Pro up"><svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></button></li>
+          <li class="last"><span class="n">3</span><span class="logo" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg></span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">The rest</span></span></li>
+        </ol></div></div>
+      <div class="section"><div class="section-head"><h2>Shared in team</h2></div>
+        <div class="card"><div class="row"><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben · 54%</span></span><span class="badge ok"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>In queue</span></div></div>
+        <div class="card"><div class="row"><span class="logo" aria-hidden="true">GP</span><span class="grow"><span class="title u-block">GPT Team</span><span class="sub">Kenji · 30%</span></span><button type="button" class="btn sm"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add to queue</button></div></div>
+      </div>
+    </main>
+    <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+  </div>
+</template>
+
+
+<template data-n="G4" data-title="Move the whole pool" data-tag="Option 3"
+  data-cut="Group's spare tokens always last|Group's spare tokens moves like any item;(no per-account choice)|Still one block: you can't pick Claude1 over GPT Team">
+  <div class="window popover app mock">
+    <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
+    <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
+    <main class="body">
+      <div class="section"><div class="section-head"><h2>Your queue</h2></div>
+        <div class="card chain"><ol aria-label="Your queue">
+          <li class="open"><span class="n">1</span><span class="logo" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-users"/></svg></span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">2 accounts</span></span><button type="button" class="btn ghost sm icon-only" aria-label="Move group's spare tokens down"><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></li>
+        </ol>
+        <ul class="pool" aria-label="In the group's spare tokens">
+          <li><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben</span></span><span class="free"><b>54%</b><span class="sub">for team</span></span></li>
+          <li><span class="logo" aria-hidden="true">GP</span><span class="grow"><span class="title u-block">GPT Team</span><span class="sub">Kenji</span></span><span class="free"><b>30%</b><span class="sub">for team</span></span></li>
+        </ul>
+        <ol class="cont" aria-label="Your queue, continued">
+          <li><span class="n">2</span><span class="logo" aria-hidden="true">CP</span><span class="grow"><span class="title u-block">Claude Pro</span><span class="sub">Yours</span></span><button type="button" class="btn ghost sm icon-only" aria-label="Move Claude Pro up"><svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></button></li>
+        </ol></div></div>
+    </main>
+    <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+  </div>
+</template>
+
+<section class="rec">
+  <h2>The three options side by side</h2>
+  <table class="cmp">
+    <thead><tr><th></th><th>1. Show the pool (G1 + G2)</th><th>2. + Add to queue (G3)</th><th>3. + Move the pool (G4)</th></tr></thead>
+    <tbody>
+      <tr><th>See which accounts you can use</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+      <tr><th>Bob sees he can use Claude1</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+      <tr><th>Use the team's Claude1 before your own account</th><td>No</td><td>Yes, just Claude1</td><td>Yes, but the whole pool</td></tr>
+      <tr><th>Pick Claude1 over GPT Team</th><td>No (most room wins)</td><td>Yes</td><td>No</td></tr>
+      <tr><th>Owner's limit and fair split still apply</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+      <tr><th>What changes</th><td>Desktop app</td><td>Server queue + routing + desktop</td><td>Server reorder rule + desktop</td></tr>
+      <tr><th>Risk</th><td>None new</td><td>A new queue item kind; conversations stay pinned to their account as today</td><td>People drain the group before their own subscription</td></tr>
+    </tbody>
+  </table>
+  <p>My pick: <b>1 now</b> (it closes the hidden part, desktop only), <b>2 next</b> as its own change. I'd skip 3: it encourages using the group first without letting you choose which account.</p>
+</section>
+
+<section class="rec">
+  <h2>Rule I used</h2>
+  <ol>
+    <li>A label says what a control is, not what happens after it ("Every week", not "If Ben says yes, you get this much fresh every week").</li>
+    <li>Numbers and order explain themselves: the queue's 1, 2, 3 and "Next" replace "Used top to bottom" and the spare-token sentence.</li>
+    <li>Empty sections disappear instead of saying they are empty, except where the empty state is the answer (0, 2).</li>
+    <li>Names shrink to the first name; long reasons become a badge ("Signed out").</li>
+  </ol>
+</section>
+
+<script src="ask.js?v=5"></script>
+</body>
+</html>
