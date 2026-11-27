@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="styles/app.css">
 <link rel="stylesheet" href="styles/desktop.css">
 <link rel="stylesheet" href="mock.css">
-<link rel="stylesheet" href="ask.css?v=8">
+<link rel="stylesheet" href="ask.css?v=9">
 </head>
 <body>
 <div class="topbar"><h1>Asking in the app, less text. Bob is in team and has no account; Ben shares Claude1.</h1><a href="v1.html">First version (more text)</a></div>
@@ -233,19 +233,39 @@
 </template>
 
 
-<template data-n="M4" data-title="In more than one team" data-tag="Later, not round one"
-  data-cut="(403 errors, nothing explained)|You're in more than one team / Sharing is off until your admin keeps you in one.;(ask list, queue)|Hidden: no asking, no spare tokens;Group 60% (own account)|Paused">
+<template data-n="M4" data-title="In more than one team" data-tag="No home team set"
+  data-cut="(403 errors, nothing explained)|You're in more than one team / Sharing is off until your admin sets one team as home.;(ask list, queue)|Hidden: no asking, no spare tokens;Group 60% (own account)|Paused">
   <div class="window popover app mock">
     <div class="app-head"><span class="mark">K</span><h1>KeyConnect</h1><button type="button" class="btn ghost icon-only" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div>
     <div class="tabs" role="tablist" aria-label="Sections"><button class="tab" role="tab" aria-selected="true">Accounts</button><button class="tab" role="tab" aria-selected="false">Asks</button></div>
     <main class="body">
       <div class="card notice low" role="status"><svg class="icon" aria-hidden="true"><use href="#i-alert-triangle"/></svg>
-        <span class="grow"><b class="u-block">You're in more than one team</b><span class="sub">Sharing is off until your admin keeps you in one.</span></span></div>
+        <span class="grow"><b class="u-block">You're in more than one team</b><span class="sub">Sharing is off until your admin sets one team as home.</span></span></div>
       <div class="section"><div class="section-head"><h2>Your accounts</h2></div>
         <div class="card"><div class="row"><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Only you</span></span><span class="badge">Paused</span></div></div></div>
     </main>
     <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
   </div>
+</template>
+
+
+<template data-n="M5" data-title="Ask across teams: home first, then ask-only teams" data-tag="Ana: home platform, ask-only design"
+  data-cut="(other teams invisible, two teams = suspended)|design · ask only section;(none)|Spare tokens: home team only, never design">
+  <div class="window flat mock-sheet"><div class="sheetlike">
+    <div class="sheet-head"><h2>Ask for tokens</h2><button type="button" class="btn ghost icon-only" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <label class="field"><span class="label">Search accounts</span><input class="input" type="search" placeholder="Account, owner or provider" autocomplete="off" data-q></label>
+    <div class="field" role="group" aria-label="Shared with you"><h3 class="label">Shared with you · 2</h3>
+      <div class="provider-pick">
+        <button type="button" data-pick data-terms="claude"><span class="logo" aria-hidden="true">C1</span><span class="grow"><span class="u-block">Claude1</span><span class="sub">Ben · 54%</span></span></button>
+        <button type="button" data-pick data-terms="copilot github"><span class="logo" aria-hidden="true">CO</span><span class="grow"><span class="u-block">Copilot</span><span class="sub">Priya · 27%</span></span></button>
+      </div></div>
+    <div class="field" role="group" aria-label="design, ask only"><h3 class="label">design · ask only</h3>
+      <div class="provider-pick">
+        <button type="button" data-pick data-terms="chatgpt openai"><span class="logo" aria-hidden="true">GT</span><span class="grow"><span class="u-block">GPT Team</span><span class="sub">Kenji · 41%</span></span></button>
+        <button type="button" data-pick data-terms="google"><span class="logo" aria-hidden="true">GE</span><span class="grow"><span class="u-block">Gemini</span><span class="sub">Kenji · 30%</span></span></button>
+      </div></div>
+    <p class="hint" role="status" data-none hidden>No shared account matches</p>
+  </div></div>
 </template>
 
 <section class="rec">
@@ -258,6 +278,6 @@
   </ol>
 </section>
 
-<script src="ask.js?v=7"></script>
+<script src="ask.js?v=9"></script>
 </body>
 </html>

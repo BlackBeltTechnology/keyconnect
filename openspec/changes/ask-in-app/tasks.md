@@ -12,6 +12,14 @@ Commands from the repo root: `uv run pytest server` (L1 Python), `npx --prefix c
 - [ ] 1.4 Tests first: `NotificationPrefs.running_low` default true and round trip; sweeper emits `queue.low` once per window+reset (two ticks, one event), `queue.out` once, none with the pref off. Implement in `sweep.tick` with `notify.emit(..., dedupe_key=...)` and the new `AppEventType`s. Verify: green; tick timing logged.
 - [ ] 1.5 L2 `tests/integration/test_queue_spare_low.py` on the test stack: Bob (no account) reads his queue with Ben's shared account and its percent; usage driven to 8% emits exactly one `queue.low` over two sweeps. Verify: green.
 
+## 1b. Ask across teams (server)
+
+- [ ] 1.6 Tests first in `server/api/tests/unit/sync/`: `derive_state(paths, home)` -> one + ask-only list when home names a direct group; `many` without or with an invalid home; subgroup + parent with home on the child. Keycloak user snapshot reads `keyconnect.homeGroup`. Implement + `users.ask_group_ids` migration + mirror field. Verify: red, then green.
+- [ ] 1.7 Tests first in `server/api/tests/unit/sharing/`: ask and gift linked both ways accepted with the owner's group rules; not linked -> rejected; askable lists linked accounts with `group_name`/`ask_only`; losing an ask-only group ends only those gifts and asks; home change = group change. Implement. Verify: red, then green.
+- [ ] 1.8 Tests first in `server/plugin/tests/`: snapshot includes the account behind a foreign gift; routing serves it only on the gift lane, never on limit, leftover or spare lanes; foreign account without a gift never chosen; 404/429 messages unchanged. Implement in the view script + `routing.decide`. Verify: red, then green; the plugin's L1 suite green.
+- [ ] 1.9 L2 `tests/integration/test_ask_across_teams.py` on the test stack with Keycloak: Ana in "platform" + "design" with home "/platform" keeps her keys; asks Kenji of "design", gets 10%, a `/v1` request is served by Kenji's account within the gift; a "design" spare-only account is never used; removing "design" ends the gift only; removing the attribute suspends her. Verify: green.
+- [ ] 1.10 `doubt-driven-review` and `security-hardening` pass over 1.6-1.9 (isolation matrix), findings fixed. Verify: no open findings.
+
 ## 2. Desktop view
 
 - [ ] 2.1 Tests first in `client/e2e/view.spec.ts` (all three themes, axe WCAG tags): Asks tab starts with "Ask someone in team", rows "Claude1 / Ben" with Ask, "Signed out" badge, "+ Ask"; empty sections hidden; "Nobody in team is sharing yet." without "+ Ask"; the Accounts tab has no ask list. Implement `requestsScreen`. Verify: red, then green.
@@ -19,7 +27,9 @@ Commands from the repo root: `uv run pytest server` (L1 Python), `npx --prefix c
 - [ ] 2.3 Tests first: spare tokens item "2 accounts" opens to "Claude1 · Ben · 54% for team" and "GLM Coding Plan · Priya · Signed out"; Bob with no accounts sees the queue with it plus "Ask for tokens" and "Connect"; with an empty pool "No accounts yet." plus both buttons. Implement. Verify: red, then green.
 - [ ] 2.4 Tests first: `low` shows "8% left this week" with Ask (opens the picker) and dismiss; dismiss hides it until the reset; `out` shows nothing extra in the popover. Implement. Verify: red, then green.
 - [ ] 2.5 Tests first: 23 shared accounts -> Asks tab shows 3 + "See all 23", picker "Shared with you · 23" sorted by room with the grid scrolling under the search, spare tokens 3 + "20 more" opening the read-only list. Implement. Verify: red, then green.
-- [ ] 2.6 Text cuts (mockup row T and screens): sharing line "Group 60% · Ana 10%", "Only you", no "Used top to bottom.", no ask-card hint, ask sheet labels; update the existing view tests that assert the old texts. Verify: full view suite green in all themes.
+- [ ] 2.6 Tests first: picker with an ask-only group shows "Shared with you" then "design · ask only"; search "kenji" leaves only that section; the spare tokens never list ask-only accounts. Implement. Verify: red, then green.
+- [ ] 2.7 Tests first: `/api/app/me` with `group_state` `many` (and `none`) -> "You're in more than one team" / "You're not in a team" with "Sharing is off until your admin sets one team as home.", no Ask, no queue, own accounts Paused, no group route called. Implement. Verify: red, then green.
+- [ ] 2.8 Text cuts (mockup row T and screens): sharing line "Group 60% · Ana 10%", "Only you", no "Used top to bottom.", no ask-card hint, ask sheet labels; update the existing view tests that assert the old texts. Verify: full view suite green in all themes.
 
 ## 3. Desktop shell
 
@@ -28,5 +38,5 @@ Commands from the repo root: `uv run pytest server` (L1 Python), `npx --prefix c
 
 ## 4. Close
 
-- [ ] 4.1 Update `AGENTS.md` rows (client, sharing, routes, tests). Full L1 + L2 + view suite green; CI green on push.
+- [ ] 4.1 Update `AGENTS.md` rows (client, sharing, identity, plugin, routes, tests) and `docs/deploy.md` (how to set `keyconnect.homeGroup`). Full L1 + L2 + view suite green; CI green on push.
 - [ ] 4.2 On this Mac with staging: the desktop app as admin shows "Nobody in team is sharing yet."; signed in as Bob it shows Claude1 in the spare tokens, and Bob asks for it through "+ Ask"; admin gets the ask.

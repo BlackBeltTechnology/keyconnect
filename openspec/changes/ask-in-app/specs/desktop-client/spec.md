@@ -80,6 +80,28 @@ The Asks tab list and the opened spare tokens SHALL show at most the 3 accounts 
 - **WHEN** the spare tokens hold 23 accounts
 - **THEN** opening them shows 3 and "20 more"
 
+### Requirement: Ask-only groups in the picker
+The ask picker SHALL show the home group's accounts under "Shared with you" first and each ask-only group's askable accounts in their own section "<group> · ask only", with the same search, sorting and limits. The Asks tab list and its "See all" count include them; the spare tokens never do.
+
+#### Scenario: Ana's picker
+- **WHEN** Ana (home "platform", ask-only "design") opens "Ask for tokens"
+- **THEN** it shows "Shared with you" with "platform" accounts, then "design · ask only" with Kenji's "GPT Team"
+
+#### Scenario: Search across sections
+- **WHEN** Ana types "kenji"
+- **THEN** only "design · ask only" with Kenji's accounts remains
+
+### Requirement: More than one team without a home
+When the user is in no team, or in more than one without a home team, the app SHALL show on Accounts "You're not in a team" or "You're in more than one team" / "Sharing is off until your admin sets one team as home.", hide asking, the queue and the spare tokens, and show own accounts as Paused; it MUST NOT show the server's 403 errors.
+
+#### Scenario: Two teams, no home
+- **WHEN** an admin adds Bob to a second team without setting his home team
+- **THEN** Bob's app shows "You're in more than one team" and no Ask buttons, queue or spare tokens
+
+#### Scenario: Home set
+- **WHEN** the admin then sets Bob's home team
+- **THEN** after the next refresh the notice is gone and Bob's picker shows the other team as ask only
+
 ## MODIFIED Requirements
 
 ### Requirement: Your accounts

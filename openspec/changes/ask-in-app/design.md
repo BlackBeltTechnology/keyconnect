@@ -1,6 +1,6 @@
 # Design
 
-Mockups: `mockups/ask-in-app/index.html` (accepted: A, +1, +2, 0, 1, 2, 4, G1, G2, M1-M3, T; M4 "more than one team" is not in this round; each in dark and light with
+Mockups: `mockups/ask-in-app/index.html` (accepted: A, +1, +2, 0, 1, 2, 4, G1, G2, M1-M5, T; each in dark and light with
 the text cut beside it), `mockups/ask-in-app/v1.html` (first version, all ideas incl. B, 3, G3, G4 not taken).
 
 ## Context
@@ -22,8 +22,9 @@ Code facts (see proposal for the why):
 **Goals:** ask from the Asks tab with a searchable picker; show what the spare tokens contain, also with no
 accounts; tell the user when running low, in the popover and as a notification; less text.
 
-**Non-Goals:** changing routing, the spare tokens' position (stays last, not movable; options G3/G4 rejected),
-quota or gift rules; the web client (asking stays desktop-only).
+**Non-Goals:** the spare tokens' position (stays last, not movable; options G3/G4 rejected); using another group's
+spare tokens in any form; changing quota or gift arithmetic; the web client (asking stays desktop-only); team-to-team
+links (per-person ask-only membership only).
 
 ## Decisions
 
@@ -48,7 +49,32 @@ quota or gift rules; the web client (asking stays desktop-only).
 6. **Big teams.** Lists show the 3 with the most room; the picker carries everything (sorted by room, scrolling grid, count in the heading). The spare tokens' "<N> more" opens the same picker sheet read-only. Sorting uses the `left_pct` the server already returns (askable: room to ask; spare: room for the group).
 7. **Text cuts** exactly as listed in the mockups' "Text cut" columns (row T and each screen).
 
+8. **Home group from a Keycloak user attribute.** `KeycloakAdmin.user(id)` also reads `keyconnect.homeGroup`;
+   `groups.derive_state(paths, home)` returns `one` with the home group id when the attribute names one of the
+   user's direct groups (a subgroup still counts its parent: a home "/platform/infra" with "/platform" leaves
+   "/platform" ask-only), plus the list of ask-only group ids; otherwise today's `none`/`many`. `users` gains
+   `ask_group_ids` (JSONB) and the redis-kc user mirror gains `ask_groups`. Without the attribute nothing changes.
+   *Alternatives:* a naming convention ("design/guests"), rejected: subgroups already mean "two groups"; team-to-team
+   links, rejected for now: per person is what was asked and needs no new admin surface.
+9. **Who may ask whom.** Linked = the owner's home group is in the asker's ask-only groups, or the asker's home group
+   is in the owner's ask-only groups. `asks.create` and `gifts.create` check "same home group or linked"; the
+   owner's group rules apply. `views.askable` returns home-group accounts plus linked accounts with `group_name` and
+   `ask_only: true`.
+10. **Ties.** `tenancy`/`ties.end_ties` gain a narrow variant `end_ties_with(user, group)`: ends gifts and closes
+   asks between the user and that group's members only; called when an ask-only group is lost.
+11. **Routing.** The snapshot script loads `group_accounts(home)` plus the accounts behind the caller's gift items
+   (the mirror already keeps gift sets per account); routing keeps the `group_id == home` filter for own, limit,
+   leftover and spare lanes and admits a foreign account only through the caller's gift lane. Pins to a foreign
+   account follow the same rule (pinned conversations keep their account only while the gift lives).
+12. **Usage and KPIs.** A request through a cross-group gift counts in the caller's home group (requests) and in the
+   owner's account usage (as every gift today); no group sees the other group's KPIs.
+
 ## Risks / Trade-offs
+
+- [Tenant isolation relaxed] a gift is now the only path across groups; enforced in four places (asks/gifts create,
+  gate, routing, views). Doubt review and a security test matrix (not linked, unlinked mid-gift, home changed,
+  foreign spare never used) before merge.
+- [Snapshot cost] one extra HGETALL per foreign gift per request; bounded by the caller's gifts (typically < 5).
 
 - [Sweeper cost] one queue evaluation per user with the pref on per tick; the tick already loads gifts and usage;
   bounded by group size. Measure tick time in the L2 test with 50 users.

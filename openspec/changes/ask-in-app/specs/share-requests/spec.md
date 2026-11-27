@@ -39,10 +39,47 @@ The askable accounts response SHALL include for each account the percent that ca
 - **WHEN** Ben's "Claude Max" has a 60% limit and gifts of 6% given
 - **THEN** it is listed with 54%
 
+### Requirement: Asks and gifts across ask-only groups
+Asks and gifts between a user and a member of a group linked by an ask-only membership SHALL follow the owner's group rules (biggest gift, limits, room) and the owner's account, exactly as inside one group, and SHALL never make either side's spare tokens available to the other.
+
+#### Scenario: Ask across groups
+- **WHEN** Ana (home "platform", ask-only "design") asks Kenji of "design" for 20% of "GPT Team"
+- **THEN** the ask is accepted with "design"'s biggest gift as the maximum and Kenji is notified
+
+#### Scenario: Asked from the other side
+- **WHEN** Kenji of "design" opens his ask picker
+- **THEN** he can ask Ana for her askable "platform" accounts
+
+#### Scenario: Not linked
+- **WHEN** a member of "data" (no ask-only link to "platform") asks for Ana's account
+- **THEN** the server rejects it
+
 ## MODIFIED Requirements
+### Requirement: Group change ends sharing ties
+When a user changes home group, is disabled, ends up in no group or in two or more groups without a home group, or their home group is deleted (see `identity`), the system SHALL end every gift the user gives or receives, close the user's open asks and asks to the user's accounts, and clear the user's queue and pins. When only an ask-only group link ends (the user leaves it, or it is deleted), only the gifts and asks between the user and that group's members SHALL end.
+
+#### Scenario: Ana moves group
+- **WHEN** Ana, who gives Tomás 10% and has a waiting ask to Ben, moves from group "platform" to group "data"
+- **THEN** Tomás's gift from Ana ends and leaves his queue
+- **AND** Ana's ask to Ben is closed
+- **AND** Ana's queue holds only her own accounts and the new group's spare tokens
+
+#### Scenario: Added to a second group
+- **WHEN** Priya, who receives 20% from Ben and has a waiting ask to Kenji, is added to a second group and has no `keyconnect.homeGroup`
+- **THEN** Priya's gift from Ben ends, her ask to Kenji is closed and her queue is cleared
+
+#### Scenario: Back in one group
+- **WHEN** Priya is then removed from the second group and is again only in her first group
+- **THEN** her API keys work again
+- **AND** her gift from Ben and her ask to Kenji do not come back, and she may ask again
+
+#### Scenario: Ask-only link ends
+- **WHEN** Ana leaves her ask-only group "design"
+- **THEN** her gifts with "design" members end and those asks close; her "platform" gifts stay
+
 
 ### Requirement: Ask someone for tokens
-A user SHALL be able to ask any member of their own group for a share of one of that member's accounts: 5% to the group's biggest gift (default 50%) in 5% steps, default the smaller of 20% and the biggest gift; on dollar plans the same steps of the weekly budget in dollars per week; for "1 day", "1 week" (default) or "Until stopped"; with an optional plain-text message of up to 200 characters, control characters stripped, line breaks made spaces (longer: HTTP 400). The owner SHALL be notified.
+A user SHALL be able to ask any member of their own group, or of a group linked by an ask-only membership in either direction (identity), for a share of one of that member's accounts: 5% to the owner's group's biggest gift (default 50%) in 5% steps, default the smaller of 20% and the biggest gift; on dollar plans the same steps of the weekly budget in dollars per week; for "1 day", "1 week" (default) or "Until stopped"; with an optional plain-text message of up to 200 characters, control characters stripped, line breaks made spaces (longer: HTTP 400). The owner SHALL be notified.
 
 #### Scenario: Send an ask
 - **WHEN** Ben asks Kenji for 25% of "Gemini Pro" for 1 week
