@@ -217,7 +217,7 @@ Requests from an account's owner MUST NOT be rejected by the sharing gate; the o
 - **AND** Priya's request goes to the next source in her queue
 
 ### Requirement: Who the gate may serve
-The gate SHALL serve only requests from the caller's own group (see `identity`). With sharing on it SHALL serve the owner, gift receivers within their gift and others within the limit or the leftovers. With sharing off it SHALL serve only the owner and receivers of active gifts.
+The gate SHALL serve requests from the caller's own home group (see `identity`), and from another group's account only for a gift the caller received from it (ask-only groups). With sharing on it SHALL serve the owner, gift receivers within their gift and others within the limit or the leftovers. With sharing off it SHALL serve only the owner and receivers of active gifts.
 
 #### Scenario: Sharing off
 - **WHEN** "GLM Coding Plan" has sharing off and Tomás has an active 10% gift on it
@@ -225,8 +225,12 @@ The gate SHALL serve only requests from the caller's own group (see `identity`).
 - **AND** Priya, without a gift, is not
 
 #### Scenario: Other group has room
-- **WHEN** every account in the caller's group is closed and an account in another group has room
+- **WHEN** every account in the caller's group is closed and an account in another group has room, with no gift to the caller
 - **THEN** the request is not served by the other group's account
+
+#### Scenario: Gift from an ask-only group
+- **WHEN** Kenji of "design" gives Ana (home "platform", ask-only "design") 10% of "GPT Team"
+- **THEN** Ana's requests are served by "GPT Team" within her 10% and never beyond it through the group's limit or leftovers
 
 ### Requirement: Limit gate for others
 Others SHALL be served from the limit headroom only while window usage plus all in-flight reservations, the owner's included, plus unused gift reservations plus this request's reservation stays at or below the owner's limit ("Don't let others go over N%"). The gate SHALL read total window usage, not per-person usage. Turns of a pinned conversation follow the pinned conversation rule below instead.

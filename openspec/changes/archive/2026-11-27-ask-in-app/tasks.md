@@ -38,5 +38,5 @@ Commands from the repo root: `uv run pytest server` (L1 Python), `npx --prefix c
 
 ## 4. Close
 
-- [ ] 4.1 Update `AGENTS.md` rows (client, sharing, identity, plugin, routes, tests) and `docs/deploy.md` (how to set `keyconnect.homeGroup`). Full L1 + L2 + view suite green; CI green on push.
-- [ ] 4.2 On this Mac with staging: the desktop app as admin shows "Nobody in team is sharing yet."; signed in as Bob it shows Claude1 in the spare tokens, and Bob asks for it through "+ Ask"; admin gets the ask.
+- [x] 4.1 Update `AGENTS.md` rows (client, sharing, identity, plugin, routes, tests) and `docs/deploy.md` (how to set `keyconnect.homeGroup`). Full L1 + L2 + view suite green; CI green on push.
+- [ ] 4.2 On this Mac with staging: the desktop app as admin shows "Nobody in team is sharing yet."; signed in as Bob it shows Claude1 in the spare tokens, and Bob asks for it through "+ Ask"; admin gets the ask. (after the release: needs the released desktop app; staging server already runs this code)
