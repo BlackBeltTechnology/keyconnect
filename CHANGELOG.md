@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 (2026-11-27)
+
+- desktop: a login start never opens the popover; app-opened popovers wait for the tray icon (desktop-keep-login)
+- test(F103): compare the page without the clock-driven 'Updated hh:mm' (minute rolled over in CI run 45835023514); desktop-keep-login design names no version (release guard)
+- desktop: keep the login after setup (desktop-keep-login)
+
 ## 0.1.3 (2026-11-25)
 
 - release: tags only on develop (a tag on a master-only commit is refused); master only follows published releases: no CI on master pushes; spec release-deployment, docs/deploy.md
