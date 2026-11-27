@@ -371,12 +371,15 @@ fn notification_switches() {
         Kind::Answers,
         Kind::LoginExpiry,
         Kind::GiftAlmostGone,
+        Kind::RunningLow,
     ];
     let events = [
         "ask.received",
         "ask.answered",
         "login.expiring",
         "gift.almost_gone",
+        "queue.low",
+        "queue.out",
     ];
     for off in kinds {
         let prefs = notify::Prefs {
@@ -384,12 +387,14 @@ fn notification_switches() {
             answers: off != Kind::Answers,
             login_expiry: off != Kind::LoginExpiry,
             gift_almost_gone: off != Kind::GiftAlmostGone,
+            running_low: off != Kind::RunningLow,
         };
         let raised: Vec<_> = events
             .iter()
             .filter(|e| notify::should_notify(&prefs, e))
             .collect();
-        assert_eq!(raised.len(), 3, "{off:?} off");
+        let silenced = if off == Kind::RunningLow { 2 } else { 1 };
+        assert_eq!(raised.len(), events.len() - silenced, "{off:?} off");
         assert!(!events
             .iter()
             .any(|e| notify::kind_of(e) == Some(off) && notify::should_notify(&prefs, e)));
@@ -415,4 +420,35 @@ fn updater_never_downgrades() {
             && updates::self_update("msi")
             && updates::self_update("appimage")
     );
+}
+
+// ask-in-app: "Running low notifications" (on by default) texts.
+#[test]
+fn running_low_notifications() {
+    assert!(notify::Prefs::default().running_low);
+    let low = serde_json::json!({"kind": "low", "left_pct": 8, "window_label": "week", "group_name": "platform"});
+    assert_eq!(
+        notify::running_low_text("queue.low", &low),
+        Some((
+            "8% left this week".into(),
+            "Ask someone in platform?".into()
+        ))
+    );
+    let out = serde_json::json!({"kind": "out", "left_pct": 0, "window_label": "week"});
+    assert_eq!(
+        notify::running_low_text("queue.out", &out),
+        Some((
+            "Out of tokens".into(),
+            "Using the group's spare tokens.".into()
+        ))
+    );
+    let no_group = serde_json::json!({"left_pct": 12, "window_label": "5-hour window"});
+    assert_eq!(
+        notify::running_low_text("queue.low", &no_group),
+        Some((
+            "12% left this 5-hour window".into(),
+            "Ask someone in your group?".into()
+        ))
+    );
+    assert_eq!(notify::running_low_text("ask.received", &low), None);
 }

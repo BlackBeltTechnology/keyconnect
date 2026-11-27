@@ -23,6 +23,7 @@ class NotificationPrefs(StrictBody):
     answers: bool = True  # someone answers my ask
     login_expiry: bool = True  # "A login is about to expire"
     gift_almost_gone: bool = False  # "Tokens someone gives you are almost gone"
+    running_low: bool = True  # "Running low": the best item before the spare tokens has 15% or less left
 
 
 class AppMe(BaseModel):

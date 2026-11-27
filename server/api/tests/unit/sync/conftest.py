@@ -174,9 +174,11 @@ class FakeKeycloak:
         self.groups_[gid] = GroupSnap(gid, name, path, parent, sharing)
         return self.groups_[gid]
 
-    def user(self, uid: str, *gids: str, enabled: bool = True, admin: bool = False) -> UserSnap:
+    def user(
+        self, uid: str, *gids: str, enabled: bool = True, admin: bool = False, home: str | None = None
+    ) -> UserSnap:
         self.users[uid] = UserSnap(
-            uid, uid, f"{uid}@test.invalid", uid.title(), enabled, admin, {g: self.groups_[g].path for g in gids}
+            uid, uid, f"{uid}@test.invalid", uid.title(), enabled, admin, {g: self.groups_[g].path for g in gids}, home
         )
         return self.users[uid]
 

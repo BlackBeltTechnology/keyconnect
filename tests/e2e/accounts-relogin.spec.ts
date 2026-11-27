@@ -1,4 +1,4 @@
-// WP-accounts L3 (task 6.41, F205): Priya's "Ask someone in <group>" row for Kenji's account follows the server
+// WP-accounts L3 (task 6.41, F205): Priya's "Ask someone in <group>" row (Asks tab) for Kenji's account follows the server
 // events while Kenji's login is revoked and after he signs in again, without a reload. The server half (Priya gets
 // `account.changed` for both status changes) is the accounts unit test test_6_41_group_members_hear_needs_login_and_its_end.
 import { expect, test } from "@playwright/test";
@@ -16,10 +16,11 @@ async function priya(page: import("@playwright/test").Page) {
   fx.accounts = [own("p1", "Priya Gemini", { provider: "google" })]; // the group list shows next to own accounts
   fx.askable = [kenji()];
   await openDesktop(page, fx);
-  return { fx, row: page.locator(".card", { hasText: "Kenji Watanabe" }) };
+  await page.getByRole("tab", { name: /Asks/ }).click();
+  return { fx, row: page.locator(".card", { hasText: "Kenji Claude" }) };
 }
 
-test("6.41 F205 Ask Kenji is disabled while his login is revoked and enabled after he signs in again, no reload", async ({ page }, info) => {
+test("6.41 F205 Ask Kenji turns into Signed out while his login is revoked and comes back after he signs in again, no reload", async ({ page }, info) => {
   onlyDark(info);
   const { fx, row } = await priya(page);
   const ask = row.getByRole("button", { name: "Ask Kenji" });
@@ -28,7 +29,8 @@ test("6.41 F205 Ask Kenji is disabled while his login is revoked and enabled aft
 
   fx.askable = [kenji(NEEDS_LOGIN)];
   await emit(page, "kc://event", changed(51, "needs_login"));
-  await expect(ask).toBeDisabled();
+  await expect(ask).toHaveCount(0);
+  await expect(row.locator(".badge")).toHaveText("Signed out");
 
   fx.askable = [kenji()];
   await emit(page, "kc://event", changed(52, "active"));
@@ -36,13 +38,13 @@ test("6.41 F205 Ask Kenji is disabled while his login is revoked and enabled aft
   expect(await page.evaluate(() => (globalThis as any).kcNoReload)).toBe(true); // same document: no reload
 });
 
-test("6.41 F205 the row says \"Kenji needs to sign in again\"", async ({ page }, info) => {
+test("6.41 F205 the row shows the badge \"Signed out\"", async ({ page }, info) => {
   onlyDark(info);
-  // Spec text (subscription-accounts, desktop-client "Owner needs sign-in"): the view turns the server reason
-  // "Needs sign-in" into "<first name> needs to sign in again".
+  // Spec text (desktop-client "Ask someone for tokens", "Owner needs sign-in"): the server reason "Needs sign-in"
+  // shows as the badge "Signed out" and no Ask button.
   const { fx, row } = await priya(page);
   fx.askable = [kenji(NEEDS_LOGIN)];
   await emit(page, "kc://event", changed(51, "needs_login"));
-  await expect(row.getByRole("button", { name: "Ask Kenji" })).toBeDisabled();
-  await expect(row).toContainText("Kenji needs to sign in again", { timeout: 3000 });
+  await expect(row.getByRole("button", { name: "Ask Kenji" })).toHaveCount(0);
+  await expect(row.locator(".badge")).toHaveText("Signed out", { timeout: 3000 });
 });

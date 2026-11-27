@@ -45,6 +45,15 @@ async def end_ties(session: AsyncSession, user_id: str, reason: str) -> None:
     await _maybe_await(fn(session, user_id, reason))
 
 
+async def end_ties_with(session: AsyncSession, user_id: str, group_id: str) -> None:
+    """An ask-only group was lost: only the gifts and asks between the user and that group's members end."""
+    fn = _frozen("sharing", "end_ties_with")
+    if fn is None:
+        log.warning("sharing.end_ties_with not available; ties of %s with %s not ended", user_id, group_id)
+        return
+    await _maybe_await(fn(session, user_id, group_id))
+
+
 async def apply_bounds(session: AsyncSession, group_id: str) -> None:
     """A group's new valid sharing rules: lowered bounds clamp stored limits and gifts (5.14, 5.86)."""
     fn = _frozen("sharing", "apply_bounds")

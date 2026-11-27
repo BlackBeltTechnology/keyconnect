@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 ADMIN_ROLE = "keyconnect-admin"
+HOME_GROUP_ATTR = "keyconnect.homeGroup"  # user attribute: the home group path of a user in several groups
 
 
 class KeycloakUnavailable(RuntimeError):
@@ -35,6 +36,7 @@ class UserSnap:
     enabled: bool
     is_admin: bool
     group_paths: dict[str, str] = field(default_factory=dict)  # direct group id -> path
+    home_group: str | None = None  # `keyconnect.homeGroup`, e.g. "/platform"
 
 
 class KeycloakAdmin:
@@ -115,6 +117,7 @@ class KeycloakAdmin:
         groups = await self._paged(f"/users/{user_id}/groups", briefRepresentation="true")
         roles = await self._get(f"/users/{user_id}/role-mappings/realm/composite") or []
         name = " ".join(p for p in (u.get("firstName"), u.get("lastName")) if p) or u["username"]
+        home = ((u.get("attributes") or {}).get(HOME_GROUP_ATTR) or [""])[0].strip()
         return UserSnap(
             id=u["id"],
             username=u["username"],
@@ -123,4 +126,5 @@ class KeycloakAdmin:
             enabled=bool(u.get("enabled", True)),
             is_admin=any(r.get("name") == ADMIN_ROLE for r in roles),
             group_paths={g["id"]: g.get("path") or f"/{g['name']}" for g in groups},
+            home_group=home or None,
         )

@@ -124,6 +124,15 @@ def room(
     return max(Decimal(0), min(biggest(rules, plan, weekly_budget_usd), limit - given))
 
 
+def room_pct(plan: str, weekly_budget_usd: int | None, limit_pct: int | None, given: Decimal) -> float:
+    """Askable room for sorting: the owner's limit minus gifts given, as percent of the account, at least 0."""
+    if plan in DOLLAR_PLANS:
+        if not weekly_budget_usd:
+            return 0.0
+        given = given / Decimal(weekly_budget_usd) * 100
+    return float(max(Decimal(0), Decimal(limit_pct or 0) - given))
+
+
 def max_give(room_left: Decimal, plan: str, weekly_budget_usd: int | None) -> Decimal:
     return floor_step(room_left, step(plan, weekly_budget_usd))
 
@@ -251,3 +260,37 @@ def check_order(current: Sequence[str], submitted: Sequence[str]) -> None:
         raise Invalid("The group's spare tokens stay last and every item appears once")
     if sorted(submitted) != sorted(current) or len(set(submitted)) != len(submitted):
         raise Invalid("The order must hold exactly the items of your queue")
+
+
+# ------------------------------------------------------------------------------------------- running low
+LOW_PCT = 15  # share-requests "The queue reports running low"
+WINDOW_NOUN = {"5h": "5-hour window", "1d": "day", "7d": "week", "1mo": "month"}  # "8% left this week"
+
+
+@dataclass(frozen=True)
+class Left:
+    """What a queue item has left for the caller now: percent (None = usage unknown), tightest window, reset."""
+
+    left_pct: float | None
+    window: str | None
+    reset_ms: int | None
+
+
+def running_low(items: Sequence[Left]) -> dict[str, Any] | None:
+    """The items before the spare tokens: `low` when the one with the most left has LOW_PCT or less, `out` when
+    none has anything left, else None. Unknown usage counts as not low; no items is not low."""
+    if not items or any(i.left_pct is None for i in items):
+        return None
+    best = max(items, key=lambda i: i.left_pct or 0.0)
+    left = best.left_pct or 0.0
+    if left > LOW_PCT:
+        return None
+    if left <= 0:
+        best = min(items, key=lambda i: i.reset_ms or 0)  # out: the first item to open again
+    return {
+        "kind": "low" if left > 0 else "out",
+        "left_pct": math.floor(left),
+        "window": best.window,
+        "window_label": WINDOW_NOUN.get(best.window or "", "week"),
+        "reset_ms": best.reset_ms,
+    }

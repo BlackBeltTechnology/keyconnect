@@ -47,9 +47,16 @@ class Report:
 
 
 def _state(t: store.Transition, new: bool) -> dict[str, Any]:
+    out: dict[str, Any]
     if new:
-        return {"group_state": t.new_state, "group_id": t.new_group, "enabled": t.new_enabled, "admin": t.new_admin}
-    return {"group_state": t.old_state, "group_id": t.old_group, "enabled": t.old_enabled, "admin": t.old_admin}
+        out = {"group_state": t.new_state, "group_id": t.new_group, "enabled": t.new_enabled, "admin": t.new_admin}
+        ask = t.new_ask
+    else:
+        out = {"group_state": t.old_state, "group_id": t.old_group, "enabled": t.old_enabled, "admin": t.old_admin}
+        ask = t.old_ask
+    if ask:
+        out["ask_groups"] = sorted(ask)
+    return out
 
 
 async def alert(session: AsyncSession, incident: str, detail: dict[str, Any]) -> None:
@@ -121,6 +128,8 @@ class Sync:
                 await tenancy.move_owned(session, t.user_id, group.id)
             elif not t.was_active:
                 await tenancy.resume_owned(session, t.user_id, group.id)
+            for gid in t.lost_ask:
+                await tenancy.end_ties_with(session, t.user_id, gid)
         else:
             if t.old_enabled and not t.new_enabled:
                 revoked = await api_keys.revoke_user(session, self.ll, self.redis, t.user_id)

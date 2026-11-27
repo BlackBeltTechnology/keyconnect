@@ -16,11 +16,11 @@ const ask = (id: string, name: string, amount = "10") => ({
   duration: "1w", window_label: "week", message: null, status: "open", created_at: new Date(Date.now() - 600e3).toISOString(), max_give: "50", room_ok: true,
 });
 
-type Fx = { me: any; accounts: any[]; gifts: any; queue: any; askable: any[]; asks: any; writes: string[]; fail?: Record<string, number>; providers?: any[]; get?: Record<string, unknown> };
+type Fx = { me: any; accounts: any[]; gifts: any; queue: any; askable: any[]; asks: any; writes: string[]; reads?: string[]; fail?: Record<string, number>; providers?: any[]; get?: Record<string, unknown> };
 function fixtures(): Fx {
   return {
-    me: { user_id: "u-ben", name: "Ben Miller", email: "ben@example.com", group: { id: "g1", name: "platform" }, group_state: "member",
-      notifications: { asks: true, answers: true, login_expiry: true, gift_almost_gone: false } },
+    me: { user_id: "u-ben", name: "Ben Miller", email: "ben@example.com", group: { id: "g1", name: "platform" }, group_state: "one",
+      notifications: { asks: true, answers: true, login_expiry: true, gift_almost_gone: false, running_low: true } },
     accounts: [own("a1", "GLM Coding Plan"), own("a2", "Claude Max", { sharing_enabled: true }), own("a3", "ChatGPT Pro", { gifts_given: [giftTo("Ana Silva", "10")] })],
     gifts: { received: [], given: [] }, queue: { items: [{ kind: "own", account_id: "a1" }, { kind: "spare" }] }, askable: [],
     asks: { incoming: [], outgoing: [] }, writes: [],
@@ -33,7 +33,7 @@ async function open(page: Page, fx: Fx, status: Record<string, unknown> = {}) {
   await page.route("**/api/app/**", async (route) => {
     const req = route.request(); const path = new URL(req.url()).pathname; const m = req.method();
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-    if (m !== "GET") fx.writes.push(`${m} ${path}`);
+    if (m !== "GET") fx.writes.push(`${m} ${path}`); else fx.reads?.push(path);
     const fail = fx.fail?.[`${m} ${path}`];
     if (fail) return json({ error: { type: "keyconnect_internal", message: "Something went wrong", code: fail } }, fail);
     if (m === "GET") {
@@ -72,21 +72,22 @@ test("12.4 asks count 0, 2, 1 and connected footer", async ({ page }, info) => {
 test("12.15 sharing lines of own accounts", async ({ page }, info) => {
   onlyDark(info.project.name);
   await open(page, fixtures());
-  await expect(page.getByText("Only you use it", { exact: true })).toBeVisible();
-  await expect(page.getByText("Group can use it up to 60%", { exact: true })).toBeVisible();
-  await expect(page.getByText("Ana gets 10%", { exact: true })).toBeVisible();
+  await expect(page.getByText("Only you", { exact: true })).toBeVisible();
+  await expect(page.getByText("Group 60%", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ana 10%", { exact: true })).toBeVisible();
 });
 
 test("12.17 no accounts yet only with no own accounts and no gifts", async ({ page }, info) => {
   onlyDark(info.project.name);
-  const empty = "No accounts yet. Connect a subscription you pay for, or ask someone in platform for some of their tokens.";
+  const empty = "No accounts yet.";
   const gift = { gift_id: "g1", account_id: "x", account_label: "Copilot", giver: person("Tomás Herrera"), receiver: person("Ben Miller"), amount: "10", unit: "pct",
     window_label: "month", status: "active", left_pct: 8, used_pct: 2, reset_at: null, ends_at: null };
   for (const [accounts, received, shown] of [[[], [], true], [[], [gift], false], [[own("a1", "Claude Max")], [], false]] as const) {
     const fx = fixtures(); fx.accounts = [...accounts]; fx.gifts = { received: [...received], given: [] };
     await open(page, fx);
-    await expect(page.getByText(empty)).toHaveCount(shown ? 1 : 0);
+    await expect(page.getByText(empty, { exact: true })).toHaveCount(shown ? 1 : 0);
     await expect(page.getByRole("button", { name: "Connect account" })).toHaveCount(shown ? 1 : 0);
+    await expect(page.getByRole("button", { name: "Ask for tokens" })).toHaveCount(shown ? 1 : 0);
   }
 });
 
@@ -98,9 +99,10 @@ test("12.24 five open asks disable every Ask button until one is answered", asyn
   fx.askable = [other("k1", "Kenji Watanabe"), other("p1", "Priya Raman")];
   fx.asks.outgoing = [1, 2, 3, 4, 5].map((i) => ({ ...ask(`o${i}`, "Ben Miller"), account_id: `x${i}` }));
   await open(page, fx);
-  const buttons = [page.getByRole("button", { name: "Ask Kenji" }), page.getByRole("button", { name: "Ask Priya" })];
+  await page.getByRole("tab", { name: /Asks/ }).click();
+  const buttons = [page.getByRole("button", { name: "Ask Kenji" }), page.getByRole("button", { name: "Ask Priya" }), page.getByRole("button", { name: "Ask for tokens" })];
   for (const b of buttons) await expect(b).toBeDisabled();
-  await expect(page.getByText("You have 5 open asks. Wait for an answer first.", { exact: false })).toHaveCount(2);
+  await expect(page.getByText("You have 5 open asks. Wait for an answer first.", { exact: false })).toHaveCount(1);
   fx.asks.outgoing[0].status = "no";
   await emit(page, "kc://refresh");
   for (const b of buttons) await expect(b).toBeEnabled();
@@ -165,10 +167,10 @@ test("12.44 ended gift leaves the sharing line", async ({ page }, info) => {
   onlyDark(info.project.name);
   const fx = fixtures(); fx.accounts = [own("a2", "Claude Max", { sharing_enabled: true, gifts_given: [giftTo("Ana Silva", "10")] })];
   await open(page, fx);
-  await expect(page.getByText("Group can use it up to 60%, Ana gets 10%", { exact: true })).toBeVisible();
+  await expect(page.getByText("Group 60% · Ana 10%", { exact: true })).toBeVisible();
   fx.accounts[0].gifts_given = [];
   await emit(page, "kc://event", { id: 7, type: "gift.ended", data: { gift_id: "g-Ana Silva", reason: "expired" } });
-  await expect(page.getByText("Group can use it up to 60%", { exact: true })).toBeVisible();
+  await expect(page.getByText("Group 60%", { exact: true })).toBeVisible();
 });
 
 test("12.57 declining an Open in app link contacts nothing", async ({ page }, info) => {
@@ -260,16 +262,28 @@ test("12.63 every screen passes axe and has no em dash", async ({ page }) => {
     expect(r.violations.map((v) => `${what}: ${v.id} ${v.nodes.map((n) => n.target).join(",")}`)).toEqual([]);
     expect(await page.locator("body").innerText()).not.toContain("\u2014");
   };
+  fx.queue = { items: [{ kind: "own", account_id: "a1" }, { kind: "spare" }], low: { kind: "low", left_pct: 8, window: "7d", window_label: "week", reset_ms: 1 },
+    spare: [{ account_id: "c1", label: "Claude1", provider_name: "Claude", owner: person("Ben Miller"), left_pct: 54, needs_sign_in: false },
+      { account_id: "g1", label: "GLM Coding Plan", provider_name: "Zhipu", owner: person("Priya Raman"), left_pct: null, needs_sign_in: true }] };
   await open(page, fx);
+  await page.getByRole("button", { name: /Group's spare tokens/ }).click();
+  await check("accounts: low banner, spare tokens open");
   await page.getByRole("button", { name: /^Claude Max/ }).click();
   await check("accounts");
+  await page.getByRole("tab", { name: /Asks/ }).click();
+  await check("asks");
   await page.getByRole("button", { name: "Ask Kenji" }).click();
   await check("ask sheet");
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: /Asks/ }).click();
-  await check("asks");
+  await page.getByRole("button", { name: "Ask for tokens" }).click();
+  await check("ask picker");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Settings" }).click();
   await check("settings");
+  fx.me = { ...fx.me, group: null, group_state: "many" };
+  await emit(page, "kc://refresh");
+  await page.getByRole("button", { name: "Back" }).click();
+  await check("more than one team");
   for (const step of [0, 1]) {
     await emit(page, "kc://status", { setup: true, server: step ? "https://keyconnect.example.com" : null, footer: "signed_out", footer_text: "Signed out", notices: [], pending_link: null });
     await check(`wizard ${step}`);
@@ -556,8 +570,8 @@ test("queue: one short line and short subtitles, no em-dashes", async ({ page },
   fx.queue = { items: [{ kind: "own", account_id: "a1" }, { kind: "gift", gift_id: "g1" }, { kind: "gift", gift_id: "g2" }, { kind: "spare" }] };
   await open(page, fx);
   const q = page.getByRole("list", { name: "Your queue" });
-  await expect(page.getByText("Used top to bottom.", { exact: true })).toBeVisible();
-  await expect(q.locator(".sub")).toHaveText(["Your account", `Gift from Ben · until ${day}`, "Gift from Priya", "Always last"]);
+  await expect(page.getByText("Used top to bottom.", { exact: true })).toHaveCount(0);
+  await expect(q.locator(".sub")).toHaveText(["Your account", `Gift from Ben · until ${day}`, "Gift from Priya", "0 accounts"]);
   await expect(q.locator(".title")).toHaveText(["Claude", "Work", "ChatGPT", "Group's spare tokens"]);
   const text = await page.locator(".window").innerText();
   expect(text).not.toContain("KeyConnect uses number 1 first");
@@ -678,9 +692,12 @@ test("accounts: plan fee in the account settings, from the plan or the owner's",
 test("other people's accounts carry the provider under the name", async ({ page }, info) => {
   onlyDark(info.project.name);
   const fx = fixtures();
-  fx.askable = [{ account_id: "k1", label: "Work", provider_name: "Claude", owner: person("Kenji Watanabe"), unit: "pct", window_label: "week", max_amount: "50", can_ask: true, reason: null }];
+  fx.askable = [{ account_id: "k1", label: "Work", provider_name: "Claude", owner: person("Kenji Watanabe"), unit: "pct", window_label: "week", max_amount: "50", can_ask: true, reason: null, left_pct: 50 }];
   await open(page, fx);
-  await expect(page.getByText("Kenji Watanabe · Claude", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: /Asks/ }).click();
+  await expect(page.getByText("Kenji", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Ask for tokens" }).click();
+  await expect(page.getByRole("dialog").getByText("Kenji · 50%", { exact: true })).toBeVisible();
 });
 
 // desktop-client "Popover numbers stay current" (test-plan F4305): reload every 60 s while shown, never while a sheet is open.
@@ -759,4 +776,178 @@ test("keep-login: the sign-in in progress is not interrupted by its own status p
   await expect(page.getByRole("heading", { name: "Finish in your browser" })).toBeVisible();
   await emit(page, "kc://status", { ...signedOut, signed_in: true });
   await expect(page.getByRole("heading", { name: "Finish in your browser" })).toBeVisible();
+});
+
+/* ---------- ask-in-app (desktop-client "Ask picker" .. "More than one team without a home") ---------- */
+const shared = (id: string, label: string, owner: string, left: number | null, o: Record<string, unknown> = {}) => ({
+  account_id: id, label, provider_name: "Claude", owner: person(owner), unit: "pct", window_label: "every week", max_amount: "50",
+  can_ask: true, reason: null, left_pct: left ?? 0, group_name: null, ask_only: false, ...o,
+});
+const soNeedsSignIn = { can_ask: false, reason: "Needs sign-in" };
+const inPool = (id: string, label: string, owner: string, left: number | null) =>
+  ({ account_id: id, label, provider_name: "Claude", owner: person(owner), left_pct: left, needs_sign_in: left === null });
+const asksTab = (page: Page) => page.getByRole("tab", { name: /Asks/ }).click();
+
+test("asks tab: ask list first with Ask, Signed out and + Ask; empty sections hidden; not on Accounts", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  fx.askable = [shared("c1", "Claude1", "Ben Miller", 54), shared("gl", "GLM Coding Plan", "Priya Raman", null, soNeedsSignIn)];
+  await open(page, fx);
+  await expect(page.getByText("Ask someone in platform")).toHaveCount(0);
+  await asksTab(page);
+  await expect(page.locator(".section-head h2").first()).toHaveText("Ask someone in platform");
+  await expect(page.getByRole("button", { name: "Ask Ben" })).toBeVisible();
+  await expect(page.locator(".card", { hasText: "GLM Coding Plan" }).locator(".badge")).toHaveText("Signed out");
+  await expect(page.getByRole("button", { name: "Ask for tokens" })).toBeEnabled();
+  await expect(page.getByRole("heading", { name: "People asking you" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "You asked" })).toHaveCount(0);
+  fx.askable = [];
+  await emit(page, "kc://refresh");
+  await expect(page.getByText("Nobody in platform is sharing yet.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask for tokens" })).toHaveCount(0);
+});
+
+test("ask picker: search by name, owner or provider; signed out disabled; pick, Back keeps the search, Send", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  fx.askable = [shared("gl", "GLM Coding Plan", "Priya Raman", null, { ...soNeedsSignIn, provider_name: "Zhipu" }), shared("ge", "Gemini", "Kenji Watanabe", 30, { provider_name: "Google" }),
+    shared("c1", "Claude1", "Ben Miller", 54), shared("gt", "GPT Team", "Kenji Watanabe", 41, { provider_name: "OpenAI" })];
+  await open(page, fx);
+  await asksTab(page);
+  await page.getByRole("button", { name: "Ask for tokens" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("heading", { name: "Ask for tokens" })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "Shared with you · 4" })).toBeVisible();
+  const picks = sheet.locator("[data-pick]:visible .title");
+  await expect(picks).toHaveText(["Claude1", "GPT Team", "Gemini", "GLM Coding Plan"]);
+  await expect(sheet.getByRole("button", { name: /GLM Coding Plan/ })).toBeDisabled();
+  await expect(sheet.getByText("Priya · signed out", { exact: true })).toBeVisible();
+  const q = sheet.getByRole("searchbox", { name: "Search accounts" });
+  await expect(q).toHaveAttribute("placeholder", "Account, owner or provider");
+  await q.fill("kenji"); await expect(picks).toHaveText(["GPT Team", "Gemini"]);
+  await q.fill("openai"); await expect(picks).toHaveText(["GPT Team"]);
+  await q.fill("zzz"); await expect(sheet.getByText("No shared account matches", { exact: true })).toBeVisible();
+  await q.fill("claude");
+  await sheet.getByRole("button", { name: /Claude1/ }).click();
+  await expect(sheet.getByRole("heading", { name: "Ask Ben" })).toBeVisible();
+  for (const t of ["Every week", "How long", "Message (optional)"]) await expect(sheet.getByText(t, { exact: true })).toBeVisible();
+  await expect(sheet.getByText(/you get this much fresh/)).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Back" }).click();
+  await expect(sheet.getByRole("searchbox", { name: "Search accounts" })).toHaveValue("claude");
+  await sheet.getByRole("button", { name: /Claude1/ }).click();
+  await sheet.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Sent. Ben gets a notification.")).toBeVisible();
+  expect(fx.writes).toContain("POST /api/app/asks");
+});
+
+test("spare tokens open to their accounts; Bob with nothing sees them with Ask for tokens and Connect", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  fx.queue = { items: [{ kind: "own", account_id: "a1" }, { kind: "spare" }], spare: [inPool("c1", "Claude1", "Ben Miller", 54), inPool("gl", "GLM Coding Plan", "Priya Raman", null)], low: null };
+  await open(page, fx);
+  const spare = page.getByRole("button", { name: /Group's spare tokens/ });
+  await expect(spare).toContainText("2 accounts");
+  await spare.click();
+  const pool = page.getByRole("list", { name: "In the group's spare tokens" });
+  await expect(pool.locator("li").first()).toContainText("Claude1");
+  await expect(pool.locator("li").first()).toContainText("Ben");
+  await expect(pool.locator("li").first()).toContainText("54%for platform");
+  await expect(pool.locator("li").nth(1)).toContainText("Signed out");
+  fx.accounts = [];
+  await emit(page, "kc://refresh");
+  await expect(page.getByRole("list", { name: "In the group's spare tokens" }).getByText("Claude1")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask for tokens" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect account" })).toBeVisible();
+  await expect(page.getByText("No accounts yet.", { exact: true })).toHaveCount(0);
+  fx.queue = { items: [{ kind: "spare" }], spare: [], low: null };
+  await emit(page, "kc://refresh");
+  await expect(page.getByText("No accounts yet.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask for tokens" })).toBeVisible();
+});
+
+test("running low: banner with Ask and dismiss until the reset; out adds nothing", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  fx.askable = [shared("c1", "Claude1", "Ben Miller", 54)];
+  fx.queue = { items: [{ kind: "own", account_id: "a1" }, { kind: "spare" }], spare: [], low: { kind: "low", left_pct: 8, window: "7d", window_label: "week", reset_ms: 1000 } };
+  await open(page, fx);
+  const banner = page.locator(".notice.low");
+  await expect(banner).toHaveText(/8% left this week/);
+  await banner.getByRole("button", { name: "Ask" }).click();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "Ask for tokens" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "Accounts" }).click();
+  await page.locator(".notice.low").getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.locator(".notice.low")).toHaveCount(0);
+  fx.queue.low.left_pct = 5;
+  await emit(page, "kc://refresh");
+  await expect(page.locator(".notice.low")).toHaveCount(0);
+  fx.queue.low = { kind: "low", left_pct: 12, window: "7d", window_label: "week", reset_ms: 2000 };
+  await emit(page, "kc://refresh");
+  await expect(page.locator(".notice.low")).toHaveText(/12% left this week/);
+  fx.queue.low = { kind: "out", left_pct: 0, window: "7d", window_label: "week", reset_ms: 3000 };
+  await emit(page, "kc://refresh");
+  await expect(page.locator(".notice.low")).toHaveCount(0);
+});
+
+test("big team: top 3 and See all 23, the picker sorted by room; spare tokens 3 and 20 more read-only", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  fx.askable = Array.from({ length: 23 }, (_, i) => shared(`s${i}`, `Account ${i}`, `Person${i} X`, i * 2));
+  fx.queue = { items: [{ kind: "own", account_id: "a1" }, { kind: "spare" }], spare: Array.from({ length: 23 }, (_, i) => inPool(`p${i}`, `Pool ${i}`, `Owner${i} Y`, 50 - i)), low: null };
+  await open(page, fx);
+  await page.getByRole("button", { name: /Group's spare tokens/ }).click();
+  const pool = page.getByRole("list", { name: "In the group's spare tokens" });
+  await expect(pool.locator("li .title")).toHaveText(["Pool 0", "Pool 1", "Pool 2"]);
+  await page.getByRole("button", { name: "20 more" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("heading", { name: "Group's spare tokens" })).toBeVisible();
+  await expect(sheet.locator(".provider-pick > *")).toHaveCount(23);
+  await expect(sheet.locator("[data-action]").filter({ hasText: "Pool" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await asksTab(page);
+  await expect(page.locator(".section").first().locator(".card .title")).toHaveText(["Account 22", "Account 21", "Account 20"]);
+  await page.getByRole("button", { name: "See all 23" }).click();
+  await expect(sheet.getByRole("heading", { name: "Shared with you · 23" })).toBeVisible();
+  await expect(sheet.locator("[data-pick] .title").first()).toHaveText("Account 22");
+});
+
+test("ask-only teams: own section after Shared with you; search reaches it; never in the spare tokens", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  fx.askable = [shared("c1", "Claude1", "Ben Miller", 54), shared("gt", "GPT Team", "Kenji Watanabe", 41, { group_name: "design", ask_only: true, provider_name: "OpenAI" })];
+  fx.queue = { items: [{ kind: "spare" }], spare: [inPool("c1", "Claude1", "Ben Miller", 54)], low: null };
+  await open(page, fx);
+  await expect(page.getByText("GPT Team")).toHaveCount(0);
+  await asksTab(page);
+  await page.getByRole("button", { name: "Ask for tokens" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.locator("h3")).toHaveText(["Shared with you · 1", "design · ask only"]);
+  await sheet.getByRole("searchbox", { name: "Search accounts" }).fill("kenji");
+  await expect(sheet.locator("h3")).toHaveText(["design · ask only"]);
+});
+
+test("more than one team or none: explained, nothing to ask, no group routes", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  for (const [state, text] of [["many", "You're in more than one team"], ["none", "You're not in a team"]] as const) {
+    const fx = fixtures(); fx.reads = [];
+    fx.me = { ...fx.me, group: null, group_state: state };
+    await open(page, fx);
+    await expect(page.getByText(text, { exact: true })).toBeVisible();
+    await expect(page.getByText("Sharing is off until your admin sets one team as home.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Your queue" })).toHaveCount(0);
+    await asksTab(page);
+    await expect(page.getByRole("button", { name: "Ask for tokens" })).toHaveCount(0);
+    expect(fx.reads.filter((p) => ["/api/app/accounts", "/api/app/gifts", "/api/app/queue", "/api/app/group/accounts", "/api/app/asks"].includes(p))).toEqual([]);
+  }
+});
+
+test("Running low switch in Settings saves the notification setting", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures(); await open(page, fx);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const sw = page.getByRole("checkbox", { name: "Running low" });
+  await expect(sw).toBeChecked();
+  await sw.click();
+  await expect.poll(() => fx.writes).toContain("PUT /api/app/me/notifications");
 });

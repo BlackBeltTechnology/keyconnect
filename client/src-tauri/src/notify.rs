@@ -6,6 +6,7 @@ pub enum Kind {
     Answers,
     LoginExpiry,
     GiftAlmostGone,
+    RunningLow,
 }
 
 /// Mirrors `NotificationPrefs` (server defaults).
@@ -15,6 +16,7 @@ pub struct Prefs {
     pub answers: bool,
     pub login_expiry: bool,
     pub gift_almost_gone: bool,
+    pub running_low: bool,
 }
 
 impl Default for Prefs {
@@ -24,6 +26,7 @@ impl Default for Prefs {
             answers: true,
             login_expiry: true,
             gift_almost_gone: false,
+            running_low: true,
         }
     }
 }
@@ -35,6 +38,7 @@ impl From<&crate::api::NotificationPrefs> for Prefs {
             answers: p.answers.unwrap_or(true),
             login_expiry: p.login_expiry.unwrap_or(true),
             gift_almost_gone: p.gift_almost_gone.unwrap_or(false),
+            running_low: p.running_low.unwrap_or(true),
         }
     }
 }
@@ -46,6 +50,7 @@ pub fn kind_of(event: &str) -> Option<Kind> {
         "ask.answered" => Some(Kind::Answers),
         "login.expiring" | "login.needed" => Some(Kind::LoginExpiry),
         "gift.almost_gone" => Some(Kind::GiftAlmostGone),
+        "queue.low" | "queue.out" => Some(Kind::RunningLow),
         _ => None,
     }
 }
@@ -56,6 +61,38 @@ pub fn should_notify(prefs: &Prefs, event: &str) -> bool {
         Some(Kind::Answers) => prefs.answers,
         Some(Kind::LoginExpiry) => prefs.login_expiry,
         Some(Kind::GiftAlmostGone) => prefs.gift_almost_gone,
+        Some(Kind::RunningLow) => prefs.running_low,
         None => false,
+    }
+}
+
+/// Title and body of a running-low notification (desktop-client "Running low notifications"):
+/// `queue.low` "<N>% left this <window>" / "Ask someone in <group>?", `queue.out` "Out of tokens" /
+/// "Using the group's spare tokens.". None for other events.
+pub fn running_low_text(event: &str, data: &serde_json::Value) -> Option<(String, String)> {
+    match event {
+        "queue.low" => {
+            let pct = data
+                .get("left_pct")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
+            let window = data
+                .get("window_label")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("week");
+            let group = data
+                .get("group_name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("your group");
+            Some((
+                format!("{pct}% left this {window}"),
+                format!("Ask someone in {group}?"),
+            ))
+        }
+        "queue.out" => Some((
+            "Out of tokens".into(),
+            "Using the group's spare tokens.".into(),
+        )),
+        _ => None,
     }
 }

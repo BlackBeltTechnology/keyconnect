@@ -30,7 +30,7 @@ test("8.39 F211 dollar asks: room $47.50 caps the slider at $45 per week, $4.00 
   await expect(slider).toHaveAttribute("max", "45");
   await slider.fill("45");
   await expect(big.getByRole("button", { name: "Yes, give $45" })).toBeEnabled();
-  await expect(big.getByText("Fresh every week.", { exact: false })).toBeVisible();
+  await expect(big.getByText("Fresh every week.", { exact: false })).toHaveCount(0); // ask-in-app text cut
   await expect(small.getByRole("button", { name: NO_ROOM })).toBeDisabled();
   await expect(small.getByRole("slider")).toHaveCount(0);
 });
@@ -46,7 +46,8 @@ test("8.35 F204 yes answered during an SSE drop converges after the Last-Event-I
   fx.askable = [kenji]; fx.asks.outgoing = [out]; fx.gifts.received = [priya];
   fx.queue = { items: [{ kind: "own", account_id: "a1" }, { kind: "gift", gift_id: "gp" }, { kind: "spare" }] };
   await openDesktop(page, fx);
-  const kenjiRow = page.locator(".card", { hasText: "Kenji Watanabe" });
+  await page.getByRole("tab", { name: /Asks/ }).click(); // the ask list lives on the Asks tab (ask-in-app)
+  const kenjiRow = page.locator(".section").first().locator(".card", { hasText: "Kenji Claude" });
   await expect(kenjiRow.getByText("Asked for 25%")).toBeVisible();
 
   // The core loses the stream; Kenji says yes meanwhile (server: gift joins the end of Ben's queue).
@@ -64,6 +65,7 @@ test("8.35 F204 yes answered during an SSE drop converges after the Last-Event-I
   await emit(page, "kc://event", answered);
 
   await expect(kenjiRow.getByText("Asked for 25%")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Accounts" }).click();
   const queue = page.locator('ol[aria-label="Your queue"] > li');
   await expect(queue).toHaveCount(4);
   await expect(queue.filter({ hasText: "Kenji Claude" })).toHaveCount(1);

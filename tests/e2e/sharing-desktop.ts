@@ -24,8 +24,8 @@ export type Fx = { me: any; accounts: any[]; gifts: any; queue: any; askable: an
   put?: (path: string, body: any) => unknown };
 export function fixtures(): Fx {
   return {
-    me: { user_id: "u-ben", name: "Ben Miller", email: "ben@example.com", group: { id: "g1", name: "platform" }, group_state: "member",
-      notifications: { asks: true, answers: true, login_expiry: true, gift_almost_gone: false } },
+    me: { user_id: "u-ben", name: "Ben Miller", email: "ben@example.com", group: { id: "g1", name: "platform" }, group_state: "one",
+      notifications: { asks: true, answers: true, login_expiry: true, gift_almost_gone: false, running_low: true } },
     accounts: [], gifts: { received: [], given: [] }, queue: { items: [{ kind: "spare" }] }, askable: [], asks: { incoming: [], outgoing: [] }, writes: [],
   };
 }

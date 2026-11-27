@@ -1,7 +1,8 @@
 """Routing decision (gateway-runtime "One routing locus", share-requests queue), pure over a `Snapshot`.
 
-Order: accounts of the caller's group that serve the model (LiteLLM candidate deployment + allow-list);
-404 when none. A pinned conversation keeps its account while `quota.pinned_may`; otherwise the pin is
+Order: accounts of the caller's group that serve the model (LiteLLM candidate deployment + allow-list), plus
+accounts of other groups behind a live gift the caller received (ask-only groups: only on that gift's lane, never
+own/spare); 404 when none. A pinned conversation keeps its account while `quota.pinned_may`; otherwise the pin is
 dropped and the move stays inside the pinned account's provider family. New conversations walk the queue
 (own accounts, gifts, the group's spare tokens last): the first item that serves the model and has room.
 Nothing with room: 429 `keyconnect_no_room` with Retry-After = the earliest reset. Degraded mode (redis-kc
@@ -24,7 +25,7 @@ DEFAULT_RETRY_AFTER_S = 60
 class Snapshot:
     user_id: str
     group_id: str
-    accounts: dict[str, q.Account]  # accounts of the caller's group
+    accounts: dict[str, q.Account]  # the caller's group's accounts + accounts behind the caller's foreign gifts
     queue: tuple[str, ...] = ()  # own:<id> | gift:<id> | spare
     pin_account: str | None = None
     history_weighted: tuple[float, ...] = ()  # caller's last 20 requests on the model
@@ -126,6 +127,15 @@ def default_queue(snap: Snapshot) -> tuple[str, ...]:
     return (*(f"own:{i}" for i in own), *(f"gift:{gid}" for _, gid in gifts), SPARE)
 
 
+def _foreign_gift(a: q.Account, snap: Snapshot, now_ms: int) -> q.Gift | None:
+    """Another group's account: the caller's live gift on it, the only way it may serve the caller."""
+    return next((g for g in a.gifts if g.receiver == snap.user_id and g.live(now_ms)), None)
+
+
+def _may_serve(a: q.Account, snap: Snapshot, now_ms: int) -> bool:
+    return a.group_id == snap.group_id or _foreign_gift(a, snap, now_ms) is not None
+
+
 def _lane_for_pinned(a: q.Account, snap: Snapshot, now_ms: int) -> str:
     if a.owner == snap.user_id:
         return "own"
@@ -161,7 +171,7 @@ def decide(
     serving = {
         a.account_id: a
         for a in snap.accounts.values()
-        if a.group_id == snap.group_id and a.deployment_id in deployments and model in a.models
+        if _may_serve(a, snap, now_ms) and a.deployment_id in deployments and model in a.models
     }
     if degraded:
         serving = {i: a for i, a in serving.items() if a.owner == snap.user_id}
@@ -174,8 +184,15 @@ def decide(
     pinned = serving.get(snap.pin_account or "")
     if pinned is not None:
         resv = estimate(pinned, snap)
-        if pinned.deployment_id not in excluded and q.pinned_may(pinned, snap.user_id, resv, now_ms):
-            d.choice = Choice(pinned, _lane_for_pinned(pinned, snap, now_ms), resv, sticky=True)
+        gift = _foreign_gift(pinned, snap, now_ms) if pinned.group_id != snap.group_id else None
+        may = (
+            q.gift_may(pinned, gift, snap.user_id, resv, now_ms)  # another group's account: only within the gift
+            if gift is not None
+            else q.pinned_may(pinned, snap.user_id, resv, now_ms)
+        )
+        if pinned.deployment_id not in excluded and may:
+            # a foreign gift pin is not sticky: the reserve re-checks it as a gift (`_still_ok`)
+            d.choice = Choice(pinned, _lane_for_pinned(pinned, snap, now_ms), resv, sticky=gift is None)
             return d
         family = pinned.family
     if snap.pin_account:
@@ -205,7 +222,7 @@ def model_refused(
     serving = [
         a
         for a in snap.accounts.values()
-        if a.group_id == snap.group_id and a.deployment_id in deployments and model in a.models
+        if _may_serve(a, snap, now_ms) and a.deployment_id in deployments and model in a.models
     ]
     found: list[dict] = []
     for a in serving:
@@ -241,6 +258,8 @@ def _try_item(item: str, pool: dict[str, q.Account], snap: Snapshot, now_ms: int
         best: tuple[float, int, str] | None = None
         pick = None
         for a in pool.values():
+            if a.group_id != snap.group_id:
+                continue
             resv = estimate(a, snap)
             if q.spare_may(a, me, resv, now_ms):
                 rank = (-q.spare_headroom(a, now_ms), a.pins, a.account_id)

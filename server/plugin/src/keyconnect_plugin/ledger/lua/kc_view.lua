@@ -9,6 +9,8 @@
 -- Hashes are flat field/value lists; sums are strings (%.17g). Only accounts whose deployment_id is in ARGV[5..].
 -- The 7-day spend (account and gift) is summed only for dollar plans, the only ones that use it: it costs one
 -- step per request of the last week.
+-- Accounts of other groups are added only when the caller's queue holds a gift on them (ask-only groups):
+-- routing uses them only on that gift's lane.
 local now, active_ms, week_ms = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
 local dollar = {}
 for _, p in ipairs(kc_split(ARGV[4], ",")) do
@@ -38,6 +40,20 @@ local function field(flat, name)
 end
 
 local ids = redis.call("SMEMBERS", KEYS[1])
+local queue = redis.call("LRANGE", KEYS[2], 0, -1)
+local listed = {}
+for _, a in ipairs(ids) do
+  listed[a] = true
+end
+for _, item in ipairs(queue) do
+  if string.sub(item, 1, 5) == "gift:" then
+    local ga = redis.call("HGET", "kc:gift:" .. string.sub(item, 6), "account_id")
+    if ga and not listed[ga] then
+      listed[ga] = true
+      ids[#ids + 1] = ga
+    end
+  end
+end
 table.sort(ids)
 local week_from = string.format("%d", now - week_ms + 1)
 local accounts = {}
@@ -85,7 +101,7 @@ for _, a in ipairs(ids) do
   end
 end
 return {
-  redis.call("LRANGE", KEYS[2], 0, -1),
+  queue,
   redis.call("HGET", KEYS[3], "account_id"),
   redis.call("LRANGE", KEYS[4], 0, 19),
   accounts,

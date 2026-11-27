@@ -49,23 +49,26 @@ links (per-person ask-only membership only).
 6. **Big teams.** Lists show the 3 with the most room; the picker carries everything (sorted by room, scrolling grid, count in the heading). The spare tokens' "<N> more" opens the same picker sheet read-only. Sorting uses the `left_pct` the server already returns (askable: room to ask; spare: room for the group).
 7. **Text cuts** exactly as listed in the mockups' "Text cut" columns (row T and each screen).
 
-8. **Home group from a Keycloak user attribute.** `KeycloakAdmin.user(id)` also reads `keyconnect.homeGroup`;
-   `groups.derive_state(paths, home)` returns `one` with the home group id when the attribute names one of the
-   user's direct groups (a subgroup still counts its parent: a home "/platform/infra" with "/platform" leaves
-   "/platform" ask-only), plus the list of ask-only group ids; otherwise today's `none`/`many`. `users` gains
-   `ask_group_ids` (JSONB) and the redis-kc user mirror gains `ask_groups`. Without the attribute nothing changes.
+8. **Home group from a Keycloak user attribute.** `KeycloakAdmin.user(id)` also reads `keyconnect.homeGroup`
+   (declared in the realm's user profile, admin view/edit only, shipped in the realm file and applied by realm-sync);
+   `groups.derive_state(paths, home)` returns `one` with the home group id when the attribute names one of the user's
+   direct groups, otherwise today's `none`/`many`. Ask-only groups are not stored separately: they are the user's
+   other direct `memberships` while the state is `one` (`identity.store.ask_groups`, `sharing.store.ask_groups`).
+   The plugin needs no copy of them (routing follows gifts only), so the redis-kc user mirror is unchanged.
    *Alternatives:* a naming convention ("design/guests"), rejected: subgroups already mean "two groups"; team-to-team
-   links, rejected for now: per person is what was asked and needs no new admin surface.
+   links, rejected for now: per person is what was asked and needs no new admin surface; a `users.ask_group_ids`
+   column, dropped in implementation: `memberships` already holds the same facts.
 9. **Who may ask whom.** Linked = the owner's home group is in the asker's ask-only groups, or the asker's home group
    is in the owner's ask-only groups. `asks.create` and `gifts.create` check "same home group or linked"; the
    owner's group rules apply. `views.askable` returns home-group accounts plus linked accounts with `group_name` and
    `ask_only: true`.
 10. **Ties.** `tenancy`/`ties.end_ties` gain a narrow variant `end_ties_with(user, group)`: ends gifts and closes
-   asks between the user and that group's members only; called when an ask-only group is lost.
-11. **Routing.** The snapshot script loads `group_accounts(home)` plus the accounts behind the caller's gift items
-   (the mirror already keeps gift sets per account); routing keeps the `group_id == home` filter for own, limit,
+   asks between the user and that group's members who are no longer linked; called per `Transition.lost_ask`.
+11. **Routing.** The snapshot script loads `group_accounts(home)` plus the accounts behind the caller's `gift:` queue
+   items (`kc:gift:<id>` `account_id`); routing keeps the `group_id == home` filter for own, limit,
    leftover and spare lanes and admits a foreign account only through the caller's gift lane. Pins to a foreign
-   account follow the same rule (pinned conversations keep their account only while the gift lives).
+   account follow the same rule (pinned conversations keep their account only while the gift lives, re-checked as a
+   gift: a foreign pin does not taper past the gift).
 12. **Usage and KPIs.** A request through a cross-group gift counts in the caller's home group (requests) and in the
    owner's account usage (as every gift today); no group sees the other group's KPIs.
 
@@ -82,3 +85,10 @@ links (per-person ask-only membership only).
   N%") still shows it on the owner's card.
 - [Percent left for the group vs. for me] the list shows the group's room, not the caller's fair split; simpler and
   stable; the fair split still decides routing.
+
+## Implementation notes
+
+- The queue percentages (`sharing/low.py`) read redis-kc through the plugin's `state.load`, so the app's numbers and
+  routing agree; the sweeper's running-low check reads the stored queue without taking the user row lock.
+- In the "more than one team" state `/api/app/accounts` also answers 403, so the app hides the account list too (the
+  mockup's M4 "Paused" own account is not shown).

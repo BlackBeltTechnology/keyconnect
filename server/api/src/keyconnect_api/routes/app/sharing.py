@@ -20,7 +20,7 @@ from ...auth import AppUser, Principal
 from ...errors import Code, KeyConnectError
 from ...sharing import asks as asks_mod
 from ...sharing import gifts as gifts_mod
-from ...sharing import hooks, rules, service, views
+from ...sharing import hooks, low, rules, service, views
 from ...sharing import queue as queue_mod
 from ...sharing import settings as settings_mod
 from ...sharing.asks import Refused
@@ -64,8 +64,27 @@ class QueueItem(BaseModel):
     new: bool = False  # newly approved gift
 
 
+class SpareAccount(BaseModel):
+    account_id: uuid.UUID
+    label: str  # the owner's account name
+    provider_name: str  # "Claude"
+    owner: Person
+    left_pct: float | None  # left for the group now; None = usage unknown or signed out
+    needs_sign_in: bool  # "Signed out"
+
+
+class RunningLow(BaseModel):
+    kind: Literal["low", "out"]  # "<N>% left this <window>" / "Out of tokens"
+    left_pct: int
+    window: str | None
+    window_label: str  # "week", "5-hour window", "day", "month"
+    reset_ms: int | None
+
+
 class Queue(BaseModel):
     items: list[QueueItem]  # `spare` always last
+    spare: list[SpareAccount] = []  # what the spare tokens hold: other members' shared accounts, most room first
+    low: RunningLow | None = None  # running low before the spare tokens
 
 
 class QueueOrder(StrictBody):
@@ -82,6 +101,9 @@ class AskableAccount(BaseModel):
     max_amount: Decimal  # biggest gift (percent or USD)
     can_ask: bool
     reason: str | None  # "Asked for N%", "Paused by an admin", "Not available right now", ...
+    left_pct: float  # room left to ask for: the owner's limit minus gifts given, percent of the account (sorting)
+    group_name: str | None = None  # the owner's group when it is an ask-only link ("design · ask only")
+    ask_only: bool = False
 
 
 class AskCreate(StrictBody):
@@ -179,20 +201,26 @@ async def stop_gift(gift_id: uuid.UUID, who: AppUser) -> None:
             raise Refused(404, "No such gift")
 
 
-async def _queue(s: AsyncSession, user_id: str, items: list[str]) -> Queue:
+async def _queue(s: AsyncSession, user_id: str, group_id: str, items: list[str]) -> Queue:
     from ...db.models import Gift
 
-    since = service.get().now_dt() - NEW_GIFT
+    d = service.get()
+    since = d.now_dt() - NEW_GIFT
     q = select(Gift.id).where(Gift.receiver_id == user_id, Gift.status != "ended", Gift.approved_at > since)
     new = {str(g) for g in (await s.execute(q)).scalars()}
-    return Queue(items=[QueueItem.model_validate(views.queue_item(i, new)) for i in items])
+    extras = await low.queue_extras(s, d.redis, user_id, group_id, int(d.now() * 1000))
+    return Queue(
+        items=[QueueItem.model_validate(views.queue_item(i, new)) for i in items],
+        spare=[SpareAccount.model_validate(x) for x in extras["spare"]],
+        low=RunningLow.model_validate(extras["low"]) if extras["low"] else None,
+    )
 
 
 @router.get("/api/app/queue")
 async def queue(who: AppUser) -> Queue:
-    _group(who)
+    group = _group(who)
     async with _tx() as s:
-        return await _queue(s, who.user_id, await queue_mod.ensure(s, who.user_id))
+        return await _queue(s, who.user_id, group, await queue_mod.ensure(s, who.user_id))
 
 
 def _item_str(i: QueueItem) -> str:
@@ -207,18 +235,18 @@ def _item_str(i: QueueItem) -> str:
 
 @router.put("/api/app/queue")
 async def reorder_queue(body: QueueOrder, who: AppUser) -> Queue:
-    _group(who)
+    group = _group(who)
     async with _tx() as s:
         try:
             items = await queue_mod.reorder(s, who.user_id, [_item_str(i) for i in body.items])
         except rules.Invalid as e:
             raise Refused(400, str(e)) from None
-        return await _queue(s, who.user_id, items)
+        return await _queue(s, who.user_id, group, items)
 
 
 @router.get("/api/app/group/accounts")
 async def askable_accounts(who: AppUser) -> list[AskableAccount]:
-    """'Ask someone in <group>': other people's accounts that are shared or can take gifts."""
+    """'Ask someone in <group>': other people's accounts that can take gifts, then linked ask-only groups'."""
     group = _group(who)
     async with _tx() as s:
         rows = await views.askable(s, who.user_id, group, service.get().now_dt())

@@ -488,7 +488,7 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show(app, None),
         "asks" => show(app, Some("requests")),
-        "ask" => show(app, Some("accounts")),
+        "ask" => show(app, Some("ask")),
         "connect" => show(app, Some("connect")),
         "settings" => show(app, Some("settings")),
         "metrics" | "api-access" => open_web(app, id),
@@ -737,6 +737,19 @@ fn raise_notification(app: &AppHandle, ev: &crate::api::EventOut) {
             b.body("A login is about to expire. Click to sign in again.")
         }
         "gift.almost_gone" => b.body("Tokens someone gives you are almost gone."),
+        "queue.low" | "queue.out" => {
+            let Some((title, body)) =
+                crate::notify::running_low_text(&ev.type_, &Value::Object(d.clone()))
+            else {
+                return;
+            };
+            let kind = if ev.type_ == "queue.low" {
+                "low"
+            } else {
+                "out"
+            };
+            n.builder().title(title).body(body).action_type_id(kind)
+        }
         _ => return,
     };
     let _ = b.show();
@@ -746,13 +759,25 @@ fn register_notification_actions(app: &AppHandle) {
     use tauri_plugin_notification::{Action, ActionType};
     let n = app.notification();
     // First action is the safe one (macOS drop-down click), titles unique per notification (spike 2.15).
-    let _ = n.register_action_types(vec![ActionType::builder("ask")
-        .actions(vec![
-            Action::builder("open", "Open").build(),
-            Action::builder("yes", "Yes, give").build(),
-            Action::builder("later", "Later").build(),
-        ])
-        .build()]);
+    let _ = n.register_action_types(vec![
+        ActionType::builder("ask")
+            .actions(vec![
+                Action::builder("open", "Open").build(),
+                Action::builder("yes", "Yes, give").build(),
+                Action::builder("later", "Later").build(),
+            ])
+            .build(),
+        // Running low: Ask opens the popover on the ask picker (desktop-client "Running low notifications").
+        ActionType::builder("low")
+            .actions(vec![
+                Action::builder("ask-pick", "Ask").build(),
+                Action::builder("later", "Later").build(),
+            ])
+            .build(),
+        ActionType::builder("out")
+            .actions(vec![Action::builder("ask-pick", "Ask").build()])
+            .build(),
+    ]);
 }
 
 /* ---------- updates ---------- */
@@ -1432,6 +1457,7 @@ async fn on_notification_action(
             }
         }
         "later" => {}
+        "ask-pick" => show(app, Some("ask")),
         _ => show(app, Some("requests")),
     }
 }

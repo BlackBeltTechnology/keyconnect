@@ -108,6 +108,21 @@ second factor: a passkey or an authenticator app code; users add a passkey as in
 both behind KeyConnect's admin gate (`keyconnect-admin` role, second factor, at most 5 LiteLLM admin seats in grant
 order). Then remove the temporary master admin: `kc delete users/<id> -r master`.
 
+### A person in more than one team (ask-only teams)
+
+Every user needs one home team. A user in two or more groups is suspended (keys blocked, own accounts paused) unless
+the user attribute `keyconnect.homeGroup` names one of them by path, for example `/platform`. Then that group is the
+home team (keys, own accounts, the group's spare tokens, limits, usage) and the user's other groups are **ask-only**:
+the user and their members can ask each other for tokens and give gifts, but never use each other's spare tokens. Set
+it in the Keycloak console (Users, the user, Details: `keyconnect.homeGroup`; the realm declares it, admins only) or:
+
+```bash
+kc update users/$UID_ -r keyconnect -s 'attributes."keyconnect.homeGroup"=["/platform"]'
+```
+
+Changing the home team counts as a group change (gifts and asks end); removing someone from an ask-only group ends
+only the gifts and asks with that group's members.
+
 ### Claude Code compat (config file)
 
 On a Claude Pro/Max subscription Anthropic serves some models (e.g. `claude-haiku-5-5`) only to Claude Code: any

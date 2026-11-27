@@ -1,10 +1,11 @@
 """Sharing sweeper (one tick a minute on every replica; row locks make ticks idempotent): expired asks,
-gifts past their duration, 14-day app event purge, then a full redis-kc re-mirror of sharing state."""
+gifts past their duration, 14-day app event purge, gift almost gone, running low (`low.check`), then a full
+redis-kc re-mirror of sharing state."""
 
 import asyncio
 import logging
 
-from . import asks, gifts, mirror, notify, service
+from . import asks, gifts, low, mirror, notify, service
 
 log = logging.getLogger("keyconnect.sharing")
 
@@ -18,6 +19,7 @@ async def tick() -> dict[str, int]:
             "gifts_ended": await gifts.expire_due(s, now),
             "events_purged": await notify.purge(s, now),
             "almost_gone": await gifts.check_almost_gone(s, now),
+            "running_low": await low.check(s, d.redis, int(d.clock() * 1000)),
         }
         await s.commit()
     return out

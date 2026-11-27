@@ -462,3 +462,65 @@ async def test_group_rereads_queue_at_most_reread_queue_tasks(sync, keycloak, se
         await asyncio.gather(*list(auth._rereading))
     finally:
         identity_service.set_sync(None)
+
+
+# ------------------------------------------------------------------ ask across teams (identity "Home group")
+async def test_home_group_keeps_keys_with_a_second_group(sync, keycloak, fake_litellm, redis, sessions, ties):
+    keycloak.group("G1", "platform")
+    keycloak.group("G2", "design")
+    keycloak.user("ana", "G1")
+    await sync.full()
+    k, _ = await _key(sync, sessions, "ana")
+    keycloak.user("ana", "G1", "G2", home="/platform")
+    await sync.user("ana")
+    assert not fake_litellm.keys[k.token_hash]["blocked"]
+    assert (await _get(sessions, ApiKey, k.id)).status == "active"
+    assert ties == []
+    async with sessions() as s:
+        r = await store.resolve("ana", s)
+    assert (r.group_state, r.group_id) == ("one", "G1")
+    assert (await redis.hgetall(keys.user(user_id="ana")))["group_id"] == "G1"
+    async with sessions() as s:
+        assert await store.ask_groups(s, "ana") == {"G2"}
+
+
+async def test_losing_an_ask_only_group_ends_only_those_ties(sync, keycloak, sessions, ties, monkeypatch):
+    calls = []
+
+    async def end_ties_with(session, user_id, group_id):
+        calls.append((user_id, group_id))
+
+    real = tenancy._frozen
+    monkeypatch.setattr(tenancy, "_frozen", lambda m, n: end_ties_with if n == "end_ties_with" else real(m, n))
+    keycloak.group("G1", "platform")
+    keycloak.group("G2", "design")
+    keycloak.user("ana", "G1", "G2", home="/platform")
+    await sync.full()
+    keycloak.user("ana", "G1", home="/platform")
+    await sync.user("ana")
+    assert calls == [("ana", "G2")]
+    assert ties == []  # the home group's ties stay
+
+
+async def test_removing_the_home_attribute_suspends(sync, keycloak, fake_litellm, sessions, ties):
+    keycloak.group("G1", "platform")
+    keycloak.group("G2", "design")
+    keycloak.user("ana", "G1", "G2", home="/platform")
+    await sync.full()
+    k, _ = await _key(sync, sessions, "ana")
+    keycloak.user("ana", "G1", "G2")
+    await sync.user("ana")
+    assert fake_litellm.keys[k.token_hash]["blocked"]
+    assert ties == [("ana", "group_change")]
+
+
+async def test_home_change_is_a_group_change(sync, keycloak, sessions, ties):
+    keycloak.group("G1", "platform")
+    keycloak.group("G2", "design")
+    keycloak.user("ana", "G1", "G2", home="/platform")
+    await sync.full()
+    keycloak.user("ana", "G1", "G2", home="/design")
+    await sync.user("ana")
+    assert ties == [("ana", "group_change")]
+    async with sessions() as s:
+        assert (await store.resolve("ana", s)).group_id == "G2"

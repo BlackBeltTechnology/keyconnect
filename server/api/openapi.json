@@ -627,13 +627,33 @@
             "title": "Account Id",
             "type": "string"
           },
+          "ask_only": {
+            "default": false,
+            "title": "Ask Only",
+            "type": "boolean"
+          },
           "can_ask": {
             "title": "Can Ask",
             "type": "boolean"
           },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
+          },
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "left_pct": {
+            "title": "Left Pct",
+            "type": "number"
           },
           "max_amount": {
             "title": "Max Amount",
@@ -679,7 +699,8 @@
           "window_label",
           "max_amount",
           "can_ask",
-          "reason"
+          "reason",
+          "left_pct"
         ],
         "title": "AskableAccount",
         "type": "object"
@@ -2397,6 +2418,11 @@
             "default": true,
             "title": "Login Expiry",
             "type": "boolean"
+          },
+          "running_low": {
+            "default": true,
+            "title": "Running Low",
+            "type": "boolean"
           }
         },
         "title": "NotificationPrefs",
@@ -3155,6 +3181,24 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunningLow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spare": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SpareAccount"
+            },
+            "title": "Spare",
+            "type": "array"
           }
         },
         "required": [
@@ -3348,6 +3392,57 @@
         "title": "Room",
         "type": "object"
       },
+      "RunningLow": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "low",
+              "out"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "left_pct": {
+            "title": "Left Pct",
+            "type": "integer"
+          },
+          "reset_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reset Ms"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window"
+          },
+          "window_label": {
+            "title": "Window Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "left_pct",
+          "window",
+          "window_label",
+          "reset_ms"
+        ],
+        "title": "RunningLow",
+        "type": "object"
+      },
       "Series": {
         "properties": {
           "name": {
@@ -3478,6 +3573,51 @@
           "sharing_enabled"
         ],
         "title": "SharingSettings",
+        "type": "object"
+      },
+      "SpareAccount": {
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "left_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left Pct"
+          },
+          "needs_sign_in": {
+            "title": "Needs Sign In",
+            "type": "boolean"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "label",
+          "provider_name",
+          "owner",
+          "left_pct",
+          "needs_sign_in"
+        ],
+        "title": "SpareAccount",
         "type": "object"
       },
       "TokenCount": {
@@ -4288,7 +4428,7 @@
     },
     "/api/app/group/accounts": {
       "get": {
-        "description": "'Ask someone in <group>': other people's accounts that are shared or can take gifts.",
+        "description": "'Ask someone in <group>': other people's accounts that can take gifts, then linked ask-only groups'.",
         "operationId": "askable_accounts_api_app_group_accounts_get",
         "responses": {
           "200": {

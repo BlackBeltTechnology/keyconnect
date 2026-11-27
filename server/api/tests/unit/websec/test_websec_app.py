@@ -46,7 +46,13 @@ async def test_desktop_token_accepted_without_csrf(ws, client, keycloak, db):
     assert r.status_code == 200, r.text
     me = r.json()
     assert me["user_id"] == "u-ana" and me["group"] == {"id": "g-platform", "name": "platform"}
-    assert me["notifications"] == {"asks": True, "answers": True, "login_expiry": True, "gift_almost_gone": False}
+    assert me["notifications"] == {
+        "asks": True,
+        "answers": True,
+        "login_expiry": True,
+        "gift_almost_gone": False,
+        "running_low": True,
+    }
 
 
 async def test_wrong_tokens_are_401(ws, client, keycloak, db):
@@ -126,7 +132,7 @@ async def test_notifications_and_device_registration(ws, client, keycloak, db):
 
     await ws.add_user(db)
     h = bearer(keycloak.access_token("u-ana", "kc-desktop", sid="off-1"))
-    prefs = {"asks": False, "answers": True, "login_expiry": True, "gift_almost_gone": True}
+    prefs = {"asks": False, "answers": True, "login_expiry": True, "gift_almost_gone": True, "running_low": False}
     assert (await client.put("/api/app/me/notifications", headers=h, json=prefs)).json() == prefs
     assert (await client.get("/api/app/me", headers=h)).json()["notifications"] == prefs
     assert (await client.put("/api/app/me/notifications", headers=h, json={**prefs, "x": 1})).status_code == 422

@@ -80,7 +80,7 @@ async def test_sweeper_expires_asks_ends_gifts_and_purges(api, world, clock):
     clock.advance(7 * 86400 + 1)
     out = await sweep.tick()
     await hooks.drain()
-    assert out == {"asks_expired": 1, "gifts_ended": 1, "events_purged": 1, "almost_gone": 0}
+    assert out == {"asks_expired": 1, "gifts_ended": 1, "events_purged": 1, "almost_gone": 0, "running_low": 0}
     async with world.sessions() as s:
         assert (await s.get(Ask, uuid.UUID(ask))).status == "expired"
         assert (await s.execute(select(func.count()).select_from(Gift).where(Gift.status == "ended"))).scalar_one() == 1

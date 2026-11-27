@@ -21,7 +21,7 @@ async def stored(session: AsyncSession, user_id: str) -> list[str]:
     return [mirror.item_str(r) for r in rows]
 
 
-async def _current_sources(session: AsyncSession, user_id: str) -> tuple[list[str], list[str]]:
+async def current_sources(session: AsyncSession, user_id: str) -> tuple[list[str], list[str]]:
     own = (
         await session.execute(
             select(Account.id)
@@ -64,7 +64,7 @@ async def _lock(session: AsyncSession, user_id: str) -> None:
 async def ensure(session: AsyncSession, user_id: str) -> list[str]:
     await _lock(session, user_id)
     before = await stored(session, user_id)
-    own, gifts = await _current_sources(session, user_id)
+    own, gifts = await current_sources(session, user_id)
     items = rules.normalize_queue(before, own, gifts)
     if items != before:
         await _write(session, user_id, items)

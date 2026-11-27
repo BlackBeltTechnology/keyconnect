@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Account, Ask, Gift
+from ..db.models import Account, Ask, Gift, Group
 from . import asks as asks_mod
 from . import rules, store
 
@@ -106,13 +106,20 @@ async def asks(session: AsyncSession, user_id: str, now: datetime) -> dict[str, 
 
 
 async def askable(session: AsyncSession, user_id: str, group_id: str, now: datetime) -> list[dict[str, Any]]:
-    """Other members' accounts in the group that can take gifts, with why an ask is not possible."""
+    """Other members' accounts in the group that can take gifts, then those of people linked by an ask-only group
+    (`group_name`, `ask_only`), with why an ask is not possible."""
+    linked = await store.linked_people(session, user_id, group_id)
     q = (
         select(Account)
-        .where(Account.group_id == group_id, Account.owner_id != user_id, Account.status != "disconnected")
+        .where(
+            (Account.group_id == group_id) | Account.owner_id.in_(linked),
+            Account.owner_id != user_id,
+            Account.status != "disconnected",
+        )
         .order_by(Account.connected_at, Account.id)
     )
     accounts = [a for a in (await session.execute(q)).scalars() if rules.has_gifts(a.plan)]
+    names = {g.id: g.name for g in (await session.execute(select(Group))).scalars()}
     people = await store.people(session, {a.owner_id for a in accounts})
     open_asks = {
         x.account_id: x
@@ -124,15 +131,18 @@ async def askable(session: AsyncSession, user_id: str, group_id: str, now: datet
     }
     out = []
     for a in accounts:
-        if await store.group_of(session, a.owner_id) != group_id:
+        home = await store.group_of(session, a.owner_id)
+        if home is None or home != a.group_id or (home != group_id and a.owner_id not in linked):
             continue
-        r = await store.group_rules(session, group_id)
+        r = await store.group_rules(session, home)
         reason = asks_mod.why_not_askable(a)
         if reason is None and a.id in open_asks:
             reason = f"Asked for {rules.fmt_amount(open_asks[a.id].amount, open_asks[a.id].unit)}"
         if reason is None and await asks_mod.said_no_recently(session, user_id, a.id, now):
             reason = asks_mod.SAID_NO
-        if reason is None and not rules.room_ok(await store.room(session, a, r), a.plan, a.weekly_budget_usd):
+        given = store.given(await store.live_gifts(session, a.id))
+        room_left = rules.room(r, a.plan, a.weekly_budget_usd, a.limit_pct, given)
+        if reason is None and not rules.room_ok(room_left, a.plan, a.weekly_budget_usd):
             reason = asks_mod.NO_ROOM_TO_ASK
         out.append(
             {
@@ -145,8 +155,12 @@ async def askable(session: AsyncSession, user_id: str, group_id: str, now: datet
                 "max_amount": rules.biggest(r, a.plan, a.weekly_budget_usd),
                 "can_ask": reason is None,
                 "reason": reason,
+                "left_pct": rules.room_pct(a.plan, a.weekly_budget_usd, a.limit_pct, given),
+                "group_name": None if home == group_id else names.get(home, home),
+                "ask_only": home != group_id,
             }
         )
+    out.sort(key=lambda x: (x["ask_only"], x["group_name"] or ""))  # stable: home group first, by connection
     return out
 
 

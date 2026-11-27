@@ -27,5 +27,5 @@ test("7.57 F208 the row converges to usage unknown, then clears to the new token
   await emit(page, "kc://event", flip(72, true));
   await expect(card).not.toContainText(UNKNOWN);
   await expect(left).toHaveText("55%");
-  await expect(card).toContainText("Group can use it up to 60%");
+  await expect(card).toContainText("Group 60%");
 });

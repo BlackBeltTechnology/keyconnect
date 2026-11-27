@@ -11,9 +11,9 @@ const NO_ROOM = "Not enough room left to give";
 const FIVE_ASKS = "You have 5 open asks. Wait for an answer first.";
 const state = {
   status: null, screen: "accounts", step: 0, signin: "idle", setupError: "", open: {}, sheet: null, toast: null, draft: {}, rename: null,
-  me: null, accounts: [], gifts: { received: [], given: [] }, queue: [], askable: [], asks: { incoming: [], outgoing: [] },
+  me: null, accounts: [], gifts: { received: [], given: [] }, queue: [], spare: [], low: null, askable: [], asks: { incoming: [], outgoing: [] },
   providers: [], theme: localStorage.getItem("kc-app-theme-pref") || "system",
-  prefs: { asks: true, answers: true, login_expiry: true, gift_almost_gone: false },
+  prefs: { asks: true, answers: true, login_expiry: true, gift_almost_gone: false, running_low: true },
 };
 
 /* ---------- helpers ---------- */
@@ -27,7 +27,13 @@ const group = () => state.me?.group?.name || "your group";
 const num = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
 const floor5 = (v) => Math.floor((v + 1e-9) / 5) * 5;
 const amt = (amount, unit) => (unit === "usd" ? `$${num(amount)}` : `${num(amount)}%`);
-const every = (window) => (window ? `every ${window}` : "every reset");
+const every = (window) => (!window ? "every reset" : String(window).startsWith("every ") ? window : `every ${window}`);
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+// One team (home group) for sharing; "many" without a home team or "none": nothing to share (identity).
+const inTeam = () => !["many", "none"].includes(state.me?.group_state);
+// Askable accounts, most room first, the ones that cannot be asked last (desktop-client "Big teams show the top three").
+const byRoom = (list) => [...list].sort((a, b) => Number(b.can_ask) - Number(a.can_ask) || (num(b.left_pct) ?? -1) - (num(a.left_pct) ?? -1));
+const TOP = 3;
 const shareable = (a) => !["rate_limited", "unlimited"].includes(a.plan);
 const giftSum = (a) => (a.gifts_given || []).reduce((s, g) => s + (num(g.amount) || 0), 0);
 const usageUnknown = (a) => a.sharing_enabled && (a.windows || []).some((w) => !w.known);
@@ -56,9 +62,9 @@ function ago(iso) {
 }
 const DUR = { "1d": "1 day", "1w": "1 week", until_stopped: "Until stopped" };
 const sharingLine = (a) => {
-  if (!a.sharing_enabled && !(a.gifts_given || []).length) return "Only you use it";
-  return [a.sharing_enabled ? `Group can use it up to ${a.limit_pct}%` : "", ...(a.gifts_given || []).map((g) => `${first(g.receiver.name)} gets ${amt(g.amount, g.unit)}`)]
-    .filter(Boolean).join(", ");
+  if (!a.sharing_enabled && !(a.gifts_given || []).length) return "Only you";
+  return [a.sharing_enabled ? `Group ${a.limit_pct}%` : "", ...(a.gifts_given || []).map((g) => `${first(g.receiver.name)} ${amt(g.amount, g.unit)}`)]
+    .filter(Boolean).join(" · ");
 };
 const limitBounds = (a) => ({ min: a.limit_min_pct ?? Math.max(10, Math.ceil((giftSum(a) - 1e-9) / 5) * 5), max: a.limit_max_pct ?? 80 });
 const say = (v, spare) => `Others can use your tokens until ${v}% are used. You are never stopped.${spare ? " Near the reset, others may also use what you likely won't." : ""}`;
@@ -108,7 +114,7 @@ const myBar = (g) => {
 
 /* ---------- screens ---------- */
 const STEPS = ["Server", "Sign in", "Notifications", "Background"];
-const PREFS = [["asks", "Someone asks you for tokens", "Say yes or no right in the notification"], ["answers", "Someone answers your ask"], ["login_expiry", "A login is about to expire", "One click to sign in again"], ["gift_almost_gone", "Tokens someone gives you are almost gone"]];
+const PREFS = [["asks", "Someone asks you for tokens", "Say yes or no right in the notification"], ["answers", "Someone answers your ask"], ["login_expiry", "A login is about to expire", "One click to sign in again"], ["gift_almost_gone", "Tokens someone gives you are almost gone"], ["running_low", "Running low", "When 15% or less is left"]];
 const sw = (k, label, sub, action = "pref") => html`<label class="row u-py2"><span class="grow"><span class="u-block">${label}</span>${sub ? html`<span class="sub">${sub}</span>` : ""}</span><input type="checkbox" class="switch" ${(k === "autostart" ? state.status?.autostart : state.prefs[k]) ? "checked" : ""} data-action="${action}" data-arg="${k}"></label>`;
 function setup() {
   const st = state.step; const waiting = state.signin === "waiting"; const link = state.status?.pending_link;
@@ -119,7 +125,7 @@ function setup() {
       : html`<h1>Connect to your server</h1><p class="muted">Easiest: on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>
       <label class="field"><span class="label">Or enter the server address</span><input class="input" id="server-addr" placeholder="https://keyconnect.your-company.tld" aria-label="Server address" autocomplete="url"></label>${err}`,
     () => waiting ? html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Your company sign-in (Keycloak) opened in the browser.</p>`
-      : html`<h1>Sign in</h1><p class="muted">Opens your company sign-in (Keycloak) in the browser. The app never sees your password.</p>${err}${notices()}`,
+      : html`<h1>Sign in</h1><p class="muted">Opens in your browser.</p>${err}${notices()}`,
     () => html`<h1>What should notify you?</h1><div class="card u-px3">${PREFS.map(([k, l, s]) => sw(k, l, s))}</div>`,
     () => html`<h1>Runs in the background</h1><p class="muted">KeyConnect lives in the menu bar (system tray on Windows and Linux). Click the icon for quick actions. Tools connect through <b>API access</b> on the website, not through this app.</p>
       <div class="card u-px3">${sw("autostart", "Open at login", "", "autostart")}</div>`,
@@ -206,18 +212,25 @@ function sharedRow(g) {
   </div>`;
 }
 
-function otherRow(x) {
+function askRow(x) {
   const pend = state.asks.outgoing.find((o) => o.account_id === x.account_id && o.status === "open");
   const who = first(x.owner.name); const full = openAsks().length >= 5;
-  const reason = full ? FIVE_ASKS : x.can_ask ? "" : x.reason === "Needs sign-in" ? `${who} needs to sign in again` : x.reason || "";
+  const badge = pend ? html`<span class="badge accent">${icon("hourglass")}Asked for ${amt(pend.amount, pend.unit)}</span>`
+    : !x.can_ask ? html`<span class="badge">${x.reason === "Needs sign-in" ? "Signed out" : x.reason}</span>` : "";
   return html`<div class="card"><div class="row">
-    <span class="logo" aria-hidden="true">${short(x.provider_name || x.label)}</span>
-    <span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${[x.owner.name, x.provider_name, reason].filter(Boolean).join(" · ")}</span></span>
-    ${pend ? html`<span class="badge accent">${icon("hourglass")}Asked for ${amt(pend.amount, pend.unit)}</span>`
-      : btn({ label: `Ask ${who}`, kind: "sm", action: "request", arg: x.account_id, disabled: !x.can_ask || full })}
+    <span class="logo" aria-hidden="true">${short(x.label)}</span>
+    <span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${x.ask_only ? `${who} · ${x.group_name}` : who}</span></span>
+    ${badge || btn({ label: "Ask", kind: "sm", action: "request", arg: x.account_id, title: `Ask ${who}`, disabled: full })}
   </div></div>`;
 }
 
+// The spare tokens' accounts (desktop-client "Spare tokens contents in the queue"): top 3, then "<N> more".
+function poolList() {
+  const row = (x) => html`<li class="${x.needs_sign_in ? "off" : ""}"><span class="logo" aria-hidden="true">${short(x.label)}</span><span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${first(x.owner.name)}</span></span>
+    ${x.needs_sign_in ? html`<span class="badge">Signed out</span>` : x.left_pct == null ? html`<span class="free"><span class="sub">Usage unknown</span></span>` : html`<span class="free"><b>${Math.round(x.left_pct)}%</b><span class="sub">for ${group()}</span></span>`}</li>`;
+  const more = state.spare.length - TOP;
+  return html`<ul class="pool" aria-label="In the group's spare tokens">${state.spare.slice(0, TOP).map(row)}${more > 0 ? html`<li class="more">${btn({ label: `${more} more`, kind: "ghost sm", action: "spare-all" })}</li>` : ""}</ul>`;
+}
 function chainCard() {
   const items = state.queue.filter((q) => q.kind !== "spare"); const n = items.length;
   const row = (q, i) => {
@@ -228,10 +241,12 @@ function chainCard() {
     return html`<li class="${q.new ? "fresh" : ""}"><span class="n">${i + 1}</span><span class="logo" aria-hidden="true">${short(provider || name)}</span><span class="grow"><span class="title u-block">${name}${q.new ? html` <span class="badge accent">New</span>` : ""}</span><span class="sub">${sub}</span></span>
       ${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${name} up`, disabled: i === 0 })}${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${name} down`, disabled: i === n - 1 })}</li>`;
   };
+  const k = state.spare.length; const opened = !!state.open.spare || (!n && k > 0);
   return html`<div class="section"><div class="section-head"><h2>Your queue</h2></div>
-    <div class="card chain"><p class="hint u-pad-hint" title="When one runs out, KeyConnect moves to the next. New gifts join the end; ended gifts leave by themselves.">Used top to bottom.</p>
+    <div class="card chain" title="When one runs out, KeyConnect moves to the next. New gifts join the end; ended gifts leave by themselves.">
       <ol aria-label="Your queue">${items.map(row)}
-        <li class="last"><span class="n">${n + 1}</span><span class="logo" aria-hidden="true">${icon("users")}</span><span class="grow"><span class="title u-block">Group's spare tokens</span><span class="sub">Always last</span></span></li></ol></div></div>`;
+        <li class="last${opened ? " open" : ""}"><span class="n">${n + 1}</span><span class="logo" aria-hidden="true">${icon("users")}</span><button type="button" class="grow row-btn u-p0" data-action="toggle-spare" aria-expanded="${opened}"><span class="title u-block">Group's spare tokens</span><span class="sub">${k} ${k === 1 ? "account" : "accounts"}</span></button>${k ? icon(opened ? "chevron-up" : "chevron-down") : ""}</li></ol>
+      ${opened && k ? poolList() : ""}</div></div>`;
 }
 
 function notices() {
@@ -240,13 +255,29 @@ function notices() {
   return list.map((n) => html`<div class="card notice" role="status">${icon("alert-triangle")}<span class="grow">${n}</span>${s.must_update && list[0] === n ? "" : btn({ ic: "x", kind: "ghost sm", action: "dismiss", arg: n, title: "Dismiss" })}</div>`);
 }
 
+// Running low (desktop-client "Running low banner"): dismissed until that window resets (kept per window + reset).
+const lowKey = (l) => `${l.window}:${l.reset_ms}`;
+function lowBanner() {
+  const l = state.low;
+  if (!l || l.kind !== "low" || localStorage.getItem("kc-low-dismissed") === lowKey(l)) return "";
+  return html`<div class="card notice low" role="status">${icon("alert-triangle")}<span class="grow"><b>${l.left_pct}% left this ${l.window_label}</b></span>
+    ${btn({ label: "Ask", kind: "primary sm", action: "ask-pick" })}${btn({ ic: "x", kind: "ghost sm", action: "dismiss-low", title: "Dismiss" })}</div>`;
+}
+const startButtons = () => html`<div class="stack">${btn({ label: "Ask for tokens", ic: "plus", kind: "primary", action: "ask-pick" })}${btn({ label: "Connect account", ic: "plug", action: "connect" })}</div>`;
+function noTeam() {
+  const many = state.me?.group_state === "many";
+  return html`<div class="empty">${icon("users")}<p><b>${many ? "You're in more than one team" : "You're not in a team"}</b></p><p>Sharing is off until your admin sets one team as home.</p></div>`;
+}
 function accountsScreen() {
-  if (!state.accounts.length && !state.gifts.received.length) return html`${notices()}<div class="empty">${icon("plug")}<p>No accounts yet. Connect a subscription you pay for, or ask someone in ${group()} for some of their tokens.</p>${btn({ label: "Connect account", ic: "plus", kind: "primary", action: "connect" })}</div>`;
-  return html`${notices()}
+  if (!inTeam()) return html`${notices()}${noTeam()}`;
+  if (!state.accounts.length && !state.gifts.received.length) {
+    if (!state.spare.length) return html`${notices()}<div class="empty">${icon("plug")}<p>No accounts yet.</p>${startButtons()}</div>`;
+    return html`${notices()}${lowBanner()}${chainCard()}<div class="empty u-p3">${startButtons()}</div>`;
+  }
+  return html`${notices()}${lowBanner()}
     <div class="section"><div class="section-head"><h2>Your accounts</h2>${btn({ label: "Connect", ic: "plus", kind: "ghost sm", action: "connect" })}</div>${state.accounts.map(ownRow)}</div>
     ${state.gifts.received.length ? html`<div class="section"><div class="section-head"><h2>People give you</h2></div>${state.gifts.received.map(sharedRow)}</div>` : ""}
-    ${chainCard()}
-    <div class="section"><div class="section-head"><h2>Ask someone in ${group()}</h2></div>${state.askable.map(otherRow)}</div>`;
+    ${chainCard()}`;
 }
 
 function incomingCard(r) {
@@ -257,10 +288,9 @@ function incomingCard(r) {
     <div class="row u-p0 u-start"><span class="avatar" aria-hidden="true">${initials(r.asker.name)}</span>
       <span class="grow"><span class="title u-block u-wrap">${first(r.asker.name)} asks: can I get ${amt(r.amount, r.unit)} of your ${r.account_label} ${every(r.window_label)}?</span><span class="sub">${r.duration === "until_stopped" ? "Until you stop it" : `For ${DUR[r.duration]}`} · ${ago(r.created_at)}</span></span></div>
     ${r.message ? html`<p class="note">"${r.message}"</p>` : ""}
-    ${max < 5 ? html`<p class="hint">Less than 5% is left to give: your gifts already fill what others may use.</p>`
+    ${max < 5 ? html`<p class="hint">Nothing left to give</p>`
       : html`<div class="field"><div class="kv"><label for="g-${r.ask_id}">Give ${first(r.asker.name)}</label><span class="mid-pct" data-out="g-${r.ask_id}">${fmt(d.amount)}</span></div>
-      <input type="range" id="g-${r.ask_id}" min="5" max="${max}" step="5" value="${d.amount}" data-bind="grant" data-arg="${r.ask_id}" data-unit="${unit}">
-      <p class="hint">Fresh ${every(r.window_label)}. It comes out of what others may use, so the rest stays yours.</p></div>`}
+      <input type="range" id="g-${r.ask_id}" min="5" max="${max}" step="5" value="${d.amount}" data-bind="grant" data-arg="${r.ask_id}" data-unit="${unit}"></div>`}
     <div class="actions">${btn({ label: "No thanks", kind: "sm", action: "decline", arg: r.ask_id })}${max < 5 ? btn({ label: NO_ROOM, kind: "sm", action: "grant", arg: r.ask_id, disabled: true })
       : html`<button type="button" class="btn primary sm" data-action="grant" data-arg="${r.ask_id}" data-out="gb-${r.ask_id}">Yes, give ${fmt(d.amount)}</button>`}</div>
   </div>`;
@@ -268,17 +298,21 @@ function incomingCard(r) {
 
 function requestsScreen() {
   const st = { open: ["accent", "hourglass", "Waiting"], yes: ["ok", "circle-check", "Said yes"], no: ["", "circle-x", "Said no"], expired: ["", "circle-x", "Expired"], closed: ["", "circle-x", "Closed"] };
+  if (!inTeam()) return html`${notices()}${noTeam()}`;
   const incoming = state.asks.incoming.filter((r) => r.status === "open");
+  const all = byRoom(state.askable); const full = openAsks().length >= 5;
   return html`${notices()}
-    <div class="section"><div class="section-head"><h2>People asking you</h2></div>
-      ${incoming.length ? incoming.map(incomingCard) : html`<div class="card empty u-p4">${icon("circle-check")}<p>Nobody is asking right now.</p></div>`}</div>
-    <div class="section"><div class="section-head"><h2>You asked</h2></div>
-      ${state.asks.outgoing.length ? state.asks.outgoing.map((o) => { const [tone, ic, label] = st[o.status] || st.closed;
+    <div class="section"><div class="section-head"><h2>Ask someone in ${group()}</h2>${all.length ? btn({ label: "Ask", ic: "plus", kind: "ghost sm", action: "ask-pick", title: "Ask for tokens", disabled: full }) : ""}</div>
+      ${full ? html`<p class="hint">${FIVE_ASKS}</p>` : ""}
+      ${all.length ? html`${all.slice(0, TOP).map(askRow)}${all.length > TOP ? btn({ label: `See all ${all.length}`, kind: "ghost sm", action: "ask-pick" }) : ""}`
+        : html`<p class="hint">Nobody in ${group()} is sharing yet.</p>`}</div>
+    ${incoming.length ? html`<div class="section"><div class="section-head"><h2>People asking you</h2></div>${incoming.map(incomingCard)}</div>` : ""}
+    ${state.asks.outgoing.length ? html`<div class="section"><div class="section-head"><h2>You asked</h2></div>
+      ${state.asks.outgoing.map((o) => { const [tone, ic, label] = st[o.status] || st.closed;
         return html`<div class="card"><div class="row u-start"><span class="logo" aria-hidden="true">${short(o.account_label)}</span>
           <span class="grow"><span class="title u-block">${o.account_label}</span><span class="sub">You asked ${first(o.owner.name)} for ${amt(o.amount, o.unit)} ${every(o.window_label)} · ${ago(o.created_at)}</span>
             ${o.message ? html`<p class="sub u-mt1">"${o.message}"</p>` : ""}</span>
-          <span class="badge ${tone}">${icon(ic)}${label}</span></div></div>`; })
-        : html`<p class="hint">You haven't asked anyone yet.</p>`}</div>`;
+          <span class="badge ${tone}">${icon(ic)}${label}</span></div></div>`; })}</div>` : ""}`;
 }
 
 function settingsScreen() {
@@ -313,11 +347,35 @@ function providerList(s) {
   const hidden = keyed.filter((x) => x.straightforward === false);
   const keys = keyed.filter((x) => (s.more || x.straightforward !== false) && matches(x, q));
   const pick = (x) => html`<button type="button" data-action="pick" data-arg="${x.id}" data-pick><span class="logo" aria-hidden="true">${short(x.name)}</span>${x.name}</button>`;
-  const group = (title, id, list) => (list.length ? html`<div class="field" role="group" aria-labelledby="${id}"><h3 class="label" id="${id}">${title}</h3><div class="provider-pick">${list.map(pick)}</div></div>` : "");
+  const group = (title, id, list) => pickGroup(title, id, list.map(pick));
   const more = !s.more && hidden.length ? btn({ label: "More providers", kind: "ghost sm", action: "more-providers" }) : "";
   if (!plan.length && !keys.length) return html`<p class="hint" role="status">No provider matches '${(s.q || "").trim()}'</p>${more}`;
   return html`${group("Sign in with your plan", "pg-plan", plan)}${group("Use an API key", "pg-key", keys)}${more}`;
 }
+// One picker grid section (Connect an account, Ask for tokens, the spare tokens list): heading + grid.
+const pickGroup = (title, id, items) => (items.length ? html`<div class="field" role="group" aria-labelledby="${id}"><h3 class="label" id="${id}">${title}</h3><div class="provider-pick">${items}</div></div>` : "");
+const hits = (q, ...texts) => !q || texts.some((t) => String(t || "").toLowerCase().includes(q));
+// Ask for tokens (desktop-client "Ask picker"): home group first, then one section per ask-only group.
+function askList(s) {
+  const q = (s.q || "").trim().toLowerCase(); const full = openAsks().length >= 5;
+  const all = byRoom(state.askable).filter((x) => hits(q, x.label, x.owner.name, x.provider_name));
+  const sub = (x) => (x.can_ask ? `${first(x.owner.name)} · ${Math.round(num(x.left_pct) ?? 0)}%`
+    : `${first(x.owner.name)} · ${x.reason === "Needs sign-in" ? "signed out" : String(x.reason || "").toLowerCase()}`);
+  const pick = (x) => html`<button type="button" data-action="ask-go" data-arg="${x.account_id}" data-pick ${!x.can_ask || full ? "disabled" : ""}><span class="logo" aria-hidden="true">${short(x.label)}</span><span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${sub(x)}</span></span></button>`;
+  const home = all.filter((x) => !x.ask_only);
+  const others = [...new Set(all.filter((x) => x.ask_only).map((x) => x.group_name))].sort();
+  if (!all.length) return html`<p class="hint" role="status">No shared account matches</p>`;
+  return html`${pickGroup(`Shared with you · ${home.length}`, "ag-home", home.map(pick))}${others.map((g, i) => pickGroup(`${g} · ask only`, `ag-${i}`, all.filter((x) => x.ask_only && x.group_name === g).map(pick)))}`;
+}
+// The spare tokens, read-only (desktop-client "Big teams show the top three": "<N> more").
+function spareList(s) {
+  const q = (s.q || "").trim().toLowerCase();
+  const all = state.spare.filter((x) => hits(q, x.label, x.owner.name, x.provider_name));
+  const item = (x) => html`<div class="item${x.needs_sign_in ? " off" : ""}"><span class="logo" aria-hidden="true">${short(x.label)}</span><span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${first(x.owner.name)} · ${x.needs_sign_in ? "signed out" : x.left_pct == null ? "usage unknown" : `${Math.round(x.left_pct)}%`}</span></span></div>`;
+  if (!all.length) return html`<p class="hint" role="status">No shared account matches</p>`;
+  return pickGroup(`In the spare tokens · ${all.length}`, "sg", all.map(item));
+}
+const PICKERS = { connect: ["provider-q", "provider-list", (s) => providerList(s)], "ask-pick": ["ask-q", "ask-list", askList], "spare-all": ["ask-q", "ask-list", spareList] };
 function connectField(f, p) {
   const id = `cf-${f.name}`; const label = `${f.label}${f.required ? "" : " (optional)"}`;
   const hint = f.name === "api_key" && p.key_hint ? p.key_hint : f.hint;
@@ -330,7 +388,7 @@ function connectField(f, p) {
       : html`<input class="input" id="${id}" data-field="${f.name}" type="${f.kind === "secret" ? "password" : f.kind === "url" ? "url" : "text"}" autocomplete="off"${aria}${f.name === "api_key" && p.api_key_prefix ? html` placeholder="${p.api_key_prefix}..."` : ""}>`;
   return html`<label class="field" for="${id}"><span class="label">${label}</span>${input}${desc}</label>`;
 }
-const focusSearch = () => setTimeout(() => document.getElementById("provider-q")?.focus());
+const focusSearch = (id = "provider-q") => setTimeout(() => document.getElementById(id)?.focus());
 // A re-render (data refresh, events) rebuilds the DOM: focus stays on the search or the provider it was on.
 let sheetFocus = null;
 document.addEventListener("focusin", (e) => {
@@ -349,14 +407,18 @@ function sheet() {
   if (s.type === "request") {
     const x = state.askable.find((y) => y.account_id === s.account); const who = first(x.owner.name);
     const usd = x.unit === "usd"; const fmt = (v) => (usd ? `$${v}` : `${v}%`); const per = usd ? "every week" : every(x.window_label);
-    body = html`<div class="sheet-head"><h2 id="sheet-t">Ask ${who} for tokens</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
+    body = html`<div class="sheet-head"><h2 id="sheet-t">Ask ${who}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
       <div class="row card"><span class="logo" aria-hidden="true">${short(x.label)}</span><span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${x.owner.name}</span></span></div>
-      <div class="field"><div class="kv u-baseline"><label for="rq-pct">How much ${per}?</label><span class="big-pct" data-out="rq-pct">${fmt(s.amount)}</span></div>
+      <div class="field"><div class="kv u-baseline"><label for="rq-pct">${cap(per)}</label><span class="big-pct" data-out="rq-pct">${fmt(s.amount)}</span></div>
         <input type="range" id="rq-pct" min="5" max="${Math.max(5, floor5(num(x.max_amount)))}" step="5" value="${s.amount}" data-bind="req" data-unit="${usd ? "$" : "%"}"></div>
-      <div class="field"><span class="label" id="dur-l">For how long?</span><div class="seg" role="group" aria-labelledby="dur-l">${Object.entries(DUR).map(([k, l]) => html`<button type="button" aria-pressed="${s.duration === k}" data-action="duration" data-arg="${k}">${l}</button>`)}</div></div>
-      <label class="field"><span class="label">Message for ${who} (optional)</span><textarea class="input" placeholder="What do you need it for?" maxlength="200" data-bind="note">${s.note}</textarea></label>
-      <p class="hint">If ${who} says yes, you get this much fresh ${per}. When it runs out, KeyConnect uses your next source.</p>
-      <div class="actions">${btn({ label: "Cancel", kind: "ghost", action: "close" })}${btn({ label: "Send", kind: "primary", action: "send-request", disabled: s.note.length > 200 })}</div>`;
+      <div class="field"><span class="label" id="dur-l">How long</span><div class="seg" role="group" aria-labelledby="dur-l">${Object.entries(DUR).map(([k, l]) => html`<button type="button" aria-pressed="${s.duration === k}" data-action="duration" data-arg="${k}">${l}</button>`)}</div></div>
+      <label class="field"><span class="label">Message (optional)</span><textarea class="input" placeholder="What do you need it for?" maxlength="200" data-bind="note">${s.note}</textarea></label>
+      <div class="actions">${btn({ label: "Back", kind: "ghost", action: "ask-pick", arg: s.q || "" })}${btn({ label: "Send", kind: "primary", action: "send-request", disabled: s.note.length > 200 })}</div>`;
+  } else if (s.type === "ask-pick" || s.type === "spare-all") {
+    const ask = s.type === "ask-pick";
+    body = html`<div class="sheet-head"><h2 id="sheet-t">${ask ? "Ask for tokens" : "Group's spare tokens"}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
+      <label class="field"><span class="label">Search accounts</span><input class="input" id="ask-q" type="search" placeholder="Account, owner or provider" autocomplete="off" value="${s.q || ""}" data-bind="ask-q" aria-controls="ask-list"></label>
+      <div id="ask-list" class="field u-gap3 scroll">${ask ? askList(s) : spareList(s)}</div>`;
   } else if (s.type === "connect") {
     const p = state.providers.find((x) => x.id === s.provider);
     const back = btn({ label: "Back", kind: "ghost", action: "pick", arg: "" });
@@ -382,7 +444,8 @@ function sheet() {
           <div class="actions">${back}${btn({ label: "Connect", kind: "primary", action: "connect-go" })}</div>`
         : html`${money}<p class="hint">KeyConnect stores the login on the server, never on this computer.</p>${err}<div class="actions">${back}${s.codeOffer ? btn({ label: "Use a code instead", action: "connect-go", arg: "code" }) : ""}${btn({ label: "Continue", kind: "primary", action: "connect-go" })}</div>`}`;
   }
-  return html`<div class="scrim" data-action="close"></div><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-t">${body}</div>`;
+  const tall = s.type === "ask-pick" || s.type === "spare-all" ? " tall" : "";
+  return html`<div class="scrim" data-action="close"></div><div class="sheet${tall}" role="dialog" aria-modal="true" aria-labelledby="sheet-t">${body}</div>`;
 }
 
 /* ---------- shell ---------- */
@@ -420,11 +483,15 @@ let loadedAt = 0;
 async function load() {
   loadedAt = Date.now();
   const get = (path, key, map = (x) => x) => api("GET", path).then((v) => { state[key] = map(v); }).catch(() => {});
-  await Promise.all([
-    get("/api/app/me", "me", (m) => { state.prefs = { ...state.prefs, ...m.notifications }; return m; }),
-    get("/api/app/accounts", "accounts"), get("/api/app/gifts", "gifts"), get("/api/app/queue", "queue", (q) => q.items),
-    get("/api/app/group/accounts", "askable"), get("/api/app/asks", "asks"), get("/api/app/providers", "providers"),
-  ]);
+  await Promise.all([get("/api/app/me", "me", (m) => { state.prefs = { ...state.prefs, ...m.notifications }; return m; }), get("/api/app/providers", "providers")]);
+  // No home team: the group routes answer 403, so they are not called (desktop-client "More than one team without a home").
+  if (inTeam()) {
+    await Promise.all([
+      get("/api/app/accounts", "accounts"), get("/api/app/gifts", "gifts"),
+      get("/api/app/queue", "queue", (q) => { state.spare = q.spare || []; state.low = q.low || null; return q.items; }),
+      get("/api/app/group/accounts", "askable"), get("/api/app/asks", "asks"),
+    ]);
+  } else Object.assign(state, { accounts: [], gifts: { received: [], given: [] }, queue: [], spare: [], low: null, askable: [], asks: { incoming: [], outgoing: [] } });
   render();
 }
 
@@ -471,7 +538,7 @@ async function pollDevice(loginId, interval) {
 }
 
 const actions = {
-  go: (s) => { if (s === "connect") return actions.connect(); if (s === "signin") { state.screen = "setup"; state.step = 1; return; } state.screen = s; state.sheet = null; },
+  go: (s) => { if (s === "connect") return actions.connect(); if (s === "ask") { state.screen = "requests"; return actions["ask-pick"](); } if (s === "signin") { state.screen = "setup"; state.step = 1; return; } state.screen = s; state.sheet = null; },
   toggle: (id) => { state.open[id] = !state.open[id]; delete state.draft[id]; },
   link: async (yes) => { await call("answer_link", { yes: yes === "yes" }); state.step = yes === "yes" ? 1 : 0; },
   step: async (n) => {
@@ -492,7 +559,12 @@ const actions = {
   "signin-cancel": async () => { state.signin = "idle"; await call("sign_in_cancel"); },
   rerun: async () => { await call("rerun_setup"); state.screen = "setup"; state.step = 0; },
   signout: async () => { await call("sign_out"); state.screen = "setup"; state.step = 0; },
-  request: (id) => { const x = state.askable.find((y) => y.account_id === id); if (!x) return; state.sheet = { type: "request", account: id, amount: Math.min(20, Math.max(5, floor5(num(x.max_amount)))), duration: "1w", note: "" }; },
+  request: (id, q = "") => { const x = state.askable.find((y) => y.account_id === id); if (!x) return; state.sheet = { type: "request", account: id, amount: Math.min(20, Math.max(5, floor5(num(x.max_amount)))), duration: "1w", note: "", q }; },
+  "ask-pick": (q) => { if (!inTeam()) return; state.sheet = { type: "ask-pick", q: typeof q === "string" ? q : "" }; focusSearch("ask-q"); },
+  "ask-go": (id) => actions.request(id, state.sheet?.q || ""),
+  "spare-all": () => { state.sheet = { type: "spare-all", q: "" }; focusSearch("ask-q"); },
+  "toggle-spare": () => { state.open.spare = !state.open.spare; },
+  "dismiss-low": () => { if (state.low) localStorage.setItem("kc-low-dismissed", lowKey(state.low)); },
   duration: (x) => { state.sheet.duration = x; },
   "send-request": async () => {
     const s = state.sheet; const x = state.askable.find((y) => y.account_id === s.account);
@@ -608,7 +680,7 @@ document.addEventListener("input", (e) => {
   if (b === "note") { state.sheet.note = v; }
   if (b === "rename" && state.rename) { state.rename.value = v; }
   if (b === "fee") { state.draft[el.dataset.arg].fee = v; }
-  if (b === "provider-q") { state.sheet.q = v; const l = document.getElementById("provider-list"); if (l) l.innerHTML = toString(providerList(state.sheet)); }
+  if (b === "provider-q" || b === "ask-q") { const [, list, fn] = PICKERS[state.sheet.type]; state.sheet.q = v; const l = document.getElementById(list); if (l) l.innerHTML = toString(fn(state.sheet)); }
 });
 // Rename box: Enter saves, Escape cancels (and does not hide the popover).
 const focusRename = () => setTimeout(() => { const el = document.getElementById(`rename-${state.rename?.id}`); if (el && document.activeElement !== el) { el.focus(); el.select(); } });
@@ -619,13 +691,14 @@ window.addEventListener("keydown", async (e) => {
 }, true);
 // Connect sheet keys: arrows move through the search and the providers, Enter picks, Escape clears the search first.
 window.addEventListener("keydown", (e) => {
-  if (state.sheet?.type !== "connect" || state.sheet.provider) return;
-  const q = document.getElementById("provider-q"); if (!q) return;
-  const opts = [...document.querySelectorAll("#provider-list [data-pick]")];
+  const pk = PICKERS[state.sheet?.type]; if (!pk || state.sheet.provider) return;
+  const [qid, listId, fn] = pk;
+  const q = document.getElementById(qid); if (!q) return;
+  const opts = [...document.querySelectorAll(`#${listId} [data-pick]:not([disabled])`)];
   const i = opts.indexOf(document.activeElement);
   if (e.key === "Escape" && (document.activeElement === q || i >= 0) && q.value) {
     e.preventDefault(); e.stopImmediatePropagation(); q.value = ""; state.sheet.q = "";
-    document.getElementById("provider-list").innerHTML = toString(providerList(state.sheet)); q.focus();
+    document.getElementById(listId).innerHTML = toString(fn(state.sheet)); q.focus();
   } else if (e.key === "ArrowDown" && (document.activeElement === q || i >= 0)) {
     e.preventDefault(); opts[Math.min(i + 1, opts.length - 1)]?.focus();
   } else if (e.key === "ArrowUp" && i >= 0) {

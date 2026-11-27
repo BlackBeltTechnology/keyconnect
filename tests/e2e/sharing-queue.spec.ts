@@ -20,7 +20,7 @@ test("8.37 F207 queue of 4 + spare: edge buttons disabled, spare fixed, order af
   await expect(rows.nth(3).getByRole("button", { name: "Move Priya Copilot down" })).toBeDisabled();
   await expect(rows.nth(3).getByRole("button", { name: "Move Priya Copilot up" })).toBeEnabled();
   await expect(rows.nth(4)).toContainText("Group's spare tokens");
-  await expect(rows.nth(4).getByRole("button")).toHaveCount(0);
+  await expect(rows.nth(4).getByRole("button", { name: /^Move/ })).toHaveCount(0);
 
   await rows.nth(2).getByRole("button", { name: "Move Kenji Gemini up" }).click();
   await expect.poll(() => fx.writes.length).toBe(1);

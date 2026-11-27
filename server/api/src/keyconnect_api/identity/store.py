@@ -64,6 +64,15 @@ class Transition:
     old_admin: bool
     new_admin: bool
     created: bool = False
+    old_ask: frozenset[str] = frozenset()  # ask-only groups before
+    new_ask: frozenset[str] = frozenset()
+
+    @property
+    def lost_ask(self) -> list[str]:
+        """Ask-only groups the user no longer has while keeping the same home group."""
+        if not (self.was_active and self.active and self.old_group == self.new_group):
+            return []
+        return sorted(self.old_ask - self.new_ask)
 
     @property
     def active(self) -> bool:
@@ -76,11 +85,12 @@ class Transition:
 
     @property
     def changed(self) -> bool:
-        return (self.old_state, self.old_group, self.old_enabled, self.old_admin) != (
+        return (self.old_state, self.old_group, self.old_enabled, self.old_admin, self.old_ask) != (
             self.new_state,
             self.new_group,
             self.new_enabled,
             self.new_admin,
+            self.new_ask,
         )
 
     @property
@@ -103,6 +113,15 @@ async def resolve(user_id: str, session: AsyncSession | None = None) -> Resolved
         u.is_admin,
         u.enabled,
     )
+
+
+async def ask_groups(session: AsyncSession, user_id: str) -> set[str]:
+    """The user's ask-only groups: their other direct groups while they have one home group (state "one")."""
+    u = await session.get(User, user_id)
+    if u is None or u.group_state != "one" or not u.enabled:
+        return set()
+    rows = await session.execute(select(Membership.group_id).where(Membership.user_id == user_id))
+    return {g for g in rows.scalars() if g != u.group_id}
 
 
 async def apply_group(session: AsyncSession, g: GroupSnap) -> tuple[Group, bool]:
@@ -147,12 +166,13 @@ async def apply_user(session: AsyncSession, user_id: str, snap: UserSnap | None)
     row = await session.get(User, user_id)
     created = row is None
     old = ("none", None, True, False) if row is None else (row.group_state, row.group_id, row.enabled, row.is_admin)
+    old_ask = frozenset(await ask_groups(session, user_id))
     paths = snap.group_paths if snap else {}
     for gid, path in paths.items():  # an event can name a group the group sync has not seen yet
         if await session.get(Group, gid) is None:
             name = path.rstrip("/").rsplit("/", 1)[-1]
             session.add(Group(id=gid, name=name, path=path, parent_id=None))
-    state, group_id = derive_state(paths)
+    state, group_id = derive_state(paths, snap.home_group if snap else None)
     enabled = bool(snap and snap.enabled)
     is_admin = bool(snap and snap.is_admin)
     if row is None:
@@ -178,6 +198,7 @@ async def apply_user(session: AsyncSession, user_id: str, snap: UserSnap | None)
     for gid in paths:
         session.add(Membership(user_id=user_id, group_id=gid))
     await session.flush()
+    new_ask = frozenset(await ask_groups(session, user_id))
     return Transition(
         user_id,
         cast(GroupState, old[0]),
@@ -189,4 +210,6 @@ async def apply_user(session: AsyncSession, user_id: str, snap: UserSnap | None)
         old[3],
         is_admin,
         created,
+        old_ask,
+        new_ask,
     )

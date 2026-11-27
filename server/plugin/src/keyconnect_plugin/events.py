@@ -181,6 +181,8 @@ class AppEventType(StrEnum):
     GIFT_CHANGED = "gift.changed"  # {gift_id, amount, reason clamp}
     GIFT_ENDED = "gift.ended"  # {gift_id, reason stopped|expired|clamp|account_removed|group_change}
     GIFT_ALMOST_GONE = "gift.almost_gone"  # {gift_id, window, used_pct}
+    QUEUE_LOW = "queue.low"  # {kind, left_pct, window, window_label, reset_ms}: running low, once per window
+    QUEUE_OUT = "queue.out"  # same fields: nothing left before the spare tokens, once per window
     QUEUE_CHANGED = "queue.changed"  # {items}
     ACCOUNT_CHANGED = "account.changed"  # {account_id, status, paused_by?}
     ACCOUNTS_PAUSED = "accounts.paused"  # {account_ids, reason, text}: one owner notification per batch

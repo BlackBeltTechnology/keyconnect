@@ -105,3 +105,19 @@ def test_signature_valid_wrong_key_and_empty(monkeypatch):
 )
 def test_derive_state(paths, state, group):
     assert derive_state(paths) == (state, group)
+
+
+@pytest.mark.parametrize(
+    ("paths", "home", "state", "group"),
+    [
+        ({"G1": "/platform", "G2": "/design"}, "/platform", "one", "G1"),
+        ({"G1": "/platform", "G2": "/design"}, "platform", "one", "G1"),  # leading slash optional
+        ({"G1": "/platform", "G2": "/design"}, None, "many", None),
+        ({"G1": "/platform", "G2": "/design"}, "/data", "many", None),  # names a group the user is not in
+        ({"G1": "/platform"}, "/data", "one", "G1"),  # one group: the attribute does not matter
+        ({"G1": "/platform", "G3": "/platform/infra"}, "/platform/infra", "one", "G3"),
+        ({}, "/platform", "none", None),
+    ],
+)
+def test_derive_state_with_a_home_group(paths, home, state, group):
+    assert derive_state(paths, home) == (state, group)

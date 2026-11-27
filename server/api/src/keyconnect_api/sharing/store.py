@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..accounts import definitions
 from ..accounts import store as account_store
 from ..accounts.naming import shown as _shown
-from ..db.models import Account, Gift, QuotaSnapshot, User
+from ..db.models import Account, Gift, Membership, QuotaSnapshot, User
 from . import rules
 
 LIVE_GIFT = ("active", "paused")
@@ -82,3 +82,35 @@ async def group_of(session: AsyncSession, user_id: str) -> str | None:
     if u is None or not u.enabled or u.group_state != "one":
         return None
     return u.group_id
+
+
+async def ask_groups(session: AsyncSession, user_id: str) -> set[str]:
+    """The user's ask-only groups (identity "Home group and ask-only groups"): their other direct groups while
+    they have one home group."""
+    u = await session.get(User, user_id)
+    if u is None or not u.enabled or u.group_state != "one":
+        return set()
+    rows = await session.execute(select(Membership.group_id).where(Membership.user_id == user_id))
+    return {g for g in rows.scalars() if g != u.group_id}
+
+
+async def linked(session: AsyncSession, a: str, b: str) -> bool:
+    """Two people of different home groups may ask each other and give gifts: one's home group is an ask-only
+    group of the other. Never a path to each other's spare tokens."""
+    ha, hb = await group_of(session, a), await group_of(session, b)
+    if ha is None or hb is None or ha == hb:
+        return False
+    return hb in await ask_groups(session, a) or ha in await ask_groups(session, b)
+
+
+async def linked_people(session: AsyncSession, user_id: str, home: str) -> list[str]:
+    """Everyone the user is linked with across groups (see `linked`)."""
+    mine = await ask_groups(session, user_id)
+    members_of_home = select(Membership.user_id).where(Membership.group_id == home)
+    q = select(User.id).where(
+        User.enabled.is_(True),
+        User.group_state == "one",
+        User.group_id != home,
+        User.group_id.in_(mine) | User.id.in_(members_of_home),
+    )
+    return sorted((await session.execute(q)).scalars())
