@@ -19,8 +19,7 @@ Commands from the repo root: `uv run pytest server` (L1 Python), `npx --prefix c
 - [ ] 2.3 Tests first: spare tokens item "2 accounts" opens to "Claude1 · Ben · 54% for team" and "GLM Coding Plan · Priya · Signed out"; Bob with no accounts sees the queue with it plus "Ask for tokens" and "Connect"; with an empty pool "No accounts yet." plus both buttons. Implement. Verify: red, then green.
 - [ ] 2.4 Tests first: `low` shows "8% left this week" with Ask (opens the picker) and dismiss; dismiss hides it until the reset; `out` shows nothing extra in the popover. Implement. Verify: red, then green.
 - [ ] 2.5 Tests first: 23 shared accounts -> Asks tab shows 3 + "See all 23", picker "Shared with you · 23" sorted by room with the grid scrolling under the search, spare tokens 3 + "20 more" opening the read-only list. Implement. Verify: red, then green.
-- [ ] 2.6 Tests first: `/api/app/me` with `group_state` `many` (and `none`) -> notice "You're in more than one team" / "You're not in a team", no Ask, no queue, own accounts Paused, no group route called (no 403 in the page). Implement. Verify: red, then green.
-- [ ] 2.7 Text cuts (mockup row T and screens): sharing line "Group 60% · Ana 10%", "Only you", no "Used top to bottom.", no ask-card hint, ask sheet labels; update the existing view tests that assert the old texts. Verify: full view suite green in all themes.
+- [ ] 2.6 Text cuts (mockup row T and screens): sharing line "Group 60% · Ana 10%", "Only you", no "Used top to bottom.", no ask-card hint, ask sheet labels; update the existing view tests that assert the old texts. Verify: full view suite green in all themes.
 
 ## 3. Desktop shell
 
