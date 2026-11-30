@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 (2026-11-30)
+
+- desktop: fix D1-D5 found by the generated scenarios (icon sprite without inline style for the CSP; queue and ask picker columns minmax(0,1fr) for long names; long emails wrap; focusable labelled body)
+- tests: generated scenarios - pairwise desktop world model (L3, 32 of 839,808 worlds) and ask lifecycle state machine (L2, 27 transitions x 3 relations); docs/testing.md with first-run findings D1-D5
+- desktop: theme buttons keep 'High contrast' on one line inside the control (segment buttons size to their label, no wrap)
+
 ## 0.1.5 (2026-11-27)
 
 - openspec: archive ask-in-app; sync desktop-client, share-requests, identity, quota, gateway-runtime specs (+15 requirements, 15 modified)

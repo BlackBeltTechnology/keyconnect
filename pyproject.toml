@@ -1,6 +1,6 @@
 [project]
 name = "keyconnect"
-version = "0.1.5"
+version = "0.1.6"
 requires-python = ">=3.13,<3.14"
 
 [tool.uv]
