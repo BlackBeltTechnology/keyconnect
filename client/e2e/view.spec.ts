@@ -370,6 +370,25 @@ test("settings rows: device name label and hint are not squeezed", async ({ page
   expect((await input.boundingBox())!.width).toBeGreaterThan(row * 0.8);
 });
 
+test("settings: theme buttons stay on one line inside the control in every look", async ({ page }) => {
+  await open(page, fixtures());
+  for (const look of ["mac", "win", "gnome"]) {
+    await emit(page, "kc://placed", { look, translucent: look !== "gnome" });
+    await emit(page, "kc://go", "accounts");
+    await page.getByRole("button", { name: "Settings" }).click();
+    const seg = page.getByRole("group", { name: "Theme" });
+    const box = (await seg.boundingBox())!;
+    for (const name of ["System", "Light", "Dark", "High contrast"]) {
+      const b = seg.getByRole("button", { name });
+      const r = (await b.boundingBox())!;
+      const lh = parseFloat(await b.evaluate((e) => getComputedStyle(e).lineHeight)) || 16;
+      expect(await b.evaluate((e) => e.scrollWidth <= e.clientWidth), `${look} ${name} fits`).toBe(true);
+      expect(await b.evaluate((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().height; }), `${look} ${name} one line`).toBeLessThan(lh * 1.5);
+      expect(r.x >= box.x && r.x + r.width <= box.x + box.width + 0.5 && r.y + r.height <= box.y + box.height + 0.5, `${look} ${name} inside`).toBe(true);
+    }
+  }
+});
+
 test("12.78 popover look per platform: every look passes axe in all three themes, Escape hides", async ({ page }) => {
   const fx = fixtures(); await open(page, fx);
   const axe = async (what: string) => {

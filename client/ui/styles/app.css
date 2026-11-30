@@ -50,7 +50,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tab[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
 .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--accent); color: var(--accent-fg); font-size: 11px; font-weight: var(--weight-semibold); display: inline-grid; place-items: center; }
 .seg { display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-md); background: var(--surface-2); }
-.seg button { flex: 1; height: 26px; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; font-size: var(--text-xs); color: var(--text-muted); }
+.seg button { flex: 1 1 auto; height: 26px; padding: 0 8px; white-space: nowrap; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; font-size: var(--text-xs); color: var(--text-muted); }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
 .field { display: grid; gap: var(--space-1); }
 .label { font-size: var(--text-xs); color: var(--text-muted); }
