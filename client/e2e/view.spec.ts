@@ -2,6 +2,7 @@
 // 12.56, 12.57, 12.58, 12.60, 12.63, 12.69, 12.78). Shell events are pushed with `kcBridge.emit`, shell commands land in `kcCalls`.
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { emit, open, type Fx } from "./fake";
 
 const person = (name: string) => ({ user_id: `u-${name.split(" ")[0].toLowerCase()}`, name });
 const win = (used: number) => ({ window: "week", used_pct: used, reset_at: new Date(Date.now() + 3 * 3600e3).toISOString(), known: true });
@@ -16,7 +17,6 @@ const ask = (id: string, name: string, amount = "10") => ({
   duration: "1w", window_label: "week", message: null, status: "open", created_at: new Date(Date.now() - 600e3).toISOString(), max_give: "50", room_ok: true,
 });
 
-type Fx = { me: any; accounts: any[]; gifts: any; queue: any; askable: any[]; asks: any; writes: string[]; reads?: string[]; fail?: Record<string, number>; providers?: any[]; get?: Record<string, unknown> };
 function fixtures(): Fx {
   return {
     me: { user_id: "u-ben", name: "Ben Miller", email: "ben@example.com", group: { id: "g1", name: "platform" }, group_state: "one",
@@ -27,32 +27,6 @@ function fixtures(): Fx {
   };
 }
 
-async function open(page: Page, fx: Fx, status: Record<string, unknown> = {}) {
-  const base = { server: "https://keyconnect.example.com", host: "keyconnect.example.com", footer_text: "Connected · keyconnect.example.com" };
-  await page.addInitScript((s) => { (globalThis as any).kcStatus = s; }, { ...base, ...status });
-  await page.route("**/api/app/**", async (route) => {
-    const req = route.request(); const path = new URL(req.url()).pathname; const m = req.method();
-    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-    if (m !== "GET") fx.writes.push(`${m} ${path}`); else fx.reads?.push(path);
-    const fail = fx.fail?.[`${m} ${path}`];
-    if (fail) return json({ error: { type: "keyconnect_internal", message: "Something went wrong", code: fail } }, fail);
-    if (m === "GET") {
-      const map: Record<string, unknown> = { "/api/app/me": fx.me, "/api/app/accounts": fx.accounts, "/api/app/gifts": fx.gifts, "/api/app/queue": fx.queue,
-        "/api/app/group/accounts": fx.askable, "/api/app/asks": fx.asks, "/api/app/providers": fx.providers ?? [] };
-      return json(fx.get?.[path] ?? map[path] ?? {});
-    }
-    const answer = path.match(/^\/api\/app\/asks\/(.+)\/answer$/);
-    if (answer) {
-      const a = fx.asks.incoming.find((x: any) => x.ask_id === answer[1]);
-      fx.asks.incoming = fx.asks.incoming.filter((x: any) => x !== a);
-      return json({ ask: { ...a, status: "yes" }, gift: null });
-    }
-    return json(JSON.parse(req.postData() || "null"));
-  });
-  await page.goto("/index.html");
-  await expect(page.locator(".window")).toBeVisible();
-}
-const emit = (page: Page, name: string, payload: unknown = null) => page.evaluate(([n, p]) => (globalThis as any).kcBridge.emit(n, p), [name, payload] as const);
 const onlyDark = (name: string) => test.skip(name !== "dark", "theme-independent");
 
 test("12.4 asks count 0, 2, 1 and connected footer", async ({ page }, info) => {
