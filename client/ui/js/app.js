@@ -457,7 +457,7 @@ function windowView() {
   const back = { settings: "accounts" }[state.screen];
   return html`<div class="window popover app" role="application" aria-label="KeyConnect">
     ${head(title || "KeyConnect", back)}${title ? "" : tabs()}
-    <main class="body" id="body">${main}</main>
+    <main class="body" id="body" tabindex="0" aria-label="${state.screen === "requests" ? "Asks" : state.screen === "settings" ? "Settings" : "Accounts"}">${main}</main>
     <div class="foot ${s.footer || ""}"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis" data-testid="footer">${s.footer_text || ""}</span></div>
     ${sheet()}
     ${state.toast ? html`<div class="toast" role="status">${icon("circle-check")}${state.toast}</div>` : ""}

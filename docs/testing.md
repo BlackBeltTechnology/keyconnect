@@ -68,7 +68,7 @@ Run: `KC_STACK_UP=1 uv run pytest tests/integration/test_model_asks.py` on a tes
 
 ## First run (2026-11-30)
 
-L2: 84 passed; the server follows the lifecycle in all three relations. One note: an amount of 0 is refused by the
+L2: 84 passed; the server follows the lifecycle in all three relations. D6: an amount of 0 is refused by the
 body schema with FastAPI's 422 `{"detail": ...}` instead of the KeyConnect 400 error envelope.
 
 L3: all oracle predictions hold; the invariants found these defects:
@@ -80,3 +80,6 @@ L3: all oracle predictions hold; the invariants found these defects:
 | D3 | Ask picker: a long tile title widens its grid column; the second column is cut off | 4 | medium |
 | D4 | An unbreakable provider email under the account name runs into "N% left" | 12 | low |
 | D5 | Asks with every control disabled (5 open asks): the scrolling body has nothing focusable, keyboard users cannot scroll it (axe `scrollable-region-focusable`, matters in WebKit) | 5 | low |
+
+D1-D5 fixed in 0.1.6 (icon sprite without the inline style, `minmax(0, 1fr)` columns, `overflow-wrap: anywhere`,
+focusable labelled body); the suites are green since. D6 (422 vs the 400 envelope for amount 0) is open.
