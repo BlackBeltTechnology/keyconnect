@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.7 (2026-12-03)
+
+- docs: no current-version mentions outside set-version locations (release guard: rollback wording, block crate, testing.md)
+- openspec: archive keep-server-on-sign-in; sync desktop-client (+4 requirements, Setup wizard / Settings / asks to sign in again modified) and web-security (+Being local is never trust)
+- desktop: keep-server-on-sign-in - sign in again keeps the server and settings (onboarded flag, one 'Sign in to KeyConnect' screen), Change server only on purpose (prefilled, Continue off while unchanged), Sign in as someone else (prompt=login, current session kept until replaced), KeyConnect on this computer (fixed https://kc.localhost:8443 probe: OS-trusted TLS, pinned to loopback, 2 s, 64 KB cap); L2 local-trust guard; generated setup model; Keycloak 26.1+ attached-session sign-out documented
+- openspec keep-server-on-sign-in: sign in again keeps the server and settings (one screen), Change server only on purpose, Sign in as someone else (prompt=login), KeyConnect on this computer (fixed https://kc.localhost:8443, OS-trusted cert only), being local is never trust; mockups/local-and-accounts
+- mockups: local-and-accounts (approved): local server suggestion on the Server step; sign in again or as someone else keeps the server and settings; Change server only on purpose, prefilled
+
 ## 0.1.6 (2026-11-30)
 
 - desktop: fix D1-D5 found by the generated scenarios (icon sprite without inline style for the CSP; queue and ask picker columns minmax(0,1fr) for long names; long emails wrap; focusable labelled body)
