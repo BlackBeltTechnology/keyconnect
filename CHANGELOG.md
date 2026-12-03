@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8 (2026-12-03)
+
+- fix(desktop, web): popover polish and pi snippet wording
+
 ## 0.1.7 (2026-12-03)
 
 - docs: no current-version mentions outside set-version locations (release guard: rollback wording, block crate, testing.md)
