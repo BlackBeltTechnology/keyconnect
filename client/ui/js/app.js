@@ -29,6 +29,16 @@ const floor5 = (v) => Math.floor((v + 1e-9) / 5) * 5;
 const amt = (amount, unit) => (unit === "usd" ? `$${num(amount)}` : `${num(amount)}%`);
 const every = (window) => (!window ? "every reset" : String(window).startsWith("every ") ? window : `every ${window}`);
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+// A typed server address like address.rs: https added, http refused (null), host lowercased, port kept, path dropped.
+const normAddr = (raw) => {
+  const t = String(raw || "").trim(); if (!t) return null;
+  try {
+    const u = new URL(t.includes("://") ? t : `https://${t}`);
+    return u.protocol === "https:" && u.hostname && !u.username && !u.password ? `https://${u.hostname.toLowerCase()}${u.port ? `:${u.port}` : ""}` : null;
+  } catch { return null; }
+};
+// keep-server-on-sign-in: signed out after the wizard was finished once -> "Sign in to KeyConnect" for the stored server.
+const signInAgain = (s = state.status || {}) => !!(s.onboarded && s.server && !s.signed_in && !s.pending_link);
 // One team (home group) for sharing; "many" without a home team or "none": nothing to share (identity).
 const inTeam = () => !["many", "none"].includes(state.me?.group_state);
 // Askable accounts, most room first, the ones that cannot be asked last (desktop-client "Big teams show the top three").
@@ -116,14 +126,47 @@ const myBar = (g) => {
 const STEPS = ["Server", "Sign in", "Notifications", "Background"];
 const PREFS = [["asks", "Someone asks you for tokens", "Say yes or no right in the notification"], ["answers", "Someone answers your ask"], ["login_expiry", "A login is about to expire", "One click to sign in again"], ["gift_almost_gone", "Tokens someone gives you are almost gone"], ["running_low", "Running low", "When 15% or less is left"]];
 const sw = (k, label, sub, action = "pref") => html`<label class="row u-py2"><span class="grow"><span class="u-block">${label}</span>${sub ? html`<span class="sub">${sub}</span>` : ""}</span><input type="checkbox" class="switch" ${(k === "autostart" ? state.status?.autostart : state.prefs[k]) ? "checked" : ""} data-action="${action}" data-arg="${k}"></label>`;
+function againScreen() {
+  const s = state.status || {}; const waiting = state.signin === "waiting";
+  const err = state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : "";
+  if (state.change) {
+    const same = !state.change.value.trim() || normAddr(state.change.value) === s.server;
+    return html`<div class="setup"><div class="setup-body"><h1>Change server</h1>
+      <label class="field"><span class="label">Server address</span>
+        <span class="input-wrap"><input class="input" id="change-addr" value="${state.change.value}" aria-label="Server address" autocomplete="url" aria-describedby="change-h" data-bind="change-addr">
+          ${btn({ ic: "x", kind: "ghost sm clear", action: "clear-addr", title: "Clear address" })}</span>
+        <span class="hint" id="change-h">Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.</span></label>${err}</div>
+      <div class="actions">${btn({ label: "Back", kind: "ghost", action: "change-back" })}${btn({ label: "Continue", kind: "primary", action: "change-go", disabled: same })}</div></div>`;
+  }
+  const body = waiting ? html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Your company sign-in (Keycloak) opened in the browser.</p>`
+    : html`<h1>Sign in to KeyConnect</h1>
+      <div class="card"><div class="row"><span class="logo" aria-hidden="true">${icon("server")}</span><span class="grow"><span class="title u-block">${s.host || ""}</span><span class="sub">Your server</span></span></div></div>
+      <p class="muted">Opens in your browser. Your notification and login settings are kept.</p>${err}${notices()}`;
+  return html`<div class="setup"><div class="setup-body">${body}</div>
+    <div class="actions">${waiting ? btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" }) : btn({ label: "Change server", kind: "ghost sm", action: "change-server" })}${waiting ? "" : btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin" })}</div></div>`;
+}
+// "KeyConnect on this computer" (A1): probed once on the first-run Server step.
+function localCard(link) {
+  if (link || state.status?.server) return "";
+  if (state.local === undefined) {
+    state.local = null;
+    call("local_server").then((o) => { state.local = o || null; if (o) render(); }).catch(() => {});
+  }
+  return state.local ? html`<div class="card found"><div class="row"><span class="logo" aria-hidden="true">${icon("device-desktop")}</span>
+    <span class="grow"><span class="title u-block">KeyConnect on this computer</span><span class="sub">${new URL(state.local).hostname} · certificate trusted</span></span>
+    ${btn({ label: "Use it", kind: "sm", action: "use-local" })}</div></div>` : "";
+}
 function setup() {
+  if (signInAgain() || state.change) return againScreen();
   const st = state.step; const waiting = state.signin === "waiting"; const link = state.status?.pending_link;
   const err = state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : "";
   const body = [
     () => link ? html`<h1>${link.text}</h1><p class="muted">KeyConnect connects only after you confirm.</p>
         <div class="actions">${btn({ label: "No", kind: "ghost", action: "link", arg: "no" })}${btn({ label: "Connect", kind: "primary", action: "link", arg: "yes" })}</div>`
-      : html`<h1>Connect to your server</h1><p class="muted">Easiest: on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>
-      <label class="field"><span class="label">Or enter the server address</span><input class="input" id="server-addr" placeholder="https://keyconnect.your-company.tld" aria-label="Server address" autocomplete="url"></label>${err}`,
+      : html`<h1>Connect to your server</h1>${localCard(link)}${state.local
+        ? html`<p class="muted">Or on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>`
+        : html`<p class="muted">Easiest: on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>`}
+      <label class="field"><span class="label">${state.local ? "Server address" : "Or enter the server address"}</span><input class="input" id="server-addr" placeholder="https://keyconnect.your-company.tld" aria-label="Server address" autocomplete="url" value="${state.addr ?? state.status?.server ?? ""}" data-bind="addr"></label>${err}`,
     () => waiting ? html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Your company sign-in (Keycloak) opened in the browser.</p>`
       : html`<h1>Sign in</h1><p class="muted">Opens in your browser.</p>${err}${notices()}`,
     () => html`<h1>What should notify you?</h1><div class="card u-px3">${PREFS.map(([k, l, s]) => sw(k, l, s))}</div>`,
@@ -319,7 +362,8 @@ function settingsScreen() {
   const theme = (t, l) => html`<button type="button" aria-pressed="${state.theme === t}" data-action="theme" data-arg="${t}">${l}</button>`;
   const me = state.me || {}; const s = state.status || {};
   return html`
-    <div class="card"><div class="row"><span class="avatar" aria-hidden="true">${initials(me.name)}</span><span class="grow"><span class="title u-block">${me.name || ""}</span><span class="sub">${me.email || ""}</span></span></div>
+    <div class="card"><div class="row"><span class="avatar" aria-hidden="true">${initials(me.name)}</span><span class="grow"><span class="title u-block">${me.name || ""}</span><span class="sub u-block">${me.email || ""}</span>${s.host ? html`<span class="sub">Server ${s.host}</span>` : ""}</span></div>
+      <button class="row row-btn bordered" data-action="someone-else"><span class="grow"><span class="title u-block">Sign in as someone else</span><span class="sub">Same server, this app's settings kept</span></span>${icon("chevron-right")}</button>
       <div class="u-pad-bar chips"><span class="badge">${group()}</span><span class="hint u-ml1">You see and share only inside your group</span></div></div>
     <div class="section"><div class="card">
       <div class="row"><span class="grow"><span class="title u-block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><button type="button" class="btn sm" data-action="page" data-arg="api-access">${icon("external-link")}Open</button></div></div></div>
@@ -333,7 +377,7 @@ function settingsScreen() {
     <div class="section"><div class="card">
       <div class="row"><span class="grow"><span class="title u-block">Usage metrics</span><span class="sub">Your and your group's requests, tokens and costs, in the browser</span></span><button type="button" class="btn sm" data-action="page" data-arg="metrics">${icon("external-link")}Open</button></div>
     </div></div>
-    <div class="section actions u-between"><span class="hint">${s.host || ""}</span>${btn({ label: "Sign out", ic: "logout", kind: "sm", action: "signout" })}</div>`;
+    <div class="section"><div class="card"><button class="row row-btn" data-action="signout"><span class="grow"><span class="title u-block">Sign out</span><span class="sub">Signs ${first(me.name)} out of KeyConnect on this computer</span></span>${icon("logout")}</button></div></div>`;
 }
 
 /* ---------- sheets ---------- */
@@ -404,7 +448,12 @@ new MutationObserver(() => {
 function sheet() {
   const s = state.sheet; if (!s) return "";
   let body;
-  if (s.type === "request") {
+  if (s.type === "someone") {
+    body = html`<div class="sheet-head"><h2 id="sheet-t">Finish in your browser</h2></div>
+      ${s.error ? html`<p class="hint error" role="alert">${s.error}</p>` : html`<div class="spinner" role="status" aria-label="Waiting"></div>`}
+      <p class="muted">Sign in with the other account. ${first(state.me?.name)} stays signed in until it's done.</p>
+      <div class="actions">${btn({ label: s.error ? "Close" : "Cancel", kind: "ghost", action: "close" })}</div>`;
+  } else if (s.type === "request") {
     const x = state.askable.find((y) => y.account_id === s.account); const who = first(x.owner.name);
     const usd = x.unit === "usd"; const fmt = (v) => (usd ? `$${v}` : `${v}%`); const per = usd ? "every week" : every(x.window_label);
     body = html`<div class="sheet-head"><h2 id="sheet-t">Ask ${who}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
@@ -553,11 +602,35 @@ const actions = {
   },
   signin: async () => {
     state.signin = "waiting"; state.setupError = ""; render();
-    try { await call("sign_in"); if (state.signin === "waiting") { state.signin = "idle"; state.step = 2; await load(); } }
+    try {
+      await call("sign_in", { fresh: false });
+      if (state.signin !== "waiting") return;
+      state.signin = "idle";
+      if (state.status?.onboarded) { state.screen = "accounts"; state.step = 0; return load(); }
+      state.step = 2; await load();
+    }
     catch (e) { if (state.signin === "waiting") { state.signin = "idle"; state.setupError = String(e?.message || e); } }
   },
   "signin-cancel": async () => { state.signin = "idle"; await call("sign_in_cancel"); },
-  rerun: async () => { await call("rerun_setup"); state.screen = "setup"; state.step = 0; },
+  "change-server": () => { state.setupError = ""; state.change = { value: state.status?.server || "" }; focusSearch("change-addr"); },
+  "change-back": () => { state.setupError = ""; state.change = null; },
+  "clear-addr": () => { state.change.value = ""; focusSearch("change-addr"); },
+  "change-go": async () => {
+    state.setupError = "";
+    try { await call("check_server", { address: state.change.value }); state.change = null; } catch (e) { state.setupError = String(e?.message || e); }
+  },
+  "use-local": () => { state.addr = state.local; focusSearch("server-addr"); },
+  "someone-else": async () => {
+    state.sheet = { type: "someone" }; render();
+    try { await call("sign_in", { fresh: true }); } catch (e) {
+      if (state.sheet?.type === "someone") { state.sheet.error = String(e?.message || e); render(); }
+      return;
+    }
+    if (state.sheet?.type !== "someone") return;
+    state.sheet = null; state.screen = "accounts"; await load();
+    return `Signed in as ${state.me?.name || ""}`;
+  },
+  rerun: async () => { await call("rerun_setup"); state.screen = "setup"; state.step = 0; state.addr = undefined; },
   signout: async () => { await call("sign_out"); state.screen = "setup"; state.step = 0; },
   request: (id, q = "") => { const x = state.askable.find((y) => y.account_id === id); if (!x) return; state.sheet = { type: "request", account: id, amount: Math.min(20, Math.max(5, floor5(num(x.max_amount)))), duration: "1w", note: "", q }; },
   "ask-pick": (q) => { if (!inTeam()) return; state.sheet = { type: "ask-pick", q: typeof q === "string" ? q : "" }; focusSearch("ask-q"); },
@@ -605,7 +678,7 @@ const actions = {
   "login-copy": () => { navigator.clipboard?.writeText(state.sheet.authUrl).catch(() => {}); return "Sign-in link copied"; },
   "login-open": () => { call("open_page", { page: "login", url: state.sheet.authUrl }); },
   "device-open": () => { navigator.clipboard?.writeText(state.sheet.device.user_code).catch(() => {}); call("open_page", { page: "device", url: state.sheet.device.verification_uri }); return "Code copied"; },
-  close: () => { if (state.sheet?.loginId) api("DELETE", `/api/app/logins/${state.sheet.loginId}`).catch(() => {}); state.sheet = null; },
+  close: () => { if (state.sheet?.type === "someone") call("sign_in_cancel"); if (state.sheet?.loginId) api("DELETE", `/api/app/logins/${state.sheet.loginId}`).catch(() => {}); state.sheet = null; },
   "save-share": async (id) => {
     const a = state.accounts.find((x) => x.id === id); const d = state.draft[id];
     const fee = dollars(d.fee); const was = a.fee_by_owner ? num(a.fee_usd) : null;
@@ -680,6 +753,12 @@ document.addEventListener("input", (e) => {
   if (b === "note") { state.sheet.note = v; }
   if (b === "rename" && state.rename) { state.rename.value = v; }
   if (b === "fee") { state.draft[el.dataset.arg].fee = v; }
+  if (b === "addr") state.addr = v;
+  if (b === "change-addr" && state.change) {
+    state.change.value = v;
+    const go = document.querySelector('[data-action="change-go"]');
+    if (go) go.disabled = !v.trim() || normAddr(v) === state.status?.server;
+  }
   if (b === "provider-q" || b === "ask-q") { const [, list, fn] = PICKERS[state.sheet.type]; state.sheet.q = v; const l = document.getElementById(list); if (l) l.innerHTML = toString(fn(state.sheet)); }
 });
 // Rename box: Enter saves, Escape cancels (and does not hide the popover).

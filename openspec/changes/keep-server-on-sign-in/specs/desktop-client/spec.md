@@ -26,7 +26,8 @@ Settings SHALL show the user's name, email and server (the server's host under t
 
 #### Scenario: Sign out
 - **WHEN** the user clicks Sign out
-- **THEN** the app deletes its offline session, forgets its tokens and shows "Sign in to KeyConnect" for the same server ("Sign in again keeps the server"), and the browser session stays signed in
+- **THEN** the app deletes its offline session, forgets its tokens and shows "Sign in to KeyConnect" for the same server ("Sign in again keeps the server")
+- **AND** a browser session the app's sign-in was attached to (the browser was already signed in, e.g. to the web client) ends with it, as Keycloak 26.1+ keeps the two in one session; a browser session the app's sign-in did not use stays
 
 #### Scenario: Server shown with the account
 - **WHEN** Ben Miller, signed in to `https://kc.localhost:8443`, opens Settings

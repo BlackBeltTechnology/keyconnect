@@ -64,8 +64,19 @@ impl Oidc {
         format!("{}/protocol/openid-connect/{name}", self.issuer)
     }
 
-    pub fn authorize_url(&self, redirect_uri: &str, state: &str, challenge: &str) -> String {
+    /// `fresh`: ask for a login even when the browser has a Keycloak session ("Sign in as someone else",
+    /// OIDC `prompt=login`).
+    pub fn authorize_url(
+        &self,
+        redirect_uri: &str,
+        state: &str,
+        challenge: &str,
+        fresh: bool,
+    ) -> String {
         let mut u = Url::parse(&self.endpoint("auth")).expect("issuer url");
+        if fresh {
+            u.query_pairs_mut().append_pair("prompt", "login");
+        }
         u.query_pairs_mut()
             .append_pair("response_type", "code")
             .append_pair("client_id", &self.client_id)

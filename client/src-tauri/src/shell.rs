@@ -65,6 +65,8 @@ struct Status {
     setup: bool,
     /// A session is connected (the wizard then continues after its Sign in step).
     signed_in: bool,
+    /// The wizard reached Done on this computer once: a sign-in needs no setup steps (keep-server-on-sign-in).
+    onboarded: bool,
     server: Option<String>,
     host: String,
     footer: Footer,
@@ -112,6 +114,7 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
     Status {
         setup: s.conn.is_none() || !s.settings.setup_done,
         signed_in: s.conn.is_some(),
+        onboarded: s.settings.onboarded,
         server: s.settings.server.clone(),
         footer_text: events::footer_text(footer, &host),
         host,
@@ -934,7 +937,11 @@ async fn check_server(
 }
 
 #[tauri::command]
-async fn sign_in(app: AppHandle, shell: State<'_, Shell>) -> Result<(), String> {
+async fn sign_in(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    fresh: Option<bool>,
+) -> Result<(), String> {
     let (server, label) = {
         let s = shell.lock().await;
         (
@@ -958,7 +965,8 @@ async fn sign_in(app: AppHandle, shell: State<'_, Shell>) -> Result<(), String> 
     let task = tokio::spawn({
         let server = server.clone();
         let cfg = d.config.clone();
-        async move { session::sign_in(&server, &cfg, store, &label, open).await }
+        let fresh = fresh.unwrap_or(false);
+        async move { session::sign_in(&server, &cfg, store, &label, fresh, open).await }
     });
     shell.lock().await.signin_task = Some(task.abort_handle());
     let res = task.await.map_err(|_| "Sign-in cancelled".to_string())?;
@@ -975,6 +983,11 @@ async fn sign_in(app: AppHandle, shell: State<'_, Shell>) -> Result<(), String> 
             .push(tokens::NOT_REMEMBERED.into());
     }
     remember_server(&app, &server, &d.config).await;
+    {
+        let mut s = shell.lock().await;
+        s.settings.signed_in();
+        save(&s);
+    }
     if let Some(old) = c.replaced {
         session::retry_revoke(c.tokens.oidc().clone(), old, Duration::from_secs(60));
     }
@@ -994,6 +1007,12 @@ async fn sign_in(app: AppHandle, shell: State<'_, Shell>) -> Result<(), String> 
     Ok(())
 }
 
+/// "KeyConnect on this computer" on the first-run Server step: the fixed local origin, or null.
+#[tauri::command]
+async fn local_server() -> Option<String> {
+    crate::local::probe().await
+}
+
 #[tauri::command]
 async fn sign_in_cancel(shell: State<'_, Shell>) -> Result<(), ()> {
     if let Some(t) = shell.lock().await.signin_task.take() {
@@ -1006,7 +1025,7 @@ async fn sign_in_cancel(shell: State<'_, Shell>) -> Result<(), ()> {
 async fn finish_setup(app: AppHandle, shell: State<'_, Shell>) -> Result<(), ()> {
     {
         let mut s = shell.lock().await;
-        s.settings.setup_done = true;
+        s.settings.finished_setup();
         save(&s);
     }
     push_status(&app).await;
@@ -1031,7 +1050,7 @@ async fn sign_out(app: AppHandle, shell: State<'_, Shell>) -> Result<(), ()> {
         if let Some(t) = s.events_task.take() {
             t.abort();
         }
-        s.settings.setup_done = false;
+        s.settings.signed_out();
         s.footer = None;
         s.waiting = 0;
         save(&s);
@@ -1281,6 +1300,7 @@ pub fn run() {
             check_server,
             sign_in,
             sign_in_cancel,
+            local_server,
             finish_setup,
             rerun_setup,
             sign_out,

@@ -113,6 +113,7 @@ async fn pkce_sign_in_with_offline_access() {
         &cfg,
         store.clone(),
         "Ana's MacBook Pro ☕",
+        false,
         open,
     )
     .await
@@ -482,7 +483,7 @@ async fn sign_in_over_old(
         });
         Ok(())
     };
-    let c = session::sign_in(&server.uri(), &cfg, store.clone(), "Mac", open)
+    let c = session::sign_in(&server.uri(), &cfg, store.clone(), "Mac", false, open)
         .await
         .unwrap();
     (c, store)
@@ -548,7 +549,7 @@ async fn first_sign_in_revokes_nothing() {
         });
         Ok(())
     };
-    let c = session::sign_in(&server.uri(), &cfg, store, "Mac", open)
+    let c = session::sign_in(&server.uri(), &cfg, store, "Mac", false, open)
         .await
         .unwrap();
     assert!(c.replaced.is_none());

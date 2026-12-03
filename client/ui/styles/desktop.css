@@ -60,3 +60,11 @@ html.kc-enter[data-look="win"] body { animation: kc-slide var(--dur-normal) var(
 html.kc-enter[data-look="gnome"] body { animation: kc-fade var(--dur-normal) var(--ease); }
 @media (prefers-reduced-motion: reduce) { html.kc-enter body { animation: none; } }
 @media (prefers-reduced-transparency: reduce) { html[data-backdrop="translucent"] .window.app { background: var(--surface); } }
+/* keep-server-on-sign-in (mockups/local-and-accounts): local server card, clearable address, bordered row. */
+.card.found { border-color: var(--accent); background: var(--accent-soft); }
+.card.found .logo { color: var(--accent); }
+.input-wrap { position: relative; display: block; }
+.input-wrap .input { width: 100%; padding-right: var(--space-8); }
+.input-wrap .clear { position: absolute; right: var(--space-1); top: 50%; transform: translateY(-50%); }
+.row-btn.bordered { border-top: 1px solid var(--border); border-radius: 0; width: 100%; }
+.setup-body { grid-template-columns: minmax(0, 1fr); } /* a long server name ellipsizes instead of widening the screen */

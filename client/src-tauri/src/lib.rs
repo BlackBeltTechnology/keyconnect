@@ -6,6 +6,7 @@ pub mod config;
 pub mod deeplink;
 pub mod device;
 pub mod events;
+pub mod local;
 pub mod login;
 pub mod loopback;
 pub mod notify;

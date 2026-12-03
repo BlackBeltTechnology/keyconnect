@@ -6,7 +6,7 @@ import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { emit, open } from "./fake";
 import { covered, pairs } from "./model/pairwise";
-import { FACTORS, FORBIDDEN, ROWS, concretize, noTeamWorld, type World } from "./model/world";
+import { FACTORS, FORBIDDEN, ROWS, SETUP_FACTORS, SETUP_FORBIDDEN, SETUP_ROWS, concretize, concretizeSetup, noTeamWorld, type SetupWorld, type World } from "./model/world";
 
 const BAD_TEXT = /\bundefined\b|\bNaN\b|\bnull\b|\[object|Infinity|\u2014/;
 
@@ -127,3 +127,44 @@ for (const state of ["many", "none"] as const) {
     await invariants(page, `no team ${state}`);
   });
 }
+
+test("setup model: the covering array covers every feasible pair", () => {
+  const got = covered(SETUP_ROWS as unknown as Record<string, string>[]);
+  expect([...pairs(SETUP_FACTORS, SETUP_FORBIDDEN)].filter((p) => !got.has(p))).toEqual([]);
+});
+
+SETUP_ROWS.forEach((w: SetupWorld, i) => {
+  test(`setup row ${i + 1}: ${Object.entries(w).map(([k, v]) => `${k}=${v}`).join(" ")}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    const c = concretizeSetup(w);
+    await page.addInitScript((local) => { (globalThis as any).kcReplies = { local_server: async () => local, sign_in: () => new Promise(() => {}) }; }, c.local);
+    await open(page, c.fx, c.status);
+    await emit(page, "kc://placed", c.look);
+    const want = c.expect;
+    if (want.linkText) await expect(page.getByRole("heading", { name: want.linkText })).toBeVisible();
+    if (want.a1) await expect(page.getByText("KeyConnect on this computer", { exact: true })).toBeVisible();
+    else await page.waitForTimeout(150);
+    await expect(page.getByText("KeyConnect on this computer", { exact: true })).toHaveCount(want.a1 ? 1 : 0);
+    await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toHaveCount(want.again ? 1 : 0);
+    if (want.again) await expect(page.getByText(c.host, { exact: true })).toBeVisible();
+    if (want.wizardSignIn) await expect(page.locator('.steps [aria-current="step"]')).toContainText("Sign in");
+    await invariants(page, "setup");
+    if (want.change) {
+      await page.getByRole("button", { name: "Change server" }).click();
+      await expect(page.getByLabel("Server address")).toHaveValue(c.server);
+      await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+      await invariants(page, "change server");
+    }
+    if (want.someone) {
+      await page.getByRole("button", { name: "Settings" }).click();
+      await expect(page.getByText(`Server ${c.host}`, { exact: true })).toBeVisible();
+      await invariants(page, "settings");
+      await page.getByRole("button", { name: /Sign in as someone else/ }).click();
+      await expect(page.getByRole("dialog", { name: "Finish in your browser" })).toBeVisible();
+      await invariants(page, "someone else");
+    }
+    expect.soft(errors).toEqual([]);
+  });
+});

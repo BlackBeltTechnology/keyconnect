@@ -38,8 +38,11 @@ first-run wizard beyond prefilling the server on "Run setup again".
    two things (signed out vs. onboarding), and every place reading it would need a second condition anyway.
 2. **Fresh login with `prompt=login`.** `sign_in` takes `fresh: bool`; `authorize_url` appends `prompt=login`
    when set (OIDC Core 3.1.2.1, supported by Keycloak). Only "Sign in as someone else" passes it; Sign in after
-   sign-out does not (the user probably wants the same account; the browser session gives a one-click
-   return). Alternative `prompt=select_account`: Keycloak does not implement an account chooser for it.
+   sign-out does not (the user probably wants the same account; a browser session gives a one-click return).
+   Alternative `prompt=select_account`: Keycloak does not implement an account chooser for it. Found in L2:
+   Keycloak 26.1+ (pinned 26.8) creates only an offline session for a login with `offline_access`, so the
+   app's own sign-in leaves no browser session; one exists when the user is signed in elsewhere (the web
+   client). That is the case `prompt=login` is for; without a browser session Keycloak asks for a login anyway.
 3. **Sign in as someone else reuses `sign_in`.** No new flow: the existing replace-and-revoke path keeps Ben
    connected until Priya's session is stored. The view runs it from Settings in a sheet ("Finish in your
    browser", Cancel -> `sign_in_cancel`), then reloads `/api/app/me` and toasts "Signed in as <name>".
@@ -81,6 +84,26 @@ first-run wizard beyond prefilling the server on "Run setup again".
 - [Users who signed out mid-first-run] -> keep the wizard (not onboarded), as the spec states.
 - [Rollback to 0.1.6] -> the old build ignores `onboarded`; after a sign-out it shows the old wizard again. No
   data loss.
+
+- [Found in L2: the app's Sign out ends an attached browser session] When the browser already had a Keycloak
+  session (e.g. the web client), the app's sign-in attaches its offline session to it; revoking the token or
+  deleting the offline session (both measured on 26.8) then ends the browser session too, so the website signs
+  out as well (back-channel logout). The shipped spec promised the browser stays signed in; the delta now states
+  the real behaviour. Keeping the browser session would need the app's sign-in to never attach to it; left to a
+  follow-up decision by the product owner.
+
+## Reviews
+
+- `security-hardening` (1.5): the probe sends no token, cookie or auth header (reqwest without a cookie store),
+  follows no redirect, connects only to 127.0.0.1/::1 for `kc.localhost` (pinned), gives up after 2 s, rejects
+  bodies over 64 KB before parsing (a hostile local service cannot make the app buffer much), treats any TLS
+  failure (untrusted, expired, wrong name) as "none" and stores nothing; "Use it" only fills the field, and the
+  existing config checks run again on Continue. `prompt=login` only adds a parameter. Server: no route trusts
+  being local (reviewed, pinned by `test_local_trust.py`).
+- `doubt-driven-review` (4.2): users mid-first-run keep the wizard (not onboarded); installs that finished setup
+  are onboarded at load; rollback to 0.1.6 ignores the field. A pending "Open in app" link still shows its
+  confirmation (the sign-in screen needs no pending link). The changed Sign out scenario now states what
+  Keycloak does (above) instead of a promise it does not keep.
 
 ## Migration Plan
 

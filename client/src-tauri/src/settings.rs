@@ -16,6 +16,9 @@ pub struct Settings {
     /// Settings device label; `None`/empty means the OS computer name.
     pub device_label: Option<String>,
     pub setup_done: bool,
+    /// The setup wizard reached Done on this computer once; Sign out never clears it, so a later sign-in skips
+    /// the Notifications and Background steps (keep-server-on-sign-in).
+    pub onboarded: bool,
     /// `system`, `light`, `dark` or `contrast`.
     pub theme: Option<String>,
     /// Last processed app event id (SSE resume).
@@ -24,10 +27,31 @@ pub struct Settings {
 
 impl Settings {
     pub fn load(path: &Path) -> Self {
-        std::fs::read(path)
+        let mut s: Self = std::fs::read(path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // Installs from before the flag that finished setup are onboarded.
+        s.onboarded |= s.setup_done;
+        s
+    }
+
+    /// Done on the Background step.
+    pub fn finished_setup(&mut self) {
+        self.setup_done = true;
+        self.onboarded = true;
+    }
+
+    /// Sign out: the app needs a sign-in again; server, theme, device label and onboarding stay.
+    pub fn signed_out(&mut self) {
+        self.setup_done = false;
+    }
+
+    /// A sign-in completed: an onboarded app goes straight to Accounts, a first run continues the wizard.
+    pub fn signed_in(&mut self) {
+        if self.onboarded {
+            self.setup_done = true;
+        }
     }
 
     /// After a sign-in (or a start that read the server's checked config): remember the server, its issuer and

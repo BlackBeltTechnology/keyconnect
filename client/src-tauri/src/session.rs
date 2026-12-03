@@ -138,6 +138,7 @@ pub async fn sign_in(
     cfg: &PublicConfig,
     store: Arc<dyn SecretStore>,
     device_label: &str,
+    fresh: bool,
     open_browser: impl FnOnce(String) -> Result<(), String>,
 ) -> Result<Connected, SignInError> {
     let oidc = Oidc::new(&cfg.issuer, &cfg.desktop_client_id);
@@ -149,7 +150,7 @@ pub async fn sign_in(
         .map_err(SignInError::Port)?
         .late_404();
     let redirect_uri = format!("http://127.0.0.1:{}/callback", lb.port());
-    open_browser(oidc.authorize_url(&redirect_uri, &state, &pkce.challenge))
+    open_browser(oidc.authorize_url(&redirect_uri, &state, &pkce.challenge, fresh))
         .map_err(SignInError::Browser)?;
     let redirect = lb.wait("/callback".into(), state).await;
     let code = url::Url::parse(&redirect)

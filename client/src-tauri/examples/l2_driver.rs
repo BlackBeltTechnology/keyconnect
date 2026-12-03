@@ -53,6 +53,7 @@ fn spawn_sign_in(
     server: String,
     cfg: PublicConfig,
     label: String,
+    fresh: bool,
 ) -> JoinHandle<()> {
     let open = |url: String| {
         out(json!({"event": "authorize", "url": url}));
@@ -61,7 +62,7 @@ fn spawn_sign_in(
     tokio::spawn(async move {
         let store: Arc<dyn SecretStore> = store;
         out(
-            match session::sign_in(&server, &cfg, store, &label, open).await {
+            match session::sign_in(&server, &cfg, store, &label, fresh, open).await {
                 Ok(c) => {
                     *conn.lock().await = Some(c);
                     json!({"ok": true})
@@ -105,6 +106,7 @@ async fn main() {
                     server.clone(),
                     cfg,
                     label(&c),
+                    c["fresh"].as_bool().unwrap_or(false),
                 ));
             }
             "link" => out(match deeplink::parse(&s("url")) {
@@ -143,6 +145,7 @@ async fn main() {
                             server.clone(),
                             d.config,
                             label(&c),
+                            c["fresh"].as_bool().unwrap_or(false),
                         ));
                     }
                     Err(e) => out(json!({"error": format!("{e:?}")})),

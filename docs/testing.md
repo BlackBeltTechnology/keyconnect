@@ -52,6 +52,12 @@ gift bar danger, Asks count, the 5-open-asks hint and disabled Ask buttons, "See
 popover, no clipped or wrapping control, no text spilling out of its box, no `undefined`/`NaN`/`null`/em dash, axe
 WCAG 2.2 AA, no page error or CSP violation.
 
+Setup screens (keep-server-on-sign-in) have their own small array (`SETUP_FACTORS`: session first run / first run
+with server / signed out / Change server / someone else, local server found or not, pending link, names, look;
+16 rows): the A1 card, "Sign in to KeyConnect", the wizard's Sign in step, Change server prefilled with Continue
+off, the someone-else sheet, plus the same invariants. Its first run found a long server name widening the
+sign-in screen (fixed with a `minmax(0, 1fr)` column).
+
 Run: `npm run test:ui --prefix client -- model.spec.ts` (all three themes).
 
 ## Ask lifecycle model (L2)

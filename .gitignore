@@ -10,3 +10,6 @@ target/
 test-results/
 playwright-report/
 .backup-identity.txt
+
+# Local third-party reference docs (never committed)
+docs/vendor/

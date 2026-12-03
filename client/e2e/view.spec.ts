@@ -113,7 +113,7 @@ test("12.34 settings without keys or admin", async ({ page }, info) => {
     const text = await page.locator(".window").innerText();
     expect(text).not.toContain("sk-");
     expect(text).not.toMatch(/gateway\.|kcadmin\.|admin/i);
-    texts.push(text.replace(me.name, "").replace(me.email, "").replace(/\b[A-Z]{2}\b/, ""));
+    texts.push(text.replace(me.name, "").replace(me.email, "").replace(/\b[A-Z]{2}\b/, "").replace(`Signs ${me.name.split(" ")[0]} out`, "Signs out"));
     await page.getByRole("row", { name: /API key and tool setup/ }).or(page.locator(".row", { hasText: "API key and tool setup" })).getByRole("button", { name: "Open" }).click();
     await page.locator(".row", { hasText: "Usage metrics" }).getByRole("button", { name: "Open" }).click();
     const calls = await page.evaluate(() => (globalThis as any).kcCalls.filter((c: any) => c.cmd === "open_page").map((c: any) => c.args.page));
@@ -943,4 +943,164 @@ test("Running low switch in Settings saves the notification setting", async ({ p
   await expect(sw).toBeChecked();
   await sw.click();
   await expect.poll(() => fx.writes).toContain("PUT /api/app/me/notifications");
+});
+
+/* ---------- keep-server-on-sign-in (mockups/local-and-accounts A1, B1, B4, B5) ---------- */
+const LOCAL = { server: "https://kc.localhost:8443", host: "kc.localhost" };
+const afterSignOut = { setup: true, signed_in: false, onboarded: true, ...LOCAL, footer: "signed_out", footer_text: "Signed out", pending_link: null };
+const shell = (page: Page, cmd: string) => page.evaluate((c) => (globalThis as any).kcCalls.filter((x: any) => x.cmd === c).map((x: any) => x.args), cmd);
+const axeClean = async (page: Page, what: string) => {
+  await page.waitForFunction(() => document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).length === 0);
+  const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(r.violations.map((v) => `${what}: ${v.id}`)).toEqual([]);
+};
+
+test("B4 signed out after setup: one sign-in screen for the stored server", async ({ page }) => {
+  await open(page, fixtures(), afterSignOut);
+  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
+  await expect(page.getByText("kc.localhost", { exact: true })).toBeVisible();
+  await expect(page.getByText("Your server", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Change server" })).toBeVisible();
+  await expect(page.locator(".steps")).toHaveCount(0);
+  await expect(page.getByLabel("Server address")).toHaveCount(0);
+  await axeClean(page, "sign in again");
+  await page.evaluate(() => { (globalThis as any).kcReplies = { sign_in: async () => { (globalThis as any).kcBridge.emit("kc://status", { setup: false, signed_in: true, onboarded: true, server: "https://kc.localhost:8443", host: "kc.localhost", footer: "connected", footer_text: "Connected · kc.localhost", notices: [], pending_link: null }); return null; } }; });
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("tab", { name: /Accounts/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".steps")).toHaveCount(0);
+  expect(await shell(page, "sign_in")).toEqual([{ fresh: false }]);
+});
+
+test("B4 first run not finished keeps the wizard", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await open(page, fixtures(), { ...afterSignOut, onboarded: false });
+  await expect(page.locator('.steps [aria-current="step"]')).toContainText("Sign in");
+  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toHaveCount(0);
+});
+
+test("B5 Change server: prefilled, Continue only for another address, Back keeps the server", async ({ page }) => {
+  await open(page, fixtures(), afterSignOut);
+  await page.getByRole("button", { name: "Change server" }).click();
+  await expect(page.getByRole("heading", { name: "Change server" })).toBeVisible();
+  const field = page.getByLabel("Server address");
+  const go = page.getByRole("button", { name: "Continue" });
+  await expect(field).toHaveValue("https://kc.localhost:8443");
+  await expect(page.getByText("Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.")).toBeVisible();
+  await expect(go).toBeDisabled();
+  await axeClean(page, "change server");
+  for (const same of ["KC.localhost:8443/metrics/", "https://kc.localhost:8443"]) { await field.fill(same); await expect(go).toBeDisabled(); }
+  await page.getByRole("button", { name: "Clear address" }).click();
+  await expect(field).toHaveValue("");
+  await expect(field).toBeFocused();
+  await field.fill("other.example.org");
+  await expect(go).toBeEnabled();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
+  await expect(page.getByText("kc.localhost", { exact: true })).toBeVisible();
+  expect(await shell(page, "check_server")).toEqual([]);
+  await page.getByRole("button", { name: "Change server" }).click();
+  await page.getByLabel("Server address").fill("other.example.org");
+  await page.getByRole("button", { name: "Continue" }).click();
+  expect(await shell(page, "check_server")).toEqual([{ address: "other.example.org" }]);
+  await emit(page, "kc://status", { ...afterSignOut, server: "https://other.example.org", host: "other.example.org" });
+  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
+  await expect(page.getByText("other.example.org", { exact: true })).toBeVisible();
+});
+
+test("B5 Change server shows a refused address and stays", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { check_server: () => Promise.reject(new Error("This server could not be used")) }; });
+  await open(page, fixtures(), afterSignOut);
+  await page.getByRole("button", { name: "Change server" }).click();
+  await page.getByLabel("Server address").fill("other.example.org");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("alert")).toHaveText("This server could not be used");
+  await expect(page.getByRole("heading", { name: "Change server" })).toBeVisible();
+});
+
+test("B1 Settings: server under the name, Sign in as someone else, Sign out on its own", async ({ page }) => {
+  await open(page, fixtures(), { ...LOCAL, footer_text: "Connected · kc.localhost" });
+  await page.getByRole("button", { name: "Settings" }).click();
+  const card = page.locator(".card").filter({ hasText: "Ben Miller" });
+  await expect(card.getByText("Server kc.localhost", { exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: /Sign in as someone else/ })).toContainText("Same server, this app's settings kept");
+  const out = page.getByRole("button", { name: /^Sign out/ });
+  await expect(out).toContainText("Signs Ben out of KeyConnect on this computer");
+  await expect(out.locator("xpath=ancestor::*[contains(@class,'section')][1]")).not.toContainText("kc.localhost");
+  await axeClean(page, "settings");
+  await page.getByRole("button", { name: /Run setup again/ }).click();
+  await expect(page.getByLabel("Server address")).toHaveValue("https://kc.localhost:8443");
+});
+
+test("B1 Sign in as someone else: fresh sign-in over Settings, Cancel keeps Ben", async ({ page }) => {
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { sign_in: () => new Promise(() => {}) }; });
+  const fx = fixtures();
+  await open(page, fx, LOCAL);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: /Sign in as someone else/ }).click();
+  await expect(page.getByRole("dialog", { name: "Finish in your browser" })).toBeVisible();
+  await expect(page.getByText("Sign in with the other account. Ben stays signed in until it's done.")).toBeVisible();
+  await axeClean(page, "someone else");
+  expect(await shell(page, "sign_in")).toEqual([{ fresh: true }]);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  expect((await shell(page, "sign_in_cancel")).length).toBe(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Ben Miller", { exact: true })).toBeVisible();
+});
+
+test("B1 Sign in as someone else: back on Accounts as Priya", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const fx = fixtures();
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { sign_in: async () => null }; });
+  await open(page, fx, LOCAL);
+  await page.getByRole("button", { name: "Settings" }).click();
+  fx.me = { ...fx.me, user_id: "u-priya", name: "Priya Raman", email: "priya@example.com" };
+  await page.getByRole("button", { name: /Sign in as someone else/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Signed in as Priya Raman" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Accounts/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".steps")).toHaveCount(0);
+});
+
+test("B1 Sign in as someone else: a failure keeps Ben and says why", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { sign_in: () => Promise.reject(new Error("Sign-in was refused")) }; });
+  await open(page, fixtures(), LOCAL);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: /Sign in as someone else/ }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Sign-in was refused" })).toBeVisible();
+  await expect(page.getByText("Ben Miller", { exact: true })).toBeVisible();
+});
+
+test("A1 first run: KeyConnect on this computer fills the address, nothing connects", async ({ page }) => {
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { local_server: async () => "https://kc.localhost:8443" }; });
+  await open(page, fixtures(), { setup: true, server: null, signed_in: false, onboarded: false, pending_link: null });
+  const card = page.locator(".card").filter({ hasText: "KeyConnect on this computer" });
+  await expect(card).toContainText("kc.localhost · certificate trusted");
+  const use = card.getByRole("button", { name: "Use it" });
+  await expect(use).not.toHaveClass(/primary/);
+  await expect(page.getByRole("button", { name: "Continue" })).toHaveClass(/primary/);
+  await expect(page.getByLabel("Server address")).toHaveValue("");
+  await axeClean(page, "local server");
+  await use.click();
+  await expect(page.getByLabel("Server address")).toHaveValue("https://kc.localhost:8443");
+  await page.getByLabel("Server address").fill("keyconnect.example.com");
+  await expect(page.getByLabel("Server address")).toHaveValue("keyconnect.example.com");
+  expect(await shell(page, "local_server")).toHaveLength(1);
+  expect(await shell(page, "check_server")).toEqual([]);
+  expect(await shell(page, "sign_in")).toEqual([]);
+});
+
+test("A1 no local server, a stored server or a pending link: no card, no probe", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { local_server: async () => null }; });
+  await open(page, fixtures(), { setup: true, server: null, signed_in: false, pending_link: null });
+  await expect(page.getByRole("heading", { name: "Connect to your server" })).toBeVisible();
+  await expect(page.getByText("KeyConnect on this computer")).toHaveCount(0);
+  expect(await shell(page, "local_server")).toHaveLength(1);
+  for (const st of [{ setup: true, server: null, pending_link: { kind: "confirm", host: "keyconnect.example.com", text: "Connect to keyconnect.example.com?" } },
+    { setup: true, server: "https://keyconnect.example.com", host: "keyconnect.example.com", signed_in: false, onboarded: false, pending_link: null }]) {
+    await open(page, fixtures(), st);
+    await page.waitForTimeout(200);
+    expect(await shell(page, "local_server")).toEqual([]);
+  }
 });

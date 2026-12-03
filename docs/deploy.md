@@ -336,6 +336,13 @@ Sign in at `https://kc.localhost:8443`, create a key under API access and point 
 `https://kc.localhost:8443/v1`. Tools that do not use the system trust store need the CA, e.g.
 `NODE_EXTRA_CA_CERTS=~/.keyconnect-staging/root.crt pi` or `SSL_CERT_FILE=...` for Python.
 
+The desktop app offers "KeyConnect on this computer" on its first Server step once the CA is trusted by the OS (it
+checks only `https://kc.localhost:8443`; an untrusted or expired certificate shows nothing). It resolves
+`kc.localhost` to 127.0.0.1 itself for that check; if the app cannot reach the server after "Use it" (a system
+whose resolver does not map `*.localhost` to loopback, e.g. some Windows setups), add `127.0.0.1 kc.localhost` to
+the hosts file. After staging was stopped for days, Caddy may serve an expired certificate until
+`ops/staging.sh restart proxy`.
+
 ```bash
 ops/staging.sh ps                     # any compose command: ps, logs -f keyconnect-api, ...
 ops/staging.sh down                   # stop and free the port; volumes stay
