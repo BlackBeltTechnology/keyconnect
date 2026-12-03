@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyConnect: sign in again without starting over</title>
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/app.css">
+<link rel="stylesheet" href="styles/desktop.css">
+<link rel="stylesheet" href="mock.css">
+<link rel="stylesheet" href="stage.css">
+<link rel="stylesheet" href="local.css">
+</head>
+<body>
+<div class="topbar"><h1>Signing in again keeps the server and settings, on macOS, Windows and Linux. Approved screens.</h1></div>
+
+<!-- Each screen is written once and shown in dark and light. data-cut: "before|after" pairs for the right column. -->
+<main class="rows" id="rows"></main>
+
+<template data-n="A1" data-title="Setup: KeyConnect found on this computer" data-tag="Approved"
+  data-cut="(no hint)|KeyConnect on this computer with Use it;Field empty|Field stays empty and editable until Use it;(nothing checked)|Shown only when https://kc.localhost:8443 answers as KeyConnect with a certificate this computer trusts">
+  <div class="window app mock"><div class="setup">
+    <ol class="steps" aria-label="Setup steps"><li class="now" aria-current="step"><span>1</span>Server</li><li><span>2</span>Sign in</li><li><span>3</span>Notifications</li><li><span>4</span>Background</li></ol>
+    <div class="setup-body">
+      <h1>Connect to your server</h1>
+      <div class="card found"><div class="row"><span class="logo" aria-hidden="true"><svg class="icon"><use href="#i-device-desktop"/></svg></span>
+        <span class="grow"><span class="title u-block">KeyConnect on this computer</span><span class="sub">kc.localhost · certificate trusted</span></span>
+        <button type="button" class="btn sm" data-use>Use it</button></div></div>
+      <p class="muted">Or on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>
+      <label class="field"><span class="label">Server address</span><span class="input-wrap"><input class="input" placeholder="https://keyconnect.your-company.tld" aria-label="Server address" autocomplete="url" data-addr></span></label>
+    </div>
+    <div class="actions"><span></span><button type="button" class="btn primary">Continue</button></div>
+  </div></div>
+</template>
+
+<template data-n="B1" data-title="Settings: sign in as someone else" data-tag="Approved"
+  data-cut="Sign out, then the whole setup again|Sign in as someone else;(nothing)|Keeps theme, device name, Open at login and the server;kc.localhost next to Sign out|Server shown under your name, and Sign out says whom it signs out">
+  <div class="window popover app mock">
+    <div class="app-head"><button type="button" class="btn ghost icon-only" aria-label="Back" title="Back"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><h1>Settings</h1></div>
+    <main class="body">
+      <div class="card"><div class="row"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title u-block">Ben Miller</span><span class="sub u-block">ben@example.com</span><span class="sub">Server kc.localhost</span></span></div>
+        <button class="row row-btn bordered"><span class="grow"><span class="title u-block">Sign in as someone else</span><span class="sub">Same server, this app's settings kept</span></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button></div>
+      <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
+        <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" checked></label>
+        <div class="row"><span class="grow" id="b1-t">Theme</span><div class="seg u-w260" role="group" aria-labelledby="b1-t"><button type="button" aria-pressed="true">System</button><button type="button" aria-pressed="false">Light</button><button type="button" aria-pressed="false">Dark</button><button type="button" aria-pressed="false">High contrast</button></div></div>
+      </div></div>
+      <div class="section"><div class="card"><button class="row row-btn"><span class="grow"><span class="title u-block">Sign out</span><span class="sub">Signs Ben out of KeyConnect on this computer</span></span><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg></button></div></div>
+    </main>
+    <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+  </div>
+</template>
+
+<template data-n="B4" data-title="Sign in again after signing out: the server is already set" data-tag="Approved"
+  data-cut="Server, Sign in, Notifications, Background|One screen: Sign in to kc.localhost;Server step with an empty or editable address|Server filled from before, not a step;(nothing)|Change server: a small link, only for someone who means it;(nothing)|Your notification and login settings are kept">
+  <div class="window app mock"><div class="setup">
+    <div class="setup-body">
+      <h1>Sign in to KeyConnect</h1>
+      <div class="card"><div class="row"><span class="logo" aria-hidden="true"><svg class="icon"><use href="#i-server"/></svg></span>
+        <span class="grow"><span class="title u-block">kc.localhost</span><span class="sub">Your server</span></span></div></div>
+      <p class="muted">Opens in your browser. Your notification and login settings are kept.</p>
+    </div>
+    <div class="actions"><button type="button" class="btn ghost sm">Change server</button><button type="button" class="btn primary"><svg class="icon" aria-hidden="true"><use href="#i-login"/></svg>Sign in</button></div>
+  </div></div>
+</template>
+
+<template data-n="B5" data-title="Change server: only on purpose, prefilled" data-tag="Approved"
+  data-cut="(nothing)|Address filled with the current server;(nothing)|Says what changing means: other server, other accounts;Continue|Continue stays off until the address differs, and Back keeps kc.localhost">
+  <div class="window app mock"><div class="setup">
+    <div class="setup-body">
+      <h1>Change server</h1>
+      <label class="field"><span class="label">Server address</span>
+        <span class="input-wrap"><input class="input" value="https://kc.localhost:8443" aria-label="Server address" autocomplete="url" aria-describedby="b5-h" data-addr>
+          <button type="button" class="btn ghost sm icon-only clear" aria-label="Clear address" title="Clear address" data-clear><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></span>
+        <span class="hint" id="b5-h">Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.</span></label>
+    </div>
+    <div class="actions"><button type="button" class="btn ghost">Back</button><button type="button" class="btn primary" disabled>Continue</button></div>
+  </div></div>
+</template>
+
+<section class="rec">
+  <h2>Rules</h2>
+  <ol>
+    <li>A1: suggest, never decide. The found server is one click and the field stays free (Nielsen #3, #7). Only a server on the one fixed local address, with a certificate this computer trusts, is offered (9router CVE-2026-55641 / CVE-2026-56675: being local is not trust).</li>
+    <li>B1, B4: an account belongs to its server, so signing in again or as someone else never asks for the server, and settings already chosen are not asked again (Nielsen #6).</li>
+    <li>B5: changing the server is a separate, deliberate action, prefilled with the current address and stating what it means (Nielsen #5, error prevention; #3, user control).</li>
+  </ol>
+</section>
+
+<script src="stage.js"></script>
+</body>
+</html>

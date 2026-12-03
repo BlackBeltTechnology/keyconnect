@@ -1,0 +1,121 @@
+/* KeyConnect design tokens. The ONLY file allowed to hold raw colour / size literals.
+   Every component and view references these custom properties (see ui-contract.md). */
+
+@font-face { font-family: "Geist"; src: url("../vendor/fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("../vendor/fonts/GeistMono-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("../vendor/fonts/GeistMono-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+
+:root {
+  /* type */
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", monospace;
+  --text-xs: 0.75rem; --text-sm: 0.8125rem; --text-md: 0.875rem; --text-lg: 1rem;
+  --text-xl: 1.25rem; --text-2xl: 1.625rem; --text-3xl: 2rem;
+  --leading-tight: 1.2; --leading-normal: 1.5;
+  --weight-regular: 400; --weight-medium: 500; --weight-semibold: 600;
+
+  /* space (4px grid) */
+  --space-1: 0.25rem; --space-2: 0.5rem; --space-3: 0.75rem; --space-4: 1rem;
+  --space-5: 1.25rem; --space-6: 1.5rem; --space-8: 2rem; --space-10: 2.5rem; --space-12: 3rem;
+
+  /* radius: one soft scale */
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-full: 999px;
+
+  /* sizes */
+  --sidebar-w: 232px; --topbar-h: 56px; --control-h: 34px; --control-h-sm: 28px;
+  --target-min: 24px; --drawer-w: 480px; --content-max: 1480px;
+
+  /* layers (the only z-index values allowed) */
+  --z-base: 0; --z-sticky: 10; --z-dropdown: 20; --z-overlay: 30; --z-modal: 40; --z-toast: 50;
+
+  /* motion */
+  --dur-fast: 120ms; --dur-normal: 200ms; --ease: cubic-bezier(.2,.7,.2,1);
+}
+
+/* Dark (default): cool zinc neutrals, one amber accent. */
+:root, [data-theme="dark"] {
+  --bg: hsl(240 6% 7%);
+  --surface: hsl(240 5% 10%);
+  --surface-2: hsl(240 5% 13%);
+  --surface-3: hsl(240 4% 17%);
+  --border: hsl(240 4% 21%);
+  --border-strong: hsl(240 4% 30%);
+  --text: hsl(240 5% 92%);
+  --text-muted: hsl(240 4% 66%);
+  --text-faint: hsl(240 4% 60%);
+  --accent: hsl(32 78% 56%);
+  --accent-hover: hsl(32 78% 62%);
+  --accent-fg: hsl(240 6% 8%);
+  --accent-soft: hsl(32 60% 56% / 0.14);
+  --focus: hsl(32 90% 64%);
+  --ok: hsl(145 48% 52%);   --ok-soft: hsl(145 48% 52% / 0.14);
+  --warn: hsl(44 85% 58%);  --warn-soft: hsl(44 85% 58% / 0.14);
+  --danger: hsl(4 80% 67%); --danger-soft: hsl(4 72% 62% / 0.14);
+  --info: hsl(205 60% 62%); --info-soft: hsl(205 60% 62% / 0.14);
+  --overlay: hsl(240 10% 3% / 0.6);
+  --shadow: 0 8px 24px hsl(240 10% 2% / 0.5);
+  /* data-viz categorical palette (charts only) */
+  --viz-1: hsl(32 78% 56%); --viz-2: hsl(190 55% 52%); --viz-3: hsl(145 45% 52%);
+  --viz-4: hsl(340 55% 62%); --viz-5: hsl(262 35% 66%); --viz-6: hsl(55 65% 55%);
+  --viz-grid: hsl(240 4% 18%);
+  /* quota split from the theme palette: owner = brand amber, grants = teal (viz-2), public = warm stone; no green, no pink */
+  --quota-owner: var(--viz-1); --quota-grant: var(--viz-2); --quota-public: hsl(36 22% 80%);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: hsl(240 8% 97%);
+  --surface: hsl(240 10% 99.5%);
+  --surface-2: hsl(240 7% 95%);
+  --surface-3: hsl(240 6% 91%);
+  --border: hsl(240 6% 87%);
+  --border-strong: hsl(240 5% 74%);
+  --text: hsl(240 8% 11%);
+  --text-muted: hsl(240 4% 36%);
+  --text-faint: hsl(240 4% 40%);
+  --accent: hsl(28 85% 32%);
+  --accent-hover: hsl(28 85% 27%);
+  --accent-fg: hsl(0 0% 99%);
+  --accent-soft: hsl(30 80% 42% / 0.12);
+  --focus: hsl(30 85% 40%);
+  --ok: hsl(145 55% 28%);   --ok-soft: hsl(145 55% 32% / 0.12);
+  --warn: hsl(36 90% 27%);  --warn-soft: hsl(42 85% 45% / 0.16);
+  --danger: hsl(4 68% 42%); --danger-soft: hsl(4 68% 46% / 0.12);
+  --info: hsl(205 65% 36%); --info-soft: hsl(205 65% 40% / 0.12);
+  --overlay: hsl(240 10% 10% / 0.35);
+  --shadow: 0 8px 24px hsl(240 10% 20% / 0.14);
+  --viz-1: hsl(30 80% 44%); --viz-2: hsl(195 60% 38%); --viz-3: hsl(145 50% 34%);
+  --viz-4: hsl(340 55% 46%); --viz-5: hsl(262 32% 50%); --viz-6: hsl(50 70% 38%);
+  --viz-grid: hsl(240 6% 90%);
+  --quota-owner: var(--viz-1); --quota-grant: var(--viz-2); --quota-public: hsl(30 10% 36%);
+  color-scheme: light;
+}
+
+/* Non-default palette: high contrast dark (accessibility option, theme parity T3). */
+[data-theme="contrast"] {
+  --bg: hsl(240 8% 3%);
+  --surface: hsl(240 6% 6%);
+  --surface-2: hsl(240 6% 10%);
+  --surface-3: hsl(240 5% 15%);
+  --border: hsl(240 4% 40%);
+  --border-strong: hsl(240 4% 62%);
+  --text: hsl(0 0% 98%);
+  --text-muted: hsl(240 5% 82%);
+  --text-faint: hsl(240 4% 72%);
+  --accent: hsl(40 95% 62%);
+  --accent-hover: hsl(40 95% 70%);
+  --accent-fg: hsl(240 8% 4%);
+  --accent-soft: hsl(40 95% 62% / 0.2);
+  --focus: hsl(55 100% 60%);
+  --ok: hsl(140 70% 62%);   --ok-soft: hsl(140 70% 62% / 0.18);
+  --warn: hsl(50 100% 62%); --warn-soft: hsl(50 100% 62% / 0.18);
+  --danger: hsl(2 95% 72%); --danger-soft: hsl(2 95% 72% / 0.18);
+  --info: hsl(200 90% 72%); --info-soft: hsl(200 90% 72% / 0.18);
+  --overlay: hsl(0 0% 0% / 0.75);
+  --shadow: 0 0 0 1px hsl(240 4% 62%);
+  --viz-1: hsl(40 95% 62%); --viz-2: hsl(190 85% 62%); --viz-3: hsl(140 70% 62%);
+  --viz-4: hsl(340 85% 72%); --viz-5: hsl(262 70% 78%); --viz-6: hsl(60 90% 62%);
+  --viz-grid: hsl(240 4% 24%);
+  --quota-owner: var(--viz-1); --quota-grant: var(--viz-2); --quota-public: hsl(0 0% 96%);
+  color-scheme: dark;
+}

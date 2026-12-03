@@ -1,0 +1,65 @@
+/* Ask-in-app mockup additions. Tokens only (styles/tokens.css). */
+.group-title { max-width: 1520px; margin: var(--space-8) auto 0; padding: 0 var(--space-4); font-size: var(--text-lg); }
+.cols { padding-top: var(--space-4); }
+.window.mock { position: relative; width: 100%; height: 560px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.window.mock .body { overflow: auto; }
+.window.flat.mock-part { padding: var(--space-3); }
+.mock-sheet { border-radius: var(--radius-lg); }
+.flash { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pick { display: grid; gap: var(--space-2); }
+.pick button { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-2); text-align: left; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
+.pick button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.pick button:disabled { cursor: not-allowed; opacity: 0.6; }
+.pick .grow { min-width: 0; }
+.notice.low { border-color: var(--warn); align-items: flex-start; }
+.notice.low .icon { color: var(--warn); margin-top: 2px; }
+.low-actions { display: flex; gap: var(--space-2); margin: calc(-1 * var(--space-1)) 0 var(--space-3); }
+.warn-t { color: var(--warn); }
+.empty .stack { display: grid; gap: var(--space-2); justify-items: center; margin-top: var(--space-3); }
+.queue-tip { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); font-size: var(--text-sm); color: var(--warn); }
+.toastcard + .toastcard { margin-top: var(--space-2); }
+.toastcard .sub { font-weight: var(--weight-regular); }
+
+/* v2: one row per screen, dark and light side by side, then the text cut. */
+.rows { display: grid; gap: var(--space-8); max-width: 1240px; margin: 0 auto; padding: var(--space-6) var(--space-4); }
+.trow > header { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
+.trow > header h2 { font-size: var(--text-lg); }
+.pair { display: grid; grid-template-columns: 360px 360px 1fr; gap: var(--space-4); align-items: start; }
+.themed { display: grid; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-lg); background: var(--bg); color: var(--text); }
+.themed .window.mock { height: 440px; }
+.themed .notes { display: grid; gap: var(--space-2); }
+.tlabel { font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-medium); }
+.cuts { display: grid; gap: var(--space-2); align-content: start; font-size: var(--text-sm); }
+.cut { display: grid; gap: 2px; padding: var(--space-2) var(--space-3); border-left: 2px solid var(--border-strong); }
+.cut s { color: var(--text-muted); }
+.cut span { color: var(--text); font-weight: var(--weight-medium); }
+.notice.low { align-items: center; }
+.notice.low .icon { margin-top: 0; }
+.sheetlike textarea.input { min-height: 56px; }
+.topbar a { color: var(--accent); }
+@media (max-width: 1100px) { .pair { grid-template-columns: 1fr; } }
+.pair > * { min-width: 0; }
+.themed > .window { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.themed .window.mock { height: 540px; }
+/* desktop.css locks the popover page; a mockup page must scroll. */
+html, body { height: auto; overflow: auto; }
+body { background: var(--bg); }
+.pool { list-style: none; margin: 0; padding: var(--space-1) var(--space-3) var(--space-2) var(--space-10); display: grid; gap: var(--space-1); border-top: 1px dashed var(--border); }
+.pool li { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+.pool li.off { opacity: 0.6; }
+.pool .grow { min-width: 0; }
+.chain li.open .icon:last-child { color: var(--text-muted); }
+.actions-row { display: flex; gap: var(--space-2); justify-content: center; margin-top: var(--space-3); }
+.chain ol.cont { border-top: 1px dashed var(--border); }
+.cmp { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.cmp th, .cmp td { text-align: left; padding: var(--space-2); border-bottom: 1px solid var(--border); vertical-align: top; }
+.cmp thead th { color: var(--text); font-weight: var(--weight-semibold); }
+.cmp tbody th { color: var(--text-muted); font-weight: var(--weight-medium); width: 26%; }
+.provider-pick .avatar { width: 26px; height: 26px; font-size: 10px; flex: none; }
+.provider-pick button .grow { min-width: 0; line-height: 1.25; }
+.provider-pick button:disabled { cursor: not-allowed; opacity: 0.55; }
+.provider-pick button[hidden] { display: none; }
+.see-all { justify-self: start; margin-top: var(--space-1); }
+.sheetlike.tall { max-height: 520px; display: flex; flex-direction: column; }
+.sheetlike .scroll { overflow: auto; min-height: 0; flex: 1; padding-right: 2px; }
+.pool li.more { padding-left: 0; }
