@@ -19,6 +19,8 @@ test("E416 snippets: pi uses openai-responses on /v1, Claude Code has no /v1, on
   expect(s.pi.code).toContain('"api": "openai-responses"');
   expect(s.pi.code).toMatch(/"baseUrl": "https:\/\/kc\.test\.example\/v1"/);
   expect(s.pi.where).toContain("~/.pi/agent/models.json");
+  // pi's models.json is a fixed list: the user fills it from /v1/models, the ids shown are only examples
+  expect(s.pi.where).toMatch(/fill in `models`.*\/v1\/models.*examples/i);
   expect(s.claude.code).toContain("ANTHROPIC_BASE_URL=https://kc.test.example\n");
   expect(s.claude.code).not.toContain("/v1");
   expect(Object.values(s).map((t) => t.name)).toEqual(["pi", "Claude Code", "Codex", "OpenAI SDK"]);

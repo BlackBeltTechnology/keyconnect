@@ -1,5 +1,5 @@
 // "API access": the one place tools connect. Endpoint, personal API keys, copy-only setup snippets per tool.
-// KeyConnect never writes tool config files; tools that read /v1/models stay current. Ported from mockups/web/js/views/api.js.
+// KeyConnect never writes tool config files; tools that read /v1/models stay current (pi's models.json is a fixed list the user fills in). Ported from mockups/web/js/views/api.js.
 import { html } from "../lib/html.js";
 import { icon, button, panel, pageHead, table, copyable, copyButton, badge, alert, segmented, skeletonPanels, errorState, modal, field, input, updatedNote } from "../components/ui.js";
 import { api } from "../api/client.js";
@@ -9,7 +9,7 @@ import { state, render, load as reload, toast, openOverlay, closeOverlay, ago } 
 export function toolSnippets(server) {
   const base = `${server}/v1`;
   return {
-    pi: { name: "pi", where: "~/.pi/agent/models.json (model ids from /v1/models)", code: `{
+    pi: { name: "pi", where: "~/.pi/agent/models.json. Fill in `models` with the ids you want from GET /v1/models; the two below are examples", code: `{
   "providers": {
     "keyconnect": {
       "baseUrl": "${base}",
@@ -57,7 +57,7 @@ export const view = ({ page }) => {
     ${panel({ title: "Endpoint", icon: "plug", body: html`<div class="stack">${copyable(access.base_url, "Copy base URL")}
       <p class="faint text-sm">Register it as <b>OpenAI Responses</b> for every model${fams.length ? ` except ${families(fams)}` : ""}. Claude keeps its thinking between turns, and tool calls work the same for all models. Claude Code uses the Anthropic setting below instead.</p>
       ${fams.length ? html`<ul class="text-sm">${fams.map((x) => html`<li>Use chat completions for ${x}.</li>`)}</ul>` : ""}
-      <p class="faint text-sm">The model list at <code>GET /v1/models</code> is served by KeyConnect with provider-prefixed ids such as <code>anthropic/claude-sonnet-4-5</code>. A bare id works when exactly one provider has it. The list follows your group's accounts and new releases within the hour, so tools that read it stay current on their own.</p></div>` })}
+      <p class="faint text-sm">The model list at <code>GET /v1/models</code> is served by KeyConnect with provider-prefixed ids such as <code>anthropic/claude-sonnet-4-5</code>. A bare id works when exactly one provider has it. The list follows your group's accounts and new releases within the hour, so tools that read it stay current on their own. pi does not read it: its <code>models.json</code> lists models by hand, so add new ids there yourself.</p></div>` })}
     ${panel({ title: "Your API keys", sub: "Shown once when created. Revoking deletes a key you no longer use.", icon: "key", flush: true, body: table({ caption: "Your API keys", columns: [
       { label: "Name", key: "name" }, { label: "Key", render: (k) => html`<code>${k.prefix}…</code>` }, { label: "Models", key: "models" },
       { label: "Last used", render: (k) => (k.last_used_at ? ago(k.last_used_at) : "Never") },

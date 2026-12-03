@@ -955,11 +955,15 @@ async fn sign_in(
         .await
         .map_err(|_| config::SERVER_UNUSABLE.to_string())?;
     let opener = app.clone();
+    // The popover would cover the browser's sign-in page: it hides once the browser opens (the view and its state stay)
+    // and `BrowserFlow`'s drop brings it back when the sign-in ends.
     let open = move |url: String| {
         opener
             .opener()
             .open_url(url, None::<&str>)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        dismiss(&opener);
+        Ok(())
     };
     let store = store();
     let task = tokio::spawn({

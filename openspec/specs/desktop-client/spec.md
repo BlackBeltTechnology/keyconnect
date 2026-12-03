@@ -860,11 +860,19 @@ When the app needs a sign-in, a server is stored and the setup wizard was finish
 - **THEN** the wizard shows its Sign in step, not "Sign in to KeyConnect"
 
 ### Requirement: Change server only on purpose
-The server SHALL be changed only through "Change server" on the sign-in screen or "Run setup again". "Change server" MUST open a screen "Change server" with the address field filled with the stored server, a clear button, the hint "Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.", Back and Continue. Continue MUST stay disabled while the normalized address equals the stored server. Back MUST keep the stored server. A new address follows "Typed server address rules", "Server discovery before sign-in" and "Changing the server clears its sign-in values".
+The server SHALL be changed only through "Change server" on the sign-in screen or "Run setup again". "Change server" MUST open a screen "Change server" with the address field filled with the stored server, a clear button, the hint "Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.", Back and Continue. Continue MUST be enabled whenever the field is not empty, including for the stored server: Continue with the stored server re-checks it (`/api/public/config`) and returns to the sign-in screen, keeping the session and its sign-in values. Continue is disabled only while the field is empty. Back MUST keep the stored server. A new address follows "Typed server address rules", "Server discovery before sign-in" and "Changing the server clears its sign-in values".
 
 #### Scenario: Prefilled and unchanged
 - **WHEN** Ben opens "Change server" while `https://kc.localhost:8443` is stored
-- **THEN** the field holds `https://kc.localhost:8443` and Continue is disabled
+- **THEN** the field holds `https://kc.localhost:8443` and Continue is enabled
+
+#### Scenario: Same server again
+- **WHEN** Ben clicks Continue with `https://kc.localhost:8443` unchanged
+- **THEN** the app re-reads `https://kc.localhost:8443/api/public/config`, keeps the server and its session, and shows the sign-in screen for kc.localhost
+
+#### Scenario: Empty field
+- **WHEN** Ben clears the field
+- **THEN** Continue is disabled
 
 #### Scenario: Back keeps the server
 - **WHEN** Ben clears the field, types `other.example.org` and clicks Back

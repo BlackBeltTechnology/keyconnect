@@ -321,8 +321,16 @@ test("every window has its own bar and reset; an unknown window shows no percent
     { window: "5h", used_pct: null, reset_at: past, known: false }, { window: "7d", used_pct: null, reset_at: past, known: false }] })];
   await open(page, fx);
   await expect(card.getByRole("meter")).toHaveCount(0);
+  // same shape as a known card: each window keeps its name and an empty track; "Usage unknown" is said once, in the header
+  await expect(card.getByText("5-hour", { exact: true })).toBeVisible();
+  await expect(card.getByText("Weekly", { exact: true })).toBeVisible();
+  await expect(card.locator(".bar.bar-unknown")).toHaveCount(2);
+  await expect(card.getByText(/Usage unknown/)).toHaveCount(1);
+  // not shared: the header has no unknown line, so each window says it
+  fx.accounts = [own("a1", "Claude1", { sharing_enabled: false, left_pct: null, windows: [{ window: "5h", used_pct: null, reset_at: past, known: false }] })];
+  await open(page, fx);
   await expect(card.getByText("5-hour · Usage unknown")).toBeVisible();
-  await expect(card.getByText("Weekly · Usage unknown")).toBeVisible();
+  await expect(card.locator(".bar.bar-unknown")).toHaveCount(1);
   await expect(card).not.toContainText("New tokens in 0 min");
   await expect(card).not.toContainText("% left");
   await expect(card).not.toContainText("Not measured yet");
@@ -978,7 +986,7 @@ test("B4 first run not finished keeps the wizard", async ({ page }, info) => {
   await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toHaveCount(0);
 });
 
-test("B5 Change server: prefilled, Continue only for another address, Back keeps the server", async ({ page }) => {
+test("B5 Change server: prefilled, Continue on for any address (off only when empty), Back keeps the server", async ({ page }) => {
   await open(page, fixtures(), afterSignOut);
   await page.getByRole("button", { name: "Change server" }).click();
   await expect(page.getByRole("heading", { name: "Change server" })).toBeVisible();
@@ -986,12 +994,14 @@ test("B5 Change server: prefilled, Continue only for another address, Back keeps
   const go = page.getByRole("button", { name: "Continue" });
   await expect(field).toHaveValue("https://kc.localhost:8443");
   await expect(page.getByText("Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.")).toBeVisible();
-  await expect(go).toBeDisabled();
+  // the current address is a valid choice: Continue re-checks it and returns, still signed in to it
+  await expect(go).toBeEnabled();
   await axeClean(page, "change server");
-  for (const same of ["KC.localhost:8443/metrics/", "https://kc.localhost:8443"]) { await field.fill(same); await expect(go).toBeDisabled(); }
+  for (const same of ["KC.localhost:8443/metrics/", "https://kc.localhost:8443"]) { await field.fill(same); await expect(go).toBeEnabled(); }
   await page.getByRole("button", { name: "Clear address" }).click();
   await expect(field).toHaveValue("");
   await expect(field).toBeFocused();
+  await expect(go).toBeDisabled();
   await field.fill("other.example.org");
   await expect(go).toBeEnabled();
   await page.getByRole("button", { name: "Back" }).click();
@@ -999,9 +1009,14 @@ test("B5 Change server: prefilled, Continue only for another address, Back keeps
   await expect(page.getByText("kc.localhost", { exact: true })).toBeVisible();
   expect(await shell(page, "check_server")).toEqual([]);
   await page.getByRole("button", { name: "Change server" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  expect(await shell(page, "check_server")).toEqual([{ address: "https://kc.localhost:8443" }]);
+  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
+  await expect(page.getByText("kc.localhost", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Change server" }).click();
   await page.getByLabel("Server address").fill("other.example.org");
   await page.getByRole("button", { name: "Continue" }).click();
-  expect(await shell(page, "check_server")).toEqual([{ address: "other.example.org" }]);
+  expect((await shell(page, "check_server")).at(-1)).toEqual({ address: "other.example.org" });
   await emit(page, "kc://status", { ...afterSignOut, server: "https://other.example.org", host: "other.example.org" });
   await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
   await expect(page.getByText("other.example.org", { exact: true })).toBeVisible();
@@ -1023,7 +1038,12 @@ test("B1 Settings: server under the name, Sign in as someone else, Sign out on i
   await page.getByRole("button", { name: "Settings" }).click();
   const card = page.locator(".card").filter({ hasText: "Ben Miller" });
   await expect(card.getByText("Server kc.localhost", { exact: true })).toBeVisible();
-  await expect(card.getByRole("button", { name: /Sign in as someone else/ })).toContainText("Same server, this app's settings kept");
+  const other = card.getByRole("button", { name: /Sign in as someone else/ });
+  await expect(other).toContainText("Same server, this app's settings kept");
+  // the group chip belongs to the person: it sits above the button, which closes the card (its hover never touches the chip)
+  const chip = card.locator(".chips");
+  expect((await chip.boundingBox())!.y).toBeLessThan((await other.boundingBox())!.y);
+  expect(await other.evaluate((b) => b.nextElementSibling)).toBeNull();
   const out = page.getByRole("button", { name: /^Sign out/ });
   await expect(out).toContainText("Signs Ben out of KeyConnect on this computer");
   await expect(out.locator("xpath=ancestor::*[contains(@class,'section')][1]")).not.toContainText("kc.localhost");

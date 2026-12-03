@@ -154,7 +154,7 @@ SETUP_ROWS.forEach((w: SetupWorld, i) => {
     if (want.change) {
       await page.getByRole("button", { name: "Change server" }).click();
       await expect(page.getByLabel("Server address")).toHaveValue(c.server);
-      await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled(); // the stored server may be re-checked
       await invariants(page, "change server");
     }
     if (want.someone) {

@@ -75,8 +75,12 @@ LOCATIONS: list[tuple[str, str, int, bool]] = [
     ("server/api/openapi.json", r'("info": \{[^{}]*?"version": ")([^"]*)(")', 1, True),
 ]
 
-# Tracked files that contain the version without being a location (history, third-party crates).
-NOT_LOCATIONS = {"CHANGELOG.md", "tests/spikes/tauri/app/src-tauri/Cargo.lock"}
+# Tracked files that contain the version without being a location (history, third-party crates and packages).
+NOT_LOCATIONS = {
+    "CHANGELOG.md",
+    "tests/spikes/tauri/app/src-tauri/Cargo.lock",
+    "tests/conformance/package-lock.json",  # partial-json shares the version number
+}
 
 
 def _matches(text: str, path: str, pattern: str, count: int) -> list[re.Match[str]]:

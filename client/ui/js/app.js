@@ -29,14 +29,6 @@ const floor5 = (v) => Math.floor((v + 1e-9) / 5) * 5;
 const amt = (amount, unit) => (unit === "usd" ? `$${num(amount)}` : `${num(amount)}%`);
 const every = (window) => (!window ? "every reset" : String(window).startsWith("every ") ? window : `every ${window}`);
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-// A typed server address like address.rs: https added, http refused (null), host lowercased, port kept, path dropped.
-const normAddr = (raw) => {
-  const t = String(raw || "").trim(); if (!t) return null;
-  try {
-    const u = new URL(t.includes("://") ? t : `https://${t}`);
-    return u.protocol === "https:" && u.hostname && !u.username && !u.password ? `https://${u.hostname.toLowerCase()}${u.port ? `:${u.port}` : ""}` : null;
-  } catch { return null; }
-};
 // keep-server-on-sign-in: signed out after the wizard was finished once -> "Sign in to KeyConnect" for the stored server.
 const signInAgain = (s = state.status || {}) => !!(s.onboarded && s.server && !s.signed_in && !s.pending_link);
 // One team (home group) for sharing; "many" without a home team or "none": nothing to share (identity).
@@ -130,13 +122,13 @@ function againScreen() {
   const s = state.status || {}; const waiting = state.signin === "waiting";
   const err = state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : "";
   if (state.change) {
-    const same = !state.change.value.trim() || normAddr(state.change.value) === s.server;
+    const empty = !state.change.value.trim(); // the current address is allowed: Continue re-checks it and returns
     return html`<div class="setup"><div class="setup-body"><h1>Change server</h1>
       <label class="field"><span class="label">Server address</span>
         <span class="input-wrap"><input class="input" id="change-addr" value="${state.change.value}" aria-label="Server address" autocomplete="url" aria-describedby="change-h" data-bind="change-addr">
           ${btn({ ic: "x", kind: "ghost sm clear", action: "clear-addr", title: "Clear address" })}</span>
         <span class="hint" id="change-h">Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.</span></label>${err}</div>
-      <div class="actions">${btn({ label: "Back", kind: "ghost", action: "change-back" })}${btn({ label: "Continue", kind: "primary", action: "change-go", disabled: same })}</div></div>`;
+      <div class="actions">${btn({ label: "Back", kind: "ghost", action: "change-back" })}${btn({ label: "Continue", kind: "primary", action: "change-go", disabled: empty })}</div></div>`;
   }
   const body = waiting ? html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Your company sign-in (Keycloak) opened in the browser.</p>`
     : html`<h1>Sign in to KeyConnect</h1>
@@ -198,10 +190,11 @@ function tabs() {
 }
 
 const WINDOW_NAME = { "5h": "5-hour", "1d": "Daily", "7d": "Weekly", week: "Weekly", "1mo": "Monthly" };
-/** One quota window of an own account: its name and next reset, then its bar; unknown usage has no percentage. */
+/** One quota window of an own account: its name and next reset, then its bar. Unknown usage keeps the card's shape with an
+ *  empty track and no percentage; "Usage unknown" is said once, in the header when it already says so, else on the window. */
 const windowRow = (a, w, i) => {
   const name = WINDOW_NAME[w.window] || w.window; const gap = i ? "u-mt1" : "u-mt2px";
-  if (w.used_pct == null) return html`<p class="hint ${gap}">${name} · Usage unknown</p>`;
+  if (w.used_pct == null) return html`<p class="hint ${gap}">${name}${usageUnknown(a) ? "" : " · Usage unknown"}</p><div class="bar bar-unknown" aria-hidden="true"></div>`;
   const reset = w.reset_at && Date.parse(w.reset_at) > Date.now() ? ` · New tokens in ${inTime(w.reset_at)}` : "";
   return html`<p class="hint ${gap}">${name}${reset}</p>${split(a, w)}`;
 };
@@ -363,8 +356,8 @@ function settingsScreen() {
   const me = state.me || {}; const s = state.status || {};
   return html`
     <div class="card"><div class="row"><span class="avatar" aria-hidden="true">${initials(me.name)}</span><span class="grow"><span class="title u-block">${me.name || ""}</span><span class="sub u-block">${me.email || ""}</span>${s.host ? html`<span class="sub">Server ${s.host}</span>` : ""}</span></div>
-      <button class="row row-btn bordered" data-action="someone-else"><span class="grow"><span class="title u-block">Sign in as someone else</span><span class="sub">Same server, this app's settings kept</span></span>${icon("chevron-right")}</button>
-      <div class="u-pad-bar chips"><span class="badge">${group()}</span><span class="hint u-ml1">You see and share only inside your group</span></div></div>
+      <div class="u-pad-bar chips"><span class="badge">${group()}</span><span class="hint u-ml1">You see and share only inside your group</span></div>
+      <button class="row row-btn bordered" data-action="someone-else"><span class="grow"><span class="title u-block">Sign in as someone else</span><span class="sub">Same server, this app's settings kept</span></span>${icon("chevron-right")}</button></div>
     <div class="section"><div class="card">
       <div class="row"><span class="grow"><span class="title u-block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><button type="button" class="btn sm" data-action="page" data-arg="api-access">${icon("external-link")}Open</button></div></div></div>
     <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
@@ -757,7 +750,7 @@ document.addEventListener("input", (e) => {
   if (b === "change-addr" && state.change) {
     state.change.value = v;
     const go = document.querySelector('[data-action="change-go"]');
-    if (go) go.disabled = !v.trim() || normAddr(v) === state.status?.server;
+    if (go) go.disabled = !v.trim();
   }
   if (b === "provider-q" || b === "ask-q") { const [, list, fn] = PICKERS[state.sheet.type]; state.sheet.q = v; const l = document.getElementById(list); if (l) l.innerHTML = toString(fn(state.sheet)); }
 });
