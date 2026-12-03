@@ -34,7 +34,7 @@ pytest tests/integration/<file>`; take the stack down after). Approved screens: 
 ## 4. Docs and close
 
 - [x] 4.1 `client/AGENTS.md` rows (`settings.rs`, `oidc.rs`, `shell.rs`, `ui/js/app.js`), `tests/integration/AGENTS.md` (new tests), `docs/deploy.md` section 9 (the app offers the local server once its CA is trusted; Windows hosts note if 3.4 needs it). Verify: rows present.
-- [x] 4.2 `doubt-driven-review` of the changed "Setup wizard" and "Settings" requirements against shipped behaviour (users mid-setup, rollback to 0.1.6). Verify: no open findings.
+- [x] 4.2 `doubt-driven-review` of the changed "Setup wizard" and "Settings" requirements against shipped behaviour (users mid-setup, rollback to the previous release). Verify: no open findings.
 - [x] 4.3 Full gates: cargo test + clippy, `npm run test:ui --prefix client`, `uv run pytest server`, the L2 files above; `openspec validate keep-server-on-sign-in`. Verify: all green.
 
 ## Workflow follow-up

@@ -82,7 +82,7 @@ first-run wizard beyond prefilling the server on "Run setup again".
 - [`prompt=login` forces a password even for the same person] -> only on "Sign in as someone else", where that
   is the point; normal sign-in again does not send it.
 - [Users who signed out mid-first-run] -> keep the wizard (not onboarded), as the spec states.
-- [Rollback to 0.1.6] -> the old build ignores `onboarded`; after a sign-out it shows the old wizard again. No
+- [Rollback to the previous release] -> the old build ignores `onboarded`; after a sign-out it shows the old wizard again. No
   data loss.
 
 - [Found in L2: the app's Sign out ends an attached browser session] When the browser already had a Keycloak
@@ -101,7 +101,7 @@ first-run wizard beyond prefilling the server on "Run setup again".
   existing config checks run again on Continue. `prompt=login` only adds a parameter. Server: no route trusts
   being local (reviewed, pinned by `test_local_trust.py`).
 - `doubt-driven-review` (4.2): users mid-first-run keep the wizard (not onboarded); installs that finished setup
-  are onboarded at load; rollback to 0.1.6 ignores the field. A pending "Open in app" link still shows its
+  are onboarded at load; rollback to the previous release ignores the field. A pending "Open in app" link still shows its
   confirmation (the sign-in screen needs no pending link). The changed Sign out scenario now states what
   Keycloak does (above) instead of a promise it does not keep.
 

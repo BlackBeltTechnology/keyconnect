@@ -113,7 +113,7 @@ Rows also in `client/RELEASE-CHECKLIST.md`. Local macOS app to try: `cd client &
   tray was built; its show/hide call AppKit on the caller's thread, so the shell wraps them in
   `run_on_main_thread`; after `to_popover` the window itself must never be shown (it would be an empty window), so
   every show goes through the popover. BrowserFlow switches the popover to `ApplicationDefined` for the flow and back
-  to `Transient`. It adds the old `cocoa` / `objc` crates (future-incompat warning from `block 0.1.6`).
+  to `Transient`. It adds the old `cocoa` / `objc` crates (future-incompat warning from the `block` crate).
   Known: a show right at app start (first-run wizard) can open before macOS has placed the status item (its rect
   reads the screen origin), so the popover appears away from the icon; clicking the icon opens it in place.
   Windows / Linux: `tauri-plugin-positioner` (`TrayCenter`, `BottomRight` before the first tray click, GNOME

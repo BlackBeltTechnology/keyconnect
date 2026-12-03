@@ -87,5 +87,5 @@ L3: all oracle predictions hold; the invariants found these defects:
 | D4 | An unbreakable provider email under the account name runs into "N% left" | 12 | low |
 | D5 | Asks with every control disabled (5 open asks): the scrolling body has nothing focusable, keyboard users cannot scroll it (axe `scrollable-region-focusable`, matters in WebKit) | 5 | low |
 
-D1-D5 fixed in 0.1.6 (icon sprite without the inline style, `minmax(0, 1fr)` columns, `overflow-wrap: anywhere`,
+D1-D5 fixed in the next release (icon sprite without the inline style, `minmax(0, 1fr)` columns, `overflow-wrap: anywhere`,
 focusable labelled body); the suites are green since. D6 (422 vs the 400 envelope for amount 0) is open.
