@@ -1,0 +1,10 @@
+services:
+  proxy:
+    networks:
+      default: {}
+      front:
+        aliases: [keyconnect-edge]
+networks:
+  front:
+    name: ${KEYCONNECT_EDGE_NETWORK:?}
+    external: true

@@ -1,0 +1,3 @@
+services:
+  redis-kc:
+    ports: ["127.0.0.1:${KC_PORT_REDIS_KC:-16379}:6379"]

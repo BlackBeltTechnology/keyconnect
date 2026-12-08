@@ -6,11 +6,12 @@ unset (unit tests, OpenAPI export).
 """
 
 import logging
-import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+
+from . import settings
 
 log = logging.getLogger("keyconnect.services")
 Hook = Callable[[], Awaitable[None]]
@@ -61,9 +62,13 @@ def _register_all() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    if not os.environ.get("KEYCONNECT_DATABASE_URL"):
+    s = settings.load()
+    if not s.database_url:  # no deployment: unit tests run the app without services
         yield
         return
+    # a deployment with an address unset fails at start, naming it (no compose-name fallback)
+    if missing := settings.missing_addresses(s):
+        raise settings.MissingSetting(f"required address not set: {', '.join(missing)}")
     _register_all()
     started: list[tuple[str, Hook]] = []
     try:

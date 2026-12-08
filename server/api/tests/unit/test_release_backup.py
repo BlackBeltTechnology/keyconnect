@@ -70,3 +70,13 @@ def test_sunday_and_monday_around_midnight_are_different_weeks(tmp_path):
     kept = _prune(tmp_path)
     assert _ts(sat) in kept and _ts(sun) not in kept  # Sunday belongs to the earlier week (Saturday first)
     assert _ts(mon) in kept  # Monday starts the next week
+
+
+def test_postgres_address_comes_from_pghost_only(tmp_path):
+    """modular-server-deployment 6.2: no hard-coded host; dumping without PGHOST fails naming it."""
+    text = SCRIPT.read_text()
+    assert "-h postgres" not in text and "-h " not in text
+    env = {k: v for k, v in os.environ.items() if k != "PGHOST"}
+    env |= {"BACKUP_DIR": str(tmp_path), "BACKUP_AGE_RECIPIENT": "age1test"}
+    r = subprocess.run(["bash", str(SCRIPT), "now"], env=env, check=False, capture_output=True, text=True, timeout=30)
+    assert r.returncode != 0 and "PGHOST" in r.stderr

@@ -7,14 +7,13 @@ CLI for the L3 global setup: `python tests/integration/web_release.py up|down` (
 
 import hashlib
 import io
-import os
 import secrets
 import subprocess
 import sys
 import tarfile
 import tempfile
 
-from kcstack import COMPOSE, ROOT
+from kcstack import COMPOSE, ROOT, with_env
 
 VERSION, OLD = "0.9.0", "0.8.0"
 # Release names (release-deployment "Installers per platform"); `{v}` = version.
@@ -92,13 +91,15 @@ def _release_tar() -> bytes:
     return out.getvalue()
 
 
+RECREATE = ("up", "-d", "--no-deps", "--force-recreate", "--wait")
+
+
 def _api(env: dict[str, str]) -> None:
     subprocess.run(
-        [*_compose(), "up", "-d", "--no-deps", "--force-recreate", "--wait", "keyconnect-api"],
+        [*with_env(_compose(), "keyconnect-api", env), *RECREATE, "keyconnect-api"],
         cwd=ROOT,
         check=True,
         capture_output=True,
-        env={**os.environ, **env},
     )
 
 

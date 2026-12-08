@@ -1,0 +1,28 @@
+# external-redis: single-host with your Redis servers (cache and ledger).
+[setup]
+name = "external-redis"
+modules = [
+  "../_shared/modules/postgres",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "../_shared/modules/edge-caddy",
+  "../_shared/modules/backup",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
+KEYCONNECT_VERSION = "0.0.0"
+
+[slots]
+# Your Redis servers: one for LiteLLM's cache, one for the KeyConnect ledger. The ledger needs persistence (AOF)
+# and `maxmemory-policy noeviction`; never share it with a cache that evicts.
+"redis.cache.host" = "cache.corp.internal"
+"redis.cache.port" = "6379"
+"redis.cache.password" = "${REDIS_CACHE_PASSWORD}"
+"redis.ledger.url" = "redis://:${REDIS_LEDGER_PASSWORD}@ledger.corp.internal:6379/0"

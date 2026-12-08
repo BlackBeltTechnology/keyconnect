@@ -1,0 +1,99 @@
+[module]
+name = "keycloak"
+description = "Keycloak 26 with the keyconnect realm, theme and event listener"
+signed_images = ["${KEYCONNECT_REGISTRY}/keyconnect-keycloak:${KEYCONNECT_IMAGE_TAG}"]
+
+[provides]
+"keycloak.url" = "http://keycloak:8080"
+
+[env]
+KC_DB_URL = "${slot:db.keycloak.jdbc_url}"
+KEYCONNECT_EVENTS_URL = "${late:api.url}/internal/keycloak-events"
+
+[settings.KEYCONNECT_REGISTRY]
+default = "ghcr.io/keyconnect"
+doc = "Registry of the KeyConnect images"
+
+[settings.KEYCONNECT_VERSION]
+required = true
+doc = "KeyConnect release to run"
+
+[settings.KEYCONNECT_IMAGE_TAG]
+default = ""
+doc = "Image tag of the KeyConnect images; empty = KEYCONNECT_VERSION (tests run local builds)"
+
+[settings.KC_DB_USERNAME]
+default = "keycloak"
+doc = "Database user of Keycloak"
+
+[settings.PG_PASSWORD_KEYCLOAK]
+required = true
+secret = true
+doc = "Password of database user keycloak"
+
+[settings.KC_BOOTSTRAP_ADMIN_USERNAME]
+default = "bootstrap-admin"
+doc = "Temporary master-realm admin (first start)"
+
+[settings.KC_BOOTSTRAP_ADMIN_PASSWORD]
+required = true
+secret = true
+doc = "Password of the temporary master-realm admin"
+
+[settings.KEYCONNECT_EVENTS_HMAC_SECRET]
+required = true
+secret = true
+doc = "Signs Keycloak events sent to keyconnect-api"
+
+[settings.KEYCLOAK_WEB_CLIENT_SECRET]
+required = true
+secret = true
+doc = "Client secret kc-web"
+
+[settings.KEYCLOAK_GATE_CLIENT_SECRET]
+required = true
+secret = true
+doc = "Client secret kc-gate"
+
+[settings.KEYCLOAK_SYNC_CLIENT_SECRET]
+required = true
+secret = true
+doc = "Client secret kc-sync"
+
+[settings.KEYCLOAK_LITELLM_CLIENT_SECRET]
+required = true
+secret = true
+doc = "Client secret litellm-admin"
+
+[settings.KEYCLOAK_SESSIONS_CLIENT_SECRET]
+required = true
+secret = true
+doc = "Client secret kc-sessions"
+
+[settings.KEYCONNECT_COMPOSE_PROJECT]
+required = true
+doc = "Docker Compose project shared by every module of the setup (network and volume names)"
+
+[settings.KEYCONNECT_PUBLIC_URL]
+required = true
+doc = "URL users open: scheme://host[:port]"
+
+[settings.KEYCONNECT_TLS]
+default = "auto"
+doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
+
+[settings.KEYCONNECT_LITELLM_ADMIN_HOST]
+default = ""
+doc = "LiteLLM admin host; empty = gateway.<public host>"
+
+[settings.KEYCONNECT_KC_ADMIN_HOST]
+default = ""
+doc = "Keycloak admin host; empty = kcadmin.<public host>"
+
+[hooks]
+preflight = "hooks/preflight"
+up = "hooks/up"
+down = "hooks/down"
+status = "hooks/status"
+logs = "hooks/logs"
+export = "hooks/export"

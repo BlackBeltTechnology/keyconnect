@@ -1,12 +1,13 @@
-# WP-websec L2 overlay (P309 / task 10.56 only): a third keyconnect-api replica next to compose.test.yaml's api-b.
-#   eval "$(ops/test-stack.sh env 4)"
-#   docker compose -f ops/compose.yaml -f ops/compose.test.yaml -f tests/integration/websec_replicas.yaml \
-#     --profile replicas --profile api-replica up -d --wait --build
+# WP-websec L2 overlay (P309 / task 10.56 only): a third keyconnect-api replica next to the test example's api-b.
+#   KC_OVERLAY=tests/integration/websec_replicas.yaml ops/test-stack.sh 4 up --build
 services:
   api-c:
     profiles: ["api-replica"]
-    extends: { file: compose.yaml, service: keyconnect-api }
+    extends:
+      # the slot's resolved keyconnect-api (deploy.sh export: every setting filled in), not the raw module file
+      file: ${KC_STACK_COMPOSE_DIR:?}/keyconnect-api.yaml
+      service: keyconnect-api
     environment: { KEYCONNECT_TEST_CLOCK: "1" }
-    ports: ["127.0.0.1::8000"]  # the test reads it with `docker port`
+    ports: !override ["127.0.0.1::8000"]  # not keyconnect-api's fixed port; the test reads it with `docker port`
     depends_on:
       keyconnect-api: { condition: service_healthy }

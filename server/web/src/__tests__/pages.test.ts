@@ -262,8 +262,9 @@ test("Server section: bundle through a signed URL with its install line, offline
     expect.stringContaining("/releases/download/v0.9.0/keyconnect-server-images-0.9.0-amd64.tar.gz"),
     expect.stringContaining("/releases/download/v0.9.0/keyconnect-server-images-0.9.0-arm64.tar.gz"),
   ]);
-  expect(panel.textContent).toContain("./install.sh init");
-  expect(panel.textContent).toContain("./install.sh up loads it");
+  expect(panel.textContent).toContain("deploy.sh");
+  expect(panel.textContent).toContain("KEYCONNECT_OFFLINE_IMAGES");
+  expect(panel.textContent).not.toContain("install.sh");
 });
 
 test("Server section absent when the release has no server files", async () => {

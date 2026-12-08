@@ -1,0 +1,102 @@
+[module]
+name = "edge-caddy"
+description = "KeyConnect edge: bundled Caddy with keyconnect.caddy (TLS, three hosts)"
+publishes = ["${KEYCONNECT_EDGE_BIND_HTTP}", "${KEYCONNECT_EDGE_BIND_HTTPS}"]
+
+[provides]
+"route-contract" = "edge-caddy"
+"edge.peers" = "proxy"
+
+[env]
+KEYCONNECT_API_UPSTREAM = "${slot:api.url}"
+KEYCONNECT_LITELLM_UPSTREAMS = "${slot:litellm.urls}"
+KEYCONNECT_LITELLM_ADMIN_UPSTREAM = "${slot:litellm.url}"
+KEYCONNECT_KEYCLOAK_UPSTREAM = "${slot:keycloak.url}"
+
+[settings.KEYCONNECT_TLS_CERT]
+default = ""
+doc = "KEYCONNECT_TLS=files: certificate file (PEM, chain included) naming the main and both admin hosts"
+
+[settings.KEYCONNECT_TLS_KEY]
+default = ""
+doc = "KEYCONNECT_TLS=files: its private key (PEM)"
+
+[settings.KEYCONNECT_EDGE_NETWORK]
+default = ""
+doc = "Existing Docker network of your front proxy; the edge joins it as keyconnect-edge (empty = none)"
+
+[settings.KEYCONNECT_CADDYFILE]
+default = ""
+doc = "Your own Caddyfile (relative to the setup) importing keyconnect.caddy; empty = this module's"
+
+[settings.KEYCONNECT_VERIFY_CA]
+default = ""
+doc = "CA file verify trusts (relative to the setup); with KEYCONNECT_TLS=internal, up copies the edge's CA there"
+
+[settings.KEYCONNECT_EDGE_BIND_HTTP]
+default = "80"
+doc = "Host address[:port] for the edge's port 80; a bare port = every address (IPv4 and IPv6); empty = not published"
+
+[settings.KEYCONNECT_EDGE_BIND_HTTPS]
+default = "443"
+doc = "Host address[:port] for the edge's port 443 (TCP+UDP); a bare port = every address (IPv4 and IPv6); empty = not published"
+
+[settings.KEYCONNECT_TRUSTED_PROXIES]
+default = ""
+doc = "Front proxies (CIDRs) allowed to set X-Forwarded-For"
+
+[settings.KEYCONNECT_BODY_CAP_INFERENCE]
+default = "32MB"
+doc = "Body cap of inference and count_tokens"
+
+[settings.KEYCONNECT_BODY_CAP_DEFAULT]
+default = "1MB"
+doc = "Body cap of everything else"
+
+[settings.KEYCONNECT_READY_PORT]
+default = "4001"
+doc = "Plugin readiness port (the edge health-checks it)"
+
+[settings.KEYCONNECT_EDGE_HEALTH_INTERVAL]
+default = "2s"
+doc = "LiteLLM readiness check interval"
+
+[settings.KEYCONNECT_EDGE_HEALTH_TIMEOUT]
+default = "2s"
+doc = "LiteLLM readiness check timeout"
+
+[settings.KEYCONNECT_EDGE_AUTH_DIAL_TIMEOUT]
+default = "5s"
+doc = "Admin gate: connect timeout to keyconnect-api"
+
+[settings.KEYCONNECT_EDGE_AUTH_TIMEOUT]
+default = "10s"
+doc = "Admin gate: answer timeout of keyconnect-api"
+
+[settings.KEYCONNECT_COMPOSE_PROJECT]
+required = true
+doc = "Docker Compose project shared by every module of the setup (network and volume names)"
+
+[settings.KEYCONNECT_PUBLIC_URL]
+required = true
+doc = "URL users open: scheme://host[:port]"
+
+[settings.KEYCONNECT_TLS]
+default = "auto"
+doc = "auto (ACME), internal (Caddy's local CA), files (KEYCONNECT_TLS_CERT/KEY) or off (a front proxy ends TLS)"
+
+[settings.KEYCONNECT_LITELLM_ADMIN_HOST]
+default = ""
+doc = "LiteLLM admin host; empty = gateway.<public host>"
+
+[settings.KEYCONNECT_KC_ADMIN_HOST]
+default = ""
+doc = "Keycloak admin host; empty = kcadmin.<public host>"
+
+[hooks]
+preflight = "hooks/preflight"
+up = "hooks/up"
+down = "hooks/down"
+status = "hooks/status"
+logs = "hooks/logs"
+export = "hooks/export"

@@ -1,0 +1,5 @@
+services:
+  proxy:
+    ports:
+      - "${KEYCONNECT_EDGE_BIND_HTTPS:?}:443"
+      - "${KEYCONNECT_EDGE_BIND_HTTPS:?}:443/udp"

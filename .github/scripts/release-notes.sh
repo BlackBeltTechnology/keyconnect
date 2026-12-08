@@ -7,7 +7,9 @@ tag=$1
 prev=$(git describe --tags --abbrev=0 "$tag^" 2> /dev/null || true)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 arg() { git show "$1:$2" | sed -n "s/^ARG $3=//p"; }
-pg() { git show "$1:ops/compose.yaml" | sed -n 's/.*image: postgres:\([0-9]*\).*/\1/p' | head -1; }
+# the Postgres image: the postgres module (modular-server-deployment); releases before it pinned it in ops/compose.yaml
+pg() { { git show "$1:docs/deploy/examples/_shared/modules/postgres/compose.yaml" 2> /dev/null || git show "$1:ops/compose.yaml"; } \
+  | sed -n 's/.*image: postgres:\([0-9]*\).*/\1/p' | head -1; }
 kc() { docker run --rm --entrypoint /opt/keycloak/bin/kc.sh "$(arg "$1" ops/keycloak/Dockerfile KEYCLOAK_IMAGE)" --version \
   | sed -n 's/^Keycloak \([0-9.]*\).*/\1/p'; }
 migrations() {  # <ref> <dir>

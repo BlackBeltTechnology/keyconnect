@@ -1,5 +1,6 @@
 FROM ghcr.io/astral-sh/uv:0.13 AS uv
-FROM node:24-slim AS web
+# the web build is platform-independent (static files): native on the build machine, no arm64 emulation
+FROM --platform=$BUILDPLATFORM node:24-slim AS web
 WORKDIR /web
 COPY server/web/package.json server/web/package-lock.json ./
 RUN npm ci

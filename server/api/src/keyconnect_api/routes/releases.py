@@ -94,7 +94,7 @@ class Installer(BaseModel):
 
 
 class ServerFile(BaseModel):
-    """Server release artifacts: the bundle (compose files, config templates, install.sh; served like an installer)
+    """Server release artifacts: the bundle (deploy.sh and the deployment examples; served like an installer)
     and the offline image sets per CPU (`docker save`, attached to the GitHub release only: too large for the
     installers image, which they contain)."""
 
@@ -212,7 +212,7 @@ def _server_files(d: Path, v: str, sums: dict[str, str], now: float) -> list[Ser
             url=_signed_url(v, name, now),
             signature_url=_signed_url(v, f"{name}.asc", now) if signed else None,
             install=f"mkdir -p /opt/keyconnect && tar -xzf {name} -C /opt/keyconnect --strip-components=1 "
-            "&& cd /opt/keyconnect && ./install.sh init",
+            "&& cd /opt/keyconnect && less docs/deploy/examples/README.md  # pick a setup, then ./deploy.sh up <it>",
         )
     ]
     base_file = d / "release-url.txt"
@@ -229,7 +229,8 @@ def _server_files(d: Path, v: str, sums: dict[str, str], now: float) -> list[Ser
                     sha256=sums.get(f, ""),
                     url=f"{base}/{f}",
                     signature_url=f"{base}/{f}.asc" if signed else None,
-                    install="Offline servers: put it in /opt/keyconnect next to install.sh; ./install.sh up loads it",
+                    install="Offline servers: set KEYCONNECT_OFFLINE_IMAGES to this file in your setup; deploy.sh "
+                    "checks it against SHA256SUMS and loads it",
                 )
             )
     return out

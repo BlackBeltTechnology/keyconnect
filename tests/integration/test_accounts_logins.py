@@ -175,7 +175,9 @@ def test_6_12_same_provider_account_twice_is_generic_and_audited(ben, fo):
     _, again = _login(ben, fo, acct)
     body = again.json()
     msg = body.get("message") or body.get("error", {}).get("message")
-    assert msg == "This account can't be connected here"
+    # the owner connecting their own identity again gets the named answer (subscription-accounts "Same identity
+    # connected again"); another user's identity stays generic ("This account can't be connected here")
+    assert msg.startswith("This Claude account") and "is already connected as 'Claude'" in msg, msg
     after = _db(ben.uid)
     assert after["accounts"] == before["accounts"] and after["audits"] == before["audits"] + 1
 

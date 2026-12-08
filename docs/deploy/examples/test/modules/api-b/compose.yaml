@@ -1,0 +1,9 @@
+services:
+  api-b:
+    profiles: ["api-replica"]
+    extends: { file: ../../../_shared/modules/keyconnect-api/compose.yaml, service: keyconnect-api }
+    environment: { KEYCONNECT_TEST_CLOCK: "1" }
+    ports: ["127.0.0.1:${KC_PORT_API_B:-18001}:8000"]
+volumes:
+  model-map:
+  downloads:

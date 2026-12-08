@@ -1,7 +1,8 @@
 """L2 local model cost map, with egress capture: `raw.githubusercontent.com` resolves (extra_hosts) to a capture
 container on the compose network that counts every TCP connection on 80/443.
 E499 (13.19): LiteLLM forced to its bundled map refuses to start, exits non-zero, 0 connections to GitHub.
-X421 (13.30): keyconnect-api unhealthy -> LiteLLM is not started, 0 connections to GitHub. Restores the stack."""
+X421 (13.30) moved to L1: with deploy.sh the start order is the modules' (litellm after a healthy
+keyconnect-api), tested in ops/deploy/tests/test_examples.py. Restores the stack."""
 
 import json
 import subprocess
@@ -89,21 +90,3 @@ def test_bundled_map_refused_without_reaching_github(stack, egress):
         probe,
     )
     assert connections(cid) == 1  # the capture sees what LiteLLM would have sent
-
-
-def test_litellm_not_started_while_api_unhealthy(stack, egress):
-    cid, overlay = egress
-    with tempfile.NamedTemporaryFile("w", suffix=".yaml") as sick:
-        check = {"test": ["CMD", "false"], "interval": "2s", "retries": 1, "start_period": "0s"}
-        yaml.safe_dump({"services": {"keyconnect-api": {"healthcheck": check}}}, sick)
-        sick.flush()
-        try:
-            run(*COMPOSE, "rm", "-sf", "litellm")
-            p = run(*COMPOSE, "-f", overlay, "-f", sick.name, "up", "-d", "--wait", "litellm", check=False)
-            assert p.returncode != 0
-            ids = run(*COMPOSE, "ps", "-a", "-q", "litellm").stdout.split()
-            started = [inspect(i)["State"]["StartedAt"] for i in ids]
-            assert all(s.startswith("0001") for s in started), started
-            assert connections(cid) == 0
-        finally:
-            run(*COMPOSE, "up", "-d", "--wait", "keyconnect-api", "litellm")

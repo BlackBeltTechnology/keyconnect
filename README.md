@@ -10,17 +10,19 @@ signatures.
   (`server/api`, FastAPI): web client and KPI API, sign-in (Keycloak), provider OAuth, LiteLLM sync, sharing,
   installers and app updates.
 - **Web client:** `server/web` (Vite). **Desktop app:** `client/` (Tauri 2) to connect accounts and share quota.
-- **Stack:** one Docker Compose stack (`ops/`): Caddy (TLS for `<domain>`, `gateway.<domain>`,
-  `kcadmin.<domain>`), LiteLLM + plugin, keyconnect-api, Keycloak, Postgres, two Redis, nightly encrypted backups.
+- **Deployment:** `deploy.sh` deploys a setup you own: modules for the edge (TLS for `<domain>`, `gateway.<domain>`,
+  `kcadmin.<domain>`), LiteLLM + plugin, keyconnect-api, Keycloak, Postgres, two Redis, nightly encrypted backups,
+  each replaceable by what you already run (your proxy, your Postgres, ...). Examples: `docs/deploy/examples/`.
 
 ## Deploy
 
-See **[docs/deploy.md](docs/deploy.md)**: install from signed release images, first admin, upgrade
-(`ops/upgrade.sh`), rollback, backups and `ops/restore-check.sh`, operator alerts, break-glass.
+See **[docs/deploy.md](docs/deploy.md)**: choose an example, install from signed release images, first admin,
+upgrade (`deploy.sh upgrade`), rollback, backups and `restore-check.sh`, operator alerts, break-glass.
 
 ```bash
-cp ops/.env.example ops/.env   # set KEYCONNECT_VERSION, KEYCONNECT_DOMAIN and every secret
-cd ops && docker compose up -d --wait
+cp -R docs/deploy/examples/single-host docs/deploy/examples/_shared /opt/keyconnect/   # or another example
+cd /opt/keyconnect/single-host && cp .env.example .env    # replace every CHANGE-ME; set the URL in setup.toml
+./deploy.sh check setup.toml && ./deploy.sh up setup.toml # from the release bundle: up ends with verify
 ```
 
 ## Develop
@@ -29,8 +31,8 @@ cd ops && docker compose up -d --wait
 uv sync --all-packages --all-groups                      # Python workspace (plugin + api)
 npm ci --prefix server/web && npm ci --prefix client     # web client, Tauri CLI
 ops/dev-env.sh                                           # ops/.env with random dev secrets
-docker compose -f ops/compose.yaml up -d --wait --build  # dev stack on http://localhost:8480
-uv run pytest server                                     # L1 Python
+ops/test-stack.sh 0 up --build                           # dev/test stack on http://localhost:8480 (deploy.sh)
+uv run pytest server ops/deploy                          # L1 Python
 uv run pytest tests/release                              # release and deployment checks
 ```
 

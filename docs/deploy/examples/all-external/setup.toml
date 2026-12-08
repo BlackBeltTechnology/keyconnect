@@ -1,0 +1,38 @@
+# all-external: only KeyConnect's application containers here; Postgres, both Redis servers and Keycloak are yours.
+[setup]
+name = "all-external"
+modules = [
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak-external",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "../_shared/modules/edge-caddy",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
+KEYCONNECT_VERSION = "0.0.0"
+
+[slots]
+# Your Postgres: databases, owner roles and grants as in docs/deploy.md "Your Postgres". Passwords come from .env.
+# TLS: libpq parameters stay in the URL (sslmode=verify-full&sslrootcert=... needs the CA inside the containers).
+"db.keyconnect.url" = "postgresql://keyconnect:${PG_PASSWORD_KEYCONNECT}@db.corp.internal:5432/keyconnect?sslmode=require"
+"db.litellm.url" = "postgresql://litellm:${PG_PASSWORD_LITELLM}@db.corp.internal:5432/litellm?sslmode=require"
+"db.litellm_spend.url" = "postgresql://litellm_spend_ro:${PG_PASSWORD_LITELLM_SPEND_RO}@db.corp.internal:5432/litellm?sslmode=require"
+"db.keycloak.jdbc_url" = "jdbc:postgresql://db.corp.internal:5432/keycloak?sslmode=require"
+
+# Your Redis servers: one for LiteLLM's cache, one for the KeyConnect ledger. The ledger needs persistence (AOF)
+# and `maxmemory-policy noeviction`; never share it with a cache that evicts.
+"redis.cache.host" = "cache.corp.internal"
+"redis.cache.port" = "6379"
+"redis.cache.password" = "${REDIS_CACHE_PASSWORD}"
+"redis.ledger.url" = "redis://:${REDIS_LEDGER_PASSWORD}@ledger.corp.internal:6379/0"
+
+# Your Keycloak 26 with KeyConnect's event listener and theme (from the keyconnect-keycloak image), serving under
+# /auth, hostname = KEYCONNECT_PUBLIC_URL + /auth (KC_HOSTNAME). keycloak-external checks it at preflight;
+# realm-sync applies the keyconnect realm to it with KC_BOOTSTRAP_ADMIN_USERNAME/PASSWORD.
+"keycloak.url" = "http://idp.corp.internal:8080"

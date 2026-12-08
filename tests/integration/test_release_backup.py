@@ -90,6 +90,8 @@ def test_postgres_unreachable_posts_one_alert(stack):
             "-e",
             "BACKUP_AGE_RECIPIENT=age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq",
             "-e",
+            "PGHOST=postgres",  # the address backup.sh is given (the module sets it from slot db.admin.host)
+            "-e",
             "PGCONNECT_TIMEOUT=2",
             "-e",
             f"KEYCONNECT_ALERT_WEBHOOK_URL=http://{hook}:9100/hook?token=t",
@@ -121,8 +123,11 @@ def _running() -> dict[str, str]:
 
 
 def _restore_check(host: str, identity: str) -> subprocess.CompletedProcess[str]:
+    """restore-check.sh with the slot's setup: ops/test-stack.sh N restore-check <dir> <identity>."""
     env = {k: v for k, v in os.environ.items() if k not in ("COMPOSE_PROJECT_NAME", "COMPOSE_FILE")}
-    return run(str(ROOT / "ops/restore-check.sh"), host, identity, check=False, env=env, timeout=1200)
+    slot = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect-s0").rsplit("-s", 1)[-1]
+    argv = [str(ROOT / "ops/test-stack.sh"), slot, "restore-check", host, identity]
+    return run(*argv, check=False, env=env, timeout=1200)
 
 
 def _throwaway_left() -> str:

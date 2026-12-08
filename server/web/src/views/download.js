@@ -19,7 +19,7 @@ const label = (i) => (i.format === "dmg" ? `${MAC[i.arch]} .dmg` : i.format === 
 const autoUpdates = (i) => i.format !== "deb";
 const updateNote = (i) => (autoUpdates(i) ? "Updates itself" : "Download new versions from this page");
 const size = (b) => `${(b / 1e6).toFixed(1)} MB`;
-const serverLabel = (f) => (f.kind === "bundle" ? "Server bundle (compose files, config templates, install.sh)" : `Offline images ${f.arch}`);
+const serverLabel = (f) => (f.kind === "bundle" ? "Server bundle (deploy.sh, deployment examples)" : `Offline images ${f.arch}`);
 
 /** Server release artifacts: the bundle and the offline image sets (absent when the release has none). */
 const serverPanel = (files) => {

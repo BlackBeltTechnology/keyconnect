@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "$KC_DEPLOY_MODULE_DIR/../../../_shared/lib/compose-hook" "$@"

@@ -1,0 +1,1 @@
+../../../../../../ops/postgres/init-databases.sh

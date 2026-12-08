@@ -1,0 +1,25 @@
+# nginx-edge: nginx implements the KeyConnect edge contract (no bundled Caddy). Your certificate files, ports
+# 80/443. nginx 1.27+.
+[setup]
+name = "nginx-edge"
+modules = [
+  "../_shared/modules/postgres",
+  "../_shared/modules/redis",
+  "../_shared/modules/redis-kc",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "modules/edge-nginx",
+  "../_shared/modules/backup",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
+KEYCONNECT_TLS_CERT = "certs/fullchain.pem"            # names the main host and both admin hosts
+KEYCONNECT_TLS_KEY = "certs/privkey.pem"
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
+KEYCONNECT_VERSION = "0.0.0"                         # the release you run

@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keyconnect.dev/schema/deploy-module.json",
+  "title": "KeyConnect deployment module (module.toml)",
+  "description": "One module = one directory with module.toml and its hooks. The engine wires modules only through slots (modular-server-deployment, docs/deploy.md).",
+  "type": "object",
+  "required": [
+    "module",
+    "provides"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "module": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "requires": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)*$"
+          }
+        },
+        "publishes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "signed_images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "KeyConnect release images this module runs; up/upgrade verify their cosign signatures first. Never third-party images."
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[A-Z][A-Z0-9_]*$": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "type": "string"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "secret": {
+              "type": "boolean"
+            },
+            "doc": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "provides": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)*$": {
+          "type": "string"
+        }
+      }
+    },
+    "env": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[A-Za-z_][A-Za-z0-9_]*$": {
+          "type": "string"
+        }
+      }
+    },
+    "hooks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preflight": {
+          "type": "string"
+        },
+        "up": {
+          "type": "string"
+        },
+        "down": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "logs": {
+          "type": "string"
+        },
+        "backup": {
+          "type": "string"
+        },
+        "export": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

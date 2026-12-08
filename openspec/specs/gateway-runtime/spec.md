@@ -180,11 +180,20 @@ Each replica SHALL keep an in-memory copy of the ledger, membership included, re
 - **THEN** the response is HTTP 429 `keyconnect_no_room` with `x-keyconnect-origin: gateway` and `Retry-After` set to the earliest reset among the caller's own accounts
 
 ### Requirement: Replica not ready without the ledger
-A LiteLLM replica's readiness check (the plugin's internal `/ready`; Caddy health-checks it actively) SHALL fail until its first in-memory copy is loaded from `redis-kc`, so a replica that starts while `redis-kc` is down gets no traffic; once ready it stays ready. When no eligible account remains because of the family or degraded rules, the strategy SHALL return HTTP 429 `keyconnect_no_room` with `Retry-After` set to the earliest reset among the eligible (same-family or own) accounts.
+A LiteLLM replica's readiness check SHALL fail until its first in-memory copy is loaded from `redis-kc`, so a replica that starts while `redis-kc` is down gets no traffic. Once ready, it stays ready.
+- **The check:** the plugin's internal `/ready`, on the readiness port setting (default 4001).
+- **Who checks it:** the edge health-checks it actively, whatever proxy implements the edge.
+- **`redis-kc`:** may be bundled or external, at the ledger Redis address setting.
+
+When no eligible account remains because of the family or degraded rules, the strategy SHALL return HTTP 429 `keyconnect_no_room` with `Retry-After` set to the earliest reset among the eligible (same-family or own) accounts.
 
 #### Scenario: Cold start with the ledger down
 - **WHEN** a replica starts while `redis-kc` is unreachable
 - **THEN** its readiness check fails and it receives no requests until `redis-kc` is reachable and the first copy is loaded
+
+#### Scenario: Readiness on a custom port behind the operator's edge
+- **WHEN** the readiness port setting is 4101 and the operator's Traefik edge health-checks each replica's `/ready` on 4101
+- **THEN** a replica that has not loaded its first copy receives no requests from Traefik
 
 ### Requirement: Conversation key
 The conversation key SHALL be, in order: `previous_response_id` when it is in KeyConnect's pin map (the strategy records the response ids it routed), else it is ignored for routing; the Responses `prompt_cache_key`; the `x-session-id` header; the Anthropic `metadata.user_id`; else a hash of the API key and the first user message. The strategy SHALL keep pins in the KeyConnect ledger. Which account a conversation starts on is defined by `share-requests`.

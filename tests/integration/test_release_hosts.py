@@ -2,11 +2,14 @@
 encoded model ids (13.8), the main-host `/v1` routing table (13.9), management paths never reach LiteLLM
 (13.10), only the proxy is published and LiteLLM is reachable from the compose network (13.14), health checks
 and a status-only `/healthz` (13.47), proxy access logs without query strings or Referer (13.48).
-Upstreams are counted from the containers' access logs (Keycloak's is on in compose.test.yaml, path only).
+Upstreams are counted from the containers' access logs (Keycloak's is on in the test example's overlay, path only).
 """
 
 import json
+import os
+import re
 import subprocess
+import sys
 import time
 import uuid
 
@@ -15,7 +18,6 @@ from kcstack import COMPOSE, PROXY, ROOT, wait_until
 from test_websec_caddy import raw
 
 LONG = {"proxy", "litellm", "keyconnect-api", "keycloak", "postgres", "redis", "redis-kc", "backup"}
-PROD = ["docker", "compose", "--project-directory", str(ROOT / "ops"), "--env-file", str(ROOT / "ops/.env.example")]
 
 
 def logs(since: float, *services: str) -> str:
@@ -43,7 +45,9 @@ def test_keycloak_admin_variants_never_reach_keycloak(stack):
     assert raw("GET", "/auth/realms/keyconnect/.well-known/openid-configuration").status == 200  # log is on
     assert wait_until(lambda: "/auth/realms/keyconnect/.well-known" in logs(since, "keycloak"), 10)
     seen = [line for line in logs(since, "keycloak").splitlines() if "kc-access" in line]
-    assert [line for line in seen if "dmin" in line] == []
+    # only the probed paths: keyconnect-api calls the admin API itself (/auth/admin/realms/..., inside the network)
+    probed = re.compile(r"kc-access \S+ /auth/(?:\./)?(?:admin|%61dmin)(?:/|/master/console/)? \d")
+    assert [line for line in seen if probed.search(line)] == []
 
 
 def test_encoded_model_ids(kc):
@@ -104,28 +108,29 @@ def test_management_paths_never_reach_litellm(kc, master_key):
 
 
 def test_only_the_proxy_is_published_and_litellm_is_internal(stack):
-    """E494 (13.14): the production stack publishes 80 and 443 only (Docker opens no other host port); LiteLLM's
-    UI port answers from a container on the compose network; the break-glass commands are documented."""
-    cfg = json.loads(
-        subprocess.run(
-            [
-                *PROD,
-                "-f",
-                str(ROOT / "ops/compose.yaml"),
-                "-f",
-                str(ROOT / "ops/compose.prod.yaml"),
-                "config",
-                "--format",
-                "json",
-            ],
-            cwd=ROOT,
+    """E494 (13.14): the production setup (single-host example) publishes 80 and 443 only, by the edge module
+    (`deploy.sh plan`); LiteLLM's UI port answers from a container on the compose network; the break-glass commands
+    are documented."""
+    example = ROOT / "docs/deploy/examples/single-host"
+    env_file = example / ".env"
+    template = (example / ".env.example").read_text().replace("CHANGE-ME", "x")
+    created = not env_file.exists()
+    if created:
+        env_file.write_text(template)
+    try:
+        plan = subprocess.run(
+            [str(ROOT / "ops/deploy.sh"), "plan", str(example / "setup.toml")],
             capture_output=True,
             text=True,
             check=True,
+            env={**os.environ, "KEYCONNECT_PYTHON": os.environ.get("KEYCONNECT_PYTHON", sys.executable)},
         ).stdout
-    )
-    published = {(n, p.get("published")) for n, s in cfg["services"].items() for p in s.get("ports", [])}
-    assert {p for _, p in published} == {"80", "443"} and {n for n, _ in published} == {"proxy"}
+    finally:
+        if created:
+            env_file.unlink()
+    published = plan.split("published:", 1)[1].strip().splitlines()
+    # bare ports: every address, IPv4 and IPv6 (as 0.x published 80:80/443:443)
+    assert sorted(line.strip() for line in published) == ["443 (edge-caddy)", "80 (edge-caddy)"]
     r = subprocess.run(
         [*COMPOSE, "exec", "-T", "proxy", "wget", "-q", "-O-", "http://litellm:4000/health/liveliness"],
         cwd=ROOT,
@@ -135,7 +140,8 @@ def test_only_the_proxy_is_published_and_litellm_is_internal(stack):
     )
     assert r.returncode == 0, r.stderr
     deploy = (ROOT / "docs/deploy.md").read_text()
-    assert "kc.sh bootstrap-admin" in deploy and "docker compose exec" in deploy
+    # break-glass documented: the bootstrap admin and a compose exec into the running deployment's project
+    assert "kc.sh bootstrap-admin" in deploy and "docker compose -p keyconnect exec" in deploy
 
 
 def test_health_checks_and_status_only_healthz(stack):

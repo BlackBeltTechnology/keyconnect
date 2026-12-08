@@ -1,0 +1,59 @@
+[module]
+name = "installers-init"
+description = "One-shot: this release's desktop installers and update files, into volume downloads"
+# empty when KEYCONNECT_INSTALLERS=none (no installers image runs, so none is checked)
+signed_images = ["${KEYCONNECT_INSTALLERS_IMAGE}"]
+
+[provides]
+"volume.downloads" = "downloads"
+
+[env]
+KC_JOB = "installers-init"
+
+[settings.KEYCONNECT_REGISTRY]
+default = "ghcr.io/keyconnect"
+doc = "Registry of the KeyConnect images"
+
+[settings.KEYCONNECT_VERSION]
+required = true
+doc = "KeyConnect release to run"
+
+[settings.KEYCONNECT_IMAGE_TAG]
+default = ""
+doc = "Image tag of the KeyConnect images; empty = KEYCONNECT_VERSION (tests run local builds)"
+
+[settings.KEYCONNECT_INSTALLERS_IMAGE]
+default = ""
+doc = "Derived by deploy.sh (do not set): <registry>/keyconnect-installers:<tag>, empty for KEYCONNECT_INSTALLERS=none"
+
+[settings.KEYCONNECT_INSTALLERS]
+default = "image"
+doc = "image: copy from the keyconnect-installers image; none: empty version directory (development)"
+
+[settings.KEYCONNECT_COMPOSE_PROJECT]
+required = true
+doc = "Docker Compose project shared by every module of the setup (network and volume names)"
+
+[settings.KEYCONNECT_PUBLIC_URL]
+required = true
+doc = "URL users open: scheme://host[:port]"
+
+[settings.KEYCONNECT_TLS]
+default = "auto"
+doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
+
+[settings.KEYCONNECT_LITELLM_ADMIN_HOST]
+default = ""
+doc = "LiteLLM admin host; empty = gateway.<public host>"
+
+[settings.KEYCONNECT_KC_ADMIN_HOST]
+default = ""
+doc = "Keycloak admin host; empty = kcadmin.<public host>"
+
+[hooks]
+preflight = "hooks/preflight"
+up = "hooks/up"
+down = "hooks/down"
+status = "hooks/status"
+logs = "hooks/logs"
+export = "hooks/export"

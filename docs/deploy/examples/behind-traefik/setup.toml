@@ -1,0 +1,28 @@
+# behind-traefik: your Traefik already owns 443 and TLS. The bundled Caddy still applies every KeyConnect route
+# rule, on plain HTTP, reachable only on Traefik's Docker network; Traefik forwards the three hosts to it.
+[setup]
+name = "behind-traefik"
+modules = [
+  "../_shared/modules/postgres",
+  "../_shared/modules/redis",
+  "../_shared/modules/redis-kc",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "../_shared/modules/edge-caddy",
+  "../_shared/modules/backup",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
+KEYCONNECT_TLS = "off"                                 # Traefik ends TLS
+KEYCONNECT_EDGE_BIND_HTTP = ""                         # nothing published: Traefik reaches keyconnect-edge:80
+KEYCONNECT_EDGE_BIND_HTTPS = ""
+KEYCONNECT_EDGE_NETWORK = "traefik"                    # the Docker network your Traefik runs on
+KEYCONNECT_TRUSTED_PROXIES = "172.30.0.0/24"           # that network's subnet: docker network inspect traefik
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
+KEYCONNECT_VERSION = "0.0.0"                         # the release you run

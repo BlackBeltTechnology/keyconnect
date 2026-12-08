@@ -1,0 +1,104 @@
+# Deployment examples matrix (modular-server-deployment 10.2, design D10): every example in docs/deploy/examples
+# deployed with deploy.sh from a copy (check, up incl. verify, the contract again with the auth service stopped,
+# the example's own checks, down) on images built from this commit: once, by job `images` (cached), loaded by
+# every leg. Reusable: ci.yml runs it on changes to the
+# deployment, release.yml requires it before publishing. tests/examples/test_deploy_examples.py is the leg code.
+name: examples
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: commit to test
+        type: string
+        default: ""
+      version:
+        description: SemVer to stamp first (release.yml)
+        type: string
+        default: ""
+      set_version:
+        description: Stamp `version` into every version location first (set-version.py; release.yml only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    # The four KeyConnect images of this commit, built once (GitHub Actions build cache) and handed to every leg
+    # as one `docker save` artifact: the legs only load them.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ inputs.ref }}" }
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - name: Version stamp (a tag build is already stamped; dry run - this workspace only)
+        if: inputs.set_version
+        env: { VERSION: "${{ inputs.version }}" }
+        run: uv run --no-project python .github/scripts/set-version.py "$VERSION"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0 (cache token for buildx)
+      - name: Build in parallel (keyconnect-local/keyconnect-*:s1)
+        run: |
+          for img in api litellm keycloak backup; do
+            docker buildx build -q --load -f "ops/$img/Dockerfile" -t "keyconnect-local/keyconnect-$img:s1" \
+              --cache-from "type=gha,scope=examples-$img" --cache-to "type=gha,mode=max,scope=examples-$img" . &
+          done
+          for job in $(jobs -p); do wait "$job"; done  # each build's exit status (a bare `wait` drops them)
+          for img in api litellm keycloak backup; do docker image inspect "keyconnect-local/keyconnect-$img:s1" > /dev/null; done
+          # built: later steps get no build-cache endpoint to write to
+          echo "ACTIONS_CACHE_URL=" >> "$GITHUB_ENV"  # (artifact uploads keep their own token)
+      - run: docker save keyconnect-local/keyconnect-{api,litellm,keycloak,backup}:s1 | zstd -T0 -3 > images.tar.zst
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: examples-images
+          path: images.tar.zst
+          compression-level: 0
+          retention-days: 1
+
+  leg:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        example:
+          - single-host
+          - own-certs
+          - caddy-edge-import
+          - caddy-edge-import_without_the_global_error_log_lines_fails
+          - traefik-edge
+          - nginx-edge
+          - behind-traefik
+          - behind-caddy
+          - behind-load-balancer
+          - external-postgres
+          - external-redis
+          - external-keycloak
+          - external-keycloak_without_the_listener_fails_check
+          - all-external
+          - litellm-replicas
+          - no-backup
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ inputs.ref }}" }
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - name: Version stamp (a tag build is already stamped; dry run - this workspace only)
+        if: inputs.set_version
+        env: { VERSION: "${{ inputs.version }}" }
+        run: uv run --no-project python .github/scripts/set-version.py "$VERSION"
+      - name: Free disk space (unused preinstalled SDKs)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - run: ./ops/dev-env.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: examples-images }
+      - name: Images from this commit (keyconnect-local/keyconnect-*:s1, built once by the images job)
+        run: zstd -dc images.tar.zst | docker load && rm images.tar.zst
+      - name: Deploy, verify, down
+        env:
+          LEG: ${{ matrix.example }}
+        run: |
+          test="test_$(echo "$LEG" | tr '-' '_')"
+          uv run pytest "tests/examples/test_deploy_examples.py::$test" -m examples -v -p no:cacheprovider

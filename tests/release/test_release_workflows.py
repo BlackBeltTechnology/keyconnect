@@ -52,7 +52,7 @@ def test_release_runs_only_on_version_tags():
 
 
 def test_release_dry_run_publishes_and_signs_nothing():
-    """release-deployment "Release dry run": workflow_dispatch runs every job up to server-smoke and a publish
+    """release-deployment "Release dry run": workflow_dispatch runs every job up to the offline smoke and a publish
     preview with the manifests' version, outside the `release` environment (no secrets, no updater .sig), pushes
     no image (OCI archives as artifacts, a runner-local registry for the offline sets), signs nothing, creates no
     tag or release. dry_run=false is refused: only a tag publishes."""
@@ -180,6 +180,9 @@ def test_release_runs_recorded_conformance_before_publishing_and_no_live_suite()
     assert "conformance-live" not in jobs and "KC_CONFORMANCE_LIVE" not in text and "KC_LIVE_" not in text
     for publish in ("images", "publish"):
         assert "conformance" in jobs[publish]["needs"], publish
+    # images-warm (cache fill, parallel to the desktop legs) pushes and signs nothing
+    warm = yaml.safe_dump(jobs["images-warm"])
+    assert "type=cacheonly" in warm and "push: true" not in warm and "cosign" not in warm
 
 
 def live_step_env(job: dict) -> dict:
@@ -235,7 +238,8 @@ def test_restore_drill_monthly_and_alerts():
     wf = load("restore-drill.yml")
     assert triggers(wf)["schedule"][0]["cron"].split()[2:4] == ["1", "*"]
     assert wf["jobs"]["alert"]["if"] == "failure()"
-    assert "ops/restore-check.sh" in yaml.safe_dump(wf["jobs"]["drill"])
+    drill = yaml.safe_dump(wf["jobs"]["drill"])
+    assert "ops/test-stack.sh 0 up" in drill and "restore-check" in drill  # deploy.sh stack, restore-check.sh
 
 
 def test_nothing_published_before_the_set_check_and_audit():
@@ -372,6 +376,15 @@ def test_deploy_is_manual_only_and_not_needed_by_any_workflow():
     assert "NOT USED YET" in text and "Deploy from a release" in text
     job = wf["jobs"]["deploy"]
     assert "cosign verify --certificate-identity" in yaml.safe_dump(job) and "cosign sign --" not in text
+    # 10.3: the opt-in apply job deploys with deploy.sh (never install.sh/upgrade.sh), only when asked and configured
+    apply = wf["jobs"]["apply"]
+    assert (
+        apply["if"] == "inputs.apply && vars.KEYCONNECT_DEPLOY_REPO != ''"
+        and on["workflow_dispatch"]["inputs"]["apply"]["default"] is False
+    )
+    steps = yaml.safe_dump(apply)
+    assert "deploy.sh upgrade deployment/setup.toml" in steps and "deploy.sh verify" in steps
+    assert "install.sh" not in text and "upgrade.sh" not in text
     for f in WORKFLOWS.glob("*.yml"):
         if f.name != "deploy.yml":
             assert "environment: production" not in f.read_text() and "workflows: [deploy]" not in f.read_text(), f.name
@@ -379,8 +392,9 @@ def test_deploy_is_manual_only_and_not_needed_by_any_workflow():
 
 def test_release_builds_the_server_artifacts_before_publishing():
     """release-deployment "Server release artifacts": bundle pinned to the pushed digests (after images), in the
-    installers image, offline image sets for amd64 + arm64 under the 2 GiB asset limit, an offline install smoke
-    on a runner; publish waits for all of them and checks the full set (--server all)."""
+    installers image, offline image sets for amd64 + arm64 under the 2 GiB asset limit, an offline deploy.sh smoke
+    of single-host on a runner, every deployment example (10.2); publish waits for all of them and checks the full
+    set (--server all)."""
     jobs = load("release.yml")["jobs"]
 
     def runs(job: dict) -> str:
@@ -389,16 +403,27 @@ def test_release_builds_the_server_artifacts_before_publishing():
     bundle = runs(jobs["server-bundle"])
     assert {"images", "sign-set"} <= set(jobs["server-bundle"]["needs"])
     assert "server_bundle.py bundle" in bundle and "server_bundle.py check" in bundle and "tar -tzf" in bundle
-    assert "imagetools inspect" in bundle and 'release-sums.sh dist "$VERSION" bundle' in bundle
-    assert "server-bundle" in jobs["installers"]["needs"] and "context: dist" in yaml.safe_dump(jobs["installers"])
-    assert "cosign sign" in runs(jobs["installers"])
+    assert "imagetools inspect" in bundle
+    installers = runs(jobs["installers"])  # desktop set + bundle meet here: one SHA256SUMS and the set check
+    assert {"server-bundle", "sign-set"} <= set(jobs["installers"]["needs"])
+    assert 'release-sums.sh dist "$VERSION" bundle' in installers and "context: dist" in yaml.safe_dump(
+        jobs["installers"]
+    )
+    assert installers.index("release-sums.sh") < installers.index("cosign sign")
     images = jobs["server-images"]
     assert images["strategy"]["matrix"]["arch"] == ["amd64", "arm64"] and "installers" in images["needs"]
     assert "docker save" in runs(images) and "2147483648" in runs(images)
-    smoke = runs(jobs["server-smoke"])
-    for step in ("./install.sh init", "./install.sh up", "sha256sum", "/healthz", "./install.sh down"):
+    # the offline smoke runs on the amd64 server-images leg after emptying Docker (no separate job, no re-download)
+    smoke = runs(images)
+    assert "docker system prune -af --volumes" in smoke
+    assert smoke.index("docker system prune") < smoke.index("./deploy.sh up")
+    for step in ("sha256sum", "KEYCONNECT_OFFLINE_IMAGES", "./deploy.sh check", "./deploy.sh up", "/api/public/config",
+                 "./deploy.sh down"):  # fmt: skip
         assert step in smoke, step
-    assert {"installers", "server-images", "server-smoke"} <= set(jobs["publish"]["needs"])
+    assert "install.sh" not in smoke
+    assert {"installers", "server-images", "examples"} <= set(
+        jobs["publish"]["needs"]
+    ) and "server-" + "smoke" not in jobs
     assert 'release-sums.sh dist "$VERSION" all' in runs(jobs["publish"])
 
 
@@ -409,3 +434,16 @@ def test_stable_release_is_pinned_latest_prerelease_never():
     for name in ("GitHub release", "Dry run - the release that would be created (no tag, no release)"):
         run = next(s for s in publish if s.get("name") == name)["run"]
         assert "flags=(--latest); case $VERSION in *-*) flags=(--prerelease --latest=false) ;; esac" in run, name
+
+
+def test_examples_matrix_covers_every_leg_and_gates_the_release():
+    """modular-server-deployment 10.2: the reusable examples workflow runs one leg per test in
+    tests/examples/test_deploy_examples.py, CI runs it, and the release cannot publish without it."""
+    import re
+
+    legs = load("_examples.yml")["jobs"]["leg"]["strategy"]["matrix"]["example"]
+    tests = re.findall(r"^def (test_\w+)\(", (ROOT / "tests/examples/test_deploy_examples.py").read_text(), re.M)
+    assert sorted("test_" + leg.replace("-", "_") for leg in legs) == sorted(tests)
+    assert load("ci.yml")["jobs"]["examples"]["uses"] == "./.github/workflows/_examples.yml"
+    rel = load("release.yml")["jobs"]
+    assert rel["examples"]["uses"] == "./.github/workflows/_examples.yml" and "examples" in rel["publish"]["needs"]

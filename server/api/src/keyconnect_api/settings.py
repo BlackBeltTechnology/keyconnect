@@ -1,4 +1,6 @@
-"""Deployment settings read from the environment (`.env` in compose). No host is hard-coded elsewhere.
+"""Deployment settings read from the environment (`.env` in compose). No host is hard-coded: service addresses
+(`ADDRESS_SETTINGS`) have no default; with `KEYCONNECT_DATABASE_URL` set (a deployment) a missing one fails the start
+(`missing_addresses`, services.lifespan).
 
 Every variable keyconnect-api reads is a field below (env name, default, doc); `docs/architecture.md`
 lists them all (checked by a test). Secrets have no default: `require(name)` raises `MissingSetting`
@@ -10,6 +12,7 @@ import dataclasses
 import os
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 DEFAULT_DOMAIN = "keyconnect.example.com"
 
@@ -29,7 +32,12 @@ def _s(env: str, doc: str) -> Any:
 @dataclass(frozen=True)
 class Settings:
     # ---- deployment (WP-release)
-    domain: str = _v("KEYCONNECT_DOMAIN", DEFAULT_DOMAIN, "Main host; admin hosts gateway.<domain>, kcadmin.<domain>.")
+    domain: str = _v("KEYCONNECT_DOMAIN", DEFAULT_DOMAIN, "Main host when KEYCONNECT_PUBLIC_URL is unset.")
+    public_url: str = _v(
+        "KEYCONNECT_PUBLIC_URL", "", "Public URL (scheme, host, port) of the main host; overrides domain and ports."
+    )
+    litellm_admin_host: str = _v("KEYCONNECT_LITELLM_ADMIN_HOST", "", "LiteLLM admin host; default gateway.<host>.")
+    kc_admin_host: str = _v("KEYCONNECT_KC_ADMIN_HOST", "", "Keycloak admin host; default kcadmin.<host>.")
     http_port: int | None = _v("KEYCONNECT_HTTP_PORT", None, "Dev only: plain HTTP on this port. Unset = HTTPS 443.")
     https_port: int = _v("KEYCONNECT_HTTPS_PORT", 443, "Public HTTPS port; not 443 only for local staging.")
     version: str = _v("KEYCONNECT_VERSION", "dev", "Release version; installers and updates live under it.")
@@ -42,12 +50,12 @@ class Settings:
         "Git-managed config: realm default sharing rules, catalog.acceptNext, compat.claudeCode.",
     )
     database_url: str | None = _s("KEYCONNECT_DATABASE_URL", "postgresql:// URL of the keyconnect database.")
-    redis_url: str = _v("KEYCONNECT_REDIS_URL", "redis://redis-kc:6379/0", "redis-kc (ledger, streams, locks).")
+    redis_url: str = _v("KEYCONNECT_REDIS_URL", "", "Required. redis-kc URL (ledger, streams, locks).")
     test_clock: bool = _v("KEYCONNECT_TEST_CLOCK", False, "Tests only: honour kc:test:clock_offset_ms.")
     # ---- LiteLLM (WP-sync, WP-gateway)
-    litellm_url: str = _v("LITELLM_URL", "http://litellm:4000", "LiteLLM management API (internal).")
+    litellm_url: str = _v("LITELLM_URL", "", "Required. LiteLLM management API URL (internal).")
     litellm_replicas_host: str = _v(
-        "LITELLM_REPLICAS_HOST", "litellm", "Compose DNS name resolving to every LiteLLM replica (map reload)."
+        "LITELLM_REPLICAS_HOST", "", "Required. DNS name resolving to every LiteLLM replica (map reload)."
     )
     litellm_master_key: str | None = _s("LITELLM_MASTER_KEY", "LiteLLM master key (litellm and keyconnect-api only).")
     litellm_spend_database_url: str | None = _s(
@@ -59,7 +67,7 @@ class Settings:
         "Volume with the pinned image's base cost map, keyed by LiteLLM digest.",
     )
     # ---- Keycloak and sessions (WP-sync, WP-websec)
-    keycloak_url: str = _v("KEYCLOAK_INTERNAL_URL", "http://keycloak:8080/auth", "Keycloak on the compose network.")
+    keycloak_url: str = _v("KEYCLOAK_INTERNAL_URL", "", "Required. Keycloak internal URL incl. `/auth`.")
     keycloak_realm: str = _v("KEYCLOAK_REALM", "keyconnect", "Realm name.")
     web_client_id: str = _v("KEYCLOAK_WEB_CLIENT_ID", "kc-web", "Confidential client of the BFF.")
     web_client_secret: str | None = _s("KEYCLOAK_WEB_CLIENT_SECRET", "Secret of kc-web.")
@@ -78,6 +86,14 @@ class Settings:
     session_secret: str | None = _s("KEYCONNECT_SESSION_SECRET", "HMAC key for session ids and CSRF tokens.")
     download_url_secret: str | None = _s("KEYCONNECT_DOWNLOAD_URL_SECRET", "HMAC key for 5-minute installer URLs.")
     hsts_preload: bool = _v("KEYCONNECT_HSTS_PRELOAD", False, "Add `preload` to HSTS (operator choice).")
+    edge_peers: str = _v(
+        "KEYCONNECT_EDGE_PEERS",
+        "",
+        "Hostnames or CIDRs (comma list) of the KeyConnect edge; X-Forwarded-For read only from it or a trusted proxy.",
+    )
+    trusted_proxies: str = _v(
+        "KEYCONNECT_TRUSTED_PROXIES", "", "Comma list of CIDRs of the operator's front proxies (default none)."
+    )
     ratelimit_signin_per_min: int = _v("KEYCONNECT_RATELIMIT_SIGNIN_PER_MIN", 10, "Sign-ins per minute per IP.")
     ratelimit_api_per_min: int = _v("KEYCONNECT_RATELIMIT_API_PER_MIN", 120, "API calls per minute per user.")
     ratelimit_keys_per_hour: int = _v("KEYCONNECT_RATELIMIT_KEYS_PER_HOUR", 10, "Key creations per hour per user.")
@@ -110,18 +126,33 @@ class Settings:
     alert_webhook_url: str | None = _s("KEYCONNECT_ALERT_WEBHOOK_URL", "Operator alert webhook (may embed a token).")
     alert_interval_s: int = _v("KEYCONNECT_ALERT_INTERVAL_S", 60, "Operator alert evaluation interval (s).")
 
+    def _public(self) -> tuple[str, str, str]:
+        """(scheme, host, ":port" or "") of the public URL; without KEYCONNECT_PUBLIC_URL from the deprecated
+        domain + KEYCONNECT_HTTP_PORT / KEYCONNECT_HTTPS_PORT (one release)."""
+        if self.public_url:
+            u = urlsplit(self.public_url)
+            return u.scheme, (u.hostname or ""), f":{u.port}" if u.port else ""
+        if self.http_port:
+            return "http", self.domain, f":{self.http_port}"
+        return "https", self.domain, "" if self.https_port == 443 else f":{self.https_port}"
+
     @property
     def origin(self) -> str:
-        if self.http_port:
-            return f"http://{self.domain}:{self.http_port}"
-        return self.https_origin(self.domain)
+        return self.origin_for(self.main_host)
 
-    def https_origin(self, host: str) -> str:
-        return f"https://{host}" if self.https_port == 443 else f"https://{host}:{self.https_port}"
+    @property
+    def main_host(self) -> str:
+        return self._public()[1]
+
+    def origin_for(self, host: str) -> str:
+        """Public origin of `host` with the public URL's scheme and port (admin hosts share them)."""
+        scheme, _, port = self._public()
+        return f"{scheme}://{host}{port}"
 
     @property
     def admin_hosts(self) -> tuple[str, str]:
-        return f"gateway.{self.domain}", f"kcadmin.{self.domain}"
+        host = self.main_host
+        return self.litellm_admin_host or f"gateway.{host}", self.kc_admin_host or f"kcadmin.{host}"
 
     def require(self, name: str) -> str:
         value = getattr(self, name)
@@ -129,6 +160,15 @@ class Settings:
             env = next(f.metadata["env"] for f in dataclasses.fields(self) if f.name == name)
             raise MissingSetting(f"{env} is not set")
         return str(value)
+
+
+ADDRESS_SETTINGS = ("database_url", "redis_url", "litellm_url", "litellm_replicas_host", "keycloak_url")
+
+
+def missing_addresses(s: Settings) -> list[str]:
+    """Env names of the service addresses that are not set (no address defaults to a compose name)."""
+    envs = {f.name: f.metadata["env"] for f in dataclasses.fields(Settings)}
+    return [envs[a] for a in ADDRESS_SETTINGS if not getattr(s, a)]
 
 
 @dataclass(frozen=True)

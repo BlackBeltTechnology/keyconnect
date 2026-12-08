@@ -1,0 +1,28 @@
+# external-keycloak: single-host with your Keycloak, prepared for KeyConnect (listener, theme, /auth).
+[setup]
+name = "external-keycloak"
+modules = [
+  "../_shared/modules/postgres",
+  "../_shared/modules/redis",
+  "../_shared/modules/redis-kc",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak-external",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "../_shared/modules/edge-caddy",
+  "../_shared/modules/backup",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
+KEYCONNECT_VERSION = "0.0.0"
+
+[slots]
+# Your Keycloak 26 with KeyConnect's event listener and theme (from the keyconnect-keycloak image), serving under
+# /auth, hostname = KEYCONNECT_PUBLIC_URL + /auth (KC_HOSTNAME). keycloak-external checks it at preflight;
+# realm-sync applies the keyconnect realm to it with KC_BOOTSTRAP_ADMIN_USERNAME/PASSWORD.
+"keycloak.url" = "http://idp.corp.internal:8080"

@@ -1,0 +1,29 @@
+# external-postgres: single-host with your Postgres (managed service, existing cluster). KeyConnect creates and
+# backs up no database: you provide the databases and roles and take the backups.
+[setup]
+name = "external-postgres"
+modules = [
+  "../_shared/modules/redis",
+  "../_shared/modules/redis-kc",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "../_shared/modules/edge-caddy",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
+KEYCONNECT_VERSION = "0.0.0"
+
+[slots]
+# Your Postgres: databases, owner roles and grants as in docs/deploy.md "Your Postgres". Passwords come from .env.
+# TLS: libpq parameters stay in the URL (sslmode=verify-full&sslrootcert=... needs the CA inside the containers).
+"db.keyconnect.url" = "postgresql://keyconnect:${PG_PASSWORD_KEYCONNECT}@db.corp.internal:5432/keyconnect?sslmode=require"
+"db.litellm.url" = "postgresql://litellm:${PG_PASSWORD_LITELLM}@db.corp.internal:5432/litellm?sslmode=require"
+"db.litellm_spend.url" = "postgresql://litellm_spend_ro:${PG_PASSWORD_LITELLM_SPEND_RO}@db.corp.internal:5432/litellm?sslmode=require"
+"db.keycloak.jdbc_url" = "jdbc:postgresql://db.corp.internal:5432/keycloak?sslmode=require"

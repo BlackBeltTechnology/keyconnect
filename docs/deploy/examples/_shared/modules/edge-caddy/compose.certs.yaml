@@ -1,0 +1,5 @@
+services:
+  proxy:
+    volumes:
+      - ${KEYCONNECT_TLS_CERT:?}:/certs/cert.pem:ro
+      - ${KEYCONNECT_TLS_KEY:?}:/certs/key.pem:ro

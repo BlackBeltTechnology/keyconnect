@@ -13,7 +13,7 @@ import httpx
 import kc_test_containers as kct
 import pytest
 import redis
-from kcstack import COMPOSE, FAKE, FAKE_INTERNAL, LITELLM, PROJECT, PROXY, REDIS_KC_PORT, ROOT
+from kcstack import FAKE, FAKE_INTERNAL, LITELLM, PROJECT, PROXY, REDIS_KC_PORT, ROOT, STACK_DOWN, STACK_UP
 
 
 def _env() -> dict[str, str]:
@@ -46,11 +46,11 @@ def stack():
             "ops/test-stack.sh N up -d --wait --build; then run with KC_STACK_UP=1. "
             "Or KC_STACK_START=1 to let the session start (and remove) it."
         )
-    down = [*COMPOSE, "down", "-v", "--remove-orphans"]
+    down = STACK_DOWN
     keep = os.environ.get("KC_STACK_KEEP") == "1"
     if not keep:
         kct.on_exit(down)
-    subprocess.run([*COMPOSE, "up", "-d", "--wait", "--build"], check=True, cwd=ROOT)
+    subprocess.run(STACK_UP, check=True, cwd=ROOT)
     yield _env()
     if not keep:
         kct.cleanup(down)

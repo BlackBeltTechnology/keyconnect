@@ -1,4 +1,5 @@
-"""L2 probes of the shipped Caddyfile in a throwaway `caddy` container whose upstreams do not exist (security review
+"""L2 probes of the edge module's Caddyfile (docs/deploy/examples/_shared/modules/edge-caddy) in a throwaway
+`caddy` container whose upstreams do not exist (security review
 14.2): every proxied request fails with 502, so Caddy writes its `http.log.error` line next to the access line.
 
 M1: neither log carries a query string or any key header LiteLLM accepts (Authorization, x-api-key,
@@ -28,6 +29,20 @@ UPSTREAM_FAILED = (502, 503)
 pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker")
 
 
+EDGE = ROOT / "docs/deploy/examples/_shared/modules/edge-caddy"  # the edge module's Caddyfile, as deployed
+# upstreams that do not exist on the probe's network: every proxied request fails with 502
+UPSTREAMS = [
+    a
+    for k, v in {
+        "KEYCONNECT_API_UPSTREAM": "keyconnect-api:8000",
+        "KEYCONNECT_LITELLM_UPSTREAMS": "litellm:4000",
+        "KEYCONNECT_LITELLM_ADMIN_UPSTREAM": "litellm:4000",
+        "KEYCONNECT_KEYCLOAK_UPSTREAM": "keycloak:8080",
+    }.items()
+    for a in ("-e", f"{k}={v}")
+]
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -40,8 +55,10 @@ def caddy():
     subprocess.run(
         [
             "docker", "run", "--rm", "-d", *kct.owned(), "--name", name, "-p", f"127.0.0.1:{port}:80",
-            "-e", f"KEYCONNECT_DOMAIN={HOST}", "-e", "KEYCONNECT_HTTP_PORT=80",
-            "-v", f"{ROOT}/ops/caddy/Caddyfile:/etc/caddy/Caddyfile:ro", IMAGE,
+            "-e", f"KC_SITE_MAIN=http://{HOST}", "-e", f"KC_SITE_LITELLM_ADMIN=http://gateway.{HOST}",
+            "-e", f"KC_SITE_KC_ADMIN=http://kcadmin.{HOST}", *UPSTREAMS,
+            "-v", f"{EDGE}/Caddyfile:/etc/caddy/Caddyfile:ro",
+            "-v", f"{ROOT}/docs/deploy/examples/_shared/caddy/keyconnect.caddy:/etc/caddy/keyconnect.caddy:ro", IMAGE,
         ],
         check=True,
         capture_output=True,

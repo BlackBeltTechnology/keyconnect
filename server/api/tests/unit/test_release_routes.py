@@ -136,11 +136,11 @@ def test_downloads_lists_the_server_bundle_and_the_offline_image_sets(env):
     assert bundle["url"].startswith(f"https://kc.test/downloads/{V}/{BUNDLE}?expires=") and "&sig=" in bundle["url"]
     assert bundle["size_bytes"] == 6 and len(bundle["sha256"]) == 64
     assert f"/downloads/{V}/{BUNDLE}.asc?" in bundle["signature_url"]
-    assert "install.sh" in bundle["install"] and BUNDLE in bundle["install"]
+    assert BUNDLE in bundle["install"] and "deploy.sh" in bundle["install"] and "install.sh" not in bundle["install"]
     base = "https://github.com/o/r/releases/download/v0.9.0"
     assert amd64["url"] == f"{base}/keyconnect-server-images-{V}-amd64.tar.gz"
     assert amd64["signature_url"] == f"{amd64['url']}.asc"
-    assert amd64["size_bytes"] is None and amd64["sha256"] == "" and "install.sh" in amd64["install"]
+    assert amd64["size_bytes"] is None and amd64["sha256"] == "" and "KEYCONNECT_OFFLINE_IMAGES" in amd64["install"]
     assert client.get(_path(bundle["url"])).content == b"server"
 
 

@@ -1,0 +1,10 @@
+services:
+  model-map-init:
+    image: ${KEYCONNECT_REGISTRY:?}/keyconnect-litellm:${KEYCONNECT_IMAGE_TAG:-${KEYCONNECT_VERSION:?}}
+    entrypoint: ["/app/.venv/bin/python", "-m", "keyconnect_plugin.servedmap", "/model-map"]
+    command: []
+    volumes:
+      - model-map:/model-map
+    restart: "no"
+volumes:
+  model-map:

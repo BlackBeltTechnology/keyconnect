@@ -47,7 +47,9 @@ FIXTURE = {
     "client/package-lock.json": NPM_LOCK.format(name="keyconnect-desktop"),
     "server/web/package.json": NPM.format(name="keyconnect-web"),
     "server/web/package-lock.json": NPM_LOCK.format(name="keyconnect-web"),
-    "ops/.env.example": "COMPOSE_FILE=x\nKEYCONNECT_VERSION=0.4.2\n# KEYCONNECT_MIN_APP_VERSION=0.4.2\n",
+    "docs/deploy/examples/single-host/setup.toml": (
+        '[settings]\nKEYCONNECT_VERSION = "0.4.2"\n# KEYCONNECT_MIN_APP_VERSION = "0.4.2"\n'
+    ),
     "pyproject.toml": PYPROJECT.format(name="keyconnect"),
     "server/api/pyproject.toml": PYPROJECT.format(name="keyconnect-api"),
     "server/plugin/pyproject.toml": PYPROJECT.format(name="keyconnect-plugin"),
@@ -168,7 +170,8 @@ def test_every_tracked_file_with_the_current_version_is_covered(tmp_path: Path):
     holders = set()
     for rel in tracked.decode().split("\0"):
         p = ROOT / rel
-        if rel.startswith(".pi/") or not p.is_file():
+        # .pi/ and archived openspec changes are history (they name versions they ran against), not locations
+        if rel.startswith((".pi/", "openspec/changes/archive/")) or not p.is_file():
             continue
         try:
             text = p.read_text(encoding="utf-8")

@@ -3,14 +3,15 @@
 # then the smoke suite. Fails when the previous api is not healthy or a smoke test fails (a contract step that shipped
 # too early, e.g. a dropped column the previous release reads). This build's api is restored on exit.
 # usage: previous-api-compat.sh <previous api image> <previous version> [pytest paths...]
-# Needs the CI/test stack up (`ops/compose.yaml` + `ops/compose.test.yaml`, COMPOSE_PROJECT_NAME for a slot).
+# Needs the CI/test stack up (`ops/test-stack.sh N up`; COMPOSE_PROJECT_NAME of the slot, default slot 0).
 set -euo pipefail
 
 image=${1:?previous api image} version=${2:?previous version}
 shift 2
 [ $# -gt 0 ] || set -- tests/integration/test_stack_smoke.py tests/conformance/test_smoke.py
 root=$(cd "$(dirname "$0")/../.." && pwd)
-compose=(docker compose -f "$root/ops/compose.yaml" -f "$root/ops/compose.test.yaml" --profile replicas)
+slot=${COMPOSE_PROJECT_NAME:-keyconnect-s0}; slot=${slot##*-s}
+compose=("$root/ops/test-stack.sh" "$slot")
 overlay=$(mktemp "${TMPDIR:-/tmp}/kc-previous-api.XXXXXX")
 
 restore() {

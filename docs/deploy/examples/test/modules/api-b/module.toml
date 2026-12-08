@@ -1,0 +1,117 @@
+[module]
+name = "api-b"
+description = "Test only: a second keyconnect-api replica, opt-in (COMPOSE_PROFILES=api-replica); it runs background services too"
+
+[provides]
+"test.api_b.url" = "http://api-b:8000"
+
+[env]
+KEYCONNECT_DATABASE_URL = "${slot:db.keyconnect.migrated}"
+KEYCONNECT_REDIS_URL = "${slot:redis.ledger.url}"
+KEYCLOAK_INTERNAL_URL = "${slot:keycloak.url}/auth"
+KC_REALM_SYNCED = "${slot:keycloak.realm.synced}"
+KC_MODEL_MAP_VOLUME = "${slot:volume.model-map}"
+KC_DOWNLOADS_VOLUME = "${slot:volume.downloads}"
+LITELLM_URL = "${late:litellm.url}"
+LITELLM_REPLICAS_HOST = "${late:litellm.replicas_host}"
+LITELLM_SPEND_DATABASE_URL = "${slot:db.litellm_spend.url}"
+KEYCONNECT_EDGE_PEERS = "${late:edge.peers}"
+[settings.KEYCONNECT_REGISTRY]
+default = "ghcr.io/keyconnect"
+doc = "Registry of the KeyConnect images"
+
+[settings.KEYCONNECT_VERSION]
+required = true
+doc = "KeyConnect release to run"
+
+[settings.KEYCONNECT_IMAGE_TAG]
+default = ""
+doc = "Image tag of the KeyConnect images; empty = KEYCONNECT_VERSION (tests run local builds)"
+
+[settings.LITELLM_MASTER_KEY]
+required = true
+secret = true
+doc = "LiteLLM master key"
+
+[settings.KEYCLOAK_WEB_CLIENT_SECRET]
+required = true
+secret = true
+doc = "Client secret kc-web"
+
+[settings.KEYCLOAK_GATE_CLIENT_SECRET]
+required = true
+secret = true
+doc = "Client secret kc-gate"
+
+[settings.KEYCLOAK_SYNC_CLIENT_SECRET]
+required = true
+secret = true
+doc = "Client secret kc-sync"
+
+[settings.KEYCLOAK_SESSIONS_CLIENT_SECRET]
+required = true
+secret = true
+doc = "Client secret kc-sessions"
+
+[settings.KEYCONNECT_EVENTS_HMAC_SECRET]
+required = true
+secret = true
+doc = "Signs Keycloak events sent to keyconnect-api"
+
+[settings.KEYCONNECT_SESSION_SECRET]
+required = true
+secret = true
+doc = "Web session signing key"
+
+[settings.KEYCONNECT_ENCRYPTION_KEY]
+required = true
+secret = true
+doc = "Encryption key for stored tokens"
+
+[settings.KEYCONNECT_DOWNLOAD_URL_SECRET]
+default = ""
+secret = true
+doc = "Signs 5-minute installer URLs; empty = downloads off"
+
+[settings.KEYCONNECT_TRUSTED_PROXIES]
+default = ""
+doc = "Front proxies (CIDRs) allowed to set X-Forwarded-For"
+
+[settings.KEYCONNECT_MIN_APP_VERSION]
+default = "0.0.0"
+doc = "Desktop apps below it get 426"
+
+[settings.KEYCONNECT_ALERT_WEBHOOK_URL]
+default = ""
+doc = "Operator alerts; empty = logged only"
+
+[settings.KEYCONNECT_CONFIG_DIR]
+default = ""
+doc = "Directory with config.yaml (relative to the setup); empty = built-in defaults"
+[settings.KEYCONNECT_COMPOSE_PROJECT]
+required = true
+doc = "Docker Compose project shared by every module of the setup (network and volume names)"
+
+[settings.KEYCONNECT_PUBLIC_URL]
+required = true
+doc = "URL users open: scheme://host[:port]"
+
+[settings.KEYCONNECT_TLS]
+default = "auto"
+doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
+
+[settings.KEYCONNECT_LITELLM_ADMIN_HOST]
+default = ""
+doc = "LiteLLM admin host; empty = gateway.<public host>"
+
+[settings.KEYCONNECT_KC_ADMIN_HOST]
+default = ""
+doc = "Keycloak admin host; empty = kcadmin.<public host>"
+
+[hooks]
+preflight = "hooks/preflight"
+up = "hooks/up"
+down = "hooks/down"
+status = "hooks/status"
+logs = "hooks/logs"
+export = "hooks/export"

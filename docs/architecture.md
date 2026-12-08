@@ -47,16 +47,16 @@ Task ids: a WP owns its primary group ranges minus the listed exceptions, plus t
 
 | WP | Wave | Tasks owned | Owns (paths) |
 |---|---|---|---|
-| WP-gateway | 1 | 3.1-3.96, 4.1-4.32, 7.2-7.3 and group-7 tests not listed elsewhere; extras 10.3 (SSRF guard half), 10.37-10.40, 10.52, 10.82. Not: the 3.x exceptions below | `server/plugin/**` (strategy, hooks, output guard, failure classifier, conversation keys, capability table, quota maths, `ledger/lua/*.lua`, `ledger/ops.py`; contracts `ledger/keys.py`, `ledger/client.py`, `events.py`); api `keyauth.py`, `jobs.py`, `outbound.py` (SSRF guard), `catalog/**`, `gateway/**` (reservation reaper, signal-stream consumer, cooldown rehydrate), `routes/models_v1.py`, `routes/count_tokens.py`; `ops/litellm/**`, `ops/compose.spike-*.yaml`; `tests/conformance/**`, `tests/spikes/**`, `tests/integration/fake_provider/**`, `tests/integration/test_gateway_*.py` |
+| WP-gateway | 1 | 3.1-3.96, 4.1-4.32, 7.2-7.3 and group-7 tests not listed elsewhere; extras 10.3 (SSRF guard half), 10.37-10.40, 10.52, 10.82. Not: the 3.x exceptions below | `server/plugin/**` (strategy, hooks, output guard, failure classifier, conversation keys, capability table, quota maths, `ledger/lua/*.lua`, `ledger/ops.py`; contracts `ledger/keys.py`, `ledger/client.py`, `events.py`); api `keyauth.py`, `jobs.py`, `outbound.py` (SSRF guard), `catalog/**`, `gateway/**` (reservation reaper, signal-stream consumer, cooldown rehydrate), `routes/models_v1.py`, `routes/count_tokens.py`; `ops/litellm/**`, `tests/spikes/` (retired spike stacks: archive); `tests/conformance/**`, `tests/spikes/**`, `tests/integration/fake_provider/**`, `tests/integration/test_gateway_*.py` |
 | WP-sync | 1 | 5.1-5.4, 5.6-5.101 (identity, litellm-admin tests); extras 3.29, 3.31-3.35, 3.85-3.87. Not: WP-websec and WP-sharing exceptions in group 5 | api `identity/**` (membership store, Keycloak admin client, 5-minute sync, event handling, redis-kc mirror of users/groups/rules), `litellm_admin/**` (management client, teams, keys, admin seats, reconcile, write log, model group guard), `audit.py`, `routes/web/keys.py`, `routes/keycloak_events.py`; `ops/keycloak/Dockerfile`, `ops/keycloak/realm/**`, `ops/keycloak/spi/**` (Java `keyconnect-events`); `tests/integration/test_sync_*.py` |
 | WP-theme | 1 | 10.4; extras 10.23, 10.24, 10.58, 10.62, 11.26-11.28, 11.43 | `ops/keycloak/theme/keyconnect/**`; `tests/e2e/theme.spec.ts` |
 | WP-web | 1 | 11.1-11.42 except the WP-theme ids | `server/web/**`; `tests/e2e/**` except `theme.spec.ts` |
 | WP-accounts | 2 | 6.1-6.58, 7.1; extras 3.27, 3.36-3.40, 3.52, 7.4, 7.13, 7.40, 7.58 | api `accounts/**` (provider definitions as data `accounts/providers/*.json`, OAuth + PKCE, device code, token crypto, refresh and keep-alive, quota fetchers, deployment writes, allow-lists), `routes/app/accounts.py`, `routes/web/accounts.py`; `tests/integration/test_accounts_*.py` |
 | WP-sharing | 2 | 8.1-8.48; extras 5.14, 5.86, 7.5, 7.6, 7.36-7.39, 7.51 | api `sharing/**` (asks, gifts, queue, sharing settings, clamps, `sharing/notify.py` outbox), `routes/app/sharing.py`, `routes/app/events.py`; `tests/integration/test_sharing_*.py` |
 | WP-kpi | 2 | 9.1-9.51; consumer half of 3.5 (ticks 3.5, 3.30, 3.84 once both halves land) | api `kpi/**` (request-stream consumer, queries, buckets, Artificial Analysis fetch and id map, 90-day purge), `routes/kpi.py`; `tests/integration/test_kpi_*.py` |
-| WP-websec | 2 | 10.1-10.82 except WP-gateway, WP-theme and WP-desktop ids; extras 3.57, 5.5, 5.7-5.11, 5.15, 5.60, 5.61, 5.68-5.73, 5.75 | api `app.py`, `errors.py`, `auth.py`, `security/**` (sessions, OIDC, CSRF, bearer check, 426 check, rate limits, headers middleware, log scrubbing, operator alerts), `routes/__init__.py`, `routes/common.py`, `routes/public.py`, `routes/web_auth.py`, `routes/internal_authz.py`, `routes/web/__init__.py`, `routes/web/me.py`, `routes/app/__init__.py`, `routes/app/session.py`; `ops/caddy/**`; `tests/integration/test_websec_*.py` |
+| WP-websec | 2 | 10.1-10.82 except WP-gateway, WP-theme and WP-desktop ids; extras 3.57, 5.5, 5.7-5.11, 5.15, 5.60, 5.61, 5.68-5.73, 5.75 | api `app.py`, `errors.py`, `auth.py`, `security/**` (sessions, OIDC, CSRF, bearer check, 426 check, rate limits, headers middleware, log scrubbing, operator alerts), `routes/__init__.py`, `routes/common.py`, `routes/public.py`, `routes/web_auth.py`, `routes/internal_authz.py`, `routes/web/__init__.py`, `routes/web/me.py`, `routes/app/__init__.py`, `routes/app/session.py`; `docs/deploy/examples/_shared/caddy/**`, `docs/deploy/examples/*/modules/edge-*/**`; `tests/integration/test_websec_*.py` |
 | WP-desktop | 2 | 12.1-12.75; extras 10.30, 10.31, 10.68 | `client/**` |
-| WP-release | 3 | 13.1-13.52, 14.1-14.2; extras 3.9, 3.10, 3.58, 3.59, 3.69, 3.93 | api `__init__.py`, `settings.py`, `openapi.py`, `db/__init__.py`, `db/migrate.py`, `routes/releases.py`; `ops/compose*.yaml` (except spikes), `ops/api/**`, `ops/backup/**`, `ops/postgres/**`, `ops/dev-env.sh`, `ops/test-stack.sh`, `ops/upgrade.sh`, `ops/restore-check.sh`, `ops/.env.example`; `.github/**`; `tests/release/**`; `README.md`, `docs/deploy.md`, this file |
+| WP-release | 3 | 13.1-13.52, 14.1-14.2; extras 3.9, 3.10, 3.58, 3.59, 3.69, 3.93 | api `__init__.py`, `settings.py`, `openapi.py`, `db/__init__.py`, `db/migrate.py`, `routes/releases.py`; `docs/deploy/examples/**`, `ops/deploy/**`, `ops/deploy.sh` (except spikes), `ops/api/**`, `ops/backup/**`, `ops/postgres/**`, `ops/dev-env.sh`, `ops/test-stack.sh`, `ops/upgrade.sh`/`ops/install.sh` (stubs), `ops/restore-check.sh`; `.github/**`; `tests/release/**`; `README.md`, `docs/deploy.md`, this file |
 
 All api paths are under `server/api/src/keyconnect_api/`. Tests live beside their code
 (`server/*/tests/unit/test_<area>_*.py`) and in `tests/integration/test_<wp>_*.py`.
@@ -71,8 +71,8 @@ All api paths are under `server/api/src/keyconnect_api/`. Tests live beside thei
 | `server/api/openapi.json` | generated | Any WP that changes a route regenerates it in the same commit (`uv run python -m keyconnect_api.openapi`); on a merge conflict regenerate. A breaking change under `/api/app/*` needs WP-desktop's sign-off. |
 | `settings.py` | WP-release | Append a field in your WP's block plus a row in section 4.5 (test-enforced). |
 | `pyproject.toml` (root and `server/*`), `uv.lock` | WP-release | Add the dependency to your package's `pyproject.toml`, run `uv lock && uv sync --all-packages --all-groups`; on a lock conflict take either side and re-run `uv lock`. |
-| `ops/compose.yaml`, `ops/compose.test.yaml`, `ops/dev-env.sh` | WP-release | Append-only: new environment lines, new secrets in `dev-env.sh`, new services or volumes for your WP. Never change another WP's lines. Built images are tagged `keyconnect/<svc>:${KC_IMAGE_TAG:-dev}` (also every service reusing one: migrate, model-map-init, fake-provider, litellm-b, api-b, test overlays); `ops/test-stack.sh env N` exports `KC_IMAGE_TAG=sN`, so one slot's `--build` never replaces another slot's images. Tests and overlays name images by that tag (`kcstack.IMAGE_TAG`), never a literal `:dev`. |
-| `ops/caddy/Caddyfile` | WP-websec | Ask WP-websec; WP-gateway's `/v1` matchers already exist. |
+| `docs/deploy/examples/_shared/modules/`, `docs/deploy/examples/test/`, `ops/dev-env.sh` | WP-release | Append-only: new environment lines, new secrets in `dev-env.sh`, new services or volumes for your WP. Never change another WP's lines. Built images are tagged `keyconnect/<svc>:${KC_IMAGE_TAG:-dev}` (also every service reusing one: migrate, model-map-init, fake-provider, litellm-b, api-b, test overlays); `ops/test-stack.sh env N` exports `KC_IMAGE_TAG=sN`, so one slot's `--build` never replaces another slot's images. Tests and overlays name images by that tag (`kcstack.IMAGE_TAG`), never a literal `:dev`. |
+| `docs/deploy/examples/_shared/caddy/keyconnect.caddy` (+ the edge modules' Caddyfile, nginx and Traefik configs) | WP-websec | Ask WP-websec; WP-gateway's `/v1` matchers already exist. |
 | `ops/keycloak/Dockerfile` | WP-sync | Reserved lines for WP-theme: `COPY ops/keycloak/theme/keyconnect /opt/keycloak/themes/keyconnect` before `kc.sh build`. |
 | `ops/postgres/init-databases.sh` | WP-release | WP-kpi (spend read-only role) and WP-websec (audit purge role) send the SQL to WP-release. |
 | `tests/integration/kcfixtures.py`, `kcstack.py`, `conftest.py` | WP-gateway | Append fixtures; never change an existing fixture's behaviour. |
@@ -175,7 +175,10 @@ fail at use (`Settings.require`). keyconnect-api reads:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `KEYCONNECT_DOMAIN` | `keyconnect.example.com` | Main host; admin hosts `gateway.` and `kcadmin.` |
+| `KEYCONNECT_DOMAIN` | `keyconnect.example.com` | Main host when `KEYCONNECT_PUBLIC_URL` is unset |
+| `KEYCONNECT_PUBLIC_URL` | derived | Public URL (scheme, host, port) of the main host; issuer, cookies, links, admin origins. Unset: from domain + deprecated `KEYCONNECT_HTTP_PORT`/`KEYCONNECT_HTTPS_PORT` |
+| `KEYCONNECT_LITELLM_ADMIN_HOST` | `gateway.<host>` | LiteLLM admin hostname |
+| `KEYCONNECT_KC_ADMIN_HOST` | `kcadmin.<host>` | Keycloak admin hostname |
 | `KEYCONNECT_HTTP_PORT` | unset | Dev only: plain HTTP port |
 | `KEYCONNECT_HTTPS_PORT` | 443 | Public HTTPS port; not 443 only for local staging (`ops/staging.sh`) |
 | `KEYCONNECT_VERSION` | `dev` | Release version (installers, updates) |
@@ -184,14 +187,14 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_DOWNLOADS_DIR` | `/downloads` | Installers and update files volume |
 | `KEYCONNECT_CONFIG_FILE` | `/etc/keyconnect/config.yaml` | Git-managed config: realm default sharing rules, `catalog.acceptNext`, `compat.claudeCode` |
 | `KEYCONNECT_DATABASE_URL` | secret | `postgresql://` URL of the keyconnect database |
-| `KEYCONNECT_REDIS_URL` | `redis://redis-kc:6379/0` | redis-kc |
+| `KEYCONNECT_REDIS_URL` | required | redis-kc URL (no default; start fails without it) |
 | `KEYCONNECT_TEST_CLOCK` | `false` | Tests only: test clock |
-| `LITELLM_URL` | `http://litellm:4000` | LiteLLM management API |
-| `LITELLM_REPLICAS_HOST` | `litellm` | DNS name resolving to every LiteLLM replica |
+| `LITELLM_URL` | required | LiteLLM management API (no default) |
+| `LITELLM_REPLICAS_HOST` | required | DNS name resolving to every LiteLLM replica (no default) |
 | `LITELLM_MASTER_KEY` | secret | LiteLLM master key (litellm and keyconnect-api only) |
 | `LITELLM_SPEND_DATABASE_URL` | secret | Read-only role on LiteLLM spend tables |
 | `KEYCONNECT_MODEL_MAP_DIR` | `/model-map` | Base cost map volume keyed by LiteLLM digest |
-| `KEYCLOAK_INTERNAL_URL` | `http://keycloak:8080/auth` | Keycloak on the compose network |
+| `KEYCLOAK_INTERNAL_URL` | required | Keycloak internal URL incl. `/auth` (no default) |
 | `KEYCLOAK_REALM` | `keyconnect` | Realm |
 | `KEYCLOAK_WEB_CLIENT_ID` | `kc-web` | BFF client |
 | `KEYCLOAK_WEB_CLIENT_SECRET` | secret | |
@@ -206,6 +209,8 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_SESSION_SECRET` | secret | Session id and CSRF HMAC |
 | `KEYCONNECT_DOWNLOAD_URL_SECRET` | secret | Signed installer URLs |
 | `KEYCONNECT_HSTS_PRELOAD` | `false` | HSTS preload (operator choice) |
+| `KEYCONNECT_EDGE_PEERS` | empty | Hostnames or CIDRs of the KeyConnect edge; `X-Forwarded-For` read only from it or a trusted proxy |
+| `KEYCONNECT_TRUSTED_PROXIES` | empty | CIDRs of the operator's front proxies; client IP = right-most chain address that is neither |
 | `KEYCONNECT_RATELIMIT_SIGNIN_PER_MIN` | `10` | Per IP |
 | `KEYCONNECT_RATELIMIT_API_PER_MIN` | `120` | Per user |
 | `KEYCONNECT_RATELIMIT_KEYS_PER_HOUR` | `10` | Per user |

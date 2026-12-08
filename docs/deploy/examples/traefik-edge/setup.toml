@@ -1,0 +1,24 @@
+# traefik-edge: Traefik itself implements the KeyConnect edge contract (no bundled Caddy). Traefik 3.8+, ACME,
+# ports 80/443.
+[setup]
+name = "traefik-edge"
+modules = [
+  "../_shared/modules/postgres",
+  "../_shared/modules/redis",
+  "../_shared/modules/redis-kc",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "modules/edge-traefik",
+  "../_shared/modules/backup",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
+KEYCONNECT_ACME_EMAIL = "admin@example.com"            # Let's Encrypt account
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
+KEYCONNECT_VERSION = "0.0.0"                         # the release you run

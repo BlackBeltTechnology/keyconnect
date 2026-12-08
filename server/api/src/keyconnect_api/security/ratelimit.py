@@ -6,9 +6,10 @@ user per hour; on the API-key routes (`keyauth`) `key` per key hash, `keyip` per
 keys looked up) per client IP, each per minute; `logins` (sign-in starts, subject `all`) per 10 minutes for the
 whole deployment, which bounds the 10-minute login records in redis-kc; limits from settings
 (operator-configurable). Over the limit: 429 with `Retry-After`, and the request has no effect (checked before
-the handler). Client IP: `X-Forwarded-For` only when the TCP peer is Caddy (`proxy` on the compose network),
-else the peer address; `ClientIP` applies it to every request (logs). `keyauth` counts with its own redis-kc
-connection and the wall clock (`count`/`check`).
+the handler). Client IP: `X-Forwarded-For` only when the TCP peer is the edge (`KEYCONNECT_EDGE_PEERS`, hostnames
+re-resolved every 60 s, or CIDRs) or a trusted proxy (`KEYCONNECT_TRUSTED_PROXIES`); the client is the right-most
+chain address that is neither, else the peer address; `ClientIP` applies it to every request (logs). `keyauth`
+counts with its own redis-kc connection and the wall clock (`count`/`check`).
 """
 
 import ipaddress
@@ -23,11 +24,12 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ..errors import rate_limited
 from ..settings import Settings
+from ..settings import load as load_settings
 from .runtime import Runtime
 
 WINDOWS = {"signin": 60, "api": 60, "keys": 3600, "key": 60, "keyip": 60, "keyfail": 60, "logins": 600}
-PROXY_HOST = "proxy"
-_proxy: dict[str, object] = {"ips": frozenset(), "at": 0.0}
+Net = ipaddress.IPv4Network | ipaddress.IPv6Network
+_trust: dict[str, object] = {"nets": (), "at": None}
 # KEYS[1] counter; ARGV now, window, ttl -> {start, count} after counting this request
 _HIT = """
 local v = redis.call('GET', KEYS[1])
@@ -43,23 +45,46 @@ return {string.format('%.3f', start), count}
 """
 
 
-def _proxy_ips() -> frozenset[str]:
-    if time.monotonic() - float(_proxy["at"]) > 60:  # type: ignore[arg-type]
-        try:
-            ips = frozenset(i[4][0] for i in socket.getaddrinfo(PROXY_HOST, None))
-        except OSError:
-            ips = frozenset()
-        _proxy.update(ips=ips, at=time.monotonic())
-    return _proxy["ips"]  # type: ignore[return-value]
+def reset_trust() -> None:
+    _trust.update(nets=(), at=None)
+
+
+def _nets(entry: str) -> list[Net]:
+    try:
+        return [ipaddress.ip_network(entry, strict=False)]
+    except ValueError:
+        pass
+    try:  # a hostname: every address it resolves to
+        return [ipaddress.ip_network(i[4][0]) for i in socket.getaddrinfo(entry, None)]
+    except OSError:
+        return []
+
+
+def _trusted() -> tuple[Net, ...]:
+    at = _trust["at"]
+    if at is None or time.monotonic() - float(at) > 60:  # type: ignore[arg-type]
+        s = load_settings()
+        entries = [e.strip() for e in f"{s.edge_peers},{s.trusted_proxies}".split(",") if e.strip()]
+        _trust.update(nets=tuple(n for e in entries for n in _nets(e)), at=time.monotonic())
+    return _trust["nets"]  # type: ignore[return-value]
+
+
+def _is_trusted(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, nets: tuple[Net, ...]) -> bool:
+    return any(ip.version == n.version and ip in n for n in nets)
 
 
 def _from_proxy(peer: str, forwarded_for: str) -> str:
-    if peer in _proxy_ips():
-        try:
-            return str(ipaddress.ip_address(forwarded_for.split(",")[-1].strip()))
-        except ValueError:
+    nets = _trusted()
+    try:
+        if not nets or not _is_trusted(ipaddress.ip_address(peer), nets):
             return peer
-    return peer
+        chain = [ipaddress.ip_address(p.strip()) for p in forwarded_for.split(",") if p.strip()]
+    except ValueError:
+        return peer
+    for ip in reversed(chain):  # right-most address that is neither the edge nor a trusted proxy
+        if not _is_trusted(ip, nets):
+            return str(ip)
+    return str(chain[0]) if chain else peer
 
 
 def client_ip(request: Request) -> str:

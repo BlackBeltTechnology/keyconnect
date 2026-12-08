@@ -1,3 +1,4 @@
-# actionlint 1.7.7 predates the GitHub-hosted Windows ARM64 runner label.
+# actionlint 1.7.7 predates the GitHub-hosted Windows ARM64 runner label. keyconnect-server: deploy.yml `apply`,
+# a self-hosted runner on the server (inert until configured).
 self-hosted-runner:
-  labels: [windows-11-arm]
+  labels: [windows-11-arm, keyconnect-server]

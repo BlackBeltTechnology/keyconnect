@@ -63,7 +63,7 @@ LOCATIONS: list[tuple[str, str, int, bool]] = [
     ("client/package-lock.json", _npm_lock("keyconnect-desktop"), 2, False),
     ("server/web/package.json", JSON_TOP, 1, False),
     ("server/web/package-lock.json", _npm_lock("keyconnect-web"), 2, False),
-    ("ops/.env.example", r"(?m)(^KEYCONNECT_VERSION=)(\S*)()$", 1, False),
+    ("docs/deploy/examples/single-host/setup.toml", r'(?m)(^KEYCONNECT_VERSION = ")([^"]*)(")', 1, False),
     ("pyproject.toml", _toml_section("project"), 1, True),
     ("server/api/pyproject.toml", _toml_section("project"), 1, True),
     ("server/plugin/pyproject.toml", _toml_section("project"), 1, True),

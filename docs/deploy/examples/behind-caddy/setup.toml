@@ -1,0 +1,28 @@
+# behind-caddy: your own Caddy already owns 443 (other sites on the host). The bundled Caddy applies the KeyConnect
+# route rules on plain HTTP behind it, on your Caddy's Docker network.
+[setup]
+name = "behind-caddy"
+modules = [
+  "../_shared/modules/postgres",
+  "../_shared/modules/redis",
+  "../_shared/modules/redis-kc",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "../_shared/modules/edge-caddy",
+  "../_shared/modules/backup",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
+KEYCONNECT_TLS = "off"                                 # your Caddy ends TLS
+KEYCONNECT_EDGE_BIND_HTTP = ""
+KEYCONNECT_EDGE_BIND_HTTPS = ""
+KEYCONNECT_EDGE_NETWORK = "caddy"                      # the Docker network your Caddy runs on
+KEYCONNECT_TRUSTED_PROXIES = "172.30.1.0/24"           # that network's subnet
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
+KEYCONNECT_VERSION = "0.0.0"                         # the release you run

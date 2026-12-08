@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs `up` through the shared compose hook, then (KEYCONNECT_TLS=internal with KEYCONNECT_VERIFY_CA set) copies
+# the edge's internal root CA to KEYCONNECT_VERIFY_CA (relative to the setup): verify trusts it, and you can
+# import it into a browser.
+set -eu
+"$KC_DEPLOY_MODULE_DIR/../../lib/compose-hook" "$@"
+if [ "${KEYCONNECT_TLS:-}" = internal ] && [ -n "${KEYCONNECT_VERIFY_CA:-}" ]; then
+  case "$KEYCONNECT_VERIFY_CA" in /*) ca=$KEYCONNECT_VERIFY_CA ;; *) ca=$KC_DEPLOY_SETUP_DIR/$KEYCONNECT_VERIFY_CA ;; esac
+  i=0
+  until docker cp "$KEYCONNECT_COMPOSE_PROJECT-proxy-1:/data/caddy/pki/authorities/local/root.crt" "$ca" 2> /dev/null; do
+    i=$((i + 1))
+    if [ "$i" -ge 30 ]; then echo "edge: no internal CA in the proxy after 30 s" >&2; exit 1; fi
+    sleep 1
+  done
+fi

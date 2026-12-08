@@ -1,0 +1,7 @@
+services:
+  litellm:
+    environment: { KEYCONNECT_TEST_CLOCK: "1" }
+    ports: ["127.0.0.1:${KC_PORT_LITELLM_A:-14000}:4000"]
+    networks:  # a name for replica a alone ("litellm" also names litellm-b)
+      default:
+        aliases: [litellm-a]

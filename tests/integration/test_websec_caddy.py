@@ -1,6 +1,9 @@
-"""L2 Caddy route classes and admin hosts (web-security, litellm-admin): internal paths, encoded slashes,
-LiteLLM management paths, `/auth/admin`, forward_auth on the admin hosts, query-free access logs.
+"""L2 Caddy behaviour beyond the edge route contract (web-security, litellm-admin): the admin hosts' gate sign-in
+redirect, query-free access logs of the edge and keyconnect-api, count_tokens refused before its body is read.
 
+Internal paths, encoded slashes, LiteLLM management paths, `/auth/admin`, the exact `/v1` segment, forged gate
+headers and body caps are contract rules: `test_edge_contract.py` runs them through `kcdeploy.verify`
+(modular-server-deployment 5.6), the same code as `deploy.sh verify`.
 Tasks 5.7, 5.69, 5.72 (main-host half), 10.11, 10.16, 10.17, 10.42 (Caddy half).
 """
 
@@ -32,53 +35,6 @@ def raw(method: str, target: str, host: str | None = None, headers: dict | None 
     return r
 
 
-@pytest.mark.parametrize("host", [None, GW, KA])
-def test_internal_paths_are_404_on_every_host(stack, host):
-    """E373 (10.16), X127 (5.69)."""
-    for target in ("/internal/authz", "/internal/keycloak-events", "/internal/model-cost-map.json"):
-        assert raw("GET", target, host).status == 404, (host, target)
-    assert raw("GET", "/api/../internal/authz").status == 404
-
-
-def test_encoded_slashes_only_in_model_ids(stack):
-    """E368 (10.11)."""
-    assert raw("GET", "/api/web/accounts%2fx").status == 400
-    assert raw("GET", "/api/web/accounts%2Fx").status == 400
-    assert raw("POST", "/v1/responses%2F..").status == 400
-    assert raw("GET", "/v1/models/anthropic%2Fclaude-sonnet-4-5").status == 401  # reaches keyconnect-api (no key)
-
-
-def test_keycloak_admin_blocked_and_v1_segment_exact(stack):
-    """E195 (5.7): `/auth/admin*` blocked on the main host; `/v1x/responses` is not a model route."""
-    for target in ("/auth/admin", "/auth/admin/master/console/", "/auth/admin/realms/keyconnect/users"):
-        assert raw("GET", target).status == 404
-    r = raw("POST", "/v1x/responses", headers={"Content-Length": "0"})
-    assert r.status in (404, 405) and r.getheader("x-keyconnect-api")  # keyconnect-api answered, not LiteLLM
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/key/generate",
-        "/model/new",
-        "/team/new",
-        "/user/new",
-        "/reload/model_cost_map",
-        "/config/update",
-        "/global/spend",
-        "/spend/logs",
-        "/ui/",
-        "/login",
-        "/sso/key/generate",
-    ],
-)
-def test_litellm_management_paths_blocked_on_main_host(stack, master_key, path):
-    """X130 (5.72), main-host half: blocked even with the master key."""
-    r = httpx.post(f"{PROXY}{path}", headers={"Authorization": f"Bearer {master_key}"}, json={})
-    assert r.status_code == 404
-    assert "litellm" not in r.text.lower()
-
-
 @pytest.mark.parametrize("host,target", [(GW, "/ui/"), (KA, "/auth/admin/keyconnect/console/")])
 def test_admin_hosts_redirect_to_the_gate_sign_in(stack, host, target):
     """E374 (10.17): no admin session -> the gate sign-in, never the admin site."""
@@ -91,11 +47,6 @@ def test_admin_hosts_redirect_to_the_gate_sign_in(stack, host, target):
     q = {k: v[0] for k, v in parse_qs(urlsplit(start.getheader("location")).query).items()}
     assert q["client_id"] == "kc-gate" and q["acr_values"] == "mfa" and q["max_age"] == "43200"
     assert q["redirect_uri"] == f"http://{host}:{PORT}/api/web/auth/gate/callback"
-
-
-def test_admin_host_forged_user_header_and_cookie_get_no_access(stack):
-    r = raw("GET", "/ui/", GW, {"X-KeyConnect-User": "admin", "Cookie": "__Host-kc-gate=forged"})
-    assert r.status == 302
 
 
 def test_access_log_has_no_query_strings(stack):
@@ -116,13 +67,6 @@ def test_access_log_has_no_query_strings(stack):
 def _chunks(size: int):
     for _ in range(size // (1024 * 1024)):
         yield b"x" * (1024 * 1024)
-
-
-def test_chunked_bodies_over_the_cap_get_413(stack):
-    """Security review 14.2 M2: a body of unknown length (chunked, generated in memory) over the route's cap is
-    refused (Caddy's or keyconnect-api's cap), never parsed."""
-    r = httpx.post(f"{PROXY}/api/web/keys", content=_chunks(2 * 1024 * 1024), timeout=60)
-    assert r.status_code == 413, r.text
 
 
 def test_count_tokens_without_a_key_is_401_before_the_body(stack):

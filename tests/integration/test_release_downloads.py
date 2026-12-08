@@ -115,24 +115,12 @@ def test_426_carries_api_version(user):  # noqa: F811
 
 def test_installers_init_replaces_exactly_one_version(stack):
     """X430 (13.38): a half-copied 0.9.0 directory (killed run, stale file) next to 0.8.0; rerunning the production
-    `installers-init` command leaves exactly the 0.9.0 image set and 0.8.0 unchanged."""
-    env = {**os.environ, "KEYCONNECT_VERSION": "0.9.0", "KEYCONNECT_DOMAIN": "kc.test"}
+    `installers-init` command (its module's) leaves exactly the 0.9.0 image set and 0.8.0 unchanged."""
+    # the production command of the installers-init module (docs/deploy/examples/_shared/modules), for 0.9.0
+    module = ROOT / "docs/deploy/examples/_shared/modules/installers-init/compose.yaml"
+    env = {**os.environ, "KEYCONNECT_VERSION": "0.9.0", "KEYCONNECT_REGISTRY": "registry.invalid"}
     out = subprocess.run(
-        [
-            "docker",
-            "compose",
-            "--project-directory",
-            str(ROOT / "ops"),
-            "--env-file",
-            str(ROOT / "ops/.env.example"),
-            "-f",
-            str(ROOT / "ops/compose.yaml"),
-            "-f",
-            str(ROOT / "ops/compose.prod.yaml"),
-            "config",
-            "--format",
-            "json",
-        ],
+        ["docker", "compose", "-p", "kc-release-test", "-f", str(module), "config", "--format", "json"],
         check=True,
         capture_output=True,
         text=True,

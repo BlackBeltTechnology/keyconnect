@@ -1,0 +1,4 @@
+services:
+  keyconnect-api:
+    volumes:
+      - ${KEYCONNECT_CONFIG_DIR:?}:/etc/keyconnect:ro

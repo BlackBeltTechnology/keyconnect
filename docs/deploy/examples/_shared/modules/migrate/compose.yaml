@@ -1,0 +1,7 @@
+services:
+  migrate:
+    image: ${KEYCONNECT_REGISTRY:?}/keyconnect-api:${KEYCONNECT_IMAGE_TAG:-${KEYCONNECT_VERSION:?}}
+    command: ["/venv/bin/python", "-m", "keyconnect_api.jobs", "migrate"]
+    environment:
+      KEYCONNECT_DATABASE_URL: ${KEYCONNECT_DATABASE_URL:?}
+    restart: "no"

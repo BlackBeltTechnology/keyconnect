@@ -177,7 +177,10 @@ async def test_unknown_kids_refetch_the_jwks_at_most_once_per_30s(monkeypatch):
 
     now = [100.0]
     monkeypatch.setattr(oidc_mod.time, "monotonic", lambda: now[0])
-    o = oidc_mod.OIDC(settings.load({"KEYCONNECT_DOMAIN": "kc.test"}), transport=httpx.MockTransport(certs))
+    o = oidc_mod.OIDC(
+        settings.load({"KEYCONNECT_DOMAIN": "kc.test", "KEYCLOAK_INTERNAL_URL": "http://keycloak:8080/auth"}),
+        transport=httpx.MockTransport(certs),
+    )
     key = RSAKey.generate_key(2048)
     for i in range(5):
         token = jose_jwt.encode({"alg": "RS256", "kid": f"random-{i}"}, {"sub": "x"}, key)

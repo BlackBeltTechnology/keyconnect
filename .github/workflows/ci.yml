@@ -21,8 +21,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
       - run: uv sync --all-packages --all-groups --frozen
-      - run: uv run ruff check server tests
-      - run: uv run ruff format --check server tests
+      - run: uv run ruff check server tests ops/deploy .github/scripts
+      - run: uv run ruff format --check server tests ops/deploy
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch (toolchain pinned in `with`)
         with: { toolchain: "1.100.0", components: "clippy, rustfmt" }
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
       - run: uv sync --all-packages --all-groups --frozen
-      - run: uv run pytest server
+      - run: uv run pytest server ops/deploy
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24 }
       - run: npm ci --prefix server/web && npm test --prefix server/web
@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [l2-0, l2-1, l2-2, l2-3, checks]
+        part: [l2-0, l2-1, l2-2, l2-3, l2-overlays, checks]
     permissions: { contents: read, packages: read }  # WP-release: previous release api image from ghcr
     env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
@@ -98,22 +98,43 @@ jobs:
           ./ops/dev-env.sh
           echo "KC_SECRET_CANARY=kc-canary-$GITHUB_RUN_ID-$(openssl rand -hex 12)" >> ops/.env
       # One retry: an image build step that fetches from a registry (Maven Central for keycloak) can fail transiently.
-      - name: Stack up
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0 (cache token for buildx)
+      - name: Stack up (the test example with deploy.sh, slot 0; ends with verify)
+        env:
+          KC_BUILD_CACHE: gha  # the four images in parallel, from the build cache the parts share
+          # l2-overlays: the tests that need a test-only service (fake OAuth provider, LiteLLM fault proxy, alert
+          # webhook, a third api replica); they skip on a plain slot, so they run here, all overlays at once
+          KC_OVERLAY: >-
+            ${{ matrix.part == 'l2-overlays' && 'tests/integration/accounts_compose.yaml tests/integration/websec_compose.yaml
+            tests/integration/websec_replicas.yaml tests/integration/accounts_replicas.yaml' || '' }}
         run: |
-          up() { docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica up -d --wait --build; }
+          up() { ops/test-stack.sh 0 up --build; }
           up || { sleep 30; up; }
+          ops/test-stack.sh env 0 | sed 's/^export //' | tr ' ' '\n' >> "$GITHUB_ENV"
+          # images are built: later steps (tests, their dependencies) get no build-cache endpoint to write to
+          echo "ACTIONS_CACHE_URL=" >> "$GITHUB_ENV"  # (artifact uploads keep their own token)
       - name: No secret in the built images (layers, environment, history)
         if: matrix.part == 'checks'
         run: >-
           python3 .github/scripts/image_secret_scan.py --env ops/.env --env ops/.backup-identity.txt
-          keyconnect/api:dev keyconnect/litellm:dev keyconnect/keycloak:dev keyconnect/backup:dev
+          keyconnect/api:s0 keyconnect/litellm:s0 keyconnect/keycloak:s0 keyconnect/backup:s0
       - name: L2 integration
         if: startsWith(matrix.part, 'l2-')
         env: { SHARD: "${{ matrix.part }}" }
         run: |
-          mapfile -t files < <(printf "%s\n" tests/integration/test_*.py | awk -v i="${SHARD#l2-}" '(NR - 1) % 4 == i')
+          # overlay files (they name their overlay) run in l2-overlays; the rest in 4 shards (every 4th file)
+          overlay=$(grep -l -E 'accounts_compose|websec_compose|websec_replicas' tests/integration/test_*.py)
+          if [ "$SHARD" = l2-overlays ]; then
+            mapfile -t files <<< "$overlay"
+          else
+            mapfile -t files < <(printf "%s\n" tests/integration/test_*.py | grep -v -x -F -f <(echo "$overlay") \
+              | awk -v i="${SHARD#l2-}" '(NR - 1) % 4 == i')
+          fi
           npm ci --prefix tests/conformance  # pi client for test_release_compat's conformance smoke
-          KC_STACK_UP=1 uv run pytest "${files[@]}" -rfE --durations=20 --junitxml=l2-junit.xml -o faulthandler_timeout=900  # a test stuck 15 min dumps every thread's stack
+          # l2-overlays: the account-refresh timing tests are flaky (also on develop, run-notes.md); one rerun there
+          rerun=(); [ "$SHARD" = l2-overlays ] && rerun=(--reruns 1 --reruns-delay 5)
+          KC_STACK_UP=1 uv run pytest "${files[@]}" "${rerun[@]}" -rfER --durations=20 --junitxml=l2-junit.xml -o faulthandler_timeout=900  # a test stuck 15 min dumps every thread's stack
       # WP-release: LiteLLM hash check against the freshly built litellm image (rest of tests/release runs in `release`).
       - name: Release supply-chain checks on the built images
         if: matrix.part == 'checks'
@@ -142,7 +163,7 @@ jobs:
           npx --prefix tests/e2e playwright install --with-deps chromium
           cd tests/e2e && npx playwright test
       - if: failure()
-        run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas --profile api-replica logs --no-color > stack.log
+        run: ops/test-stack.sh 0 logs --no-color > stack.log
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -151,6 +172,10 @@ jobs:
             stack.log
             l2-junit.xml
             tests/e2e/test-results
+
+  # modular-server-deployment 10.2: every deployment example deployed and verified (docs/deploy/examples).
+  examples:
+    uses: ./.github/workflows/_examples.yml
 
   # WP-release: production compose, operator scripts, release scripts (no stack); actionlint for every workflow.
   release:

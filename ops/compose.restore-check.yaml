@@ -1,5 +1,0 @@
-# Throwaway stack of ops/restore-check.sh: no egress (an internal network), so a restored copy never refreshes
-# provider tokens, posts operator alerts or reaches the internet. proxy and backup are never started.
-networks:
-  default:
-    internal: true

@@ -1,0 +1,9 @@
+services:
+  keyconnect-api:
+    environment:
+      KEYCONNECT_TEST_CLOCK: "1"
+      # the whole suite calls from one IP, P111 hammers one key: the `/v1` key limits are tested at L1
+      KEYCONNECT_RATELIMIT_KEY_PER_MIN: "1000000"
+      KEYCONNECT_RATELIMIT_KEY_IP_PER_MIN: "1000000"
+      KEYCONNECT_RATELIMIT_KEY_FAIL_PER_MIN: "1000000"
+    ports: ["127.0.0.1:${KC_PORT_API:-18000}:8000"]

@@ -13,3 +13,4 @@ playwright-report/
 
 # Local third-party reference docs (never committed)
 docs/vendor/
+/.kc-stack/

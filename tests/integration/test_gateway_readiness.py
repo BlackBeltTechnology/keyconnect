@@ -53,6 +53,15 @@ def chat_via_caddy(key: str, model: str) -> int:
     ).status_code
 
 
+def _signin_ok() -> bool:
+    """The sign-in start (rate limit in redis-kc) answers its redirect."""
+    try:
+        r = httpx.get(f"{PROXY}/api/web/auth/login", follow_redirects=False, timeout=5)
+    except httpx.HTTPError:
+        return False
+    return r.status_code == 302
+
+
 def test_replica_started_without_the_ledger_gets_no_traffic_until_its_first_copy(kc):
     me = kc.user("me", "g")
     kc.account("A", me, "g")  # own account: replica a keeps serving it in degraded mode
@@ -73,6 +82,9 @@ def test_replica_started_without_the_ledger_gets_no_traffic_until_its_first_copy
         assert served_by_b(since) == 0
     finally:
         assert compose("start", "redis-kc").returncode == 0
+        # keyconnect-api's redis pools reconnect on use: wait until a redis-backed route answers again, so the
+        # next test file does not meet a stale connection (CI: a sign-in 500 right after this file)
+        assert wait_until(_signin_ok, timeout=60), "keyconnect-api did not reach redis-kc again"
     t0 = time.monotonic()
     assert wait_until(lambda: ready("litellm-b") == 200, timeout=60)
     print(f"replica b ready {time.monotonic() - t0:.1f} s after redis-kc started")

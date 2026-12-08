@@ -1,0 +1,14 @@
+services:
+  installers-init:
+    # Replaces this version's directory with exactly the release file set (installers, update files + .sig, detached
+    # GPG signatures, SHA256SUMS, GPG public key) from the keyconnect-installers image.
+    image: ${KEYCONNECT_REGISTRY:?}/keyconnect-installers:${KEYCONNECT_IMAGE_TAG:-${KEYCONNECT_VERSION:?}}
+    command:
+      - sh
+      - -c
+      - rm -rf /downloads/${KEYCONNECT_VERSION:?} && mkdir -p /downloads/${KEYCONNECT_VERSION:?} && cp -a /installers/. /downloads/${KEYCONNECT_VERSION:?}/
+    volumes:
+      - downloads:/downloads
+    restart: "no"
+volumes:
+  downloads:

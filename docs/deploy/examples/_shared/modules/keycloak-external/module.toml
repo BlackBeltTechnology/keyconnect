@@ -1,0 +1,41 @@
+[module]
+name = "keycloak-external"
+description = "Checks a Keycloak you run (not started here): KeyConnect's event listener and theme installed, served under /auth"
+
+[provides]
+"keycloak.external.checked" = "${slot:keycloak.url}"
+
+[env]
+KC_KEYCLOAK_URL = "${slot:keycloak.url}"
+
+[settings.KEYCONNECT_REGISTRY]
+default = "ghcr.io/keyconnect"
+doc = "Registry of the KeyConnect images (the check runs in the keyconnect-api image)"
+
+[settings.KEYCONNECT_VERSION]
+required = true
+doc = "KeyConnect release to run"
+
+[settings.KEYCONNECT_IMAGE_TAG]
+default = ""
+doc = "Image tag of the KeyConnect images; empty = KEYCONNECT_VERSION (tests run local builds)"
+
+[settings.KEYCONNECT_COMPOSE_PROJECT]
+required = true
+doc = "Docker Compose project shared by every module of the setup (the check runs on its network)"
+
+[settings.KC_BOOTSTRAP_ADMIN_USERNAME]
+default = "bootstrap-admin"
+doc = "A master-realm admin of your Keycloak (preflight reads its server info)"
+
+[settings.KC_BOOTSTRAP_ADMIN_PASSWORD]
+required = true
+secret = true
+doc = "Its password"
+
+[settings.KEYCONNECT_KEYCLOAK_CA]
+default = ""
+doc = "CA file for your Keycloak's certificate (relative to the setup); empty = system CAs"
+
+[hooks]
+preflight = "hooks/preflight"

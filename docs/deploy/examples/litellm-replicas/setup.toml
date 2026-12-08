@@ -1,0 +1,25 @@
+# litellm-replicas: single-host with two LiteLLM services; the edge balances inference over the ready ones
+# (each gets traffic only while its plugin readiness port answers). Add more as modules/litellm-3, ...
+[setup]
+name = "litellm-replicas"
+modules = [
+  "../_shared/modules/postgres",
+  "../_shared/modules/redis",
+  "../_shared/modules/redis-kc",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "modules/litellm-2",
+  "../_shared/modules/edge-caddy",
+  "../_shared/modules/backup",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
+KEYCONNECT_VERSION = "0.0.0"
+KEYCONNECT_LITELLM_UPSTREAMS = "http://litellm:4000 http://litellm-2:4000"

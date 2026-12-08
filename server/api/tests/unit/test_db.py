@@ -73,3 +73,34 @@ def test_migrate_job_needs_database_url(monkeypatch, capsys):
     monkeypatch.delenv("KEYCONNECT_DATABASE_URL", raising=False)
     assert jobs.main(["migrate"]) == 1
     assert "KEYCONNECT_DATABASE_URL" in capsys.readouterr().err
+
+
+# ---- modular-server-deployment 2.7: the operator's postgresql:// URL passes through whole (TLS parameters)
+
+
+async def _select_one(url: str) -> int:
+    import sqlalchemy as sa
+    from keyconnect_api.db import async_engine
+
+    engine = async_engine(url)
+    try:
+        async with engine.connect() as c:
+            return (await c.execute(sa.text("select 1"))).scalar_one()
+    finally:
+        await engine.dispose()
+
+
+async def test_async_engine_takes_libpq_tls_parameters(pg_url):
+    sep = "&" if "?" in pg_url else "?"
+    assert await _select_one(f"{pg_url}{sep}sslmode=prefer") == 1  # test Postgres has no TLS: prefer falls back
+    assert await _select_one(f"{pg_url}{sep}sslmode=disable&application_name=kc") == 1
+
+
+async def test_tls_required_but_not_offered_names_tls(pg_url):
+    import pytest
+
+    sep = "&" if "?" in pg_url else "?"
+    with pytest.raises(Exception) as e:
+        await _select_one(f"{pg_url}{sep}sslmode=require")
+    assert not isinstance(e.value, TypeError)
+    assert "ssl" in str(e.value).lower() or "SSL" in type(e.value).__name__

@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs check_keycloak.py where KeyConnect runs: in a throwaway container on the setup's Docker network, so
+# keycloak.url resolves exactly as keyconnect-api and Keycloak's clients see it (an internal host such as
+# idp.corp.internal, a service of another compose project on that network, or a public URL). The keyconnect-api
+# image has Python; nothing else is pulled.
+set -eu
+image="${KEYCONNECT_REGISTRY:?}/keyconnect-api:${KEYCONNECT_IMAGE_TAG:-${KEYCONNECT_VERSION:?}}"
+net="${KEYCONNECT_COMPOSE_PROJECT:?}_default"
+docker network inspect "$net" > /dev/null 2>&1 || docker network create "$net" > /dev/null
+set -- -v "$KC_DEPLOY_MODULE_DIR/check_keycloak.py:/check.py:ro"
+ca="${KEYCONNECT_KEYCLOAK_CA:-}"
+if [ -n "$ca" ]; then
+  case "$ca" in /*) ;; *) ca="$KC_DEPLOY_SETUP_DIR/$ca" ;; esac
+  set -- "$@" -v "$ca:/ca.pem:ro" -e KEYCONNECT_KEYCLOAK_CA=/ca.pem
+fi
+pull="--pull=missing"; [ "${KEYCONNECT_OFFLINE:-}" = 1 ] && pull="--pull=never"
+exec docker run --rm "$pull" --network "$net" --entrypoint python3 "$@" \
+  -e KC_KEYCLOAK_URL -e KC_BOOTSTRAP_ADMIN_USERNAME -e KC_BOOTSTRAP_ADMIN_PASSWORD -e KC_DEPLOY_SETUP_DIR=/ \
+  "$image" /check.py

@@ -1,12 +1,22 @@
 # web-security Specification
 
 ## Purpose
-Defines how the KeyConnect web client, desktop app, server API and admin sites are protected: route classes, the Caddy auth gate for admin hosts, Keycloak sign-in with PKCE, server-held sessions and realm values, second factor and step-up for admin hosts, break-glass access, the desktop sign-in and "Open in app" hand-off, per-request authorization, browser hardening, outbound fetch limits, log hygiene, rate limits, audit and operator alerts.
+Defines how the KeyConnect web client, desktop app, server API and admin sites are protected: route classes, the auth gate for admin hosts (keyconnect-api `/internal/authz`, enforced by whatever edge implements the edge route contract), Keycloak sign-in with PKCE, server-held sessions and realm values, second factor and step-up for admin hosts, break-glass access, the desktop sign-in and "Open in app" hand-off, per-request authorization, browser hardening, outbound fetch limits, log hygiene, rate limits, audit and operator alerts.
 
 ## Requirements
 
 ### Requirement: Every route belongs to exactly one route class
-Each route SHALL belong to exactly one class: OIDC login `/api/web/auth/*` (login transaction cookie); browser `/api/web/*` other paths; desktop `/api/app/*`; model `/v1/*`; public (incl. static web client assets); logout token `/api/keycloak/backchannel-logout`; internal `/internal/*`; signed-URL downloads `/downloads/*`. API requests without valid credentials for their class SHALL get 401. `/api/events` SHALL NOT exist. Caddy path matchers SHALL be segment-exact (`/api/*`).
+Each route SHALL belong to exactly one of these classes:
+- OIDC login `/api/web/auth/*` (login transaction cookie);
+- browser `/api/web/*` other paths;
+- desktop `/api/app/*`;
+- model `/v1/*`;
+- public (incl. static web client assets);
+- logout token `/api/keycloak/backchannel-logout`;
+- internal `/internal/*`;
+- signed-URL downloads `/downloads/*`.
+
+API requests without valid credentials for their class SHALL get 401. `/api/events` SHALL NOT exist. The edge's path matchers SHALL be segment-exact (`/api/*`), whatever proxy implements the edge.
 
 #### Scenario: Web page path is not an API route
 - **WHEN** a signed-in browser opens `/api-access`
@@ -47,11 +57,14 @@ Routes under `/api/app/*` SHALL authenticate with a Keycloak bearer access token
 - **THEN** the response is 401
 
 ### Requirement: Model routes use an API key and bypass keyconnect-api
-`/v1/*` routes SHALL authenticate with an API key (checked by LiteLLM, or by keyconnect-api through LiteLLM for its routes). Caddy SHALL forward only the three allowlisted POST `/v1` inference paths to LiteLLM, without `forward_auth`; `POST /v1/messages/count_tokens`, `GET /v1/models` and `GET /v1/models/{id}` go to keyconnect-api; every other `/v1` path or method SHALL get 404 (see gateway-runtime for the allowlist).
+`/v1/*` routes SHALL authenticate with an API key, checked by LiteLLM, or by keyconnect-api through LiteLLM for its routes.
+- **To LiteLLM:** the edge SHALL forward only the three allowlisted POST `/v1` inference paths, without the admin auth gate.
+- **To keyconnect-api:** `POST /v1/messages/count_tokens`, `GET /v1/models` and `GET /v1/models/{id}`.
+- **Everything else:** every other `/v1` path or method SHALL get 404 (see gateway-runtime for the allowlist).
 
 #### Scenario: Inference does not pass through keyconnect-api
 - **WHEN** a client sends `POST /v1/responses` with a valid API key
-- **THEN** Caddy forwards it to LiteLLM and keyconnect-api receives no call for it
+- **THEN** the edge forwards it to LiteLLM and keyconnect-api receives no call for it
 
 #### Scenario: Model list goes to keyconnect-api
 - **WHEN** a client sends `GET /v1/models` with a valid API key
@@ -59,10 +72,10 @@ Routes under `/api/app/*` SHALL authenticate with a Keycloak bearer access token
 
 #### Scenario: Unlisted model path
 - **WHEN** a client sends `POST /v1/files` with a valid API key
-- **THEN** Caddy answers 404 and LiteLLM receives no call
+- **THEN** the edge answers 404 and LiteLLM receives no call
 
 ### Requirement: Encoded slashes are accepted only in model ids
-Caddy SHALL accept `%2F` only inside `/v1/models/{id}`, decoding it to `/`. On every other path a request with an encoded slash SHALL be rejected before routing.
+The edge SHALL accept `%2F` only inside `/v1/models/{id}`, decoding it to `/`. On every other path a request with an encoded slash SHALL be rejected before routing.
 
 #### Scenario: Encoded model id
 - **WHEN** a client sends `GET /v1/models/anthropic%2Fclaude-sonnet-4-5` with a valid API key
@@ -70,7 +83,7 @@ Caddy SHALL accept `%2F` only inside `/v1/models/{id}`, decoding it to `/`. On e
 
 #### Scenario: Encoded slash elsewhere
 - **WHEN** a client requests `/api/web/accounts%2Fx`
-- **THEN** Caddy rejects the request with 400 and keyconnect-api receives no call
+- **THEN** the edge rejects the request with 400 and keyconnect-api receives no call
 
 ### Requirement: Only listed routes are public
 Only `/healthz`, `/api/public/config`, the app update manifest, the update files under `/updates/<version>/` and the static web client assets (which hold no data) SHALL be served without authentication. `/api/public/config` SHALL return the issuer, client ids, `minAppVersion`, API version and feature flags. Every other web page and KeyConnect API route SHALL require a session: an unauthenticated API request gets 401 and an unauthenticated page request is redirected to the Keycloak login.
@@ -121,14 +134,21 @@ Installers on the Desktop app page SHALL be served at `/downloads/<version>/` on
 - **THEN** it is rejected with HTTP 400 and no session ends
 
 ### Requirement: Internal routes are unreachable from outside
-Routes under `/internal/*` SHALL be reachable only on the compose network; Caddy SHALL answer 404 for them on every host.
+Routes under `/internal/*` SHALL be reachable only on the deployment's internal network. The edge SHALL answer 404 for them on every host.
 
 #### Scenario: Auth gate probed from the internet
 - **WHEN** a client requests `https://<domain>/internal/authz`
-- **THEN** Caddy answers 404 and keyconnect-api receives no call
+- **THEN** the edge answers 404 and keyconnect-api receives no call
 
-### Requirement: Caddy forward_auth gates the admin hosts
-Caddy SHALL send every request on `gateway.<domain>` and `kcadmin.<domain>` through `forward_auth` to keyconnect-api `/internal/authz`, and no other host. `<domain>` SHALL serve the web client, `/api`, `/auth` and `/v1`; `gateway.<domain>` the LiteLLM admin site; `kcadmin.<domain>` the Keycloak admin console. `/auth/admin` SHALL be blocked on `<domain>`.
+### Requirement: Edge auth gate guards the admin hosts
+The edge SHALL send every request on the LiteLLM admin host and the Keycloak admin host through an auth check against keyconnect-api `/internal/authz`, and apply it on no other host. It works like Caddy's `forward_auth`, whatever proxy implements the edge. The admin hostnames are settings, with defaults `gateway.<domain>` and `kcadmin.<domain>`.
+
+Hosts SHALL serve:
+- `<domain>`: the web client, `/api`, `/auth` and `/v1`;
+- the LiteLLM admin host: the LiteLLM admin site;
+- the Keycloak admin host: the Keycloak admin console.
+
+`/auth/admin` SHALL be blocked on `<domain>`.
 
 #### Scenario: Keycloak admin console blocked on the main host
 - **WHEN** anyone requests `https://<domain>/auth/admin/master/console`
@@ -137,6 +157,10 @@ Caddy SHALL send every request on `gateway.<domain>` and `kcadmin.<domain>` thro
 #### Scenario: Admin console on its own host
 - **WHEN** an admin with a valid admin-host session opens `https://kcadmin.<domain>/`
 - **THEN** the Keycloak admin console is served and the admin manages people and groups through the `keyconnect-admin` composite role (see identity)
+
+#### Scenario: Gate on any edge
+- **WHEN** the edge is the operator's Traefik and a browser without an admin session opens the LiteLLM admin host
+- **THEN** keyconnect-api `/internal/authz` refuses and LiteLLM receives nothing
 
 ### Requirement: Admin hosts use their own admin session
 `gateway.<domain>` and `kcadmin.<domain>` SHALL use their own host-scoped session from OIDC client `kc-gate`, issued only to a user with the `keyconnect-admin` role, `acr` 2 or higher (Keycloak LoA: password plus fresh OTP or WebAuthn) and an authentication within 12 hours (`max_age`), and living 8 hours. `/internal/authz` SHALL re-check the role and session against the membership store on every request. A member session or `<domain>` cookie SHALL NOT open an admin host.
@@ -181,15 +205,19 @@ After the gate, the LiteLLM admin site SHALL sign the admin in with its own SSO 
 - **THEN** the gate blocks the request and it never reaches LiteLLM
 
 ### Requirement: Break-glass and bootstrap access are documented
-`docs/deploy.md` SHALL document creating the first admin with `kc.sh bootstrap-admin` and reaching the LiteLLM UI with the master key through `docker compose exec` or an SSH tunnel into the container network. The LiteLLM UI SHALL NOT be published on any host port; only ports 80 and 443 SHALL be published.
+`docs/deploy.md` SHALL document two break-glass steps:
+- creating the first admin with `kc.sh bootstrap-admin`;
+- reaching the LiteLLM UI with the master key from inside the deployment's internal network, for example by `docker compose exec` or an SSH tunnel.
+
+The LiteLLM UI SHALL NOT be published on any host port. Only the edge's entry points, as the setup publishes them, SHALL be reachable from outside.
 
 #### Scenario: Gate down
 - **WHEN** keyconnect-api is down and an operator follows the break-glass steps in `docs/deploy.md`
-- **THEN** the operator reaches the LiteLLM UI through an SSH tunnel into the container network
+- **THEN** the operator reaches the LiteLLM UI through an SSH tunnel into the internal network
 
 #### Scenario: Only web ports published
 - **WHEN** the published ports of the running stack are listed
-- **THEN** only ports 80 and 443 are published and no LiteLLM port is among them
+- **THEN** only the edge's ports are published and no LiteLLM port is among them
 
 ### Requirement: Sign-in happens only on Keycloak's themed login page
 Sign-in SHALL be Keycloak's own login page with the KeyConnect theme, served under `/auth` on the same domain. KeyConnect code SHALL never receive passwords or OTP codes and SHALL NOT use the password grant. Keycloak's frame protection SHALL stay on. Brute-force detection, lockout and password policy SHALL be Keycloak's.
@@ -486,19 +514,27 @@ Calls from keyconnect-api to LiteLLM, Keycloak, Redis and the operator alert web
 - **WHEN** code in keyconnect-api tries to call 10.0.0.9, which is on neither allowlist
 - **THEN** the call is refused and logged
 
-### Requirement: Client IP comes from Caddy
-Caddy's `trusted_proxies` SHALL be an operator setting with default none. Caddy SHALL replace any client-sent `X-Forwarded-For` with the client IP it determined, and keyconnect-api SHALL accept that header only from Caddy. The client IP SHALL be used for logs and for rate limits on routes without a signed-in user.
+### Requirement: Client IP comes from the edge
+Trusted proxies SHALL be one operator setting with default none. The edge and keyconnect-api both use it.
+- **Edge:** SHALL remove any `X-Forwarded-For` from a peer outside the trusted ranges. It forwards either the client IP alone or the trusted chain with the trusted peer appended.
+- **keyconnect-api:** SHALL read that header only from the edge or from a peer in the trusted ranges, taking the right-most address that is neither. It SHALL NOT trust a fixed hostname.
+
+The client IP SHALL be used for logs and for rate limits on routes without a signed-in user.
 
 #### Scenario: Spoofed forwarded header
 - **WHEN** a client with the default setting sends `X-Forwarded-For: 1.2.3.4`
 - **THEN** rate limits and logs use the client's actual remote address
 
 #### Scenario: Operator sets a trusted proxy
-- **WHEN** the operator sets `trusted_proxies` to the load balancer's range and a request arrives through it
+- **WHEN** the operator sets trusted proxies to the load balancer's range and a request arrives through it
 - **THEN** the client IP is taken from the forwarded header the load balancer set
 
+#### Scenario: Operator's Traefik in front
+- **WHEN** the operator's Traefik forwards to the KeyConnect edge and its range is in trusted proxies
+- **THEN** two clients behind Traefik are rate-limited separately by their own addresses
+
 ### Requirement: Logs contain no content or secrets
-No service log SHALL contain prompts, completions, OAuth or session tokens, API keys or the LiteLLM master key. Caddy access logs SHALL redact query strings. LiteLLM SHALL run with `store_prompts_in_spend_logs: false` and no verbose body logging. A log-scrubbing test SHALL gate releases.
+No service log SHALL contain prompts, completions, OAuth or session tokens, API keys or the LiteLLM master key. The edge's access and error logs SHALL redact query strings and credential headers, whatever proxy implements the edge. LiteLLM SHALL run with `store_prompts_in_spend_logs: false` and no verbose body logging. A log-scrubbing test SHALL gate releases and run in `verify`.
 
 #### Scenario: Log-scrubbing test
 - **WHEN** the release test sends a request containing the marker prompt "kc-canary-7731" with a known API key and then searches all service logs
@@ -506,7 +542,7 @@ No service log SHALL contain prompts, completions, OAuth or session tokens, API 
 
 #### Scenario: Query string redacted
 - **WHEN** a user downloads an installer through a signed URL
-- **THEN** the Caddy access log line has the path but not the signature or other query values
+- **THEN** no edge log line contains the signature or other query values
 
 #### Scenario: Spend logs hold no prompts
 - **WHEN** a model request completes

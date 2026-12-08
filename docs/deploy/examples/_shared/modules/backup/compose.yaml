@@ -1,0 +1,20 @@
+services:
+  backup:
+    restart: unless-stopped
+    image: ${KEYCONNECT_REGISTRY:?}/keyconnect-backup:${KEYCONNECT_IMAGE_TAG:-${KEYCONNECT_VERSION:?}}
+    environment:
+      PGHOST: ${PGHOST:?}
+      PGPASSWORD: ${PG_PASSWORD_ROOT:?}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?set BACKUP_AGE_RECIPIENT}
+      BACKUP_AT: ${BACKUP_AT:-02:00}
+      KEYCONNECT_ALERT_WEBHOOK_URL: ${KEYCONNECT_ALERT_WEBHOOK_URL:-}
+    volumes:
+      - backups:/backups
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+volumes:
+  backups:

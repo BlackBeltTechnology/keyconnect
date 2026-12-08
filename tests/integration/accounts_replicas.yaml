@@ -1,0 +1,14 @@
+# Accounts view for api-c, the third keyconnect-api replica: only together with websec_replicas.yaml (which defines
+# api-c) and accounts_compose.yaml, in that order (CI part l2-overlays). Every replica runs the background jobs
+# (refresh, delete retries, usage polls), so each must see the fake OAuth provider and the LiteLLM fault proxy.
+services:
+  api-c:
+    environment:
+      SSL_CERT_FILE: /certs/bundle.pem
+      KEYCONNECT_TEST_OUTBOUND_PRIVATE_HOSTS: fake-oauth
+      LITELLM_URL: http://litellm-fault:4000
+    volumes:
+      - fake-oauth-certs:/certs:ro
+    depends_on:
+      fake-oauth: { condition: service_healthy }
+      litellm-fault: { condition: service_healthy }

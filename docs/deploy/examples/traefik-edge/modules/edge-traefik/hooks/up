@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs this hook through the shared compose hook (docs/deploy/examples/_shared/lib/compose-hook).
+exec "$KC_DEPLOY_MODULE_DIR/../../../_shared/lib/compose-hook" "$@"

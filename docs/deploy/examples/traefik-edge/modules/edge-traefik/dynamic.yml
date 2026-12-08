@@ -1,0 +1,48 @@
+# KeyConnect edge route contract on Traefik 3.8 (docs/research/spikes/edge-traefik.md). Go-templated: host names,
+# upstreams and limits come from the container environment (set by the edge-traefik module).
+{{ $main := env "KC_PUBLIC_HOST" }}{{ $llm := env "KC_LITELLM_ADMIN_HOST" }}{{ $kca := env "KC_KC_ADMIN_HOST" }}
+{{ $tls := env "KC_TLS_MODE" }}
+http:
+  middlewares:
+    deny404: {ipAllowList: {sourceRange: ["192.0.2.255/32"], rejectStatusCode: 404}}
+    deny400: {ipAllowList: {sourceRange: ["192.0.2.255/32"], rejectStatusCode: 400}}
+    strip-user: {headers: {customRequestHeaders: {X-KeyConnect-User: ""}}}
+    gate:
+      forwardAuth:
+        address: "{{ env "KC_API_URL" }}/internal/authz"
+        authResponseHeaders: ["X-KeyConnect-User"]
+    cap-default: {buffering: {maxRequestBodyBytes: {{ env "KC_CAP_DEFAULT" }}}}
+    cap-inference: {buffering: {maxRequestBodyBytes: {{ env "KC_CAP_INFERENCE" }}}}
+  routers:
+    dotseg: {rule: "PathRegexp(`(^|/)\\.\\.?(/|$)`)", priority: 1000, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}
+    dblslash: {rule: "PathRegexp(`//`)", priority: 960, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}
+    encslash: {rule: "PathRegexp(`(?i)%2f`) && !PathPrefix(`/v1/models/`)", priority: 950, entryPoints: [websecure], middlewares: [deny400], service: noop@internal, tls: {}}
+    internal: {rule: "PathPrefix(`/internal/`) || Path(`/internal`)", priority: 900, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}
+    count-tokens: {rule: "Host(`{{ $main }}`) && Method(`POST`) && Path(`/v1/messages/count_tokens`)", priority: 600, entryPoints: [websecure], middlewares: [cap-inference], service: api, tls: {}}
+    models: {rule: "Host(`{{ $main }}`) && Method(`GET`) && (Path(`/v1/models`) || PathPrefix(`/v1/models/`))", priority: 600, entryPoints: [websecure], middlewares: [cap-default], service: api, tls: {}}
+    inference: {rule: "Host(`{{ $main }}`) && Method(`POST`) && (Path(`/v1/responses`) || Path(`/v1/chat/completions`) || Path(`/v1/messages`))", priority: 500, entryPoints: [websecure], middlewares: [cap-inference], service: litellm, tls: {}}
+    v1other: {rule: "Host(`{{ $main }}`) && PathPrefix(`/v1/`)", priority: 400, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}
+    management: {rule: "Host(`{{ $main }}`) && (PathRegexp(`^/(key|model|team|user|reload|config|global|spend|sso|v3|fallback|onboarding)/`) || Path(`/ui`) || PathPrefix(`/ui/`) || Path(`/login`) || Path(`/v2/login`) || PathPrefix(`/auth/admin`))", priority: 300, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}
+    keycloak: {rule: "Host(`{{ $main }}`) && PathPrefix(`/auth/`)", priority: 200, entryPoints: [websecure], middlewares: [cap-default], service: keycloak, tls: {}}
+    main: {rule: "Host(`{{ $main }}`)", priority: 1, entryPoints: [websecure], middlewares: [cap-default], service: api, tls: {}}
+    gate-signin: {rule: "(Host(`{{ $llm }}`) || Host(`{{ $kca }}`)) && PathPrefix(`/api/web/auth/gate/`)", priority: 100, entryPoints: [websecure], middlewares: [cap-default], service: api, tls: {}}
+    litellm-admin: {rule: "Host(`{{ $llm }}`)", priority: 10, entryPoints: [websecure], middlewares: [cap-default, strip-user, gate], service: litellm-admin, tls: {}}
+    kc-admin: {rule: "Host(`{{ $kca }}`)", priority: 10, entryPoints: [websecure], middlewares: [cap-default, strip-user, gate], service: keycloak, tls: {}}
+  services:
+    api: {loadBalancer: {servers: [{url: "{{ env "KC_API_URL" }}"}]}}
+    keycloak: {loadBalancer: {servers: [{url: "{{ env "KC_KEYCLOAK_URL" }}"}]}}
+    litellm-admin: {loadBalancer: {servers: [{url: "{{ env "KC_LITELLM_URL" }}"}]}}
+    litellm:
+      loadBalancer:
+        healthCheck: {path: /ready, port: {{ env "KC_READY_PORT" }}, interval: 2s, timeout: 2s}
+        servers:
+{{ range $u := splitList " " (env "KC_LITELLM_URLS") }}{{ if $u }}          - url: "{{ $u }}"
+{{ end }}{{ end }}
+{{ if eq $tls "files" }}
+tls:
+  certificates:
+    - {certFile: /certs/cert.pem, keyFile: /certs/key.pem}
+  stores:
+    default:
+      defaultCertificate: {certFile: /certs/cert.pem, keyFile: /certs/key.pem}
+{{ end }}

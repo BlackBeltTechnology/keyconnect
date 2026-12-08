@@ -1,0 +1,6 @@
+services:
+  litellm:
+    environment:
+      # LiteLLM's trailing-slash 307 (/sso/key/generate/) is built from the request scheme. Production follows it via
+      # http://...:80 -> Caddy's https redirect; staging has no port 80, so uvicorn takes Caddy's X-Forwarded-Proto.
+      FORWARDED_ALLOW_IPS: "*"

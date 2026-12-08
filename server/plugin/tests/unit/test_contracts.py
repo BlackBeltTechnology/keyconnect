@@ -27,8 +27,13 @@ def test_ops_reference_known_keys():
 def test_shared_constants_agree():
     assert keys.test_clock() == clock.OFFSET_KEY
     assert events.REQUEST_STREAM == "kc:stream:requests"
-    assert client.url({}) == client.DEFAULT_URL
     assert client.url({client.URL_ENV: "redis://x:1/0"}) == "redis://x:1/0"
+
+
+def test_ledger_url_has_no_compose_default():
+    """modular-server-deployment: no image falls back to a compose service name."""
+    with pytest.raises(client.MissingLedgerUrl, match=client.URL_ENV):
+        client.url({})
 
 
 def test_request_event_round_trip():
