@@ -65,8 +65,8 @@ def replica_class():
 
 
 def api_replicas() -> list[str]:
-    """Running keyconnect-api services of this stack: `keyconnect-api`, plus `api-b` under the `api-replica`
-    profile (CI runs it). A test that takes "the api" down stops all of them."""
+    """Running keyconnect-api services of this stack: `keyconnect-api`, plus `api-b` (and `api-c` with the websec
+    replicas overlay) under the `api-replica` profile. A test that takes "the api" down stops all of them."""
     out = subprocess.run(
         [
             "docker",
@@ -80,7 +80,7 @@ def api_replicas() -> list[str]:
         text=True,
         check=True,
     ).stdout.split()
-    return [s for s in ("keyconnect-api", "api-b") if s in out]
+    return [s for s in ("keyconnect-api", "api-b", "api-c") if s in out]
 
 
 @contextlib.contextmanager

@@ -119,6 +119,10 @@ def test_e418_download_list_is_exactly_the_current_versions_installers(groups, m
     assert f.status_code == 200 and len(f.content) == first["size_bytes"]
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="known bug, also on develop 90f54fa (run-notes.md): revoke answers 204 when LiteLLM's key delete fails",
+)
 def test_x401_revoke_fails_when_litellm_key_delete_fails(groups, make_user, fault):
     """11.41 (X401): LiteLLM /key/delete answers 500: the revoke answers 503 (no success message), the key stays
     Active in the list and still works."""

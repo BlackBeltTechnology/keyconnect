@@ -4,6 +4,8 @@ overlay (`accounts_compose.yaml`: fake OAuth server, `litellm-fault` proxy recor
 The hourly allow-list check runs the way the worker runs it (`allowlist.check_due` in the keyconnect-api
 container, test clock advanced past the check period), the token refresh with WP-accounts' `_refresh`."""
 
+import pytest
+from kcstack import other_api_replicas_paused
 from test_accounts_logins import _py, admin, ben, fo, group  # noqa: F401  (fixtures)
 from test_accounts_refresh import _claude, _refresh, _state, fault  # noqa: F401  (fixtures)
 from test_websec_bff import user  # noqa: F401  (fixture)
@@ -26,7 +28,15 @@ def _updates(fault, dep: str) -> list[dict]:
     ]
 
 
-def test_e114_allow_list_written_once_per_change(ben, fo, fault, clock):
+@pytest.fixture
+def quiet_replicas():
+    """Only keyconnect-api runs its background checks: api-b/api-c (with the accounts overlay) would check the same
+    account on the same clock advance and write too (each writes once per change; the count is per replica)."""
+    with other_api_replicas_paused():
+        yield
+
+
+def test_e114_allow_list_written_once_per_change(ben, fo, fault, clock, quiet_replicas):
     aid = _claude(ben, fo)
     dep = _state(aid)["deployment_id"]
     fo.post(
@@ -44,7 +54,7 @@ def test_e114_allow_list_written_once_per_change(ben, fo, fault, clock):
     assert len(_updates(fault, dep)) == 1
 
 
-def test_e1008_token_refresh_writes_only_the_token(ben, fo, fault):
+def test_e1008_token_refresh_writes_only_the_token(ben, fo, fault, quiet_replicas):
     aid = _claude(ben, fo)
     dep = _state(aid)["deployment_id"]
     fault.post("/_fault/reset")
