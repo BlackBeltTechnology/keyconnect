@@ -22,8 +22,11 @@ def test_master_key_never_logged_through_failures(kc, master_key):
         compose("restart", "litellm")
         time.sleep(20)  # LiteLLM starts, fails to reach its database, logs whatever it logs
     finally:
-        compose("start", "postgres")
-        compose("up", "-d", "--wait", "postgres", "litellm", "keyconnect-api")
+        # Postgres healthy first; LiteLLM exits when its database is gone at start (the restart policy brings it
+        # back), so restart it once the database answers instead of catching it mid-restart
+        compose("up", "-d", "--wait", "postgres")
+        compose("restart", "litellm")
+        compose("up", "-d", "--wait", "litellm", "keyconnect-api")
     r = httpx.post(
         f"{LITELLM['a']}/config/update",
         headers={"Authorization": f"Bearer {master_key}"},

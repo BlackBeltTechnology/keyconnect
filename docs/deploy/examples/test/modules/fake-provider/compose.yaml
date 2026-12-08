@@ -1,0 +1,11 @@
+services:
+  fake-provider:
+    image: ${KEYCONNECT_REGISTRY:?}/keyconnect-api:${KEYCONNECT_IMAGE_TAG:?}
+    command: ["/venv/bin/uvicorn", "app:app", "--app-dir", "/fake", "--host", "0.0.0.0", "--port", "9000"]
+    volumes:
+      - ../../../../../../tests/integration/fake_provider:/fake:ro
+    ports: ["127.0.0.1:${KC_PORT_FAKE:-19000}:9000"]
+    healthcheck:
+      test: ["CMD", "/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/healthz')"]
+      interval: 3s
+      retries: 20

@@ -1,0 +1,4 @@
+services:
+  backup:
+    volumes: !override
+      - ${KEYCONNECT_BACKUP_PATH:?}:/backups

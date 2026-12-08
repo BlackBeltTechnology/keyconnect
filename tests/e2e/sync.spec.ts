@@ -104,7 +104,10 @@ test("5.65 F302 double-click Revoke, then double-click Revoke key: one dialog, o
 
 // ---- real stack
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const COMPOSE = ["compose", "-f", join(ROOT, "ops/compose.yaml"), "-f", join(ROOT, "ops/compose.test.yaml"), "--profile", "replicas"];
+// the slot's stack (ops/test-stack.sh N): compose over its exported module configs; "--profile replicas" keeps the
+// argument shape (an inactive profile)
+const SLOT = (process.env.COMPOSE_PROJECT_NAME ?? "keyconnect-s0").split("-s").pop();
+const COMPOSE = [join(ROOT, "ops/test-stack.sh"), SLOT, "--profile", "replicas"];
 const RECONCILE = "import asyncio; from keyconnect_api.identity import service; asyncio.run(service.get().reconcile())";
 const LITELLM = `http://127.0.0.1:${process.env.KC_PORT_LITELLM_A ?? "14000"}`;
 
@@ -130,7 +133,7 @@ test("5.63 F108 a key deleted by an admin in LiteLLM is Revoked by reconcile: it
   const del = await request.post(`${LITELLM}/key/delete`, { headers: { Authorization: `Bearer ${masterKey()}` }, data: { keys: [secret] } });
   expect(del.ok()).toBe(true);
   for (let i = 0; i < 2; i++) {
-    execFileSync("docker", [...COMPOSE, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-c", RECONCILE], { cwd: ROOT, stdio: "pipe" });
+    execFileSync(COMPOSE[0], [...COMPOSE.slice(1), "exec", "-T", "keyconnect-api", "/venv/bin/python", "-c", RECONCILE], { cwd: ROOT, stdio: "pipe" });
     await page.reload();
     await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(0);
   }

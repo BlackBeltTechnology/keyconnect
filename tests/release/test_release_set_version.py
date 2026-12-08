@@ -47,7 +47,9 @@ FIXTURE = {
     "client/package-lock.json": NPM_LOCK.format(name="keyconnect-desktop"),
     "server/web/package.json": NPM.format(name="keyconnect-web"),
     "server/web/package-lock.json": NPM_LOCK.format(name="keyconnect-web"),
-    "ops/.env.example": "COMPOSE_FILE=x\nKEYCONNECT_VERSION=0.4.2\n# KEYCONNECT_MIN_APP_VERSION=0.4.2\n",
+    "docs/deploy/examples/single-host/setup.toml": (
+        '[settings]\nKEYCONNECT_VERSION = "0.4.2"\n# KEYCONNECT_MIN_APP_VERSION = "0.4.2"\n'
+    ),
     "pyproject.toml": PYPROJECT.format(name="keyconnect"),
     "server/api/pyproject.toml": PYPROJECT.format(name="keyconnect-api"),
     "server/plugin/pyproject.toml": PYPROJECT.format(name="keyconnect-plugin"),

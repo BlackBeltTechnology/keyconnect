@@ -10,9 +10,9 @@ from datetime import UTC, datetime
 from typing import cast
 
 from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ..db import async_url
+from ..db import async_engine
 from ..db.models import Group, GroupSharingRules, Membership, User
 from . import rules as sharing_rules
 from .groups import GroupState, derive_state
@@ -32,7 +32,7 @@ def sessions() -> async_sessionmaker[AsyncSession]:
         from .. import settings
 
         url = settings.load().require("database_url")
-        made = async_sessionmaker(create_async_engine(async_url(url), pool_pre_ping=True), expire_on_commit=False)
+        made = async_sessionmaker(async_engine(url, pool_pre_ping=True), expire_on_commit=False)
         _state["sessions"] = made
     return made
 

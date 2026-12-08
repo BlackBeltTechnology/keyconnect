@@ -1,0 +1,8 @@
+services:
+  litellm-b:
+    extends: { file: ../../../_shared/modules/litellm/compose.yaml, service: litellm }
+    environment: { KEYCONNECT_TEST_CLOCK: "1" }
+    ports: ["127.0.0.1:${KC_PORT_LITELLM_B:-14001}:4000"]
+    networks:  # compose DNS "litellm" names every replica (model map reload)
+      default:
+        aliases: [litellm]

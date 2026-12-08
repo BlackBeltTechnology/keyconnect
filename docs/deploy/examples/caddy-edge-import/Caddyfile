@@ -1,0 +1,60 @@
+# Your Caddyfile: your global options with the KeyConnect lines, your sites, and the three KeyConnect sites. Site addresses and the TLS mode come from
+# the environment (derived from KEYCONNECT_PUBLIC_URL, KEYCONNECT_TLS and the admin-host settings by
+# _shared/lib/derive.py); the routing rules from keyconnect.caddy. KC_CADDY_SITE_TLS is `tls <cert> <key>` with
+# KEYCONNECT_TLS=files, else empty.
+{
+	admin off
+	# KEYCONNECT_TLS=internal: `local_certs` (Caddy's internal CA, never ACME); otherwise empty
+	{$KC_CADDY_TLS}
+	servers {
+		trusted_proxies static {$KEYCONNECT_TRUSTED_PROXIES:192.0.2.255/32}
+		# right-most untrusted address: a front proxy may append to a client-sent X-Forwarded-For
+		trusted_proxies_strict
+	}
+	# Error log (`http.log.error`, written on every upstream failure) carries the request too: same redaction as
+	# the access log. Caddy allows the global block only first, so the list is written out here; it must equal
+	# keyconnect_log_fields in keyconnect.caddy (tests/release/test_release_caddy_snippet.py).
+	log default {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp \?.*$ ?[redacted]
+				request>headers>Authorization delete
+				request>headers>Proxy-Authorization delete
+				request>headers>Cookie delete
+				request>headers>X-Api-Key delete
+				request>headers>X-Goog-Api-Key delete
+				request>headers>Api-Key delete
+				request>headers>X-Litellm-Api-Key delete
+				request>headers>Ocp-Apim-Subscription-Key delete
+				request>headers>X-Keyconnect-Signature delete
+				request>headers>X-Csrf-Token delete
+				request>headers>Referer delete
+			}
+		}
+	}
+}
+
+import keyconnect.caddy
+
+{$KC_SITE_MAIN} {
+	{$KC_CADDY_SITE_TLS}
+	import keyconnect_main
+}
+
+{$KC_SITE_LITELLM_ADMIN} {
+	{$KC_CADDY_SITE_TLS}
+	import keyconnect_litellm_admin
+}
+
+{$KC_SITE_KC_ADMIN} {
+	{$KC_CADDY_SITE_TLS}
+	import keyconnect_kc_admin
+}
+
+# your other sites stay as they are, e.g.
+# www.example.com {
+# 	root * /srv/www
+# 	file_server
+# }

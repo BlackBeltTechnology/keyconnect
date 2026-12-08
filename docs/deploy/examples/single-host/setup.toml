@@ -1,0 +1,24 @@
+# single-host: everything on one Docker host, the bundled Caddy as edge with automatic HTTPS (ACME) on 80/443.
+# Copy this directory (and ../_shared) next to your secrets, fill .env from .env.example, then:
+#   deploy.sh check setup.toml && deploy.sh up setup.toml
+[setup]
+name = "single-host"
+modules = [
+  "../_shared/modules/postgres",
+  "../_shared/modules/redis",
+  "../_shared/modules/redis-kc",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "../_shared/modules/edge-caddy",
+  "../_shared/modules/backup",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"   # your domain; gateway.<it> and kcadmin.<it> resolve here too
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"                   # volume names: keyconnect_pgdata, ... (as the 0.x stack)
+KEYCONNECT_VERSION = "0.1.8"                                # the release you run (set-version.py stamps it)

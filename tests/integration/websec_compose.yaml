@@ -1,14 +1,12 @@
 # WP-websec L2 overlay (only for the websec alert tests, never in the shared files): a webhook capture and
 # keyconnect-api posting operator alerts to it every 2 s.
-#   eval "$(ops/test-stack.sh env 4)"
-#   docker compose -f ops/compose.yaml -f ops/compose.test.yaml -f tests/integration/websec_compose.yaml \
-#     --profile replicas up -d --wait --build
+#   KC_OVERLAY=tests/integration/websec_compose.yaml ops/test-stack.sh 4 up --build
 services:
   websec-hook:
-    image: keyconnect/api:${KC_IMAGE_TAG:-dev}
+    image: keyconnect/api:${KC_IMAGE_TAG:?}
     command: ["/venv/bin/python", "/fake/websec_hook.py", "9100"]
     volumes:
-      - ../tests/integration:/fake:ro
+      - ${KC_REPO:?}/tests/integration:/fake:ro
     ports: ["127.0.0.1::9100"]  # `docker compose port websec-hook 9100`
     healthcheck:
       test: ["CMD", "/venv/bin/python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9100), 2)"]

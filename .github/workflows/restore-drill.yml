@@ -1,5 +1,6 @@
-# Monthly restore drill (release-deployment "Monthly restore drill"): a CI stack makes a dump with its `backup`
-# service, ops/restore-check.sh restores it into a fresh throwaway stack and runs the startup smoke test.
+# Monthly restore drill (release-deployment "Monthly restore drill"): a CI stack deployed with deploy.sh (the
+# `test` example) makes a dump with its backup module; ops/restore-check.sh restores it into a throwaway copy of
+# the setup and runs the startup smoke test.
 # A failure opens an issue labelled `restore-drill` (the maintainers' alert).
 name: restore-drill
 on:
@@ -17,13 +18,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: ./ops/dev-env.sh
-      - run: docker compose -f ops/compose.yaml up -d --wait --build
-      - name: Dump with the backup service
+      - name: Deploy the test example with deploy.sh (slot 0)
+        run: ops/test-stack.sh 0 up --build
+      - name: Dump with the backup module
         run: |
-          docker compose -f ops/compose.yaml exec -T backup /usr/local/bin/backup.sh now
-          docker compose -f ops/compose.yaml cp backup:/backups ./drill-backups
-      - name: Restore into a fresh stack and smoke test
-        run: ops/restore-check.sh ./drill-backups ops/.backup-identity.txt
+          eval "$(ops/test-stack.sh env 0)"
+          out=$(ops/test-stack.sh 0 exec -T backup /usr/local/bin/backup.sh now | tail -1)
+          ts=$(echo "$out" | sed -n 's/.*backup ok \([0-9TZ]*\).*/\1/p')
+          mkdir -p drill-backups
+          for db in litellm keyconnect keycloak; do docker cp "keyconnect-s0-backup-1:/backups/$db-$ts.dump.age" drill-backups/; done
+      - name: Restore into a throwaway copy of the setup and smoke test
+        run: ops/test-stack.sh 0 restore-check ./drill-backups ops/.backup-identity.txt
 
   alert:
     needs: drill

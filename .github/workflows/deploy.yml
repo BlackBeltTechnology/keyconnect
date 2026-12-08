@@ -1,8 +1,10 @@
 # NOT USED YET. Deployment is manual from the GitHub release (docs/deploy.md "Deploy from a release": the
-# keyconnect-server-<v>.tar.gz bundle + `./install.sh up|upgrade`). This workflow never runs on its own (no
-# workflow_run / push trigger) and no other workflow needs it or its `production` environment. By hand (Actions >
-# deploy > Run workflow) it only verifies the cosign signatures of a release's images. The planned Hetzner rollout
-# (pull by digest, ops/upgrade.sh node by node, health checks, rollback) is described in docs/deploy.md.
+# keyconnect-server-<v>.tar.gz bundle + `./deploy.sh upgrade <your setup.toml>`). This workflow never runs on its
+# own (no workflow_run / push trigger) and no other workflow needs it or its `production` environment. By hand
+# (Actions > deploy > Run workflow) it verifies the cosign signatures of a release's images and, with `apply`
+# (default off, inert until a deployment repository and a runner on the server exist), runs on a self-hosted runner:
+# extract the bundle, `deploy.sh upgrade` with the deployment repository's setup (signatures, backup, deploy,
+# verify), then `deploy.sh verify`. The planned Hetzner rollout is described in docs/deploy.md.
 name: deploy
 on:
   workflow_dispatch:
@@ -11,6 +13,10 @@ on:
         description: Release version without the v (empty = the newest release)
         type: string
         default: ""
+      apply:
+        description: Deploy with the deployment repository's setup (self-hosted runner `keyconnect-server`)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +30,8 @@ jobs:
   deploy:
     runs-on: ubuntu-24.04
     environment: production
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - name: Resolve the version
         id: v
@@ -65,8 +73,36 @@ jobs:
         run: |
           {
             echo "## Deploy: not used yet (manual from the release)"
-            echo "Release v$VERSION: images resolved and cosign-verified; nothing deployed. Deploy by hand: docs/deploy.md \"Deploy from a release\"."
+            echo "Release v$VERSION: images resolved and cosign-verified; nothing deployed. Deploy by hand: docs/deploy.md \"Deploy from a release\" (deploy.sh upgrade)."
             echo
             cat images.md
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::notice::Deploy not used yet (manual from the release); v$VERSION verified only"
+
+  apply:
+    # Inert until configured: needs a self-hosted runner labelled keyconnect-server on the server and the variable
+    # KEYCONNECT_DEPLOY_REPO (owner/name of the deployment repository holding setup.toml; .env stays on the server).
+    needs: deploy
+    if: inputs.apply && vars.KEYCONNECT_DEPLOY_REPO != ''
+    runs-on: [self-hosted, keyconnect-server]
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ vars.KEYCONNECT_DEPLOY_REPO }}
+          path: deployment
+      - name: The release bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.deploy.outputs.version }}
+        run: |
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "keyconnect-server-$VERSION.tar.gz" -p SHA256SUMS
+          grep "  keyconnect-server-$VERSION.tar.gz\$" SHA256SUMS | sha256sum -c -
+          mkdir bundle && tar -xzf "keyconnect-server-$VERSION.tar.gz" -C bundle --strip-components=1
+      - name: deploy.sh upgrade (signatures, backup, deploy, verify) and verify again
+        env:
+          VERSION: ${{ needs.deploy.outputs.version }}
+        run: |
+          export KEYCONNECT_VERSION="$VERSION"
+          bundle/deploy.sh upgrade deployment/setup.toml
+          bundle/deploy.sh verify deployment/setup.toml

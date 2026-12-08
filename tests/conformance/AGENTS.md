@@ -27,6 +27,7 @@ labelled via `kc_test_containers.owned()`.
 | `replica.py` | `Replica(env, files)`: throwaway clone of the slot's LiteLLM container (same image id, env, binds, network; `docker run --rm`), env overrides + read-only file mounts; `ready`, `logs(since)`, `stop`. |
 | `test_catalog_drift.py` | Catalog drift (4.27, E192): fixed caller's `/v1/models` (context, max output, prices, reasoning) vs each replica's `/public/litellm_model_cost_map`: none on a/b; a `Replica` on an older map copy (one price) is named with the model and `input_cost_per_token`. |
 | `test_live_claude.py` | Live only (4.6, E171): pi through KeyConnect on a Claude Max account (`KC_LIVE_CLAUDE_OAT`), 3 thinking + tool turns, turn 3 with 2 parallel calls; a refusal fails with Anthropic's error (risk register). |
+| `test_live_custom.py` | Live (KC_CONFORMANCE_LIVE=1, never CI): pi through KeyConnect to your own OpenAI-compatible endpoint (`KC_LIVE_CUSTOM_BASE` as LiteLLM reaches it, `_KEY`, `_MODEL`, e.g. a local gateway at host.docker.internal): 3 turns reasoning + tools (parallel calls in turn 3), a streamed answer with usage. |
 | `schema_coverage.py` | `outcomes()` per schema item type and target class, `gaps(schema, declared, tested)`. |
 | `test_schema_coverage.py` | Meta-test (4.22, E187): fixture case names untested + undeclared types; every SDK Responses item type has an outcome and a test. No stack. |
 | `test_key_contract.py` | Key block/unblock on replica A effective on replica B within 60 s (4.24). |

@@ -253,7 +253,7 @@ async def callback(request: Request, state: str, code: str | None = None, error:
             rt,
             db,
             kind="web",
-            host=s.domain,
+            host=s.main_host,
             user_id=str(claims["sub"]),
             tokens=done.tokens,
             keycloak_sid=claims.get("sid"),

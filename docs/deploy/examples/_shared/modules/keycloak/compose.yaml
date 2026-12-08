@@ -1,0 +1,33 @@
+services:
+  keycloak:
+    restart: unless-stopped
+    image: ${KEYCONNECT_REGISTRY:?}/keyconnect-keycloak:${KEYCONNECT_IMAGE_TAG:-${KEYCONNECT_VERSION:?}}
+    environment:
+      KC_DB_URL: ${KC_DB_URL:?}
+      KC_DB_USERNAME: ${KC_DB_USERNAME:?}
+      KC_DB_PASSWORD: ${PG_PASSWORD_KEYCLOAK:?}
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: ${KC_PUBLIC_ORIGIN:?}/auth
+      KC_HOSTNAME_ADMIN: ${KC_KC_ADMIN_ORIGIN:?}/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?}
+      # placeholders of the realm file (first-start import; realm-sync applies the same file on every up)
+      KC_REALM_SCHEME: ${KC_PUBLIC_SCHEME:?}
+      KC_REALM_HOST: ${KC_PUBLIC_HOSTPORT:?}
+      KC_REALM_DOMAIN: ${KC_PUBLIC_HOST:?}
+      KC_REALM_PUBLIC_URL: ${KC_PUBLIC_ORIGIN:?}
+      KEYCLOAK_WEB_CLIENT_SECRET: ${KEYCLOAK_WEB_CLIENT_SECRET:?}
+      KEYCLOAK_GATE_CLIENT_SECRET: ${KEYCLOAK_GATE_CLIENT_SECRET:?}
+      KEYCLOAK_SYNC_CLIENT_SECRET: ${KEYCLOAK_SYNC_CLIENT_SECRET:?}
+      KEYCLOAK_LITELLM_CLIENT_SECRET: ${KEYCLOAK_LITELLM_CLIENT_SECRET:?}
+      KEYCLOAK_SESSIONS_CLIENT_SECRET: ${KEYCLOAK_SESSIONS_CLIENT_SECRET:?}
+      KEYCONNECT_EVENTS_HMAC_SECRET: ${KEYCONNECT_EVENTS_HMAC_SECRET:?}
+      KEYCONNECT_EVENTS_URL: ${KEYCONNECT_EVENTS_URL:?}
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /auth/health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 180s

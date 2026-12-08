@@ -1,0 +1,37 @@
+# Traefik dynamic configuration (file provider): drop this file into your Traefik's dynamic configuration
+# directory. TLS stays as you have it (certResolver or your certificates); KeyConnect's edge does the routing.
+# Also set on your Traefik's websecure entry point (static configuration, see README.md):
+#   --entryPoints.websecure.http.sanitizePath=false
+#   --entryPoints.websecure.http.encodedCharacters.allowEncodedSlash=true
+# so requests reach KeyConnect's edge unchanged and it can refuse `.`/`..` and `%2F` paths itself.
+http:
+  middlewares:
+    # Traefik waits for a declared body before passing a request on, so it refuses oversized uploads itself, with
+    # the edge's two caps: KEYCONNECT_BODY_CAP_DEFAULT (1MB) everywhere, KEYCONNECT_BODY_CAP_INFERENCE (32MB) on
+    # the inference paths. Change them together with those settings.
+    keyconnect-cap-default:
+      buffering: {maxRequestBodyBytes: 1000000}
+    keyconnect-cap-inference:
+      buffering: {maxRequestBodyBytes: 32000000}
+  routers:
+    keyconnect:
+      rule: "Host(`keyconnect.example.com`) || Host(`gateway.keyconnect.example.com`) || Host(`kcadmin.keyconnect.example.com`)"
+      entryPoints: [websecure]
+      service: keyconnect
+      middlewares: [keyconnect-cap-default]
+      tls:
+        certResolver: letsencrypt   # your resolver; or remove for your default certificate
+    keyconnect-inference:
+      rule: "Host(`keyconnect.example.com`) && PathRegexp(`^/v1/(responses|chat/completions|messages|messages/count_tokens)$`)"
+      priority: 1000
+      entryPoints: [websecure]
+      service: keyconnect
+      middlewares: [keyconnect-cap-inference]
+      tls:
+        certResolver: letsencrypt
+  services:
+    keyconnect:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: "http://keyconnect-edge:80"

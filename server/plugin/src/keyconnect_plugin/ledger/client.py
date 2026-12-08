@@ -12,8 +12,11 @@ import redis
 import redis.asyncio
 
 URL_ENV = "KEYCONNECT_REDIS_URL"
-DEFAULT_URL = "redis://redis-kc:6379/0"
 COMMAND_TIMEOUT_S = 0.5
+
+
+class MissingLedgerUrl(RuntimeError):
+    """KEYCONNECT_REDIS_URL is not set: there is no compose-name default (modular-server-deployment)."""
 
 
 class LedgerUnavailable(Exception):
@@ -22,7 +25,9 @@ class LedgerUnavailable(Exception):
 
 def url(env: dict[str, str] | None = None) -> str:
     e = os.environ if env is None else env
-    return e.get(URL_ENV) or DEFAULT_URL
+    if not (value := e.get(URL_ENV)):
+        raise MissingLedgerUrl(f"{URL_ENV} is not set")
+    return value
 
 
 def connect(redis_url: str | None = None, timeout_s: float = COMMAND_TIMEOUT_S) -> redis.asyncio.Redis:

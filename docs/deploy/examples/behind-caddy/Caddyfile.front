@@ -1,0 +1,4 @@
+# Add to your Caddy's Caddyfile: the three KeyConnect hosts, TLS by your Caddy, forwarded to KeyConnect's edge.
+keyconnect.example.com, gateway.keyconnect.example.com, kcadmin.keyconnect.example.com {
+	reverse_proxy keyconnect-edge:80
+}

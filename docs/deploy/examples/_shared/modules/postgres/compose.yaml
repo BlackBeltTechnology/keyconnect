@@ -1,0 +1,21 @@
+services:
+  postgres:
+    restart: unless-stopped
+    image: postgres:18-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015
+    environment:
+      POSTGRES_PASSWORD: ${PG_PASSWORD_ROOT:?}
+      PG_PASSWORD_LITELLM: ${PG_PASSWORD_LITELLM:?}
+      PG_PASSWORD_KEYCONNECT: ${PG_PASSWORD_KEYCONNECT:?}
+      PG_PASSWORD_KEYCLOAK: ${PG_PASSWORD_KEYCLOAK:?}
+      PG_PASSWORD_LITELLM_SPEND_RO: ${PG_PASSWORD_LITELLM_SPEND_RO:-}
+    volumes:
+      - ./init-databases.sh:/docker-entrypoint-initdb.d/10-databases.sh:ro
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres && psql -U postgres -tAc \"select 1 from pg_database where datname='keycloak'\" | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+volumes:
+  pgdata:

@@ -1,0 +1,191 @@
+# KeyConnect edge rules for Caddy (spec edge-route-contract; modular-server-deployment design D7). Import this file
+# and use its snippets in your own site blocks; it defines no site and no global option. One source for every Caddy
+# example (`single-host`, `test`, `staging`, `caddy-edge-import`), so they cannot drift.
+#
+# Site snippets:
+#   import keyconnect_main             main host: inference, models, Keycloak, keyconnect-api
+#   import keyconnect_litellm_admin    LiteLLM admin host, behind the admin gate
+#   import keyconnect_kc_admin         Keycloak admin host, behind the admin gate
+#   import keyconnect_log_fields       redaction field list for the global error log (see the global block below)
+#
+# Upstreams and limits come from environment placeholders, read when Caddy loads the config:
+#   KEYCONNECT_API_UPSTREAM            keyconnect-api, host:port (slot api.url)                  required
+#   KEYCONNECT_LITELLM_UPSTREAMS       LiteLLM services, space separated host:port (litellm.urls) required
+#   KEYCONNECT_LITELLM_ADMIN_UPSTREAM  LiteLLM for the admin UI, host:port                        required
+#   KEYCONNECT_KEYCLOAK_UPSTREAM       Keycloak, host:port (keycloak.internal_url)                 required
+#   KEYCONNECT_BODY_CAP_INFERENCE / _DEFAULT (32MB / 1MB), KEYCONNECT_READY_PORT (4001),
+#   KEYCONNECT_EDGE_HEALTH_INTERVAL / _TIMEOUT (2s / 2s), KEYCONNECT_EDGE_AUTH_DIAL_TIMEOUT / _TIMEOUT (5s / 10s)
+#
+# Your global options block must hold these lines (Caddy allows them only there):
+#   {
+#     admin off
+#     servers {
+#       trusted_proxies static <your front proxies' CIDRs, or 192.0.2.255/32 for none>
+#       trusted_proxies_strict     # right-most untrusted X-Forwarded-For address (Caddy 2.8+)
+#     }
+#     log default {
+#       output stderr
+#       format filter {
+#         wrap json
+#         fields {
+#           import keyconnect_log_fields
+#         }
+#       }
+#     }
+#   }
+# The error log (`http.log.error`, written on every upstream failure) carries the request too, so it needs the
+# same redaction as the access log.
+#
+# Route classes (web-security): segment-exact matchers; `/internal/*` is 404 on every host; encoded slashes only in
+# `/v1/models/{id}`; admin hosts behind forward_auth (keyconnect-api /internal/authz, fail closed). Client IP: the
+# TCP peer unless the request comes from a trusted proxy; Caddy replaces any client-sent X-Forwarded-For otherwise.
+
+(keyconnect_log_fields) {
+	request>uri regexp \?.*$ ?[redacted]
+	request>headers>Authorization delete
+	request>headers>Proxy-Authorization delete
+	request>headers>Cookie delete
+	request>headers>X-Api-Key delete
+	request>headers>X-Goog-Api-Key delete
+	request>headers>Api-Key delete
+	request>headers>X-Litellm-Api-Key delete
+	request>headers>Ocp-Apim-Subscription-Key delete
+	request>headers>X-Keyconnect-Signature delete
+	request>headers>X-Csrf-Token delete
+	request>headers>Referer delete
+}
+
+(keyconnect_access_log) {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				import keyconnect_log_fields
+				resp_headers>Set-Cookie delete
+				resp_headers>Location delete
+			}
+		}
+	}
+}
+
+# Request body caps (413 before any upstream sees the body). A declared Content-Length over the cap is refused at once.
+(keyconnect_max_body) {
+	request_body {
+		max_size {args[0]}
+	}
+}
+
+# keyconnect-api gets the client IP Caddy determined (never a client-sent or appended chain).
+(keyconnect_to_api) {
+	reverse_proxy {$KEYCONNECT_API_UPSTREAM} {
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
+(keyconnect_guards) {
+	# Path cleaning: `//` collapses before routing and in what is forwarded; literal `.`/`..` segments are refused
+	# (404) so no upstream ever sees one.
+	uri path_regexp /{2,} /
+	@dot_segment expression `{http.request.orig_uri}.matches('^[^?]*/[.][.]?(/|[?]|$)')`
+	handle @dot_segment {
+		respond 404
+	}
+	@encoded_slash expression `{http.request.orig_uri}.matches('^[^?]*%2[fF]') && !{http.request.orig_uri}.startsWith('/v1/models/')`
+	handle @encoded_slash {
+		respond 400
+	}
+	handle /internal/* {
+		respond 404
+	}
+}
+
+(keyconnect_main) {
+	import keyconnect_access_log
+	import keyconnect_guards
+
+	@models {
+		method GET
+		path /v1/models /v1/models/*
+	}
+	@count_tokens {
+		method POST
+		path /v1/messages/count_tokens
+	}
+	handle @count_tokens {
+		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_INFERENCE:32MB}
+		import keyconnect_to_api
+	}
+	handle @models {
+		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
+		import keyconnect_to_api
+	}
+
+	@inference {
+		method POST
+		path /v1/responses /v1/chat/completions /v1/messages
+	}
+	handle @inference {
+		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_INFERENCE:32MB}
+		# One upstream per LiteLLM service. A service gets traffic only while the plugin's readiness listener
+		# (never proxied) answers 200: not before its first ledger copy.
+		reverse_proxy {$KEYCONNECT_LITELLM_UPSTREAMS} {
+			health_uri /ready
+			health_port {$KEYCONNECT_READY_PORT:4001}
+			health_interval {$KEYCONNECT_EDGE_HEALTH_INTERVAL:2s}
+			health_timeout {$KEYCONNECT_EDGE_HEALTH_TIMEOUT:2s}
+		}
+	}
+
+	handle /v1/* {
+		respond 404
+	}
+
+	# LiteLLM management and UI paths exist only on the LiteLLM admin host (admin session); never on the main host.
+	@litellm_admin path /key/* /model/* /team/* /user/* /reload/* /config/* /global/* /spend/* /sso/* /ui /ui/* /login /v2/login /v3/* /fallback/* /onboarding/*
+	handle @litellm_admin {
+		respond 404
+	}
+
+	handle /auth/admin* {
+		respond 404
+	}
+
+	handle /auth/* {
+		reverse_proxy {$KEYCONNECT_KEYCLOAK_UPSTREAM}
+	}
+
+	handle {
+		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
+		import keyconnect_to_api
+	}
+}
+
+(keyconnect_admin_host) {
+	import keyconnect_access_log
+	import keyconnect_guards
+	handle /api/web/auth/gate/* {
+		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
+		import keyconnect_to_api
+	}
+	handle {
+		request_header -X-KeyConnect-User
+		forward_auth {$KEYCONNECT_API_UPSTREAM} {
+			uri /internal/authz
+			copy_headers X-KeyConnect-User
+			transport http {
+				dial_timeout {$KEYCONNECT_EDGE_AUTH_DIAL_TIMEOUT:5s}
+				response_header_timeout {$KEYCONNECT_EDGE_AUTH_TIMEOUT:10s}
+			}
+		}
+		reverse_proxy {args[0]}
+	}
+}
+
+(keyconnect_litellm_admin) {
+	import keyconnect_admin_host {$KEYCONNECT_LITELLM_ADMIN_UPSTREAM}
+}
+
+(keyconnect_kc_admin) {
+	import keyconnect_admin_host {$KEYCONNECT_KEYCLOAK_UPSTREAM}
+}

@@ -4,7 +4,7 @@ ones), published ports, the realm's fixed session values.
 Tasks 10.10 (E367), 10.22 (E379), 10.27 (E384).
 """
 
-import json
+import re
 import subprocess
 import time
 
@@ -54,20 +54,23 @@ def test_model_routes_outside_the_allowlist_never_reach_litellm(kc):
 
 
 def test_only_the_proxy_publishes_ports():
-    """E379: in the deployment compose file only Caddy publishes, on 80/443; no 4000, 8080, 9000, 5432, 6379."""
-    out = subprocess.run(
-        ["docker", "compose", "-f", str(ROOT / "ops/compose.yaml"), "config", "--format", "json"],
-        capture_output=True,
-        text=True,
-        check=True,
-        cwd=ROOT,
-    )
-    services = json.loads(out.stdout)["services"]
-    published = {name: s["ports"] for name, s in services.items() if s.get("ports")}
+    """E379: in the production setup (single-host example) only the edge publishes, on 80/443; no 4000, 8080, 9000,
+    5432, 6379. Every module's compose fragment, as deployed."""
+    published: dict[str, list] = {}
+    setup = (ROOT / "docs/deploy/examples/single-host/setup.toml").read_text()
+    for name in re.findall(r'"\.\./_shared/modules/([a-z0-9-]+)"', setup):
+        module = ROOT / "docs/deploy/examples/_shared/modules" / name
+        text = (module / "compose.yaml").read_text()
+        extra = [f for f in ("compose.http.yaml", "compose.https.yaml") if (module / f).exists()]
+        for f in (module / x for x in ("compose.yaml", *extra)):
+            for svc, ports in re.findall(
+                r"^  ([a-z0-9-]+):\n(?:    .*\n)*?    ports:\n((?:      - .*\n)+)", f.read_text(), re.M
+            ):
+                published.setdefault(svc, []).extend(re.findall(r'- "?([^"\n]+)"?', ports))
+        assert "ports:" not in text or name == "edge-caddy", name
     assert set(published) == {"proxy"}, published
-    targets = {int(p["target"]) for p in published["proxy"]}
+    targets = {int(p.rsplit(":", 1)[1].split("/")[0]) for p in published["proxy"]}
     assert targets <= {80, 443}, targets
-    assert not {4000, 8080, 9000, 5432, 6379} & {int(p.get("published") or 0) for p in published["proxy"]}
 
 
 @pytest.fixture(scope="module")

@@ -1,0 +1,36 @@
+services:
+  proxy:
+    restart: unless-stopped
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      KC_SITE_MAIN: ${KC_SITE_MAIN:?}
+      KC_SITE_LITELLM_ADMIN: ${KC_SITE_LITELLM_ADMIN:?}
+      KC_SITE_KC_ADMIN: ${KC_SITE_KC_ADMIN:?}
+      KC_CADDY_TLS: ${KC_CADDY_TLS:-}
+      KC_CADDY_SITE_TLS: ${KC_CADDY_SITE_TLS:-}
+      KEYCONNECT_TRUSTED_PROXIES: ${KEYCONNECT_TRUSTED_PROXIES:-}
+      KEYCONNECT_API_UPSTREAM: ${KEYCONNECT_API_UPSTREAM:?}
+      KEYCONNECT_LITELLM_UPSTREAMS: ${KEYCONNECT_LITELLM_UPSTREAMS:?}
+      KEYCONNECT_LITELLM_ADMIN_UPSTREAM: ${KEYCONNECT_LITELLM_ADMIN_UPSTREAM:?}
+      KEYCONNECT_KEYCLOAK_UPSTREAM: ${KEYCONNECT_KEYCLOAK_UPSTREAM:?}
+      KEYCONNECT_BODY_CAP_INFERENCE: ${KEYCONNECT_BODY_CAP_INFERENCE:?}
+      KEYCONNECT_BODY_CAP_DEFAULT: ${KEYCONNECT_BODY_CAP_DEFAULT:?}
+      KEYCONNECT_READY_PORT: ${KEYCONNECT_READY_PORT:?}
+      KEYCONNECT_EDGE_HEALTH_INTERVAL: ${KEYCONNECT_EDGE_HEALTH_INTERVAL:?}
+      KEYCONNECT_EDGE_HEALTH_TIMEOUT: ${KEYCONNECT_EDGE_HEALTH_TIMEOUT:?}
+      KEYCONNECT_EDGE_AUTH_DIAL_TIMEOUT: ${KEYCONNECT_EDGE_AUTH_DIAL_TIMEOUT:?}
+      KEYCONNECT_EDGE_AUTH_TIMEOUT: ${KEYCONNECT_EDGE_AUTH_TIMEOUT:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../caddy/keyconnect.caddy:/etc/caddy/keyconnect.caddy:ro
+      - caddy-data:/data  # ACME account and certificates (or the internal CA)
+      - caddy-config:/config
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 80 || nc -z 127.0.0.1 443"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+volumes:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,65 @@
+[module]
+name = "postgres"
+description = "Bundled Postgres 18: databases keyconnect, litellm, keycloak (+ read-only spend role)"
+requires = []
+signed_images = []
+
+[provides]
+"db.keyconnect.url" = "postgresql://keyconnect:${PG_PASSWORD_KEYCONNECT}@postgres:5432/keyconnect"
+"db.litellm.url" = "postgresql://litellm:${PG_PASSWORD_LITELLM}@postgres:5432/litellm"
+"db.litellm_spend.url" = "postgresql://litellm_spend_ro:${PG_PASSWORD_LITELLM_SPEND_RO}@postgres:5432/litellm"
+"db.keycloak.jdbc_url" = "jdbc:postgresql://postgres:5432/keycloak"
+"db.admin.host" = "postgres"
+
+[settings.PG_PASSWORD_ROOT]
+required = true
+secret = true
+doc = "Postgres superuser password (backup, first start)"
+
+[settings.PG_PASSWORD_KEYCONNECT]
+required = true
+secret = true
+doc = "Password of database user keyconnect"
+
+[settings.PG_PASSWORD_LITELLM]
+required = true
+secret = true
+doc = "Password of database user litellm"
+
+[settings.PG_PASSWORD_KEYCLOAK]
+required = true
+secret = true
+doc = "Password of database user keycloak"
+
+[settings.PG_PASSWORD_LITELLM_SPEND_RO]
+default = ""
+secret = true
+doc = "Read-only spend role for the KPI cost cross-check; empty = no role"
+
+[settings.KEYCONNECT_COMPOSE_PROJECT]
+required = true
+doc = "Docker Compose project shared by every module of the setup (network and volume names)"
+
+[settings.KEYCONNECT_PUBLIC_URL]
+required = true
+doc = "URL users open: scheme://host[:port]"
+
+[settings.KEYCONNECT_TLS]
+default = "auto"
+doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
+
+[settings.KEYCONNECT_LITELLM_ADMIN_HOST]
+default = ""
+doc = "LiteLLM admin host; empty = gateway.<public host>"
+
+[settings.KEYCONNECT_KC_ADMIN_HOST]
+default = ""
+doc = "Keycloak admin host; empty = kcadmin.<public host>"
+
+[hooks]
+preflight = "hooks/preflight"
+up = "hooks/up"
+down = "hooks/down"
+status = "hooks/status"
+logs = "hooks/logs"
+export = "hooks/export"

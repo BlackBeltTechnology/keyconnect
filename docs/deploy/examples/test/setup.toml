@@ -1,0 +1,37 @@
+# test: the stack L2 and conformance tests run against (ops/test-stack.sh deploys it per slot). The single-host
+# modules with local image builds, plain HTTP on 127.0.0.1, the fake provider, a second LiteLLM replica, an
+# opt-in second keyconnect-api (COMPOSE_PROFILES=api-replica) and test-only overlays (test clock, internal ports
+# on 127.0.0.1, Keycloak access log). ops/test-stack.sh sets the slot's project, ports and image tag through the
+# process environment, which overrides [settings]; the secrets come from ops/.env the same way.
+[setup]
+name = "test"
+modules = [
+  "../_shared/modules/postgres",
+  "../_shared/modules/redis",
+  "../_shared/modules/redis-kc",
+  "modules/fake-provider",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "modules/api-b",
+  "../_shared/modules/litellm",
+  "modules/litellm-b",
+  "../_shared/modules/edge-caddy",
+  "../_shared/modules/backup",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "http://localhost:8480"
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect-s0"
+KEYCONNECT_REGISTRY = "keyconnect-local"           # images built by ops/test-stack.sh
+KEYCONNECT_LOCAL_IMAGES = "keyconnect-local"       # local builds: present on this machine, not signature-checked
+KEYCONNECT_VERSION = "dev"
+KEYCONNECT_IMAGE_TAG = "dev"
+KEYCONNECT_INSTALLERS = "none"
+KEYCONNECT_EDGE_BIND_HTTP = "127.0.0.1:8480"
+KEYCONNECT_EDGE_BIND_HTTPS = ""
+KEYCONNECT_LITELLM_UPSTREAMS = "http://litellm-a:4000 http://litellm-b:4000"
+KEYCONNECT_COMPOSE_OVERLAYS = "overlays"

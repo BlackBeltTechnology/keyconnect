@@ -109,4 +109,4 @@ def test_ci_stack_scans_the_built_images():
     scan_i = next(i for i, t in enumerate(text) if "image_secret_scan.py" in t)
     assert seed < up < scan_i
     for name in ("api", "litellm", "keycloak", "backup"):
-        assert f"keyconnect/{name}:dev" in text[scan_i]
+        assert f"keyconnect/{name}:s0" in text[scan_i]  # ops/test-stack.sh 0 tags them sN

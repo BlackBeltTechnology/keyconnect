@@ -1,0 +1,27 @@
+# behind-load-balancer: a load balancer (cloud ALB/NLB with HTTP forwarding, HAProxy, F5) ends TLS and sends
+# plain HTTP to this host's port 8080 with X-Forwarded-For. Only the load balancer may reach that port.
+[setup]
+name = "behind-load-balancer"
+modules = [
+  "../_shared/modules/postgres",
+  "../_shared/modules/redis",
+  "../_shared/modules/redis-kc",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "../_shared/modules/edge-caddy",
+  "../_shared/modules/backup",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
+KEYCONNECT_TLS = "off"                                 # the load balancer ends TLS
+KEYCONNECT_EDGE_BIND_HTTP = "0.0.0.0:8080"             # the load balancer's target; firewall it to the LB
+KEYCONNECT_EDGE_BIND_HTTPS = ""
+KEYCONNECT_TRUSTED_PROXIES = "10.0.0.0/24"             # the load balancer's addresses (its subnet)
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
+KEYCONNECT_VERSION = "0.0.0"                         # the release you run

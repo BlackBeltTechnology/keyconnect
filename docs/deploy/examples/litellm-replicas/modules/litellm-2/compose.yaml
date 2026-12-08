@@ -1,0 +1,6 @@
+services:
+  litellm-2:
+    extends: { file: ../../../_shared/modules/litellm/compose.yaml, service: litellm }
+    networks:
+      default:
+        aliases: [litellm]  # keyconnect-api reaches every replica under this name (model map reload)

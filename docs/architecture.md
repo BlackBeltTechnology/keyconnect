@@ -71,8 +71,8 @@ All api paths are under `server/api/src/keyconnect_api/`. Tests live beside thei
 | `server/api/openapi.json` | generated | Any WP that changes a route regenerates it in the same commit (`uv run python -m keyconnect_api.openapi`); on a merge conflict regenerate. A breaking change under `/api/app/*` needs WP-desktop's sign-off. |
 | `settings.py` | WP-release | Append a field in your WP's block plus a row in section 4.5 (test-enforced). |
 | `pyproject.toml` (root and `server/*`), `uv.lock` | WP-release | Add the dependency to your package's `pyproject.toml`, run `uv lock && uv sync --all-packages --all-groups`; on a lock conflict take either side and re-run `uv lock`. |
-| `ops/compose.yaml`, `ops/compose.test.yaml`, `ops/dev-env.sh` | WP-release | Append-only: new environment lines, new secrets in `dev-env.sh`, new services or volumes for your WP. Never change another WP's lines. Built images are tagged `keyconnect/<svc>:${KC_IMAGE_TAG:-dev}` (also every service reusing one: migrate, model-map-init, fake-provider, litellm-b, api-b, test overlays); `ops/test-stack.sh env N` exports `KC_IMAGE_TAG=sN`, so one slot's `--build` never replaces another slot's images. Tests and overlays name images by that tag (`kcstack.IMAGE_TAG`), never a literal `:dev`. |
-| `ops/caddy/Caddyfile` | WP-websec | Ask WP-websec; WP-gateway's `/v1` matchers already exist. |
+| `docs/deploy/examples/_shared/modules/`, `docs/deploy/examples/test/`, `ops/dev-env.sh` | WP-release | Append-only: new environment lines, new secrets in `dev-env.sh`, new services or volumes for your WP. Never change another WP's lines. Built images are tagged `keyconnect/<svc>:${KC_IMAGE_TAG:-dev}` (also every service reusing one: migrate, model-map-init, fake-provider, litellm-b, api-b, test overlays); `ops/test-stack.sh env N` exports `KC_IMAGE_TAG=sN`, so one slot's `--build` never replaces another slot's images. Tests and overlays name images by that tag (`kcstack.IMAGE_TAG`), never a literal `:dev`. |
+| `docs/deploy/examples/_shared/caddy/keyconnect.caddy` (+ the edge modules' Caddyfile, nginx and Traefik configs) | WP-websec | Ask WP-websec; WP-gateway's `/v1` matchers already exist. |
 | `ops/keycloak/Dockerfile` | WP-sync | Reserved lines for WP-theme: `COPY ops/keycloak/theme/keyconnect /opt/keycloak/themes/keyconnect` before `kc.sh build`. |
 | `ops/postgres/init-databases.sh` | WP-release | WP-kpi (spend read-only role) and WP-websec (audit purge role) send the SQL to WP-release. |
 | `tests/integration/kcfixtures.py`, `kcstack.py`, `conftest.py` | WP-gateway | Append fixtures; never change an existing fixture's behaviour. |
@@ -175,7 +175,10 @@ fail at use (`Settings.require`). keyconnect-api reads:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `KEYCONNECT_DOMAIN` | `keyconnect.example.com` | Main host; admin hosts `gateway.` and `kcadmin.` |
+| `KEYCONNECT_DOMAIN` | `keyconnect.example.com` | Main host when `KEYCONNECT_PUBLIC_URL` is unset |
+| `KEYCONNECT_PUBLIC_URL` | derived | Public URL (scheme, host, port) of the main host; issuer, cookies, links, admin origins. Unset: from domain + deprecated `KEYCONNECT_HTTP_PORT`/`KEYCONNECT_HTTPS_PORT` |
+| `KEYCONNECT_LITELLM_ADMIN_HOST` | `gateway.<host>` | LiteLLM admin hostname |
+| `KEYCONNECT_KC_ADMIN_HOST` | `kcadmin.<host>` | Keycloak admin hostname |
 | `KEYCONNECT_HTTP_PORT` | unset | Dev only: plain HTTP port |
 | `KEYCONNECT_HTTPS_PORT` | 443 | Public HTTPS port; not 443 only for local staging (`ops/staging.sh`) |
 | `KEYCONNECT_VERSION` | `dev` | Release version (installers, updates) |
@@ -184,14 +187,14 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_DOWNLOADS_DIR` | `/downloads` | Installers and update files volume |
 | `KEYCONNECT_CONFIG_FILE` | `/etc/keyconnect/config.yaml` | Git-managed config: realm default sharing rules, `catalog.acceptNext`, `compat.claudeCode` |
 | `KEYCONNECT_DATABASE_URL` | secret | `postgresql://` URL of the keyconnect database |
-| `KEYCONNECT_REDIS_URL` | `redis://redis-kc:6379/0` | redis-kc |
+| `KEYCONNECT_REDIS_URL` | required | redis-kc URL (no default; start fails without it) |
 | `KEYCONNECT_TEST_CLOCK` | `false` | Tests only: test clock |
-| `LITELLM_URL` | `http://litellm:4000` | LiteLLM management API |
-| `LITELLM_REPLICAS_HOST` | `litellm` | DNS name resolving to every LiteLLM replica |
+| `LITELLM_URL` | required | LiteLLM management API (no default) |
+| `LITELLM_REPLICAS_HOST` | required | DNS name resolving to every LiteLLM replica (no default) |
 | `LITELLM_MASTER_KEY` | secret | LiteLLM master key (litellm and keyconnect-api only) |
 | `LITELLM_SPEND_DATABASE_URL` | secret | Read-only role on LiteLLM spend tables |
 | `KEYCONNECT_MODEL_MAP_DIR` | `/model-map` | Base cost map volume keyed by LiteLLM digest |
-| `KEYCLOAK_INTERNAL_URL` | `http://keycloak:8080/auth` | Keycloak on the compose network |
+| `KEYCLOAK_INTERNAL_URL` | required | Keycloak internal URL incl. `/auth` (no default) |
 | `KEYCLOAK_REALM` | `keyconnect` | Realm |
 | `KEYCLOAK_WEB_CLIENT_ID` | `kc-web` | BFF client |
 | `KEYCLOAK_WEB_CLIENT_SECRET` | secret | |
@@ -206,6 +209,8 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_SESSION_SECRET` | secret | Session id and CSRF HMAC |
 | `KEYCONNECT_DOWNLOAD_URL_SECRET` | secret | Signed installer URLs |
 | `KEYCONNECT_HSTS_PRELOAD` | `false` | HSTS preload (operator choice) |
+| `KEYCONNECT_EDGE_PEERS` | empty | Hostnames or CIDRs of the KeyConnect edge; `X-Forwarded-For` read only from it or a trusted proxy |
+| `KEYCONNECT_TRUSTED_PROXIES` | empty | CIDRs of the operator's front proxies; client IP = right-most chain address that is neither |
 | `KEYCONNECT_RATELIMIT_SIGNIN_PER_MIN` | `10` | Per IP |
 | `KEYCONNECT_RATELIMIT_API_PER_MIN` | `120` | Per user |
 | `KEYCONNECT_RATELIMIT_KEYS_PER_HOUR` | `10` | Per user |

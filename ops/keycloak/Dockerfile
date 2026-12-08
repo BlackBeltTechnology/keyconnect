@@ -4,8 +4,9 @@
 ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak@sha256:c68e286cacd87b942ac1939a0a1481461109d6acd3a57dc496969a319a76bbf0
 ARG MAVEN_IMAGE=maven@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320
 
-# keyconnect-events SPI: built and unit-tested with Maven (3.9, Temurin 21) inside the image build.
-FROM ${MAVEN_IMAGE} AS spi
+# keyconnect-events SPI: built and unit-tested with Maven (3.9, Temurin 21) inside the image build. The jar is
+# platform-independent, so this stage runs on the build machine's own platform (no emulation for the arm64 image).
+FROM --platform=$BUILDPLATFORM ${MAVEN_IMAGE} AS spi
 WORKDIR /spi
 COPY ops/keycloak/spi/pom.xml .
 # Full plugin coordinates: a prefix lookup reads Maven Central group metadata, which fails intermittently on CI.
@@ -15,7 +16,9 @@ RUN for i in 1 2 3 4 5; do mvn -q -B -U org.apache.maven.plugins:maven-dependenc
 COPY ops/keycloak/spi/src src
 RUN mvn -q -B package
 
-FROM ${KEYCLOAK_IMAGE} AS builder
+# `kc.sh build` writes only Java files under /opt/keycloak (the JDK lives outside it), so it also runs natively;
+# the final stage below is the target platform's Keycloak with that directory copied in.
+FROM --platform=$BUILDPLATFORM ${KEYCLOAK_IMAGE} AS builder
 ENV KC_DB=postgres KC_HEALTH_ENABLED=true KC_HTTP_RELATIVE_PATH=/auth
 COPY ops/keycloak/theme/keyconnect /opt/keycloak/themes/keyconnect
 COPY --from=spi /spi/target/keyconnect-events.jar /opt/keycloak/providers/keyconnect-events.jar

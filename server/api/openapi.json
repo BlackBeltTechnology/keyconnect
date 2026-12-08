@@ -3465,7 +3465,7 @@
         "type": "object"
       },
       "ServerFile": {
-        "description": "Server release artifacts: the bundle (compose files, config templates, install.sh; served like an installer)\nand the offline image sets per CPU (`docker save`, attached to the GitHub release only: too large for the\ninstallers image, which they contain).",
+        "description": "Server release artifacts: the bundle (deploy.sh and the deployment examples; served like an installer)\nand the offline image sets per CPU (`docker save`, attached to the GitHub release only: too large for the\ninstallers image, which they contain).",
         "properties": {
           "arch": {
             "anyOf": [

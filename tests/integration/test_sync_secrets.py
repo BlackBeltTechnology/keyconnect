@@ -157,6 +157,15 @@ def test_images_hold_no_test_secret(stack):
     assert "0 findings in 4 images" in p.stdout + p.stderr
 
 
+# A key-like `sk-` string: not inside a word (`ask-pick`, `task--background` are UI strings, not keys).
+SK_STRING = re.compile(rb"(?<![A-Za-z0-9_])sk-[A-Za-z0-9_-]{3,}")
+
+
+def test_sk_pattern_finds_keys_not_words():
+    assert SK_STRING.search(b'"sk-1234abcd"') and SK_STRING.search(b"key=sk-ant-x9z")
+    assert not SK_STRING.search(b"featuresask-pick") and not SK_STRING.search(b"Ask--background task-sk")
+
+
 def test_desktop_bundle_holds_no_secret_and_no_sk_string():
     """E333 (5.48, desktop): the built desktop app bundle -> 0 test secret values and no string starting `sk-`.
     Scans the unpacked bundle files (`.app` tree, AppImage/deb/rpm/msi/exe as raw bytes); a dmg is compressed and
@@ -170,7 +179,7 @@ def test_desktop_bundle_holds_no_secret_and_no_sk_string():
         pytest.skip("no desktop bundle: `npx --prefix client tauri build` first (WP-desktop)")
     values = _env_secrets()
     assert values
-    sk = re.compile(rb"sk-[A-Za-z0-9_-]{3,}")
+    sk = SK_STRING
     found = []
     for f in files:
         data = f.read_bytes()

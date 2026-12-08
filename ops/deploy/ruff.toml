@@ -1,0 +1,3 @@
+# The engine runs on the operator's python3 >= 3.11 (design D1): lint for 3.11, rest as the workspace.
+extend = "../../pyproject.toml"
+target-version = "py311"

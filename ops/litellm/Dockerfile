@@ -1,7 +1,8 @@
 # Official LiteLLM image by digest + the keyconnect-plugin wheel only (design D1). No source patch.
 ARG LITELLM_IMAGE=ghcr.io/berriai/litellm@sha256:11175975a3093e05e92faee2fe2fe3412a3ae2fcaa849eb0fe25d5f0d8bcb2e9
-FROM ghcr.io/astral-sh/uv:0.13 AS uv
-FROM python:3.13-slim AS wheel
+FROM --platform=$BUILDPLATFORM ghcr.io/astral-sh/uv:0.13 AS uv
+# a pure-Python wheel: built natively on the build machine, no arm64 emulation
+FROM --platform=$BUILDPLATFORM python:3.13-slim AS wheel
 COPY --from=uv /uv /bin/uv
 COPY server/plugin /src
 RUN cd /src && uv build --wheel --out-dir /dist

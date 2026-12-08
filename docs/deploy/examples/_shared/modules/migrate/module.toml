@@ -1,0 +1,51 @@
+[module]
+name = "migrate"
+description = "One-shot: keyconnect database migrations (Alembic)"
+signed_images = ["${KEYCONNECT_REGISTRY}/keyconnect-api:${KEYCONNECT_IMAGE_TAG}"]
+
+[provides]
+"db.keyconnect.migrated" = "${slot:db.keyconnect.url}"
+
+[env]
+KC_JOB = "migrate"
+KEYCONNECT_DATABASE_URL = "${slot:db.keyconnect.url}"
+
+[settings.KEYCONNECT_REGISTRY]
+default = "ghcr.io/keyconnect"
+doc = "Registry of the KeyConnect images"
+
+[settings.KEYCONNECT_VERSION]
+required = true
+doc = "KeyConnect release to run"
+
+[settings.KEYCONNECT_IMAGE_TAG]
+default = ""
+doc = "Image tag of the KeyConnect images; empty = KEYCONNECT_VERSION (tests run local builds)"
+
+[settings.KEYCONNECT_COMPOSE_PROJECT]
+required = true
+doc = "Docker Compose project shared by every module of the setup (network and volume names)"
+
+[settings.KEYCONNECT_PUBLIC_URL]
+required = true
+doc = "URL users open: scheme://host[:port]"
+
+[settings.KEYCONNECT_TLS]
+default = "auto"
+doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
+
+[settings.KEYCONNECT_LITELLM_ADMIN_HOST]
+default = ""
+doc = "LiteLLM admin host; empty = gateway.<public host>"
+
+[settings.KEYCONNECT_KC_ADMIN_HOST]
+default = ""
+doc = "Keycloak admin host; empty = kcadmin.<public host>"
+
+[hooks]
+preflight = "hooks/preflight"
+up = "hooks/up"
+down = "hooks/down"
+status = "hooks/status"
+logs = "hooks/logs"
+export = "hooks/export"

@@ -60,12 +60,13 @@ speed. For trivial tasks, use judgment.
 ```bash
 uv sync --all-packages --all-groups                      # Python workspace (plugin + api)
 npm ci --prefix server/web && npm ci --prefix client     # web client, Tauri CLI
-uv run pytest server                                     # L1 Python
+uv run pytest server ops/deploy                          # L1 Python (incl. the deploy engine and examples)
 npm test --prefix server/web                             # L1 web
 cargo test --manifest-path client/src-tauri/Cargo.toml   # L1 desktop
-docker compose -f ops/compose.yaml up -d --wait          # dev stack
-eval "$(ops/test-stack.sh env 1)"; ops/test-stack.sh 1 up -d --wait --build  # test stack, slot 1
+eval "$(ops/test-stack.sh env 1)"; ops/test-stack.sh 1 up --build  # test stack, slot 1 (test example, deploy.sh)
 KC_STACK_UP=1 uv run pytest tests/integration tests/conformance  # L2 + conformance on it
+uv run pytest tests/examples -m examples -k single_host  # one deployment example leg (CI runs them all)
+ops/staging.sh up                                        # local staging, https://kc.localhost:8443
 ops/test-containers.sh [--clean]                          # leftover test containers
 npx --prefix tests/e2e playwright test -c tests/e2e      # L3
 ```

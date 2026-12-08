@@ -1,116 +1,110 @@
-"""Server release artifacts (release-deployment "Server release artifacts").
+"""Server release artifacts (release-deployment "Server release artifacts"; modular-server-deployment D12).
 
   server_bundle.py bundle <version> <registry> <repository> <digests.json> <out-dir>
-      writes <out-dir>/keyconnect-server-<v>.tar.gz: the production stack (compose.yaml + compose.prod.yaml, Caddyfile,
-      brand, Postgres init, Keycloak realm + theme, LiteLLM config, backup and restore-check tooling, upgrade.sh,
-      .env.example, install.sh, docs/deploy.md, LICENSE) plus three generated files:
-        release.env          KEYCONNECT_VERSION, KEYCONNECT_REGISTRY, KEYCONNECT_COSIGN_IDENTITY of this release
-        compose.release.yaml every KeyConnect image pinned by digest (`<registry>/keyconnect-<n>:<v>@sha256:...`;
-                             the installers image by version: it contains this bundle, so its digest comes later)
-        compose.offline.yaml the same services on the tags of the offline image set, `pull_policy: never`
-        images.lock          every image of the stack (KeyConnect + third-party pinned in compose.yaml), one per line
+      writes <out-dir>/keyconnect-server-<v>.tar.gz:
+        deploy.sh, deploy/            the deployment engine (kcdeploy, module schema, verify, restore_stack.py)
+        docs/deploy/examples/         every example setup with its modules (symlinks replaced by the files)
+        restore-check.sh              the operator restore check
+        install.sh, upgrade.sh        stubs printing the deploy.sh commands (exit 1)
+        docs/deploy.md, LICENSE
+        release.env                   this release's KEYCONNECT_VERSION, _REGISTRY, _COSIGN_IDENTITY
+        images.lock                   every image of the single-host example: KeyConnect by digest, third party as
+                                      pinned in its modules (the offline image set holds exactly these)
       <digests.json>: {"api": "sha256:...", "litellm": ..., "keycloak": ..., "backup": ...} (index digests).
   server_bundle.py check <tarball> <version>
       the bundle lists exactly the expected files (exit 1 and the differences otherwise).
 
-The offline image set (`keyconnect-server-images-<v>-<arch>.tar.gz`) is `docker save` of images.lock's images
-tagged with the digest stripped (`docker load` keeps tags, not repository digests); compose.offline.yaml uses those
-tags. install.sh checks the set against SHA256SUMS before loading it.
+The bundle holds no compose file or proxy configuration outside docs/deploy/examples/. The offline image set
+(`keyconnect-server-images-<v>-<arch>.tar.gz`) is `docker save` of images.lock's images, each tagged as the
+single-host modules reference it (KeyConnect `<registry>/keyconnect-<n>:<v>`, third party `<image>:<tag>` with
+the digest stripped: `docker load` keeps tags, not repository digests); `deploy.sh` loads it when the setup sets
+KEYCONNECT_OFFLINE_IMAGES and checks it against SHA256SUMS first.
 """
 
 import io
 import json
+import os
+import re
 import sys
 import tarfile
 from pathlib import Path
 
-import yaml
-
 ROOT = Path(__file__).resolve().parents[2]
-OPS = ROOT / "ops"
-# KeyConnect image -> compose services running it (compose.yaml + compose.prod.yaml).
-OURS = {
-    "api": ("keyconnect-api", "migrate"),
-    "litellm": ("litellm", "model-map-init"),
-    "keycloak": ("keycloak",),
-    "backup": ("backup",),
-    "installers": ("installers-init",),
-}
-COPIED = {  # bundle path -> repository path (directories copied whole)
-    "compose.yaml": "ops/compose.yaml",
-    "compose.prod.yaml": "ops/compose.prod.yaml",
-    "compose.restore-check.yaml": "ops/compose.restore-check.yaml",
-    ".env.example": "ops/.env.example",
-    "install.sh": "ops/install.sh",
-    "upgrade.sh": "ops/upgrade.sh",
+EXAMPLES = ROOT / "docs/deploy/examples"
+OURS = ("api", "litellm", "keycloak", "backup", "installers")
+COPIED = {  # bundle path -> repository path (directories copied whole, symlinks followed)
+    "deploy.sh": "ops/deploy.sh",
+    "deploy/kcdeploy": "ops/deploy/kcdeploy",
+    "deploy/module.schema.json": "ops/deploy/module.schema.json",
+    "deploy/restore_stack.py": "ops/deploy/restore_stack.py",
+    "docs/deploy/examples": "docs/deploy/examples",
     "restore-check.sh": "ops/restore-check.sh",
-    "caddy/Caddyfile": "ops/caddy/Caddyfile",
-    "brand": "ops/brand",
-    "postgres/init-databases.sh": "ops/postgres/init-databases.sh",
-    "keycloak/realm/keyconnect-realm.json": "ops/keycloak/realm/keyconnect-realm.json",
-    "keycloak/theme/keyconnect": "ops/keycloak/theme/keyconnect",
-    "litellm/config.yaml": "ops/litellm/config.yaml",
-    "backup/backup.sh": "ops/backup/backup.sh",
+    "install.sh": "ops/install.sh",
+    "upgrade.sh": "ops/upgrade.sh",  # stub (one release): prints the deploy.sh commands
     "docs/deploy.md": "docs/deploy.md",
     "LICENSE": "LICENSE",
 }
-GENERATED = ("release.env", "compose.release.yaml", "compose.offline.yaml", "images.lock")
-EXECUTABLE = {"install.sh", "upgrade.sh", "restore-check.sh", "postgres/init-databases.sh", "backup/backup.sh"}
+GENERATED = ("release.env", "images.lock")
+SKIP = re.compile(r"(^|/)(__pycache__|\.pytest_cache)(/|$)|\.pyc$|(^|/)AGENTS\.md$|(^|/)\.env$|(^|/)\.DS_Store$")
 MTIME = 0  # reproducible members
 
 
-def third_party() -> dict[str, str]:
-    """service -> pinned image for the services compose.yaml runs on an upstream image."""
-    services = yaml.safe_load((OPS / "compose.yaml").read_text())["services"]
-    ours = {s for svcs in OURS.values() for s in svcs}
-    return {name: s["image"] for name, s in services.items() if name not in ours and s.get("image")}
+def _files(src: Path) -> list[tuple[str, Path]]:
+    if src.is_file():
+        return [("", src)]
+    out = []
+    for d, _, names in os.walk(src, followlinks=True):  # shared files and directories linked into ops/
+        for n in names:
+            f = Path(d) / n
+            rel = f.relative_to(src).as_posix()
+            if not SKIP.search(rel) and f.is_file():
+                out.append((rel, f))
+    return sorted(out)
 
 
-def images(version: str, registry: str, digests: dict[str, str]) -> dict[str, str]:
-    """service -> image reference of this release (KeyConnect images by digest, installers by version)."""
-    out = dict(third_party())
-    for name, services in OURS.items():
-        ref = f"{registry}/keyconnect-{name}:{version}"
-        if name != "installers":
-            ref += f"@{digests[name]}"
-        out |= dict.fromkeys(services, ref)
-    return out
+def _executable(path: Path) -> bool:
+    return bool(path.stat().st_mode & 0o111)
+
+
+def third_party() -> list[str]:
+    """Pinned third-party images of the single-host example's modules (image@sha256:...)."""
+    setup = (EXAMPLES / "single-host/setup.toml").read_text()
+    mods = re.findall(r'"\.\./_shared/modules/([a-z0-9-]+)"', setup)
+    refs = set()
+    for m in mods:
+        for f in (EXAMPLES / "_shared/modules" / m).glob("compose.yaml"):  # not dev variants (compose.none.yaml)
+            refs |= set(re.findall(r"image:\s*([a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64})", f.read_text()))
+    return sorted(refs)
+
+
+def images(version: str, registry: str, digests: dict[str, str]) -> list[str]:
+    ours = [f"{registry}/keyconnect-{n}:{version}" + (f"@{digests[n]}" if n in digests else "") for n in OURS]
+    return sorted(ours + third_party())
 
 
 def generated(version: str, registry: str, repository: str, digests: dict[str, str]) -> dict[str, str]:
-    refs = images(version, registry, digests)
     head = f"# Generated by .github/scripts/server_bundle.py for KeyConnect {version}; do not edit.\n"
-    release = {"services": {s: {"image": r} for s, r in sorted(refs.items()) if "/keyconnect-" in r}}
-    offline = {"services": {s: {"image": r.split("@")[0], "pull_policy": "never"} for s, r in sorted(refs.items())}}
     identity = (
         f"^https://github\\.com/{repository.replace('.', chr(92) + '.')}/\\.github/workflows/release\\.yml@refs/tags/v"
     )
+    env = (("KEYCONNECT_VERSION", version), ("KEYCONNECT_REGISTRY", registry), ("KEYCONNECT_COSIGN_IDENTITY", identity))
     return {
-        "release.env": head
-        + "".join(
-            f"{k}='{v}'\n"
-            for k, v in (
-                ("KEYCONNECT_VERSION", version),
-                ("KEYCONNECT_REGISTRY", registry),
-                ("KEYCONNECT_COSIGN_IDENTITY", identity),
-            )
-        ),
-        "compose.release.yaml": head + yaml.safe_dump(release, sort_keys=False),
-        "compose.offline.yaml": head + yaml.safe_dump(offline, sort_keys=False),
-        "images.lock": "".join(f"{r}\n" for r in sorted(set(refs.values()))),
+        "release.env": head + "".join(f"{k}='{v}'\n" for k, v in env),
+        "images.lock": "".join(f"{r}\n" for r in images(version, registry, digests)),
     }
+
+
+def members() -> dict[str, Path]:
+    out: dict[str, Path] = {}
+    for dst, src in COPIED.items():
+        for rel, f in _files(ROOT / src):
+            out[f"{dst}/{rel}" if rel else dst] = f
+    return out
 
 
 def expected(version: str) -> set[str]:
     top = f"keyconnect-server-{version}"
-    names = set(GENERATED)
-    for dst, src in COPIED.items():
-        p = ROOT / src
-        if p.is_dir():
-            names |= {f"{dst}/{f.relative_to(p)}" for f in p.rglob("*") if f.is_file()}
-        else:
-            names.add(dst)
-    return {f"{top}/{n}" for n in names}
+    return {f"{top}/{n}" for n in (*GENERATED, *members())}
 
 
 def _add(tar: tarfile.TarFile, name: str, data: bytes, executable: bool) -> None:
@@ -122,16 +116,14 @@ def _add(tar: tarfile.TarFile, name: str, data: bytes, executable: bool) -> None
 
 def bundle(version: str, registry: str, repository: str, digests: dict[str, str], out: Path) -> Path:
     top = f"keyconnect-server-{version}"
-    members: dict[str, bytes] = {n: t.encode() for n, t in generated(version, registry, repository, digests).items()}
-    for dst, src in COPIED.items():
-        p = ROOT / src
-        files = [(f"{dst}/{f.relative_to(p)}", f) for f in p.rglob("*") if f.is_file()] if p.is_dir() else [(dst, p)]
-        members |= {n: f.read_bytes() for n, f in files}
+    files = members()
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{top}.tar.gz"
     with tarfile.open(path, "w:gz", format=tarfile.PAX_FORMAT) as tar:
-        for name in sorted(members):
-            _add(tar, f"{top}/{name}", members[name], name in EXECUTABLE)
+        for name, text in sorted(generated(version, registry, repository, digests).items()):
+            _add(tar, f"{top}/{name}", text.encode(), False)
+        for name in sorted(files):
+            _add(tar, f"{top}/{name}", files[name].read_bytes(), _executable(files[name]))
     return path
 
 

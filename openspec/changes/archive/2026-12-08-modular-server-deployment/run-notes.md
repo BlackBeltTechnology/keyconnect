@@ -1,0 +1,46 @@
+# Verification run notes (local, before the first CI run of the change)
+
+Machine: macOS, Docker Desktop 10 CPU / 25 GB. Images built from the change branch (`keyconnect-local/*`).
+
+## Results
+
+| Suite | Result |
+|---|---|
+| L1: `ops/deploy`, `tests/release`, `server`, web unit | 301 + 1488 + 74 passed |
+| Deployment examples (16 legs, `-n 4`) | 16 passed (one Keycloak start-period timeout with 4 parallel legs, passed on rerun; 3 parallel is the documented setting) |
+| L2 plain shards (2 slots in parallel) | 437 passed; 1 failure that also happens on develop (below) |
+| L2 overlay files (`l2-overlays`, all 4 overlays on one slot) | 60 passed; 3 failures that also happen on develop (below) |
+| Conformance (recorded, `KC_FAUX_N=8`) | 211 passed; the 1 failure was a test of this change (fixed) |
+| L3 e2e (Playwright) | 215 passed; 1 failure that also happens on develop, 1 flaky (passed on rerun) |
+| Live through pi (`test_live_custom.py`): edge -> LiteLLM -> local `ocg/deepseek-v4.1-flash` | 2 passed (3 reasoning + tool turns, parallel calls, streamed answer with usage) |
+| Migration 0.1.8 -> 0.2.0 and back (9.2, 9.3) | published 0.1.8 bundle + offline set (`install.sh`), then this branch's bundle: `migrate`/`plan`/`upgrade` (backup first, same volumes, data kept, verify 9/9); rollback with 0.1.8's `install.sh`: healthy, data kept |
+| Staging (`ops/staging.sh up`) | verify 9/9; config, OIDC, gate redirects, `/v1/models` 401 over TLS |
+
+## Failures that also happen on develop (base 90f54fa, the old compose stack, same tests)
+
+These tests skipped in CI before (overlay services never started) or fail there too. Not caused by this change; to be
+fixed separately:
+
+- `test_accounts_logins.py::test_6_12_same_provider_account_twice_is_generic_and_audited`: the error text changed
+  ("This Claude ... browser profile." vs "This account can't be connected here").
+- `test_web_edges.py::test_x401_revoke_fails_when_litellm_key_delete_fails`: a revoke reports 204 when the LiteLLM
+  key delete fails (want 503).
+- `test_accounts_disconnect.py::test_6_38_admin_removal_ends_gifts_reconnect_starts_new`: the gift stays `active`
+  after the admin removes the account.
+- `test_desktop_events.py::test_group_move_closes_the_stream_and_the_app_reloads`: no `resync` within 310 s.
+- e2e `websec.spec.ts` F104: the 6th admin by grant time is not shown "LiteLLM admin seats are full".
+- `test_accounts_reauth.py` refresh timing tests: flaky on develop too (2 failures in one run, none in the next).
+
+## Found and fixed while verifying
+
+- Signed images: `up` (first install) now verifies too; `KEYCONNECT_LOCAL_IMAGES` for local builds (spec scenarios).
+- nginx edge: admin gate answered 500 instead of the sign-in redirect; gate timeouts; a missing cert fragment.
+- behind-traefik: Traefik normalised `/./` and waited for declared bodies; entry-point options and body caps documented.
+- behind-load-balancer: HAProxy target variable; start before the edge resolves.
+- keycloak-external preflight runs on the setup's Docker network (internal names resolve).
+- Engine: set-but-empty settings override defaults; nginx sizes (`32m`); a module with an unreadable compose file
+  fails instead of starting nothing.
+- Test stack: overlays (`KC_OVERLAY`, several at once) start only their services; api-b/api-c get the accounts view;
+  `websec_replicas.yaml` did not parse. CI runs the overlay tests in part `l2-overlays` (they skipped before).
+- Release workflow: `images-warm` fills the build cache while the desktop legs build; native build stages; the
+  offline smoke runs in the amd64 `server-images` leg; parallel compression; CI image builds cached and parallel.

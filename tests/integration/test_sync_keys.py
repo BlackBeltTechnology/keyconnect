@@ -160,7 +160,7 @@ def test_revoke_with_litellm_stopped_is_5xx_and_never_mixed(kc, rkc, platform):
     """X307 (5.100): LiteLLM down -> 503 and the key stays Active; after restart it still works and is Active."""
     uid = _member(kc, rkc, "ben", platform)
     created = route("create", uid, "laptop")["body"]
-    # both replicas: compose DNS "litellm" also names litellm-b (WP-gateway alias in compose.test.yaml)
+    # both replicas: compose DNS "litellm" also names litellm-b (alias in the test example's litellm-b)
     subprocess.run([*COMPOSE, "stop", "litellm", "litellm-b"], cwd=ROOT, check=True, capture_output=True, timeout=300)
     try:
         assert route("revoke", uid, created["id"]) == {"status": 503, "code": "keyconnect_unavailable"}

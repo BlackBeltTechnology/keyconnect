@@ -1,0 +1,94 @@
+#!/bin/sh
+# Hook for the example modules that run on Docker Compose (modular-server-deployment design D3): each module has a
+# compose fragment (`compose.yaml` in its directory); every module of a setup shares one compose project
+# (KEYCONNECT_COMPOSE_PROJECT) and therefore one network and one volume namespace. The module's hooks are one-line
+# wrappers that exec this script; the hook name comes from KC_DEPLOY_HOOK.
+#
+# Module environment it reads:
+#   KC_JOB=<service>       a one-shot job: `up` runs it to completion (`compose run --rm`), `status` is healthy
+#   KC_COMPOSE_EXTRA="a b" more fragments of the module, added after compose.yaml (set in hooks/extra.sh)
+#   KC_BACKUP="<cmd>"      `backup` runs this command in the module's first service (`compose exec`)
+# Setup settings it reads:
+#   KEYCONNECT_COMPOSE_OVERLAYS=<dir>  your own changes without editing a module: <dir>/<module name>.yaml is
+#                                      added last to that module's fragments (relative to the setup directory)
+#   KEYCONNECT_COMPOSE_EXPORT=<dir>    `up` writes each module's resolved compose config to <dir>/<module>.yaml
+#                                      (for inspection; the test stack addresses all services through them)
+#   KEYCONNECT_OFFLINE=1               offline install: images come from the loaded offline image set (deploy.sh
+#                                      loads it before any module starts), nothing is pulled
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+: "${KEYCONNECT_COMPOSE_PROJECT:?set KEYCONNECT_COMPOSE_PROJECT (the compose project of this setup)}"
+eval "$(python3 "$here/derive.py")"
+export COMPOSE_IGNORE_ORPHANS=1  # the other modules' services share the project
+cd "$KC_DEPLOY_MODULE_DIR"
+# a module may add fragments depending on its settings (KC_COMPOSE_EXTRA) in hooks/extra.sh
+# shellcheck disable=SC1091
+[ -f hooks/extra.sh ] && . hooks/extra.sh
+files="-f compose.yaml"
+for f in ${KC_COMPOSE_EXTRA:-}; do files="$files -f $f"; done
+pull=""
+if [ "${KEYCONNECT_OFFLINE:-}" = 1 ]; then pull="--pull never"; fi
+abs() { case "$1" in /*) echo "$1" ;; *) echo "$KC_DEPLOY_SETUP_DIR/$1" ;; esac; }
+if [ -n "${KEYCONNECT_COMPOSE_OVERLAYS:-}" ]; then
+  overlay="$(abs "$KEYCONNECT_COMPOSE_OVERLAYS")/$KC_DEPLOY_MODULE.yaml"
+  if [ -f "$overlay" ]; then files="$files -f $overlay"; fi
+fi
+dc() {
+  # shellcheck disable=SC2086
+  docker compose -p "$KEYCONNECT_COMPOSE_PROJECT" $files "$@"
+}
+
+case "$KC_DEPLOY_HOOK" in
+  preflight)
+    docker compose version > /dev/null 2>&1 || { echo "Docker Compose v2 is required (docker compose version)" >&2; exit 1; }
+    dc config --quiet
+    ;;
+  up)
+    if [ -n "${KEYCONNECT_COMPOSE_EXPORT:-}" ]; then
+      export_dir=$(abs "$KEYCONNECT_COMPOSE_EXPORT")
+      mkdir -p "$export_dir"
+      # opt-in (profile) services too; a subshell, because an assignment before a function call persists in sh
+      (export COMPOSE_PROFILES='*'; dc config > "$export_dir/$KC_DEPLOY_MODULE.yaml")
+    fi
+    if [ -n "${KC_JOB:-}" ]; then
+      dc run --rm --quiet-pull $pull "$KC_JOB"
+    else
+      # an unreadable compose file (a required variable missing) fails here, never as "no services"
+      services=$(dc config --services)
+      if [ -n "$services" ]; then  # none: every service is in an inactive compose profile
+        # --no-deps: the start order is deploy.sh's (slots), never compose's; a module's services only
+        dc up -d --wait --quiet-pull --no-deps $pull
+      fi
+    fi
+    ;;
+  down)
+    if [ -z "${KC_JOB:-}" ]; then
+      dc stop
+      dc rm -f
+    fi
+    ;;
+  status)
+    if [ -n "${KC_JOB:-}" ]; then
+      echo '{"healthy": true, "detail": "job (ran during up)"}'
+      exit 0
+    fi
+    dc ps -a --format json | python3 "$here/status.py" "$(dc config --services | tr '\n' ' ')"
+    ;;
+  logs)
+    dc logs --no-color --since "$1"
+    ;;
+  export)
+    # resolved compose configuration (JSON, every profile) for tools such as restore-check.sh
+    (export COMPOSE_PROFILES='*'; dc config --format json > "$1/$KC_DEPLOY_MODULE.json")
+    ;;
+  backup)
+    [ -n "${KC_BACKUP:-}" ] || { echo "module has no KC_BACKUP command" >&2; exit 1; }
+    service=$(dc config --services | head -1)
+    # shellcheck disable=SC2086
+    dc exec -T "$service" $KC_BACKUP
+    ;;
+  *)
+    echo "compose-hook: unknown hook $KC_DEPLOY_HOOK" >&2
+    exit 2
+    ;;
+esac

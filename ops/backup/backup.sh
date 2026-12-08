@@ -12,7 +12,7 @@ DBS="litellm keyconnect keycloak"
 dump() {
   ts=$(date -u +%Y%m%dT%H%M%SZ)
   for db in $DBS; do
-    pg_dump -Fc -h postgres -U postgres "$db" | age -r "$BACKUP_AGE_RECIPIENT" > "$BACKUP_DIR/$db-$ts.dump.age.part" \
+    pg_dump -Fc -U "${PGUSER:-postgres}" "$db" | age -r "$BACKUP_AGE_RECIPIENT" > "$BACKUP_DIR/$db-$ts.dump.age.part" \
       || { rm -f "$BACKUP_DIR"/*-"$ts".dump.age.part; return 1; }
   done
   for db in $DBS; do mv "$BACKUP_DIR/$db-$ts.dump.age.part" "$BACKUP_DIR/$db-$ts.dump.age"; done
@@ -40,7 +40,7 @@ prune() {
 }
 # Operator alert row (keyconnect-api's alert sender posts it, WP-websec): open on failure, resolved on success.
 alert() {
-  psql -h postgres -U postgres -d keyconnect -qAt -v ON_ERROR_STOP=1 -c "$1" > /dev/null || echo "backup: alert not recorded" >&2
+  psql -U "${PGUSER:-postgres}" -d keyconnect -qAt -v ON_ERROR_STOP=1 -c "$1" > /dev/null || echo "backup: alert not recorded" >&2
 }
 # WP-release: Postgres itself unreachable -> the row cannot be written, so post the failure straight to the webhook
 # (same JSON shape as keyconnect-api's sender), once per failed run.
@@ -59,7 +59,7 @@ run() {
     alert "update operator_alerts set resolved_at = now() where incident = 'backup_failure' and resolved_at is null"
   else
     echo "backup FAILED" >&2
-    pg_isready -q -h postgres -U postgres -t 5 || { direct_alert; return 1; }
+    pg_isready -q -U "${PGUSER:-postgres}" -t 5 || { direct_alert; return 1; }
     alert "insert into operator_alerts (incident, detail, sent_open, sent_resolved) values ('backup_failure', '{\"job\": \"nightly backup\"}', false, false) on conflict (incident) where resolved_at is null do nothing"
     return 1
   fi
@@ -68,7 +68,7 @@ run() {
 # to (the keyconnect-api role loses UPDATE, DELETE, TRUNCATE); the append-only trigger refuses younger rows for
 # everyone. Runs at start (once the table exists) and nightly.
 purge() {
-  psql -h postgres -U postgres -d keyconnect -qAt -v ON_ERROR_STOP=1 <<'SQL'
+  psql -U "${PGUSER:-postgres}" -d keyconnect -qAt -v ON_ERROR_STOP=1 <<'SQL'
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'keyconnect_audit_purge') THEN
     CREATE ROLE keyconnect_audit_purge NOLOGIN;
@@ -81,9 +81,12 @@ SET ROLE keyconnect_audit_purge;
 DELETE FROM audit_events WHERE at < now() - interval '1 year';
 SQL
 }
+[ "${1:-}" = "prune" ] && { prune; exit $?; }
+# Everything below talks to Postgres: its address and superuser come from libpq's environment (PGHOST, PGUSER,
+# PGPASSWORD), never from this image (modular-server-deployment).
+: "${PGHOST:?set PGHOST (the Postgres host)}"
 [ "${1:-}" = "now" ] && { run; exit $?; }
 [ "${1:-}" = "purge" ] && { purge; exit $?; }
-[ "${1:-}" = "prune" ] && { prune; exit $?; }
 touch /tmp/healthy
 (for _ in $(seq 60); do purge 2> /dev/null && exit 0; sleep 10; done; echo "audit purge setup failed" >&2) &
 while :; do

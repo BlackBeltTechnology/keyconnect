@@ -12,6 +12,7 @@ paths = [
   '''tests/e2e/sync\.spec\.ts''',                               # invented realm test secret
   '''server/web/src/api/mock\.js''',                            # web dev mock data
   '''tests/conformance/fixtures/clients/.*''',                  # recorded client requests (prompt_cache_key ids)
-  '''tests/spikes/protocol/captures/.*''',                      # spike logs: LiteLLM key hashes of a deleted stack
   '''server/api/src/keyconnect_api/accounts/providers/gemini\.json''',  # Gemini CLI's public installed-app client
 ]
+# the edge-contract body-cap probes: `declared=t.cap_default` (a byte count, not a key)
+regexes = ['''declared=t\.cap_(default|inference)''']

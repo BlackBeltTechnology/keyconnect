@@ -1,0 +1,74 @@
+[module]
+name = "edge-traefik"
+description = "KeyConnect edge on Traefik 3.8 (route contract in dynamic.yml)"
+publishes = ["${KEYCONNECT_EDGE_BIND_HTTP}", "${KEYCONNECT_EDGE_BIND_HTTPS}"]
+
+[provides]
+"route-contract" = "edge-traefik"
+"edge.peers" = "proxy"
+
+[env]
+KC_API_URL = "${slot:api.url}"
+KC_LITELLM_URLS = "${slot:litellm.urls}"
+KC_LITELLM_URL = "${slot:litellm.url}"
+KC_KEYCLOAK_URL = "${slot:keycloak.url}"
+
+[settings.KEYCONNECT_EDGE_BIND_HTTP]
+default = "0.0.0.0:80"
+doc = "Host address for the edge's port 80; empty = not published"
+
+[settings.KEYCONNECT_EDGE_BIND_HTTPS]
+default = "0.0.0.0:443"
+doc = "Host address for the edge's port 443; empty = not published"
+
+[settings.KEYCONNECT_TRUSTED_PROXIES]
+default = ""
+doc = "Front proxies (CIDRs, comma separated) allowed to set X-Forwarded-For"
+
+[settings.KEYCONNECT_TLS_CERT]
+default = ""
+doc = "Certificate file (PEM, chain) naming the main and both admin hosts; relative to the setup"
+
+[settings.KEYCONNECT_TLS_KEY]
+default = ""
+doc = "Its private key (PEM)"
+
+[settings.KEYCONNECT_VERIFY_CA]
+default = ""
+doc = "CA file verify trusts (relative to the setup)"
+
+[settings.KEYCONNECT_READY_PORT]
+default = "4001"
+doc = "Plugin readiness port"
+
+[settings.KEYCONNECT_ACME_EMAIL]
+default = ""
+doc = "Let's Encrypt account e-mail (TLS auto)"
+
+[settings.KEYCONNECT_COMPOSE_PROJECT]
+required = true
+doc = "Docker Compose project shared by every module of the setup (network and volume names)"
+
+[settings.KEYCONNECT_PUBLIC_URL]
+required = true
+doc = "URL users open: scheme://host[:port]"
+
+[settings.KEYCONNECT_TLS]
+default = "auto"
+doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
+
+[settings.KEYCONNECT_LITELLM_ADMIN_HOST]
+default = ""
+doc = "LiteLLM admin host; empty = gateway.<public host>"
+
+[settings.KEYCONNECT_KC_ADMIN_HOST]
+default = ""
+doc = "Keycloak admin host; empty = kcadmin.<public host>"
+
+[hooks]
+preflight = "hooks/preflight"
+up = "hooks/up"
+down = "hooks/down"
+status = "hooks/status"
+logs = "hooks/logs"
+export = "hooks/export"

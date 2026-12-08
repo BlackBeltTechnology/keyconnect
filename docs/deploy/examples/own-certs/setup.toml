@@ -1,0 +1,27 @@
+# own-certs: as single-host, but the bundled Caddy uses your certificate files instead of ACME (an internal CA, a
+# purchased certificate, no inbound port 80). The certificate must name the main host and both admin hosts.
+[setup]
+name = "own-certs"
+modules = [
+  "../_shared/modules/postgres",
+  "../_shared/modules/redis",
+  "../_shared/modules/redis-kc",
+  "../_shared/modules/migrate",
+  "../_shared/modules/model-map-init",
+  "../_shared/modules/installers-init",
+  "../_shared/modules/keycloak",
+  "../_shared/modules/realm-sync",
+  "../_shared/modules/keyconnect-api",
+  "../_shared/modules/litellm",
+  "../_shared/modules/edge-caddy",
+  "../_shared/modules/backup",
+]
+
+[settings]
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"
+KEYCONNECT_TLS = "files"
+KEYCONNECT_TLS_CERT = "certs/fullchain.pem"           # relative to this file; chain included
+KEYCONNECT_TLS_KEY = "certs/privkey.pem"
+KEYCONNECT_EDGE_BIND_HTTP = ""                             # no ACME: port 80 is not needed
+KEYCONNECT_COMPOSE_PROJECT = "keyconnect"
+KEYCONNECT_VERSION = "0.0.0"                         # the release you run

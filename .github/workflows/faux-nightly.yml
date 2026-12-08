@@ -25,7 +25,7 @@ jobs:
         with: { node-version: 24 }
       - run: uv sync --all-packages --all-groups --frozen
       - run: ./ops/dev-env.sh
-      - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
+      - run: ops/test-stack.sh 0 up --build && ops/test-stack.sh env 0 | sed 's/^export //' | tr ' ' '\n' >> "$GITHUB_ENV"
       - name: Faux round-trip suite (full matrix, N=200)
         env: { KC_FAUX_FULL: "1", KC_FAUX_N: "200", KC_FAUX_DUMP: faux-dump }
         run: >-

@@ -5,13 +5,12 @@ Tasks 10.41 (E398), 10.70 (X321), 5.9 (E197). 5.9 recreates the proxy with a tru
 """
 
 import json
-import os
 import subprocess
 import uuid
 
 import httpx
 import pytest
-from kcstack import COMPOSE, PROXY, ROOT, wait_until
+from kcstack import COMPOSE, PROXY, ROOT, wait_until, with_env
 
 COMPOSE_W = [*COMPOSE[:-2], "-f", str(ROOT / "tests/integration/websec_compose.yaml"), *COMPOSE[-2:]]
 TRUSTED = "KEYCONNECT_TRUSTED_PROXIES"
@@ -87,12 +86,12 @@ def test_neighbour_container_cannot_spoof_the_api(stack):
 @pytest.fixture
 def trusted_gateway():
     cidr = f"{gateway()}/32"
-    up = [*COMPOSE_W, "up", "-d", "--no-deps", "--force-recreate", "--wait", "proxy"]
+    up = ["up", "-d", "--no-deps", "--force-recreate", "--wait", "proxy"]
     try:
-        subprocess.run(up, capture_output=True, check=True, cwd=ROOT, env={**os.environ, TRUSTED: cidr})
+        subprocess.run([*with_env(COMPOSE_W, "proxy", {TRUSTED: cidr}), *up], capture_output=True, check=True, cwd=ROOT)
         yield cidr
     finally:
-        subprocess.run(up, capture_output=True, check=True, cwd=ROOT, env={**os.environ, TRUSTED: ""})
+        subprocess.run([*with_env(COMPOSE_W, "proxy", {TRUSTED: ""}), *up], capture_output=True, check=True, cwd=ROOT)
 
 
 def test_operator_trusted_proxy(trusted_gateway):

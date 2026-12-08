@@ -9,12 +9,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const COMPOSE = ["compose", "-f", join(ROOT, "ops/compose.yaml"), "-f", join(ROOT, "ops/compose.test.yaml"), "--profile", "replicas"];
+// the slot's stack (ops/test-stack.sh N): compose over its exported module configs; "--profile replicas" keeps the
+// argument shape (an inactive profile)
+const SLOT = (process.env.COMPOSE_PROJECT_NAME ?? "keyconnect-s0").split("-s").pop();
+const COMPOSE = [join(ROOT, "ops/test-stack.sh"), SLOT, "--profile", "replicas"];
 const FILE = "/etc/keyconnect/chat-completions-families.json";
 
 function release(families: string[]) {
   const write = `import json, sys; open("${FILE}", "w").write(json.dumps(sys.argv[1:]) + "\\n")`;
-  execFileSync("docker", [...COMPOSE, "exec", "-T", "-u", "root", "keyconnect-api", "/venv/bin/python", "-c", write, ...families], { cwd: ROOT, stdio: "pipe" });
+  execFileSync(COMPOSE[0], [...COMPOSE.slice(1), "exec", "-T", "-u", "root", "keyconnect-api", "/venv/bin/python", "-c", write, ...families], { cwd: ROOT, stdio: "pipe" });
 }
 
 test("4.29 F110 Kimi listed after its failing openai-responses run, gone after a passing run", async ({ page }, info) => {

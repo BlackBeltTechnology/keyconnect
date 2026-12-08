@@ -1,0 +1,4 @@
+services:
+  proxy:
+    volumes:
+      - ${KEYCONNECT_CADDYFILE:?}:/etc/caddy/Caddyfile:ro

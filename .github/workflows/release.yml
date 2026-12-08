@@ -4,9 +4,10 @@
 # is the whole release: version files + CHANGELOG committed by CI, tag moved to the stamp commit; every later job
 # builds that sha; master/develop move only in the last job, `branches`, after publish succeeded) -> version + enterprise scan + dependency audit; desktop installers (_desktop-build.yml, 6 native legs) -> sign-set (GPG when
 # the key exists, SHA256SUMS, file-set check); recorded conformance (fake provider, output-drop tests incl.; no
-# live suite in a release: no real model calls) -> images (LiteLLM hash check before push, cosign) -> server-bundle
+# live suite in a release: no real model calls) -> images (built into the cache by images-warm in parallel with the
+# desktop legs; LiteLLM hash check before push, cosign) -> server-bundle
 # (keyconnect-server-<v>.tar.gz pinned to those digests) -> installers (keyconnect-installers image: desktop set +
-# bundle) -> server-images (offline `docker save` sets per CPU) -> server-smoke (offline install on a runner) ->
+# bundle) -> server-images (offline `docker save` sets per CPU; the amd64 leg then installs offline from it) ->
 # publish (GitHub release with every file, SHA256SUMS over all, prerelease for a `-` version) -> branches (master
 # fast-forwards to the stamp commit, merged back into develop; a failed run leaves both untouched). Nothing is pushed
 # before sign-set passes. CI builds no update manifest (keyconnect-api builds it). Deployment is manual from the
@@ -181,6 +182,16 @@ jobs:
       - name: Fail on high or critical
         run: python3 .github/scripts/audit_gate.py osv.json
 
+  examples:
+    # modular-server-deployment 10.2: every deployment example deployed with deploy.sh and verified on the tagged
+    # code; publish needs it (a broken example stops the release).
+    needs: prepare
+    uses: ./.github/workflows/_examples.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+      version: ${{ needs.prepare.outputs.version }}
+      set_version: true
+
   conformance:
     # Recorded suite (fake provider; output-drop tests included) on the tagged code. No secrets.
     needs: prepare
@@ -197,13 +208,44 @@ jobs:
         with: { node-version: 24 }
       - run: uv sync --all-packages --all-groups --frozen
       - run: ./ops/dev-env.sh
-      - run: docker compose -f ops/compose.yaml -f ops/compose.test.yaml --profile replicas up -d --wait --build
+      - name: Stack up (the test example with deploy.sh, slot 0; ends with verify)
+        run: |
+          ops/test-stack.sh 0 up --build
+          ops/test-stack.sh env 0 | sed 's/^export //' | tr ' ' '\n' >> "$GITHUB_ENV"
       - run: npm ci --prefix tests/conformance
       - run: KC_STACK_UP=1 uv run pytest tests/conformance
 
+  images-warm:
+    # Builds every server image for amd64 + arm64 into the GitHub Actions build cache and runs the image checks
+    # (LiteLLM hash, no secret) early, in parallel with the desktop legs (~15 min). Pushes nothing: `images` pushes
+    # the same build from this cache once sign-set and the desktop checklist pass.
+    needs: prepare
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        name: [api, litellm, keycloak, backup]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ needs.prepare.outputs.sha }}" }
+      - name: Version stamp (tag - check; dry run - this workspace only)
+        run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
+        env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build amd64 + arm64 into the cache (nothing pushed)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ops/${{ matrix.name }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
   images:
-    # nothing is published before the full file set is verified and both conformance suites passed
-    needs: [prepare, audit, conformance, sign-set, desktop-checklist]
+    # nothing is published before the full file set is verified and both conformance suites passed. The layers
+    # come from the cache `images-warm` filled while the desktop legs built, so this is mostly the push.
+    needs: [prepare, audit, conformance, images-warm, sign-set, desktop-checklist]
     runs-on: ubuntu-24.04
     environment: ${{ github.event_name == 'push' && 'release' || '' }}
     permissions:
@@ -240,6 +282,7 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: local/keyconnect-${{ matrix.name }}:check
+          cache-from: type=gha,scope=${{ matrix.name }}
       - name: LiteLLM files unchanged by the plugin
         if: matrix.name == 'litellm'
         run: |
@@ -259,6 +302,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=${{ matrix.name }}
       - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
         if: github.event_name == 'push'
       - name: Sign (keyless, this workflow's identity)
@@ -273,6 +317,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           outputs: type=oci,dest=keyconnect-${{ matrix.name }}.oci.tar
           tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=${{ matrix.name }}
       - name: Dry run - index digest
         if: github.event_name != 'push'
         run: tar -xOf "keyconnect-$NAME.oci.tar" index.json | jq -r '.manifests[0].digest' | tee "keyconnect-$NAME.digest"
@@ -348,9 +393,9 @@ jobs:
           if-no-files-found: error
 
   server-bundle:
-    # Server release artifacts: keyconnect-server-<v>.tar.gz (production compose stack, config templates, install.sh,
-    # docs) pinned to the digests of the images just pushed, GPG-signed and hashed into the set the installers image
-    # carries (check --server bundle). Publishes nothing.
+    # Server release artifacts: keyconnect-server-<v>.tar.gz (deploy.sh + engine, every deployment example, stubs,
+    # docs) pinned to the digests of the images just pushed, GPG-signed. Publishes nothing. `installers` joins it
+    # with the desktop set.
     needs: [prepare, images, sign-set]
     runs-on: ubuntu-24.04
     environment: ${{ github.event_name == 'push' && 'release' || '' }}
@@ -365,10 +410,7 @@ jobs:
         run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
         env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: release-set
-          path: dist
+      - run: mkdir -p dist
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
@@ -406,17 +448,16 @@ jobs:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: .github/scripts/gpg-sign.sh dist "dist/keyconnect-server-$VERSION.tar.gz"
-      - name: SHA256SUMS and file-set check (installers image set)
-        run: .github/scripts/release-sums.sh dist "$VERSION" bundle
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: release-set-server
+          name: server-bundle
           path: dist/
           if-no-files-found: error
 
   installers:
-    # keyconnect-installers: desktop set + server bundle, served by installers-init (download page, app updates).
-    needs: [prepare, server-bundle]
+    # keyconnect-installers: desktop set (sign-set) + server bundle, served by installers-init (download page, app
+    # updates). The two meet here: SHA256SUMS over both and the installers-image file-set check.
+    needs: [prepare, server-bundle, sign-set]
     runs-on: ubuntu-24.04
     environment: ${{ github.event_name == 'push' && 'release' || '' }}
     permissions:
@@ -434,8 +475,19 @@ jobs:
         env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: release-set-server
+          name: release-set
           path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: server-bundle
+          path: dist
+      - name: SHA256SUMS and file-set check (installers image set)
+        run: .github/scripts/release-sums.sh dist "$VERSION" bundle
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-set-server
+          path: dist/
+          if-no-files-found: error
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -477,9 +529,13 @@ jobs:
 
   server-images:
     # Offline image sets: `docker save` of every image in the bundle's images.lock (KeyConnect incl. installers,
-    # Postgres, Redis, Caddy) for one CPU, tagged without the digest (compose.offline.yaml); < 2 GiB (release asset
-    # limit) or the release fails.
+    # Postgres, Redis, Caddy, keycloak-config-cli, busybox) for one CPU, tagged as the single-host modules reference
+    # them (digest stripped: docker load keeps tags); < 2 GiB (release asset limit) or the release fails. The amd64
+    # leg then runs the offline smoke (formerly job server-smoke) on the same runner after emptying Docker: extract,
+    # `deploy.sh up` of single-host with that set (checked against SHA256SUMS, loaded, nothing pulled), test
+    # secrets, Caddy's internal CA instead of ACME; up ends with verify; health over TLS and `deploy.sh down`.
     needs: [prepare, installers]
+    timeout-minutes: 45
     runs-on: ubuntu-24.04
     permissions: { contents: read, packages: read }
     strategy:
@@ -490,8 +546,8 @@ jobs:
       REGISTRY: ${{ needs.prepare.outputs.registry }}
       ARCH: ${{ matrix.arch }}
     steps:
-      - name: Free disk space (unused preinstalled SDKs)
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Free disk space in the background (unused preinstalled SDKs; deleting takes ~3 min, space frees as it goes)
+        run: nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL > /dev/null 2>&1 &
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-set-server
@@ -533,7 +589,7 @@ jobs:
           done < images.lock
           out="keyconnect-server-images-$VERSION-$ARCH.tar.gz"
           # shellcheck disable=SC2086 # one argument per image tag
-          docker save $tags | gzip -6 > "$out"
+          docker save $tags | pigz -6 > "$out"  # pigz: gzip format on every core
           size=$(stat -c %s "$out")
           echo "$out: $size bytes"
           [ "$size" -lt 2147483648 ] || { echo "::error::$out is $size bytes; release assets must stay under 2 GiB"; exit 1; }
@@ -543,55 +599,43 @@ jobs:
           path: keyconnect-server-images-*.tar.gz
           if-no-files-found: error
           compression-level: 0
-
-  server-smoke:
-    # The bundle installs offline on a fresh runner: extract, check the image set against SHA256SUMS and load it,
-    # generated test secrets, `install.sh up` (every service healthy), health over TLS, `install.sh down`.
-    needs: [prepare, server-images]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-    steps:
-      - name: Free disk space (unused preinstalled SDKs)
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL && df -h /
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: release-set-server
-          path: dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: server-images-amd64
-          path: dist
-      - name: Install from the bundle (offline image set), health, down
+      - name: Offline smoke - deploy single-host from the bundle and this image set on an empty Docker, verify, down
+        if: matrix.arch == 'amd64'  # the runner's CPU
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q age
           mkdir srv && tar -xzf "dist/keyconnect-server-$VERSION.tar.gz" -C srv --strip-components=1
-          mv "dist/keyconnect-server-images-$VERSION-amd64.tar.gz" srv/
           cd srv
+          docker system prune -af --volumes > /dev/null  # nothing pulled above stays: the set must bring every image
+          cp "../keyconnect-server-images-$VERSION-amd64.tar.gz" .
           sha256sum "keyconnect-server-images-$VERSION-amd64.tar.gz" > SHA256SUMS
-          ./install.sh init localhost
-          recipient=$(age-keygen -o ../backup.key 2>&1 | grep -o 'age1[0-9a-z]*')
-          sed -i "s/^BACKUP_AGE_RECIPIENT=.*/BACKUP_AGE_RECIPIENT=$recipient/" .env
-          ./install.sh up
-          ./install.sh status
-          curl -fsSk https://localhost/healthz
-          curl -fsSk https://localhost/api/public/config | grep -F '"api_version"'
-          # every KeyConnect image that runs is this release (the API exposes the API version, not the release)
-          running=$(docker compose ps --format '{{.Image}}' | grep '/keyconnect-')
+          setup=docs/deploy/examples/single-host
+          # test secrets in the example's .env; the backup recipient from a throwaway age key
+          recipient=$(docker run --rm --entrypoint age-keygen "$(grep '/keyconnect-backup:' images.lock | cut -d@ -f1)" 2>/dev/null | grep -o 'age1[0-9a-z]*' || true)
+          sed -e "s/CHANGE-ME[^ ]*/$(openssl rand -hex 16)/" -e 's/ *#.*$//' "$setup/.env.example" > "$setup/.env"
+          sed -i "s/^BACKUP_AGE_RECIPIENT=.*/BACKUP_AGE_RECIPIENT=${recipient:-age1test}/" "$setup/.env"
+          sed -i "s|^KEYCONNECT_ENCRYPTION_KEY=.*|KEYCONNECT_ENCRYPTION_KEY=k1:$(openssl rand -base64 32)|" "$setup/.env"
+          . ./release.env
+          export KEYCONNECT_VERSION KEYCONNECT_REGISTRY KEYCONNECT_COSIGN_IDENTITY
+          export KEYCONNECT_PUBLIC_URL=https://kc.localhost KEYCONNECT_TLS=internal KEYCONNECT_VERIFY_CA=root.crt
+          export KEYCONNECT_VERIFY_CONNECT=127.0.0.1:443 KEYCONNECT_OFFLINE_IMAGES="../../../keyconnect-server-images-$VERSION-amd64.tar.gz"
+          ./deploy.sh check "$setup/setup.toml"
+          ./deploy.sh up "$setup/setup.toml"          # ends with verify (edge route contract)
+          ./deploy.sh status "$setup/setup.toml"
+          curl -fsS --cacert "$setup/root.crt" --resolve kc.localhost:443:127.0.0.1 https://kc.localhost/api/public/config | grep -F '"api_version"'
+          # every KeyConnect image that runs is this release
+          running=$(docker ps --format '{{.Image}}' | grep '/keyconnect-')
           echo "$running"
           [ -n "$running" ] && ! echo "$running" | grep -v ":$VERSION$"
-          ./install.sh down
-      - if: failure()
-        run: cd srv && docker compose logs --no-color > ../server-smoke.log
-      - if: failure()
+          ./deploy.sh down "$setup/setup.toml"
+      - if: failure() && matrix.arch == 'amd64'
+        run: docker compose -p keyconnect logs --no-color > server-smoke.log 2>&1 || true
+      - if: failure() && matrix.arch == 'amd64'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: server-smoke-logs
           path: server-smoke.log
 
   publish:
-    needs: [prepare, conformance, images, sign-set, desktop-checklist, installers, server-images, server-smoke]
+    needs: [prepare, conformance, images, sign-set, desktop-checklist, installers, server-images, examples]
     runs-on: ubuntu-24.04
     environment: ${{ github.event_name == 'push' && 'release' || '' }}
     permissions:
@@ -648,9 +692,18 @@ jobs:
             echo "- Update files carry Tauri updater signatures (.sig); every file is listed in SHA256SUMS"
             echo "- Images: $REGISTRY/keyconnect-{api,litellm,keycloak,backup,installers}:$VERSION, cosign keyless"
             echo; echo "## Server"
-            echo "- keyconnect-server-$VERSION.tar.gz: the stack (compose files pinned to these image digests, config"
-            echo "  templates, install.sh, docs/deploy.md). Install: docs/deploy.md \"Deploy from a release\"."
-            echo "- keyconnect-server-images-$VERSION-{amd64,arm64}.tar.gz: every image for offline servers (docker load)."
+            echo "- keyconnect-server-$VERSION.tar.gz: deploy.sh, the deployment examples (docs/deploy/examples: pick"
+            echo "  one by your proxy, TLS and managed services), docs/deploy.md. images.lock pins every image to its digest."
+            echo "- keyconnect-server-images-$VERSION-{amd64,arm64}.tar.gz: every single-host image for offline servers"
+            echo "  (set KEYCONNECT_OFFLINE_IMAGES; deploy.sh checks it against SHA256SUMS and loads it)."
+            echo; echo "### Coming from install.sh / upgrade.sh (0.x)"
+            echo "install.sh and upgrade.sh only print these steps now. Once, next to the extracted bundle:"
+            echo '```sh'
+            echo "./deploy.sh migrate <old install>/.env ./setup      # your setup: single-host, same volumes"
+            echo "./deploy.sh plan    ./setup/single-host/setup.toml  # review"
+            echo "./deploy.sh upgrade ./setup/single-host/setup.toml  # verify signatures, back up, deploy, verify"
+            echo '```'
+            echo "Rollback: extract the previous bundle and run its upgrade (one minor at most; else restore the backup)."
           } >> notes.md
       - name: GitHub release
         if: github.event_name == 'push'

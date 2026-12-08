@@ -42,7 +42,7 @@ RESTORE = "restore the pre-upgrade backup"
 
 def test_added_column_allows_version_revert(tmp_path):
     out = notes(tmp_path, {"20250201_add": 'ALTER TABLE "A" ADD COLUMN "b" TEXT; -- DROP COLUMN in a comment\n'})
-    assert RESTORE not in out and "ops/upgrade.sh" in out  # the old DROP in an existing migration does not count
+    assert RESTORE not in out and "deploy.sh upgrade" in out  # the old DROP in an existing migration does not count
 
 
 def test_dropped_column_means_restore(tmp_path):

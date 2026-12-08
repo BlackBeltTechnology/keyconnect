@@ -1,0 +1,39 @@
+services:
+  proxy:
+    restart: unless-stopped
+    image: traefik:v3.8@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a
+    command:
+      - --entryPoints.web.address=:80
+      - --entryPoints.web.http.redirections.entryPoint.to=websecure
+      - --entryPoints.web.http.redirections.entryPoint.scheme=https
+      - --entryPoints.websecure.address=:443
+      - --entryPoints.websecure.http.sanitizePath=false
+      - --entryPoints.websecure.http.encodedCharacters.allowEncodedSlash=true
+      - --entryPoints.websecure.forwardedHeaders.trustedIPs=${KC_TRUSTED:-192.0.2.255/32}
+      - --providers.file.filename=/etc/traefik/dynamic.yml
+      - --accessLog=true
+      - --accessLog.format=json
+      - --accessLog.fields.defaultMode=keep
+      - --accessLog.fields.names.RequestPath=drop
+      - --accessLog.fields.headers.defaultMode=drop
+      - --log.level=ERROR
+      - --certificatesResolvers.acme.acme.email=${KEYCONNECT_ACME_EMAIL:-}
+      - --certificatesResolvers.acme.acme.storage=/data/acme.json
+      - --certificatesResolvers.acme.acme.tlsChallenge=true
+    environment:
+      KC_PUBLIC_HOST: ${KC_PUBLIC_HOST:?}
+      KC_LITELLM_ADMIN_HOST: ${KC_LITELLM_ADMIN_HOST:?}
+      KC_KC_ADMIN_HOST: ${KC_KC_ADMIN_HOST:?}
+      KC_API_URL: ${KC_API_URL:?}
+      KC_LITELLM_URLS: ${KC_LITELLM_URLS:?}
+      KC_LITELLM_URL: ${KC_LITELLM_URL:?}
+      KC_KEYCLOAK_URL: ${KC_KEYCLOAK_URL:?}
+      KC_READY_PORT: ${KEYCONNECT_READY_PORT:?}
+      KC_TLS_MODE: ${KC_TLS_MODE:?}
+      KC_CAP_DEFAULT: ${KC_CAP_DEFAULT:-1000000}
+      KC_CAP_INFERENCE: ${KC_CAP_INFERENCE:-32000000}
+    volumes:
+      - ./dynamic.yml:/etc/traefik/dynamic.yml:ro
+      - traefik-data:/data
+volumes:
+  traefik-data:

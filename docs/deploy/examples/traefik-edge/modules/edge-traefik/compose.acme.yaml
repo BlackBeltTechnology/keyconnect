@@ -1,0 +1,4 @@
+services:
+  proxy:
+    command:
+      - --entryPoints.websecure.http.tls.certResolver=acme

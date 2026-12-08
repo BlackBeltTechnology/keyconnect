@@ -1,7 +1,7 @@
-"""L2 `ops/upgrade.sh` against the running stack with a real registry and real cosign signatures
-(X426 13.34, X436 13.44). A local `registry:2` holds the five KeyConnect images of 0.9.1 (small stand-ins: only
-their signatures matter, the script must stop before any pull). Every case must leave the running containers as
-they were. Needs the cosign CLI (`cosign` on PATH or KC_COSIGN=<binary>); skipped otherwise.
+"""L2 `deploy.sh upgrade` of the slot's setup (the test example) with a real registry and real cosign signatures
+(X426 13.34, X436 13.44). A local `registry:2` holds the KeyConnect images of 0.9.1 (small stand-ins: only their
+signatures matter, the upgrade must stop before any module changes). Every case must leave the running
+containers as they were. Needs the cosign CLI (`cosign` on PATH or KC_COSIGN=<binary>); skipped otherwise.
 Key-signed test images are not in the public transparency log, so the test's cosign shim verifies without it."""
 
 import json
@@ -77,15 +77,10 @@ def registry() -> Iterator[Registry]:
             reg.close()
 
 
-def upgrade(reg: Registry, tmp: Path, *overlays: str) -> subprocess.CompletedProcess:
-    """Runs a copy of ops/upgrade.sh whose `docker compose` is the test stack (plus overlays) at 0.9.1."""
-    ops = tmp / "ops"
-    ops.mkdir(parents=True)
-    shutil.copy(ROOT / "ops/upgrade.sh", ops / "upgrade.sh")
-    env_lines = (ROOT / "ops/.env").read_text().splitlines()
-    env_lines += ["KEYCONNECT_VERSION=0.9.1", f"KEYCONNECT_REGISTRY={reg.host}", "KEYCONNECT_COSIGN_KEY=release.pub"]
-    (ops / ".env").write_text("\n".join(env_lines) + "\n")
-    shutil.copy(reg.work / "release.pub", ops / "release.pub")
+def upgrade(reg: Registry, tmp: Path) -> subprocess.CompletedProcess:
+    """`deploy.sh upgrade` of the slot's setup at 0.9.1 from the test registry, signatures against its key."""
+    tmp.mkdir(parents=True)
+    shutil.copy(reg.work / "release.pub", tmp / "release.pub")
     shim = tmp / "bin"
     shim.mkdir()
     (shim / "cosign").write_text(
@@ -93,15 +88,16 @@ def upgrade(reg: Registry, tmp: Path, *overlays: str) -> subprocess.CompletedPro
         f'exec "{COSIGN}" "$@"\n'
     )
     (shim / "cosign").chmod(0o755)
-    files = [str(ROOT / "ops/compose.yaml"), str(ROOT / "ops/compose.test.yaml"), *overlays]
     env = {
         **os.environ,
-        "PATH": f"{shim}:{os.environ['PATH']}",
-        "COMPOSE_FILE": ":".join(files),
-        "COMPOSE_PROFILES": "replicas",
+        "KEYCONNECT_COSIGN": str(shim / "cosign"),
+        "KEYCONNECT_COSIGN_KEY": str(tmp / "release.pub"),
+        "KEYCONNECT_VERSION": "0.9.1",
+        "KEYCONNECT_IMAGE_TAG": "0.9.1",
+        "KEYCONNECT_REGISTRY": reg.host,
     }
-    env.pop("KEYCONNECT_REGISTRY", None)
-    return run("sh", str(ops / "upgrade.sh"), check=False, env=env)
+    slot = os.environ.get("COMPOSE_PROJECT_NAME", "keyconnect-s0").rsplit("-s", 1)[-1]
+    return run(str(ROOT / "ops/test-stack.sh"), slot, "deploy", "upgrade", check=False, env=env)
 
 
 def test_unsigned_or_foreign_signed_image_stops_before_pull(stack, registry, tmp_path):
@@ -112,7 +108,7 @@ def test_unsigned_or_foreign_signed_image_stops_before_pull(stack, registry, tmp
     before = running()
     p = upgrade(registry, tmp_path / "a")
     assert p.returncode == 1 and "keyconnect-keycloak:0.9.1 does not verify" in p.stderr, p.stderr[-500:]
-    assert "pulling" not in p.stdout and "backup" not in p.stdout
+    assert "starting" not in p.stdout and "backup" not in p.stdout
     registry.sign(registry.digests["keycloak"], who="other")
     p = upgrade(registry, tmp_path / "b")
     assert p.returncode == 1 and "keyconnect-keycloak:0.9.1 does not verify" in p.stderr, p.stderr[-500:]
@@ -140,9 +136,12 @@ def test_backup_path_full_stops_before_pull(stack, registry, tmp_path):
         # bounded write (1 MiB) even if the guard above were wrong
         run("docker", "exec", bid, "sh", "-c", "head -c 1048576 /dev/zero > /backups/filler || true")
         before = running()
-        p = upgrade(registry, tmp_path / "c", str(full))
-        assert p.returncode == 1 and "pre-upgrade backup failed" in p.stderr, (p.stdout[-500:], p.stderr[-500:])
-        assert "verifying signatures" in p.stdout and "pulling" not in p.stdout
+        p = upgrade(registry, tmp_path / "c")
+        assert p.returncode == 1 and "backup failed" in p.stderr and "nothing was changed" in p.stderr, (
+            p.stdout[-500:],
+            p.stderr[-500:],
+        )
+        assert "verifying signature" in p.stdout and "starting" not in p.stdout
         assert running() == before
     finally:
         run(*COMPOSE, "rm", "-sfv", "backup")

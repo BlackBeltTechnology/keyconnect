@@ -3,7 +3,7 @@
 Compares LiteLLM's Prisma migrations between the previous and the new pinned digest (directories of
 `<name>/migration.sql`, extracted from the images by the release workflow) and the Postgres and Keycloak major
 versions between releases. A destructive new migration or a Postgres/Keycloak major change means rollback is
-"restore the pre-upgrade backup"; otherwise a version revert with ops/upgrade.sh.
+"restore the pre-upgrade backup"; otherwise a version revert with `deploy.sh upgrade`.
 
 Usage: rollback_notes.py --old-migrations D --new-migrations D --old-postgres V --new-postgres V
                          --old-keycloak V --new-keycloak V
@@ -45,7 +45,10 @@ def reasons(a: argparse.Namespace) -> list[str]:
 def notes(a: argparse.Namespace) -> str:
     r = reasons(a)
     if not r:
-        return "### Rollback\nSet `KEYCONNECT_VERSION` back to the previous version and run `ops/upgrade.sh`.\n"
+        return (
+            "### Rollback\nSet `KEYCONNECT_VERSION` back to the previous version in your setup and run "
+            "`deploy.sh upgrade <setup.toml>`.\n"
+        )
     lines = "".join(f"- {x}\n" for x in r)
     return f"### Rollback\n**Rollback: restore the pre-upgrade backup** (a version revert is not safe):\n{lines}"
 
