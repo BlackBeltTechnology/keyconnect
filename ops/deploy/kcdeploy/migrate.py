@@ -7,6 +7,7 @@ else in that file is named in a warning), and keeps the compose project name,
 so the old volumes (`keyconnect_pgdata`, ...) are reused. Refuses a target that already holds a setup.
 """
 
+import os
 import pathlib
 import re
 import shutil
@@ -51,6 +52,14 @@ def examples() -> pathlib.Path:
         if (c / "single-host/setup.toml").is_file():
             return c
     raise DeployError("migrate: the examples (docs/deploy/examples/single-host) are not next to the engine")
+
+
+def _env_quote(key: str, v: str) -> str:
+    """A .env value that reads back exactly (Compose rules: unquoted ` #` starts a comment, outer quotes go)."""
+    for q in ("'", '"'):
+        if q not in v:
+            return f"{q}{v}{q}"
+    raise DeployError(f"migrate: {key} holds both ' and \"; a .env value cannot carry it unchanged: change it first")
 
 
 def _toml(v: str) -> str:
@@ -199,7 +208,10 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
     note = f"# migrated from {old_env} (deploy.sh migrate); the secrets stayed in .env\n"
     setup.write_text(head + "\n[settings]\n" + note + lines)
     env = target / "single-host/.env"
-    kept = [f"{k}={v}\n" for k, v in old.items() if k not in TRANSLATED and k not in KEPT_AS_SETTINGS]
-    env.write_text(f"# secrets from {old_env} (deploy.sh migrate)\n" + "".join(kept))
+    kept = [f"{k}={_env_quote(k, v)}\n" for k, v in old.items() if k not in TRANSLATED and k not in KEPT_AS_SETTINGS]
+    # created owner-only (never briefly readable), then filled
+    fd = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(f"# secrets from {old_env} (deploy.sh migrate)\n" + "".join(kept))
     env.chmod(0o600)
     return setup

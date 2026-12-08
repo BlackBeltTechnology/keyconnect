@@ -129,7 +129,8 @@ def test_only_the_proxy_is_published_and_litellm_is_internal(stack):
         if created:
             env_file.unlink()
     published = plan.split("published:", 1)[1].strip().splitlines()
-    assert sorted(line.strip() for line in published) == ["0.0.0.0:443 (edge-caddy)", "0.0.0.0:80 (edge-caddy)"]
+    # bare ports: every address, IPv4 and IPv6 (as 0.x published 80:80/443:443)
+    assert sorted(line.strip() for line in published) == ["443 (edge-caddy)", "80 (edge-caddy)"]
     r = subprocess.run(
         [*COMPOSE, "exec", "-T", "proxy", "wget", "-q", "-O-", "http://litellm:4000/health/liveliness"],
         cwd=ROOT,

@@ -62,8 +62,8 @@ def test_production_env_becomes_a_single_host_setup(tmp_path, capsys):
     assert s["KEYCONNECT_VERSION"] == "0.8.0"
     assert s["KEYCONNECT_BACKUP_PATH"] == "/var/backups/keyconnect"  # the production default before
     assert s["KEYCONNECT_CONFIG_DIR"] == str(env.parent / "config")
-    new_env = (target / "single-host/.env").read_text()
-    assert all(f"{k}={v}" in new_env for k, v in SECRETS.items()) and "BACKUP_AGE_RECIPIENT=age1pub" in new_env
+    new_env = resolve.read_env_file(target / "single-host/.env")
+    assert all(new_env[k] == v for k, v in SECRETS.items()) and new_env["BACKUP_AGE_RECIPIENT"] == "age1pub"
     toml = (target / "single-host/setup.toml").read_text()
     assert not any(v in toml for v in SECRETS.values())
     assert (target / "_shared/modules/postgres/module.toml").exists()
@@ -91,7 +91,7 @@ def test_old_variables_are_translated(tmp_path):
     assert not any(
         k in s for k in ("KEYCONNECT_HTTPS_PORT", "KEYCONNECT_TLS_LOCAL_CERTS", "BACKUP_PATH", "KEYCONNECT_DOMAIN")
     )
-    assert "KEYCONNECT_ENCRYPTION_KEYS_OLD=k0:old" in (target / "single-host/.env").read_text()
+    assert resolve.read_env_file(target / "single-host/.env")["KEYCONNECT_ENCRYPTION_KEYS_OLD"] == "k0:old"
 
 
 def test_replicas_file_becomes_replica_modules(tmp_path):
@@ -211,3 +211,19 @@ def test_internal_ca_without_port_80_gets_the_litellm_forwarded_proto_overlay(tm
     s = settings_of(tmp_path / "new")
     overlay = tmp_path / "new/single-host" / s["KEYCONNECT_COMPOSE_OVERLAYS"] / "litellm.yaml"
     assert "FORWARDED_ALLOW_IPS" in overlay.read_text()
+
+
+def test_migrated_env_is_private_and_keeps_every_secret_exactly(tmp_path):
+    """Security review L2: the new .env is created 0600 (never briefly readable) and each value is quoted, so a
+    secret with ` #`, quotes or spaces reads back unchanged under the Compose comment rule."""
+    import stat
+
+    tricky = {"PW_A": "abc #def", "PW_B": "it's", "PW_C": 'say "hi"', "PW_D": " lead"}
+    env = old_install(
+        tmp_path, extra="".join(f"{k}='{v}'\n" if "'" not in v else f'{k}="{v}"\n' for k, v in tricky.items())
+    )
+    assert cli.main(["migrate", str(env), str(tmp_path / "new")]) == 0
+    new_env = tmp_path / "new/single-host/.env"
+    assert stat.S_IMODE(new_env.stat().st_mode) == 0o600
+    back = resolve.read_env_file(new_env)
+    assert {k: back[k] for k in tricky} == tricky

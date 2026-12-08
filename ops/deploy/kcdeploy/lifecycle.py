@@ -182,10 +182,12 @@ def _timeout(plan: Plan) -> float:
 def up(
     plan: Plan, verify: Verify, interval: float = 2.0, timeout: float | None = None, signatures_checked: bool = False
 ) -> None:
-    preflight(plan)
+    # the set and the signatures first: preflight hooks may already run images (keycloak-external runs the api
+    # image with the Keycloak admin password), so nothing runs before the images are verified
     load_offline_images(plan)
     if not signatures_checked:
         verify_signatures(plan)  # every signed image, before anything starts (a first install too)
+    preflight(plan)
     start(plan)
     wait_healthy(plan, _timeout(plan) if timeout is None else timeout, interval)
     verify(plan)

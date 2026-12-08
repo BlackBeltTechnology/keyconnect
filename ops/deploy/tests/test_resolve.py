@@ -267,3 +267,23 @@ def test_env_file_inline_comments_as_compose_reads_them(tmp_path):
     f.write_text("A=age1abc   # age public key\nB=postgresql://u:p@h/db#frag\nC='x # y'\nD=\"v # w\"  # note\nE=\n")
     v = resolve.read_env_file(f)
     assert v == {"A": "age1abc", "B": "postgresql://u:p@h/db#frag", "C": "x # y", "D": "v # w", "E": ""}
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["10.0.0.0/8 0.0.0.0/0", "0.0.0.0/1,128.0.0.0/1", "::/1,8000::/1", "10.0.0.0/8;evil", "private_ranges", "0/0",
+     "10.0.0.0/7"],
+)  # fmt: skip
+def test_trusted_proxies_refuses_every_form_of_trusting_everyone(make_setup, monkeypatch, value):
+    """Security review M4: split on commas and whitespace (what the edges read), only networks or hostnames, no
+    prefix shorter than /8 (IPv4) or /16 (IPv6), so no list can trust every address."""
+    p = make_setup({"m": module_toml("m", extra='[settings.KEYCONNECT_TRUSTED_PROXIES]\ndefault = ""\n')})
+    monkeypatch.setenv("KEYCONNECT_TRUSTED_PROXIES", value)
+    with pytest.raises(DeployError, match="KEYCONNECT_TRUSTED_PROXIES"):
+        resolve.plan(p)
+
+
+def test_trusted_proxies_normal_lists_pass(make_setup, monkeypatch):
+    p = make_setup({"m": module_toml("m", extra='[settings.KEYCONNECT_TRUSTED_PROXIES]\ndefault = ""\n')})
+    monkeypatch.setenv("KEYCONNECT_TRUSTED_PROXIES", "10.0.0.0/8, 172.31.250.0/24 lb.corp.internal,fd00::/16")
+    assert resolve.plan(p).settings["KEYCONNECT_TRUSTED_PROXIES"]

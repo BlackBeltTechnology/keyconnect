@@ -112,6 +112,8 @@ jobs:
           up() { ops/test-stack.sh 0 up --build; }
           up || { sleep 30; up; }
           ops/test-stack.sh env 0 | sed 's/^export //' | tr ' ' '\n' >> "$GITHUB_ENV"
+          # images are built: later steps (tests, their dependencies) get no build-cache endpoint to write to
+          echo "ACTIONS_CACHE_URL=" >> "$GITHUB_ENV"  # (artifact uploads keep their own token)
       - name: No secret in the built images (layers, environment, history)
         if: matrix.part == 'checks'
         run: >-

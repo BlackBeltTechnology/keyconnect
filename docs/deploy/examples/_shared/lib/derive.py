@@ -10,6 +10,7 @@ KEYCONNECT_TLS                        auto (ACME, default) | internal (Caddy's l
 """
 
 import os
+import re
 import shlex
 import sys
 from urllib.parse import urlsplit
@@ -18,6 +19,9 @@ from urllib.parse import urlsplit
 def fail(why: str) -> None:
     print(f"KEYCONNECT_PUBLIC_URL: {why}", file=sys.stderr)
     sys.exit(1)
+
+
+HOSTNAME = re.compile(r"(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
 
 
 def main() -> None:
@@ -30,9 +34,14 @@ def main() -> None:
     default_port = 443 if u.scheme == "https" else 80
     port = u.port or default_port
     suffix = "" if port == default_port else f":{port}"
-    host = u.hostname
-    llm_admin = os.environ.get("KEYCONNECT_LITELLM_ADMIN_HOST") or f"gateway.{host}"
-    kc_admin = os.environ.get("KEYCONNECT_KC_ADMIN_HOST") or f"kcadmin.{host}"
+    host = u.hostname.lower()
+    llm_admin = (os.environ.get("KEYCONNECT_LITELLM_ADMIN_HOST") or f"gateway.{host}").lower()
+    kc_admin = (os.environ.get("KEYCONNECT_KC_ADMIN_HOST") or f"kcadmin.{host}").lower()
+    # the names go into Caddy, nginx and Traefik configuration: DNS names only (no config syntax can get in)
+    for name, value in (("KEYCONNECT_PUBLIC_URL host", host), ("KEYCONNECT_LITELLM_ADMIN_HOST", llm_admin),
+                        ("KEYCONNECT_KC_ADMIN_HOST", kc_admin)):  # fmt: skip
+        if not HOSTNAME.fullmatch(value):
+            fail(f"{name}: {value!r} is not a DNS host name")
     tls = os.environ.get("KEYCONNECT_TLS") or "auto"
     if tls not in ("auto", "internal", "files", "off"):
         print(f"KEYCONNECT_TLS: {tls!r} is not auto, internal, files or off", file=sys.stderr)

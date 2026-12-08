@@ -152,6 +152,7 @@
 	}
 
 	handle /auth/* {
+		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
 		reverse_proxy {$KEYCONNECT_KEYCLOAK_UPSTREAM}
 	}
 
@@ -170,6 +171,7 @@
 	}
 	handle {
 		request_header -X-KeyConnect-User
+		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
 		forward_auth {$KEYCONNECT_API_UPSTREAM} {
 			uri /internal/authz
 			copy_headers X-KeyConnect-User

@@ -67,6 +67,14 @@ Before anything starts, the script SHALL reject settings that contradict each ot
 - **WHEN** a trusted proxy range is set to `0.0.0.0/0` or `::/0`
 - **THEN** `check` fails and names the trusted-proxies setting
 
+#### Scenario: Trust everyone in another form
+- **WHEN** the trusted proxies are given as a space-separated list containing `0.0.0.0/0`, as `0.0.0.0/1,128.0.0.0/1`, or as an entry that is neither an IP network nor a DNS name
+- **THEN** `check` fails and names the trusted-proxies setting (each entry is read as the edges read it: commas or whitespace; no prefix shorter than /8, IPv6 /16)
+
+#### Scenario: Engine-internal offline flag set by the operator
+- **WHEN** `KEYCONNECT_OFFLINE` is set in the setup, its env file or the environment
+- **THEN** the setup is refused: only the script sets it, after loading a checked offline image set (`KEYCONNECT_OFFLINE_IMAGES`)
+
 #### Scenario: TLS off with an https listener
 - **WHEN** the edge module's TLS setting is off and its listener scheme is `https`
 - **THEN** `check` fails and names both settings
@@ -114,6 +122,14 @@ Before `up` and `upgrade` change anything, the script SHALL run every module's p
 #### Scenario: Target not empty
 - **WHEN** the target directory already contains a setup file
 - **THEN** `migrate` exits non-zero and writes nothing
+
+#### Scenario: Same volumes and secrets
+- **WHEN** the old stack ran under a compose project other than `keyconnect` (a `name:` in its compose files or `COMPOSE_PROJECT_NAME`)
+- **THEN** the written setup uses that project, so the old volumes are reused, and every secret of the old `.env` reads back unchanged from the new `.env` (written owner-only)
+
+#### Scenario: Custom content in the replicas file
+- **WHEN** the old `compose.replicas.yaml` holds services that do not extend `litellm`, or other top-level keys
+- **THEN** only the LiteLLM replicas become modules and `migrate` warns, naming the rest, which is not carried over
 
 ### Requirement: Old entry points redirect
 For one release, `install.sh` and `upgrade.sh` SHALL exist only to print the matching deployment-script command and the migration steps, and exit non-zero.

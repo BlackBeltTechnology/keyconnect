@@ -53,6 +53,7 @@ SETUP_SCHEMA = {
 # Deprecated variables (one release): mapped onto their replacements, with a warning; both set = error.
 OLD_PUBLIC = ("KEYCONNECT_SCHEME", "KEYCONNECT_HTTPS_PORT")
 TRUST_SETTINGS = ("KEYCONNECT_TRUSTED_PROXIES", "KEYCONNECT_EDGE_PEERS")
+HOSTNAME = re.compile(r"(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*", re.I)
 
 
 @dataclass(frozen=True)
@@ -107,7 +108,7 @@ def read_env_file(path: pathlib.Path) -> dict[str, str]:
         key, sep, value = line.partition("=")
         if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key.strip()):
             raise DeployError(f"{path}:{n}: not KEY=VALUE")
-        value = value.strip()
+        value = value.lstrip()
         if value[:1] in ("'", '"') and value.find(value[0], 1) > 0:  # quoted: the value is what the quotes hold
             value = value[1 : value.find(value[0], 1)]
         else:  # unquoted: ` #` starts a comment (Docker Compose's .env rule)
@@ -155,6 +156,12 @@ def _settings(path: pathlib.Path, data: dict, modules: list[manifest.Module]) ->
     for k in set(values) | declared | set(OLD_PUBLIC) | ENGINE_SETTINGS:
         if k in os.environ:  # set but empty counts too: `KEYCONNECT_EDGE_BIND_HTTP=` turns a published port off
             values[k] = os.environ[k]
+    if "KEYCONNECT_OFFLINE" in values or "KEYCONNECT_OFFLINE" in os.environ:
+        raise DeployError(
+            "KEYCONNECT_OFFLINE is set by deploy.sh itself once a checked offline image set is loaded; to install "
+            "offline set KEYCONNECT_OFFLINE_IMAGES=<image set> (remove KEYCONNECT_OFFLINE from the setup, .env and "
+            "environment)"
+        )
     warnings = _map_old(values)
     if values.get("KEYCONNECT_VERSION") and not values.get("KEYCONNECT_IMAGE_TAG"):
         values["KEYCONNECT_IMAGE_TAG"] = values["KEYCONNECT_VERSION"]  # the tag compose runs is the tag verified
@@ -237,13 +244,20 @@ def _map_old(v: dict[str, str]) -> list[str]:
 
 def _consistency(v: dict[str, str]) -> None:
     for name in TRUST_SETTINGS:
-        for entry in filter(None, (e.strip() for e in v.get(name, "").split(","))):
+        # split as the edges read it (Caddy and nginx take whitespace, the engine commas): each entry a network or
+        # a host name, never wide enough (or together) to trust everyone
+        for entry in filter(None, re.split(r"[,\s]+", v.get(name, ""))):
             try:
                 net = ipaddress.ip_network(entry, strict=False)
             except ValueError:
-                continue  # a hostname (edge peers)
-            if net.prefixlen == 0:
-                raise DeployError(f"{name} contains {entry}: trusting every address lets any client fake its IP")
+                if not HOSTNAME.fullmatch(entry) or entry.isdigit() or "/" in entry or "_" in entry:
+                    raise DeployError(f"{name} contains {entry!r}: not an IP network or a host name") from None
+                continue  # a host name (edge peers)
+            if net.prefixlen < (8 if net.version == 4 else 16):
+                raise DeployError(
+                    f"{name} contains {entry}: a range this wide (shorter than /8, IPv6 /16) lets almost any client "
+                    "fake its IP; list your proxies' own ranges"
+                )
     if v.get("KEYCONNECT_TLS") == "off" and v.get("KEYCONNECT_EDGE_SCHEME") == "https":
         raise DeployError(
             "KEYCONNECT_TLS=off contradicts KEYCONNECT_EDGE_SCHEME=https: an https listener needs a certificate"

@@ -36,6 +36,8 @@ def main(src: Path, out: Path) -> int:
     stack = {}
     for name in KEEP:
         svc = {k: v for k, v in services[name].items() if k not in DROP_KEYS}
+        # host bind mounts may be production data (an operator's overlay): the throwaway copy only reads them
+        svc["volumes"] = [{**v, "read_only": True} if v.get("type") == "bind" else v for v in svc.get("volumes", [])]
         stack[name] = svc
     backup = services["backup"]
     stack["restore"] = {

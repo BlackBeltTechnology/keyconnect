@@ -223,3 +223,29 @@ def test_offline_modules_use_the_loaded_tags_without_digest(tmp_path):
     services = json.loads((out / "m.json").read_text())["services"]
     assert services["a"]["image"] == "postgres:18-alpine" and services["a"]["pull_policy"] == "never"
     assert services["b"]["image"] == "local/x:1"
+
+
+def test_compose_exports_are_private(tmp_path):
+    """Security review M5: exported compose configs hold every secret: files 0600, the directory 0700."""
+    import stat
+    import subprocess
+
+    mod = tmp_path / "m"
+    (mod / "hooks").mkdir(parents=True)
+    (mod / "compose.yaml").write_text("services:\n  a:\n    image: busybox\n    environment:\n      PW: s3cret\n")
+    env = {
+        **os.environ,
+        "KEYCONNECT_COMPOSE_PROJECT": "kc-hook-perm",
+        "KC_DEPLOY_MODULE_DIR": str(mod),
+        "KC_DEPLOY_MODULE": "m",
+        "KC_DEPLOY_SETUP_DIR": str(tmp_path),
+        "KC_DEPLOY_HOOK": "export",
+        "KEYCONNECT_PUBLIC_URL": "https://kc.example.org",
+    }
+    out = tmp_path / "out"
+    r = subprocess.run(
+        [str(EXAMPLES / "_shared/lib/compose-hook"), str(out)], env=env, capture_output=True, text=True, check=False
+    )
+    assert r.returncode == 0, r.stderr
+    assert stat.S_IMODE(out.stat().st_mode) == 0o700
+    assert stat.S_IMODE((out / "m.json").stat().st_mode) == 0o600

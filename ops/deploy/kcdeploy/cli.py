@@ -135,6 +135,7 @@ def cmd_migrate(rest: list[str]) -> int:
 def cmd_export(p: resolve.Plan, args: list[str]) -> int:
     out = pathlib.Path(args[0]).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    out.chmod(0o700)  # the exported configs hold every secret
     n = 0
     for r in p.modules:
         if hooks.has(r, "export"):

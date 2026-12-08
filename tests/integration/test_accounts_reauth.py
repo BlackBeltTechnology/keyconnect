@@ -17,7 +17,7 @@ import time
 import httpx
 import pytest
 import redis
-from kcstack import LITELLM, REDIS_KC_PORT, ROOT, wait_until
+from kcstack import LITELLM, REDIS_KC_PORT, ROOT, api_replicas, wait_until
 from test_accounts_identity import priya  # noqa: F401  (fixture)
 from test_accounts_logins import COMPOSE_A, _py, admin, ben, fo, group  # noqa: F401  (fixtures)
 from test_accounts_refresh import _claude, _state
@@ -207,6 +207,6 @@ def test_3_37_tokens_come_from_keyconnect_api_only(ben, fo, keys, fake):
     calls = [c for c in fo.get("/_control/calls", params={"raw": 1}).json() if c["t"] >= t0]
     litellm = _ips("litellm") | _ips("litellm-b")
     assert litellm and not [c for c in calls if c["client"] in litellm]
-    api = _ips("keyconnect-api")
+    api = set().union(*(_ips(s) for s in api_replicas()))  # every keyconnect-api replica (api-b, api-c in CI)
     assert {c["client"] for c in calls if c["kind"] == "refresh"} <= api
     assert _state(aid)["status"] == "active"

@@ -57,3 +57,12 @@ fixed separately:
   until keyconnect-api answers a redis-backed route again.
 - `conformance-live` runs on PRs that touch `ops/litellm/Dockerfile` and needs the `KC_LIVE_CLAUDE_OAT` secret,
   which is not set in the `conformance-live` environment (repository setting, not code).
+
+## Second CI run
+
+- All 16 example legs green on CI, `behind-load-balancer` included.
+- Release dry run: images, bundle, installers, image sets green; the offline smoke failed on a wrong relative path
+  to the image set in the workflow (fixed: absolute path).
+- `l2-1`: `test_release_hosts` expected the old `0.0.0.0:` binds (updated for the bare `80`/`443`).
+- `l2-overlays`: `test_3_37` compared refresh callers with `keyconnect-api` only (now every api replica); the
+  `test_accounts_reauth.py` refresh-timing tests remain flaky (also on develop: 2 of 3 local runs pass).

@@ -384,7 +384,7 @@ Every published image SHALL be signed with cosign. The deployment script's `up` 
 
 #### Scenario: First install verifies too
 - **WHEN** the deployment script's `up` starts a setup whose `keyconnect-api` image has no valid signature
-- **THEN** it stops before any module starts
+- **THEN** it stops before any module starts and before any preflight hook runs (a preflight may run an image)
 
 #### Scenario: Local builds declared by a local prefix
 - **WHEN** the setup sets `KEYCONNECT_LOCAL_IMAGES=keyconnect-local` and its KeyConnect images are `keyconnect-local/...` builds present on the machine
@@ -399,8 +399,9 @@ Every published image SHALL be signed with cosign. The deployment script's `up` 
 - **THEN** `up` stops before any module starts, saying that Docker would pull it from Docker Hub
 
 #### Scenario: Offline image set
-- **WHEN** the setup installs from a release's offline image set whose checksum matches the release's `SHA256SUMS`
-- **THEN** no registry signature is checked (there is no registry), and the set's checksum is the check
+- **WHEN** the setup installs or upgrades from a release's offline image set whose checksum matches the release's `SHA256SUMS`
+- **THEN** the set is loaded before anything else, no registry signature is checked (there is no registry), the set's checksum is the check, the digest-pinned images run by their loaded tags and nothing is pulled
+- **AND** a set that does not match `SHA256SUMS` stops `check`, `up` and `upgrade` before any backup or change
 
 ### Requirement: Signed installers
 The macOS installers SHALL be signed with a Developer ID and notarized, Windows installers Authenticode-signed, and `.deb` and AppImage files shipped with detached GPG signatures. Update files are always signed with the Tauri updater key. Every installer SHALL be listed in `SHA256SUMS`. The GPG public key is shown on the Desktop app page (web-frontend).

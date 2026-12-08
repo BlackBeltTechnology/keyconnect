@@ -177,6 +177,16 @@ def body_caps(ctx: Ctx) -> list[str]:
         yield expect(
             ctx, "POST", "/v1/messages", declared=t.cap_inference + mb, status=(413,), who=("edge",), timeout=10
         )
+        # Keycloak behind the edge: the default cap applies there too (security review M6)
+        yield expect(
+            ctx,
+            "POST",
+            "/auth/realms/keyconnect/protocol/openid-connect/token",
+            declared=t.cap_default + mb,
+            status=(413,),
+            who=("edge",),
+            timeout=10,
+        )
         r = request(t, "POST", "/api/web/keys", body=_chunks(t.cap_default + 2 * mb), timeout=60)
         if r.status != 413:
             yield _show("POST", "/api/web/keys (chunked)", t.host, r) + ", want 413"

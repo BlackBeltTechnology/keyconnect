@@ -401,3 +401,31 @@ def test_single_host_publishes_on_every_address_ipv6_included():
     root = pathlib.Path(__file__).resolve().parents[3] / "docs/deploy/examples/_shared/modules/edge-caddy/module.toml"
     s = tomllib.loads(root.read_text())["settings"]
     assert s["KEYCONNECT_EDGE_BIND_HTTP"]["default"] == "80" and s["KEYCONNECT_EDGE_BIND_HTTPS"]["default"] == "443"
+
+
+def test_up_verifies_signatures_before_any_preflight_hook(signed, monkeypatch):
+    """Security review H1: preflight hooks may run images (keycloak-external runs the api image with the Keycloak
+    admin password): signatures are verified before any hook, preflight included."""
+    p, set_hook, calls = signed
+    set_hook("api", "preflight", "true")
+    monkeypatch.setenv("FAKE_COSIGN_EXIT", "1")
+    with pytest.raises(DeployError, match="does not verify"):
+        lifecycle.up(resolve.plan(p), verify=verified([]), interval=0)
+    assert not [c for c in calls() if not c.startswith("cosign")], calls()
+
+
+@pytest.mark.parametrize("where", ["settings", "env"])
+def test_keyconnect_offline_cannot_be_set_by_the_operator(signed, monkeypatch, where):
+    """Security review H2: KEYCONNECT_OFFLINE is the engine's own record that a checked set was loaded; set in the
+    setup, the .env or the environment it is refused (it would skip cosign for registry images)."""
+    p, _, _ = signed
+    if where == "settings":
+        p.write_text(
+            p.read_text().replace(
+                'KEYCONNECT_VERSION = "0.9.1"', 'KEYCONNECT_VERSION = "0.9.1"\nKEYCONNECT_OFFLINE = "1"'
+            )
+        )
+    else:
+        monkeypatch.setenv("KEYCONNECT_OFFLINE", "1")
+    with pytest.raises(DeployError, match="KEYCONNECT_OFFLINE"):
+        resolve.plan(p)

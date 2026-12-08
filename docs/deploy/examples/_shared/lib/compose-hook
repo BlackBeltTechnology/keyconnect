@@ -16,6 +16,7 @@
 #   KEYCONNECT_OFFLINE=1               offline install: images come from the loaded offline image set (deploy.sh
 #                                      loads it before any module starts), nothing is pulled
 set -eu
+umask 077  # exported and offline compose files hold every secret of the setup: owner only
 here=$(cd "$(dirname "$0")" && pwd)
 : "${KEYCONNECT_COMPOSE_PROJECT:?set KEYCONNECT_COMPOSE_PROJECT (the compose project of this setup)}"
 eval "$(python3 "$here/derive.py")"
@@ -56,7 +57,7 @@ case "$KC_DEPLOY_HOOK" in
   up)
     if [ -n "${KEYCONNECT_COMPOSE_EXPORT:-}" ]; then
       export_dir=$(abs "$KEYCONNECT_COMPOSE_EXPORT")
-      mkdir -p "$export_dir"
+      mkdir -p "$export_dir" && chmod 700 "$export_dir"
       # opt-in (profile) services too; a subshell, because an assignment before a function call persists in sh
       (export COMPOSE_PROFILES='*'; dc config > "$export_dir/$KC_DEPLOY_MODULE.yaml")
     fi
@@ -89,6 +90,7 @@ case "$KC_DEPLOY_HOOK" in
     ;;
   export)
     # resolved compose configuration (JSON, every profile) for tools such as restore-check.sh
+    mkdir -p "$1" && chmod 700 "$1"
     (export COMPOSE_PROFILES='*'; dc config --format json > "$1/$KC_DEPLOY_MODULE.json")
     ;;
   backup)

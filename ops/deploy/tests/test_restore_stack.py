@@ -83,3 +83,13 @@ def test_external_service_setup_is_refused_with_a_reason(tmp_path, external):
         [sys.executable, str(SCRIPT), str(d), str(tmp_path / "o.yaml")], capture_output=True, text=True, check=False
     )
     assert r.returncode == 1 and external in r.stderr
+
+
+def test_bind_mounts_are_read_only_in_the_throwaway_copy(tmp_path):
+    """Security review L6: a kept service's host bind mount (an operator overlay with production data) is mounted
+    read-only in the throwaway copy; named volumes stay writable (the throwaway project's own)."""
+    bind = {"type": "bind", "source": "/srv/prod-config", "target": "/etc/keyconnect"}
+    stack = build(tmp_path, **{"zz-overlay": {"keyconnect-api": {"image": "api:1", "volumes": [bind]}}})
+    api = stack["services"]["keyconnect-api"]["volumes"]
+    assert api == [{"type": "bind", "source": "/srv/prod-config", "target": "/etc/keyconnect", "read_only": True}]
+    assert not stack["services"]["postgres"]["volumes"][0].get("read_only")

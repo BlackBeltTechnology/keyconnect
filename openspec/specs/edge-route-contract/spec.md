@@ -75,6 +75,10 @@ The edge SHALL refuse with HTTP 413 a body above the configured cap before any u
 - **WHEN** a client posts a 2 MB body to `/api/web/keys` with the default 1 MB cap
 - **THEN** the edge answers 413 and keyconnect-api receives nothing
 
+#### Scenario: Oversized body to Keycloak or an admin host
+- **WHEN** a client declares a 2 MB `Content-Length` on `/auth/realms/keyconnect/protocol/openid-connect/token` or on an admin host, with the default 1 MB cap
+- **THEN** the edge answers 413 at once and neither Keycloak nor the admin upstream receives the body
+
 ### Requirement: Client IP set by the edge
 The edge SHALL determine the client IP from the TCP peer, or from the forwarded header only when the peer is in the trusted-proxies setting. It MUST remove any `X-Forwarded-For` sent by a peer outside the trusted ranges. It SHALL forward either only the client IP, or the trusted chain with the trusted peer's address appended.
 

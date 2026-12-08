@@ -47,6 +47,8 @@ jobs:
           done
           for job in $(jobs -p); do wait "$job"; done  # each build's exit status (a bare `wait` drops them)
           for img in api litellm keycloak backup; do docker image inspect "keyconnect-local/keyconnect-$img:s1" > /dev/null; done
+          # built: later steps get no build-cache endpoint to write to
+          echo "ACTIONS_CACHE_URL=" >> "$GITHUB_ENV"  # (artifact uploads keep their own token)
       - run: docker save keyconnect-local/keyconnect-{api,litellm,keycloak,backup}:s1 | zstd -T0 -3 > images.tar.zst
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
