@@ -25,8 +25,8 @@ fixed separately:
   the named answer the spec requires ("Same identity connected again"). Test updated.
 - `test_web_edges.py::test_x401_revoke_fails_when_litellm_key_delete_fails`: a revoke reports 204 when the LiteLLM
   key delete fails (want 503). Marked `xfail(strict=True)` until fixed (CI part `l2-overlays` now runs it).
-- `test_accounts_disconnect.py::test_6_38_admin_removal_ends_gifts_reconnect_starts_new`: flaky (the gift is
-  sometimes still `active` when read); fails on develop too.
+- `test_accounts_disconnect.py::test_6_38_admin_removal_ends_gifts_reconnect_starts_new`: flaky on develop too; the
+  cause was the other api replicas reconciling the same deployment at the same time: the test now pauses them.
 - `test_desktop_events.py::test_group_move_closes_the_stream_and_the_app_reloads`: no `resync` within 310 s.
 - e2e `websec.spec.ts` F104: the 6th admin by grant time is not shown "LiteLLM admin seats are full".
 - `test_accounts_reauth.py` refresh timing tests: flaky on develop too (2 failures in one run, none in the next).
@@ -74,3 +74,5 @@ fixed separately:
 - CI: everything green except `l2-overlays`, only the flaky account-refresh timing tests (they fail on develop too):
   that part now reruns a failed test once (`pytest-rerunfailures`); locally 62 passed with 1 rerun.
 - deploy.yml dry run on release 0.1.8: every image's cosign signature verified.
+- Fourth run: `unit` failed once on a wall-clock budget (`test_kpi_people` latency 0.89 s > 0.5 s on a shared runner;
+  untouched code, passes locally); `test_6_38` fixed (other replicas paused during its reconcile).

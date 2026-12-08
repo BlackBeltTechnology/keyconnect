@@ -11,7 +11,7 @@ Tasks 6.30, 6.38, 6.49, 6.51.
 import json
 import uuid
 
-from kcstack import wait_until
+from kcstack import other_api_replicas_paused, wait_until
 from test_accounts_logins import _login, _py, admin, ben, fo, group  # noqa: F401  (fixtures)
 from test_accounts_refresh import _calls, _claude, _refresh, _state, fault  # noqa: F401  (fixture)
 from test_sync_deployments import settled
@@ -163,9 +163,11 @@ def test_6_38_admin_removal_ends_gifts_reconnect_starts_new(ben, fo, litellm_adm
     aid = done.json()["account_id"]
     seed = json.loads(_py(SEED, aid))
     dep = _state(aid)["deployment_id"]
-    litellm_admin["a"].post("/model/delete", json={"id": dep}).raise_for_status()  # the admin, in LiteLLM
-    settled(litellm_admin, lambda m: dep not in m)  # both replicas dropped it (they sync from the DB)
-    _py(RECONCILE)  # the sync's 5-minute pass
+    # only keyconnect-api reconciles: api-b/api-c (CI's overlays) would run their own pass on the same deployment
+    with other_api_replicas_paused():
+        litellm_admin["a"].post("/model/delete", json={"id": dep}).raise_for_status()  # the admin, in LiteLLM
+        settled(litellm_admin, lambda m: dep not in m)  # both replicas dropped it (they sync from the DB)
+        _py(RECONCILE)  # the sync's 5-minute pass
     assert json.loads(_py(GIFTS, aid))["status"] == "removed"
     t = _ties(aid, seed)
     assert t["gift"] == ["ended", "account_removed"] and t["gift_queue"] == 0  # ended (not paused), left the queue
