@@ -18,6 +18,7 @@ import re
 import shutil
 import socket
 import subprocess
+import tempfile
 import time
 import uuid
 
@@ -66,6 +67,13 @@ def ci_ca(tmp_path_factory) -> pathlib.Path:
     (d / "lb.pem").write_text((d / "fullchain.pem").read_text() + (d / "privkey.pem").read_text())
     for f in d.iterdir():
         f.chmod(0o644)
+    # containers that drop root (HAProxy uid 99, Traefik, nginx workers) read these through a bind mount: on Linux
+    # every parent of pytest's 0700 temp dirs must be traversable (Docker Desktop on macOS ignores host modes)
+    top = pathlib.Path(tempfile.gettempdir()).resolve()
+    for p in (d.resolve(), *d.resolve().parents):
+        if p == top or p == p.parent or p.stat().st_uid != os.getuid():
+            break
+        p.chmod(p.stat().st_mode | 0o111)
     return d
 
 
@@ -161,8 +169,26 @@ class Leg:
         if check and r.returncode != 0:
             raise AssertionError(
                 f"deploy.sh {command} failed ({r.returncode}):\n{r.stdout[-4000:]}\n{r.stderr[-3000:]}"
+                f"{self._failed_containers()}"
             )
         return r
+
+    def _failed_containers(self) -> str:
+        """The last log lines of every exited or unhealthy container of the leg (CI shows why, not only that)."""
+        ps = subprocess.run(
+            ["docker", "ps", "-a", "--filter", f"label=com.docker.compose.project={self.project}",
+             "--format", "{{.Names}}\t{{.State}}\t{{.Status}}"],
+            capture_output=True, text=True, check=False,
+        ).stdout  # fmt: skip
+        out = ""
+        for line in ps.splitlines():
+            name, state, status = [*line.split("\t"), "", ""][:3]
+            if state != "running" or "unhealthy" in status:
+                logs = subprocess.run(
+                    ["docker", "logs", "--tail", "40", name], capture_output=True, text=True, check=False
+                )
+                out += f"\n--- {name} ({status})\n{(logs.stdout + logs.stderr)[-3000:]}"
+        return out
 
     def compose(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(

@@ -3,7 +3,7 @@
 and the stubs; no compose file or proxy config outside docs/deploy/examples/; every image of single-host in
 images.lock; `deploy.sh` from the extracted bundle runs (no setup -> usage, exit 2), its single-host example plans
 with this release's version via `migrate`, and the old entry points print the new commands and exit 1. The real
-deployment of the bundle is the release workflow's `server-smoke` job."""
+deployment of the bundle is the offline smoke in the release workflow's amd64 `server-images` leg."""
 
 import hashlib
 import json
@@ -157,7 +157,7 @@ def test_migrate_from_the_bundle_plans_this_release(extracted, tmp_path):
     r = subprocess.run([str(extracted / "deploy.sh"), "plan", str(setup)], capture_output=True, text=True,
                        check=False, env=env)  # fmt: skip
     assert r.returncode == 0, r.stderr
-    assert "0.0.0.0:443 (edge-caddy)" in r.stdout
+    assert "443 (edge-caddy)" in r.stdout
 
 
 @pytest.mark.parametrize("stub", ["install.sh", "upgrade.sh"])

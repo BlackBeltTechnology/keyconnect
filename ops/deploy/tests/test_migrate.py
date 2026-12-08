@@ -173,3 +173,41 @@ def test_internal_ca_install_verifies_against_its_own_ca(tmp_path):
     s = settings_of(tmp_path / "new")
     assert s["KEYCONNECT_TLS"] == "internal" and s["KEYCONNECT_VERIFY_CA"] == "root.crt"
     assert s["KEYCONNECT_VERIFY_CONNECT"] == "127.0.0.1:18943" and s["KEYCONNECT_EDGE_BIND_HTTPS"] == "127.0.0.1:18943"
+
+
+def test_replicas_file_other_content_is_reported_not_turned_into_replicas(tmp_path, capsys):
+    """Only services that extend `litellm` are replicas; any other service or top-level key in compose.replicas.yaml
+    (an operator's own override) is named in a warning so it is carried over by hand."""
+    env = old_install(tmp_path)
+    (env.parent / "compose.replicas.yaml").write_text(
+        "services:\n  litellm-2:\n    extends: { file: compose.yaml, service: litellm }\n"
+        "  postgres:\n    shm_size: 1g\n"
+        "volumes:\n  extra:\n"
+    )
+    assert cli.main(["migrate", str(env), str(tmp_path / "new")]) == 0
+    mods = tomllib.loads((tmp_path / "new/single-host/setup.toml").read_text())["setup"]["modules"]
+    assert any(m.endswith("/litellm-2") for m in mods) and not any(m.endswith(("/postgres-2", "/extra")) for m in mods)
+    err = capsys.readouterr().err
+    assert "postgres" in err and "not carried over" in err
+
+
+def test_old_signing_settings_do_not_override_the_new_release(tmp_path):
+    """install.sh wrote KEYCONNECT_COSIGN_IDENTITY into the old .env; the migrated .env must not keep it (it would
+    override the setup's identity of the new release). A COSIGN_KEY path moves to setup.toml, absolute."""
+    env = old_install(tmp_path, extra="KEYCONNECT_COSIGN_IDENTITY=^old$\nKEYCONNECT_COSIGN_KEY=keys/mirror.pub\n")
+    assert cli.main(["migrate", str(env), str(tmp_path / "new")]) == 0
+    new_env = (tmp_path / "new/single-host/.env").read_text()
+    assert "KEYCONNECT_COSIGN_IDENTITY" not in new_env and "KEYCONNECT_COSIGN_KEY" not in new_env
+    s = settings_of(tmp_path / "new")
+    assert s["KEYCONNECT_COSIGN_KEY"] == str((env.parent / "keys/mirror.pub").resolve())
+    assert s.get("KEYCONNECT_COSIGN_IDENTITY") != "^old$"
+
+
+def test_internal_ca_without_port_80_gets_the_litellm_forwarded_proto_overlay(tmp_path):
+    """No port 80 (old local staging): LiteLLM's SSO trailing-slash redirect needs FORWARDED_ALLOW_IPS, as the
+    staging example sets through its overlay; migrate carries it over."""
+    env = old_install(tmp_path, extra="KEYCONNECT_TLS_LOCAL_CERTS=local_certs\nKEYCONNECT_HTTPS_PORT=18943\n")
+    assert cli.main(["migrate", str(env), str(tmp_path / "new")]) == 0
+    s = settings_of(tmp_path / "new")
+    overlay = tmp_path / "new/single-host" / s["KEYCONNECT_COMPOSE_OVERLAYS"] / "litellm.yaml"
+    assert "FORWARDED_ALLOW_IPS" in overlay.read_text()

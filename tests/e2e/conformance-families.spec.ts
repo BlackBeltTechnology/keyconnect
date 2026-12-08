@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 // the slot's stack (ops/test-stack.sh N): compose over its exported module configs; "--profile replicas" keeps the
 // argument shape (an inactive profile)
-const SLOT = (process.env.COMPOSE_PROJECT_NAME ?? "keyconnect-s0").split("-s").pop();
+const SLOT = (process.env.COMPOSE_PROJECT_NAME ?? "keyconnect-s0").split("-s").pop() ?? "0";
 const COMPOSE = [join(ROOT, "ops/test-stack.sh"), SLOT, "--profile", "replicas"];
 const FILE = "/etc/keyconnect/chat-completions-families.json";
 

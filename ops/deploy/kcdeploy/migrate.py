@@ -2,13 +2,15 @@
 
 Copies `single-host/` and `_shared/` from the examples next to the engine into <dir> (symlinks dereferenced),
 translates the old variables into `[settings]`, keeps every other value (the secrets) in the new `.env`, turns
-each service of an old `compose.replicas.yaml` into a LiteLLM replica module, and keeps the compose project name,
+each service of an old `compose.replicas.yaml` that extends `litellm` into a LiteLLM replica module (anything
+else in that file is named in a warning), and keeps the compose project name,
 so the old volumes (`keyconnect_pgdata`, ...) are reused. Refuses a target that already holds a setup.
 """
 
 import pathlib
 import re
 import shutil
+import sys
 
 from kcdeploy.errors import DeployError
 from kcdeploy.resolve import read_env_file
@@ -30,6 +32,8 @@ TRANSLATED = {
     "BACKUP_PATH",
     "KEYCONNECT_CONFIG_DIR",
     "KEYCONNECT_LITELLM_UPSTREAMS",
+    "KEYCONNECT_COSIGN_IDENTITY",  # the old release's identity (install.sh wrote it); the new release sets its own
+    "KEYCONNECT_COSIGN_KEY",  # moved to setup.toml as an absolute path (relative paths meant the old directory)
 }
 KEPT_AS_SETTINGS = (
     "KEYCONNECT_VERSION",
@@ -76,11 +80,41 @@ def _project(old: dict[str, str], old_dir: pathlib.Path) -> str:
     return name
 
 
-def _replicas(old_dir: pathlib.Path) -> list[str]:
+def _replicas(old_dir: pathlib.Path) -> tuple[list[str], list[str]]:
+    """(replicas, other): services of an old `compose.replicas.yaml` that extend `litellm` (a replica each), and
+    everything else in the file (other services, top-level keys), which `migrate` cannot carry over. Standard
+    library only: the file's `services:` blocks are read by indentation."""
     f = old_dir / "compose.replicas.yaml"
     if not f.is_file():
-        return []
-    return [m.group(1) for m in re.finditer(r"^  ([a-z0-9][a-z0-9-]*):\s*$", f.read_text(), re.M)]
+        return [], []
+    replicas: list[str] = []
+    other: list[str] = []
+    section, current, body = "", "", []
+
+    def close() -> None:
+        if section == "services" and current:
+            text = "\n".join(body)
+            is_replica = re.search(r"service:\s*['\"]?litellm['\"]?\s*[,}\n]", text + "\n") and "extends" in text
+            (replicas if is_replica else other).append(current)
+
+    for line in f.read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        top = re.match(r"^([A-Za-z_][\w-]*):", line)
+        if top:
+            close()
+            section, current, body = top.group(1), "", []
+            if section != "services":
+                other.append(f"{section}:")
+            continue
+        svc = re.match(r"^  ([a-z0-9][a-z0-9_-]*):\s*(.*)$", line)
+        if svc and section == "services":
+            close()
+            current, body = svc.group(1), [svc.group(2)]
+        elif current:
+            body.append(line)
+    close()
+    return replicas, other
 
 
 def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.Path:
@@ -104,6 +138,10 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
             for k in ("KEYCONNECT_VERSION", "KEYCONNECT_REGISTRY", "KEYCONNECT_COSIGN_IDENTITY")
             if release.get(k)
         }
+    if old.get("KEYCONNECT_COSIGN_KEY"):  # a registry mirror's public key, relative to the old install
+        key = pathlib.Path(old["KEYCONNECT_COSIGN_KEY"])
+        settings["KEYCONNECT_COSIGN_KEY"] = str(key if key.is_absolute() else (old_env.parent / key).resolve())
+    overlays = False
     if old.get("KEYCONNECT_TLS_LOCAL_CERTS"):
         settings["KEYCONNECT_TLS"] = "internal"
     if not prod and old.get("KEYCONNECT_HTTP_PORT"):  # the dev stack: plain HTTP on 127.0.0.1:<port>
@@ -119,6 +157,7 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
             "KEYCONNECT_VERIFY_CA": "root.crt",
             "KEYCONNECT_VERIFY_CONNECT": f"127.0.0.1:{old['KEYCONNECT_HTTPS_PORT']}",
         }
+        overlays = True  # no port 80: LiteLLM takes the scheme from the edge (staging's overlay)
     if prod:
         settings["KEYCONNECT_BACKUP_PATH"] = old.get("BACKUP_PATH") or "/var/backups/keyconnect"
         config = pathlib.Path(old.get("KEYCONNECT_CONFIG_DIR") or "./config")
@@ -128,7 +167,13 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
             settings["KEYCONNECT_BACKUP_PATH"] = old["BACKUP_PATH"]
         if old.get("KEYCONNECT_CONFIG_DIR"):
             settings["KEYCONNECT_CONFIG_DIR"] = old["KEYCONNECT_CONFIG_DIR"]
-    replicas = _replicas(old_env.parent)
+    replicas, other = _replicas(old_env.parent)
+    if other:
+        print(
+            f"migrate: warning: compose.replicas.yaml also holds {', '.join(other)}: not carried over (only LiteLLM "
+            "replicas are); add them to the setup yourself (a compose overlay: KEYCONNECT_COMPOSE_OVERLAYS)",
+            file=sys.stderr,
+        )
     if replicas or old.get("KEYCONNECT_LITELLM_UPSTREAMS"):
         names = ["litellm", *replicas]
         listed = old.get("KEYCONNECT_LITELLM_UPSTREAMS", "").split() or [f"{n}:4000" for n in names]
@@ -137,6 +182,9 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
     target.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src / "_shared", target / "_shared", symlinks=False, dirs_exist_ok=True)
     shutil.copytree(src / "single-host", target / "single-host", symlinks=False)
+    if overlays:
+        shutil.copytree(src / "staging/overlays", target / "single-host/overlays", symlinks=False)
+        settings["KEYCONNECT_COMPOSE_OVERLAYS"] = "overlays"
     setup = target / "single-host/setup.toml"
     text = setup.read_text()
     head, _, _ = text.partition("\n[settings]\n")

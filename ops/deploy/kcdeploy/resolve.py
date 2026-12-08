@@ -108,8 +108,10 @@ def read_env_file(path: pathlib.Path) -> dict[str, str]:
         if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key.strip()):
             raise DeployError(f"{path}:{n}: not KEY=VALUE")
         value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
+        if value[:1] in ("'", '"') and value.find(value[0], 1) > 0:  # quoted: the value is what the quotes hold
+            value = value[1 : value.find(value[0], 1)]
+        else:  # unquoted: ` #` starts a comment (Docker Compose's .env rule)
+            value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
         values[key.strip()] = value
     return values
 
@@ -172,7 +174,22 @@ def _settings(path: pathlib.Path, data: dict, modules: list[manifest.Module]) ->
 
 # Settings the engine itself reads (the environment overrides them like module settings).
 ENGINE_SETTINGS = frozenset(
-    {"KEYCONNECT_TLS_LOCAL_CERTS", "KEYCONNECT_PUBLIC_URL", "KEYCONNECT_LOCAL_IMAGES", "KEYCONNECT_IMAGE_TAG"}
+    {
+        "KEYCONNECT_TLS_LOCAL_CERTS",
+        "KEYCONNECT_PUBLIC_URL",
+        "KEYCONNECT_LOCAL_IMAGES",
+        "KEYCONNECT_IMAGE_TAG",
+        "KEYCONNECT_OFFLINE_IMAGES",
+        "KEYCONNECT_COSIGN",
+        "KEYCONNECT_COSIGN_KEY",
+        "KEYCONNECT_COSIGN_IDENTITY",
+        "KEYCONNECT_VERIFY_CA",
+        "KEYCONNECT_VERIFY_CONNECT",
+        "KEYCONNECT_DEPLOY_HEALTH_TIMEOUT",
+        "KEYCONNECT_READY_PORT",
+        "KEYCONNECT_BODY_CAP_DEFAULT",
+        "KEYCONNECT_BODY_CAP_INFERENCE",
+    }
 )
 # One image path part Docker can never read as a registry host: no dot, no port, not localhost.
 LOCAL_PREFIX = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")

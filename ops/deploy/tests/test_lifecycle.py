@@ -380,3 +380,24 @@ def test_signed_image_switched_off_by_a_setting_is_not_checked(signed, monkeypat
     )
     lifecycle.verify_signatures(resolve.plan(p))
     assert not [c for c in calls() if c.startswith("cosign")]
+
+
+def test_bare_port_publish_is_checked_on_loopback(monkeypatch):
+    """A bind of only a port (`80`: every address, IPv4 and IPv6, as 0.x published) is probed on 127.0.0.1."""
+    seen: list[tuple] = []
+    monkeypatch.setattr(
+        lifecycle.socket,
+        "create_connection",
+        lambda addr, timeout: seen.append(addr) or (_ for _ in ()).throw(OSError()),
+    )
+    assert not lifecycle._listening("80") and not lifecycle._listening("[::]:443")
+    assert seen == [("127.0.0.1", 80), ("127.0.0.1", 443)]
+
+
+def test_single_host_publishes_on_every_address_ipv6_included():
+    """The edge defaults publish `80`/`443` (all addresses, IPv6 too), not `0.0.0.0:` (IPv4 only)."""
+    import tomllib
+
+    root = pathlib.Path(__file__).resolve().parents[3] / "docs/deploy/examples/_shared/modules/edge-caddy/module.toml"
+    s = tomllib.loads(root.read_text())["settings"]
+    assert s["KEYCONNECT_EDGE_BIND_HTTP"]["default"] == "80" and s["KEYCONNECT_EDGE_BIND_HTTPS"]["default"] == "443"

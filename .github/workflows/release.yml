@@ -216,9 +216,10 @@ jobs:
       - run: KC_STACK_UP=1 uv run pytest tests/conformance
 
   images-warm:
-    # Builds every server image for amd64 + arm64 into the GitHub Actions build cache and runs the image checks
-    # (LiteLLM hash, no secret) early, in parallel with the desktop legs (~15 min). Pushes nothing: `images` pushes
-    # the same build from this cache once sign-set and the desktop checklist pass.
+    # Builds every server image for amd64 + arm64 into the GitHub Actions build cache, in parallel with the desktop
+    # legs (~15 min). Pushes and checks nothing: `images` runs the image checks (LiteLLM hash, no secret) and pushes
+    # from this cache once sign-set and the desktop checklist pass. The cache is this repository's own (scope per
+    # image); a release trusts it like its own build.
     needs: prepare
     runs-on: ubuntu-24.04
     strategy:
@@ -529,9 +530,9 @@ jobs:
 
   server-images:
     # Offline image sets: `docker save` of every image in the bundle's images.lock (KeyConnect incl. installers,
-    # Postgres, Redis, Caddy, keycloak-config-cli, busybox) for one CPU, tagged as the single-host modules reference
+    # Postgres, Redis, Caddy, keycloak-config-cli) for one CPU, tagged as the single-host modules reference
     # them (digest stripped: docker load keeps tags); < 2 GiB (release asset limit) or the release fails. The amd64
-    # leg then runs the offline smoke (formerly job server-smoke) on the same runner after emptying Docker: extract,
+    # leg then runs the offline smoke on the same runner after emptying Docker: extract,
     # `deploy.sh up` of single-host with that set (checked against SHA256SUMS, loaded, nothing pulled), test
     # secrets, Caddy's internal CA instead of ACME; up ends with verify; health over TLS and `deploy.sh down`.
     needs: [prepare, installers]
@@ -610,9 +611,14 @@ jobs:
           setup=docs/deploy/examples/single-host
           # test secrets in the example's .env; the backup recipient from a throwaway age key
           recipient=$(docker run --rm --entrypoint age-keygen "$(grep '/keyconnect-backup:' images.lock | cut -d@ -f1)" 2>/dev/null | grep -o 'age1[0-9a-z]*' || true)
-          sed -e "s/CHANGE-ME[^ ]*/$(openssl rand -hex 16)/" -e 's/ *#.*$//' "$setup/.env.example" > "$setup/.env"
-          sed -i "s/^BACKUP_AGE_RECIPIENT=.*/BACKUP_AGE_RECIPIENT=${recipient:-age1test}/" "$setup/.env"
-          sed -i "s|^KEYCONNECT_ENCRYPTION_KEY=.*|KEYCONNECT_ENCRYPTION_KEY=k1:$(openssl rand -base64 32)|" "$setup/.env"
+          # as an operator fills it: every CHANGE-ME token replaced, the inline comments stay (deploy.sh reads them
+          # as Compose does); the encryption key keeps its k1: prefix, the recipient is a real age key
+          key=$(openssl rand -base64 32)
+          awk -v key="$key" -v rcpt="${recipient:-age1test}" '
+            /^KEYCONNECT_ENCRYPTION_KEY=/ { sub(/CHANGE-ME/, key) }
+            /^BACKUP_AGE_RECIPIENT=/ { sub(/CHANGE-ME[^ ]*/, rcpt) }
+            { while (match($0, /CHANGE-ME/)) { cmd = "openssl rand -hex 16"; cmd | getline r; close(cmd); sub(/CHANGE-ME/, r) } print }
+          ' "$setup/.env.example" > "$setup/.env"
           . ./release.env
           export KEYCONNECT_VERSION KEYCONNECT_REGISTRY KEYCONNECT_COSIGN_IDENTITY
           export KEYCONNECT_PUBLIC_URL=https://kc.localhost KEYCONNECT_TLS=internal KEYCONNECT_VERIFY_CA=root.crt
@@ -627,12 +633,12 @@ jobs:
           [ -n "$running" ] && ! echo "$running" | grep -v ":$VERSION$"
           ./deploy.sh down "$setup/setup.toml"
       - if: failure() && matrix.arch == 'amd64'
-        run: docker compose -p keyconnect logs --no-color > server-smoke.log 2>&1 || true
+        run: docker compose -p keyconnect logs --no-color > offline-smoke.log 2>&1 || true
       - if: failure() && matrix.arch == 'amd64'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: server-smoke-logs
-          path: server-smoke.log
+          name: offline-smoke-logs
+          path: offline-smoke.log
 
   publish:
     needs: [prepare, conformance, images, sign-set, desktop-checklist, installers, server-images, examples]

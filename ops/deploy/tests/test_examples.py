@@ -69,7 +69,7 @@ def test_example_holds_only_marked_placeholders(example):
         for line in f.read_text().splitlines():
             m = re.match(r"\s*([A-Z_][A-Z0-9_]*)\s*=\s*\"?([^\"#\s]*)", line)
             if m and m.group(1) in secret_names and m.group(2):
-                assert m.group(2).startswith(("CHANGE-ME", "sk-CHANGE-ME")), (f.name, line)
+                assert m.group(2).startswith(("CHANGE-ME", "sk-CHANGE-ME", "k1:CHANGE-ME")), (f.name, line)
 
 
 def test_shared_modules_load_and_hooks_are_executable():
@@ -189,3 +189,37 @@ def test_compose_hook_fails_when_the_compose_config_is_invalid(tmp_path):
         [str(EXAMPLES / "_shared/lib/compose-hook")], env=env, capture_output=True, text=True, check=False
     )
     assert r.returncode != 0 and "NEEDED" in r.stderr
+
+
+def test_offline_modules_use_the_loaded_tags_without_digest(tmp_path):
+    """KEYCONNECT_OFFLINE=1: a loaded set has tags only (`docker load` records no repository digest on the classic
+    store), so compose-hook points each digest-pinned image at its tag and never pulls (the set's SHA256SUMS is the
+    integrity check), as 0.x's offline compose file did."""
+    import subprocess
+
+    mod = tmp_path / "m"
+    (mod / "hooks").mkdir(parents=True)
+    (mod / "compose.yaml").write_text(
+        "services:\n  a:\n    image: postgres:18-alpine@sha256:" + "a" * 64 + "\n  b:\n    image: local/x:1\n"
+    )
+    env = {
+        **os.environ,
+        "KEYCONNECT_COMPOSE_PROJECT": "kc-hook-offline",
+        "KC_DEPLOY_MODULE_DIR": str(mod),
+        "KC_DEPLOY_MODULE": "m",
+        "KC_DEPLOY_SETUP_DIR": str(tmp_path),
+        "KC_DEPLOY_HOOK": "export",
+        "KEYCONNECT_OFFLINE": "1",
+        "KEYCONNECT_PUBLIC_URL": "https://kc.example.org",
+    }
+    out = tmp_path / "out"
+    out.mkdir()
+    r = subprocess.run(
+        [str(EXAMPLES / "_shared/lib/compose-hook"), str(out)], env=env, capture_output=True, text=True, check=False
+    )
+    assert r.returncode == 0, r.stderr
+    import json
+
+    services = json.loads((out / "m.json").read_text())["services"]
+    assert services["a"]["image"] == "postgres:18-alpine" and services["a"]["pull_policy"] == "never"
+    assert services["b"]["image"] == "local/x:1"

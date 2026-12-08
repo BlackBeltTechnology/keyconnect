@@ -14,11 +14,11 @@ KC_LITELLM_URL = "${slot:litellm.url}"
 KC_KEYCLOAK_URL = "${slot:keycloak.url}"
 
 [settings.KEYCONNECT_EDGE_BIND_HTTP]
-default = "0.0.0.0:80"
-doc = "Host address for the edge's port 80; empty = not published"
+default = "80"
+doc = "Host address[:port] for the edge's port 80; a bare port = every address (IPv4 and IPv6); empty = not published"
 
 [settings.KEYCONNECT_EDGE_BIND_HTTPS]
-default = "0.0.0.0:443"
+default = "443"
 doc = "Host address for the edge's port 443; empty = not published"
 
 [settings.KEYCONNECT_TRUSTED_PROXIES]

@@ -27,7 +27,17 @@ cd "$KC_DEPLOY_MODULE_DIR"
 files="-f compose.yaml"
 for f in ${KC_COMPOSE_EXTRA:-}; do files="$files -f $f"; done
 pull=""
-if [ "${KEYCONNECT_OFFLINE:-}" = 1 ]; then pull="--pull never"; fi
+if [ "${KEYCONNECT_OFFLINE:-}" = 1 ]; then
+  pull="--pull never"
+  # a loaded offline set has tags only (`docker load` keeps no repository digest on the classic image store): an
+  # override points every digest-pinned image at its tag and never pulls; the set's SHA256SUMS is the integrity
+  # check (0.x's offline compose file did the same)
+  offline=$(mktemp "${TMPDIR:-/tmp}/kc-offline.XXXXXX")
+  trap 'rm -f "$offline"' EXIT
+  # shellcheck disable=SC2086
+  docker compose -p "$KEYCONNECT_COMPOSE_PROJECT" $files config --format json | python3 "$here/offline_images.py" > "$offline"
+  files="$files -f $offline"
+fi
 abs() { case "$1" in /*) echo "$1" ;; *) echo "$KC_DEPLOY_SETUP_DIR/$1" ;; esac; }
 if [ -n "${KEYCONNECT_COMPOSE_OVERLAYS:-}" ]; then
   overlay="$(abs "$KEYCONNECT_COMPOSE_OVERLAYS")/$KC_DEPLOY_MODULE.yaml"

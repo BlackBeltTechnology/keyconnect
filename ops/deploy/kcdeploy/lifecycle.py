@@ -74,6 +74,7 @@ def status(plan: Plan) -> list[tuple[str, bool, str]]:
 
 
 def _listening(address: str) -> bool:
+    """`[host:]port`; a bare port (every address, IPv6 too) is probed on loopback."""
     host, _, port = address.rpartition(":")
     host = host.strip("[]") or "127.0.0.1"
     if host in ("0.0.0.0", "::", "*"):
@@ -134,12 +135,20 @@ def _docker_load(path: pathlib.Path) -> None:
 
 
 def load_offline_images(plan: Plan) -> None:
-    """Checks the set against SHA256SUMS, loads it, and tells the modules to pull nothing (KEYCONNECT_OFFLINE=1)."""
+    """Checks the set against SHA256SUMS, loads it, and tells the modules to pull nothing (KEYCONNECT_OFFLINE=1).
+    Once per run: `upgrade` loads it before the signature check and backup, `up` then skips it."""
+    if plan.settings.get("KEYCONNECT_OFFLINE") == "1":
+        return
     path = _offline_set(plan)
     if path is None:
         return
     _docker_load(path)
     plan.settings["KEYCONNECT_OFFLINE"] = "1"
+
+
+def check_offline_set(plan: Plan) -> None:
+    """`check`: the set exists, is listed in SHA256SUMS and matches it (nothing loaded)."""
+    _offline_set(plan)
 
 
 # ---- up, health, down, backup
@@ -275,6 +284,9 @@ def verify_signatures(plan: Plan) -> None:
 def upgrade(
     plan: Plan, verify: Verify, interval: float = 2.0, timeout: float | None = None, allow_no_backup: bool = False
 ) -> None:
+    # offline: the set (checked against SHA256SUMS) replaces the registry, so it is loaded before the signature
+    # check, which then asks no registry; a damaged set stops here, before the backup
+    load_offline_images(plan)
     verify_signatures(plan)  # before the backup: an unsigned release changes nothing, not even a dump
     if not any(hooks.has(r, "backup") for r in plan.modules) and not allow_no_backup:
         raise DeployError("no module has a backup hook: confirm an upgrade without backup with --no-backup")

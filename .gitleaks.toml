@@ -11,6 +11,7 @@ paths = [
   '''server/api/tests/unit/websec/test_websec_logs\.py''',      # same
   '''tests/e2e/sync\.spec\.ts''',                               # invented realm test secret
   '''server/web/src/api/mock\.js''',                            # web dev mock data
+  '''tests/spikes/protocol/captures/.*''',                       # removed spike captures (still in history): fake keys
   '''tests/conformance/fixtures/clients/.*''',                  # recorded client requests (prompt_cache_key ids)
   '''server/api/src/keyconnect_api/accounts/providers/gemini\.json''',  # Gemini CLI's public installed-app client
 ]

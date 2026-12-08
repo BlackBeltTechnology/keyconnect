@@ -53,6 +53,7 @@ def print_plan(p: resolve.Plan) -> None:
 
 
 def preflight(p: resolve.Plan) -> None:
+    lifecycle.check_offline_set(p)
     for r in p.modules:
         res = hooks.run(p, r, "preflight", capture=True)
         if res.returncode != 0:

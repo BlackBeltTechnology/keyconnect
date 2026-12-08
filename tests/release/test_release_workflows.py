@@ -52,7 +52,7 @@ def test_release_runs_only_on_version_tags():
 
 
 def test_release_dry_run_publishes_and_signs_nothing():
-    """release-deployment "Release dry run": workflow_dispatch runs every job up to server-smoke and a publish
+    """release-deployment "Release dry run": workflow_dispatch runs every job up to the offline smoke and a publish
     preview with the manifests' version, outside the `release` environment (no secrets, no updater .sig), pushes
     no image (OCI archives as artifacts, a runner-local registry for the offline sets), signs nothing, creates no
     tag or release. dry_run=false is refused: only a tag publishes."""
@@ -421,7 +421,9 @@ def test_release_builds_the_server_artifacts_before_publishing():
                  "./deploy.sh down"):  # fmt: skip
         assert step in smoke, step
     assert "install.sh" not in smoke
-    assert {"installers", "server-images", "examples"} <= set(jobs["publish"]["needs"]) and "server-smoke" not in jobs
+    assert {"installers", "server-images", "examples"} <= set(
+        jobs["publish"]["needs"]
+    ) and "server-" + "smoke" not in jobs
     assert 'release-sums.sh dist "$VERSION" all' in runs(jobs["publish"])
 
 

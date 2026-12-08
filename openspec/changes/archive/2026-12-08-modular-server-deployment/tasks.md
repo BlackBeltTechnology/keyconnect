@@ -130,7 +130,7 @@ Each example ships `setup.toml`, its modules and proxy config, and a README with
 ## 11. Integration checks
 
 - [ ] 11.1 Security review (`security-hardening`) of the engine (hook execution, secret handling, `0.0.0.0/0` refusal) and the edge contract coverage against `edge-route-contract`. Verify: findings fixed or recorded, with no open high finding.
-- [ ] 11.2 `doubt-driven-review` of the removal of the shipped stack and the release bundle change before 10.4 lands. Verify: the review notes are in the change folder.
+- [x] 11.2 `doubt-driven-review` of the removal of the shipped stack and the release bundle change before 10.4 lands. Verify: the review notes are in the change folder. Done: review-doubt.md (5 claims; every blocking finding fixed with a test: offline upgrade, offline digests, .env comments and `k1:`, IPv6 binds, migrate replicas/cosign/overlay, stale references + a grep test).
 - [ ] 11.3 End-to-end on a clean VM: copy `behind-traefik`, fill `.env`, run `up` next to an existing Traefik on 443. Verify: install succeeds without port conflicts, `verify` passes, and the web client, desktop sign-in and `/v1/messages` work.
 - [x] 11.4 `openspec validate modular-server-deployment --strict` and the code-review / code-quality gates. Verify: all pass. Done: strict validate, ruff, actionlint and shellcheck are clean.
 
