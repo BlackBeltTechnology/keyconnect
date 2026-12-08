@@ -26,7 +26,8 @@ fixed separately:
 - `test_web_edges.py::test_x401_revoke_fails_when_litellm_key_delete_fails`: a revoke reports 204 when the LiteLLM
   key delete fails (want 503). Marked `xfail(strict=True)` until fixed (CI part `l2-overlays` now runs it).
 - `test_accounts_disconnect.py::test_6_38_admin_removal_ends_gifts_reconnect_starts_new`: flaky on develop too; the
-  cause was the other api replicas reconciling the same deployment at the same time: the test now pauses them.
+  test pauses the other api replicas during its reconcile, yet it still fails in CI's full overlay run (passes
+  alone): marked `xfail(strict=False)` until the gift/removal ordering is fixed.
 - `test_desktop_events.py::test_group_move_closes_the_stream_and_the_app_reloads`: no `resync` within 310 s.
 - e2e `websec.spec.ts` F104: the 6th admin by grant time is not shown "LiteLLM admin seats are full".
 - `test_accounts_reauth.py` refresh timing tests: flaky on develop too (2 failures in one run, none in the next).
