@@ -18,6 +18,7 @@ dev = [
     "redis>=5",
     "mypy>=1.13",
     "pytest-xdist>=3.6",
+    "pytest-rerunfailures>=15",
 ]
 
 [tool.pytest.ini_options]

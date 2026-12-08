@@ -66,3 +66,11 @@ fixed separately:
 - `l2-1`: `test_release_hosts` expected the old `0.0.0.0:` binds (updated for the bare `80`/`443`).
 - `l2-overlays`: `test_3_37` compared refresh callers with `keyconnect-api` only (now every api replica); the
   `test_accounts_reauth.py` refresh-timing tests remain flaky (also on develop: 2 of 3 local runs pass).
+
+## Third CI run
+
+- Release dry run (0.2.0): **green end to end in 38.7 min** (v0.1.8 took 48 min): desktop legs are now the
+  critical path (Linux x64 ~22 min); images cached in parallel, examples matrix ~10 min, offline smoke green.
+- CI: everything green except `l2-overlays`, only the flaky account-refresh timing tests (they fail on develop too):
+  that part now reruns a failed test once (`pytest-rerunfailures`); locally 62 passed with 1 rerun.
+- deploy.yml dry run on release 0.1.8: every image's cosign signature verified.
