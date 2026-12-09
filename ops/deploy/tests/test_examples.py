@@ -55,6 +55,19 @@ def test_example_plans(example, tmp_path, capsys):
     assert "published:" in capsys.readouterr().out
 
 
+RELEASE_REGISTRY = "ghcr.io/blackbelttechnology"  # release.yml `prepare`: ghcr.io/<repository owner, lower case>
+
+
+@pytest.mark.parametrize("example", SETUPS, ids=lambda p: p.name)
+def test_example_pulls_keyconnect_images_from_the_release_registry(example, tmp_path):
+    """Without KEYCONNECT_REGISTRY in the setup, every KeyConnect image comes from the registry the release publishes
+    to (the first modular release defaulted to ghcr.io/keyconnect: a fresh install failed its signature check)."""
+    if re.search(r"^KEYCONNECT_REGISTRY\s*=", (example / "setup.toml").read_text(), re.M):
+        pytest.skip("sets its own registry (local builds)")
+    images = {i for m in resolve.plan(copied(example, tmp_path)).modules for i in m.signed_images}
+    assert images and all(i.startswith(RELEASE_REGISTRY + "/keyconnect-") for i in images), images
+
+
 @pytest.mark.parametrize("example", SETUPS, ids=lambda p: p.name)
 def test_example_holds_only_marked_placeholders(example):
     secret_names = {

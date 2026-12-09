@@ -9,7 +9,7 @@ description = "Checks a Keycloak you run (not started here): KeyConnect's event 
 KC_KEYCLOAK_URL = "${slot:keycloak.url}"
 
 [settings.KEYCONNECT_REGISTRY]
-default = "ghcr.io/keyconnect"
+default = "ghcr.io/blackbelttechnology"
 doc = "Registry of the KeyConnect images (the check runs in the keyconnect-api image)"
 
 [settings.KEYCONNECT_VERSION]

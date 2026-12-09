@@ -166,7 +166,7 @@ def _settings(path: pathlib.Path, data: dict, modules: list[manifest.Module]) ->
     if values.get("KEYCONNECT_VERSION") and not values.get("KEYCONNECT_IMAGE_TAG"):
         values["KEYCONNECT_IMAGE_TAG"] = values["KEYCONNECT_VERSION"]  # the tag compose runs is the tag verified
     if values.get("KEYCONNECT_INSTALLERS", "image") != "none" and values.get("KEYCONNECT_IMAGE_TAG"):
-        registry = values.get("KEYCONNECT_REGISTRY", "ghcr.io/keyconnect")
+        registry = values.get("KEYCONNECT_REGISTRY", "ghcr.io/blackbelttechnology")
         values["KEYCONNECT_INSTALLERS_IMAGE"] = f"{registry}/keyconnect-installers:{values['KEYCONNECT_IMAGE_TAG']}"
     else:
         values["KEYCONNECT_INSTALLERS_IMAGE"] = ""

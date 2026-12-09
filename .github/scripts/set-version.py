@@ -80,6 +80,7 @@ NOT_LOCATIONS = {
     "CHANGELOG.md",
     "tests/spikes/tauri/app/src-tauri/Cargo.lock",
     "tests/conformance/package-lock.json",  # partial-json shares the version number
+    "openspec/specs/release-deployment/spec.md",  # scenarios name example release versions
 }
 
 

@@ -619,8 +619,10 @@ jobs:
             /^BACKUP_AGE_RECIPIENT=/ { sub(/CHANGE-ME[^ ]*/, rcpt) }
             { while (match($0, /CHANGE-ME/)) { cmd = "openssl rand -hex 16"; cmd | getline r; close(cmd); sub(/CHANGE-ME/, r) } print }
           ' "$setup/.env.example" > "$setup/.env"
+          # registry and signing identity: the defaults an operator gets, never release.env (exporting them once hid
+          # a wrong default registry)
           . ./release.env
-          export KEYCONNECT_VERSION KEYCONNECT_REGISTRY KEYCONNECT_COSIGN_IDENTITY
+          export KEYCONNECT_VERSION
           export KEYCONNECT_PUBLIC_URL=https://kc.localhost KEYCONNECT_TLS=internal KEYCONNECT_VERIFY_CA=root.crt
           export KEYCONNECT_VERIFY_CONNECT=127.0.0.1:443 KEYCONNECT_OFFLINE_IMAGES="$PWD/keyconnect-server-images-$VERSION-amd64.tar.gz"
           ./deploy.sh check "$setup/setup.toml"

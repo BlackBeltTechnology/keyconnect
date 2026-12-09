@@ -17,7 +17,7 @@ LITELLM_MODEL_COST_MAP_URL = "${slot:api.url}/internal/model-cost-map.json"
 KC_KEYCLOAK_URL = "${late:keycloak.url}"
 
 [settings.KEYCONNECT_REGISTRY]
-default = "ghcr.io/keyconnect"
+default = "ghcr.io/blackbelttechnology"
 doc = "Registry of the KeyConnect images"
 
 [settings.KEYCONNECT_VERSION]

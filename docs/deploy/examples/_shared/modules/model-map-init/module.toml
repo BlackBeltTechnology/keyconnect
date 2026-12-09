@@ -10,7 +10,7 @@ signed_images = ["${KEYCONNECT_REGISTRY}/keyconnect-litellm:${KEYCONNECT_IMAGE_T
 KC_JOB = "model-map-init"
 
 [settings.KEYCONNECT_REGISTRY]
-default = "ghcr.io/keyconnect"
+default = "ghcr.io/blackbelttechnology"
 doc = "Registry of the KeyConnect images"
 
 [settings.KEYCONNECT_VERSION]

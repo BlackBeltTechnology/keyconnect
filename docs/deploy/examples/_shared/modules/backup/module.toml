@@ -10,7 +10,7 @@ PGHOST = "${slot:db.admin.host}"
 KC_BACKUP = "/usr/local/bin/backup.sh now"
 
 [settings.KEYCONNECT_REGISTRY]
-default = "ghcr.io/keyconnect"
+default = "ghcr.io/blackbelttechnology"
 doc = "Registry of the KeyConnect images"
 
 [settings.KEYCONNECT_VERSION]

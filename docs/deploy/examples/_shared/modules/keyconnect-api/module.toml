@@ -19,7 +19,7 @@ LITELLM_SPEND_DATABASE_URL = "${slot:db.litellm_spend.url}"
 KEYCONNECT_EDGE_PEERS = "${late:edge.peers}"
 
 [settings.KEYCONNECT_REGISTRY]
-default = "ghcr.io/keyconnect"
+default = "ghcr.io/blackbelttechnology"
 doc = "Registry of the KeyConnect images"
 
 [settings.KEYCONNECT_VERSION]

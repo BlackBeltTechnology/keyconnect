@@ -255,7 +255,7 @@ def test_installers_image_is_derived_and_off_for_none(tmp_path):
     (tmp_path / "single-host" / ".env").write_text(env.replace("CHANGE-ME", "x"))
     signed = lambda p: {i for m in p.modules for i in m.signed_images}  # noqa: E731
     version = r.plan(setup).settings["KEYCONNECT_VERSION"]
-    assert f"ghcr.io/keyconnect/keyconnect-installers:{version}" in signed(r.plan(setup))
+    assert f"ghcr.io/blackbelttechnology/keyconnect-installers:{version}" in signed(r.plan(setup))
     setup.write_text(setup.read_text().replace("[settings]\n", '[settings]\nKEYCONNECT_INSTALLERS = "none"\n', 1))
     assert not any("installers" in i for i in signed(r.plan(setup)))
 
