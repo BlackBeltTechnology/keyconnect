@@ -11,7 +11,7 @@ signed_images = ["${KEYCONNECT_INSTALLERS_IMAGE}"]
 KC_JOB = "installers-init"
 
 [settings.KEYCONNECT_REGISTRY]
-default = "ghcr.io/keyconnect"
+default = "ghcr.io/blackbelttechnology"
 doc = "Registry of the KeyConnect images"
 
 [settings.KEYCONNECT_VERSION]

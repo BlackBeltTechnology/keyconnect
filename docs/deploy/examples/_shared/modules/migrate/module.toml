@@ -11,7 +11,7 @@ KC_JOB = "migrate"
 KEYCONNECT_DATABASE_URL = "${slot:db.keyconnect.url}"
 
 [settings.KEYCONNECT_REGISTRY]
-default = "ghcr.io/keyconnect"
+default = "ghcr.io/blackbelttechnology"
 doc = "Registry of the KeyConnect images"
 
 [settings.KEYCONNECT_VERSION]

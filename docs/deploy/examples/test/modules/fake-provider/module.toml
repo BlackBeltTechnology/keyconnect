@@ -6,7 +6,7 @@ description = "Test only: fake upstream provider (tests/integration/fake_provide
 "test.fake_provider.url" = "http://fake-provider:9000"
 
 [settings.KEYCONNECT_REGISTRY]
-default = "ghcr.io/keyconnect"
+default = "ghcr.io/blackbelttechnology"
 doc = "Registry of the KeyConnect images"
 
 [settings.KEYCONNECT_IMAGE_TAG]

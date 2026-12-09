@@ -11,7 +11,7 @@ KC_DB_URL = "${slot:db.keycloak.jdbc_url}"
 KEYCONNECT_EVENTS_URL = "${late:api.url}/internal/keycloak-events"
 
 [settings.KEYCONNECT_REGISTRY]
-default = "ghcr.io/keyconnect"
+default = "ghcr.io/blackbelttechnology"
 doc = "Registry of the KeyConnect images"
 
 [settings.KEYCONNECT_VERSION]
