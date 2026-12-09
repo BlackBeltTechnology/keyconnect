@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 (2026-12-09)
+
+- fix(deploy): fresh installs pull from ghcr.io/blackbelttechnology (module default registry was ghcr.io/keyconnect) (#2)
+
 ## 0.2.0 (2026-12-09)
 
 - test(accounts): 6_38 marked known (xfail, non-strict): also fails on develop, intermittent in the full overlay run

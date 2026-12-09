@@ -21,4 +21,4 @@ modules = [
 [settings]
 KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"   # your domain; gateway.<it> and kcadmin.<it> resolve here too
 KEYCONNECT_COMPOSE_PROJECT = "keyconnect"                   # volume names: keyconnect_pgdata, ... (as the 0.x stack)
-KEYCONNECT_VERSION = "0.2.0"                                # the release you run (set-version.py stamps it)
+KEYCONNECT_VERSION = "0.2.1"                                # the release you run (set-version.py stamps it)
