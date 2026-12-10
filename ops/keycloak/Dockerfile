@@ -10,9 +10,13 @@ FROM --platform=$BUILDPLATFORM ${MAVEN_IMAGE} AS spi
 WORKDIR /spi
 COPY ops/keycloak/spi/pom.xml .
 # Full plugin coordinates: a prefix lookup reads Maven Central group metadata, which fails intermittently on CI.
-# Central also answers "could not find artifact" now and then: up to 5 tries, `-U` so a cached miss is fetched again.
-RUN for i in 1 2 3 4 5; do mvn -q -B -U org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline && exit 0; \
-      sleep $((i * 10)); done; exit 1
+# Central also answers "could not find artifact" now and then, and rate-limits CI runners (429): Maven's own retry
+# (429/503 honouring Retry-After, 10 tries) inside each attempt, then up to 6 attempts with exponential pauses of
+# 30 s to 5 min (about 15 minutes at most), `-U` so a cached miss is fetched again.
+RUN for pause in 30 60 120 240 300 0; do \
+      mvn -q -B -U -Daether.connector.http.retryHandler.count=10 \
+        org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline && exit 0; \
+      sleep "$pause"; done; exit 1
 COPY ops/keycloak/spi/src src
 RUN mvn -q -B package
 
