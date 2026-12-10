@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 (2026-12-10)
+
+- docs(agents): always clean up test Docker resources (test-stack slots, keyconnect-sN leftovers, one-off containers)
+- fix(desktop): tray menu items can't leave setup before the app is set up
+- docs(openspec): archive add-pi-provider-package, sync specs (pi-provider-package new; gateway-runtime, protocol-conformance, release-deployment, web-frontend)
+- fix(pi): no secrets or user paths in the repo; e2e locators for the pi snippet
+- feat(pi): @blackbelt-technology/pi-keyconnect pi package, published to npm
+
 ## 0.2.1 (2026-12-09)
 
 - fix(deploy): fresh installs pull from ghcr.io/blackbelttechnology (module default registry was ghcr.io/keyconnect) (#2)
