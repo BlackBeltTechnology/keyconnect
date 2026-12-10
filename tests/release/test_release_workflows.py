@@ -114,7 +114,7 @@ def test_tag_is_the_whole_release_stamp_first():
     # a re-run finds the tag on its stamp commit (not yet on a branch): the check uses the stamp's parent
     assert 'b=$t; [ "$(git log -1 --format=%s "$t")" = "release $VERSION: version stamp [skip ci]" ] && b=$t^' in run
     branches = jobs["branches"]
-    assert list(jobs)[-1] == "branches" and branches["needs"] == ["prepare", "publish"]
+    assert list(jobs)[-1] == "branches" and branches["needs"] == ["prepare", "publish", "npm"]
     assert branches["permissions"] == {"contents": "write"} and "environment" not in branches
     move = next(s for s in branches["steps"] if s.get("id") == "branches")
     assert move["if"] == TAG
@@ -186,7 +186,7 @@ def test_release_runs_recorded_conformance_before_publishing_and_no_live_suite()
 
 
 def live_step_env(job: dict) -> dict:
-    (step,) = [s for s in job["steps"] if "KC_CONFORMANCE_LIVE=1" in s.get("run", "")]
+    (step,) = [s for s in job["steps"] if "KC_CONFORMANCE_LIVE=1" in s.get("run", "") and "pytest" in s["run"]]
     return step.get("env", {})
 
 
@@ -447,3 +447,55 @@ def test_examples_matrix_covers_every_leg_and_gates_the_release():
     assert load("ci.yml")["jobs"]["examples"]["uses"] == "./.github/workflows/_examples.yml"
     rel = load("release.yml")["jobs"]
     assert rel["examples"]["uses"] == "./.github/workflows/_examples.yml" and "examples" in rel["publish"]["needs"]
+
+
+def test_npm_job_trusted_publishing_after_publish():
+    """add-pi-provider-package D5: `npm` publishes @blackbelt-technology/pi-keyconnect after `publish`, before
+    `branches`, only in the `release` environment with OIDC (id-token: write), no token, no --provenance (private
+    repo), `--tag next` for a pre-release; a dry run only `npm publish --dry-run`."""
+    wf = load("release.yml")
+    jobs, npm = wf["jobs"], wf["jobs"]["npm"]
+    assert "npm" in jobs["branches"]["needs"] and "publish" in npm["needs"]
+    assert npm["environment"] == SIGNING_ENV["release.yml"]
+    assert npm["permissions"] == {"id-token": "write", "contents": "read"}
+    assert [n for n, j in jobs.items() if "id-token" in j.get("permissions", {}) and "npm" in n] == ["npm"]
+    text = (WORKFLOWS / "release.yml").read_text()
+    assert "--provenance" not in text and "NPM_TOKEN" not in text and "NODE_AUTH_TOKEN" not in text
+    dump = json.dumps(npm)
+    for piece in (
+        "npm view",
+        "npm publish --dry-run",
+        "npm publish --access public",
+        "tag=next",
+        "tag=latest",
+        '--tag \\"$tag',
+        "https://registry.npmjs.org",
+    ):
+        assert piece in dump, piece
+    assert "client/pi-provider-tests/package-lock.json" in json.dumps(wf["jobs"]["audit"])
+
+
+def run_steps(job: dict) -> str:
+    return "\n".join(s.get("run", "") for s in job["steps"])
+
+
+def test_pi_provider_package_conformance_legs_in_ci_release_and_live():
+    """add-pi-provider-package 6.1 (D7): the package's stack leg runs after the pytest conformance in ci.yml and in the
+    release gate (npm ci first, KC_STACK_UP=1, no live/secrets); the live Claude leg runs in conformance-live.yml with
+    the live secret, 3 attempts, and never in release.yml."""
+    leg = "npm run conformance --prefix client/pi-provider-tests"
+    jobs = (("ci.yml", load("ci.yml")["jobs"]["stack"]), ("release.yml", load("release.yml")["jobs"]["conformance"]))
+    for name, job in jobs:
+        run = run_steps(job)
+        assert "npm ci --prefix client/pi-provider-tests" in run, name
+        assert "KC_STACK_UP=1 " + leg in run, name
+        assert run.index("pytest tests/conformance") < run.index(leg), name
+        assert "KC_CONFORMANCE_LIVE" not in run and "conformance:live" not in run, name
+    live = load("conformance-live.yml")["jobs"]["live"]
+    (step,) = [s for s in live["steps"] if "conformance:live" in s.get("run", "")]
+    assert "npm ci --prefix client/pi-provider-tests" in step["run"]
+    live_leg = "KC_STACK_UP=1 KC_CONFORMANCE_LIVE=1 npm run conformance:live --prefix client/pi-provider-tests"
+    assert live_leg in step["run"]
+    assert "for attempt in 1 2 3" in step["run"]
+    assert step["env"]["KC_LIVE_CLAUDE_OAT"] == "${{ secrets.KC_LIVE_CLAUDE_OAT }}"
+    assert "conformance:live" not in (WORKFLOWS / "release.yml").read_text()

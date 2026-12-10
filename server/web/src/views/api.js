@@ -1,5 +1,5 @@
 // "API access": the one place tools connect. Endpoint, personal API keys, copy-only setup snippets per tool.
-// KeyConnect never writes tool config files; tools that read /v1/models stay current (pi's models.json is a fixed list the user fills in). Ported from mockups/web/js/views/api.js.
+// KeyConnect never writes tool config files; tools that read /v1/models stay current (pi's models.json is a fixed list the user fills in, unless the KeyConnect pi package is used). Ported from mockups/web/js/views/api.js.
 import { html } from "../lib/html.js";
 import { icon, button, panel, pageHead, table, copyable, copyButton, badge, alert, segmented, skeletonPanels, errorState, modal, field, input, updatedNote } from "../components/ui.js";
 import { api } from "../api/client.js";
@@ -9,16 +9,20 @@ import { state, render, load as reload, toast, openOverlay, closeOverlay, ago } 
 export function toolSnippets(server) {
   const base = `${server}/v1`;
   return {
-    pi: { name: "pi", where: "~/.pi/agent/models.json. Fill in `models` with the ids you want from GET /v1/models; the two below are examples", code: `{
+    pi: { name: "pi", where: "Your shell: install the KeyConnect pi package", code: "pi install npm:@blackbelt-technology/pi-keyconnect",
+      login: `Then sign in with /login keyconnect → "KeyConnect": enter the server address ${base} and a key from this page.`,
+      env: { where: "Or set KEYCONNECT_BASE_URL and KEYCONNECT_API_KEY instead.", code: `export KEYCONNECT_BASE_URL=${base}
+export KEYCONNECT_API_KEY=<your key>` },
+      manual: { where: "~/.pi/agent/models.json. Fill in `models` with the ids you want from GET /v1/models; the two below are examples", code: `{
   "providers": {
-    "keyconnect": {
+    "keyconnect-manual": {
       "baseUrl": "${base}",
       "apiKey": "$KEYCONNECT_API_KEY",
       "api": "openai-responses",
       "models": [{ "id": "anthropic/claude-sonnet-4-5" }, { "id": "openai/gpt-5.1" }]
     }
   }
-}` },
+}` } },
     claude: { name: "Claude Code", where: "Shell profile or the tool's settings", code: `export ANTHROPIC_BASE_URL=${server}
 export ANTHROPIC_AUTH_TOKEN=$KEYCONNECT_API_KEY` },
     codex: { name: "Codex", where: "~/.codex/config.toml", code: `# Codex reads the key from $KEYCONNECT_API_KEY
@@ -32,6 +36,10 @@ client = OpenAI(base_url="${base}", api_key=os.environ["KEYCONNECT_API_KEY"])
 client.responses.create(model="anthropic/claude-sonnet-4-5", input="Hello")` },
   };
 }
+
+const snippetBlock = (where, code) => html`<div class="stack gap-2"><div class="row-between"><span class="faint text-sm">${icon("file-text", "icon-sm")} ${where}</span>
+        ${copyButton({ text: code, label: "Copy" })}</div>
+        <pre class="code">${code}</pre></div>`;
 
 export const serverOf = (access) => access.base_url.replace(/\/v1\/?$/, "");
 
@@ -57,7 +65,7 @@ export const view = ({ page }) => {
     ${panel({ title: "Endpoint", icon: "plug", body: html`<div class="stack">${copyable(access.base_url, "Copy base URL")}
       <p class="faint text-sm">Register it as <b>OpenAI Responses</b> for every model${fams.length ? ` except ${families(fams)}` : ""}. Claude keeps its thinking between turns, and tool calls work the same for all models. Claude Code uses the Anthropic setting below instead.</p>
       ${fams.length ? html`<ul class="text-sm">${fams.map((x) => html`<li>Use chat completions for ${x}.</li>`)}</ul>` : ""}
-      <p class="faint text-sm">The model list at <code>GET /v1/models</code> is served by KeyConnect with provider-prefixed ids such as <code>anthropic/claude-sonnet-4-5</code>. A bare id works when exactly one provider has it. The list follows your group's accounts and new releases within the hour, so tools that read it stay current on their own. pi does not read it: its <code>models.json</code> lists models by hand, so add new ids there yourself.</p></div>` })}
+      <p class="faint text-sm">The model list at <code>GET /v1/models</code> is served by KeyConnect with provider-prefixed ids such as <code>anthropic/claude-sonnet-4-5</code>. A bare id works when exactly one provider has it. The list follows your group's accounts and new releases within the hour, so tools that read it stay current on their own. pi does not read it unless you use the KeyConnect pi package: its <code>models.json</code> lists models by hand, so add new ids there yourself.</p></div>` })}
     ${panel({ title: "Your API keys", sub: "Shown once when created. Revoking deletes a key you no longer use.", icon: "key", flush: true, body: table({ caption: "Your API keys", columns: [
       { label: "Name", key: "name" }, { label: "Key", render: (k) => html`<code>${k.prefix}…</code>` }, { label: "Models", key: "models" },
       { label: "Last used", render: (k) => (k.last_used_at ? ago(k.last_used_at) : "Never") },
@@ -66,9 +74,13 @@ export const view = ({ page }) => {
     ], rows: keys }) })}
     ${panel({ title: "Set up a tool", sub: "Copy this into the tool yourself. KeyConnect never edits files on your computer.", icon: "terminal-2", body: html`<div class="stack-lg">
       ${segmented(Object.entries(tools).map(([id, x]) => ({ id, label: x.name })), t, "api-tool", "Tool")}
-      <div class="stack gap-2"><div class="row-between"><span class="faint text-sm">${icon("file-text", "icon-sm")} ${tool.where}</span>
-        ${copyButton({ text: tool.code, label: "Copy" })}</div>
-        <pre class="code">${tool.code}</pre></div>
+      ${snippetBlock(tool.where, tool.code)}
+      ${t === "pi" ? html`<p class="text-sm">${tool.login}</p>
+        ${snippetBlock(tool.env.where, tool.env.code)}
+        <p class="faint text-sm">Alternative: add the models by hand. Use only one of them, the package or this block.</p>
+        ${snippetBlock(tool.manual.where, tool.manual.code)}
+        ${fams.length ? html`<ul class="text-sm">${fams.map((x) => html`<li>Use chat completions for ${x}.</li>`)}</ul>` : ""}
+        <p class="faint text-sm">Using the KeyConnect pi package? Remove an older <code>keyconnect</code> entry from models.json (it clashes with the package's <code>keyconnect</code> provider) and start a new conversation after switching.</p>` : ""}
       ${alert({ tone: "info", title: "Keep the key out of files", body: "Put the key in the KEYCONNECT_API_KEY environment variable or your password manager, not in a shared config." })}</div>` })}
   </div>`;
 };

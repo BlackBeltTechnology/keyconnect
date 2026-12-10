@@ -1,6 +1,6 @@
 // WP-gateway-conformance L3 (task 4.29, F110), real stack: the families failing their live `openai-responses`
-// conformance run ship in the keyconnect-api image (`/etc/keyconnect/chat-completions-families.json`, written by the
-// release workflow's `conformance_families.py`). A failing run, then a passing one, is simulated by writing that
+// conformance run ship in the keyconnect-api image (`/usr/share/keyconnect/chat-completions-families.json`, the
+// `KEYCONNECT_CHAT_FAMILIES_FILE` default; the release build copies in what `conformance_families.py` wrote). A failing run, then a passing one, is simulated by writing that
 // file in the running api container (what the next release image carries; the route reads it on every request),
 // and the real API access page is loaded after each.
 import { expect, signInAs, test } from "./fixtures";
@@ -13,7 +13,7 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 // argument shape (an inactive profile)
 const SLOT = (process.env.COMPOSE_PROJECT_NAME ?? "keyconnect-s0").split("-s").pop() ?? "0";
 const COMPOSE = [join(ROOT, "ops/test-stack.sh"), SLOT, "--profile", "replicas"];
-const FILE = "/etc/keyconnect/chat-completions-families.json";
+const FILE = "/usr/share/keyconnect/chat-completions-families.json";
 
 function release(families: string[]) {
   const write = `import json, sys; open("${FILE}", "w").write(json.dumps(sys.argv[1:]) + "\\n")`;
@@ -25,7 +25,7 @@ test("4.29 F110 Kimi listed after its failing openai-responses run, gone after a
   try {
     release(["Kimi"]); // conformance_families.py output of a run where Kimi's responses test failed
     await signInAs(page, undefined, "/api-access");
-    await expect(page.getByText("Use chat completions for Kimi.")).toBeVisible();
+    await expect(page.getByText("Use chat completions for Kimi.").first()).toBeVisible(); // Endpoint panel; the pi snippet repeats it
     await expect(page.getByText(/OpenAI Responses for every model except Kimi/)).toBeVisible();
 
     release([]); // a later run passes

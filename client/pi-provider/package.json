@@ -1,0 +1,16 @@
+{
+  "name": "@blackbelt-technology/pi-keyconnect",
+  "version": "0.2.1",
+  "description": "KeyConnect provider for pi",
+  "type": "module",
+  "license": "MIT",
+  "keywords": ["pi-package"],
+  "repository": { "type": "git", "url": "git+https://github.com/BlackBeltTechnology/keyconnect.git", "directory": "client/pi-provider" },
+  "files": ["src", "README.md", "LICENSE"],
+  "publishConfig": { "access": "public" },
+  "pi": { "extensions": ["./src/index.ts"] },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}

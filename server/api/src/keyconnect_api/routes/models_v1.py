@@ -20,6 +20,7 @@ from keyconnect_plugin.ledger import keys
 from pydantic import BaseModel
 
 from ..catalog import runtime, served
+from ..catalog.conformance_families import FAMILIES, chat_families_async, family_for
 from ..errors import ERROR_RESPONSES, Code, KeyConnectError, unavailable
 from ..keyauth import ApiKeyUser, redis_kc
 
@@ -39,6 +40,10 @@ class Model(BaseModel):
     output_cost_per_mtok: float | None
     reasoning: bool
     input_types: list[str]  # text, image, pdf, audio
+    cache_read_cost_per_mtok: float | None
+    cache_write_cost_per_mtok: float | None
+    family: str | None  # conformance family key (claude, kimi, ...); None = not a conformance family
+    recommended_api: Literal["responses", "chat_completions"]
 
 
 class ModelList(BaseModel):
@@ -82,8 +87,9 @@ def _per_mtok(v: Any) -> float | None:
     return round(float(v) * 1_000_000, 6) if v is not None else None
 
 
-def describe(model_id: str) -> Model:
+def describe(model_id: str, chat_families: frozenset[str] = frozenset()) -> Model:
     e = served.lookup(model_id) or {}
+    family = family_for(model_id)
     inputs = ["text"] + [kind for kind, flag in INPUT_FLAGS if e.get(flag)]
     return Model(
         id=model_id,
@@ -95,6 +101,10 @@ def describe(model_id: str) -> Model:
         output_cost_per_mtok=_per_mtok(e.get("output_cost_per_token")),
         reasoning=bool(e.get("supports_reasoning")),
         input_types=inputs,
+        cache_read_cost_per_mtok=_per_mtok(e.get("cache_read_input_token_cost")),
+        cache_write_cost_per_mtok=_per_mtok(e.get("cache_creation_input_token_cost")),
+        family=family,
+        recommended_api="chat_completions" if family and FAMILIES[family].name in chat_families else "responses",
     )
 
 
@@ -104,7 +114,8 @@ def _anthropic(m: Model) -> dict[str, Any]:
 
 @router.get("/v1/models", response_model=ModelList)
 async def list_models(request: Request, who: ApiKeyUser) -> Any:
-    models = [describe(m) for m in sorted(await reachable(who.user_id, who.require_group()))]
+    listed = await chat_families_async()
+    models = [describe(m, listed) for m in sorted(await reachable(who.user_id, who.require_group()))]
     if "anthropic-version" in request.headers:
         return JSONResponse(
             {
@@ -127,7 +138,7 @@ async def get_model(request: Request, model_id: str, who: ApiKeyUser) -> Any:
         )
     if isinstance(found, list) or found not in mine:
         raise KeyConnectError(404, Code.MODEL_NOT_AVAILABLE, f"No account in your group serves {model_id}")
-    m = describe(found)
+    m = describe(found, await chat_families_async())
     return JSONResponse(_anthropic(m)) if "anthropic-version" in request.headers else m
 
 

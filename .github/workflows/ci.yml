@@ -145,6 +145,12 @@ jobs:
         if: matrix.part == 'checks'
         env: { KC_FAUX_N: "8" }
         run: npm ci --prefix tests/conformance && KC_STACK_UP=1 uv run pytest tests/conformance
+      # Pi provider package (add-pi-provider-package 6.1): its tests against the same stack (slot env from GITHUB_ENV).
+      - name: Pi provider package conformance (stack)
+        if: matrix.part == 'checks'
+        run: |
+          npm ci --prefix client/pi-provider-tests
+          KC_STACK_UP=1 npm run conformance --prefix client/pi-provider-tests
       # WP-release (13.18, E498): expand/contract. The previous release's api on the schema this build migrated.
       - name: Previous release keyconnect-api on this schema (expand/contract)
         if: matrix.part == 'checks'
@@ -172,6 +178,34 @@ jobs:
             stack.log
             l2-junit.xml
             tests/e2e/test-results
+
+  # add-pi-provider-package: the pi provider package's L1 tests, and its tarball holds only the `files` of package.json.
+  pi-provider:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24 }
+      - run: npm ci --prefix client/pi-provider-tests && npm test --prefix client/pi-provider-tests
+      - name: Tarball lists only package.json files (plus package.json, README, LICENSE)
+        working-directory: client/pi-provider
+        run: |
+          npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"
+          python3 - "$RUNNER_TEMP/pack.json" <<'PY'
+          import json, os, sys
+          from fnmatch import fnmatch
+          pkg = json.load(open("package.json"))
+          packed = [f["path"] for f in json.load(open(sys.argv[1]))[0]["files"]]
+          pats = [p.rstrip("/") for p in pkg.get("files", [])]
+          def ok(path):
+              if path == "package.json" or path.split("/")[-1].upper().startswith(("README", "LICENSE", "LICENCE")):
+                  return True
+              return any(fnmatch(path, p) or path.startswith(p + "/") for p in pats)
+          bad = [p for p in packed if not ok(p)]
+          print("packed:", *packed, sep="\n  ")
+          if bad or not packed:
+              sys.exit(f"::error::tarball files outside package.json `files`: {bad}")
+          PY
 
   # modular-server-deployment 10.2: every deployment example deployed and verified (docs/deploy/examples).
   examples:

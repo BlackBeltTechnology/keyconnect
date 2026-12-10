@@ -186,6 +186,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_WEB_DIST` | `/web` | Built web client |
 | `KEYCONNECT_DOWNLOADS_DIR` | `/downloads` | Installers and update files volume |
 | `KEYCONNECT_CONFIG_FILE` | `/etc/keyconnect/config.yaml` | Git-managed config: realm default sharing rules, `catalog.acceptNext`, `compat.claudeCode` |
+| `KEYCONNECT_CHAT_FAMILIES_FILE` | `/usr/share/keyconnect/chat-completions-families.json` | JSON list of the conformance families on the chat completions fallback (`/api/web/access`, `/v1/models` `recommended_api`); baked into the image. Keep it outside a config directory mounted over `/etc/keyconnect` (the old path is used with a warning if only it exists) |
 | `KEYCONNECT_DATABASE_URL` | secret | `postgresql://` URL of the keyconnect database |
 | `KEYCONNECT_REDIS_URL` | required | redis-kc URL (no default; start fails without it) |
 | `KEYCONNECT_TEST_CLOCK` | `false` | Tests only: test clock |

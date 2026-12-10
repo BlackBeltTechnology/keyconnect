@@ -16,16 +16,25 @@ test("signed-in user on / lands on the metrics Overview", async () => {
 // 11.14 (E416): copy-only tool snippets
 test("E416 snippets: pi uses openai-responses on /v1, Claude Code has no /v1, only $KEYCONNECT_API_KEY, prefixed ids", () => {
   const s = toolSnippets("https://kc.test.example");
-  expect(s.pi.code).toContain('"api": "openai-responses"');
-  expect(s.pi.code).toMatch(/"baseUrl": "https:\/\/kc\.test\.example\/v1"/);
-  expect(s.pi.where).toContain("~/.pi/agent/models.json");
+  expect(s.pi.manual.code).toContain('"api": "openai-responses"');
+  expect(s.pi.manual.code).toMatch(/"baseUrl": "https:\/\/kc\.test\.example\/v1"/);
+  expect(s.pi.manual.where).toContain("~/.pi/agent/models.json");
   // pi's models.json is a fixed list: the user fills it from /v1/models, the ids shown are only examples
-  expect(s.pi.where).toMatch(/fill in `models`.*\/v1\/models.*examples/i);
+  expect(s.pi.manual.where).toMatch(/fill in `models`.*\/v1\/models.*examples/i);
+  // the package comes first; the manual block is the alternative under the provider name keyconnect-manual
+  expect(s.pi.code).toContain("pi install npm:@blackbelt-technology/pi-keyconnect");
+  expect(s.pi.login).toContain('/login keyconnect → "KeyConnect"');
+  expect(s.pi.login).toContain("https://kc.test.example/v1");
+  expect(s.pi.env.code).toContain("KEYCONNECT_BASE_URL=https://kc.test.example/v1");
+  expect(s.pi.env.code).toContain("KEYCONNECT_API_KEY");
+  expect(s.pi).not.toHaveProperty("dashboard");
+  expect(s.pi.manual.code).toContain('"keyconnect-manual"');
+  expect(s.pi.manual.code).not.toMatch(/"keyconnect":/);
   expect(s.claude.code).toContain("ANTHROPIC_BASE_URL=https://kc.test.example\n");
   expect(s.claude.code).not.toContain("/v1");
   expect(Object.values(s).map((t) => t.name)).toEqual(["pi", "Claude Code", "Codex", "OpenAI SDK"]);
   for (const t of Object.values(s)) {
-    expect(t.code).toContain("$KEYCONNECT_API_KEY");
+    expect(t.manual?.code ?? t.code).toContain("$KEYCONNECT_API_KEY");
     expect(t.code).not.toMatch(/sk-(kc-)?[A-Za-z0-9]{6,}/);
     const ids = [...t.code.matchAll(/(?:"id": "|model=")([^"]+)"/g)].map((m) => m[1]);
     for (const id of ids) expect(id).toContain("/");

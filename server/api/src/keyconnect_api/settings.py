@@ -49,6 +49,12 @@ class Settings:
         "/etc/keyconnect/config.yaml",
         "Git-managed config: realm default sharing rules, catalog.acceptNext, compat.claudeCode.",
     )
+    chat_families_file: str = _v(
+        "KEYCONNECT_CHAT_FAMILIES_FILE",
+        "/usr/share/keyconnect/chat-completions-families.json",
+        "JSON list of the families on the chat completions fallback; baked into the image. Keep it outside a "
+        "config directory mounted over /etc/keyconnect.",
+    )
     database_url: str | None = _s("KEYCONNECT_DATABASE_URL", "postgresql:// URL of the keyconnect database.")
     redis_url: str = _v("KEYCONNECT_REDIS_URL", "", "Required. redis-kc URL (ledger, streams, locks).")
     test_clock: bool = _v("KEYCONNECT_TEST_CLOCK", False, "Tests only: honour kc:test:clock_offset_ms.")

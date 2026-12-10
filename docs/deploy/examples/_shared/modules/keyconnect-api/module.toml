@@ -88,6 +88,10 @@ doc = "Front proxies (CIDRs) allowed to set X-Forwarded-For"
 default = "0.0.0"
 doc = "Desktop apps below it get 426"
 
+[settings.KEYCONNECT_CHAT_FAMILIES_FILE]
+default = "/usr/share/keyconnect/chat-completions-families.json"
+doc = "Families on the chat completions fallback (JSON list); baked into the image, keep it outside a config directory mounted over /etc/keyconnect"
+
 [settings.KEYCONNECT_ALERT_WEBHOOK_URL]
 default = ""
 doc = "Operator alerts; empty = logged only"

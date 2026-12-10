@@ -16,8 +16,9 @@ COPY server/plugin server/plugin
 COPY server/api server/api
 RUN uv sync --frozen --no-dev --package keyconnect-api
 COPY --from=web /web/dist /web
-# Families failing their openai-responses conformance run (release workflow; `[]` for dev builds), /api/web/access
-COPY ops/api/chat-completions-families.json /etc/keyconnect/chat-completions-families.json
+# Families failing their openai-responses conformance run (checked in as `[]`; no workflow writes it yet): /api/web/access and /v1/models `recommended_api`. Outside /etc/keyconnect, which deployments
+# mount a config directory over; KEYCONNECT_CHAT_FAMILIES_FILE points here by default.
+COPY ops/api/chat-completions-families.json /usr/share/keyconnect/chat-completions-families.json
 RUN useradd --system --uid 10001 kc
 USER kc
 EXPOSE 8000

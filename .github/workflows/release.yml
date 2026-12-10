@@ -8,14 +8,16 @@
 # desktop legs; LiteLLM hash check before push, cosign) -> server-bundle
 # (keyconnect-server-<v>.tar.gz pinned to those digests) -> installers (keyconnect-installers image: desktop set +
 # bundle) -> server-images (offline `docker save` sets per CPU; the amd64 leg then installs offline from it) ->
-# publish (GitHub release with every file, SHA256SUMS over all, prerelease for a `-` version) -> branches (master
+# publish (GitHub release with every file, SHA256SUMS over all, prerelease for a `-` version) -> npm (@blackbelt-technology/pi-keyconnect
+# from client/pi-provider by npm trusted publishing: OIDC, no token, no provenance attestation (private repo); dist-tag `next` for a
+# `-` version else `latest`; skipped when the version exists) -> branches (master
 # fast-forwards to the stamp commit, merged back into develop; a failed run leaves both untouched). Nothing is pushed
 # before sign-set passes. CI builds no update manifest (keyconnect-api builds it). Deployment is manual from the
 # release (docs/deploy.md "Deploy from a release"); deploy.yml runs only by hand.
 # Dry run (workflow_dispatch, dry_run must stay true; release-deployment "Release dry run"): the same jobs with the
 # version from the input or client/src-tauri/tauri.conf.json, outside the `release` environment (no secrets: no
 # updater .sig, nothing signed), images built to OCI archives (artifacts) instead of pushed, the offline sets pulled
-# from a runner-local registry, publish only previews the `gh release create` call. No tag, no release, no push;
+# from a runner-local registry, publish only previews the `gh release create` call, npm runs `npm publish --dry-run`. No tag, no release, no push;
 # set-version.py stamps each job's workspace only, so the dry run builds exactly what that tag would.
 name: release
 on:
@@ -178,7 +180,8 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:v2.2.2 scan source --format json \
             -L /src/uv.lock -L /src/client/src-tauri/Cargo.lock \
-            -L /src/server/web/package-lock.json -L /src/client/package-lock.json > osv.json || true
+            -L /src/server/web/package-lock.json -L /src/client/package-lock.json \
+            -L /src/client/pi-provider-tests/package-lock.json > osv.json || true
       - name: Fail on high or critical
         run: python3 .github/scripts/audit_gate.py osv.json
 
@@ -214,6 +217,10 @@ jobs:
           ops/test-stack.sh env 0 | sed 's/^export //' | tr ' ' '\n' >> "$GITHUB_ENV"
       - run: npm ci --prefix tests/conformance
       - run: KC_STACK_UP=1 uv run pytest tests/conformance
+      - name: Pi provider package conformance (stack)
+        run: |
+          npm ci --prefix client/pi-provider-tests
+          KC_STACK_UP=1 npm run conformance --prefix client/pi-provider-tests
 
   images-warm:
     # Builds every server image for amd64 + arm64 into the GitHub Actions build cache, in parallel with the desktop
@@ -738,11 +745,47 @@ jobs:
             SHA256SUMS
           if-no-files-found: error
 
+  npm:
+    # add-pi-provider-package D5: publish @blackbelt-technology/pi-keyconnect (client/pi-provider) after the GitHub
+    # release. Trusted publishing (OIDC, configured on npmjs.com for this repo, release.yml, environment `release`):
+    # no npm token. No provenance attestation (private repo). Re-run safe: a version already on npm is skipped.
+    needs: [prepare, publish]
+    runs-on: ubuntu-24.04
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: "${{ needs.prepare.outputs.sha }}" }
+      - name: Version stamp (tag - check; dry run - this workspace only)
+        run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
+        env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: npm >= 11.5.1 (trusted publishing)
+        run: npm install -g npm@^11.5.1 && npm --version
+      - name: Publish (dry run - npm publish --dry-run only)
+        working-directory: client/pi-provider
+        run: |
+          tag=latest; case $VERSION in *-*) tag=next ;; esac
+          if [ "$DRY_RUN" = true ]; then
+            npm publish --dry-run --access public --tag "$tag"
+          elif npm view "@blackbelt-technology/pi-keyconnect@$VERSION" version | grep -qx "$VERSION"; then
+            echo "::notice::@blackbelt-technology/pi-keyconnect@$VERSION is already on npm: skipped"
+          else
+            npm publish --access public --tag "$tag"
+          fi
+
   branches:
     # The release is out: fast-forward master to the stamp commit (a merge when master has its own commits) and
     # merge master back into develop (--no-ff, [skip ci]). Runs only after publish succeeded, so a failed or
     # cancelled run never moves a branch. Re-run safe (an equal master and a develop that already has it = no-op).
-    needs: [prepare, publish]
+    needs: [prepare, publish, npm]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

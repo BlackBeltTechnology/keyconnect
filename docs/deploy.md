@@ -191,6 +191,11 @@ groups or anything that is not in the file, and an unchanged file changes nothin
 its output names the setting. A setting you changed by hand in the console that the file also sets is reset to the
 file's value on the next `up`.
 
+pi users: the pi provider is now the npm package `@blackbelt-technology/pi-keyconnect` (`pi install
+npm:@blackbelt-technology/pi-keyconnect`; it registers the `keyconnect` provider and logs in through the server). If
+you pasted the web client's manual `models.json` block, it is now named `keyconnect-manual`: rename the provider key
+in your `models.json` (or remove the block once the package is installed) so it does not shadow the package's.
+
 Desktop apps update themselves from `https://<domain>/updates/latest.json` (signed update files); raise
 `KEYCONNECT_MIN_APP_VERSION` to force older apps to update.
 
@@ -422,9 +427,26 @@ git push origin vX.Y.Z
    and moves the tag to the stamp commit;
 4. builds, checks, signs and publishes exactly that commit (the rest of the release, sections above); a stable
    version becomes the repository's Latest release, a pre-release never does;
-5. only after the release is published (last job `branches`): fast-forwards `master` to the stamp commit (a merge
+5. publishes `@blackbelt-technology/pi-keyconnect` (`client/pi-provider`, job `npm`, after the GitHub release) to
+   npm with trusted publishing (OIDC, no token, no provenance attestation: the repository is private; dist-tag `next`
+   for a pre-release, `latest` otherwise; a version already on npm is skipped; a dry run only runs
+   `npm publish --dry-run`);
+6. only after that (last job `branches`): fast-forwards `master` to the stamp commit (a merge
    when master has its own commits) and merges `master` back into `develop` (`--no-ff`, `[skip ci]`). A failed or
    cancelled run moves no branch.
+
+npm bootstrap (once, before the first release tag; the package is in the `@blackbelt-technology` scope, so a scope
+owner does it):
+
+1. from `client/pi-provider`: set the version to `0.0.0-bootstrap` (not committed), `npm login`, then
+   `npm publish --access public --tag next` (the first publish creates the package; a trusted publisher can only be
+   attached to an existing package);
+2. on npmjs.com, package settings > Trusted Publisher > GitHub Actions: organization `BlackBeltTechnology`,
+   repository `keyconnect`, workflow `release.yml`, environment `release`;
+   then package settings > Publishing access: "Require two-factor authentication and disallow tokens", so only the
+   trusted publisher (a tag run in the tag-only `release` environment) can publish;
+3. verify with a pre-release tag (`vX.Y.Z-rc.N`): the `npm` job publishes it with `next` and no token. No `NPM_TOKEN`
+   secret exists anywhere.
 
 Re-running a failed run stamps nothing twice (the stamp commit is deterministic; an already-stamped tag is reused).
 GITHUB_TOKEN cannot move `master` over commits that change `.github/workflows/`: then either add a repository

@@ -31,3 +31,14 @@ jobs:
       - run: KC_STACK_UP=1 KC_CONFORMANCE_LIVE=1 uv run --with pytest-rerunfailures pytest tests/conformance --reruns 2
         env:  # every dedicated live account the suite reads via live_secret("...")
           KC_LIVE_CLAUDE_OAT: ${{ secrets.KC_LIVE_CLAUDE_OAT }}
+      # Pi provider package, live Claude leg: same two-retry policy as above (3 attempts).
+      - name: Pi provider package conformance (live)
+        run: |
+          npm ci --prefix client/pi-provider-tests
+          for attempt in 1 2 3; do
+            KC_STACK_UP=1 KC_CONFORMANCE_LIVE=1 npm run conformance:live --prefix client/pi-provider-tests && exit 0
+            echo "::warning::pi-provider live attempt $attempt failed"
+          done
+          exit 1
+        env:
+          KC_LIVE_CLAUDE_OAT: ${{ secrets.KC_LIVE_CLAUDE_OAT }}

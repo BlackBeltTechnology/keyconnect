@@ -61,6 +61,7 @@ LOCATIONS: list[tuple[str, str, int, bool]] = [
     ("client/src-tauri/Cargo.lock", _lock_entry("keyconnect-desktop"), 1, False),
     ("client/package.json", JSON_TOP, 1, False),
     ("client/package-lock.json", _npm_lock("keyconnect-desktop"), 2, False),
+    ("client/pi-provider/package.json", JSON_TOP, 1, False),
     ("server/web/package.json", JSON_TOP, 1, False),
     ("server/web/package-lock.json", _npm_lock("keyconnect-web"), 2, False),
     ("docs/deploy/examples/single-host/setup.toml", r'(?m)(^KEYCONNECT_VERSION = ")([^"]*)(")', 1, False),
@@ -80,6 +81,8 @@ NOT_LOCATIONS = {
     "CHANGELOG.md",
     "tests/spikes/tauri/app/src-tauri/Cargo.lock",
     "tests/conformance/package-lock.json",  # partial-json shares the version number
+    "client/pi-provider-tests/package.json",  # test package: own version, may pin or share the number
+    "client/pi-provider-tests/package-lock.json",
     "openspec/specs/release-deployment/spec.md",  # scenarios name example release versions
 }
 

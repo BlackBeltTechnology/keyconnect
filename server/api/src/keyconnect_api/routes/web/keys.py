@@ -11,11 +11,9 @@ one key (the second request waits for the lock, then finds the name); across rep
 leaves the list and LiteLLM; the row stays `revoked` (audit trail, reconcile, KPI history) and frees the name.
 """
 
-import json
 import logging
 import uuid
 from datetime import datetime
-from pathlib import Path
 from typing import Literal
 
 import httpx
@@ -28,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ... import audit
 from ... import settings as settings_mod
 from ...auth import WebUser, web_csrf
+from ...catalog.conformance_families import chat_families_async
 from ...db.models import ApiKey, Group
 from ...errors import Code, KeyConnectError
 from ...identity import service
@@ -103,32 +102,13 @@ async def _reconcile() -> None:
         log.exception("reconcile after key change failed")
 
 
-# Families failing their `openai-responses` conformance run, written by the release workflow and baked into the image
-# (protocol-conformance "One endpoint, openai-responses for every model"; dev builds ship `[]`).
-CHAT_FAMILIES_FILE = Path("/etc/keyconnect/chat-completions-families.json")
-
-
-def _chat_families() -> list[str]:
-    try:
-        got = json.loads(CHAT_FAMILIES_FILE.read_text())
-    except FileNotFoundError:
-        return []
-    except (OSError, ValueError) as e:
-        log.warning("unreadable %s: %s", CHAT_FAMILIES_FILE, e)
-        return []
-    if not isinstance(got, list) or not all(isinstance(x, str) for x in got):
-        log.warning("%s is not a list of family names", CHAT_FAMILIES_FILE)
-        return []
-    return got
-
-
 @router.get("/api/web/access")
-def access(who: WebUser) -> Access:
+async def access(who: WebUser) -> Access:
     # Spike 2.12: the pinned LiteLLM accepts custom key values, so keys are always issued as sk-kc-.
     return Access(
         base_url=settings_mod.load().origin + "/v1",
         key_prefix=api_keys.PREFIX,
-        chat_completions_families=_chat_families(),
+        chat_completions_families=sorted(await chat_families_async()),
     )
 
 

@@ -2136,6 +2136,28 @@
       },
       "Model": {
         "properties": {
+          "cache_read_cost_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Read Cost Per Mtok"
+          },
+          "cache_write_cost_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Cost Per Mtok"
+          },
           "context_window": {
             "anyOf": [
               {
@@ -2150,6 +2172,17 @@
           "created": {
             "title": "Created",
             "type": "integer"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family"
           },
           "id": {
             "title": "Id",
@@ -2208,6 +2241,14 @@
           "reasoning": {
             "title": "Reasoning",
             "type": "boolean"
+          },
+          "recommended_api": {
+            "enum": [
+              "responses",
+              "chat_completions"
+            ],
+            "title": "Recommended Api",
+            "type": "string"
           }
         },
         "required": [
@@ -2219,7 +2260,11 @@
           "input_cost_per_mtok",
           "output_cost_per_mtok",
           "reasoning",
-          "input_types"
+          "input_types",
+          "cache_read_cost_per_mtok",
+          "cache_write_cost_per_mtok",
+          "family",
+          "recommended_api"
         ],
         "title": "Model",
         "type": "object"

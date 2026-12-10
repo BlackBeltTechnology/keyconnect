@@ -170,10 +170,8 @@ async def test_failed_background_delete_is_retried(web, fake_litellm, sync, sess
 async def test_access_lists_families_from_the_release_file(web, tmp_path, monkeypatch):
     """F110 L1 half (4.29): the release bakes the families failing their `openai-responses` conformance run into the
     image; the access route lists them, read on every call; a missing or malformed file lists none."""
-    from keyconnect_api.routes.web import keys as keys_route
-
     f = tmp_path / "chat-completions-families.json"
-    monkeypatch.setattr(keys_route, "CHAT_FAMILIES_FILE", f)
+    monkeypatch.setenv("KEYCONNECT_CHAT_FAMILIES_FILE", str(f))
     assert (await web.get("/api/web/access")).json()["chat_completions_families"] == []  # missing
     f.write_text('["Kimi"]')
     assert (await web.get("/api/web/access")).json()["chat_completions_families"] == ["Kimi"]

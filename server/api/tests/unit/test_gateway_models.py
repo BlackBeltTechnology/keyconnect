@@ -174,3 +174,81 @@ def test_unreachable_model_is_404(client):
         r = client.get(f"/v1/models/{mid}", headers=auth(GOOD))
         assert r.status_code == 404
         assert r.json()["error"]["type"] == "keyconnect_model_not_available"
+
+
+@pytest.fixture
+def families_file(tmp_path, monkeypatch):
+    f = tmp_path / "families.json"
+    monkeypatch.setenv("KEYCONNECT_CHAT_FAMILIES_FILE", str(f))
+    return f
+
+
+def by_id(r) -> dict:
+    return {m["id"]: m for m in r.json()["data"]}
+
+
+def test_recommended_api_follows_the_families_file(client, families_file):
+    """#protocol-conformance: a listed family's models recommend chat completions, others (and an empty file)
+    responses; the family key is set for every model of a conformance family."""
+    families_file.write_text('["Claude"]')
+    models = by_id(client.get("/v1/models", headers=auth(GOOD)))
+    assert models["anthropic/claude-sonnet-4-5"]["recommended_api"] == "chat_completions"
+    assert models["anthropic/claude-sonnet-4-5"]["family"] == "claude"
+    assert models["openai/gpt-4.1"]["recommended_api"] == "responses" and models["openai/gpt-4.1"]["family"] == "openai"
+    assert models["github_copilot/gpt-4.1"]["recommended_api"] == "responses"
+    assert models["github_copilot/gpt-4.1"]["family"] is None
+    families_file.write_text("[]")
+    models = by_id(client.get("/v1/models", headers=auth(GOOD)))
+    assert {m["recommended_api"] for m in models.values()} == {"responses"}
+
+
+def test_unreadable_families_file_gives_responses_with_a_warning(client, families_file, caplog):
+    families_file.write_text("{not json")
+    with caplog.at_level("WARNING"):
+        r = client.get("/v1/models", headers=auth(GOOD))
+    assert {m["recommended_api"] for m in r.json()["data"]} == {"responses"}
+    assert "unreadable" in caplog.text
+
+
+def test_recommended_api_family_and_cache_prices_in_every_shape(client, families_file):
+    families_file.write_text('["Claude"]')
+    fields = {"recommended_api", "family", "cache_read_cost_per_mtok", "cache_write_cost_per_mtok"}
+    anthropic = client.get("/v1/models", headers={**auth(GOOD), "anthropic-version": "2023-06-01"})
+    assert fields <= set(anthropic.json()["data"][0])
+    assert anthropic.json()["data"][0]["recommended_api"] == "chat_completions"
+    one = client.get("/v1/models/anthropic/claude-sonnet-4-5", headers=auth(GOOD)).json()
+    assert fields <= set(one) and one["recommended_api"] == "chat_completions"
+    one = client.get("/v1/models/anthropic/claude-sonnet-4-5", headers={**auth(GOOD), "anthropic-version": "1"}).json()
+    assert fields <= set(one) and one["family"] == "claude"
+
+
+def test_cache_prices_come_from_the_served_map(client, families_file, monkeypatch):
+    from keyconnect_api.catalog import served
+
+    entry = {"cache_read_input_token_cost": 3e-7, "cache_creation_input_token_cost": 3.75e-6}
+    monkeypatch.setattr(served, "lookup", lambda mid: entry)
+    m = client.get("/v1/models/anthropic/claude-sonnet-4-5", headers=auth(GOOD)).json()
+    assert m["cache_read_cost_per_mtok"] == 0.3 and m["cache_write_cost_per_mtok"] == 3.75
+
+
+def test_families_reader_falls_back_to_the_old_path_with_a_warning(tmp_path, monkeypatch, caplog):
+    from keyconnect_api.catalog import conformance_families as cf
+
+    old = tmp_path / "old.json"
+    old.write_text('["Kimi"]')
+    monkeypatch.setenv("KEYCONNECT_CHAT_FAMILIES_FILE", str(tmp_path / "missing.json"))
+    monkeypatch.setattr(cf, "LEGACY_FAMILIES_FILE", old)
+    with caplog.at_level("WARNING"):
+        assert cf.chat_families() == ["Kimi"]
+    assert "KEYCONNECT_CHAT_FAMILIES_FILE" in caplog.text
+
+
+def test_missing_families_file_warns_once_per_process(tmp_path, monkeypatch, caplog):
+    from keyconnect_api.catalog import conformance_families as cf
+
+    monkeypatch.setenv("KEYCONNECT_CHAT_FAMILIES_FILE", str(tmp_path / "missing.json"))
+    monkeypatch.setattr(cf, "LEGACY_FAMILIES_FILE", tmp_path / "also-missing.json")
+    monkeypatch.setattr(cf, "_warned", set())
+    with caplog.at_level("WARNING"):
+        assert cf.chat_families() == [] and cf.chat_families() == []
+    assert caplog.text.count("not found") == 1

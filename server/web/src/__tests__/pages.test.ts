@@ -39,7 +39,7 @@ test("copy: tool snippet, the new key in its dialog and the Desktop app page cop
   const main = document.querySelector("#app")!.firstElementChild;
   const snippet = byText("button", /^Copy/) as HTMLButtonElement;
   await click(snippet);
-  expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('"baseUrl": "https://keyconnect.example.com/v1"'));
+  expect(writeText).toHaveBeenLastCalledWith("pi install npm:@blackbelt-technology/pi-keyconnect");
   expect(snippet.hasAttribute("data-copied")).toBe(true);
   expect(snippet.getAttribute("aria-label")).toBe("Copied");
   expect(document.querySelector("#app")!.firstElementChild).toBe(main);
@@ -282,4 +282,23 @@ test("E421 Connect to this server: address, user and group, update line per OS",
   expect(updates()).toBe("Automatic, from this server");
   await click(byText('[data-action="dl-os"]', "Linux"));
   expect(updates()).toBe("AppImage: Automatic, from this server. .deb: Download new versions from this page.");
+});
+
+test("pi tool snippet: package first, login + env, manual alternative, old-block note, no file edits", async () => {
+  await open("/api-access", { access: { base_url: "https://kc.test.example/v1", key_prefix: "sk-kc-", chat_completions_families: ["Kimi"] } });
+  const t = text();
+  expect(t.indexOf("pi install npm:@blackbelt-technology/pi-keyconnect")).toBeGreaterThan(-1);
+  expect(t.indexOf("pi install npm:@blackbelt-technology/pi-keyconnect")).toBeLessThan(t.indexOf("keyconnect-manual"));
+  expect(t).toContain('/login keyconnect → "KeyConnect"');
+  expect(t).toContain("https://kc.test.example/v1");
+  expect(t).toContain("Or set KEYCONNECT_BASE_URL and KEYCONNECT_API_KEY instead.");
+  expect(t).toContain("export KEYCONNECT_BASE_URL=https://kc.test.example/v1");
+  for (const w of ["dashboard", "keyconnect.json", "Add key", "Providers"]) expect(t).not.toContain(w);
+  expect(t).toContain("Use only one of them");
+  expect(t).toContain("~/.pi/agent/models.json");
+  expect(t).toContain("Use chat completions for Kimi.");
+  expect(t).toContain("Using the KeyConnect pi package? Remove an older keyconnect entry from models.json (it clashes with the package's keyconnect provider) and start a new conversation after switching.");
+  expect(t).toContain("unless you use the KeyConnect pi package");
+  expect(t).toContain("KeyConnect never edits files on your computer.");
+  expect(document.querySelectorAll("pre.code").length).toBe(3);
 });

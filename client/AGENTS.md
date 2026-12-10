@@ -9,6 +9,8 @@ build), `npm run test:ui --prefix client` (L3 view checks, Playwright, fake `/ap
 
 | File | Purpose |
 |---|---|
+| `pi-provider/` | KeyConnect pi package (`@blackbelt-technology/pi-keyconnect`, plain pi package, `/login keyconnect` sign-in or `KEYCONNECT_BASE_URL` + `KEYCONNECT_API_KEY`, TypeScript, no dependencies, published to npm with the release). See `pi-provider/AGENTS.md`. |
+| `pi-provider-tests/` | Unit tests (sign-in, registry, dispatcher) and the docker-stack conformance leg of `pi-provider` on a pinned pi 1.8.0 (`npm test`, `KC_STACK_UP=1 npm run conformance`). See `pi-provider-tests/AGENTS.md`. |
 | `scripts/scan-binary.sh` | 12.6: `strings` scan of release binaries for `example.com`, the CI domain and CI group names (CI unit job). |
 | `scripts/update-bundles.sh` | 12.35/12.73: `<out> <bundles>` builds 0.9.0 and 0.9.1 with a throwaway updater key, `createUpdaterArtifacts`, plain http allowed (tests only); target dir `<out>/target`. |
 | `scripts/linux-update-bundles.sh` | Same for AppImage/.deb inside the spike 2.15 image `kc-tauri-spike-linux` (default out `/tmp/kc-desktop-update/linux`). |

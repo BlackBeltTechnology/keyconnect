@@ -85,6 +85,10 @@ doc = "Desktop apps below it get 426"
 default = ""
 doc = "Operator alerts; empty = logged only"
 
+[settings.KEYCONNECT_CHAT_FAMILIES_FILE]
+default = "/usr/share/keyconnect/chat-completions-families.json"
+doc = "Families on the chat completions fallback (JSON list); baked into the image, keep it outside a config directory mounted over /etc/keyconnect"
+
 [settings.KEYCONNECT_CONFIG_DIR]
 default = ""
 doc = "Directory with config.yaml (relative to the setup); empty = built-in defaults"

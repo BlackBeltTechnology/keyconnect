@@ -1,0 +1,36 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "anthropic/claude-sonnet-4-5", "object": "model", "created": 0, "owned_by": "anthropic",
+      "context_window": 200000, "max_output_tokens": 64000,
+      "input_cost_per_mtok": 3.0, "output_cost_per_mtok": 15.0,
+      "cache_read_cost_per_mtok": 0.3, "cache_write_cost_per_mtok": 3.75,
+      "reasoning": true, "input_types": ["text", "image", "pdf"],
+      "family": "claude", "recommended_api": "responses"
+    },
+    {
+      "id": "moonshotai/kimi-k2", "object": "model", "created": 0, "owned_by": "moonshotai",
+      "context_window": 262144, "max_output_tokens": 32000,
+      "input_cost_per_mtok": 0.6, "output_cost_per_mtok": 2.5,
+      "cache_read_cost_per_mtok": 0.15, "cache_write_cost_per_mtok": null,
+      "reasoning": true, "input_types": ["text"],
+      "family": "kimi", "recommended_api": "chat_completions"
+    },
+    {
+      "id": "google/gemini-2.5-pro", "object": "model", "created": 0, "owned_by": "google",
+      "context_window": 1048576, "max_output_tokens": 65536,
+      "input_cost_per_mtok": 1.25, "output_cost_per_mtok": 10.0,
+      "cache_read_cost_per_mtok": null, "cache_write_cost_per_mtok": null,
+      "reasoning": true, "input_types": ["text", "image"],
+      "family": "gemini", "recommended_api": "responses"
+    },
+    {
+      "id": "acme/bare-model", "object": "model", "created": 0, "owned_by": "acme",
+      "context_window": null, "max_output_tokens": null,
+      "input_cost_per_mtok": null, "output_cost_per_mtok": null,
+      "cache_read_cost_per_mtok": null, "cache_write_cost_per_mtok": null,
+      "reasoning": false, "input_types": ["text"]
+    }
+  ]
+}

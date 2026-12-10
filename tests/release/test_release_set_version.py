@@ -45,6 +45,7 @@ FIXTURE = {
     "client/src-tauri/Cargo.lock": lock("keyconnect-desktop"),
     "client/package.json": NPM.format(name="keyconnect-desktop"),
     "client/package-lock.json": NPM_LOCK.format(name="keyconnect-desktop"),
+    "client/pi-provider/package.json": NPM.format(name="@blackbelt-technology/pi-keyconnect"),
     "server/web/package.json": NPM.format(name="keyconnect-web"),
     "server/web/package-lock.json": NPM_LOCK.format(name="keyconnect-web"),
     "docs/deploy/examples/single-host/setup.toml": (
