@@ -1,7 +1,7 @@
 """Live conformance on an OpenAI-compatible endpoint of your own (a local gateway, a self-hosted model): pi through
 KeyConnect (edge -> LiteLLM -> the endpoint), 3 turns with reasoning and tools, turn 3 with 2 parallel tool calls,
-then a plain streamed answer. Runs only with KC_CONFORMANCE_LIVE=1 and these set (local only; the conformance-live
-workflow runs the dedicated accounts):
+then a plain streamed answer. Runs only with KC_CONFORMANCE_LIVE=1 and these set (local only, like the whole
+live suite):
 
   KC_LIVE_CUSTOM_BASE   the endpoint as the stack's LiteLLM reaches it, e.g. http://host.docker.internal:20128/v1
   KC_LIVE_CUSTOM_KEY    its API key
@@ -43,7 +43,7 @@ def tool_result(call: dict) -> dict:
 
 @pytest.fixture
 def custom(kc):
-    # local only: plain environment, not a conformance-live secret (that workflow runs the dedicated accounts)
+    # local only: plain environment, not a dedicated live account secret
     if os.environ.get("KC_CONFORMANCE_LIVE") != "1" or not os.environ.get("KC_LIVE_CUSTOM_BASE"):
         pytest.skip("local live run only (KC_CONFORMANCE_LIVE=1 and KC_LIVE_CUSTOM_BASE/_KEY/_MODEL)")
     base, key = os.environ["KC_LIVE_CUSTOM_BASE"], os.environ.get("KC_LIVE_CUSTOM_KEY", "")

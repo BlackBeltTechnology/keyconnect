@@ -1,5 +1,7 @@
-# Pull-request and develop CI (master only follows releases: no CI): lint, types, L1, L2, L3, recorded conformance, secret scan.
-# Dispatch runs it on any branch before merge.
+# Pull-request and develop CI (master only follows releases: no CI): fast tests only - lint, types, L1, pi package,
+# release scripts + actionlint, secret scan. No stack: L2, overlays, conformance, L3, image checks, deployment examples
+# and the desktop install tests on every OS run in release.yml on every tag (and its dry run, on any branch).
+# Wall-clock budget assertions (p95) run only with KC_PERF=1.
 name: ci
 on:
   pull_request:
@@ -62,122 +64,7 @@ jobs:
       - run: cargo test --manifest-path client/src-tauri/Cargo.toml --test codegen -- --ignored
       # WP-desktop: bundled view checks in a browser with a fake /api/app/* (desktop verification split).
       - run: npm ci --prefix client && npx --prefix client playwright install --with-deps chromium && npm run test:ui --prefix client
-      # WP-desktop: the release binary names no server or group (task 12.6; the release workflow scans every OS build).
-      - run: cargo build --release --manifest-path client/src-tauri/Cargo.toml
-      - run: client/scripts/scan-binary.sh client/src-tauri/target/release/keyconnect-desktop
-
-  stack:
-    # One compose stack per part: L2 in 4 shards (every 4th test file; the suite is > 2 h on one runner, the P110
-    # perf test alone ~25 min), and `checks` = image scans, recorded conformance, previous-release api, L3.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [l2-0, l2-1, l2-2, l2-3, l2-overlays, checks]
-    permissions: { contents: read, packages: read }  # WP-release: previous release api image from ghcr
-    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      # The runner's 14 GB free disk does not hold the debug + release Tauri builds next to the preinstalled SDKs.
-      - name: Free disk space (unused preinstalled SDKs)
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL && df -h /
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with: { fetch-depth: 0 }  # WP-release: release tags for the previous-api check
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: 24 }
-      # The desktop L2 tests build the `l2_driver` example (Rust + the Tauri Linux libraries).
-      - if: matrix.part != 'checks'
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch (toolchain pinned in `with`)
-        with: { toolchain: "1.100.0" }
-      - if: matrix.part != 'checks'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
-      - run: uv sync --all-packages --all-groups --frozen
-      - name: Seed a CI .env with canary secrets (secrets outside images, X438)
-        run: |
-          ./ops/dev-env.sh
-          echo "KC_SECRET_CANARY=kc-canary-$GITHUB_RUN_ID-$(openssl rand -hex 12)" >> ops/.env
-      # One retry: an image build step that fetches from a registry (Maven Central for keycloak) can fail transiently.
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0 (cache token for buildx)
-      - name: Stack up (the test example with deploy.sh, slot 0; ends with verify)
-        env:
-          KC_BUILD_CACHE: gha  # the four images in parallel, from the build cache the parts share
-          # l2-overlays: the tests that need a test-only service (fake OAuth provider, LiteLLM fault proxy, alert
-          # webhook, a third api replica); they skip on a plain slot, so they run here, all overlays at once
-          KC_OVERLAY: >-
-            ${{ matrix.part == 'l2-overlays' && 'tests/integration/accounts_compose.yaml tests/integration/websec_compose.yaml
-            tests/integration/websec_replicas.yaml tests/integration/accounts_replicas.yaml' || '' }}
-        run: |
-          up() { ops/test-stack.sh 0 up --build; }
-          up || { sleep 30; up; }
-          ops/test-stack.sh env 0 | sed 's/^export //' | tr ' ' '\n' >> "$GITHUB_ENV"
-          # images are built: later steps (tests, their dependencies) get no build-cache endpoint to write to
-          echo "ACTIONS_CACHE_URL=" >> "$GITHUB_ENV"  # (artifact uploads keep their own token)
-      - name: No secret in the built images (layers, environment, history)
-        if: matrix.part == 'checks'
-        run: >-
-          python3 .github/scripts/image_secret_scan.py --env ops/.env --env ops/.backup-identity.txt
-          keyconnect/api:s0 keyconnect/litellm:s0 keyconnect/keycloak:s0 keyconnect/backup:s0
-      - name: L2 integration
-        if: startsWith(matrix.part, 'l2-')
-        env: { SHARD: "${{ matrix.part }}" }
-        run: |
-          # overlay files (they name their overlay) run in l2-overlays; the rest in 4 shards (every 4th file)
-          overlay=$(grep -l -E 'accounts_compose|websec_compose|websec_replicas' tests/integration/test_*.py)
-          if [ "$SHARD" = l2-overlays ]; then
-            mapfile -t files <<< "$overlay"
-          else
-            mapfile -t files < <(printf "%s\n" tests/integration/test_*.py | grep -v -x -F -f <(echo "$overlay") \
-              | awk -v i="${SHARD#l2-}" '(NR - 1) % 4 == i')
-          fi
-          npm ci --prefix tests/conformance  # pi client for test_release_compat's conformance smoke
-          # l2-overlays: the account-refresh timing tests are flaky (also on develop, run-notes.md); one rerun there
-          rerun=(); [ "$SHARD" = l2-overlays ] && rerun=(--reruns 1 --reruns-delay 5)
-          KC_STACK_UP=1 uv run pytest "${files[@]}" "${rerun[@]}" -rfER --durations=20 --junitxml=l2-junit.xml -o faulthandler_timeout=900  # a test stuck 15 min dumps every thread's stack
-      # WP-release: LiteLLM hash check against the freshly built litellm image (rest of tests/release runs in `release`).
-      - name: Release supply-chain checks on the built images
-        if: matrix.part == 'checks'
-        run: uv run pytest tests/release/test_release_supply_chain.py
-      # Faux round-trip suite (4.33-4.40): the fast slice of the matrix, 8 seeded random conversations, saved
-      # regressions and LiteLLM's provider cases on one dialect; fake provider only. Full matrix + N=200: faux-nightly.
-      - name: Conformance (recorded)
-        if: matrix.part == 'checks'
-        env: { KC_FAUX_N: "8" }
-        run: npm ci --prefix tests/conformance && KC_STACK_UP=1 uv run pytest tests/conformance
-      # Pi provider package (add-pi-provider-package 6.1): its tests against the same stack (slot env from GITHUB_ENV).
-      - name: Pi provider package conformance (stack)
-        if: matrix.part == 'checks'
-        run: |
-          npm ci --prefix client/pi-provider-tests
-          KC_STACK_UP=1 npm run conformance --prefix client/pi-provider-tests
-      # WP-release (13.18, E498): expand/contract. The previous release's api on the schema this build migrated.
-      - name: Previous release keyconnect-api on this schema (expand/contract)
-        if: matrix.part == 'checks'
-        env:
-          API_REPO: ghcr.io/${{ github.repository_owner }}/keyconnect-api
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          prev=$(git tag --merged HEAD --list 'v*' --sort=-v:refname | grep -vxF -f <(git tag --points-at HEAD) | head -n1 || true)
-          if [ -z "$prev" ]; then echo "::notice::no earlier release tag; previous-api check skipped"; exit 0; fi
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          .github/scripts/previous-api-compat.sh "${API_REPO,,}:${prev#v}" "${prev#v}"  # ghcr names are lower case
-      - name: L3 e2e
-        if: matrix.part == 'checks'
-        run: |
-          npm ci --prefix tests/e2e
-          npx --prefix tests/e2e playwright install --with-deps chromium
-          cd tests/e2e && npx playwright test
-      - if: failure()
-        run: ops/test-stack.sh 0 logs --no-color > stack.log
-      - if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: stack-logs-${{ matrix.part }}
-          path: |
-            stack.log
-            l2-junit.xml
-            tests/e2e/test-results
+      # The release binary scan (task 12.6) runs in the release workflow on every OS build, not here.
 
   # add-pi-provider-package: the pi provider package's L1 tests, and its tarball holds only the `files` of package.json.
   pi-provider:
@@ -206,10 +93,6 @@ jobs:
           if bad or not packed:
               sys.exit(f"::error::tarball files outside package.json `files`: {bad}")
           PY
-
-  # modular-server-deployment 10.2: every deployment example deployed and verified (docs/deploy/examples).
-  examples:
-    uses: ./.github/workflows/_examples.yml
 
   # WP-release: production compose, operator scripts, release scripts (no stack); actionlint for every workflow.
   release:

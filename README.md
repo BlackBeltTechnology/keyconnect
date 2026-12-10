@@ -48,6 +48,7 @@ A `v<version>` tag runs `.github/workflows/release.yml`: dependency audit, recor
 signed with cosign, desktop installers from `.github/workflows/_desktop-build.yml` on 6 native runners (macOS .dmg
 arm64/x64, Windows NSIS Setup.exe + portable .zip x64/ARM64, Linux AppImage + .deb x64/arm64; signed and notarized
 where the signing secrets exist, otherwise published as unsigned), Tauri update signatures, `SHA256SUMS`, and the
-`keyconnect-installers` image the server serves them from; a successful release triggers `deploy.yml`. Unsigned
-test builds of any commit: Actions > ci-desktop > Run workflow. LiteLLM updates arrive as Renovate pull requests
-gated by recorded and live conformance.
+`keyconnect-installers` image the server serves them from; deployment is manual (docs/deploy.md). Test
+builds of any branch: the release dry run (Actions > release > Run workflow), which also runs every stack test.
+LiteLLM updates arrive as Renovate pull requests; a maintainer runs the release dry run and the live conformance
+suite on them before merging.

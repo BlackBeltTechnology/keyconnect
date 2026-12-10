@@ -1,9 +1,9 @@
 """Static checks of the GitHub workflows: signing secrets only in the release workflow's protected environment
-(13.36), live conformance secrets only behind `conformance-live` with retries (13.43), release on tags only."""
+(13.36), no live-account secret in any workflow, release on tags only. Two workflows (simplify-ci-workflows): ci.yml
+runs the fast tests on push / PR, release.yml every stack test and the install tests on every OS."""
 
 import json
 import re
-import subprocess
 from pathlib import Path
 
 import yaml
@@ -30,8 +30,8 @@ SIGNING_ENV = {
 
 def test_signing_secrets_only_in_release_environment():
     """13.36: signing secrets are read only by jobs of the protected `release` environment: release.yml's jobs and
-    the reusable desktop build, which enters `release` only when called with `signing: true` (by release.yml alone;
-    ci-desktop.yml and nightly.yml build unsigned and pass no secrets)."""
+    the reusable desktop build, which enters `release` only when called with `signing: true` (by release.yml, the only
+    caller)."""
     for f in WORKFLOWS.glob("*.yml"):
         wf = yaml.safe_load(f.read_text())
         for name, job in wf["jobs"].items():
@@ -155,91 +155,33 @@ def test_tag_is_the_whole_release_stamp_first():
 
 
 def test_pull_request_workflows_have_no_signing_or_id_token():
-    for f in ("ci.yml", "conformance-live.yml", "ci-desktop.yml", "nightly.yml"):
-        text = (WORKFLOWS / f).read_text()
-        assert not SIGNING.search(text) and "id-token" not in text, f
-        assert "pull_request_target" not in text, f  # fork PRs never get repository secrets
-
-
-def test_live_conformance_behind_protected_environment_with_retries():
-    wf = load("conformance-live.yml")
-    for job in wf["jobs"].values():
-        assert job["environment"] == "conformance-live"
-    assert "--reruns 2" in (WORKFLOWS / "conformance-live.yml").read_text()
+    text = (WORKFLOWS / "ci.yml").read_text()
+    assert not SIGNING.search(text) and "id-token" not in text and "secrets." not in text
+    assert "pull_request_target" not in text  # fork PRs never get repository secrets
 
 
 def test_release_runs_recorded_conformance_before_publishing_and_no_live_suite():
     """4.23/4.30 (E188, X121): on a release tag the recorded suite (output-drop tests included, fake provider) runs
     before any image or installer is published; a failed suite blocks `images` and `publish`. A release makes no
-    real model call: the live suite runs on LiteLLM bumps and on demand (conformance-live.yml), never in release."""
+    real model call: the live suite runs only locally (KC_CONFORMANCE_LIVE=1), in no workflow."""
     jobs = load("release.yml")["jobs"]
-    recorded = jobs["conformance"]
+    recorded = jobs["integration"]
     assert "pytest tests/conformance" in yaml.safe_dump(recorded)
     assert "KC_CONFORMANCE_LIVE" not in yaml.safe_dump(recorded) and "secrets." not in yaml.safe_dump(recorded)
     text = (WORKFLOWS / "release.yml").read_text()
     assert "conformance-live" not in jobs and "KC_CONFORMANCE_LIVE" not in text and "KC_LIVE_" not in text
     for publish in ("images", "publish"):
-        assert "conformance" in jobs[publish]["needs"], publish
+        assert "integration" in jobs[publish]["needs"], publish
     # images-warm (cache fill, parallel to the desktop legs) pushes and signs nothing
     warm = yaml.safe_dump(jobs["images-warm"])
     assert "type=cacheonly" in warm and "push: true" not in warm and "cosign" not in warm
 
 
-def live_step_env(job: dict) -> dict:
-    (step,) = [s for s in job["steps"] if "KC_CONFORMANCE_LIVE=1" in s.get("run", "") and "pytest" in s["run"]]
-    return step.get("env", {})
-
-
-def test_live_secrets_never_reach_fork_pull_requests():
-    """4.31/13.43 (X122, X435): live account secrets exist only in jobs of the protected `conformance-live`
-    environment, are mapped only into the live pytest step, and the PR-triggered live job never starts for a fork."""
+def test_no_workflow_reads_a_live_account_secret():
+    """4.31/13.43 (X122, X435): no workflow runs the live suite, so no live account secret is read anywhere."""
     for f in WORKFLOWS.glob("*.yml"):
-        for name, job in yaml.safe_load(f.read_text())["jobs"].items():
-            if "secrets.KC_LIVE_" in yaml.safe_dump(job):
-                assert job.get("environment") == "conformance-live", (f.name, name)
-                holders = [s for s in job["steps"] if "secrets.KC_LIVE_" in yaml.safe_dump(s)]
-                assert all("KC_CONFORMANCE_LIVE=1" in s.get("run", "") for s in holders), (f.name, name)
-    job = load("conformance-live.yml")["jobs"]["live"]
-    guard = job["if"].replace(" ", "")
-    assert guard == (
-        "github.event_name!='pull_request'||github.event.pull_request.head.repo.full_name==github.repository"
-    )
-    assert live_step_env(job)["KC_LIVE_CLAUDE_OAT"] == "${{ secrets.KC_LIVE_CLAUDE_OAT }}"
-
-
-FLAKY = """
-import pathlib
-import pytest
-
-@pytest.mark.parametrize("failures", [1, 2, 3], ids=["fail-pass", "fail-fail-pass", "fail-fail-fail"])
-def test_live(failures):
-    count = pathlib.Path(__file__).with_name(f"runs-{failures}")
-    n = int(count.read_text()) if count.exists() else 0
-    count.write_text(str(n + 1))
-    assert n >= failures, "provider flake"
-"""
-
-
-def test_live_flake_policy_retries_twice(tmp_path):
-    """13.43 (X435): with the live job's `--reruns 2` a fail-pass and a fail-fail-pass test pass, fail-fail-fail
-    fails (the run fails)."""
-    (tmp_path / "test_flaky.py").write_text(FLAKY)
-    cmd = "uv run --no-project --with pytest --with pytest-rerunfailures pytest -p no:cacheprovider -rA --reruns 2"
-    out = subprocess.run(
-        [*cmd.split(), str(tmp_path)], check=False, capture_output=True, text=True, cwd=tmp_path, timeout=300
-    )
-    assert out.returncode == 1, out.stdout + out.stderr
-    for case, result in (("fail-pass", "PASSED"), ("fail-fail-pass", "PASSED"), ("fail-fail-fail", "FAILED")):
-        assert re.search(rf"^{result} .*\[{case}\]", out.stdout, re.M), (case, out.stdout)
-    assert "--reruns 2" in (WORKFLOWS / "conformance-live.yml").read_text()
-
-
-def test_restore_drill_monthly_and_alerts():
-    wf = load("restore-drill.yml")
-    assert triggers(wf)["schedule"][0]["cron"].split()[2:4] == ["1", "*"]
-    assert wf["jobs"]["alert"]["if"] == "failure()"
-    drill = yaml.safe_dump(wf["jobs"]["drill"])
-    assert "ops/test-stack.sh 0 up" in drill and "restore-check" in drill  # deploy.sh stack, restore-check.sh
+        text = f.read_text()
+        assert "KC_LIVE_" not in text and "KC_CONFORMANCE_LIVE" not in text and "conformance:live" not in text, f.name
 
 
 def test_nothing_published_before_the_set_check_and_audit():
@@ -299,18 +241,6 @@ def test_desktop_build_has_six_native_legs_and_a_legs_filter():
     assert "--bundles" in text and "msi" not in text and "rpm" not in text
 
 
-def test_on_demand_and_nightly_builds_are_unsigned_prereleases_never_published():
-    for name, marker in (("ci-desktop.yml", "-ci."), ("nightly.yml", "-nightly.")):
-        wf = load(name)
-        assert "workflow_dispatch" in triggers(wf), name
-        assert marker in wf["jobs"]["version"]["steps"][-1]["run"], name  # a prerelease: below the stable release
-        call = wf["jobs"]["desktop"]
-        assert call["with"]["signing"] is False and "secrets" not in call, name
-        text = (WORKFLOWS / name).read_text()
-        assert "gh release" not in text and "environment:" not in text, name
-    assert "legs" in triggers(load("ci-desktop.yml"))["workflow_dispatch"]["inputs"]
-
-
 def test_ci_branch_is_develop_and_no_workflow_names_main():
     """`develop` is the work (default) branch releases are tagged from; `master` only follows published releases
     (moved by the release workflow, `[skip ci]`), so no CI on it; there is no `main` branch. CI can be dispatched
@@ -322,10 +252,10 @@ def test_ci_branch_is_develop_and_no_workflow_names_main():
 
 
 def test_previous_release_api_runs_on_the_new_schema():
-    """13.18 (E498): the `stack` job starts the previous release's keyconnect-api on the schema this build migrated
-    and reruns the smoke suite (the script itself is L2 `test_release_compat.py`); tags are fetched, ghcr is
-    readable, and no earlier tag means an explicit skip notice, not a silent pass."""
-    job = load("ci.yml")["jobs"]["stack"]
+    """13.18 (E498): the release `integration` job (part `checks`) starts the previous release's keyconnect-api on
+    the schema this build migrated and reruns the smoke suite (the script itself is L2 `test_release_compat.py`);
+    tags are fetched, ghcr is readable, and no earlier tag means an explicit skip notice, not a silent pass."""
+    job = load("release.yml")["jobs"]["integration"]
     assert job["permissions"] == {"contents": "read", "packages": "read"}
     checkout = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["fetch-depth"] == 0
@@ -363,31 +293,6 @@ def test_desktop_build_refuses_an_empty_updater_pubkey():
     assert check < run.index("tauri build")
     conf = json.loads((ROOT / "client/src-tauri/tauri.conf.json").read_text())
     assert conf["plugins"]["updater"]["pubkey"].strip()
-
-
-def test_deploy_is_manual_only_and_not_needed_by_any_workflow():
-    """release-deployment "Deploy from a release": deployment is manual from the GitHub release; deploy.yml is
-    inert (dispatch only, no workflow_run/push trigger, says it is not used yet), verifies image signatures when run
-    by hand, and no other workflow references it or the `production` environment."""
-    wf = load("deploy.yml")
-    on = triggers(wf)
-    assert set(on) == {"workflow_dispatch"} and "version" in on["workflow_dispatch"]["inputs"]
-    text = (WORKFLOWS / "deploy.yml").read_text()
-    assert "NOT USED YET" in text and "Deploy from a release" in text
-    job = wf["jobs"]["deploy"]
-    assert "cosign verify --certificate-identity" in yaml.safe_dump(job) and "cosign sign --" not in text
-    # 10.3: the opt-in apply job deploys with deploy.sh (never install.sh/upgrade.sh), only when asked and configured
-    apply = wf["jobs"]["apply"]
-    assert (
-        apply["if"] == "inputs.apply && vars.KEYCONNECT_DEPLOY_REPO != ''"
-        and on["workflow_dispatch"]["inputs"]["apply"]["default"] is False
-    )
-    steps = yaml.safe_dump(apply)
-    assert "deploy.sh upgrade deployment/setup.toml" in steps and "deploy.sh verify" in steps
-    assert "install.sh" not in text and "upgrade.sh" not in text
-    for f in WORKFLOWS.glob("*.yml"):
-        if f.name != "deploy.yml":
-            assert "environment: production" not in f.read_text() and "workflows: [deploy]" not in f.read_text(), f.name
 
 
 def test_release_builds_the_server_artifacts_before_publishing():
@@ -438,13 +343,13 @@ def test_stable_release_is_pinned_latest_prerelease_never():
 
 def test_examples_matrix_covers_every_leg_and_gates_the_release():
     """modular-server-deployment 10.2: the reusable examples workflow runs one leg per test in
-    tests/examples/test_deploy_examples.py, CI runs it, and the release cannot publish without it."""
+    tests/examples/test_deploy_examples.py, and the release cannot publish without it (push CI does not run it)."""
     import re
 
     legs = load("_examples.yml")["jobs"]["leg"]["strategy"]["matrix"]["example"]
     tests = re.findall(r"^def (test_\w+)\(", (ROOT / "tests/examples/test_deploy_examples.py").read_text(), re.M)
     assert sorted("test_" + leg.replace("-", "_") for leg in legs) == sorted(tests)
-    assert load("ci.yml")["jobs"]["examples"]["uses"] == "./.github/workflows/_examples.yml"
+    assert "examples" not in load("ci.yml")["jobs"]
     rel = load("release.yml")["jobs"]
     assert rel["examples"]["uses"] == "./.github/workflows/_examples.yml" and "examples" in rel["publish"]["needs"]
 
@@ -479,23 +384,45 @@ def run_steps(job: dict) -> str:
     return "\n".join(s.get("run", "") for s in job["steps"])
 
 
-def test_pi_provider_package_conformance_legs_in_ci_release_and_live():
-    """add-pi-provider-package 6.1 (D7): the package's stack leg runs after the pytest conformance in ci.yml and in the
-    release gate (npm ci first, KC_STACK_UP=1, no live/secrets); the live Claude leg runs in conformance-live.yml with
-    the live secret, 3 attempts, and never in release.yml."""
+def test_pi_provider_package_conformance_leg_in_the_release():
+    """add-pi-provider-package 6.1 (D7): the package's stack leg runs after the pytest conformance in the release
+    `integration` job (npm ci first, KC_STACK_UP=1, no live/secrets); its live Claude leg runs only locally."""
     leg = "npm run conformance --prefix client/pi-provider-tests"
-    jobs = (("ci.yml", load("ci.yml")["jobs"]["stack"]), ("release.yml", load("release.yml")["jobs"]["conformance"]))
-    for name, job in jobs:
-        run = run_steps(job)
-        assert "npm ci --prefix client/pi-provider-tests" in run, name
-        assert "KC_STACK_UP=1 " + leg in run, name
-        assert run.index("pytest tests/conformance") < run.index(leg), name
-        assert "KC_CONFORMANCE_LIVE" not in run and "conformance:live" not in run, name
-    live = load("conformance-live.yml")["jobs"]["live"]
-    (step,) = [s for s in live["steps"] if "conformance:live" in s.get("run", "")]
-    assert "npm ci --prefix client/pi-provider-tests" in step["run"]
-    live_leg = "KC_STACK_UP=1 KC_CONFORMANCE_LIVE=1 npm run conformance:live --prefix client/pi-provider-tests"
-    assert live_leg in step["run"]
-    assert "for attempt in 1 2 3" in step["run"]
-    assert step["env"]["KC_LIVE_CLAUDE_OAT"] == "${{ secrets.KC_LIVE_CLAUDE_OAT }}"
-    assert "conformance:live" not in (WORKFLOWS / "release.yml").read_text()
+    run = run_steps(load("release.yml")["jobs"]["integration"])
+    assert "npm ci --prefix client/pi-provider-tests" in run
+    assert "KC_STACK_UP=1 " + leg in run
+    assert run.index("pytest tests/conformance") < run.index(leg)
+
+
+def test_only_ci_and_release_workflows():
+    """simplify-ci-workflows: ci.yml (push / PR) and release.yml (tag, dry run) plus the two reusable workflows the
+    release calls; no nightly, live, desktop-only, drill or deploy workflow."""
+    names = sorted(p.name for p in WORKFLOWS.glob("*.y*ml"))
+    assert names == ["_desktop-build.yml", "_examples.yml", "ci.yml", "release.yml"]
+    for f in ("_desktop-build.yml", "_examples.yml"):
+        assert set(triggers(load(f))) == {"workflow_call"}, f
+
+
+def test_ci_is_fast_tests_only_and_the_release_runs_every_stack_test():
+    """Push and PR run lint, types, L1, the pi package, release scripts and the secret scan: no stack, no schedule.
+    The release `integration` job runs every L2 shard, the overlays and `checks` (image scans, recorded
+    conformance, previous api, L3) on the tagged code; images and publish need it; examples gate publish."""
+    ci = load("ci.yml")
+    assert set(triggers(ci)) == {"pull_request", "push", "workflow_dispatch"}
+    assert set(ci["jobs"]) == {"lint", "types", "unit", "pi-provider", "release", "secrets"}
+    assert "KC_STACK_UP" not in (WORKFLOWS / "ci.yml").read_text()
+    unit = " ".join(s.get("run", "") for s in ci["jobs"]["unit"]["steps"])
+    assert "cargo build --release" not in unit and "scan-binary" not in unit
+    jobs = load("release.yml")["jobs"]
+    job = jobs["integration"]
+    assert job["needs"] == "prepare" and job["strategy"]["fail-fast"] is False
+    assert job["strategy"]["matrix"]["part"] == ["l2-0", "l2-1", "l2-2", "l2-3", "l2-overlays", "checks"]
+    checkout = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["ref"] == "${{ needs.prepare.outputs.sha }}"
+    run = run_steps(job)
+    for piece in ("KC_STACK_UP=1 uv run pytest", "image_secret_scan.py", "test_release_supply_chain.py",
+                  "pytest tests/conformance", "previous-api-compat.sh", "npx playwright test"):  # fmt: skip
+        assert piece in run, piece
+    for need in ("images", "publish"):
+        assert "integration" in jobs[need]["needs"], need
+    assert "examples" in jobs["publish"]["needs"]

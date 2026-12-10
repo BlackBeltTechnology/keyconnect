@@ -101,8 +101,8 @@ def test_release_seeds_env_and_scans_before_push():
     assert "local/keyconnect-${{ matrix.name }}:check" in text[scan_i]
 
 
-def test_ci_stack_scans_the_built_images():
-    steps = load(".github/workflows/ci.yml")["jobs"]["stack"]["steps"]
+def test_release_integration_scans_the_built_images():
+    steps = load(".github/workflows/release.yml")["jobs"]["integration"]["steps"]
     text = [yaml.safe_dump(s) for s in steps]
     seed = next(i for i, t in enumerate(text) if "ops/dev-env.sh" in t and "KC_SECRET_CANARY" in t)
     up = next(i for i, t in enumerate(text) if "--build" in t)

@@ -1,9 +1,10 @@
 """Seeded random faux conversations for the round-trip suite (E5002): property-based cases through the same harness
 and invariants as the matrix (`test_faux_matrix.py`).
 
-`KC_FAUX_N` cases per run (PR CI 8, nightly 200), from `KC_FAUX_SEED` (default: a fresh seed per run, shown in every
-case id). A failing case is written whole (scenario, family, dialect, mode) to `fixtures/faux_regressions.json` and
-replayed on every later run, so a fix is checked against it even after the generator changes."""
+`KC_FAUX_N` cases per run (release 8; 200 for a full local run), from `KC_FAUX_SEED` (default: a fresh seed per
+run, shown in every case id). A failing case is written whole (scenario, family, dialect, mode) to
+`fixtures/faux_regressions.json` and replayed on every later run, so a fix is checked against it even after the
+generator changes."""
 
 import dataclasses
 import json

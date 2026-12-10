@@ -45,7 +45,7 @@ def pi_client():
 
 @pytest.fixture
 def live_secret():
-    """live_secret(name) -> a dedicated live account's secret from the `conformance-live` environment. Skips unless
+    """live_secret(name) -> a dedicated live account's secret from the maintainer's local environment. Skips unless
     KC_CONFORMANCE_LIVE=1 (live tests never run in recorded CI); fails when the live run lacks the secret."""
 
     def get(name: str) -> str:
@@ -53,7 +53,7 @@ def live_secret():
             pytest.skip("live conformance only (KC_CONFORMANCE_LIVE=1)")
         value = os.environ.get(name)
         if not value:
-            pytest.fail(f"{name} is not set in the conformance-live environment")
+            pytest.fail(f"{name} is not set (live suite: set the dedicated account secrets locally)")
         return value
 
     return get

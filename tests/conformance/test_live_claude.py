@@ -1,6 +1,6 @@
 """Live conformance (protocol-conformance "Claude subscription acceptance test", 4.6): pi through KeyConnect on a
 dedicated Claude Max account (OAuth `sk-ant-oat` token in `KC_LIVE_CLAUDE_OAT`), 3 turns of thinking plus tools,
-turn 3 with 2 parallel tool calls. Runs only with KC_CONFORMANCE_LIVE=1 (`conformance-live` workflow). If Anthropic
+turn 3 with 2 parallel tool calls. Runs only with KC_CONFORMANCE_LIVE=1 (local only, no workflow runs it). If Anthropic
 rejects a turn the failure message carries its error for the risk register. Signature byte-identity is proven on
 the fake provider (`test_signatures.py`); here the provider's acceptance of the replayed signatures is the check."""
 

@@ -6,7 +6,7 @@ seeded random conversations (`faux_gen`, E5002: `KC_FAUX_N`, failing cases kept 
 and LiteLLM's own provider answers at the pinned version (`litellm_cases`, E5003).
 
 No real model is called: every deployment's api_base is the fake provider (checked per family and per request).
-PR CI runs a slice (`FAST`); `KC_FAUX_FULL=1` (nightly) runs every case. Cases of one family run in one pi-ai
+The release runs a slice (`FAST`); `KC_FAUX_FULL=1` (local) runs every case. Cases of one family run in one pi-ai
 process (`pi_batch.mjs`); failover cases each in their own, after the family's cooldowns are cleared."""
 
 import itertools

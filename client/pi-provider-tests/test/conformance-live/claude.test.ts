@@ -31,7 +31,7 @@ let dir: string | undefined;
 
 before(async () => {
   if (!LIVE) return;
-  assert.ok(process.env.KC_LIVE_CLAUDE_OAT, "KC_LIVE_CLAUDE_OAT is not set in the conformance-live environment");
+  assert.ok(process.env.KC_LIVE_CLAUDE_OAT, "KC_LIVE_CLAUDE_OAT is not set (live suite runs locally)");
   assert.equal(process.env.KC_STACK_UP, "1", "no stack: start one and set KC_STACK_UP=1");
   world = startWorld();
 });

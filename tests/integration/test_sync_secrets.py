@@ -136,7 +136,7 @@ def _env_secrets() -> dict[str, bytes]:
 
 def test_images_hold_no_test_secret(stack):
     """E333 (5.48, images): the stack's images built with the known test secrets -> 0 matches in every layer, the
-    environment and the history (the ci.yml scan, `.github/scripts/image_secret_scan.py`)."""
+    environment and the history (the release.yml `integration` scan, `.github/scripts/image_secret_scan.py`)."""
     tag = IMAGE_TAG
     p = subprocess.run(
         [

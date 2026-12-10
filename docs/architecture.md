@@ -76,7 +76,7 @@ All api paths are under `server/api/src/keyconnect_api/`. Tests live beside thei
 | `ops/keycloak/Dockerfile` | WP-sync | Reserved lines for WP-theme: `COPY ops/keycloak/theme/keyconnect /opt/keycloak/themes/keyconnect` before `kc.sh build`. |
 | `ops/postgres/init-databases.sh` | WP-release | WP-kpi (spend read-only role) and WP-websec (audit purge role) send the SQL to WP-release. |
 | `tests/integration/kcfixtures.py`, `kcstack.py`, `conftest.py` | WP-gateway | Append fixtures; never change an existing fixture's behaviour. |
-| `.github/workflows/ci.yml` | WP-release | Append steps for your area. |
+| `.github/workflows/ci.yml` | WP-release | Fast tests only (no stack): append steps for your area. Stack tests run in `release.yml` job `integration`. |
 | `openspec/changes/archive/2026-11-20-build-keyconnect-gateway/tasks.md` | each WP for its own ids | Tick only your ids. |
 | `server/api/src/keyconnect_api/services.py` | shared hook (WP-sync wrote it) | Background services started by the app lifespan: append one `register(name, start, stop)` line in `_register_all()`; skipped without `KEYCONNECT_DATABASE_URL`. |
 

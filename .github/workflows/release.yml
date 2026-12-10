@@ -3,8 +3,10 @@
 # each used only when set (an absent one = that part unsigned, named in the release notes). Order: stamp (the tag
 # is the whole release: version files + CHANGELOG committed by CI, tag moved to the stamp commit; every later job
 # builds that sha; master/develop move only in the last job, `branches`, after publish succeeded) -> version + enterprise scan + dependency audit; desktop installers (_desktop-build.yml, 6 native legs) -> sign-set (GPG when
-# the key exists, SHA256SUMS, file-set check); recorded conformance (fake provider, output-drop tests incl.; no
-# live suite in a release: no real model calls) -> images (built into the cache by images-warm in parallel with the
+# the key exists, SHA256SUMS, file-set check); integration (the whole stack test set: L2 shards + overlays, recorded
+# conformance incl. output-drop tests, image checks, L3; fake provider, no real model calls) and the deployment
+# examples (_examples.yml); each desktop leg tests its own install (DMG launch, AppImage/.deb, NSIS install,
+# uninstall, upgrade) -> images (built into the cache by images-warm in parallel with the
 # desktop legs; LiteLLM hash check before push, cosign) -> server-bundle
 # (keyconnect-server-<v>.tar.gz pinned to those digests) -> installers (keyconnect-installers image: desktop set +
 # bundle) -> server-images (offline `docker save` sets per CPU; the amd64 leg then installs offline from it) ->
@@ -13,7 +15,7 @@
 # `-` version else `latest`; skipped when the version exists) -> branches (master
 # fast-forwards to the stamp commit, merged back into develop; a failed run leaves both untouched). Nothing is pushed
 # before sign-set passes. CI builds no update manifest (keyconnect-api builds it). Deployment is manual from the
-# release (docs/deploy.md "Deploy from a release"); deploy.yml runs only by hand.
+# release (docs/deploy.md "Deploy from a release"). ci.yml runs only the fast tests; every stack test runs here.
 # Dry run (workflow_dispatch, dry_run must stay true; release-deployment "Release dry run"): the same jobs with the
 # version from the input or client/src-tauri/tauri.conf.json, outside the `release` environment (no secrets: no
 # updater .sig, nothing signed), images built to OCI archives (artifacts) instead of pushed, the offline sets pulled
@@ -195,32 +197,124 @@ jobs:
       version: ${{ needs.prepare.outputs.version }}
       set_version: true
 
-  conformance:
-    # Recorded suite (fake provider; output-drop tests included) on the tagged code. No secrets.
+  integration:
+    # The tagged code on one compose stack per part (no secrets, no live calls): L2 in 4 shards (every 4th test file;
+    # > 2 h on one runner), l2-overlays (test-only services), and `checks` = image secret scan, LiteLLM hash check,
+    # recorded conformance (fake provider, output-drop tests incl.) + the pi package's, previous-release api, L3.
     needs: prepare
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [l2-0, l2-1, l2-2, l2-3, l2-overlays, checks]
+    permissions: { contents: read, packages: read }  # WP-release: previous release api image from ghcr
+    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
+      # The runner's 14 GB free disk does not hold the debug + release Tauri builds next to the preinstalled SDKs.
+      - name: Free disk space (unused preinstalled SDKs)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL && df -h /
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with: { ref: "${{ needs.prepare.outputs.sha }}" }
+        with: { ref: "${{ needs.prepare.outputs.sha }}", fetch-depth: 0 }  # release tags for the previous-api check
       - name: Version stamp (tag - check; dry run - this workspace only)
         run: python3 .github/scripts/set-version.py "$SET_VERSION" "$STAMP_VERSION"
         env: { STAMP_VERSION: "${{ needs.prepare.outputs.version }}" }
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 24 }
+      # The desktop L2 tests build the `l2_driver` example (Rust + the Tauri Linux libraries).
+      - if: matrix.part != 'checks'
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch (toolchain pinned in `with`)
+        with: { toolchain: "1.100.0" }
+      - if: matrix.part != 'checks'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - run: uv sync --all-packages --all-groups --frozen
-      - run: ./ops/dev-env.sh
-      - name: Stack up (the test example with deploy.sh, slot 0; ends with verify)
+      - name: Seed a CI .env with canary secrets (secrets outside images, X438)
         run: |
-          ops/test-stack.sh 0 up --build
+          ./ops/dev-env.sh
+          echo "KC_SECRET_CANARY=kc-canary-$GITHUB_RUN_ID-$(openssl rand -hex 12)" >> ops/.env
+      # One retry: an image build step that fetches from a registry (Maven Central for keycloak) can fail transiently.
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0 (cache token for buildx)
+      - name: Stack up (the test example with deploy.sh, slot 0; ends with verify)
+        env:
+          KC_BUILD_CACHE: gha  # the four images in parallel, from the build cache the parts share
+          # l2-overlays: the tests that need a test-only service (fake OAuth provider, LiteLLM fault proxy, alert
+          # webhook, a third api replica); they skip on a plain slot, so they run here, all overlays at once
+          KC_OVERLAY: >-
+            ${{ matrix.part == 'l2-overlays' && 'tests/integration/accounts_compose.yaml tests/integration/websec_compose.yaml
+            tests/integration/websec_replicas.yaml tests/integration/accounts_replicas.yaml' || '' }}
+        run: |
+          up() { ops/test-stack.sh 0 up --build; }
+          up || { sleep 30; up; }
           ops/test-stack.sh env 0 | sed 's/^export //' | tr ' ' '\n' >> "$GITHUB_ENV"
-      - run: npm ci --prefix tests/conformance
-      - run: KC_STACK_UP=1 uv run pytest tests/conformance
+          # images are built: later steps (tests, their dependencies) get no build-cache endpoint to write to
+          echo "ACTIONS_CACHE_URL=" >> "$GITHUB_ENV"  # (artifact uploads keep their own token)
+      - name: No secret in the built images (layers, environment, history)
+        if: matrix.part == 'checks'
+        run: >-
+          python3 .github/scripts/image_secret_scan.py --env ops/.env --env ops/.backup-identity.txt
+          keyconnect/api:s0 keyconnect/litellm:s0 keyconnect/keycloak:s0 keyconnect/backup:s0
+      - name: L2 integration
+        if: startsWith(matrix.part, 'l2-')
+        env: { SHARD: "${{ matrix.part }}" }
+        run: |
+          # overlay files (they name their overlay) run in l2-overlays; the rest in 4 shards (every 4th file)
+          overlay=$(grep -l -E 'accounts_compose|websec_compose|websec_replicas' tests/integration/test_*.py)
+          if [ "$SHARD" = l2-overlays ]; then
+            mapfile -t files <<< "$overlay"
+          else
+            mapfile -t files < <(printf "%s\n" tests/integration/test_*.py | grep -v -x -F -f <(echo "$overlay") \
+              | awk -v i="${SHARD#l2-}" '(NR - 1) % 4 == i')
+          fi
+          npm ci --prefix tests/conformance  # pi client for test_release_compat's conformance smoke
+          # l2-overlays: the account-refresh timing tests are flaky (also on develop, run-notes.md); one rerun there
+          rerun=(); [ "$SHARD" = l2-overlays ] && rerun=(--reruns 1 --reruns-delay 5)
+          KC_STACK_UP=1 uv run pytest "${files[@]}" "${rerun[@]}" -rfER --durations=20 --junitxml=l2-junit.xml -o faulthandler_timeout=900  # a test stuck 15 min dumps every thread's stack
+      # WP-release: LiteLLM hash check against the freshly built litellm image (rest of tests/release runs in `release`).
+      - name: Release supply-chain checks on the built images
+        if: matrix.part == 'checks'
+        run: uv run pytest tests/release/test_release_supply_chain.py
+      # Faux round-trip suite (4.33-4.40): the fast slice of the matrix, 8 seeded random conversations, saved
+      # regressions and LiteLLM's provider cases on one dialect; fake provider only. Full matrix: KC_FAUX_FULL=1 locally.
+      - name: Conformance (recorded)
+        if: matrix.part == 'checks'
+        env: { KC_FAUX_N: "8" }
+        run: npm ci --prefix tests/conformance && KC_STACK_UP=1 uv run pytest tests/conformance
+      # Pi provider package (add-pi-provider-package 6.1): its tests against the same stack (slot env from GITHUB_ENV).
       - name: Pi provider package conformance (stack)
+        if: matrix.part == 'checks'
         run: |
           npm ci --prefix client/pi-provider-tests
           KC_STACK_UP=1 npm run conformance --prefix client/pi-provider-tests
+      # WP-release (13.18, E498): expand/contract. The previous release's api on the schema this build migrated.
+      - name: Previous release keyconnect-api on this schema (expand/contract)
+        if: matrix.part == 'checks'
+        env:
+          API_REPO: ghcr.io/${{ github.repository_owner }}/keyconnect-api
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags() { git for-each-ref --format='%(refname:short)' "$@" 'refs/tags/v*'; }  # read only
+          prev=$(tags --merged HEAD --sort=-v:refname | grep -vxF -f <(tags --points-at HEAD) | head -n1 || true)
+          if [ -z "$prev" ]; then echo "::notice::no earlier release tag; previous-api check skipped"; exit 0; fi
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          .github/scripts/previous-api-compat.sh "${API_REPO,,}:${prev#v}" "${prev#v}"  # ghcr names are lower case
+      - name: L3 e2e
+        if: matrix.part == 'checks'
+        run: |
+          npm ci --prefix tests/e2e
+          npx --prefix tests/e2e playwright install --with-deps chromium
+          cd tests/e2e && npx playwright test
+      - if: failure()
+        run: ops/test-stack.sh 0 logs --no-color > stack.log
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: stack-logs-${{ matrix.part }}
+          path: |
+            stack.log
+            l2-junit.xml
+            tests/e2e/test-results
 
   images-warm:
     # Builds every server image for amd64 + arm64 into the GitHub Actions build cache, in parallel with the desktop
@@ -253,7 +347,7 @@ jobs:
   images:
     # nothing is published before the full file set is verified and both conformance suites passed. The layers
     # come from the cache `images-warm` filled while the desktop legs built, so this is mostly the push.
-    needs: [prepare, audit, conformance, images-warm, sign-set, desktop-checklist]
+    needs: [prepare, audit, integration, images-warm, sign-set, desktop-checklist]
     runs-on: ubuntu-24.04
     environment: ${{ github.event_name == 'push' && 'release' || '' }}
     permissions:
@@ -650,7 +744,7 @@ jobs:
           path: offline-smoke.log
 
   publish:
-    needs: [prepare, conformance, images, sign-set, desktop-checklist, installers, server-images, examples]
+    needs: [prepare, integration, images, sign-set, desktop-checklist, installers, server-images, examples]
     runs-on: ubuntu-24.04
     environment: ${{ github.event_name == 'push' && 'release' || '' }}
     permissions:
@@ -769,7 +863,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: npm >= 11.5.1 (trusted publishing)
         run: npm install -g npm@^11.5.1 && npm --version
-      - name: Publish (dry run - npm publish --dry-run only)
+      - name: npm publish (dry run - --dry-run only)
         working-directory: client/pi-provider
         run: |
           tag=latest; case $VERSION in *-*) tag=next ;; esac

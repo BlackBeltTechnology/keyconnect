@@ -260,16 +260,11 @@ uses the same compose project and volumes.
 A rollback by more than one minor version is refused: keyconnect-api exits with "rollback beyond one minor; restore
 the backup".
 
-## 5. Automated deploy (not used yet)
+## 5. Automated deploy (none)
 
-Deployment is manual (section 1). `.github/workflows/deploy.yml` never runs on its own: run by hand (Actions >
-deploy > Run workflow) it verifies the cosign signatures of a release's images in the GitHub environment
-`production`. With `apply` (and the variable `KEYCONNECT_DEPLOY_REPO`, a repository holding your `setup.toml`) a
-self-hosted runner labelled `keyconnect-server` on the server downloads the bundle and runs `deploy.sh upgrade` and
-`deploy.sh verify` with that setup; `.env` stays on the server. Planned: on the Hetzner server cluster, node by node,
-the same with a health check (`/api/public/config`, LiteLLM `/ready`) and a rollback (section 4) on any failure. Secrets it would need in `production`: `HETZNER_SSH_KEY`, `HETZNER_SSH_KNOWN_HOSTS`, `HETZNER_HOSTS`,
-`HETZNER_SSH_USER`, `HETZNER_OPS_DIR`, `GHCR_PULL_TOKEN` (the images are private packages of the GitHub
-organisation, registry `ghcr.io/blackbelttechnology`).
+No workflow deploys: deploy every release by hand (section 1), on each server with its own setup. Planned for the
+Hetzner server cluster: the same per node with a health check (`/api/public/config`, LiteLLM `/ready`) and a
+rollback (section 4) on any failure.
 
 ## 6. Backups, alerts and health
 
@@ -304,7 +299,7 @@ example), and the edge lists each one as an inference upstream:
 
 ## 7. Restore and restore check
 
-Check that your latest backup restores (monthly is a good habit; CI runs the same drill monthly):
+Check that your latest backup restores (monthly; maintainers run the same drill on a test stack monthly):
 
 ```bash
 /opt/keyconnect/restore-check.sh /var/backups/keyconnect ~/keyconnect-backup.key /etc/keyconnect/single-host/setup.toml
@@ -455,6 +450,10 @@ secret `RELEASE_PUSH_TOKEN` (fine-grained token, contents + workflows write) or 
 
 Dry run (no tag, no commit, no push, no release; each job stamps only its own workspace, so it builds what the tag
 would): `gh workflow run release.yml --ref develop -f dry_run=true -f version=X.Y.Z`.
+The release (and its dry run) runs every stack test (L2 shards and overlays, recorded conformance, image checks,
+previous-release api, L3), the deployment examples and the install test on every OS; push CI runs only the fast
+tests. Run the dry run on a branch (`--ref <branch>`) before merging a change that needs the stack, such as a
+LiteLLM bump; run the live conformance suite locally for a LiteLLM bump (`tests/conformance/AGENTS.md`).
 
 ## 11. Settings reference (addresses, edge, trust)
 

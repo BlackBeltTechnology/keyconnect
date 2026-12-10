@@ -1,6 +1,6 @@
 # tests/integration
 
-L2: pytest against a test-stack slot (`ops/test-stack.sh N`: the `test` deployment example deployed with deploy.sh) with fake providers. Files that name an overlay (`accounts_compose`, `websec_compose`, `websec_replicas`) skip on a plain slot and run with all overlays (`KC_OVERLAY="<files>"`, CI part `l2-overlays`); the rest run in 4 shards. Locally, run them in parallel on separate slots (ops/test-stack.sh 5, 6, ...). Run: bring a slot up first
+L2: pytest against a test-stack slot (`ops/test-stack.sh N`: the `test` deployment example deployed with deploy.sh) with fake providers. Files that name an overlay (`accounts_compose`, `websec_compose`, `websec_replicas`) skip on a plain slot and run with all overlays (`KC_OVERLAY="<files>"`, release part `l2-overlays`); the rest run in 4 shards. Locally, run them in parallel on separate slots (ops/test-stack.sh 5, 6, ...). Run: bring a slot up first
 (`eval "$(ops/test-stack.sh env N)"; ops/test-stack.sh N up -d --wait --build`), then
 `KC_STACK_UP=1 uv run pytest tests/integration`. The `stack` fixture never builds or starts a second stack: it
 reuses the running one (`KC_STACK_UP=1`, or the slot answers healthy) and otherwise fails fast. `KC_STACK_START=1`
@@ -126,7 +126,7 @@ run ends, see `tests/support/`).
 | `fault_litellm.py` | WP-accounts: transparent proxy to LiteLLM's management API that fails chosen paths (`POST /_fault {path, statuses}`, `/_fault/delay {seconds}` holds every forwarded call, `/_fault/reset`, `GET /_fault/calls` with `/model/*` bodies). |
 | `websec_compose.yaml` | WP-websec L2 overlay (not in the shared files): `websec-hook` webhook capture (`websec_hook.py`, ephemeral port), keyconnect-api alerts to it every 2 s.; applied with `KC_OVERLAY=tests/integration/websec_compose.yaml ops/test-stack.sh N up` (paths via `${KC_REPO}`) |
 | `websec_replicas.yaml` | WP-websec L2 overlay: `api-c`, a third keyconnect-api replica (profile `api-replica`), extends the slot's resolved `$KC_STACK_COMPOSE_DIR/keyconnect-api.yaml` with its own ephemeral port (`ports: !override`). |
-| `accounts_replicas.yaml` | api-c with the accounts view (fake-oauth CA, `litellm-fault`): only after `websec_replicas.yaml` + `accounts_compose.yaml` (CI `l2-overlays` applies all four). |
+| `accounts_replicas.yaml` | api-c with the accounts view (fake-oauth CA, `litellm-fault`): only after `websec_replicas.yaml` + `accounts_compose.yaml` (release `l2-overlays` applies all four). |
 | `websec_seats.py` | WP-websec L3 setup for `tests/e2e/websec.spec.ts` (5.60, 5.61): clears every `keyconnect-admin`, drops LiteLLM `default_user_id`, grants N admins in order (one full sync each); prints the last admin as JSON. |
 | `websec_hook.py` | Webhook capture server: `POST /hook` recorded, `GET /_posts`, `POST /_status?code=`, `POST /_reset`. |
 | `websec_faults/sitecustomize.py` | WP-websec fault for a throwaway LiteLLM (`Faulty` from `test_gateway_faults`): `KC_WEBSEC_HOOK_RAISE=1` makes the KeyConnect pre-call hook raise with the request in scope. |
