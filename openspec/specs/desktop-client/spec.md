@@ -135,7 +135,7 @@ Before sign-in the app SHALL read the public `/api/public/config` of the server 
 - **THEN** the app refuses the config, starts no sign-in and shows that the server could not be used
 
 ### Requirement: Open in app link needs confirmation
-The app SHALL accept `keyconnect://open?server=<https address>` links and read only the server address from them. On the first use of a server the app MUST show that server's host name and ask the user to confirm before connecting. A server the app has signed in to SHALL be remembered as used, so a later link to it connects without asking again. A link to a non-HTTPS address MUST be refused.
+The app SHALL accept `keyconnect://open?server=<https address>` links and read only the server address from them. On the first use of a server the app MUST show that server's host name and ask the user to confirm before connecting; while an account is active this is the "Switch to <host>?" prompt ("Switching to another server"), not a second prompt. A server the app has signed in to SHALL be remembered as used, so a later link to it while no account is active connects without asking again. A link to a non-HTTPS address MUST be refused.
 
 #### Scenario: First Open in app
 - **WHEN** the app receives `keyconnect://open?server=https://keyconnect.example.com` for a server it has never used
@@ -149,16 +149,28 @@ The app SHALL accept `keyconnect://open?server=<https address>` links and read o
 - **WHEN** the app receives `keyconnect://open?server=http://keyconnect.example.com`
 - **THEN** it refuses the link and does not contact that address
 
+#### Scenario: Link while signed out with a remembered account
+- **WHEN** no account is active and the app receives a link to a server where "Ben Miller" is remembered with a valid sign-in
+- **THEN** the app switches to that account without a prompt; with several accounts there it lists them instead
+
 ### Requirement: Switching to another server
-The app SHALL use one server at a time. An "Open in app" link for another server while signed in MUST ask "Switch to <host>?"; on yes the app signs out of the current server, revoking its offline session, and then signs in to the new one; on no nothing changes.
+The app SHALL use one account at a time. An "Open in app" link for another server while an account is active MUST ask "Switch to <host>?" with No and Switch and no setup step list. When one account on that server is remembered, the prompt shows it (name, server as small text) and Switch switches to it ("Switch between accounts"); with several, it lists them and tapping one switches; with none, Switch starts sign-in there as in "Add account". The current account stays active until that completes. On No nothing changes. A link for the active account's server changes nothing and opens the popover.
+
+#### Scenario: Link for a remembered account
+- **WHEN** Ben is active on `kc.localhost`, an account "Ben Miller" on `keyconnect.example.com` is remembered with a valid sign-in, and the app receives `keyconnect://open?server=https://keyconnect.example.com`
+- **THEN** it asks "Switch to keyconnect.example.com?" showing "Ben Miller" with "keyconnect.example.com" under the name, and after Switch shows Accounts there without a browser sign-in, and the kc.localhost sign-in is not revoked
 
 #### Scenario: Link for a second server
-- **WHEN** the app is signed in to `keyconnect.example.com` and receives `keyconnect://open?server=https://other.example.org`
-- **THEN** it asks "Switch to other.example.org?" and, after yes, the offline session at keyconnect.example.com is revoked and sign-in starts at other.example.org
+- **WHEN** the app is signed in to `keyconnect.example.com` and receives `keyconnect://open?server=https://other.example.org`, with no account remembered there
+- **THEN** it asks "Switch to other.example.org?" and, after Switch, sign-in starts at other.example.org while the keyconnect.example.com account stays active and stored
 
 #### Scenario: Switch declined
-- **WHEN** the user answers no to "Switch to other.example.org?"
-- **THEN** the app stays signed in to keyconnect.example.com and makes no request to other.example.org
+- **WHEN** the user answers No to "Switch to other.example.org?"
+- **THEN** the app stays on its current account and makes no request to other.example.org
+
+#### Scenario: Link for the active server
+- **WHEN** Ben is active on `kc.localhost` and receives a link to `https://kc.localhost:8443`
+- **THEN** no prompt shows, nothing changes and the popover opens
 
 ### Requirement: Own sign-in with Keycloak PKCE
 The app SHALL sign in as a public Keycloak client using authorization code with PKCE in the system browser, requesting `offline_access`; the app never sees the password. Its offline session is independent of the browser session. The app MUST call `/api/app/*` with the access token as a bearer token, without cookies or CSRF tokens (web-security), and refresh tokens single-flight.
@@ -195,11 +207,19 @@ At sign-in the app SHALL send a device label, by default the computer name the O
 - **THEN** the devices list keeps the old label until the app signs in again, then shows "desk"
 
 ### Requirement: Token storage
-The app SHALL keep its refresh token in the OS keychain and in no file. On Linux without a secret service, the app MUST keep tokens in memory only, ask the user to sign in at each start and show a notice that sign-in cannot be remembered on this computer.
+The app SHALL keep one refresh token per remembered account in the OS keychain and in no file. A token MUST only ever be sent to the server and issuer of its own account: The app's screens call the API with the active account's token only; a notification action ("Only the active account is live") uses its own account's token on that account's server; a revoke uses only the revoked account's own issuer. On Linux without a secret service, the app MUST keep tokens in memory only, ask the user to sign in at each start and show a notice that sign-in cannot be remembered on this computer; remembered accounts stay listed, each showing "Sign in".
 
 #### Scenario: Linux without secret service
 - **WHEN** the AppImage starts on a Linux desktop with no secret service
 - **THEN** the app shows the notice, asks the user to sign in and writes no token to disk
+
+#### Scenario: Two accounts in the keychain
+- **WHEN** the app holds accounts "Ben Miller" on `https://kc.localhost:8443` (active) and "Ben Miller" on `https://keyconnect.example.com`
+- **THEN** the keychain holds one entry per account, the screens' API calls carry only the kc.localhost token, and the keyconnect.example.com token is sent to no kc.localhost address
+
+#### Scenario: Linux accounts without secret service
+- **WHEN** the AppImage starts with two remembered accounts and no secret service
+- **THEN** both accounts are listed showing "Sign in" and no token is read from or written to disk
 
 ### Requirement: Live notifications from the server
 The app SHALL receive server events over SSE at `/api/app/events` with its bearer token, resume with `Last-Event-ID` after a reconnect and receive undelivered events kept up to 14 days. While SSE is down the app MUST poll `/api/app/events?since=<last id>` every 60 seconds. When the server closes the stream because the session was revoked, the app MUST show the sign-in step.
@@ -590,7 +610,7 @@ The app SHALL send system notifications for: someone asks for tokens (with "Yes,
 - **THEN** no running-low or out-of-tokens notification is sent
 
 ### Requirement: Settings without keys or admin
-Settings SHALL show the user's name, email and server (the server's host under the name), "Sign in as someone else", the group (with "You see and share only inside your group"), the device label, a link to "API key and tool setup" on the website, Open at login, Notifications, Run setup again, Theme, a link to "Usage metrics", and Sign out as its own row reading "Signs <first name> out of KeyConnect on this computer", with no server address next to it. The app MUST NOT show API keys, set up tools, contain an admin screen or link to the LiteLLM admin site.
+Settings SHALL show the account list ("Account list in Settings") with the group (with "You see and share only inside your group"), Add account and Sign out in the same card; then the device label, a link to "API key and tool setup" on the website, Open at login, Notifications, Run setup again, Theme and a link to "Usage metrics". There is no "Sign in as someone else", no "Change server" and no separate Sign out section. The app MUST NOT show API keys, set up tools, contain an admin screen or link to the LiteLLM admin site.
 
 #### Scenario: Admin settings
 - **WHEN** a user with the `keyconnect-admin` role opens Settings
@@ -598,19 +618,23 @@ Settings SHALL show the user's name, email and server (the server's host under t
 
 #### Scenario: Sign out
 - **WHEN** the user clicks Sign out
-- **THEN** the app deletes its offline session, forgets its tokens and shows "Sign in to KeyConnect" for the same server ("Sign in again keeps the server")
-- **AND** a browser session the app's sign-in was attached to (the browser was already signed in, e.g. to the web client) ends with it, as Keycloak 26.1+ keeps the two in one session; a browser session the app's sign-in did not use stays
+- **THEN** the app deletes the active account's offline session, forgets its token, removes the account from the list and shows the signed-out screen ("Signed-out screen")
+- **AND** a browser session the app's sign-in was attached to (the browser was already signed in, e.g. to the web client) ends with it; a browser session the app's sign-in did not use stays
 
 #### Scenario: Server shown with the account
-- **WHEN** Ben Miller, signed in to `https://kc.localhost:8443`, opens Settings
-- **THEN** "Server kc.localhost" is shown under his name and email, and the Sign out row reads "Signs Ben out of KeyConnect on this computer"
+- **WHEN** Ben Miller, signed in to `https://kc.localhost:8443` and with no other account, opens Settings
+- **THEN** the card shows "Ben Miller" checked with "kc.localhost" as small text under the name, then Add account and Sign out, and no other account control
 
 ### Requirement: Sign out while offline
-When the server cannot be reached, Sign out SHALL forget the tokens locally and show the setup wizard at once, and the app MUST retry the server-side revoke of its offline session later.
+When the account's server cannot be reached, Sign out SHALL remove the account from the list at once and show the signed-out screen ("Signed-out screen"). The app MUST keep the revoke pending (its token only in the OS keychain) and retry it, also after a restart where "Token storage" allows a keychain (without one, only while the app runs), and on success end the device on the website and the offline session. After 30 days it deletes the token; the device then stays revocable on the website.
 
 #### Scenario: Offline sign-out
 - **WHEN** the user clicks Sign out with the server unreachable and the server comes back 10 minutes later
-- **THEN** the wizard shows at once, no token remains on the computer, and after the server returns the offline session is revoked
+- **THEN** the signed-out screen shows at once, the account is gone from the list, and after the server returns the offline session is revoked
+
+#### Scenario: Quit before the revoke
+- **WHEN** the user signs out offline, quits the app, and starts it again after the server is back
+- **THEN** the pending revoke runs at that start, the device is gone from the website's device list, and no token for that account remains on the computer
 
 ### Requirement: App self-update
 The app SHALL update itself with the Tauri updater from the server it is connected to on macOS, Windows and AppImage, using the update manifest URL of that server set at runtime and installing only an update file (macOS `.app.tar.gz`, Windows NSIS Setup.exe, AppImage) whose Tauri `.sig` signature verifies against the public key built into the app (release-deployment). Installs from .deb MUST NOT self-update and SHALL show "Update available, download from the Desktop app page".
@@ -673,7 +697,7 @@ CI SHALL build the app for every platform, sign it where the signing secrets exi
 - **THEN** each macOS app passes `codesign --verify --deep --strict`, declares a minimum macOS no higher than 11 and starts from its DMG; the AppImage and .deb start on Ubuntu 22.04; the Windows Setup.exe installs silently with the KeyConnect name and version, starts, uninstalls cleanly and upgrades an install of the previous release
 
 ### Requirement: Screens not drawn in the mockup
-Screens the specs define but the app mockup does not draw SHALL follow the spec text and reuse the mockup's components and tokens (D13 exceptions): the port-busy message, the .deb update message, the version mismatch message, the weekly budget and name fields, the plan fee field, "Usage unknown, shared use paused", the ask-limit messages, "Paused by an admin" and the device label field. Mockup data rows no spec defines are illustrative only.
+Screens the specs define but the app mockup does not draw SHALL follow the spec text and reuse the mockup's components and tokens (D13 exceptions): the port-busy message, the .deb update message, the version mismatch message, the weekly budget and name fields, the plan fee field, "Usage unknown, shared use paused", the ask-limit messages, "Paused by an admin", the device label field, the "Switch to <host>?" prompt listing several accounts or none, the "Your account" row and the keychain notice on the signed-out screen. Mockup data rows no spec defines are illustrative only.
 
 #### Scenario: Version mismatch screen
 - **WHEN** the app shows "Your server and app versions don't match"
@@ -683,8 +707,12 @@ Screens the specs define but the app mockup does not draw SHALL follow the spec 
 - **WHEN** the user connects an API key account
 - **THEN** the weekly budget and name fields use the mockup's existing form field component
 
+#### Scenario: Switch prompt with several accounts
+- **WHEN** the "Switch to <host>?" prompt lists two accounts
+- **THEN** it uses the account rows of the approved Settings card and no new component
+
 ### Requirement: Signed-in app resumes at start
-After a successful sign-in the app SHALL remember the server's Keycloak issuer and desktop client id with the server, whichever way the server was chosen (typed address or "Open in app" link). At the next start an app with a stored session and these remembered values MUST resume the session without asking to sign in, also when the server cannot be reached. This does not apply where "Token storage" keeps tokens in memory only.
+After a successful sign-in the app SHALL remember the account's server, Keycloak issuer and desktop client id with the account, whichever way the server was chosen (typed address or "Open in app" link). At the next start an app with an active account, its stored session and these remembered values MUST resume that session without asking to sign in, also when the server cannot be reached. This does not apply where "Token storage" keeps tokens in memory only.
 
 #### Scenario: Start after Open in app setup
 - **WHEN** a user finished setup through "Open in app" for `https://keyconnect.example.com`, quits the app and starts it again
@@ -703,18 +731,18 @@ After a successful sign-in the app SHALL remember the server's Keycloak issuer a
 - **THEN** at the next start the app is signed in and the wizard continues at the Notifications step, not at Sign in
 
 ### Requirement: When the app asks to sign in again
-At start or later the app SHALL ask to sign in again only when no session is stored, the stored session cannot be read from the keychain, the server refuses the session's refresh, or the server ends the session (signed out elsewhere or revoked). In each case it shows "Sign in to KeyConnect" for the same server ("Sign in again keeps the server") and keeps the server, issuer and client id.
+At start, or later for the active account, the app SHALL ask to sign in again only when no session is stored for that account, its stored session cannot be read from the keychain, the server refuses the session's refresh, or the server ends the session (signed out elsewhere or revoked); a refusal during a switch follows "A failed switch keeps the current account". In each case it keeps the account in the list showing "Sign in", keeps its server, issuer and client id, and shows the "Signed-out screen", where that account comes first as the most recently used.
 
 #### Scenario: Session ended at the server
 - **WHEN** the app starts and the server refuses the stored session's refresh
-- **THEN** the app forgets the stored token and shows "Sign in to KeyConnect" for the same server
+- **THEN** the app forgets the stored token and shows "Sign in to KeyConnect" with that account first, showing "Sign in"
 
 #### Scenario: Keychain cannot be read
 - **WHEN** the app starts and the OS keychain refuses to return the stored session
-- **THEN** it shows "Sign in to KeyConnect" for the same server and a notice that sign-in could not be read from the keychain
+- **THEN** it shows "Sign in to KeyConnect" with that account first and a notice that sign-in could not be read from the keychain
 
 ### Requirement: Remembered sign-in values are checked at start
-At start the app SHALL use a remembered issuer only if it passes the same checks as at sign-in (same origin as the server address, `https`, path under `/auth/`). An app that has a server but no valid remembered issuer or client id SHALL take them from the server's public config it already reads at start, with the same checks, remember them and resume the stored session. When that config cannot be read, the app SHALL keep the stored token and show the sign-in step; version outcomes follow "Server API compatibility".
+At start and at each switch the app SHALL use an account's remembered issuer only if it passes the same checks as at sign-in (same origin as that account's server, `https`, path under `/auth/`). An account with no valid remembered issuer or client id SHALL take them from its server's public config, with the same checks, remember them on that account only and resume its stored session. When that config cannot be read, the app SHALL keep the stored token and show the sign-in for that account; version outcomes follow "Server API compatibility".
 
 #### Scenario: Install from before the fix
 - **WHEN** the app starts with a server remembered but no issuer or client id, a valid session in the keychain, and the server reachable
@@ -725,26 +753,23 @@ At start the app SHALL use a remembered issuer only if it passes the same checks
 - **THEN** it shows the sign-in step for that server, keeps the stored token, and at the next start with the server reachable it is signed in without a sign-in step
 
 #### Scenario: Remembered issuer on another host
-- **WHEN** the settings hold the issuer `https://login.other.example/auth/realms/keyconnect` for the server `https://keyconnect.example.com`
+- **WHEN** the settings hold the issuer `https://login.other.example/auth/realms/keyconnect` for an account on `https://keyconnect.example.com`
 - **THEN** the app does not send the stored token to that issuer; it reads the server's public config and uses its issuer if that passes the checks
 
 #### Scenario: Incompatible server during the repair
 - **WHEN** an app from before the fix starts and the server's API major does not match the app's
 - **THEN** it shows "Your server and app versions don't match" and keeps the stored token
 
-### Requirement: Changing the server clears its sign-in values
-When the server address changes (an "Open in app" link for another server, accepted), the app SHALL forget the previous server's issuer and client id before anything else, so a later start never uses one server's issuer with another server's session.
-
-#### Scenario: Switch then quit before signing in
-- **WHEN** the app was signed in to `https://a.example.com`, accepts a link to `https://b.example.com`, and quits before signing in there
-- **THEN** at the next start it holds no issuer for `https://b.example.com`, sends no stored token to `https://a.example.com`'s issuer, and shows the sign-in step for `https://b.example.com`
-
 ### Requirement: A new sign-in replaces the stored session
-When the app signs in to a server for which a session is already stored, it SHALL keep the new session and revoke the previous one at the server (best effort, retried like "Sign out while offline"), so repeated sign-ins do not leave offline sessions behind.
+When the app signs in as an account it already holds (same server, same user id from `/api/app/me`), it SHALL keep the new session on that account and revoke the previous one at the server (best effort, retried as in "Sign out while offline"), so repeated sign-ins do not leave offline sessions behind. A sign-in as another person on the same server adds an account and revokes nothing. A sign-in counts only once `/api/app/me` answers for the new session; otherwise the app revokes the new session and shows the error, or the must-update message for 426 ("Server API compatibility"). Sign-ins from Add account and from a row showing "Sign in" use a fresh login, so the sign-in page asks which person. A sign-in started from a row whose person is not yet known fills that row; there are never two rows for one person on one server. This applies to every sign-in path: Add account, a row showing "Sign in", "Open in app" and the setup wizard, which never removes accounts.
 
 #### Scenario: Sign in again
-- **WHEN** a session for `https://keyconnect.example.com` is stored and the user signs in to the same server again
+- **WHEN** a session for Ben on `https://keyconnect.example.com` is stored and Ben signs in to the same server again
 - **THEN** the new session is stored and the previous offline session is revoked at the server
+
+#### Scenario: Another person on the same server
+- **WHEN** Ben is signed in on `https://kc.localhost:8443` and Priya Raman signs in there through Add account
+- **THEN** the list holds both accounts, Priya's is active, and Ben's offline session is not revoked
 
 ### Requirement: Start at login stays in the menu bar
 When the app starts at login ("Open at login"), it SHALL stay in the menu bar (system tray) and MUST NOT open the popover by itself, also when sign-in is needed; the tray icon's tooltip then reads "KeyConnect: sign in needed" and a click on the icon opens the sign-in step. A start by the user (opening the app) opens the popover when setup is not finished.
@@ -868,59 +893,6 @@ When the user is in no team, or in more than one without a home team, the app SH
 - **WHEN** the admin then sets Bob's home team
 - **THEN** after the next refresh the notice is gone and Bob's picker shows the other team as ask only
 
-### Requirement: Sign in again keeps the server
-When the app needs a sign-in, a server is stored and the setup wizard was finished on this computer before, it SHALL show one screen "Sign in to KeyConnect" with the stored server's host ("Your server"), a Sign in button and a "Change server" link, with no address field and no setup steps. After the sign-in completes, the app MUST go to Accounts. Theme, device label, Open at login and the server SHALL be kept. A first run that has not reached Done keeps the wizard ("Setup wizard", "Signed-in app resumes at start").
-
-#### Scenario: Sign in after Sign out
-- **WHEN** Ben signed out of `https://kc.localhost:8443` and opens the app
-- **THEN** it shows "Sign in to KeyConnect" with "kc.localhost", Sign in and "Change server", and no Server, Notifications or Background step
-
-#### Scenario: Back on Accounts after signing in
-- **WHEN** Ben, who finished setup before, signs in on that screen
-- **THEN** the popover shows Accounts and no wizard step is shown
-
-#### Scenario: First run not finished
-- **WHEN** a user typed a server on the first run, quit before signing in, and starts the app again
-- **THEN** the wizard shows its Sign in step, not "Sign in to KeyConnect"
-
-### Requirement: Change server only on purpose
-The server SHALL be changed only through "Change server" on the sign-in screen or "Run setup again". "Change server" MUST open a screen "Change server" with the address field filled with the stored server, a clear button, the hint "Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.", Back and Continue. Continue MUST be enabled whenever the field is not empty, including for the stored server: Continue with the stored server re-checks it (`/api/public/config`) and returns to the sign-in screen, keeping the session and its sign-in values. Continue is disabled only while the field is empty. Back MUST keep the stored server. A new address follows "Typed server address rules", "Server discovery before sign-in" and "Changing the server clears its sign-in values".
-
-#### Scenario: Prefilled and unchanged
-- **WHEN** Ben opens "Change server" while `https://kc.localhost:8443` is stored
-- **THEN** the field holds `https://kc.localhost:8443` and Continue is enabled
-
-#### Scenario: Same server again
-- **WHEN** Ben clicks Continue with `https://kc.localhost:8443` unchanged
-- **THEN** the app re-reads `https://kc.localhost:8443/api/public/config`, keeps the server and its session, and shows the sign-in screen for kc.localhost
-
-#### Scenario: Empty field
-- **WHEN** Ben clears the field
-- **THEN** Continue is disabled
-
-#### Scenario: Back keeps the server
-- **WHEN** Ben clears the field, types `other.example.org` and clicks Back
-- **THEN** the sign-in screen shows "kc.localhost" and nothing is sent to other.example.org
-
-#### Scenario: Another server
-- **WHEN** Ben types `other.example.org` and clicks Continue
-- **THEN** the app forgets kc.localhost's issuer and client id, reads `https://other.example.org/api/public/config` and shows the sign-in screen for other.example.org
-
-### Requirement: Sign in as someone else
-Settings SHALL offer "Sign in as someone else" ("Same server, this app's settings kept"). It MUST start the browser sign-in for the stored server with a fresh login, so the sign-in page asks for an account even when the browser is signed in, and show "Finish in your browser" over Settings with Cancel. The current session MUST stay in use until the new sign-in is stored; Cancel or a failed sign-in keep it. After the new sign-in, the previous session is revoked ("A new sign-in replaces the stored session"), the app shows Accounts with "Signed in as <name>", and no setup step is shown. Local settings are kept.
-
-#### Scenario: Another person on the same computer
-- **WHEN** Ben, signed in, clicks "Sign in as someone else" and Priya Raman signs in on the sign-in page
-- **THEN** the app shows Accounts with "Signed in as Priya Raman", Ben's offline session is revoked, and the theme and Open at login are unchanged
-
-#### Scenario: Browser still signed in as Ben
-- **WHEN** the browser has a Keycloak session for Ben and Ben clicks "Sign in as someone else"
-- **THEN** the sign-in page asks for an account instead of signing Ben in at once
-
-#### Scenario: Cancelled
-- **WHEN** Ben clicks Cancel while "Finish in your browser" is shown
-- **THEN** Ben stays signed in and nothing changes
-
 ### Requirement: KeyConnect on this computer
 On the first-run Server step, with no server stored and no "Open in app" link pending, the app SHALL check the one fixed address `https://kc.localhost:8443` and show "KeyConnect on this computer" ("kc.localhost · certificate trusted") with "Use it" only when that address answers `/api/public/config` within 2 seconds over TLS with a certificate the operating system trusts, and the config passes "Server discovery before sign-in". The check MUST send no token or cookie, MUST NOT try other addresses or ports, and MUST NOT connect or sign in. "Use it" SHALL only fill the address field, which stays editable; Continue proceeds as for a typed address. This SHALL behave the same on macOS, Windows and Linux.
 
@@ -943,3 +915,126 @@ On the first-run Server step, with no server stored and no "Open in app" link pe
 #### Scenario: Nothing running
 - **WHEN** nothing answers at `https://kc.localhost:8443` within 2 seconds
 - **THEN** no suggestion is shown and the Server step works as before
+
+### Requirement: Account list in Settings
+Each remembered account (a person on a KeyConnect server) SHALL be one row: the person's name, or "Your account" while the name is not yet known, with the server's host as small text under it. Rows are ordered by last use, so the active account is first and checked. An account whose sign-in ended MUST show "Sign in" with an icon. Tapping a row other than the active one MUST switch to it ("Switch between accounts").
+
+#### Scenario: Three accounts
+- **WHEN** Ben holds "Ben Miller" on kc.localhost (active), "Ben Miller" on keyconnect.example.com, and "Priya Raman" on kc.localhost whose sign-in ended
+- **THEN** Settings lists the three rows with their hosts under the names, the first checked and Priya's row showing "Sign in"
+
+#### Scenario: Pick an ended account
+- **WHEN** Ben taps Priya Raman's row showing "Sign in"
+- **THEN** the browser sign-in for kc.localhost starts and the app shows "Finish in your browser"; Ben's account stays active until it completes
+
+### Requirement: Switch between accounts
+Switching SHALL resume the chosen account's stored session without a browser sign-in and only then make it active, also when its server is unreachable but its remembered values are valid (as at start); the previous account MUST stay stored and not be revoked. While the switch runs the current account stays active. No start or switch uses one account's issuer or token with another account's server.
+
+#### Scenario: Back to the first account
+- **WHEN** Ben switched from kc.localhost to keyconnect.example.com and switches back within the kc.localhost session lifetime
+- **THEN** the app shows Accounts for kc.localhost without a browser sign-in
+
+#### Scenario: Switch to an unreachable server
+- **WHEN** Ben switches to a remembered account whose server cannot be reached and whose remembered values are valid
+- **THEN** that account becomes active and the footer shows it reconnecting, without a sign-in step
+
+#### Scenario: Quit during a sign-in on a new server
+- **WHEN** the app is active on `https://a.example.com`, starts sign-in at `https://b.example.com` that has no remembered account, and quits before it completes
+- **THEN** at the next start it resumes the `https://a.example.com` account, holds nothing for `https://b.example.com`, and has sent no `https://a.example.com` token to any `https://b.example.com` address
+
+### Requirement: A failed switch keeps the current account
+When a switch fails, the current account SHALL stay active. When the server refuses the chosen session, the app forgets that token, the row shows "Sign in" and the browser sign-in for that account starts. When the chosen server is incompatible ("Server API compatibility"), the app shows that server's message.
+
+#### Scenario: Refused session
+- **WHEN** Ben switches to "Ben Miller" on keyconnect.example.com and that server refuses the stored session
+- **THEN** the row shows "Sign in", the browser sign-in for keyconnect.example.com starts, and kc.localhost stays active until it completes
+
+#### Scenario: Incompatible server
+- **WHEN** Ben switches to an account whose server reports another API major
+- **THEN** the app stays on his current account and shows "Your server and app versions don't match" for that server
+
+### Requirement: Remove an account that cannot sign in
+"Finish in your browser" for an account showing "Sign in" SHALL offer "Remove account" next to Cancel. It cancels the sign-in and removes the account and its values from the computer at once; such an account holds no token, so there is nothing to revoke.
+
+#### Scenario: Server gone
+- **WHEN** Ben taps "Priya Raman" showing "Sign in" on a server that no longer answers, then "Remove account"
+- **THEN** Priya's row is gone, nothing for that account remains on the computer, and Ben's account stays active
+
+### Requirement: Add account
+Add account SHALL open a screen "Add account" with the active server's host (when signed out: the last used server's) as small text, "Other server", Back and Sign in. Sign in MUST start the browser sign-in on that server with a fresh login, so the sign-in page asks which person. The current account stays active until the new sign-in is stored; Back, Cancel or a failed sign-in keep it.
+
+#### Scenario: Add a person on the same server
+- **WHEN** Ben, on kc.localhost, clicks Add account and Sign in, and Priya Raman signs in on the sign-in page
+- **THEN** Priya's account is added and active, Ben's stays in the list and keeps its offline session, and local settings are unchanged
+
+#### Scenario: Browser still signed in as Ben
+- **WHEN** the browser has a Keycloak session for Ben and Ben clicks Add account and Sign in
+- **THEN** the sign-in page asks for an account instead of signing Ben in again
+
+#### Scenario: Cancelled
+- **WHEN** Ben clicks Add account, Sign in, and then Cancel in "Finish in your browser"
+- **THEN** Ben's account stays active and nothing is added
+
+### Requirement: Other server
+"Other server" on "Add account" or the "Signed-out screen" SHALL reveal a Server field, hidden until then, prefilled with that server and with a clear button. A typed address follows "Typed server address rules" and "Server discovery before sign-in", and Sign in is disabled while the field is empty.
+
+#### Scenario: Add an account on another server
+- **WHEN** Ben clicks Add account, Other server, types `keyconnect.example.com` and clicks Sign in
+- **THEN** the app reads `https://keyconnect.example.com/api/public/config`, starts sign-in there, and kc.localhost stays signed in
+
+#### Scenario: One server only
+- **WHEN** Ben opens Add account
+- **THEN** no server field is shown until he clicks "Other server"
+
+#### Scenario: Empty field
+- **WHEN** Ben clicks "Other server" and clears the field
+- **THEN** Sign in is disabled
+
+### Requirement: Only the active account is live
+The app SHALL hold the event stream, polling, footer state and system notifications (including login expiry) for the active account only; an event arriving for any other account only advances that account's own cursor. A notification already shown acts with its own account's token on its own server. Switching back MUST resume from that account's cursor, following "Stream heartbeat and resync" when it is older than the kept events.
+
+#### Scenario: Ask to an inactive account
+- **WHEN** someone on keyconnect.example.com asks Ben for tokens while his kc.localhost account is active
+- **THEN** no notification shows; after Ben switches to keyconnect.example.com the ask appears in Asks
+
+#### Scenario: Back after more than 14 days
+- **WHEN** Ben switches back to an account whose kept event cursor is older than 14 days
+- **THEN** the server sends `resync` and the app reloads accounts, gifts, queue and asks for that account
+
+#### Scenario: Answer an older notification
+- **WHEN** Ben switched to keyconnect.example.com and then clicks "Yes, give" on a notification from his kc.localhost account
+- **THEN** the answer is sent to kc.localhost with the kc.localhost token, and keyconnect.example.com stays active
+
+#### Scenario: Event during a switch
+- **WHEN** an event from kc.localhost arrives while Ben switches to keyconnect.example.com
+- **THEN** only the kc.localhost cursor advances, and no notification or footer change shows for it
+
+### Requirement: Update keeps the signed-in account
+At the first start of a version with accounts, the app SHALL turn its stored server, issuer, client id, event cursor and stored session into one active account before anything else, also offline, without a sign-in and without revoking the session. With no stored session no account is created; an unreadable keychain or an interrupted conversion MUST make the conversion run again at the next start.
+
+#### Scenario: Update while signed in
+- **WHEN** an app signed in to `https://kc.localhost:8443` as Ben updates to this version and starts
+- **THEN** it is signed in as Ben without a sign-in step, its events continue from the stored cursor, and Settings lists one account
+
+#### Scenario: Update while offline
+- **WHEN** the same app starts after the update with the server unreachable
+- **THEN** Settings lists one account and the app reconnects when the server returns, without a sign-in step
+
+#### Scenario: Keychain locked at the first start
+- **WHEN** the updated app starts and the OS keychain cannot be read
+- **THEN** no account is created, the stored values stay, and the conversion runs at the next start with a readable keychain
+
+#### Scenario: Update while signed out
+- **WHEN** an app with a stored server but no stored session updates and starts
+- **THEN** it shows "Sign in to KeyConnect" with that server's host as small text and no account in the list
+
+### Requirement: Signed-out screen
+When the app needs a sign-in and setup was finished on this computer, it SHALL show "Sign in to KeyConnect" without setup steps. With remembered accounts it lists them as in "Account list in Settings", without a check, plus Add account; tapping one switches to it. With none it shows the last used server's host as small text, Sign in and "Other server" (as in "Add account"). After a sign-in the app goes to Accounts; theme, device label and Open at login are kept.
+
+#### Scenario: Signed out with other accounts
+- **WHEN** Ben signs out of kc.localhost while "Ben Miller" on keyconnect.example.com is remembered
+- **THEN** the screen lists "Ben Miller" with "keyconnect.example.com" under the name and Add account
+
+#### Scenario: Signed out with no other account
+- **WHEN** Ben signs out of his only account on `https://kc.localhost:8443`
+- **THEN** the screen shows "Sign in to KeyConnect", "kc.localhost" as small text, Sign in and "Other server", and no server field
