@@ -71,6 +71,11 @@ ops/test-containers.sh [--clean]                          # leftover test contai
 npx --prefix tests/e2e playwright test -c tests/e2e      # L3
 ```
 
+Always clean up test Docker resources when you finish, also after an aborted or failed run: `ops/test-stack.sh N
+down` for every slot you started, then remove leftover `keyconnect-sN-*` containers and `keyconnect-sN_*` volumes and
+networks, run `ops/test-containers.sh --clean`, and stop one-off containers you ran (e.g. gitleaks). Never touch
+`keyconnect-staging` or containers you didn't start.
+
 ## OpenSpec
 
 This project uses OpenSpec for spec-driven changes. Place change artifacts at
