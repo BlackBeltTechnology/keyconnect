@@ -112,7 +112,7 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
         }
     });
     Status {
-        setup: s.conn.is_none() || !s.settings.setup_done,
+        setup: needs_setup(s),
         signed_in: s.conn.is_some(),
         onboarded: s.settings.onboarded,
         server: s.settings.server.clone(),
@@ -162,8 +162,8 @@ fn rebuild_tray(app: &AppHandle, s: &Shared) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let server = s.settings.server.clone().unwrap_or_default();
-    if let Ok(menu) = build_menu(app, &server, s.waiting) {
+    let server = s.settings.server.as_deref();
+    if let Ok(menu) = build_menu(app, server, s.waiting, !needs_setup(s)) {
         let _ = tray.set_menu(Some(menu));
     }
     // Indicator for waiting asks (title next to the icon where the platform shows one).
@@ -203,9 +203,19 @@ async fn show_placed(app: &AppHandle) {
     show(app, None);
 }
 
-fn build_menu(app: &AppHandle, server: &str, waiting: usize) -> tauri::Result<Menu<tauri::Wry>> {
+/// The app shows the setup wizard or the sign-in screen (`status.setup`); the tray's app items are off then.
+fn needs_setup(s: &Shared) -> bool {
+    s.conn.is_none() || !s.settings.setup_done
+}
+
+fn build_menu(
+    app: &AppHandle,
+    server: Option<&str>,
+    waiting: usize,
+    ready: bool,
+) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
-    for item in tray::menu(server, waiting, LINUX) {
+    for item in tray::menu(server, waiting, LINUX, ready) {
         if item.separator_before {
             menu.append(&PredefinedMenuItem::separator(app)?)?;
         }
@@ -213,7 +223,7 @@ fn build_menu(app: &AppHandle, server: &str, waiting: usize) -> tauri::Result<Me
             app,
             item.id,
             &item.label,
-            true,
+            item.enabled,
             None::<&str>,
         )?)?;
     }
@@ -476,7 +486,8 @@ fn open_web(app: &AppHandle, page: &str) {
     tauri::async_runtime::spawn(async move {
         let server = shell.lock().await.settings.server.clone();
         if let Some(server) = server {
-            let url = tray::menu(&server, 0, false)
+            // URL lookup only; the enabled flags are not read here.
+            let url = tray::menu(Some(&server), 0, false, true)
                 .into_iter()
                 .find(|i| i.id == page)
                 .and_then(|i| i.url);
@@ -487,13 +498,24 @@ fn open_web(app: &AppHandle, page: &str) {
     });
 }
 
+/// App screens from the tray; nothing while setup or a sign-in is needed (a menu built before the state changed).
+fn show_gated(app: &AppHandle, screen: &'static str) {
+    let shell = app.state::<Shell>().inner().clone();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if !needs_setup(&*shell.lock().await) {
+            show(&app, Some(screen));
+        }
+    });
+}
+
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show(app, None),
-        "asks" => show(app, Some("requests")),
-        "ask" => show(app, Some("ask")),
-        "connect" => show(app, Some("connect")),
-        "settings" => show(app, Some("settings")),
+        "asks" => show_gated(app, "requests"),
+        "ask" => show_gated(app, "ask"),
+        "connect" => show_gated(app, "connect"),
+        "settings" => show_gated(app, "settings"),
         "metrics" | "api-access" => open_web(app, id),
         "quit" => app.exit(0),
         _ => {}
@@ -1352,7 +1374,8 @@ pub fn run() {
                 });
             });
 
-            let menu = build_menu(&handle, "", 0)?;
+            // Gated until the first status (resume) knows the server and the setup state.
+            let menu = build_menu(&handle, None, 0, false)?;
             let tray = TrayIconBuilder::with_id(TRAY_ID)
                 .icon(tray_icon()?)
                 .icon_as_template(cfg!(target_os = "macos"))

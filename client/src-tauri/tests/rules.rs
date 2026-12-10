@@ -210,7 +210,7 @@ fn open_in_app_link() {
 // 12.5 (#E439) Tray menu model.
 #[test]
 fn tray_menu_has_seven_items_in_order() {
-    let m = tray::menu("https://kc.test.example", 2, false);
+    let m = tray::menu(Some("https://kc.test.example"), 2, false, true);
     let labels: Vec<_> = m.iter().map(|i| i.label.as_str()).collect();
     assert_eq!(
         labels,
@@ -230,13 +230,56 @@ fn tray_menu_has_seven_items_in_order() {
         Some("https://kc.test.example/api-access")
     );
     assert_eq!(
-        tray::menu("https://kc.test.example", 0, false)[0].label,
+        tray::menu(Some("https://kc.test.example"), 0, false, true)[0].label,
         "People asking you"
     );
     // Linux (spike 2.15): the left click opens only the menu, so it also carries "Open KeyConnect".
-    let linux = tray::menu("https://kc.test.example", 0, true);
+    let linux = tray::menu(Some("https://kc.test.example"), 0, true, true);
     assert_eq!(linux.len(), 8);
     assert_eq!(linux[0].label, "Open KeyConnect");
+}
+
+// gate-tray-menu-before-setup: app items wait for setup and sign-in; web items need a stored server.
+fn enabled_ids(m: &[tray::Item]) -> Vec<&'static str> {
+    m.iter().filter(|i| i.enabled).map(|i| i.id).collect()
+}
+
+#[test]
+fn tray_menu_before_a_server_is_stored() {
+    let m = tray::menu(None, 0, false, false);
+    assert_eq!(m.len(), 7);
+    assert_eq!(enabled_ids(&m), ["quit"]);
+    assert!(m.iter().all(|i| i.url.is_none()));
+}
+
+#[test]
+fn tray_menu_with_a_server_but_setup_needed() {
+    let m = tray::menu(Some("https://kc.test.example"), 0, false, false);
+    assert_eq!(enabled_ids(&m), ["metrics", "api-access", "quit"]);
+    assert_eq!(m[3].url.as_deref(), Some("https://kc.test.example/metrics"));
+    assert_eq!(
+        m[4].url.as_deref(),
+        Some("https://kc.test.example/api-access")
+    );
+}
+
+#[test]
+fn tray_menu_when_ready_enables_everything() {
+    let m = tray::menu(Some("https://kc.test.example"), 2, false, true);
+    assert!(m.iter().all(|i| i.enabled));
+}
+
+#[test]
+fn tray_menu_linux_open_is_always_enabled() {
+    for (server, ready) in [
+        (None, false),
+        (Some("https://kc.test.example"), false),
+        (Some("https://kc.test.example"), true),
+    ] {
+        let m = tray::menu(server, 0, true, ready);
+        assert_eq!(m[0].id, "open");
+        assert!(m[0].enabled);
+    }
 }
 
 // 12.18 (#E453) slider minimum from active gift sums.

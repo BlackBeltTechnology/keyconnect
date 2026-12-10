@@ -8,45 +8,53 @@ pub struct Item {
     pub url: Option<String>,
     /// Separator before this item.
     pub separator_before: bool,
+    /// Clickable (gate-tray-menu-before-setup: app items wait for setup and sign-in, web items for a server).
+    pub enabled: bool,
 }
 
-fn item(id: &'static str, label: impl Into<String>, url: Option<String>, sep: bool) -> Item {
+fn item(
+    id: &'static str,
+    label: impl Into<String>,
+    url: Option<String>,
+    sep: bool,
+    enabled: bool,
+) -> Item {
     Item {
         id,
         label: label.into(),
         url,
         separator_before: sep,
+        enabled,
     }
 }
 
-pub fn menu(server: &str, waiting_asks: usize, linux: bool) -> Vec<Item> {
+/// `ready`: setup finished and signed in (not `status.setup`). `server`: the stored server, if any.
+pub fn menu(server: Option<&str>, waiting_asks: usize, linux: bool, ready: bool) -> Vec<Item> {
     let asks = if waiting_asks > 0 {
         format!("People asking you ({waiting_asks})")
     } else {
         "People asking you".into()
     };
+    let web = |page: &str| server.map(|s| format!("{s}/{page}"));
+    let has_server = server.is_some();
     let mut m = Vec::with_capacity(8);
     if linux {
-        m.push(item("open", "Open KeyConnect", None, false));
+        m.push(item("open", "Open KeyConnect", None, false, true));
     }
     m.extend([
-        item("asks", asks, None, false),
-        item("ask", "Ask for tokens…", None, false),
-        item("connect", "Connect an account…", None, false),
-        item(
-            "metrics",
-            "Open metrics",
-            Some(format!("{server}/metrics")),
-            true,
-        ),
+        item("asks", asks, None, false, ready),
+        item("ask", "Ask for tokens…", None, false, ready),
+        item("connect", "Connect an account…", None, false, ready),
+        item("metrics", "Open metrics", web("metrics"), true, has_server),
         item(
             "api-access",
             "API access",
-            Some(format!("{server}/api-access")),
+            web("api-access"),
             false,
+            has_server,
         ),
-        item("settings", "Settings…", None, true),
-        item("quit", "Quit KeyConnect", None, false),
+        item("settings", "Settings…", None, true, ready),
+        item("quit", "Quit KeyConnect", None, false, true),
     ]);
     m
 }

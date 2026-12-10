@@ -161,6 +161,28 @@ test("12.57 declining an Open in app link contacts nothing", async ({ page }, in
   expect([...hosts]).toEqual(["127.0.0.1:4798"]);
 });
 
+test("gate-tray-menu-before-setup: tray screen requests keep the setup wizard", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await open(page, fixtures(), { setup: true, server: null });
+  const setupWin = page.getByRole("application", { name: "KeyConnect setup" });
+  await expect(setupWin).toBeVisible();
+  for (const screen of ["settings", "requests", "ask", "connect"]) {
+    await emit(page, "kc://go", screen);
+    await expect(setupWin).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Connect to your server" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  // Signed out after setup: the sign-in screen stays too, and "signin" still reaches it.
+  const signedOut = { setup: true, signed_in: false, onboarded: true, server: "https://keyconnect.example.com", host: "keyconnect.example.com", pending_link: null, footer: "signed_out", footer_text: "Signed out", notices: [] };
+  await emit(page, "kc://status", signedOut);
+  await emit(page, "kc://go", "signin");
+  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
+  await emit(page, "kc://go", "settings");
+  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
+  await expect(setupWin).toBeVisible();
+});
+
 test("12.56 cancel on Finish in your browser, then Run setup again", async ({ page }, info) => {
   onlyDark(info.project.name);
   // The app's sign-in stays pending until Cancel (the late redirect and the stored token are L2, test_desktop_signin.py).

@@ -580,7 +580,8 @@ async function pollDevice(loginId, interval) {
 }
 
 const actions = {
-  go: (s) => { if (s === "connect") return actions.connect(); if (s === "ask") { state.screen = "requests"; return actions["ask-pick"](); } if (s === "signin") { state.screen = "setup"; state.step = 1; return; } state.screen = s; state.sheet = null; },
+  // gate-tray-menu-before-setup: app screens wait for setup and sign-in; only "signin" may move the wizard.
+  go: (s) => { if (state.status?.setup && s !== "signin") return; if (s === "connect") return actions.connect(); if (s === "ask") { state.screen = "requests"; return actions["ask-pick"](); } if (s === "signin") { state.screen = "setup"; state.step = 1; return; } state.screen = s; state.sheet = null; },
   toggle: (id) => { state.open[id] = !state.open[id]; delete state.draft[id]; },
   link: async (yes) => { await call("answer_link", { yes: yes === "yes" }); state.step = yes === "yes" ? 1 : 0; },
   step: async (n) => {
