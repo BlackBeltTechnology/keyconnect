@@ -49,7 +49,15 @@ When a provider rejects a request, the client SHALL receive the provider's error
 - **THEN** the client receives HTTP 403 with that message and no token refresh or retry is made
 
 ### Requirement: One endpoint, openai-responses for every model
-Every model SHALL be usable through the `openai-responses` dialect at `https://<server>/v1` with the user's API key, unless its family is listed on the API access page as "use chat completions for <family>". A family that fails the `openai-responses` conformance run SHALL be listed that way until it passes. This is the registration the API access page shows and recommends for pi, Codex and the OpenAI SDK.
+Every model SHALL be usable through the `openai-responses` dialect at `https://<server>/v1` with the user's API key, unless its family is listed on the API access page as "use chat completions for <family>". A family that fails the `openai-responses` conformance run SHALL be listed that way until it passes. The KeyConnect pi package follows the same rule per model through the recommended API in `/v1/models`.
+
+#### Scenario: Registration the page recommends
+- **WHEN** the API access page shows setup for Codex, the OpenAI SDK or pi's manual `models.json` block
+- **THEN** it uses this one `openai-responses` registration at `https://<server>/v1`
+
+#### Scenario: Listed family served through an aggregator
+- **WHEN** Kimi is listed for chat completions and a Kimi model is served through a provider no Kimi conformance run uses (for example an aggregator)
+- **THEN** that model's recommended API stays `responses`, since no run measured it
 
 #### Scenario: Same registration for every family
 - **WHEN** pi is registered with `"api": "openai-responses"` and base URL `https://<server>/v1` and no family is listed
@@ -268,3 +276,14 @@ A nightly job SHALL send the same requests directly to each provider and through
 #### Scenario: Parity difference found
 - **WHEN** the proxied response for a request is missing an item present in the direct response
 - **THEN** the nightly parity report flags the request and the missing item
+
+### Requirement: The pi package is part of the conformance suite
+The suite SHALL drive the KeyConnect pi package through the stack from the package's own test harness on its pinned pi: a stack leg (every family, plus a family listed through a test list, over chat completions) on every pull request and in the release gate, and a live Claude leg wherever the suite runs live, where Claude's thinking signatures arrive byte-identical across a multi-turn tool conversation.
+
+#### Scenario: Claude through the package
+- **WHEN** the suite runs a Claude thinking plus tool conversation through the package
+- **THEN** Claude accepts every turn and the signatures it receives are byte-identical to those it produced
+
+#### Scenario: Listed family through the package
+- **WHEN** a family is listed for chat completions and the suite sends one of its models through the package
+- **THEN** the request reaches `/v1/chat/completions` and answers
