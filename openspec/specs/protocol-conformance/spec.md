@@ -160,7 +160,7 @@ The plugin hooks SHALL forward output items unchanged. The deployment-level hook
 - **THEN** the client receives HTTP 502 with an error object of type `keyconnect_unrepresentable_item` naming the item type instead of a response without it
 
 ### Requirement: Conformance suite gates every release and LiteLLM update
-The suite SHALL run multi-turn thinking plus tool conversations for every model family over `openai-responses`, driven by pi's own clients through the proxy on the pinned LiteLLM version. Recorded-fixture tests SHALL run on every pull request and every release; the live suite SHALL run before every merge of a LiteLLM bump, never in a release. Any failure MUST block the merge or release, except as defined for listed families below.
+The suite SHALL run multi-turn thinking plus tool conversations for every model family over `openai-responses`, driven by pi's own clients through the proxy on the pinned LiteLLM version. Recorded-fixture tests SHALL run on every release and its dry run; a LiteLLM bump is merged only after a maintainer's release dry run and local live run. The live suite SHALL never run in a release. Any failure MUST block the merge or release, except for listed families below.
 
 #### Scenario: Regression in a LiteLLM update
 - **WHEN** a LiteLLM version bump breaks signature round-trip for Claude
@@ -174,19 +174,19 @@ For a family listed on the API access page as "use chat completions for <family>
 - **THEN** the release is not blocked by that failure and Kimi's chat completions run must pass
 
 ### Requirement: Live suite accounts and flake policy
-The live suite SHALL use dedicated low-tier subscription accounts and API-key accounts with a monthly spend cap. Its secrets SHALL live only in the protected GitHub environment `conformance-live` with a required reviewer, and Renovate pull requests SHALL run it only after that approval. A failing live test SHALL be retried twice before it counts as failed. During a provider outage a maintainer may merge with the `provider-outage` label, and the release notes SHALL record it.
+The live suite SHALL use dedicated low-tier subscription accounts and API-key accounts with a monthly spend cap. It SHALL run only on a maintainer's machine (`KC_CONFORMANCE_LIVE=1`); its secrets MUST NOT be stored in any workflow. A failing live test SHALL be retried twice before it counts as failed. During a provider outage a maintainer may merge anyway, and the release notes SHALL record the skipped provider.
 
 #### Scenario: Renovate pull request waits for approval
 - **WHEN** Renovate opens a LiteLLM bump pull request
-- **THEN** the live suite does not start and no provider secret is exposed until a reviewer approves the `conformance-live` environment
+- **THEN** no live test runs in CI and no provider secret is exposed; the pull request waits until a maintainer has run the live suite locally
 
 #### Scenario: Flaky live test
 - **WHEN** a live test fails once and passes on its first retry
 - **THEN** the suite passes
 
 #### Scenario: Provider outage
-- **WHEN** a live test fails three times because the provider is down and a maintainer adds the `provider-outage` label
-- **THEN** the pull request may be merged and the next release notes name the skipped provider
+- **WHEN** a live test fails three times because the provider is down and a maintainer merges anyway
+- **THEN** the next release notes name the skipped provider
 
 ### Requirement: Routing touchpoint tests
 The suite SHALL check on every LiteLLM bump that `router.set_custom_routing_strategy` still installs the KeyConnect strategy, that the router uses it for every request, that the strategy re-installs itself after a router rebuild, and, when gateway retry is enabled, that a retry re-invokes the strategy with the failed deployment excluded.
@@ -207,7 +207,7 @@ The suite SHALL include a meta-test that enumerates every item and content type 
 - **THEN** the meta-test fails and names the uncovered type
 
 ### Requirement: Output-side drop tests gate releases
-The suite SHALL include output-side tests, streaming and non-streaming, that check every output item type a provider can return reaches the client or ends the response with the dialect's error. These tests MUST run on every release and LiteLLM bump, not only nightly.
+The suite SHALL include output-side tests, streaming and non-streaming, that check every output item type a provider can return reaches the client or ends the response with the dialect's error. These tests MUST run on every release and its dry run.
 
 #### Scenario: Output item lost
 - **WHEN** a change makes the proxy omit a provider's output item from the client stream
@@ -270,15 +270,8 @@ The suite SHALL replay scripted pi-ai faux replies from the fake provider throug
 - **WHEN** a suite deployment's `api_base` names a host other than the fake provider, or the fake's call log lacks a request the suite made
 - **THEN** the guard test fails
 
-### Requirement: Nightly direct-versus-proxy parity
-A nightly job SHALL send the same requests directly to each provider and through the proxy and report any difference in returned items, reasoning or signatures.
-
-#### Scenario: Parity difference found
-- **WHEN** the proxied response for a request is missing an item present in the direct response
-- **THEN** the nightly parity report flags the request and the missing item
-
 ### Requirement: The pi package is part of the conformance suite
-The suite SHALL drive the KeyConnect pi package through the stack from the package's own test harness on its pinned pi: a stack leg (every family, plus a family listed through a test list, over chat completions) on every pull request and in the release gate, and a live Claude leg wherever the suite runs live, where Claude's thinking signatures arrive byte-identical across a multi-turn tool conversation.
+The suite SHALL drive the KeyConnect pi package through the stack from the package's own test harness on its pinned pi: a stack leg (every family, plus a family listed through a test list, over chat completions) in the release gate, and a live Claude leg wherever the suite runs live, where Claude's thinking signatures arrive byte-identical across a multi-turn tool conversation.
 
 #### Scenario: Claude through the package
 - **WHEN** the suite runs a Claude thinking plus tool conversation through the package
@@ -287,3 +280,10 @@ The suite SHALL drive the KeyConnect pi package through the stack from the packa
 #### Scenario: Listed family through the package
 - **WHEN** a family is listed for chat completions and the suite sends one of its models through the package
 - **THEN** the request reaches `/v1/chat/completions` and answers
+
+### Requirement: Direct-versus-proxy parity on recorded shapes
+The recorded suite SHALL compare direct provider responses with the proxied responses for the same requests and report any difference in returned items, reasoning or signatures; it runs on every release.
+
+#### Scenario: Parity difference found
+- **WHEN** the proxied response for a request is missing an item present in the direct response
+- **THEN** the parity check flags the request and the missing item

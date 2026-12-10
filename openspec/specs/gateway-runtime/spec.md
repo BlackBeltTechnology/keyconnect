@@ -809,7 +809,7 @@ No log of any KeyConnect component or LiteLLM SHALL contain prompts, completions
 - **THEN** none of the markers, tokens or the master key appear
 
 ### Requirement: LiteLLM update pipeline
-Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the new digest. CI MUST run the recorded-fixture suite on it and the live suite once a reviewer approves the `conformance-live` environment (see `protocol-conformance`); a failure blocks the merge. A merge leads to a release tag that builds images and installers. Operators bump `KEYCONNECT_VERSION` by Renovate or by hand.
+Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the new digest. Before merge a maintainer MUST run the release dry run on it (recorded-fixture suite and every stack test) and the live suite locally (see `protocol-conformance`); a failure blocks the merge. A merge leads to a release tag that builds images and installers. Operators bump `KEYCONNECT_VERSION` by Renovate or by hand.
 
 #### Scenario: New LiteLLM release passes
 - **WHEN** LiteLLM publishes a new `main-stable` image and both conformance suites pass on it
@@ -817,7 +817,7 @@ Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the n
 
 #### Scenario: New LiteLLM release breaks conformance
 - **WHEN** the conformance suite fails on the bumped digest
-- **THEN** the pull request cannot be merged and the running version is unchanged
+- **THEN** the pull request is not merged and the running version is unchanged
 
 ### Requirement: Rollback one minor version
 Rollback SHALL be supported one minor version back. KeyConnect migrations SHALL be expand/contract so version N-1 runs on schema N. A Postgres backup SHALL be taken nightly and before every upgrade. CI SHALL check LiteLLM Prisma migrations and the Keycloak and Postgres major versions between releases, and block automatic rollback across a destructive migration or a Keycloak or Postgres major, in which case the backup is restored.

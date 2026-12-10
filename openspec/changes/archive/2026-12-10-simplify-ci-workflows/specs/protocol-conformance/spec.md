@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Conformance suite gates every release and LiteLLM update
-The suite SHALL run multi-turn thinking plus tool conversations for every model family over `openai-responses`, driven by pi's own clients through the proxy on the pinned LiteLLM version. Recorded-fixture tests SHALL run on every release and its dry run (pull request CI runs only the plugin-level subset without a stack); before a LiteLLM bump is merged a maintainer SHALL run the release dry run on its branch and the live suite locally. The live suite SHALL never run in a release. Any failure MUST block the merge or release, except as defined for listed families below.
+The suite SHALL run multi-turn thinking plus tool conversations for every model family over `openai-responses`, driven by pi's own clients through the proxy on the pinned LiteLLM version. Recorded-fixture tests SHALL run on every release and its dry run; a LiteLLM bump is merged only after a maintainer's release dry run and local live run. The live suite SHALL never run in a release. Any failure MUST block the merge or release, except for listed families below.
 
 #### Scenario: Regression in a LiteLLM update
 - **WHEN** a LiteLLM version bump breaks signature round-trip for Claude
