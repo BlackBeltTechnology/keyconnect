@@ -84,7 +84,7 @@ fn remembered_issuer_checks() {
         "https://login.other.example/auth/realms/x",
         "https://keyconnect.example.com:8443/auth/realms/x",
         "http://keyconnect.example.com/auth/realms/x",
-        "https://u:p@keyconnect.example.com/auth/realms/x",
+        "https://user@keyconnect.example.com/auth/realms/x",
         "https://keyconnect.example.com/realms/x",
         "not a url",
         "",
@@ -119,7 +119,7 @@ fn typed_address_is_normalised() {
     );
     assert!(address::normalise("http://keyconnect.example.com").is_err());
     assert!(address::normalise("").is_err());
-    assert!(address::normalise("https://user:pw@keyconnect.example.com").is_err());
+    assert!(address::normalise("https://user@keyconnect.example.com").is_err());
 }
 
 // 12.7 (#E441) Server discovery before sign-in: only an https issuer on the same origin under /auth/.

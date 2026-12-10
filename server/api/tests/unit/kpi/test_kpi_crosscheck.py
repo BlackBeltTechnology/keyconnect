@@ -16,7 +16,7 @@ from .conftest import NOW, add_rows, ev
 
 DAY = datetime.fromtimestamp(NOW, UTC).replace(hour=0, minute=0, second=0, microsecond=0)  # 2027-03-10
 YESTERDAY = DAY - timedelta(days=1)
-CLOSED = "postgresql://litellm_spend_ro:pw@127.0.0.1:1/litellm"
+CLOSED = "postgresql://litellm_spend_ro@127.0.0.1:1/litellm"
 
 
 @pytest.fixture

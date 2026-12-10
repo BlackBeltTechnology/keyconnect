@@ -9,6 +9,7 @@ paths = [
   '''server/plugin/tests/unit/test_logscrub\.py''',             # log-scrub tests: invented keys must be redacted
   '''server/api/tests/unit/test_websec_v1_hardening\.py''',     # same, api side
   '''server/api/tests/unit/websec/test_websec_logs\.py''',      # same
+  '''client/pi-provider-tests/test/unit/hygiene\.test\.ts''',   # pi package: invented keys must stay out of output
   '''tests/e2e/sync\.spec\.ts''',                               # invented realm test secret
   '''server/web/src/api/mock\.js''',                            # web dev mock data
   '''tests/spikes/protocol/captures/.*''',                       # removed spike captures (still in history): fake keys

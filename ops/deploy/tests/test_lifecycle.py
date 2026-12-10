@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import secrets
 import socket
 
 import pytest
@@ -11,6 +12,9 @@ from kcdeploy import hooks, lifecycle, resolve
 from kcdeploy.errors import DeployError
 
 ALL_HOOKS = ("preflight", "up", "down", "status", "logs", "backup")
+
+
+PG_PASSWORD = secrets.token_hex(12)  # generated per run: no literal secret in the repo
 
 
 def hooks_toml(names: tuple[str, ...]) -> str:
@@ -30,7 +34,7 @@ def stack(tmp_path, make_setup, recording):
             "api": module_toml("api", {"api.url": "http://api"}, requires=("db.url",), extra=hooks_toml(ALL_HOOKS)),
             "edge": module_toml("edge", {"route-contract": "edge"}, requires=("api.url",), extra=hooks_toml(ALL_HOOKS)),
         },
-        env="PG_PASSWORD=pw-very-secret\n",
+        env=f"PG_PASSWORD={PG_PASSWORD}\n",
     )
 
     def set_hook(module: str, name: str, body: str) -> None:
@@ -63,9 +67,9 @@ def test_hook_gets_argv_literally_in_its_dir_with_secrets_only_in_env(stack):
     res = hooks.run(plan, r, "logs", args=("2026-01-01T00:00:00Z", "a b; rm -rf /"), capture=True)
     out = res.stdout.splitlines()
     assert out[0] == str(r.module.dir)
-    assert out[1] == f"pw-very-secret {r.module.dir}"
+    assert out[1] == f"{PG_PASSWORD} {r.module.dir}"
     assert calls() == ["db logs 2026-01-01T00:00:00Z a b; rm -rf /"]  # one argv entry, no shell
-    assert "pw-very-secret" not in calls()[0]
+    assert PG_PASSWORD not in calls()[0]
 
 
 @pytest.mark.parametrize(
@@ -115,7 +119,7 @@ def test_preflight_failure_stops_before_any_up_and_masks(stack):
     with pytest.raises(DeployError) as e:
         lifecycle.up(resolve.plan(p), verify=verified([]), interval=0)
     msg = str(e.value)
-    assert "api" in msg and "preflight" in msg and "KEYCONNECT_DATABASE_URL" in msg and "pw-very-secret" not in msg
+    assert "api" in msg and "preflight" in msg and "KEYCONNECT_DATABASE_URL" in msg and PG_PASSWORD not in msg
     assert not [c for c in calls() if " up" in c]
 
 

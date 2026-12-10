@@ -1,6 +1,6 @@
 # LiteLLM: provider billing / subscription types
 
-Source: `/Users/bmiller/Projects/Pi-Packages/_research/litellm` (same checkout as `litellm.md`, v1.111.0). Paths relative to repo root. Verified in code unless marked (inferred).
+Source: a local checkout of `BerriAI/litellm` (same checkout as `litellm.md`, v1.111.0). Paths relative to repo root. Verified in code unless marked (inferred).
 
 ## 1. Billing models LiteLLM understands
 

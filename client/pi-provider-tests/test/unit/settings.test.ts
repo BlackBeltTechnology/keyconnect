@@ -40,7 +40,7 @@ describe("server address rules", () => {
     assert.throws(() => normaliseServer("http://kc.example.com"), /https/));
   it("refuses any other path, query, fragment, credentials, scheme", () => {
     for (const bad of ["https://kc.example.com/api", "https://kc.example.com/v1/models", "https://kc.example.com/?a=1",
-      "https://kc.example.com/#x", "https://u:p@kc.example.com", "ftp://kc.example.com", "kc.example.com", ""]) {
+      "https://kc.example.com/#x", "https://user@kc.example.com", "ftp://kc.example.com", "kc.example.com", ""]) {
       assert.throws(() => normaliseServer(bad), /KeyConnect/, bad);
     }
   });

@@ -142,9 +142,10 @@ line it contradicts, not only the scenario named in design.md.
 
 ## 5. npm release (release-deployment)
 
-- [ ] 5.1 Create the package on npm (one time, by an `@blackbelt-technology` scope owner, before the first release
+- [x] 5.1 Create the package on npm (one time, by an `@blackbelt-technology` scope owner, before the first release
   tag): from `client/pi-provider`, version `0.0.0-bootstrap` (not committed), `npm publish --access public --tag
-  next`. Verify: `npm view @blackbelt-technology/pi-keyconnect dist-tags` shows `next: 0.0.0-bootstrap`.
+  next`. Verify: `npm view @blackbelt-technology/pi-keyconnect dist-tags` lists the bootstrap version. (Done as
+  `0.0.1`, dist-tags `latest` and `seed`; the first release tag moves `latest`.)
 - [ ] 5.1a Give the release workflow publish access, as the other `@blackbelt-technology` packages do (npm Trusted
   Publisher over GitHub OIDC, no `NPM_TOKEN`):
   - on npmjs.com, package settings > Trusted Publisher > GitHub Actions: organization `BlackBeltTechnology`,
@@ -176,6 +177,28 @@ line it contradicts, not only the scenario named in design.md.
   conformance gate, and the live leg into `conformance-live.yml`. Verify:
   `KC_STACK_UP=1 npm run conformance --prefix client/pi-provider-tests` passes locally, and the three workflows
   run the leg.
+
+## 7. Repository hygiene (secret scanning)
+
+- [x] 7.1 Remove user data and literal passwords flagged by secret scanning (GitGuardian "generic password"):
+  - full home-directory paths in `docs/research/litellm.md` and `litellm-subscriptions.md` become "a local checkout
+    of `BerriAI/litellm`";
+  - URLs with `user:password@` in tests become user-only or credential-free URLs where the check only needs
+    userinfo present or a driver prefix (`client/src-tauri/tests/rules.rs`, `client/pi-provider-tests` settings
+    test, `server/plugin` base-host test, `server/api` `test_db.py`, KPI tests, `ops/deploy` `test_resolve.py`);
+  - literal test passwords become generated per run (`secrets.token_hex`): the test Postgres container in
+    `server/conftest.py` and `PG_PASSWORD` in `ops/deploy/tests/test_lifecycle.py`;
+  - key-shaped placeholders (`sk-abc`, `kc-SECRET-…`) in the spike doc and package tests become neutral values.
+
+  Verify: `git grep` finds no home-directory path, no account name and no `scheme://user:password@` literal outside
+  lockfiles; `uv run pytest server ops/deploy tests/release`, `cargo test --test rules` and
+  `npm test --prefix client/pi-provider-tests` pass.
+- [x] 7.2 `.gitleaks.toml` allowlists `client/pi-provider-tests/test/unit/hygiene.test.ts` (invented keys that must stay
+  out of output, like the existing log-scrub tests), since the history scan still sees its earlier key. Verify:
+  `gitleaks git --config .gitleaks.toml --exit-code 1 .` finds no leaks.
+- [x] 7.3 e2e specs that the pi snippet's extra Copy buttons and repeated family advice made ambiguous scope their
+  locators (`api-keys.spec.ts`, `web.spec.ts`, `conformance-families.spec.ts`). Verify: the full e2e suite passes
+  on the test stack.
 
 ## Workflow follow-up
 

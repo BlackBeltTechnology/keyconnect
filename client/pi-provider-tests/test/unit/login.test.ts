@@ -120,11 +120,11 @@ describe("sign in", () => {
   }));
 
   it("sign-in output carries no key: the error and progress texts never contain it", () => withEnv({}, async () => {
-    const { cb, progress } = callbacks([fake.url, "kc-SECRET-bad"]);
-    await assert.rejects(login(cb), (e: Error) => !e.message.includes("kc-SECRET-bad"));
+    const { cb, progress } = callbacks([fake.url, "kc-refused-key"]);
+    await assert.rejects(login(cb), (e: Error) => !e.message.includes("kc-refused-key"));
     const ok = callbacks([fake.url, "kc-good"]);
     await login(ok.cb);
-    assert.ok(![...progress, ...ok.progress].some((m) => m.includes("kc-good") || m.includes("kc-SECRET")));
+    assert.ok(![...progress, ...ok.progress].some((m) => m.includes("kc-good") || m.includes("kc-refused")));
   }));
 });
 

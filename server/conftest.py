@@ -12,6 +12,7 @@ per test (`pg_url`, cloned from a template migrated to head once) and a Redis DB
 
 import ipaddress
 import pathlib
+import secrets
 import socket
 import sys
 import uuid
@@ -23,6 +24,7 @@ import pytest
 import sqlalchemy as sa
 
 PG_IMAGE = "postgres:18-alpine@sha256:b6972e1115a4ff8eba5d7f7d19184926d1e16d7d1136ae1e1a7ebf286da0f015"
+PG_PASSWORD = secrets.token_hex(12)  # throwaway test container password, generated per run
 REDIS_IMAGE = "redis:8-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3"
 PG_TUNING = (
     "-c",
@@ -115,8 +117,8 @@ def pg_base_url(_docker) -> str:
     """Admin URL (database `postgres`) of the session's shared Postgres. Create databases, never use it for data."""
     from keyconnect_api.db import sync_url
 
-    port = kct.start("pg", PG_IMAGE, 5432, "postgres", *PG_TUNING, env=("POSTGRES_PASSWORD=pw",))
-    url = f"postgresql://postgres:pw@127.0.0.1:{port}/postgres"
+    port = kct.start("pg", PG_IMAGE, 5432, "postgres", *PG_TUNING, env=(f"POSTGRES_PASSWORD={PG_PASSWORD}",))
+    url = f"postgresql://postgres:{PG_PASSWORD}@127.0.0.1:{port}/postgres"
     engine = sa.create_engine(sync_url(url))
 
     def ready() -> bool:

@@ -25,7 +25,7 @@ test("4.29 F110 Kimi listed after its failing openai-responses run, gone after a
   try {
     release(["Kimi"]); // conformance_families.py output of a run where Kimi's responses test failed
     await signInAs(page, undefined, "/api-access");
-    await expect(page.getByText("Use chat completions for Kimi.").first()).toBeVisible(); // Endpoint panel; the pi snippet repeats it
+    await expect(page.getByRole("region", { name: "Endpoint" }).getByText("Use chat completions for Kimi.")).toBeVisible(); // the pi snippet repeats it
     await expect(page.getByText(/OpenAI Responses for every model except Kimi/)).toBeVisible();
 
     release([]); // a later run passes

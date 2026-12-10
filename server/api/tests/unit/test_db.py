@@ -55,18 +55,18 @@ def test_secrets_are_only_stored_as_blobs_or_hashes():
 
 
 def test_url_drivers():
-    url = "postgresql://keyconnect:pw@postgres:5432/keyconnect"
-    assert sync_url(url) == "postgresql+psycopg://keyconnect:pw@postgres:5432/keyconnect"
-    assert async_url(url) == "postgresql+asyncpg://keyconnect:pw@postgres:5432/keyconnect"
+    url = "postgresql://keyconnect@postgres:5432/keyconnect"
+    assert sync_url(url) == "postgresql+psycopg://keyconnect@postgres:5432/keyconnect"
+    assert async_url(url) == "postgresql+asyncpg://keyconnect@postgres:5432/keyconnect"
     assert sync_url("postgresql+psycopg://x/y") == "postgresql+psycopg://x/y"
 
 
 def test_migrate_job_runs_alembic_upgrade(monkeypatch):
     seen = {}
-    monkeypatch.setenv("KEYCONNECT_DATABASE_URL", "postgresql://u:p@h/db")
+    monkeypatch.setenv("KEYCONNECT_DATABASE_URL", "postgresql://h/db")
     monkeypatch.setattr(jobs, "upgrade_head", lambda url: seen.setdefault("url", url))
     assert jobs.main(["migrate"]) == 0
-    assert seen["url"] == "postgresql://u:p@h/db"
+    assert seen["url"] == "postgresql://h/db"
 
 
 def test_migrate_job_needs_database_url(monkeypatch, capsys):

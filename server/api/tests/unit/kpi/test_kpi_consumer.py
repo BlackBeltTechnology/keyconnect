@@ -84,7 +84,7 @@ async def test_dead_replica_entries_are_claimed(redis, sessions, monkeypatch):
 
 
 async def test_postgres_down_keeps_events_in_stream(redis, sessions):
-    dead = async_sessionmaker(create_async_engine("postgresql+asyncpg://x:y@127.0.0.1:1/none"))
+    dead = async_sessionmaker(create_async_engine("postgresql+asyncpg://127.0.0.1:1/none"))
     c = Consumer(redis, dead, "api-1")
     await c.setup()
     for i in range(600):

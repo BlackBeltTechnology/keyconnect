@@ -87,7 +87,7 @@ test.describe("API keys (real stack)", () => {
     await expect(page.locator("main h1")).toHaveText("API access");
     await page.evaluate(() => { (window as unknown as { kcMain: Element | null }).kcMain = document.querySelector("main"); });
     for (const name of ["Copy base URL", "Copy"]) {
-      const btn = page.getByRole("button", { name, exact: true });
+      const btn = page.getByRole("button", { name, exact: true }).first(); // pi shows several Copy buttons
       await btn.scrollIntoViewIfNeeded();
       await btn.focus();
       const before = await btn.boundingBox();
@@ -100,8 +100,9 @@ test.describe("API keys (real stack)", () => {
       expect(await copied.evaluate((el) => el === document.activeElement)).toBe(true);
       expect(await page.evaluate(() => (window as unknown as { kcMain: Element | null }).kcMain === document.querySelector("main"))).toBe(true);
       await expect(page.locator(".toast")).toHaveCount(0);
-      await expect(page.getByRole("button", { name, exact: true })).toBeVisible({ timeout: 3000 }); // back after 1.5 s
+      await expect(copied).toHaveCount(0, { timeout: 3000 }); // back after 1.5 s
+      await expect(btn).toBeVisible();
     }
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("/v1");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("pi install"); // the first tool snippet (pi)
   });
 });

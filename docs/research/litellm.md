@@ -1,6 +1,6 @@
 # LiteLLM distillation
 
-Source: `/Users/bmiller/Projects/Pi-Packages/_research/litellm`, commit `4aa00352bbf9878d781eeb4e4535204f9f92568b`, `pyproject.toml` version 1.111.0. All paths are relative to the repo root. Claims marked (inferred) were not directly verified in code.
+Source: a local checkout of `BerriAI/litellm`, commit `4aa00352bbf9878d781eeb4e4535204f9f92568b`, `pyproject.toml` version 1.111.0. All paths are relative to the repo root. Claims marked (inferred) were not directly verified in code.
 
 Surprise vs. older LiteLLM: `litellm/router.py` is now ~500 lines and holds no routing logic. The Router core is a Rust crate workspace (`litellm/rust/crates/*`, 100+ crates, incl. `router-core`, `gateway`, `inference-chat`, `inference-messages`, `inference-responses`) driven through a Python bridge (`litellm/router_core.py`, `litellm/router_rust/core.py`). The docstring of `litellm/router.py` says so explicitly.
 

@@ -51,7 +51,7 @@ def test_no_network_restores_on_error():
         ("https://x.example.com", ["127.0.0.1"], [], False),  # loopback (rebinding)
         ("https://x.example.com", ["169.254.169.254"], [], False),  # link-local / metadata
         ("https://redis-kc:6379", [], [], False),  # compose service name
-        ("https://user:pw@api.example.com", ["93.184.216.34"], [], False),
+        ("https://user@api.example.com", ["93.184.216.34"], [], False),
         ("ftp://api.example.com", ["93.184.216.34"], [], False),
         ("https://10.0.0.5", [], [], False),
         ("http://10.0.0.5:11434", [], ["10.0.0.0/24"], True),  # CIDR allowlist, http allowed

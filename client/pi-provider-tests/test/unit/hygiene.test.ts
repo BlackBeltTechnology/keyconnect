@@ -38,23 +38,23 @@ async function capture<T>(fn: () => Promise<T>): Promise<{ out: string; value: T
 
 describe("no secret in output", () => {
   it("a failing request with debug logging prints status and origin, never the key or the body", () => withEnv({ KEYCONNECT_DEBUG: "1" }, async () => {
-    const m = await listed(fake.url, "kc-SECRET-key-123");
+    const m = await listed(fake.url, "kc-hygiene-key-123");
     fake.script = [{ status: 429, headers: { "x-keyconnect-origin": "gateway" }, body: { error: { message: "No room", code: "keyconnect_no_room" } } }];
     const { out, value } = await capture(() =>
-      drain(provider().streamSimple(m["anthropic/claude-sonnet-4-5"], userContext("body-SECRET-prompt-456"), { apiKey: "kc-SECRET-key-123", maxRetries: 0 })));
+      drain(provider().streamSimple(m["anthropic/claude-sonnet-4-5"], userContext("body-hygiene-prompt-456"), { apiKey: "kc-hygiene-key-123", maxRetries: 0 })));
     assert.equal(value.result.stopReason, "error");
     assert.match(out, /429/, "status is logged");
     assert.match(out, /gateway/, "origin is logged");
-    assert.ok(!out.includes("kc-SECRET-key-123"), "no key");
-    assert.ok(!out.includes("body-SECRET-prompt-456"), "no request body");
+    assert.ok(!out.includes("kc-hygiene-key-123"), "no key");
+    assert.ok(!out.includes("body-hygiene-prompt-456"), "no request body");
     assert.ok(!out.includes("No room"), "no response body");
   }));
 
   it("the refresh error texts carry no key", () => withEnv({}, async () => {
     process.env.KEYCONNECT_BASE_URL = fake.url;
     fake.modelsStatus = 401;
-    await assert.rejects(provider().refreshModels({ allowNetwork: true, credential: { type: "oauth", access: "kc-SECRET-key-123", server: fake.url }, signal: new AbortController().signal, publish: async () => true }),
-      (e: Error) => !e.message.includes("kc-SECRET-key-123"));
+    await assert.rejects(provider().refreshModels({ allowNetwork: true, credential: { type: "oauth", access: "kc-hygiene-key-123", server: fake.url }, signal: new AbortController().signal, publish: async () => true }),
+      (e: Error) => !e.message.includes("kc-hygiene-key-123"));
   }));
 });
 

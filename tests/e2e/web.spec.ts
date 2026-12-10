@@ -199,7 +199,7 @@ test.describe("signed in", () => {
     const access = { base_url: "https://kc.test.example/v1", key_prefix: "sk-kc-", chat_completions_families: ["Kimi"] };
     const mock = await mockApi(page, { access });
     await page.goto("/api-access");
-    await expect(page.getByText("Use chat completions for Kimi.")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Endpoint" }).getByText("Use chat completions for Kimi.")).toBeVisible();
     await expect(page.getByText(/OpenAI Responses for every model except Kimi/)).toBeVisible();
     mock.state.access = { ...access, chat_completions_families: [] };
     await page.reload();

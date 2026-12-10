@@ -264,9 +264,9 @@ def test_env_file_inline_comments_as_compose_reads_them(tmp_path):
     """Unquoted `KEY=value   # note`: the value ends before ` #` (Docker Compose's .env rule); a `#` without a space
     before it and anything inside quotes stays part of the value."""
     f = tmp_path / ".env"
-    f.write_text("A=age1abc   # age public key\nB=postgresql://u:p@h/db#frag\nC='x # y'\nD=\"v # w\"  # note\nE=\n")
+    f.write_text("A=age1abc   # age public key\nB=postgresql://h/db#frag\nC='x # y'\nD=\"v # w\"  # note\nE=\n")
     v = resolve.read_env_file(f)
-    assert v == {"A": "age1abc", "B": "postgresql://u:p@h/db#frag", "C": "x # y", "D": "v # w", "E": ""}
+    assert v == {"A": "age1abc", "B": "postgresql://h/db#frag", "C": "x # y", "D": "v # w", "E": ""}
 
 
 @pytest.mark.parametrize(
