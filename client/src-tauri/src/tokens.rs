@@ -80,13 +80,14 @@ struct State {
 pub struct Tokens {
     oidc: Oidc,
     store: Arc<dyn SecretStore>,
-    key: String,
+    /// Keychain entry: `refresh@<account id>`, or `revoke@<id>` while a new sign-in is not yet an account.
+    key: Mutex<String>,
     state: tokio::sync::Mutex<State>,
     remembered: AtomicBool,
 }
 
 impl Tokens {
-    /// `key` names the keychain entry (the server origin). A stored refresh token is picked up.
+    /// `key` names the keychain entry. A stored refresh token is picked up.
     pub fn new(oidc: Oidc, store: Arc<dyn SecretStore>, key: &str) -> Self {
         let refresh = store.get(key).ok().flatten();
         Self::with_refresh(oidc, store, key, refresh)
@@ -103,7 +104,7 @@ impl Tokens {
         Tokens {
             oidc,
             store,
-            key: key.into(),
+            key: Mutex::new(key.into()),
             state: tokio::sync::Mutex::new(State {
                 refresh,
                 ..Default::default()
@@ -121,8 +122,12 @@ impl Tokens {
         self.remembered.load(Ordering::SeqCst)
     }
 
+    pub fn key(&self) -> String {
+        self.key.lock().unwrap().clone()
+    }
+
     fn keep(&self, refresh: &str) {
-        let ok = self.store.set(&self.key, refresh).is_ok();
+        let ok = self.store.set(&self.key(), refresh).is_ok();
         self.remembered.store(ok, Ordering::SeqCst);
     }
 
@@ -164,7 +169,7 @@ impl Tokens {
             }
             Err(OidcError::Refused) => {
                 *s = State::default();
-                let _ = self.store.delete(&self.key);
+                let _ = self.store.delete(&self.key());
                 Err(ApiError::SignedOut)
             }
             Err(OidcError::Network(e)) => Err(ApiError::Network(e)),
@@ -174,7 +179,35 @@ impl Tokens {
     /// Forget every token locally (keychain entry too) and return the refresh token for the server revoke.
     pub async fn forget(&self) -> Option<String> {
         let mut s = self.state.lock().await;
-        let _ = self.store.delete(&self.key);
+        let _ = self.store.delete(&self.key());
         std::mem::take(&mut *s).refresh
+    }
+
+    /// Stop this instance for good and hand out its refresh token, keeping the keychain entry: the caller queues the
+    /// revoke before it deletes the entry (desktop-remember-servers design 5). Later calls on it get `SignedOut`, so
+    /// no in-flight request can rotate the token afterwards.
+    pub async fn detach(&self) -> Option<String> {
+        std::mem::take(&mut *self.state.lock().await).refresh
+    }
+
+    /// The current refresh token, without forgetting it.
+    pub async fn refresh_token(&self) -> Option<String> {
+        self.state.lock().await.refresh.clone()
+    }
+
+    /// Move the stored token to `key` (a new sign-in becomes an account): the new entry is written first, the old
+    /// one deleted after, under the state lock so no refresh writes the old entry meanwhile.
+    pub async fn rekey(&self, key: &str) -> bool {
+        let s = self.state.lock().await;
+        let old = self.key();
+        let mut ok = true;
+        if let Some(r) = &s.refresh {
+            // A failed write leaves the session in memory only, like a missing keychain (`remembered` false).
+            ok = self.store.set(key, r).is_ok();
+            self.remembered.store(ok, Ordering::SeqCst);
+        }
+        *self.key.lock().unwrap() = key.into();
+        let _ = self.store.delete(&old);
+        ok
     }
 }

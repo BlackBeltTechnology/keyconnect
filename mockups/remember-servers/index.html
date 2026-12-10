@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyConnect: remember servers, switch without signing out</title>
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/app.css">
+<link rel="stylesheet" href="styles/desktop.css">
+<link rel="stylesheet" href="mock.css">
+<link rel="stylesheet" href="stage.css">
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<div class="topbar">
+  <h1>Accounts: switch server + account, or account (change desktop-remember-servers)</h1>
+  <div class="seg" id="theme" role="group" aria-label="Theme"><button type="button" data-t="dark">Dark</button><button type="button" data-t="light">Light</button><button type="button" data-t="contrast">High contrast</button></div>
+  <label><input type="checkbox" id="rings" checked> Rings</label>
+</div>
+
+<main class="rows" id="rows"></main>
+
+<template data-n="A1" data-title="Settings: one account list"
+  data-cut="1|Name, email, Server host|Accounts: person + server, current checked^2|Sign in as someone else (and Change server)|Add account: any server, any person^3|Sign out in its own section at the bottom|Sign out under the accounts it acts on">
+  <div data-side="current">
+    <div class="window popover app mock">
+      <div class="app-head"><button type="button" class="btn ghost icon-only" aria-label="Back" title="Back"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><h1>Settings</h1></div>
+      <main class="body">
+        <div class="card"><div class="row"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title u-block">Ben Miller</span><span class="sub u-block">ben@example.com</span><span class="sub">Server kc.localhost</span></span></div>
+          <div class="u-pad-bar chips"><span class="badge">platform</span><span class="hint u-ml1">You see and share only inside your group</span></div>
+          <button class="row row-btn bordered"><span class="grow"><span class="title u-block">Sign in as someone else</span><span class="sub">Same server, this app's settings kept</span></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button></div>
+        <div class="section"><div class="card"><div class="row"><span class="grow"><span class="title u-block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><button type="button" class="btn sm"><svg class="icon" aria-hidden="true"><use href="#i-external-link"/></svg>Open</button></div></div></div>
+        <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
+          <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" checked></label>
+          <button class="row row-btn"><span class="grow"><span class="title u-block">Run setup again</span><span class="sub">Server, sign-in, notifications, open at login</span></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+          <div class="row"><span class="grow" id="s1c-t">Theme</span><div class="seg u-w260" role="group" aria-labelledby="s1c-t"><button type="button" aria-pressed="true">System</button><button type="button" aria-pressed="false">Light</button><button type="button" aria-pressed="false">Dark</button><button type="button" aria-pressed="false">High contrast</button></div></div>
+        </div></div>
+        <div class="section"><div class="card"><button class="row row-btn"><span class="grow"><span class="title u-block">Sign out</span><span class="sub">Signs Ben out of KeyConnect on this computer</span></span><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg></button></div></div>
+      </main>
+      <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+    </div>
+  </div>
+  
+  <div data-side="proposed">
+    <div class="window popover app mock">
+      <div class="app-head"><button type="button" class="btn ghost icon-only" aria-label="Back" title="Back"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><h1>Settings</h1></div>
+      <main class="body">
+        <div class="card">
+          <div class="u-pad-bar chips u-pt"><span class="badge">platform</span><span class="hint u-ml1">You see and share only inside your group</span></div>
+          <div class="ring inset" data-ring="1">
+          <button type="button" class="row row-btn acct" aria-current="true"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title u-block">Ben Miller</span><span class="sub">kc.localhost</span></span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+          <button type="button" class="row row-btn acct"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title u-block">Ben Miller</span><span class="sub">keyconnect.example.com</span></span></button>
+          <button type="button" class="row row-btn acct"><span class="avatar" aria-hidden="true">PR</span><span class="grow"><span class="title u-block">Priya Raman</span><span class="sub">kc.localhost</span></span><span class="badge warn"><svg class="icon" aria-hidden="true"><use href="#i-alert-circle"/></svg>Sign in</span></button>
+          </div>
+          <button type="button" class="row row-btn bordered ring inset" data-ring="2"><span class="grow"><span class="title u-block">Add account</span></span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          <button type="button" class="row row-btn bordered ring inset" data-ring="3"><span class="grow"><span class="title u-block">Sign out</span></span><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg></button>
+        </div>
+        <div class="section"><div class="card"><div class="row"><span class="grow"><span class="title u-block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><button type="button" class="btn sm"><svg class="icon" aria-hidden="true"><use href="#i-external-link"/></svg>Open</button></div></div></div>
+        <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
+          <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" checked></label>
+          <button class="row row-btn"><span class="grow"><span class="title u-block">Run setup again</span><span class="sub">Server, sign-in, notifications, open at login</span></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+          <div class="row"><span class="grow" id="a1p-t">Theme</span><div class="seg u-w260" role="group" aria-labelledby="a1p-t"><button type="button" aria-pressed="true">System</button><button type="button" aria-pressed="false">Light</button><button type="button" aria-pressed="false">Dark</button><button type="button" aria-pressed="false">High contrast</button></div></div>
+        </div></div>
+      </main>
+      <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+    </div>
+  </div>
+</template>
+
+<template data-n="A1b" data-title="Settings: one server, one account"
+  data-cut="1|Name, email, Server host|The user; the server only as small text under the name^2|Sign in as someone else|Add account^3|Sign out in its own section at the bottom|Sign out under the account">
+  <div data-side="current">
+    <div class="window popover app mock">
+      <div class="app-head"><button type="button" class="btn ghost icon-only" aria-label="Back" title="Back"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><h1>Settings</h1></div>
+      <main class="body">
+        <div class="card"><div class="row"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title u-block">Ben Miller</span><span class="sub u-block">ben@example.com</span><span class="sub">Server kc.localhost</span></span></div>
+          <div class="u-pad-bar chips"><span class="badge">platform</span><span class="hint u-ml1">You see and share only inside your group</span></div>
+          <button class="row row-btn bordered"><span class="grow"><span class="title u-block">Sign in as someone else</span><span class="sub">Same server, this app's settings kept</span></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button></div>
+        <div class="section"><div class="card"><div class="row"><span class="grow"><span class="title u-block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><button type="button" class="btn sm"><svg class="icon" aria-hidden="true"><use href="#i-external-link"/></svg>Open</button></div></div></div>
+        <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
+          <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" checked></label>
+          <button class="row row-btn"><span class="grow"><span class="title u-block">Run setup again</span><span class="sub">Server, sign-in, notifications, open at login</span></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+          <div class="row"><span class="grow" id="s1c-t">Theme</span><div class="seg u-w260" role="group" aria-labelledby="s1c-t"><button type="button" aria-pressed="true">System</button><button type="button" aria-pressed="false">Light</button><button type="button" aria-pressed="false">Dark</button><button type="button" aria-pressed="false">High contrast</button></div></div>
+        </div></div>
+        <div class="section"><div class="card"><button class="row row-btn"><span class="grow"><span class="title u-block">Sign out</span><span class="sub">Signs Ben out of KeyConnect on this computer</span></span><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg></button></div></div>
+      </main>
+      <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+    </div>
+  </div>
+  
+  <div data-side="proposed">
+    <div class="window popover app mock">
+      <div class="app-head"><button type="button" class="btn ghost icon-only" aria-label="Back" title="Back"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><h1>Settings</h1></div>
+      <main class="body">
+        <div class="card">
+          <div class="u-pad-bar chips u-pt"><span class="badge">platform</span><span class="hint u-ml1">You see and share only inside your group</span></div>
+          <div class="ring inset" data-ring="1"><button type="button" class="row row-btn acct" aria-current="true"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title u-block">Ben Miller</span><span class="sub">kc.localhost</span></span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button></div>
+          <button type="button" class="row row-btn bordered ring inset" data-ring="2"><span class="grow"><span class="title u-block">Add account</span></span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          <button type="button" class="row row-btn bordered ring inset" data-ring="3"><span class="grow"><span class="title u-block">Sign out</span></span><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg></button>
+        </div>
+        <div class="section"><div class="card"><div class="row"><span class="grow"><span class="title u-block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><button type="button" class="btn sm"><svg class="icon" aria-hidden="true"><use href="#i-external-link"/></svg>Open</button></div></div></div>
+        <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
+          <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" checked></label>
+          <button class="row row-btn"><span class="grow"><span class="title u-block">Run setup again</span><span class="sub">Server, sign-in, notifications, open at login</span></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+          <div class="row"><span class="grow" id="a1p-t">Theme</span><div class="seg u-w260" role="group" aria-labelledby="a1p-t"><button type="button" aria-pressed="true">System</button><button type="button" aria-pressed="false">Light</button><button type="button" aria-pressed="false">Dark</button><button type="button" aria-pressed="false">High contrast</button></div></div>
+        </div></div>
+      </main>
+      <div class="foot connected"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis">Connected · kc.localhost</span></div>
+    </div>
+  </div>
+</template>
+
+<template data-n="A2" data-title="Add account (default: same server)"
+  data-cut="1|Change server: address field + explanation|Server as small text; Other server only if needed">
+  <div data-side="current">
+    <div class="window app mock"><div class="setup">
+      <div class="setup-body"><h1>Change server</h1>
+        <label class="field"><span class="label">Server address</span>
+          <span class="input-wrap"><input class="input" value="https://kc.localhost:8443" aria-label="Server address" autocomplete="url" aria-describedby="s2c-h" data-addr>
+            <button type="button" class="btn ghost sm icon-only clear" aria-label="Clear address" title="Clear address" data-clear><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></span>
+          <span class="hint" id="s2c-h">Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.</span></label></div>
+      <div class="actions"><button type="button" class="btn ghost">Back</button><button type="button" class="btn primary" data-go>Continue</button></div>
+    </div></div>
+  </div>
+  
+  <div data-side="proposed">
+    <div class="window app mock"><div class="setup">
+      <div class="setup-body"><h1>Add account</h1>
+        <p class="sub ring" data-ring="1">kc.localhost <button type="button" class="btn ghost sm">Other server</button></p></div>
+      <div class="actions"><button type="button" class="btn ghost">Back</button><button type="button" class="btn primary"><svg class="icon" aria-hidden="true"><use href="#i-login"/></svg>Sign in</button></div>
+    </div></div>
+  </div>
+</template>
+
+<template data-n="A2b" data-title="Add account after Other server"
+  data-cut="1|Change server: address + explanation|Server field, nothing else">
+  <div data-side="current">
+    <div class="window app mock"><div class="setup">
+      <div class="setup-body"><h1>Change server</h1>
+        <label class="field"><span class="label">Server address</span>
+          <span class="input-wrap"><input class="input" value="https://kc.localhost:8443" aria-label="Server address" autocomplete="url" aria-describedby="s2c-h" data-addr>
+            <button type="button" class="btn ghost sm icon-only clear" aria-label="Clear address" title="Clear address" data-clear><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></span>
+          <span class="hint" id="s2c-h">Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.</span></label></div>
+      <div class="actions"><button type="button" class="btn ghost">Back</button><button type="button" class="btn primary" data-go>Continue</button></div>
+    </div></div>
+  </div>
+  
+  <div data-side="proposed">
+    <div class="window app mock"><div class="setup">
+      <div class="setup-body"><h1>Add account</h1>
+        <label class="field ring" data-ring="1"><span class="label">Server</span>
+          <span class="input-wrap"><input class="input" value="https://kc.localhost:8443" aria-label="Server" autocomplete="url" data-addr>
+            <button type="button" class="btn ghost sm icon-only clear" aria-label="Clear server" title="Clear server" data-clear><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></span></label></div>
+      <div class="actions"><button type="button" class="btn ghost">Back</button><button type="button" class="btn primary" data-go><svg class="icon" aria-hidden="true"><use href="#i-login"/></svg>Sign in</button></div>
+    </div></div>
+  </div>
+</template>
+
+<template data-n="A3" data-title="Signed out, other accounts remembered"
+  data-cut="1|Your server + Sign in + Change server|Remembered accounts + Add account">
+  <div data-side="current">
+    <div class="window app mock"><div class="setup">
+      <div class="setup-body"><h1>Sign in to KeyConnect</h1>
+        <div class="card"><div class="row"><span class="logo" aria-hidden="true"><svg class="icon"><use href="#i-server"/></svg></span><span class="grow"><span class="title u-block">other.example.org</span><span class="sub">Your server</span></span></div></div>
+        <p class="muted">Opens in your browser. Your notification and login settings are kept.</p></div>
+      <div class="actions"><button type="button" class="btn ghost sm">Change server</button><button type="button" class="btn primary"><svg class="icon" aria-hidden="true"><use href="#i-login"/></svg>Sign in</button></div>
+    </div></div>
+  </div>
+  
+  <div data-side="proposed">
+    <div class="window app mock"><div class="setup">
+      <div class="setup-body"><h1>Sign in to KeyConnect</h1>
+        <div class="card ring" data-ring="1">
+          <button type="button" class="row row-btn acct"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title u-block">Ben Miller</span><span class="sub">keyconnect.example.com</span></span></button>
+          <button type="button" class="row row-btn acct"><span class="avatar" aria-hidden="true">PR</span><span class="grow"><span class="title u-block">Priya Raman</span><span class="sub">kc.localhost</span></span><span class="badge warn"><svg class="icon" aria-hidden="true"><use href="#i-alert-circle"/></svg>Sign in</span></button>
+          <button type="button" class="row row-btn bordered"><span class="grow"><span class="title u-block">Add account</span></span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        </div></div>
+    </div></div>
+  </div>
+</template>
+
+<template data-n="A3b" data-title="Signed out, nothing else remembered"
+  data-cut="1|Server card (Your server) + Change server|Server as small text; Other server only if needed">
+  <div data-side="current">
+    <div class="window app mock"><div class="setup">
+      <div class="setup-body"><h1>Sign in to KeyConnect</h1>
+        <div class="card"><div class="row"><span class="logo" aria-hidden="true"><svg class="icon"><use href="#i-server"/></svg></span><span class="grow"><span class="title u-block">other.example.org</span><span class="sub">Your server</span></span></div></div>
+        <p class="muted">Opens in your browser. Your notification and login settings are kept.</p></div>
+      <div class="actions"><button type="button" class="btn ghost sm">Change server</button><button type="button" class="btn primary"><svg class="icon" aria-hidden="true"><use href="#i-login"/></svg>Sign in</button></div>
+    </div></div>
+  </div>
+  
+  <div data-side="proposed">
+    <div class="window app mock"><div class="setup">
+      <div class="setup-body"><h1>Sign in to KeyConnect</h1>
+        <p class="sub ring" data-ring="1">kc.localhost <button type="button" class="btn ghost sm">Other server</button></p></div>
+      <div class="actions"><span></span><button type="button" class="btn primary"><svg class="icon" aria-hidden="true"><use href="#i-login"/></svg>Sign in</button></div>
+    </div></div>
+  </div>
+</template>
+
+<template data-n="A5" data-title="Ended account: sign in or remove"
+  data-cut="1|(no way to remove an account)|Remove account next to Cancel, only for an account showing Sign in">
+  <div data-side="current">
+    <div class="window popover app mock">
+      <div class="app-head"><button type="button" class="btn ghost icon-only" aria-label="Back" title="Back"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><h1>Settings</h1></div>
+      <main class="body"><div class="none"><p>No account list today, so nothing to remove.</p></div></main>
+      <div class="scrim"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="a5c-t"><div class="sheet-head"><h2 id="a5c-t">Finish in your browser</h2></div>
+        <div class="spinner" role="status" aria-label="Waiting"></div>
+        <p class="muted">Sign in with the other account. Ben stays signed in until it's done.</p>
+        <div class="actions"><button type="button" class="btn ghost">Cancel</button></div></div>
+    </div>
+  </div>
+  <div data-side="proposed">
+    <div class="window popover app mock">
+      <div class="app-head"><button type="button" class="btn ghost icon-only" aria-label="Back" title="Back"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg></button><h1>Settings</h1></div>
+      <main class="body"><div class="card">
+          <button type="button" class="row row-btn acct" aria-current="true"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title u-block">Ben Miller</span><span class="sub">kc.localhost</span></span><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+          <button type="button" class="row row-btn acct"><span class="avatar" aria-hidden="true">PR</span><span class="grow"><span class="title u-block">Priya Raman</span><span class="sub">kc.localhost</span></span><span class="badge warn"><svg class="icon" aria-hidden="true"><use href="#i-alert-circle"/></svg>Sign in</span></button>
+      </div></main>
+      <div class="scrim"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="a5p-t"><div class="sheet-head"><h2 id="a5p-t">Finish in your browser</h2></div>
+        <div class="spinner" role="status" aria-label="Waiting"></div>
+        <p class="muted">Priya Raman · kc.localhost</p>
+        <div class="actions"><span class="ring" data-ring="1"><button type="button" class="btn ghost danger-text"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Remove account</button></span><button type="button" class="btn ghost">Cancel</button></div></div>
+    </div>
+  </div>
+</template>
+
+<template data-n="A4" data-title="Open in app link"
+  data-cut="1|Step list + KeyConnect connects only after you confirm.|The account you switch to^2|Connect|Switch">
+  <div data-side="current">
+    <div class="window app mock"><div class="setup">
+      <ol class="steps" aria-label="Setup steps"><li class="now" aria-current="step"><span>1</span>Server</li><li><span>2</span>Sign in</li><li><span>3</span>Notifications</li><li><span>4</span>Background</li></ol>
+      <div class="setup-body"><h1>Switch to keyconnect.example.com?</h1><p class="muted">KeyConnect connects only after you confirm.</p>
+        <div class="actions"><button type="button" class="btn ghost">No</button><button type="button" class="btn primary">Connect</button></div></div>
+      <div class="actions"><span></span></div>
+    </div></div>
+  </div>
+  
+  <div data-side="proposed">
+    <div class="window app mock"><div class="setup">
+      <div class="setup-body"><h1>Switch to keyconnect.example.com?</h1>
+        <div class="card ring" data-ring="1"><div class="row acct"><span class="avatar" aria-hidden="true">BM</span><span class="grow"><span class="title u-block">Ben Miller</span><span class="sub">keyconnect.example.com</span></span></div></div></div>
+      <div class="actions"><button type="button" class="btn ghost">No</button><span class="ring" data-ring="2"><button type="button" class="btn primary">Switch</button></span></div>
+    </div></div>
+  </div>
+</template>
+
+<section class="rec"><h2>Rules</h2><ol>
+<li>One list for both switches (server + account, or account); Add account and Sign out sit with it and nothing else repeats them (Nielsen #4 consistency, #8 minimalist design).</li>
+<li>Each row shows person and server, the current one checked; an ended sign-in shows "Sign in" with an icon, not colour alone (Nielsen #1, #6; WCAG 1.4.1).</li>
+<li>The person comes first; the server is small text under the name. Typing a server is behind Other server, so a one-server user never meets server configuration (Nielsen #8, progressive disclosure: NN/g).</li>
+<li>Sign out removes the current account from the list, so there is no separate Forget.</li>
+</ol></section>
+
+<script src="board.js"></script>
+</body>
+</html>

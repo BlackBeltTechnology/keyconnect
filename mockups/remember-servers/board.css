@@ -1,0 +1,38 @@
+/* remember-servers board. Tokens only (styles/tokens.css). */
+.pair { grid-template-columns: 380px 380px 1fr; }
+.pane { display: grid; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-lg); background: var(--bg); color: var(--text); }
+.pane .window.mock { height: 560px; }
+.pane .tlabel b { color: var(--text); }
+.topbar .seg { width: auto; }
+.topbar label { display: inline-flex; gap: var(--space-2); align-items: center; }
+
+/* Numbered rings: Fix (green) on the parts that change in Proposed. Outline only, so layout is unchanged. */
+.ring { position: relative; outline: 2px solid var(--ok); outline-offset: 2px; border-radius: var(--radius-md); }
+.ring::after { content: attr(data-ring); position: absolute; top: -9px; right: -9px; z-index: var(--z-dropdown); display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-full); background: var(--ok); color: var(--bg); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.ring.inset::after { right: var(--space-1); }
+body.no-rings .ring { outline: 0; }
+body.no-rings .ring::after { display: none; }
+.cut .n { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: var(--space-1); border-radius: var(--radius-full); background: var(--ok); color: var(--bg); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.none { display: grid; place-items: center; height: 100%; padding: var(--space-6); text-align: center; color: var(--text-muted); font-size: var(--text-sm); }
+
+/* Proposed-only parts. */
+.input-wrap { position: relative; display: block; }
+.input-wrap .input { width: 100%; padding-right: var(--space-8); }
+.input-wrap .clear { position: absolute; right: var(--space-1); top: 50%; transform: translateY(-50%); }
+.row-btn.bordered { border-top: 1px solid var(--border); border-radius: 0; width: 100%; }
+.setup-body > * + * { margin-top: var(--space-3); }
+.srv .grow { min-width: 0; }
+.srv .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srv + .srv { border-top: 1px solid var(--border); }
+.srv .row-actions { display: flex; gap: var(--space-1); align-items: center; flex: none; }
+.srv .meta { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.target { margin-top: var(--space-3); }
+.srv { display: flex; align-items: center; gap: var(--space-1); padding-right: var(--space-2); }
+.srv > .row-btn { flex: 1; min-width: 0; }
+.sheet.ring::after { top: var(--space-1); right: var(--space-1); }
+.acct .avatar { flex: none; }
+.acct[aria-current="true"] > .icon { color: var(--accent); }
+.acct + .acct { border-top: 1px solid var(--border); }
+.ring.inset { outline-offset: -2px; }
+.ring.inset::after { top: 2px; }
+.u-pad-bar.u-pt { padding-top: var(--space-3); }

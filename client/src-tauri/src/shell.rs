@@ -4,11 +4,12 @@
 use crate::api::{Api, ApiError};
 use crate::events::{self, Footer, Out};
 use crate::session::{self, ConnectError, SignInError};
-use crate::settings::Settings;
-use crate::tokens::{self, Keychain, SecretStore};
+use crate::settings::{refresh_key, revoke_key, PendingRevoke, Settings, SETTINGS_UNREADABLE};
+use crate::tokens::{self, Keychain, MemoryStore, SecretStore};
 use crate::{address, config, deeplink, device, login, notify, placement, tray, updates};
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -29,7 +30,12 @@ use tokio::task::JoinHandle;
 const TRAY_ID: &str = "main";
 const LINUX: bool = cfg!(target_os = "linux");
 
+#[derive(Clone)]
 struct Conn {
+    /// Account id (settings `accounts`).
+    account: String,
+    /// Set by `attach`: identifies this connection's event stream.
+    gen: u64,
     server: String,
     api: Arc<Api>,
     must_update: bool,
@@ -48,6 +54,21 @@ struct Shared {
     signin_task: Option<tokio::task::AbortHandle>,
     pending_link: Option<String>,
     notices: Vec<String>,
+    /// One connection (and so one `Tokens`) per account resumed or signed in during this run (design.md decision 2):
+    /// screens, notification actions and switches all reuse it.
+    pool: HashMap<String, Conn>,
+    /// Server chosen for the next sign-in (wizard Server step, a link) before any account exists for it; memory only.
+    target: Option<String>,
+    /// A link's account whose sign-in ended: the next plain sign-in fills that row.
+    target_account: Option<String>,
+    /// A switch is resuming another account: the current one's events only move its cursor meanwhile.
+    switching: bool,
+    /// The account row the sign-in in flight was started for.
+    signin_row: Option<String>,
+    /// Pending revokes of sign-ins in flight (their tokens are not yet accounts): the revoker leaves them alone.
+    signin_revokes: std::collections::HashSet<String>,
+    /// Revokes that could not be put in the keychain (Linux without a secret service): retried while the app runs.
+    mem_revokes: Vec<(PendingRevoke, String)>,
 }
 
 type Shell = Arc<Mutex<Shared>>;
@@ -58,6 +79,47 @@ fn store() -> Arc<dyn SecretStore> {
 
 fn save(s: &Shared) {
     let _ = s.settings.save(&s.settings_path);
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Random local id for an account or a pending revoke.
+fn new_id() -> String {
+    crate::oidc::random_token()[..16].to_string()
+}
+
+const MUST_UPDATE_TEXT: &str =
+    "KeyConnect must be updated before it can talk to your server. The update installs by itself, or download it from the Desktop app page.";
+const SIGN_IN_FAILED: &str = "Sign-in did not finish: the server did not answer. Try again.";
+
+/// One account row for the view (desktop-client "Account list in Settings").
+#[derive(Serialize)]
+struct AccountRow {
+    id: String,
+    name: Option<String>,
+    host: String,
+    active: bool,
+    ended: bool,
+}
+
+fn rows(s: &Shared, server: Option<&str>) -> Vec<AccountRow> {
+    s.settings
+        .ordered()
+        .into_iter()
+        .filter(|(_, a)| server.is_none_or(|sv| a.server == sv))
+        .map(|(id, a)| AccountRow {
+            id: id.clone(),
+            name: a.name.clone(),
+            host: address::host(&a.server),
+            active: s.conn.as_ref().is_some_and(|c| &c.account == id),
+            ended: a.ended,
+        })
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -81,12 +143,16 @@ struct Status {
     autostart: bool,
     pending_link: Option<Value>,
     placed: Placed,
+    accounts: Vec<AccountRow>,
+}
+
+/// Server the sign-in screens show: the one chosen for the next sign-in, else the active (else last used) one.
+fn shown_server(s: &Shared) -> Option<String> {
+    s.target.clone().or_else(|| s.settings.server.clone())
 }
 
 fn status_of(app: &AppHandle, s: &Shared) -> Status {
-    let host = s
-        .settings
-        .server
+    let host = shown_server(s)
         .as_deref()
         .map(address::host)
         .unwrap_or_default();
@@ -101,12 +167,16 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
             s.conn.as_ref().map(|c| c.server.as_str()),
             &s.settings.used_servers,
         );
+        let accounts = rows(s, Some(server));
         match next {
             deeplink::Next::Switch(h) => {
-                json!({"kind": "switch", "host": h, "text": format!("Switch to {h}?")})
+                json!({"kind": "switch", "host": h, "text": format!("Switch to {h}?"), "accounts": accounts})
             }
             deeplink::Next::Confirm(h) => {
-                json!({"kind": "confirm", "host": h, "text": format!("Connect to {h}?")})
+                json!({"kind": "confirm", "host": h, "text": format!("Connect to {h}?"), "accounts": accounts})
+            }
+            deeplink::Next::Connect if accounts.len() > 1 => {
+                json!({"kind": "pick", "host": address::host(server), "text": format!("Switch to {}?", address::host(server)), "accounts": accounts})
             }
             _ => Value::Null,
         }
@@ -115,7 +185,7 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
         setup: needs_setup(s),
         signed_in: s.conn.is_some(),
         onboarded: s.settings.onboarded,
-        server: s.settings.server.clone(),
+        server: shown_server(s),
         footer_text: events::footer_text(footer, &host),
         host,
         footer,
@@ -133,6 +203,7 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         pending_link,
         placed: base_look(),
+        accounts: rows(s, None),
     }
 }
 
@@ -524,80 +595,166 @@ fn on_menu(app: &AppHandle, id: &str) {
 
 /* ---------- connection lifecycle ---------- */
 
-/// Build the connection from the remembered server and keychain token (app start).
+/// Serialises everything that creates, replaces or removes an account's connection (switch, sign-in result,
+/// sign out, remove, a notification action building one), so one account never gets two `Tokens` on its keychain
+/// entry and `active` always matches the live connection (desktop-remember-servers design 2).
+static ACCOUNTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Connection generation: events of a replaced connection (even of the same account) are recognised and dropped.
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// App start: convert an older version's sign-in, drop orphaned pending revokes, start the revoker, resume the
+/// active account.
 async fn resume(app: &AppHandle) {
     let shell = app.state::<Shell>().inner().clone();
-    let (server, remembered) = {
+    {
+        let mut s = shell.lock().await;
+        let path = s.settings_path.clone();
+        let store = store();
+        s.settings
+            .migrate(&*store, &mut new_id, &mut |st: &Settings| {
+                st.save(&path).is_ok()
+            });
+        s.settings.drop_orphan_revokes(&*store);
+        s.settings.mark_missing_ended(&*store);
+        if s.settings.unreadable {
+            s.notices.push(SETTINGS_UNREADABLE.into());
+            s.settings.unreadable = false;
+        }
+        if s.settings.accounts_v == 0 && s.settings.server.is_some() {
+            // The conversion waits for a readable keychain (Migration Plan step 5).
+            s.notices.push(tokens::KEYCHAIN_UNREADABLE.into());
+        }
+        save(&s);
+    }
+    start_revoker(app);
+    let active = shell.lock().await.settings.active.clone();
+    if let Some(id) = active {
+        if let Err(e) = connect_account(app, &id).await {
+            if e != "signin" {
+                shell.lock().await.notices.push(e);
+            }
+            push_status(app).await;
+        }
+    }
+}
+
+/// The connection of account `id`: this run's (pool), else its stored session resumed and pooled. Callers hold
+/// `ACCOUNTS`. `Err("signin")`: no usable stored session (the row shows "Sign in"); other errors are texts.
+async fn account_conn(app: &AppHandle, id: &str) -> Result<Conn, String> {
+    let shell = app.state::<Shell>().inner().clone();
+    let (acc, pooled) = {
         let s = shell.lock().await;
-        (s.settings.server.clone(), s.settings.remembered_config())
+        let acc = s.settings.accounts.get(id).cloned().ok_or("signin")?;
+        (acc, s.pool.get(id).cloned())
     };
-    let Some(server) = server else {
-        return;
-    };
-    let r = match session::resume(&server, remembered, store()).await {
-        session::ResumeOutcome::Resumed(r) => r,
+    if let Some(c) = pooled {
+        return Ok(c);
+    }
+    let remembered = acc.issuer.clone().zip(acc.client_id.clone());
+    match session::resume(&acc.server, &refresh_key(id), remembered, store()).await {
+        session::ResumeOutcome::Resumed(r) => {
+            let conn = Conn {
+                account: id.into(),
+                gen: 0,
+                server: acc.server.clone(),
+                api: r.conn.api,
+                must_update: r.must_update,
+                features: r.features,
+            };
+            let mut s = shell.lock().await;
+            if let Some(cfg) = &r.remember {
+                s.settings
+                    .remember_config(id, &cfg.issuer, &cfg.desktop_client_id);
+                save(&s);
+            }
+            s.pool.insert(id.into(), conn.clone());
+            Ok(conn)
+        }
         session::ResumeOutcome::NeedsSignIn {
             keychain_unreadable,
         } => {
-            if keychain_unreadable {
-                shell
-                    .lock()
-                    .await
-                    .notices
-                    .push(tokens::KEYCHAIN_UNREADABLE.into());
-                push_status(app).await;
+            let mut s = shell.lock().await;
+            // "Sign in" only when no token is stored (not for a locked keychain or an unreachable server).
+            if matches!(store().get(&refresh_key(id)), Ok(None)) {
+                s.settings.mark_ended(id);
+                save(&s);
             }
-            return;
+            if keychain_unreadable {
+                s.notices.push(tokens::KEYCHAIN_UNREADABLE.into());
+            }
+            Err("signin".into())
         }
-        session::ResumeOutcome::Mismatch => {
-            shell
-                .lock()
-                .await
-                .notices
-                .push(config::VERSION_MISMATCH.into());
-            push_status(app).await;
-            return;
-        }
-    };
-    if let Some(cfg) = &r.remember {
-        remember_server(app, &server, cfg).await;
+        session::ResumeOutcome::Mismatch => Err(config::VERSION_MISMATCH.into()),
     }
-    attach(
-        app,
-        Conn {
-            server,
-            api: r.conn.api,
-            must_update: r.must_update,
-            features: r.features,
-        },
-    )
-    .await;
 }
 
-/// Remember `server`'s checked issuer and client id under a fresh lock, only if the server did not change
-/// meanwhile (a link can change it during a minutes-long browser sign-in).
-async fn remember_server(app: &AppHandle, server: &str, cfg: &crate::api::PublicConfig) {
+/// Switch to (or start on) account `id` (desktop-client "Switch between accounts", "A failed switch keeps the
+/// current account"): its session must refresh before it becomes active; a refused session marks the row "Sign
+/// in" and keeps the current account; an unreachable server with valid remembered values still switches.
+async fn connect_account(app: &AppHandle, id: &str) -> Result<(), String> {
+    let _one = ACCOUNTS.lock().await;
+    connect_locked(app, id).await
+}
+
+async fn connect_locked(app: &AppHandle, id: &str) -> Result<(), String> {
     let shell = app.state::<Shell>().inner().clone();
-    let mut s = shell.lock().await;
-    if s.settings.server.as_deref() == Some(server) {
-        s.settings
-            .remember(server, &cfg.issuer, &cfg.desktop_client_id);
+    // While the chosen account resumes, the current one's events only move its cursor (no notification for an
+    // account being left); its end-of-session events still count.
+    shell.lock().await.switching = true;
+    let checked = check_account(app, id).await;
+    shell.lock().await.switching = false;
+    let conn = checked?;
+    {
+        let mut s = shell.lock().await;
+        if !s.settings.accounts.contains_key(id) {
+            return Err("signin".into());
+        }
+        s.settings.activate(id, now());
+        s.target = None;
         save(&s);
     }
+    attach(app, conn).await;
+    Ok(())
 }
 
-/// Make `conn` current: start the event stream, load asks and notification switches, check for updates.
-async fn attach(app: &AppHandle, conn: Conn) {
+/// The chosen account's connection, its session refreshed (a switch costs one refresh, design 3).
+async fn check_account(app: &AppHandle, id: &str) -> Result<Conn, String> {
     let shell = app.state::<Shell>().inner().clone();
+    let conn = account_conn(app, id).await?;
+    if conn.must_update {
+        return Err(MUST_UPDATE_TEXT.into());
+    }
+    if let Err(ApiError::SignedOut) = conn.api.bearer().await {
+        let mut s = shell.lock().await;
+        s.pool.remove(id);
+        s.settings.mark_ended(id);
+        save(&s);
+        return Err("signin".into());
+    }
+    Ok(conn)
+}
+
+/// Make `conn` current: start the event stream (tagged with its account and a new generation), load asks and
+/// notification switches, check for updates.
+async fn attach(app: &AppHandle, mut conn: Conn) {
+    let shell = app.state::<Shell>().inner().clone();
+    conn.gen = GENERATION.fetch_add(1, Ordering::SeqCst);
     let api = conn.api.clone();
+    let (account, gen) = (conn.account.clone(), conn.gen);
     let last_id = {
         let mut s = shell.lock().await;
         if let Some(t) = s.events_task.take() {
             t.abort();
         }
+        s.pool.insert(account.clone(), conn.clone());
         s.conn = Some(conn);
         s.footer = Some(Footer::Reconnecting);
-        s.settings.last_event_id
+        s.waiting = 0;
+        s.settings
+            .accounts
+            .get(&account)
+            .map(|a| a.last_event_id)
+            .unwrap_or_default()
     };
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let task = tauri::async_runtime::spawn(events::run(
@@ -611,31 +768,102 @@ async fn attach(app: &AppHandle, conn: Conn) {
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         while let Some(out) = rx.recv().await {
-            on_event(&app2, out).await;
+            on_event(&app2, &account, gen, out).await;
         }
     });
     reload(app).await;
-    check_updates(app).await;
+    // Off the caller's path: an update download must not hold `ACCOUNTS` (sign out, switches wait on it).
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { check_updates(&app).await });
 }
 
 /// Asks count (tray) and notification switches; the view reloads its own data on `kc://refresh`.
 async fn reload(app: &AppHandle) {
     let shell = app.state::<Shell>().inner().clone();
-    let Some(api) = shell.lock().await.conn.as_ref().map(|c| c.api.clone()) else {
+    let Some((api, account, gen)) = shell
+        .lock()
+        .await
+        .conn
+        .as_ref()
+        .map(|c| (c.api.clone(), c.account.clone(), c.gen))
+    else {
         return;
     };
     if let Ok(asks) = api.asks().await {
         shell.lock().await.waiting = asks.incoming.iter().filter(|a| a.status == "open").count();
     }
     if let Ok(me) = api.me().await {
-        shell.lock().await.prefs = notify::Prefs::from(&me.notifications);
+        let learn = {
+            let mut s = shell.lock().await;
+            s.prefs = notify::Prefs::from(&me.notifications);
+            // An account converted from an older version learns who it is here (only for the connection the answer
+            // came from: a switch may have happened meanwhile).
+            is_current(&s, gen)
+                && s.settings.accounts.get(&account).is_some_and(|a| {
+                    a.user_id.as_deref() != Some(me.user_id.as_str())
+                        || a.name.as_deref() != Some(me.name.as_str())
+                })
+        };
+        if learn {
+            // Off this path (`reload` runs inside `attach`, which may hold `ACCOUNTS`). A second row of the same
+            // person merges into this one: its revoke is queued before the settings without it are saved.
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _one = ACCOUNTS.lock().await;
+                let shell = app.state::<Shell>().inner().clone();
+                let dup = {
+                    let s = shell.lock().await;
+                    let server = s.settings.accounts.get(&account).map(|a| a.server.clone());
+                    s.settings
+                        .accounts
+                        .iter()
+                        .find(|(k, a)| {
+                            **k != account
+                                && Some(&a.server) == server.as_ref()
+                                && a.user_id.as_deref() == Some(me.user_id.as_str())
+                        })
+                        .map(|(k, a)| (k.clone(), a.clone()))
+                };
+                let queued = match &dup {
+                    Some((m, acc)) => retire(&app, m, acc).await,
+                    None => true,
+                };
+                {
+                    let mut s = shell.lock().await;
+                    s.settings.learn_identity(&account, &me.user_id, &me.name);
+                    save(&s);
+                }
+                if let Some((m, _)) = dup {
+                    drop_entry(&m, queued);
+                }
+                push_status(&app).await;
+            });
+        }
     }
     let _ = app.emit("kc://refresh", ());
     push_status(app).await;
 }
 
-async fn on_event(app: &AppHandle, out: Out) {
+fn is_current(s: &Shared, gen: u64) -> bool {
+    s.conn.as_ref().is_some_and(|c| c.gen == gen)
+}
+
+/// An event of a connection's stream: its account's cursor always moves; everything else only while that very
+/// connection is the active one (desktop-client "Only the active account is live").
+async fn on_event(app: &AppHandle, account: &str, gen: u64, out: Out) {
     let shell = app.state::<Shell>().inner().clone();
+    if let Out::Event(ev) = &out {
+        let mut s = shell.lock().await;
+        s.settings.on_event(account, ev.id);
+        save(&s);
+    }
+    {
+        let s = shell.lock().await;
+        let quiet = s.switching && matches!(out, Out::Event(_) | Out::Footer(_) | Out::Resync);
+        if !is_current(&s, gen) || quiet {
+            return;
+        }
+    }
     match out {
         Out::Footer(f) => {
             shell.lock().await.footer = Some(f);
@@ -643,7 +871,7 @@ async fn on_event(app: &AppHandle, out: Out) {
         }
         Out::Resync => reload(app).await,
         Out::SignedOut => {
-            forget_session(app).await;
+            forget_session(app, gen).await;
         }
         Out::MustUpdate => {
             if let Some(c) = shell.lock().await.conn.as_mut() {
@@ -652,14 +880,9 @@ async fn on_event(app: &AppHandle, out: Out) {
             push_status(app).await;
         }
         Out::Event(ev) => {
-            {
-                let mut s = shell.lock().await;
-                s.settings.last_event_id = ev.id;
-                save(&s);
-            }
             let prefs = shell.lock().await.prefs.clone();
             if notify::should_notify(&prefs, &ev.type_) {
-                raise_notification(app, &ev);
+                raise_notification(app, account, &ev);
             }
             let _ = app.emit(
                 "kc://event",
@@ -675,30 +898,181 @@ async fn on_event(app: &AppHandle, out: Out) {
     }
 }
 
-/// Session gone (revoked, refresh refused): forget tokens, show the sign-in step.
-async fn forget_session(app: &AppHandle) {
+/// The active connection's session is gone (revoked, refresh refused): forget its token, keep the account showing
+/// "Sign in", show the signed-out screen. A replaced connection (other generation) changes nothing.
+async fn forget_session(app: &AppHandle, gen: u64) {
+    let _one = ACCOUNTS.lock().await;
     let shell = app.state::<Shell>().inner().clone();
-    {
+    let tokens = {
         let mut s = shell.lock().await;
+        if !is_current(&s, gen) {
+            return;
+        }
         if let Some(t) = s.events_task.take() {
             t.abort();
         }
-        if let Some(c) = s.conn.take() {
-            if let Some(t) = c.api.tokens() {
-                t.forget().await;
-            }
-        }
+        let c = s.conn.take().expect("current");
         s.footer = None;
         s.waiting = 0;
+        s.settings
+            .accounts
+            .get(&c.account)
+            .cloned()
+            .map(|a| (c.account, a))
+    };
+    // A 401 may come from the server while the Keycloak session lives on: revoke it rather than drop it.
+    if let Some((id, acc)) = tokens {
+        let queued = retire(app, &id, &acc).await;
+        {
+            let mut s = shell.lock().await;
+            s.settings.mark_ended(&id);
+            save(&s);
+        }
+        drop_entry(&id, queued);
     }
     push_status(app).await;
     let _ = app.emit("kc://go", "signin");
     show_placed(app).await;
 }
 
+/// Revoke account `id`'s session (it was replaced, merged or signed out): its `Tokens` stops and its token goes to
+/// a pending revoke with its own issuer (design 5 order); the caller saves the settings without the account, then
+/// calls `drop_entry`. True when the revoke is stored (or there was nothing to revoke). Callers hold `ACCOUNTS`.
+async fn retire(app: &AppHandle, id: &str, acc: &crate::settings::Account) -> bool {
+    let pooled = {
+        let shell = app.state::<Shell>().inner().clone();
+        let mut s = shell.lock().await;
+        s.pool.remove(id).and_then(|c| c.api.tokens().cloned())
+    };
+    let token = match &pooled {
+        Some(t) => t.detach().await,
+        None => None,
+    }
+    .map(|t| Ok(Some(t)))
+    .unwrap_or_else(|| store().get(&refresh_key(id)));
+    let token = match token {
+        Ok(t) => t,
+        Err(_) => return false, // keychain unreadable: keep the entry, a later start can still revoke it
+    };
+    match token {
+        Some(t) => {
+            revoke_later_quiet(
+                app,
+                &acc.server,
+                acc.issuer.as_deref().unwrap_or_default(),
+                acc.client_id.as_deref().unwrap_or_default(),
+                t,
+            )
+            .await
+        }
+        None => true,
+    }
+}
+
+/// Last step of retiring account `id` (after the settings without it are saved): its keychain entry goes, unless
+/// its revoke could not be stored (then the entry is the copy a later start can still revoke).
+fn drop_entry(id: &str, queued: bool) {
+    if queued {
+        let _ = store().delete(&refresh_key(id));
+    }
+}
+
+/* ---------- pending revokes (desktop-client "Sign out while offline", design.md decision 5) ---------- */
+
+const REVOKE_GIVE_UP: i64 = 30 * 24 * 3600;
+static REVOKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Queue a revoke of `refresh` (keychain, else memory while the app runs); the revoker runs it.
+async fn revoke_later_quiet(
+    app: &AppHandle,
+    server: &str,
+    issuer: &str,
+    client_id: &str,
+    refresh: String,
+) -> bool {
+    let shell = app.state::<Shell>().inner().clone();
+    {
+        let mut s = shell.lock().await;
+        let path = s.settings_path.clone();
+        let queued = s.settings.queue_revoke(
+            &*store(),
+            server,
+            issuer,
+            client_id,
+            &refresh,
+            now(),
+            &mut new_id,
+            &mut |st: &Settings| st.save(&path).is_ok(),
+        );
+        if queued.is_none() {
+            let p = PendingRevoke {
+                server: server.into(),
+                issuer: issuer.into(),
+                client_id: client_id.into(),
+                since: now(),
+            };
+            s.mem_revokes.push((p, refresh));
+            return false;
+        }
+    }
+    true
+}
+
+/// One pass over every pending revoke.
+async fn revoke_pass(app: &AppHandle) {
+    let _one = REVOKING.lock().await;
+    let shell = app.state::<Shell>().inner().clone();
+    let (pending, mem, skip) = {
+        let mut s = shell.lock().await;
+        (
+            s.settings.pending_revokes.clone(),
+            std::mem::take(&mut s.mem_revokes),
+            s.signin_revokes.clone(),
+        )
+    };
+    let store = store();
+    for (r, p) in pending {
+        if skip.contains(&r) {
+            continue;
+        }
+        let done = if now() - p.since > REVOKE_GIVE_UP {
+            let _ = store.delete(&revoke_key(&r));
+            true
+        } else {
+            session::revoke_pending(&p, store.clone(), &revoke_key(&r)).await
+        };
+        if done {
+            let mut s = shell.lock().await;
+            s.settings.pending_revokes.remove(&r);
+            save(&s);
+        }
+    }
+    let mut keep = Vec::new();
+    for (p, refresh) in mem {
+        let m: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
+        let _ = m.set("t", &refresh);
+        if !session::revoke_pending(&p, m.clone(), "t").await {
+            let refresh = m.get("t").ok().flatten().unwrap_or(refresh);
+            keep.push((p, refresh));
+        }
+    }
+    shell.lock().await.mem_revokes.extend(keep);
+}
+
+/// Background retries: at start and every minute.
+fn start_revoker(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            revoke_pass(&app).await;
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+    });
+}
+
 /* ---------- notifications ---------- */
 
-fn raise_notification(app: &AppHandle, ev: &crate::api::EventOut) {
+fn raise_notification(app: &AppHandle, account: &str, ev: &crate::api::EventOut) {
     let d = &ev.data;
     let name = |k: &str| {
         d.get(k)
@@ -777,7 +1151,8 @@ fn raise_notification(app: &AppHandle, ev: &crate::api::EventOut) {
         }
         _ => return,
     };
-    let _ = b.show();
+    // Actions answer with this account's token on its own server, also after a switch.
+    let _ = b.extra("account", account.to_string()).show();
 }
 
 fn register_notification_actions(app: &AppHandle) {
@@ -936,7 +1311,8 @@ async fn status(app: AppHandle, shell: State<'_, Shell>) -> Result<Status, ()> {
     Ok(status_of(&app, &*shell.lock().await))
 }
 
-/// Typed address or confirmed link: normalise, read and check `/api/public/config`.
+/// Typed address or confirmed link: normalise, read and check `/api/public/config`. Nothing is stored: the server
+/// is kept in memory for the next sign-in and stored on its account only when that sign-in counts.
 #[tauri::command]
 async fn check_server(
     app: AppHandle,
@@ -949,33 +1325,48 @@ async fn check_server(
         ConnectError::Unusable => config::SERVER_UNUSABLE.to_string(),
         ConnectError::Mismatch => config::VERSION_MISMATCH.to_string(),
     })?;
-    let mut s = shell.lock().await;
-    s.settings
-        .remember(&server, &d.config.issuer, &d.config.desktop_client_id);
-    save(&s);
-    drop(s);
+    shell.lock().await.target = Some(server.clone());
     push_status(&app).await;
     Ok(json!({"server": server, "host": address::host(&server), "must_update": d.must_update}))
 }
 
+/// Browser sign-in. `account`: a row showing "Sign in"; `address`: Add account on another server ("Other server");
+/// neither: the server chosen for the next sign-in, else the active (else last used) one. `fresh` asks Keycloak for
+/// a login even when the browser is signed in (Add account, rows).
 #[tauri::command]
 async fn sign_in(
     app: AppHandle,
     shell: State<'_, Shell>,
     fresh: Option<bool>,
+    account: Option<String>,
+    address: Option<String>,
 ) -> Result<(), String> {
     let (server, label) = {
         let s = shell.lock().await;
+        let server = match (&account, &address) {
+            (Some(id), _) => s.settings.accounts.get(id).map(|a| a.server.clone()),
+            (None, Some(a)) => Some(
+                address::normalise(a)
+                    .map_err(|_| "Enter the https address of your KeyConnect server".to_string())?,
+            ),
+            (None, None) => s
+                .target_account
+                .as_ref()
+                .and_then(|id| s.settings.accounts.get(id))
+                .map(|a| a.server.clone())
+                .or_else(|| shown_server(&s)),
+        };
         (
-            s.settings.server.clone(),
+            server,
             device::effective_label(s.settings.device_label.as_deref(), &device::os_name()),
         )
     };
     let server = server.ok_or("No server")?;
     let _flow = BrowserFlow::start(&app);
-    let d = session::discover(&server)
-        .await
-        .map_err(|_| config::SERVER_UNUSABLE.to_string())?;
+    let d = session::discover(&server).await.map_err(|e| match e {
+        ConnectError::Unusable => config::SERVER_UNUSABLE.to_string(),
+        ConnectError::Mismatch => config::VERSION_MISMATCH.to_string(),
+    })?;
     let opener = app.clone();
     // The popover would cover the browser's sign-in page: it hides once the browser opens (the view and its state stay)
     // and `BrowserFlow`'s drop brings it back when the sign-in ends.
@@ -987,35 +1378,187 @@ async fn sign_in(
         dismiss(&opener);
         Ok(())
     };
-    let store = store();
-    let task = tokio::spawn({
-        let server = server.clone();
-        let cfg = d.config.clone();
-        let fresh = fresh.unwrap_or(false);
-        async move { session::sign_in(&server, &cfg, store, &label, fresh, open).await }
-    });
-    shell.lock().await.signin_task = Some(task.abort_handle());
-    let res = task.await.map_err(|_| "Sign-in cancelled".to_string())?;
-    let c = res.map_err(|e| match e {
-        SignInError::Port(p) => p.to_string(),
-        SignInError::Refused => "Sign-in was refused".into(),
-        SignInError::Browser(_) | SignInError::Network(_) => login::COULD_NOT_START.into(),
-    })?;
-    if !c.tokens.remembered() {
-        shell
-            .lock()
-            .await
-            .notices
-            .push(tokens::NOT_REMEMBERED.into());
+    // A link's account showing "Sign in" is the row this sign-in fills (desktop-client "A failed switch keeps the
+    // current account").
+    let row = match (&account, &address) {
+        (None, None) => shell.lock().await.target_account.clone(),
+        _ => None,
+    };
+    let account = account.or(row.clone());
+    // One sign-in at a time: a new one cancels the one waiting in the browser.
+    if let Some(t) = shell.lock().await.signin_task.take() {
+        t.abort();
     }
-    remember_server(&app, &server, &d.config).await;
+    // The new token is a pending revoke until the sign-in counts (design.md decision 2).
+    let r = new_id();
     {
         let mut s = shell.lock().await;
-        s.settings.signed_in();
+        s.settings.pending_revokes.insert(
+            r.clone(),
+            PendingRevoke {
+                server: server.clone(),
+                issuer: d.config.issuer.clone(),
+                client_id: d.config.desktop_client_id.clone(),
+                since: now(),
+            },
+        );
+        s.signin_revokes.insert(r.clone());
         save(&s);
     }
-    if let Some(old) = c.replaced {
-        session::retry_revoke(c.tokens.oidc().clone(), old, Duration::from_secs(60));
+    let store = store();
+    let task = tokio::spawn({
+        let (server, cfg, store, key) = (
+            server.clone(),
+            d.config.clone(),
+            store.clone(),
+            revoke_key(&r),
+        );
+        let fresh = fresh.unwrap_or(false) || account.is_some() || row.is_some();
+        async move { session::sign_in(&server, &cfg, store, &key, &label, fresh, open).await }
+    });
+    {
+        let mut s = shell.lock().await;
+        s.signin_task = Some(task.abort_handle());
+        s.signin_row = account.clone();
+    }
+    let res = task.await;
+    let fail = |msg: String| async {
+        // Nothing stored: drop the record; a stored token stays queued and the revoker revokes it.
+        {
+            let mut s = shell.lock().await;
+            s.signin_revokes.remove(&r);
+            if matches!(store.get(&revoke_key(&r)), Ok(None)) {
+                s.settings.pending_revokes.remove(&r);
+            }
+            // A server typed for this sign-in ("Other server") is not kept; a link's or the wizard's stays for
+            // the next try.
+            if address.is_some() {
+                s.target = None;
+            }
+            save(&s);
+        }
+        revoke_pass(&app).await;
+        Err(msg)
+    };
+    let si = match res {
+        Err(_) => return fail("Sign-in cancelled".into()).await,
+        Ok(Err(e)) => {
+            return fail(match e {
+                SignInError::Port(p) => p.to_string(),
+                SignInError::Refused => "Sign-in was refused".into(),
+                SignInError::Browser(_) | SignInError::Network(_) => login::COULD_NOT_START.into(),
+            })
+            .await
+        }
+        Ok(Ok(si)) => si,
+    };
+    let me = match si.me {
+        Ok(me) => me,
+        Err(e) => {
+            if !si.conn.tokens.remembered() {
+                if let Some(t) = si.conn.tokens.forget().await {
+                    revoke_later_quiet(
+                        &app,
+                        &server,
+                        &d.config.issuer,
+                        &d.config.desktop_client_id,
+                        t,
+                    )
+                    .await;
+                }
+            }
+            let msg = if matches!(e, ApiError::MustUpdate) {
+                MUST_UPDATE_TEXT
+            } else {
+                SIGN_IN_FAILED
+            };
+            return fail(msg.into()).await;
+        }
+    };
+    let c = si.conn;
+    // The sign-in counts: store it on its account (desktop-client "A new sign-in replaces the stored session").
+    let _one = ACCOUNTS.lock().await;
+    let fresh_id = new_id();
+    let mut id_once = || fresh_id.clone();
+    // Which accounts this sign-in replaces (a dry run): their revokes are queued, with their own server values,
+    // before the settings without them are saved (design 5 order).
+    let (preview, replaced) = {
+        let s = shell.lock().await;
+        let before = s.settings.accounts.clone();
+        let mut probe = s.settings.clone();
+        let up = probe.upsert_account(
+            &server,
+            &d.config.issuer,
+            &d.config.desktop_client_id,
+            &me.user_id,
+            &me.name,
+            account.as_deref(),
+            now(),
+            &mut id_once,
+        );
+        let mut replaced = Vec::new();
+        for id in up
+            .existed
+            .then(|| up.id.clone())
+            .into_iter()
+            .chain(up.merged.clone())
+        {
+            if let Some(a) = before.get(&id) {
+                replaced.push((id, a.clone()));
+            }
+        }
+        (up, replaced)
+    };
+    {
+        // The live connection of the replaced account stops now: its stream must not act on the new session.
+        let mut s = shell.lock().await;
+        if s.conn.as_ref().is_some_and(|c| c.account == preview.id) {
+            if let Some(t) = s.events_task.take() {
+                t.abort();
+            }
+            s.conn = None;
+        }
+    }
+    let mut queued = Vec::new();
+    for (id, acc) in &replaced {
+        queued.push((id.clone(), retire(&app, id, acc).await));
+    }
+    let up = {
+        let mut s = shell.lock().await;
+        let up = s.settings.upsert_account(
+            &server,
+            &d.config.issuer,
+            &d.config.desktop_client_id,
+            &me.user_id,
+            &me.name,
+            account.as_deref(),
+            now(),
+            &mut id_once,
+        );
+        s.settings.signed_in();
+        save(&s);
+        up
+    };
+    for (id, q) in queued {
+        // The replaced account's own entry is overwritten by `rekey` below; a merged row's goes.
+        if id != up.id {
+            drop_entry(&id, q);
+        }
+    }
+    if !c.tokens.rekey(&refresh_key(&up.id)).await {
+        // Not stored: the replaced token must not stay under the account's entry (its revoke is queued).
+        let _ = store.delete(&refresh_key(&up.id));
+    }
+    {
+        let mut s = shell.lock().await;
+        s.settings.pending_revokes.remove(&r);
+        s.signin_revokes.remove(&r);
+        s.target = None;
+        s.target_account = None;
+        if !c.tokens.remembered() {
+            s.notices.push(tokens::NOT_REMEMBERED.into());
+        }
+        save(&s);
     }
     if d.must_update {
         c.api.set_must_update();
@@ -1023,6 +1566,8 @@ async fn sign_in(
     attach(
         &app,
         Conn {
+            account: up.id,
+            gen: 0,
             server,
             api: c.api,
             must_update: d.must_update,
@@ -1030,6 +1575,68 @@ async fn sign_in(
         },
     )
     .await;
+    Ok(())
+}
+
+/// Tap on an account row: switch to it. `{"signin": true}`: its stored session is gone, the view starts its
+/// sign-in; an error text: the account cannot be used now (version mismatch), the current one stays.
+#[tauri::command]
+async fn switch_account(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    id: String,
+) -> Result<Value, String> {
+    if shell
+        .lock()
+        .await
+        .conn
+        .as_ref()
+        .is_some_and(|c| c.account == id)
+    {
+        return Ok(json!({"ok": true}));
+    }
+    let r = connect_account(&app, &id).await;
+    push_status(&app).await;
+    match r {
+        Ok(()) => Ok(json!({"ok": true})),
+        Err(e) if e == "signin" => Ok(json!({"signin": true})),
+        Err(e) => Err(e),
+    }
+}
+
+/// "Remove account" for a row showing "Sign in" (desktop-client "Remove an account that cannot sign in"): its
+/// sign-in in the browser is cancelled and the row leaves at once.
+#[tauri::command]
+async fn remove_account(app: AppHandle, shell: State<'_, Shell>, id: String) -> Result<(), String> {
+    let _one = ACCOUNTS.lock().await;
+    let acc = {
+        let s = shell.lock().await;
+        match s.settings.accounts.get(&id) {
+            None => return Ok(()),
+            Some(a) if !a.ended || s.conn.as_ref().is_some_and(|c| c.account == id) => {
+                return Err("Switch to it and sign out instead".into())
+            }
+            Some(a) => a.clone(),
+        }
+    };
+    // Its own sign-in in the browser (if any) is cancelled, not another row's.
+    {
+        let mut s = shell.lock().await;
+        if s.signin_row.as_deref() == Some(id.as_str()) {
+            if let Some(t) = s.signin_task.take() {
+                t.abort();
+            }
+        }
+    }
+    // Such a row holds no token; one still in the keychain (it was unreadable before) is revoked to be safe.
+    let queued = retire(&app, &id, &acc).await;
+    {
+        let mut s = shell.lock().await;
+        s.settings.remove_account(&id);
+        save(&s);
+    }
+    drop_entry(&id, queued);
+    push_status(&app).await;
     Ok(())
 }
 
@@ -1063,30 +1670,64 @@ async fn rerun_setup(app: AppHandle, shell: State<'_, Shell>) -> Result<(), ()> 
     {
         let mut s = shell.lock().await;
         s.settings.setup_done = false;
+        s.target = None;
+        s.target_account = None;
         save(&s);
     }
     push_status(&app).await;
     Ok(())
 }
 
+/// Sign out of the active account: it leaves the list; its session is revoked now or, offline, later (also after a
+/// restart). Other accounts keep their sessions (desktop-client "Settings without keys or admin", "Sign out while
+/// offline").
 #[tauri::command]
-async fn sign_out(app: AppHandle, shell: State<'_, Shell>) -> Result<(), ()> {
-    let conn = {
-        let mut s = shell.lock().await;
-        if let Some(t) = s.events_task.take() {
-            t.abort();
+async fn sign_out(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    account: Option<String>,
+) -> Result<(), ()> {
+    {
+        let _one = ACCOUNTS.lock().await;
+        let gone = {
+            let mut s = shell.lock().await;
+            // The account the user saw: after a switch that finished meanwhile, nothing is signed out.
+            if account.is_some() && s.conn.as_ref().map(|c| &c.account) != account.as_ref() {
+                drop(s);
+                push_status(&app).await;
+                return Ok(());
+            }
+            if let Some(t) = s.events_task.take() {
+                t.abort();
+            }
+            s.footer = None;
+            s.waiting = 0;
+            let conn = s.conn.take();
+            conn.and_then(|c| {
+                s.settings
+                    .accounts
+                    .get(&c.account)
+                    .cloned()
+                    .map(|a| (c.account, a))
+            })
+        };
+        if let Some((id, acc)) = gone {
+            // Order (design 5): stop the session, queue its revoke, then remove the account and its entry.
+            let queued = retire(&app, &id, &acc).await;
+            {
+                let mut s = shell.lock().await;
+                s.settings.remove_account(&id);
+                s.settings.signed_out();
+                s.target = None;
+                s.target_account = None;
+                save(&s);
+            }
+            drop_entry(&id, queued);
         }
-        s.settings.signed_out();
-        s.footer = None;
-        s.waiting = 0;
-        save(&s);
-        s.conn.take()
-    };
-    push_status(&app).await;
-    if let Some(c) = conn {
-        // Tokens are forgotten at once; the revoke retries in the background while offline.
-        let _ = session::sign_out(c.api, Duration::from_secs(60)).await;
     }
+    push_status(&app).await;
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move { revoke_pass(&app2).await });
     Ok(())
 }
 
@@ -1197,30 +1838,56 @@ async fn dismiss_notice(app: AppHandle, shell: State<'_, Shell>, text: String) -
     Ok(())
 }
 
-/// Answer to "Connect to <host>?" / "Switch to <host>?". No: nothing changes and the host is never contacted.
+/// Answer to "Connect to <host>?" / "Switch to <host>?" (desktop-client "Switching to another server"). No: nothing
+/// changes and the host is never contacted. Yes with `account` (or the only account there): switch to it;
+/// otherwise `{"signin": server}`: the view starts the sign-in there, the current account stays active meanwhile.
 #[tauri::command]
-async fn answer_link(app: AppHandle, shell: State<'_, Shell>, yes: bool) -> Result<(), ()> {
-    let Some(server) = shell.lock().await.pending_link.take() else {
-        return Ok(());
+async fn answer_link(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    yes: bool,
+    account: Option<String>,
+) -> Result<Value, String> {
+    let pending = shell.lock().await.pending_link.take();
+    let Some(server) = pending else {
+        push_status(&app).await;
+        return Ok(json!({}));
     };
-    if yes {
-        let switching = shell.lock().await.conn.is_some();
-        if switching {
-            sign_out(app.clone(), shell.clone()).await?;
-        }
-        {
+    if !yes {
+        push_status(&app).await;
+        return Ok(json!({}));
+    }
+    let (pick, signed_in) = {
+        let s = shell.lock().await;
+        let on: Vec<String> = s
+            .settings
+            .ordered()
+            .into_iter()
+            .filter(|(_, a)| a.server == server)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let pick = account
+            .filter(|a| on.contains(a))
+            .or_else(|| (on.len() == 1).then(|| on[0].clone()));
+        (pick, s.conn.is_some())
+    };
+    if let Some(id) = pick {
+        let r = switch_account(app, shell.clone(), id.clone()).await?;
+        if r.get("signin").is_some() {
+            // Its session is gone: the view starts that row's sign-in on that server.
             let mut s = shell.lock().await;
-            if s.settings.server.as_deref() != Some(server.as_str()) {
-                s.settings.forget_server_config();
-            }
-            s.settings.server = Some(server);
-            s.settings.setup_done = false;
-            save(&s);
+            s.target = Some(server.clone());
+            s.target_account = Some(id.clone());
+            return Ok(json!({"signin": server, "account": id}));
         }
+        return Ok(r);
+    }
+    shell.lock().await.target = Some(server.clone());
+    push_status(&app).await;
+    if !signed_in {
         let _ = app.emit("kc://go", "signin");
     }
-    push_status(&app).await;
-    Ok(())
+    Ok(json!({"signin": server}))
 }
 
 #[tauri::command]
@@ -1228,10 +1895,16 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// Start-up conversion and resume are done: links (also the one that launched the app) act only after them.
+static STARTED: AtomicBool = AtomicBool::new(false);
+
 fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
     let shell = app.state::<Shell>().inner().clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        while !STARTED.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         for u in urls {
             let Ok(server) = deeplink::parse(u.as_str()) else {
                 continue;
@@ -1244,17 +1917,44 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
                     &s.settings.used_servers,
                 )
             };
+            if next == deeplink::Next::Nothing {
+                show(&app, None);
+                continue;
+            }
             match next {
                 deeplink::Next::Nothing => {}
                 deeplink::Next::Connect => {
-                    let mut s = shell.lock().await;
-                    if s.settings.server.as_deref() != Some(server.as_str()) {
-                        s.settings.forget_server_config();
+                    // No account active, a used server: switch to its one account without asking; several are
+                    // listed; none: sign-in there (desktop-client "Open in app link needs confirmation").
+                    let on: Vec<(String, bool)> = {
+                        let s = shell.lock().await;
+                        s.settings
+                            .ordered()
+                            .into_iter()
+                            .filter(|(_, a)| a.server == server)
+                            .map(|(id, a)| (id.clone(), a.ended))
+                            .collect()
+                    };
+                    match on.as_slice() {
+                        [] => {
+                            shell.lock().await.target = Some(server);
+                            let _ = app.emit("kc://go", "signin");
+                        }
+                        [(id, _)] => match connect_account(&app, id).await {
+                            Ok(()) => {}
+                            Err(e) => {
+                                let mut s = shell.lock().await;
+                                if e != "signin" {
+                                    s.notices.push(e);
+                                }
+                                s.target = Some(server);
+                                s.target_account = Some(id.clone());
+                                drop(s);
+                                let _ = app.emit("kc://go", "signin");
+                            }
+                        },
+                        _ => shell.lock().await.pending_link = Some(server),
                     }
-                    s.settings.server = Some(server);
-                    save(&s);
-                    drop(s);
-                    let _ = app.emit("kc://go", "signin");
                 }
                 _ => shell.lock().await.pending_link = Some(server),
             }
@@ -1330,6 +2030,8 @@ pub fn run() {
             finish_setup,
             rerun_setup,
             sign_out,
+            switch_account,
+            remove_account,
             api,
             connect_login,
             set_device_label,
@@ -1445,6 +2147,7 @@ pub fn run() {
             let h = handle.clone();
             tauri::async_runtime::spawn(async move {
                 resume(&h).await;
+                STARTED.store(true, Ordering::SeqCst);
                 push_status(&h).await;
                 let shell = h.state::<Shell>().inner().clone();
                 let needs_setup = {
@@ -1478,7 +2181,19 @@ async fn on_notification_action(
     match action {
         "yes" => {
             let shell = app.state::<Shell>().inner().clone();
-            let Some(api) = shell.lock().await.conn.as_ref().map(|c| c.api.clone()) else {
+            // The notification's own account (its token, its server), also after a switch.
+            let own = extra
+                .get("account")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let api = match own {
+                Some(id) => {
+                    let _one = ACCOUNTS.lock().await;
+                    account_conn(app, &id).await.ok().map(|c| c.api)
+                }
+                None => shell.lock().await.conn.as_ref().map(|c| c.api.clone()),
+            };
+            let Some(api) = api else {
                 return;
             };
             let ask_id = extra

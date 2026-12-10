@@ -17,7 +17,7 @@ const emit = (name, payload) => (listeners[name] || []).forEach((fn) => fn(paylo
 // No server address is compiled in (desktop-client "Generic installer"): tests set `kcStatus`.
 const DEFAULT_STATUS = {
   setup: false, server: null, host: "", footer: "connected", footer_text: "", waiting: 0, notices: [], must_update: false, features: [],
-  theme: "system", device_label: "", os_name: "This computer", autostart: true, pending_link: null,
+  theme: "system", device_label: "", os_name: "This computer", autostart: true, pending_link: null, accounts: [],
 };
 
 async function webCall(cmd, args) {

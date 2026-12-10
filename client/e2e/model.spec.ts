@@ -148,22 +148,27 @@ SETUP_ROWS.forEach((w: SetupWorld, i) => {
     else await page.waitForTimeout(150);
     await expect(page.getByText("KeyConnect on this computer", { exact: true })).toHaveCount(want.a1 ? 1 : 0);
     await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toHaveCount(want.again ? 1 : 0);
-    if (want.again) await expect(page.getByText(c.host, { exact: true })).toBeVisible();
+    if (want.again && want.rows) await expect(page.locator(".acct")).toHaveCount(want.rows);
+    if (want.again && !want.rows) await expect(page.getByText(c.host)).toBeVisible();
     if (want.wizardSignIn) await expect(page.locator('.steps [aria-current="step"]')).toContainText("Sign in");
     await invariants(page, "setup");
-    if (want.change) {
-      await page.getByRole("button", { name: "Change server" }).click();
-      await expect(page.getByLabel("Server address")).toHaveValue(c.server);
-      await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled(); // the stored server may be re-checked
-      await invariants(page, "change server");
+    if (want.other) {
+      await page.getByRole("button", { name: "Other server" }).click();
+      await expect(page.getByLabel("Server", { exact: true })).toHaveValue(c.server);
+      await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
+      await invariants(page, "other server");
     }
-    if (want.someone) {
+    if (want.add) {
       await page.getByRole("button", { name: "Settings" }).click();
-      await expect(page.getByText(`Server ${c.host}`, { exact: true })).toBeVisible();
+      await expect(page.locator(".acct")).toHaveCount(c.rows);
+      await expect(page.locator('.acct[aria-current="true"]')).toContainText(c.host);
       await invariants(page, "settings");
-      await page.getByRole("button", { name: /Sign in as someone else/ }).click();
+      await page.getByRole("button", { name: "Add account" }).click();
+      await expect(page.getByRole("heading", { name: "Add account" })).toBeVisible();
+      await invariants(page, "add account");
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "Finish in your browser" })).toBeVisible();
-      await invariants(page, "someone else");
+      await invariants(page, "finish in your browser");
     }
     expect.soft(errors).toEqual([]);
   });

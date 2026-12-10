@@ -68,3 +68,11 @@ html.kc-enter[data-look="gnome"] body { animation: kc-fade var(--dur-normal) var
 .input-wrap .clear { position: absolute; right: var(--space-1); top: 50%; transform: translateY(-50%); }
 .row-btn.bordered { border-top: 1px solid var(--border); border-radius: 0; width: 100%; }
 .setup-body { grid-template-columns: minmax(0, 1fr); } /* a long server name ellipsizes instead of widening the screen */
+/* desktop-remember-servers: account rows (person first, server as small text), the "Other server" line. */
+.u-pt { padding-top: var(--space-3); }
+.acct .grow { min-width: 0; }
+.acct .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.accounts .acct + .acct { border-top: 1px solid var(--border); }
+.acct[aria-current="true"] > .icon { color: var(--accent); }
+.acct .icon { flex: none; }
+.server-line { display: flex; align-items: center; gap: var(--space-2); }

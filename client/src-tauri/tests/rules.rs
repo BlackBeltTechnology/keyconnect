@@ -14,21 +14,28 @@ fn tray_tooltip() {
     assert_eq!(tray::tooltip(3, true), "KeyConnect: sign in needed");
 }
 
-// desktop-keep-login: a sign-in remembers server, issuer, client id and the server as used (once).
+// desktop-keep-login / desktop-remember-servers: a sign-in remembers server, issuer, client id on its account and
+// the server as used (once); the mirror fields follow the active account; other values stay.
 #[test]
 fn settings_remember_after_sign_in() {
     let mut s = settings::Settings {
         theme: Some("dark".into()),
-        last_event_id: 7,
+        accounts_v: 1,
         ..Default::default()
     };
-    for _ in 0..2 {
-        s.remember(
+    for now in 0..2 {
+        s.upsert_account(
             "https://keyconnect.example.com",
             "https://keyconnect.example.com/auth/realms/keyconnect",
             "kc-desktop",
+            "u-ben",
+            "Ben",
+            None,
+            now,
+            &mut || "a1".into(),
         );
     }
+    assert_eq!(s.accounts.len(), 1);
     assert_eq!(s.server.as_deref(), Some("https://keyconnect.example.com"));
     assert_eq!(
         s.issuer.as_deref(),
@@ -36,36 +43,55 @@ fn settings_remember_after_sign_in() {
     );
     assert_eq!(s.client_id.as_deref(), Some("kc-desktop"));
     assert_eq!(s.used_servers, vec!["https://keyconnect.example.com"]);
-    // Other values written by other commands stay.
-    assert_eq!((s.theme.as_deref(), s.last_event_id), (Some("dark"), 7));
-    assert_eq!(
-        s.remembered_config(),
-        Some((
-            "https://keyconnect.example.com/auth/realms/keyconnect".into(),
-            "kc-desktop".into()
-        ))
-    );
+    assert_eq!(s.theme.as_deref(), Some("dark"));
 }
 
-// desktop-keep-login: changing the server forgets the previous server's issuer and client id, keeps used servers.
+// desktop-remember-servers: another account becoming active never carries the first server's issuer.
 #[test]
-fn settings_forget_server_config() {
-    let mut s = settings::Settings::default();
-    s.remember(
-        "https://a.example.com",
-        "https://a.example.com/auth/realms/k",
+fn settings_switch_keeps_each_accounts_issuer() {
+    let mut s = settings::Settings {
+        accounts_v: 1,
+        ..Default::default()
+    };
+    let a = s
+        .upsert_account(
+            "https://a.example.com",
+            "https://a.example.com/auth/realms/k",
+            "kc-desktop",
+            "u",
+            "Ben",
+            None,
+            1,
+            &mut || "a".into(),
+        )
+        .id;
+    s.upsert_account(
+        "https://b.example.com",
+        "https://b.example.com/auth/realms/k",
         "kc-desktop",
+        "u",
+        "Ben",
+        None,
+        2,
+        &mut || "b".into(),
     );
-    s.forget_server_config();
-    assert_eq!((s.issuer.as_ref(), s.client_id.as_ref()), (None, None));
-    assert_eq!(s.used_servers, vec!["https://a.example.com"]);
-    assert_eq!(s.remembered_config(), None);
-    // Only one of the two values: nothing usable is remembered.
-    s.issuer = Some("https://a.example.com/auth/realms/k".into());
-    assert_eq!(s.remembered_config(), None);
-    s.issuer = None;
-    s.client_id = Some("kc-desktop".into());
-    assert_eq!(s.remembered_config(), None);
+    assert_eq!(
+        s.issuer.as_deref(),
+        Some("https://b.example.com/auth/realms/k")
+    );
+    s.activate(&a, 3);
+    assert_eq!(
+        s.issuer.as_deref(),
+        Some("https://a.example.com/auth/realms/k")
+    );
+    assert_eq!(
+        s.accounts["b"].issuer.as_deref(),
+        Some("https://b.example.com/auth/realms/k")
+    );
+    assert_eq!(
+        s.used_servers,
+        vec!["https://a.example.com", "https://b.example.com"]
+    );
 }
 
 // desktop-keep-login: a remembered issuer passes the same checks as the config's issuer at sign-in.

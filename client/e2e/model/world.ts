@@ -158,9 +158,11 @@ export function noTeamWorld(state: "many" | "none"): { fx: Fx; text: string } {
   return { fx, text: state === "many" ? "You're in more than one team" : "You're not in a team" };
 }
 
-/* ---------- keep-server-on-sign-in: the sign-in and server screens (separate model: they replace the popover) ---------- */
+/* ---------- keep-server-on-sign-in / desktop-remember-servers: the sign-in, account and server screens (separate model:
+ they replace the popover) ---------- */
 export const SETUP_FACTORS = {
-  session: ["first_run", "first_run_server", "signed_out", "change", "someone_else"],
+  session: ["first_run", "first_run_server", "signed_out", "other_server", "add_account"],
+  accounts: ["none", "one", "two_servers", "two_people"], // remembered accounts (person on a server)
   local: ["found", "none"], // a KeyConnect answers at https://kc.localhost:8443 with a trusted certificate
   link: ["none", "confirm"], // an "Open in app" link waits for confirmation
   names: ["short", "long"],
@@ -169,35 +171,57 @@ export const SETUP_FACTORS = {
 export type SetupWorld = Row<typeof SETUP_FACTORS>;
 export const SETUP_FORBIDDEN: Forbidden[] = [
   // The probe runs only on a first run with no server; a pending link exists only before a server is set or while signed out.
-  ...not("local", "found", "session", ["first_run_server", "signed_out", "change", "someone_else"]),
-  ...not("link", "confirm", "session", ["first_run_server", "change", "someone_else"]),
+  ...not("local", "found", "session", ["first_run_server", "signed_out", "other_server", "add_account"]),
+  ...not("link", "confirm", "session", ["first_run_server", "other_server", "add_account"]),
   ["local", "found", "link", "confirm"],
+  // A first run has no account; "Other server" on the signed-out screen shows only with nothing remembered; Add account
+  // needs an account in use.
+  ...not("accounts", "one", "session", ["first_run", "first_run_server", "other_server"]),
+  ...not("accounts", "two_servers", "session", ["first_run", "first_run_server", "other_server"]),
+  ...not("accounts", "two_people", "session", ["first_run", "first_run_server", "other_server"]),
+  ["accounts", "none", "session", "add_account"],
+  ["accounts", "one", "link", "confirm"],
+  ["accounts", "two_servers", "link", "confirm"],
+  ["accounts", "two_people", "link", "confirm"],
+  ["accounts", "one", "local", "found"],
+  ["accounts", "two_servers", "local", "found"],
+  ["accounts", "two_people", "local", "found"],
 ];
 export const SETUP_ROWS = pairwise(SETUP_FACTORS, SETUP_FORBIDDEN, SEED);
 
-export type SetupExpect = { a1: boolean; again: boolean; wizardSignIn: boolean; linkText: string | null; change: boolean; someone: boolean };
+export type SetupExpect = { a1: boolean; again: boolean; rows: number; wizardSignIn: boolean; linkText: string | null; other: boolean; add: boolean };
 export function concretizeSetup(w: SetupWorld) {
   const long = w.names === "long";
   const host = long ? "keyconnect.platform-engineering-and-developer-experience.example.com" : "kc.localhost";
   const server = `https://${host}${long ? "" : ":8443"}`;
   const { fx } = concretize(ROWS[0]);
   if (long) fx.me = { ...fx.me, name: LONG.owner, email: "maximilian.alexander.hohenzollern@platform-engineering.example.com" };
-  const pending = w.link === "confirm" ? { kind: "confirm", host, text: `Connect to ${host}?` } : null;
-  const base = { host, footer: "signed_out", footer_text: "Signed out", notices: [], pending_link: pending };
+  const pending = w.link === "confirm" ? { kind: "confirm", host, text: `Connect to ${host}?`, accounts: [] } : null;
+  const inUse = w.session === "add_account";
+  const me = { id: "me", name: fx.me.name, host, active: inUse, ended: false };
+  const accounts = {
+    none: [],
+    one: [me],
+    two_servers: [me, { id: "b", name: fx.me.name, host: "keyconnect.example.com", active: false, ended: false }],
+    two_people: [me, { id: "p", name: "Priya Raman", host, active: false, ended: true }],
+  }[w.accounts];
+  const base = { host, footer: "signed_out", footer_text: "Signed out", notices: [], pending_link: pending, accounts };
   const status = {
     first_run: { ...base, setup: true, signed_in: false, onboarded: false, server: null },
     first_run_server: { ...base, setup: true, signed_in: false, onboarded: false, server },
     signed_out: { ...base, setup: true, signed_in: false, onboarded: true, server },
-    change: { ...base, setup: true, signed_in: false, onboarded: true, server },
-    someone_else: { ...base, setup: false, signed_in: true, onboarded: true, server, footer: "connected", footer_text: `Connected · ${host}` },
+    other_server: { ...base, setup: true, signed_in: false, onboarded: true, server },
+    add_account: { ...base, setup: false, signed_in: true, onboarded: true, server, footer: "connected", footer_text: `Connected · ${host}` },
   }[w.session];
+  const again = (w.session === "signed_out" || w.session === "other_server") && w.link === "none";
   const expect: SetupExpect = {
     a1: w.session === "first_run" && w.local === "found" && w.link === "none",
-    again: (w.session === "signed_out" || w.session === "change") && w.link === "none",
+    again,
+    rows: again ? accounts.length : 0,
     wizardSignIn: w.session === "first_run_server",
     linkText: w.link === "confirm" ? `Connect to ${host}?` : null,
-    change: w.session === "change",
-    someone: w.session === "someone_else",
+    other: w.session === "other_server",
+    add: inUse,
   };
-  return { fx, status, server, host, local: w.local === "found" ? "https://kc.localhost:8443" : null, expect, look: { look: w.look, translucent: w.look !== "gnome" } };
+  return { fx, status, server, host, rows: accounts.length, local: w.local === "found" ? "https://kc.localhost:8443" : null, expect, look: { look: w.look, translucent: w.look !== "gnome" } };
 }

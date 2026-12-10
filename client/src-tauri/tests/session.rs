@@ -112,14 +112,17 @@ async fn pkce_sign_in_with_offline_access() {
         &server.uri(),
         &cfg,
         store.clone(),
+        "revoke@pending",
         "Ana's MacBook Pro ☕",
         false,
         open,
     )
     .await
     .unwrap();
-    assert!(s.tokens.has_session().await);
-    assert_eq!(store.get(&server.uri()).unwrap().as_deref(), Some("rt"));
+    assert!(s.conn.tokens.has_session().await);
+    // Stored under the pending key the caller passed until the sign-in counts (desktop-remember-servers).
+    assert_eq!(store.get("revoke@pending").unwrap().as_deref(), Some("rt"));
+    assert_eq!(store.get(&server.uri()).unwrap(), None);
 
     let authorize = url::Url::parse(&seen.lock().unwrap()).unwrap();
     let q: std::collections::HashMap<_, _> = authorize.query_pairs().into_owned().collect();
@@ -152,62 +155,120 @@ async fn pkce_sign_in_with_offline_access() {
     assert_eq!(body["app_version"], env!("CARGO_PKG_VERSION"));
 }
 
-// 12.75 (#X447) client half: offline sign-out forgets tokens at once and revokes when the server is back.
+// 12.75 (#X447) client half / desktop-remember-servers design 5: a pending revoke fails while the server is down and
+// keeps its token; the next try refreshes (rotated token written back first), signs out at the server and forgets.
 #[tokio::test]
-async fn offline_sign_out_retries_revoke() {
-    use keyconnect_desktop::oidc::{Oidc, TokenResponse};
-    use keyconnect_desktop::tokens::Tokens;
+async fn pending_revoke_retries_until_the_server_is_back() {
+    use keyconnect_desktop::settings::PendingRevoke;
     let server = MockServer::start().await;
     let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
-    let tokens = Arc::new(Tokens::new(
-        Oidc::new(&format!("{}{ISSUER_PATH}", server.uri()), "kc-desktop"),
-        store.clone(),
-        "k",
-    ));
-    tokens
-        .signed_in(TokenResponse {
-            access_token: "at".into(),
-            expires_in: 300,
-            refresh_token: Some("rt-off".into()),
-        })
+    store.set("revoke@r", "rt-off").unwrap();
+    let p = PendingRevoke {
+        server: server.uri(),
+        issuer: format!("{}{ISSUER_PATH}", server.uri()),
+        client_id: "kc-desktop".into(),
+        since: 0,
+    };
+    let token = format!("{ISSUER_PATH}/protocol/openid-connect/token");
+    Mock::given(method("POST"))
+        .and(path(token.clone()))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .mount(&server)
         .await;
-    let api = Arc::new(keyconnect_desktop::api::Api::new(
-        &server.uri(),
-        Some(tokens.clone()),
-    ));
-    // Server down first (503 on revoke), then back.
     Mock::given(method("POST"))
         .and(path(format!(
             "{ISSUER_PATH}/protocol/openid-connect/revoke"
         )))
         .respond_with(ResponseTemplate::new(503))
-        .up_to_n_times(2)
+        .mount(&server)
+        .await;
+    assert!(!session::revoke_pending(&p, store.clone(), "revoke@r").await);
+    assert_eq!(store.get("revoke@r").unwrap().as_deref(), Some("rt-off"));
+
+    Mock::given(method("POST"))
+        .and(path(token))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({"access_token": "at", "expires_in": 300, "refresh_token": "rt-rotated"}),
+        ))
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path(format!(
-            "{ISSUER_PATH}/protocol/openid-connect/revoke"
-        )))
-        .respond_with(ResponseTemplate::new(200))
+        .and(path("/api/app/signout"))
+        .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&server)
         .await;
-    let retry = session::sign_out(api, std::time::Duration::from_millis(50)).await;
-    assert!(!tokens.has_session().await);
-    assert_eq!(store.get("k").unwrap(), None);
-    tokio::time::timeout(std::time::Duration::from_secs(3), retry.unwrap())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    let revokes = server
-        .received_requests()
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|r| r.url.path().ends_with("/revoke"))
-        .count();
-    assert_eq!(revokes, 3);
+    assert!(session::revoke_pending(&p, store.clone(), "revoke@r").await);
+    assert_eq!(store.get("revoke@r").unwrap(), None);
+}
+
+// design 5: a session already gone (refresh refused) ends the pending revoke.
+#[tokio::test]
+async fn pending_revoke_of_a_gone_session_is_done() {
+    use keyconnect_desktop::settings::PendingRevoke;
+    let server = MockServer::start().await;
+    let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
+    store.set("revoke@r", "rt").unwrap();
+    Mock::given(method("POST"))
+        .and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&server)
+        .await;
+    let p = PendingRevoke {
+        server: server.uri(),
+        issuer: format!("{}{ISSUER_PATH}", server.uri()),
+        client_id: "kc-desktop".into(),
+        since: 0,
+    };
+    assert!(session::revoke_pending(&p, store.clone(), "revoke@r").await);
+    assert_eq!(store.get("revoke@r").unwrap(), None);
+}
+
+// design 5 / desktop-client "Token storage": a pending revoke never sends its token to an issuer on another host; it
+// takes the server's checked config instead (like a remembered issuer), and waits while the server is unreachable.
+#[tokio::test]
+async fn pending_revoke_checks_the_issuer() {
+    use keyconnect_desktop::settings::PendingRevoke;
+    let server = MockServer::start().await;
+    let elsewhere = MockServer::start().await;
+    let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
+    store.set("revoke@r", "rt").unwrap();
+    let p = PendingRevoke {
+        server: server.uri(),
+        issuer: format!("{}{ISSUER_PATH}", elsewhere.uri()),
+        client_id: "kc-desktop".into(),
+        since: 0,
+    };
+    // Config unreachable: not done, token kept.
+    assert!(!session::revoke_pending(&p, store.clone(), "revoke@r").await);
+    assert_eq!(store.get("revoke@r").unwrap().as_deref(), Some("rt"));
+    Mock::given(method("GET"))
+        .and(path("/api/public/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(config(&server.uri())))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&server)
+        .await;
+    assert!(session::revoke_pending(&p, store.clone(), "revoke@r").await);
+    assert_eq!(store.get("revoke@r").unwrap(), None);
+    assert!(elsewhere.received_requests().await.unwrap().is_empty());
+}
+
+// design 5: a keychain that cannot be read now is not "done": the record stays for a later pass.
+#[tokio::test]
+async fn pending_revoke_waits_for_an_unreadable_keychain() {
+    use keyconnect_desktop::settings::PendingRevoke;
+    let p = PendingRevoke {
+        server: "https://keyconnect.example.com".into(),
+        issuer: "https://keyconnect.example.com/auth/realms/keyconnect".into(),
+        client_id: "kc-desktop".into(),
+        since: 0,
+    };
+    assert!(!session::revoke_pending(&p, Arc::new(LockedKeychain), "revoke@r").await);
 }
 
 /* ---------- desktop-keep-login: resume at start ---------- */
@@ -265,7 +326,13 @@ fn pair(server: &str) -> Option<(String, String)> {
 async fn resume_with_remembered_values() {
     let server = MockServer::start().await;
     serve_config(&server, config(&server.uri())).await;
-    let out = session::resume(&server.uri(), pair(&server.uri()), stored(&server.uri())).await;
+    let out = session::resume(
+        &server.uri(),
+        &server.uri(),
+        pair(&server.uri()),
+        stored(&server.uri()),
+    )
+    .await;
     let ResumeOutcome::Resumed(r) = out else {
         panic!("not resumed")
     };
@@ -282,7 +349,7 @@ async fn resume_repairs_missing_values_from_config() {
     let server = MockServer::start().await;
     serve_config(&server, config(&server.uri())).await;
     let ResumeOutcome::Resumed(r) =
-        session::resume(&server.uri(), None, stored(&server.uri())).await
+        session::resume(&server.uri(), &server.uri(), None, stored(&server.uri())).await
     else {
         panic!("not resumed")
     };
@@ -297,7 +364,7 @@ async fn resume_repairs_missing_values_from_config() {
 async fn resume_repair_with_server_down_keeps_token() {
     let server = "http://127.0.0.1:9";
     let store = stored(server);
-    let out = session::resume(server, None, store.clone()).await;
+    let out = session::resume(server, server, None, store.clone()).await;
     assert!(matches!(
         out,
         ResumeOutcome::NeedsSignIn {
@@ -311,7 +378,8 @@ async fn resume_repair_with_server_down_keeps_token() {
 #[tokio::test]
 async fn resume_offline_with_remembered_values() {
     let server = "http://127.0.0.1:9";
-    let ResumeOutcome::Resumed(r) = session::resume(server, pair(server), stored(server)).await
+    let ResumeOutcome::Resumed(r) =
+        session::resume(server, server, pair(server), stored(server)).await
     else {
         panic!("not resumed")
     };
@@ -335,8 +403,13 @@ async fn resume_ignores_issuer_on_another_host() {
         .mount(&server)
         .await;
     let remembered = Some((format!("{}{ISSUER_PATH}", other.uri()), DESKTOP.to_string()));
-    let ResumeOutcome::Resumed(r) =
-        session::resume(&server.uri(), remembered, stored(&server.uri())).await
+    let ResumeOutcome::Resumed(r) = session::resume(
+        &server.uri(),
+        &server.uri(),
+        remembered,
+        stored(&server.uri()),
+    )
+    .await
     else {
         panic!("not resumed")
     };
@@ -355,7 +428,7 @@ async fn resume_bad_issuer_and_server_down() {
     let server = "http://127.0.0.1:9";
     let store = stored(server);
     let remembered = Some((format!("{}{ISSUER_PATH}", other.uri()), DESKTOP.to_string()));
-    let out = session::resume(server, remembered, store.clone()).await;
+    let out = session::resume(server, server, remembered, store.clone()).await;
     assert!(matches!(out, ResumeOutcome::NeedsSignIn { .. }));
     assert_eq!(store.get(server).unwrap().as_deref(), Some("rt-stored"));
     assert!(other.received_requests().await.unwrap().is_empty());
@@ -368,8 +441,13 @@ async fn resume_takes_changed_client_id_from_config() {
     let mut cfg = config(&server.uri());
     cfg["desktop_client_id"] = "kc-desktop-2".into();
     serve_config(&server, cfg).await;
-    let ResumeOutcome::Resumed(r) =
-        session::resume(&server.uri(), pair(&server.uri()), stored(&server.uri())).await
+    let ResumeOutcome::Resumed(r) = session::resume(
+        &server.uri(),
+        &server.uri(),
+        pair(&server.uri()),
+        stored(&server.uri()),
+    )
+    .await
     else {
         panic!("not resumed")
     };
@@ -385,7 +463,7 @@ async fn resume_mismatch_keeps_token() {
     serve_config(&server, cfg).await;
     let store = stored(&server.uri());
     for remembered in [None, pair(&server.uri())] {
-        let out = session::resume(&server.uri(), remembered, store.clone()).await;
+        let out = session::resume(&server.uri(), &server.uri(), remembered, store.clone()).await;
         assert!(matches!(out, ResumeOutcome::Mismatch));
     }
     assert_eq!(
@@ -402,7 +480,7 @@ async fn resume_below_min_app_version_must_update() {
     cfg["min_app_version"] = "99.0.0".into();
     serve_config(&server, cfg).await;
     let ResumeOutcome::Resumed(r) =
-        session::resume(&server.uri(), None, stored(&server.uri())).await
+        session::resume(&server.uri(), &server.uri(), None, stored(&server.uri())).await
     else {
         panic!("not resumed")
     };
@@ -416,7 +494,7 @@ async fn resume_without_session_makes_no_request() {
     serve_config(&server, config(&server.uri())).await;
     let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
     for remembered in [None, pair(&server.uri())] {
-        let out = session::resume(&server.uri(), remembered, store.clone()).await;
+        let out = session::resume(&server.uri(), &server.uri(), remembered, store.clone()).await;
         assert!(matches!(
             out,
             ResumeOutcome::NeedsSignIn {
@@ -432,7 +510,13 @@ async fn resume_without_session_makes_no_request() {
 async fn resume_keychain_unreadable() {
     let server = MockServer::start().await;
     serve_config(&server, config(&server.uri())).await;
-    let out = session::resume(&server.uri(), pair(&server.uri()), Arc::new(LockedKeychain)).await;
+    let out = session::resume(
+        &server.uri(),
+        &server.uri(),
+        pair(&server.uri()),
+        Arc::new(LockedKeychain),
+    )
+    .await;
     assert!(matches!(
         out,
         ResumeOutcome::NeedsSignIn {
@@ -442,13 +526,13 @@ async fn resume_keychain_unreadable() {
     assert!(server.received_requests().await.unwrap().is_empty());
 }
 
-/* ---------- desktop-keep-login: a new sign-in replaces the stored session ---------- */
+/* ---------- desktop-remember-servers: a sign-in counts only with /api/app/me; the caller replaces ---------- */
 
-/// Sign in against `server` (token endpoint returns `rt-new`) with `rt-old` already stored.
+/// Sign in against `server` (token endpoint returns `rt-new`) with an account's `rt-old` already stored.
 async fn sign_in_over_old(
     server: &MockServer,
-    revoke_status: u16,
-) -> (session::Connected, Arc<dyn SecretStore>) {
+    me: bool,
+) -> (session::SignedIn, Arc<dyn SecretStore>) {
     Mock::given(method("POST"))
         .and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
         .respond_with(ResponseTemplate::new(200).set_body_json(
@@ -463,17 +547,20 @@ async fn sign_in_over_old(
         ))
         .mount(server)
         .await;
-    Mock::given(method("POST"))
-        .and(path(format!(
-            "{ISSUER_PATH}/protocol/openid-connect/revoke"
-        )))
-        .respond_with(ResponseTemplate::new(revoke_status))
-        .mount(server)
-        .await;
+    if me {
+        Mock::given(method("GET"))
+            .and(path("/api/app/me"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "user_id": "u-ben", "name": "Ben Miller", "email": null, "group": null,
+                "group_state": "none", "notifications": {}
+            })))
+            .mount(server)
+            .await;
+    }
     let cfg: keyconnect_desktop::api::PublicConfig =
         serde_json::from_value(config(&server.uri())).unwrap();
     let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
-    store.set(&server.uri(), "rt-old").unwrap();
+    store.set("refresh@a", "rt-old").unwrap();
     let open = move |authorize: String| {
         let u = url::Url::parse(&authorize).unwrap();
         let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
@@ -483,9 +570,17 @@ async fn sign_in_over_old(
         });
         Ok(())
     };
-    let c = session::sign_in(&server.uri(), &cfg, store.clone(), "Mac", false, open)
-        .await
-        .unwrap();
+    let c = session::sign_in(
+        &server.uri(),
+        &cfg,
+        store.clone(),
+        "revoke@p",
+        "Mac",
+        false,
+        open,
+    )
+    .await
+    .unwrap();
     (c, store)
 }
 
@@ -505,53 +600,31 @@ async fn revoked_tokens(server: &MockServer) -> Vec<String> {
         .collect()
 }
 
+// The sign-in itself stores only under its pending key, answers who signed in, and revokes nothing; moving it to
+// the account (`rekey`) writes the account's entry first and deletes the pending one.
 #[tokio::test]
-async fn sign_in_revokes_the_replaced_session() {
+async fn sign_in_answers_me_and_touches_only_its_pending_key() {
     let server = MockServer::start().await;
-    let (c, store) = sign_in_over_old(&server, 200).await;
-    assert_eq!(store.get(&server.uri()).unwrap().as_deref(), Some("rt-new"));
-    assert_eq!(revoked_tokens(&server).await, vec!["rt-old"]);
-    assert!(c.replaced.is_none());
-}
-
-#[tokio::test]
-async fn failed_revoke_keeps_new_session_and_reports_old_token() {
-    let server = MockServer::start().await;
-    let (c, store) = sign_in_over_old(&server, 503).await;
-    assert!(c.tokens.has_session().await);
-    assert_eq!(store.get(&server.uri()).unwrap().as_deref(), Some("rt-new"));
-    assert_eq!(c.replaced.as_deref(), Some("rt-old"));
-    // Retried like "Sign out while offline".
-    assert_eq!(revoked_tokens(&server).await, vec!["rt-old"]);
-}
-
-// The first sign-in (nothing stored) revokes nothing.
-#[tokio::test]
-async fn first_sign_in_revokes_nothing() {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(
-            serde_json::json!({"access_token": "at", "expires_in": 300, "refresh_token": "rt"}),
-        ))
-        .mount(&server)
-        .await;
-    let cfg: keyconnect_desktop::api::PublicConfig =
-        serde_json::from_value(config(&server.uri())).unwrap();
-    let store: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
-    let open = move |authorize: String| {
-        let u = url::Url::parse(&authorize).unwrap();
-        let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
-        tokio::spawn(async move {
-            reqwest::get(format!("{}?state={}&code=c", q["redirect_uri"], q["state"]))
-                .await
-                .unwrap();
-        });
-        Ok(())
-    };
-    let c = session::sign_in(&server.uri(), &cfg, store, "Mac", false, open)
-        .await
-        .unwrap();
-    assert!(c.replaced.is_none());
+    let (si, store) = sign_in_over_old(&server, true).await;
+    let me = si.me.as_ref().unwrap();
+    assert_eq!(
+        (me.user_id.as_str(), me.name.as_str()),
+        ("u-ben", "Ben Miller")
+    );
+    assert_eq!(store.get("refresh@a").unwrap().as_deref(), Some("rt-old"));
+    assert_eq!(store.get("revoke@p").unwrap().as_deref(), Some("rt-new"));
     assert!(revoked_tokens(&server).await.is_empty());
+    si.conn.tokens.rekey("refresh@a").await;
+    assert_eq!(store.get("refresh@a").unwrap().as_deref(), Some("rt-new"));
+    assert_eq!(store.get("revoke@p").unwrap(), None);
+}
+
+// `/api/app/me` failing: the sign-in does not count; its token stays under the pending key for the revoker.
+#[tokio::test]
+async fn sign_in_without_me_does_not_count() {
+    let server = MockServer::start().await;
+    let (si, store) = sign_in_over_old(&server, false).await;
+    assert!(si.me.is_err());
+    assert_eq!(store.get("revoke@p").unwrap().as_deref(), Some("rt-new"));
+    assert_eq!(store.get("refresh@a").unwrap().as_deref(), Some("rt-old"));
 }

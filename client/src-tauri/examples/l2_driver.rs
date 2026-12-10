@@ -6,7 +6,10 @@
 //! (aborts a pending sign-in), `provider_login {body}` (answers when done), `access`, `call {method, path, body}`,
 //! `stored`, `sign_out {retry_ms}`, `events {last_id, silence_ms, poll_ms, tick_ms}` (runs `events::run`; each
 //! output is an `{"event": "sse", ...}` line), `events_stop`, `label_ok {label}` (Settings check),
-//! `restart {issuer, client_id}` (app start with the stored session), `link {url}` then `answer_link {yes, via}` (server switch: sign out, discover, sign in at the new server). `sign_in` takes `label`, or `os_name` and `setting`.
+//! `restart {issuer, client_id}` (app start with the stored session), `switch {server, user_id, issuer, client_id}`
+//! (resume another remembered account), `link {url}` then `answer_link {yes, via}` (server switch: discover, sign in at the new server; the previous account keeps its session, desktop-remember-servers). `sign_in` takes `label`, or `os_name` and `setting`.
+//! Like the shell, one account per person on a server: its token is under `refresh@<server>#<user id>`; a new sign-in first stores under a
+//! pending `revoke@` key and becomes the account once `/api/app/me` answered; the replaced session is revoked.
 
 use keyconnect_desktop::api::{Api, ApiError, PublicConfig};
 use keyconnect_desktop::deeplink;
@@ -14,6 +17,7 @@ use keyconnect_desktop::device;
 use keyconnect_desktop::events::{self, Out, Timing};
 use keyconnect_desktop::login::{self, ProviderLoginError};
 use keyconnect_desktop::session::{self, Connected};
+use keyconnect_desktop::settings::{refresh_key, revoke_key, PendingRevoke};
 use keyconnect_desktop::tokens::{MemoryStore, SecretStore};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -50,6 +54,7 @@ fn label(c: &Value) -> String {
 fn spawn_sign_in(
     store: Arc<MemoryStore>,
     conn: Arc<Mutex<Option<Connected>>>,
+    account: Arc<Mutex<String>>,
     server: String,
     cfg: PublicConfig,
     label: String,
@@ -61,16 +66,60 @@ fn spawn_sign_in(
     };
     tokio::spawn(async move {
         let store: Arc<dyn SecretStore> = store;
+        let pending = revoke_key("signin");
         out(
-            match session::sign_in(&server, &cfg, store, &label, fresh, open).await {
-                Ok(c) => {
-                    *conn.lock().await = Some(c);
+            match session::sign_in(&server, &cfg, store.clone(), &pending, &label, fresh, open)
+                .await
+            {
+                Ok(si) if si.me.is_ok() => {
+                    let key = refresh_key(&format!("{server}#{}", si.me.as_ref().unwrap().user_id));
+                    *account.lock().await = key.clone();
+                    let old = store.get(&key).ok().flatten();
+                    si.conn.tokens.rekey(&key).await;
+                    // The replaced offline session is revoked (Keycloak revokes per session), so repeated
+                    // sign-ins leave none; a failed revoke is retried like a sign-out's.
+                    if let Some(old) = old {
+                        if si.conn.tokens.oidc().revoke(&old).await.is_err() {
+                            let p = PendingRevoke {
+                                server: server.clone(),
+                                issuer: cfg.issuer.clone(),
+                                client_id: cfg.desktop_client_id.clone(),
+                                since: 0,
+                            };
+                            let _ = store.set(&revoke_key("replaced"), &old);
+                            retry(
+                                p,
+                                store.clone(),
+                                revoke_key("replaced"),
+                                Duration::from_secs(1),
+                            );
+                        }
+                    }
+                    *conn.lock().await = Some(si.conn);
                     json!({"ok": true})
+                }
+                Ok(si) => {
+                    let e = si.me.err().unwrap();
+                    si.conn.tokens.forget().await;
+                    api_error(&e)
                 }
                 Err(e) => json!({"error": format!("{e:?}")}),
             },
         )
     })
+}
+
+/// `session::revoke_pending` every `every` (first try after one wait) until done; reports `{"event": "revoked"}`.
+fn retry(p: PendingRevoke, store: Arc<dyn SecretStore>, key: String, every: Duration) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(every).await;
+            if session::revoke_pending(&p, store.clone(), &key).await {
+                out(json!({"event": "revoked"}));
+                return;
+            }
+        }
+    });
 }
 
 #[tokio::main]
@@ -80,6 +129,8 @@ async fn main() {
     let mut signin: Option<JoinHandle<()>> = None;
     let mut stream: Vec<JoinHandle<()>> = vec![];
     let mut server = String::new();
+    // Keychain key of the account in use (set by a sign-in; `restart` and `stored` use it).
+    let account: Arc<Mutex<String>> = Arc::default();
     let mut pending: Option<String> = None;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
@@ -103,6 +154,7 @@ async fn main() {
                 signin = Some(spawn_sign_in(
                     store.clone(),
                     conn.clone(),
+                    account.clone(),
                     server.clone(),
                     cfg,
                     label(&c),
@@ -129,9 +181,7 @@ async fn main() {
                     out(json!({"ok": true}));
                     continue;
                 }
-                if let Some(old) = conn.lock().await.take() {
-                    let _ = session::sign_out(old.api.clone(), Duration::from_secs(1)).await;
-                }
+                conn.lock().await.take();
                 // `via`: the L2 stack has no TLS, so the test names the plain-http origin standing in for the
                 // link's https server.
                 let target = c["via"].as_str().map(str::to_string).unwrap_or(target);
@@ -142,6 +192,7 @@ async fn main() {
                         signin = Some(spawn_sign_in(
                             store.clone(),
                             conn.clone(),
+                            account.clone(),
                             server.clone(),
                             d.config,
                             label(&c),
@@ -151,10 +202,36 @@ async fn main() {
                     Err(e) => out(json!({"error": format!("{e:?}")})),
                 }
             }
+            // Switch to another remembered account of this driver (`server` + `user_id`): its stored session
+            // resumes without a browser sign-in; the current account is not revoked (desktop-remember-servers).
+            "switch" => {
+                server = s("server");
+                *account.lock().await = refresh_key(&format!("{server}#{}", s("user_id")));
+                let remembered = Some((s("issuer"), s("client_id")));
+                let key = account.lock().await.clone();
+                out(
+                    match session::resume(&server, &key, remembered, store.clone()).await {
+                        session::ResumeOutcome::Resumed(r) => {
+                            *conn.lock().await = Some(r.conn);
+                            json!({"ok": true})
+                        }
+                        session::ResumeOutcome::NeedsSignIn { .. } => {
+                            json!({"error": "signed_out"})
+                        }
+                        session::ResumeOutcome::Mismatch => json!({"error": "mismatch"}),
+                    },
+                )
+            }
             // App start with the stored session (`session::resume`, as the shell does at launch).
             "restart" => {
                 let remembered = Some((s("issuer"), s("client_id")));
-                let resumed = session::resume(&server, remembered, store.clone()).await;
+                let resumed = session::resume(
+                    &server,
+                    &account.lock().await.clone(),
+                    remembered,
+                    store.clone(),
+                )
+                .await;
                 out(match resumed {
                     session::ResumeOutcome::Resumed(r) => {
                         let must_update = r.must_update;
@@ -254,21 +331,38 @@ async fn main() {
                 out(json!({"ok": true}))
             }
             "label_ok" => out(json!({"ok": device::validate_label(&s("label")).is_ok()})),
-            "stored" => out(json!({"refresh": store.get(&server).ok().flatten().is_some()})),
+            "stored" => {
+                let key = account.lock().await.clone();
+                out(json!({"refresh": store.get(&key).ok().flatten().is_some()}))
+            }
+            // The shell's Sign out: the token moves to a pending revoke, the account's entry is forgotten, then one
+            // try now and retries every `retry_ms` while offline.
             "sign_out" => {
                 let every = Duration::from_millis(c["retry_ms"].as_u64().unwrap_or(1000));
                 let Some(signed_in) = conn.lock().await.take() else {
                     out(json!({"error": "signed_out"}));
                     continue;
                 };
-                let task = session::sign_out(signed_in.api.clone(), every).await;
-                out(json!({"ok": true, "retrying": task.is_some()}));
-                if let Some(t) = task {
-                    tokio::spawn(async move {
-                        if let Ok(Ok(())) = t.await {
-                            out(json!({"event": "revoked"}));
-                        }
-                    });
+                let t = signed_in.tokens.clone();
+                let Some(refresh) = t.refresh_token().await else {
+                    out(json!({"ok": true, "retrying": false}));
+                    continue;
+                };
+                let oidc = t.oidc().clone();
+                let p = PendingRevoke {
+                    server: server.clone(),
+                    issuer: oidc.issuer.clone(),
+                    client_id: oidc.client_id.clone(),
+                    since: 0,
+                };
+                let key = revoke_key("signout");
+                let store_dyn: Arc<dyn SecretStore> = store.clone();
+                let _ = store_dyn.set(&key, &refresh);
+                t.forget().await;
+                let done = session::revoke_pending(&p, store_dyn.clone(), &key).await;
+                out(json!({"ok": true, "retrying": !done}));
+                if !done {
+                    retry(p, store_dyn, key, every);
                 }
             }
             other => out(json!({"error": format!("unknown command {other}")})),

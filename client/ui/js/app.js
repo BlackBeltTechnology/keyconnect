@@ -29,9 +29,29 @@ const floor5 = (v) => Math.floor((v + 1e-9) / 5) * 5;
 const amt = (amount, unit) => (unit === "usd" ? `$${num(amount)}` : `${num(amount)}%`);
 const every = (window) => (!window ? "every reset" : String(window).startsWith("every ") ? window : `every ${window}`);
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-// keep-server-on-sign-in: signed out after the wizard was finished once -> "Sign in to KeyConnect" for the stored server.
-const signInAgain = (s = state.status || {}) => !!(s.onboarded && s.server && !s.signed_in && !s.pending_link);
+// keep-server-on-sign-in / desktop-remember-servers: signed out after the wizard was finished once -> "Sign in to
+// KeyConnect" with the remembered accounts, else the last used server.
+const signInAgain = (s = state.status || {}) => !!(s.onboarded && (s.server || s.accounts?.length) && !s.signed_in && !s.pending_link);
+// An account row (desktop-client "Account list in Settings"): the person, the server as small text; `check` marks the
+// active one, an ended sign-in shows "Sign in". Rows that switch are buttons.
+const rowBody = (a, check) => html`<span class="avatar" aria-hidden="true">${a.name ? initials(a.name) : icon("user")}</span><span class="grow"><span class="title u-block">${a.name || "Your account"}</span><span class="sub">${a.host}</span></span>
+  ${a.ended ? html`<span class="badge warn">${icon("alert-circle")}Sign in</span>` : check && a.active ? icon("check") : ""}`;
+function accountRow(a, { check = true, tap = true, action = "switch" } = {}) {
+  if (!tap || (check && a.active)) return html`<div class="row acct" ${a.active && check ? html`aria-current="true"` : ""}>${rowBody(a, check)}</div>`;
+  return html`<button type="button" class="row row-btn acct" data-action="${action}" data-arg="${a.id}">${rowBody(a, check)}</button>`;
+}
+const addRow = () => html`<button type="button" class="row row-btn bordered" data-action="add-account"><span class="grow"><span class="title u-block">Add account</span></span>${icon("plus")}</button>`;
+// "Other server" (desktop-client "Other server"): the host as small text until the field is asked for.
+function serverChoice(f, id) {
+  const host = state.status?.host || "";
+  if (!f.other) return html`<p class="sub server-line">${host} ${btn({ label: "Other server", kind: "ghost sm", action: "other-server" })}</p>`;
+  return html`<label class="field"><span class="label">Server</span>
+    <span class="input-wrap"><input class="input" id="${id}" value="${f.value}" aria-label="Server" autocomplete="url" data-bind="${id}">
+      ${btn({ ic: "x", kind: "ghost sm clear", action: "clear-server", title: "Clear server" })}</span></label>`;
+}
 // One team (home group) for sharing; "many" without a home team or "none": nothing to share (identity).
+// Signed in: the shell says so, or the app screens are shown (tests set only `setup`).
+const signedIn = () => !!state.status?.signed_in || !state.status?.setup;
 const inTeam = () => !["many", "none"].includes(state.me?.group_state);
 // Askable accounts, most room first, the ones that cannot be asked last (desktop-client "Big teams show the top three").
 const byRoom = (list) => [...list].sort((a, b) => Number(b.can_ask) - Number(a.can_ask) || (num(b.left_pct) ?? -1) - (num(a.left_pct) ?? -1));
@@ -121,21 +141,36 @@ const sw = (k, label, sub, action = "pref") => html`<label class="row u-py2"><sp
 function againScreen() {
   const s = state.status || {}; const waiting = state.signin === "waiting";
   const err = state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : "";
-  if (state.change) {
-    const empty = !state.change.value.trim(); // the current address is allowed: Continue re-checks it and returns
-    return html`<div class="setup"><div class="setup-body"><h1>Change server</h1>
-      <label class="field"><span class="label">Server address</span>
-        <span class="input-wrap"><input class="input" id="change-addr" value="${state.change.value}" aria-label="Server address" autocomplete="url" aria-describedby="change-h" data-bind="change-addr">
-          ${btn({ ic: "x", kind: "ghost sm clear", action: "clear-addr", title: "Clear address" })}</span>
-        <span class="hint" id="change-h">Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.</span></label>${err}</div>
-      <div class="actions">${btn({ label: "Back", kind: "ghost", action: "change-back" })}${btn({ label: "Continue", kind: "primary", action: "change-go", disabled: empty })}</div></div>`;
+  const ended = state.signinAccount && (s.accounts || []).find((a) => a.id === state.signinAccount);
+  if (waiting) {
+    return html`<div class="setup"><div class="setup-body"><h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div>
+      <p class="muted">${ended ? `${ended.name || "Your account"} · ${ended.host}` : "Your company sign-in (Keycloak) opened in the browser."}</p></div>
+      <div class="actions">${ended ? btn({ label: "Remove account", ic: "trash", kind: "ghost danger-text", action: "remove-account", arg: ended.id }) : html`<span></span>`}${btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" })}</div></div>`;
   }
-  const body = waiting ? html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Your company sign-in (Keycloak) opened in the browser.</p>`
-    : html`<h1>Sign in to KeyConnect</h1>
-      <div class="card"><div class="row"><span class="logo" aria-hidden="true">${icon("server")}</span><span class="grow"><span class="title u-block">${s.host || ""}</span><span class="sub">Your server</span></span></div></div>
-      <p class="muted">Opens in your browser. Your notification and login settings are kept.</p>${err}${notices()}`;
-  return html`<div class="setup"><div class="setup-body">${body}</div>
-    <div class="actions">${waiting ? btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" }) : btn({ label: "Change server", kind: "ghost sm", action: "change-server" })}${waiting ? "" : btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin" })}</div></div>`;
+  const accounts = s.accounts || [];
+  if (accounts.length && !state.other) {
+    return html`<div class="setup"><div class="setup-body"><h1>Sign in to KeyConnect</h1>
+      <div class="card">${accounts.map((a) => accountRow(a, { check: false }))}${addRow()}</div>${err}${notices()}</div></div>`;
+  }
+  const f = state.other || { other: false, value: s.server || "" };
+  const empty = f.other && !f.value.trim();
+  return html`<div class="setup"><div class="setup-body"><h1>Sign in to KeyConnect</h1>${serverChoice(f, "signin-addr")}${err}${notices()}</div>
+    <div class="actions">${f.other ? btn({ label: "Back", kind: "ghost", action: "other-back" }) : html`<span></span>`}${btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin", disabled: empty })}</div></div>`;
+}
+// Add account (desktop-client "Add account"): the active server as small text; "Other server" reveals the field.
+function addScreen() {
+  const f = state.add; const empty = f.other && !f.value.trim();
+  const err = state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : "";
+  return html`<div class="setup"><div class="setup-body"><h1>Add account</h1>${serverChoice(f, "add-addr")}${err}</div>
+    <div class="actions">${btn({ label: "Back", kind: "ghost", action: "add-back" })}${btn({ label: "Sign in", ic: "login", kind: "primary", action: "add-go", disabled: empty })}</div></div>`;
+}
+// "Switch to <host>?" for an "Open in app" link while signed in (desktop-client "Switching to another server").
+function linkScreen(link) {
+  const accounts = link.accounts || [];
+  const several = accounts.length > 1;
+  return html`<div class="setup"><div class="setup-body"><h1>${link.text}</h1>
+    ${accounts.length ? html`<div class="card">${accounts.map((a) => accountRow(a, { check: false, tap: several, action: "link-pick" }))}</div>` : ""}</div>
+    <div class="actions">${btn({ label: "No", kind: "ghost", action: "link", arg: "no" })}${several ? "" : btn({ label: "Switch", kind: "primary", action: "link", arg: "yes" })}</div></div>`;
 }
 // "KeyConnect on this computer" (A1): probed once on the first-run Server step.
 function localCard(link) {
@@ -149,8 +184,11 @@ function localCard(link) {
     ${btn({ label: "Use it", kind: "sm", action: "use-local" })}</div></div>` : "";
 }
 function setup() {
-  if (signInAgain() || state.change) return againScreen();
-  const st = state.step; const waiting = state.signin === "waiting"; const link = state.status?.pending_link;
+  const link = state.status?.pending_link;
+  if (link && link.kind !== "confirm") return linkScreen(link);
+  if (state.add) return addScreen();
+  if (signInAgain()) return againScreen();
+  const st = state.step; const waiting = state.signin === "waiting";
   const err = state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : "";
   const body = [
     () => link ? html`<h1>${link.text}</h1><p class="muted">KeyConnect connects only after you confirm.</p>
@@ -355,9 +393,11 @@ function settingsScreen() {
   const theme = (t, l) => html`<button type="button" aria-pressed="${state.theme === t}" data-action="theme" data-arg="${t}">${l}</button>`;
   const me = state.me || {}; const s = state.status || {};
   return html`
-    <div class="card"><div class="row"><span class="avatar" aria-hidden="true">${initials(me.name)}</span><span class="grow"><span class="title u-block">${me.name || ""}</span><span class="sub u-block">${me.email || ""}</span>${s.host ? html`<span class="sub">Server ${s.host}</span>` : ""}</span></div>
-      <div class="u-pad-bar chips"><span class="badge">${group()}</span><span class="hint u-ml1">You see and share only inside your group</span></div>
-      <button class="row row-btn bordered" data-action="someone-else"><span class="grow"><span class="title u-block">Sign in as someone else</span><span class="sub">Same server, this app's settings kept</span></span>${icon("chevron-right")}</button></div>
+    <div class="card">
+      <div class="u-pad-bar u-pt chips"><span class="badge">${group()}</span><span class="hint u-ml1">You see and share only inside your group</span></div>
+      <div class="accounts">${(s.accounts?.length ? s.accounts : [{ id: "", name: me.name, host: s.host, active: true }]).map((a) => accountRow(a))}</div>
+      ${addRow()}
+      <button type="button" class="row row-btn bordered" data-action="signout"><span class="grow"><span class="title u-block">Sign out</span></span>${icon("logout")}</button></div>
     <div class="section"><div class="card">
       <div class="row"><span class="grow"><span class="title u-block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><button type="button" class="btn sm" data-action="page" data-arg="api-access">${icon("external-link")}Open</button></div></div></div>
     <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
@@ -369,8 +409,7 @@ function settingsScreen() {
     </div></div>
     <div class="section"><div class="card">
       <div class="row"><span class="grow"><span class="title u-block">Usage metrics</span><span class="sub">Your and your group's requests, tokens and costs, in the browser</span></span><button type="button" class="btn sm" data-action="page" data-arg="metrics">${icon("external-link")}Open</button></div>
-    </div></div>
-    <div class="section"><div class="card"><button class="row row-btn" data-action="signout"><span class="grow"><span class="title u-block">Sign out</span><span class="sub">Signs ${first(me.name)} out of KeyConnect on this computer</span></span>${icon("logout")}</button></div></div>`;
+    </div></div>`;
 }
 
 /* ---------- sheets ---------- */
@@ -441,11 +480,12 @@ new MutationObserver(() => {
 function sheet() {
   const s = state.sheet; if (!s) return "";
   let body;
-  if (s.type === "someone") {
+  if (s.type === "finish") {
+    const a = s.account && (state.status?.accounts || []).find((x) => x.id === s.account);
     body = html`<div class="sheet-head"><h2 id="sheet-t">Finish in your browser</h2></div>
       ${s.error ? html`<p class="hint error" role="alert">${s.error}</p>` : html`<div class="spinner" role="status" aria-label="Waiting"></div>`}
-      <p class="muted">Sign in with the other account. ${first(state.me?.name)} stays signed in until it's done.</p>
-      <div class="actions">${btn({ label: s.error ? "Close" : "Cancel", kind: "ghost", action: "close" })}</div>`;
+      <p class="muted">${a ? `${a.name || "Your account"} · ${a.host}` : `Sign in with the other account. ${first(state.me?.name)} stays signed in until it's done.`}</p>
+      <div class="actions">${a?.ended ? btn({ label: "Remove account", ic: "trash", kind: "ghost danger-text", action: "remove-account", arg: a.id }) : ""}${btn({ label: s.error ? "Close" : "Cancel", kind: "ghost", action: "close" })}</div>`;
   } else if (s.type === "request") {
     const x = state.askable.find((y) => y.account_id === s.account); const who = first(x.owner.name);
     const usd = x.unit === "usd"; const fmt = (v) => (usd ? `$${v}` : `${v}%`); const per = usd ? "every week" : every(x.window_label);
@@ -493,7 +533,8 @@ function sheet() {
 /* ---------- shell ---------- */
 function windowView() {
   const s = state.status || {};
-  if (state.screen === "setup") return html`<div class="window app" role="application" aria-label="KeyConnect setup">${setup()}</div>`;
+  const link = s.pending_link;
+  if (state.screen === "setup" || state.add || (link && link.kind !== "confirm")) return html`<div class="window app" role="application" aria-label="KeyConnect setup">${setup()}</div>`;
   const main = { accounts: accountsScreen, requests: requestsScreen, settings: settingsScreen }[state.screen]();
   const title = { settings: "Settings" }[state.screen];
   const back = { settings: "accounts" }[state.screen];
@@ -579,11 +620,41 @@ async function pollDevice(loginId, interval) {
   }
 }
 
+// A browser sign-in while signed in (Add account, a row showing "Sign in"): "Finish in your browser" over the current
+// screen; the current account stays active until it is done (desktop-client "Add account").
+async function finish(args, account) {
+  state.sheet = { type: "finish", account }; render();
+  try { await call("sign_in", args); } catch (e) {
+    if (state.sheet?.type === "finish") { state.sheet.error = String(e?.message || e); render(); }
+    return;
+  }
+  if (state.sheet?.type !== "finish") return;
+  state.sheet = null; state.screen = "accounts"; await load();
+  return `Signed in as ${state.me?.name || ""}`;
+}
+// "Connect to <host>?" / "Switch to <host>?" answered (desktop-client "Switching to another server").
+async function linkAnswer(yes, account) {
+  let r;
+  try { r = await call("answer_link", { yes, ...(account ? { account } : {}) }); } catch (e) { return String(e?.message || e); }
+  if (!yes) { if (state.screen === "setup") state.step = 0; return; }
+  if (r?.signin && r.account) {
+    // The linked account's session is gone: its own sign-in on its server (desktop-client "A failed switch keeps
+    // the current account").
+    if (signedIn()) return finish({ account: r.account, fresh: true }, r.account);
+    state.signinAccount = r.account; return actions.signin({ account: r.account, fresh: true });
+  }
+  if (r?.signin) {
+    if (signedIn()) return finish({ address: r.signin, fresh: true });
+    state.step = 1; return;
+  }
+  if (r?.signin === undefined && r?.ok) { state.sheet = null; state.screen = "accounts"; state.step = 0; await load(); }
+}
+
 const actions = {
   // gate-tray-menu-before-setup: app screens wait for setup and sign-in; only "signin" may move the wizard.
   go: (s) => { if (state.status?.setup && s !== "signin") return; if (s === "connect") return actions.connect(); if (s === "ask") { state.screen = "requests"; return actions["ask-pick"](); } if (s === "signin") { state.screen = "setup"; state.step = 1; return; } state.screen = s; state.sheet = null; },
   toggle: (id) => { state.open[id] = !state.open[id]; delete state.draft[id]; },
-  link: async (yes) => { await call("answer_link", { yes: yes === "yes" }); state.step = yes === "yes" ? 1 : 0; },
+  link: async (yes) => linkAnswer(yes === "yes"),
   step: async (n) => {
     n = +n; state.setupError = "";
     if (state.step === 0 && n === 1) {
@@ -594,38 +665,57 @@ const actions = {
     if (n > 3) { await call("finish_setup"); state.screen = "accounts"; state.step = 0; await load(); return "Setup done. KeyConnect is in the menu bar."; }
     state.step = n;
   },
-  signin: async () => {
+  // Sign-in from the wizard or the signed-out screen; `state.other` is the "Other server" field there.
+  signin: async (args) => {
     state.signin = "waiting"; state.setupError = ""; render();
+    const other = state.other?.other ? { address: state.other.value, fresh: true } : {};
     try {
-      await call("sign_in", { fresh: false });
+      await call("sign_in", { fresh: false, ...other, ...(args || {}) });
       if (state.signin !== "waiting") return;
-      state.signin = "idle";
+      state.signin = "idle"; state.signinAccount = null; state.other = null;
       if (state.status?.onboarded) { state.screen = "accounts"; state.step = 0; return load(); }
       state.step = 2; await load();
     }
-    catch (e) { if (state.signin === "waiting") { state.signin = "idle"; state.setupError = String(e?.message || e); } }
+    catch (e) { if (state.signin === "waiting") { state.signin = "idle"; state.signinAccount = null; state.setupError = String(e?.message || e); } }
   },
-  "signin-cancel": async () => { state.signin = "idle"; await call("sign_in_cancel"); },
-  "change-server": () => { state.setupError = ""; state.change = { value: state.status?.server || "" }; focusSearch("change-addr"); },
-  "change-back": () => { state.setupError = ""; state.change = null; },
-  "clear-addr": () => { state.change.value = ""; focusSearch("change-addr"); },
-  "change-go": async () => {
+  "signin-cancel": async () => { state.signin = "idle"; state.signinAccount = null; await call("sign_in_cancel"); },
+  "other-server": () => {
     state.setupError = "";
-    try { await call("check_server", { address: state.change.value }); state.change = null; } catch (e) { state.setupError = String(e?.message || e); }
+    const f = state.add || (state.other ||= { other: false, value: state.status?.server || "" });
+    f.other = true; f.value ||= state.status?.server || "";
+    focusSearch(state.add ? "add-addr" : "signin-addr");
   },
-  "use-local": () => { state.addr = state.local; focusSearch("server-addr"); },
-  "someone-else": async () => {
-    state.sheet = { type: "someone" }; render();
-    try { await call("sign_in", { fresh: true }); } catch (e) {
-      if (state.sheet?.type === "someone") { state.sheet.error = String(e?.message || e); render(); }
-      return;
+  "other-back": () => { state.setupError = ""; state.other = null; },
+  "clear-server": () => { const f = state.add || state.other; f.value = ""; focusSearch(state.add ? "add-addr" : "signin-addr"); },
+  // desktop-client "Add account": over Settings while signed in, else from the signed-out screen.
+  "add-account": () => { state.setupError = ""; state.add = { other: false, value: state.status?.server || "" }; },
+  "add-back": () => { state.setupError = ""; state.add = null; },
+  "add-go": async () => {
+    const f = state.add; const args = { fresh: true, ...(f.other ? { address: f.value } : {}) };
+    state.add = null;
+    if (!signedIn()) return actions.signin(args);
+    return finish(args);
+  },
+  // Tap on an account row (desktop-client "Switch between accounts"): its stored session resumes, or its sign-in starts.
+  switch: async (id) => {
+    let r;
+    try { r = await call("switch_account", { id }); } catch (e) { return String(e?.message || e); }
+    if (r?.signin) {
+      if (!signedIn()) { state.signinAccount = id; return actions.signin({ account: id, fresh: true }); }
+      return finish({ account: id, fresh: true }, id);
     }
-    if (state.sheet?.type !== "someone") return;
-    state.sheet = null; state.screen = "accounts"; await load();
-    return `Signed in as ${state.me?.name || ""}`;
+    state.sheet = null; state.screen = "accounts"; state.step = 0; await load();
   },
+  "remove-account": async (id) => {
+    if (state.sheet?.type === "finish" || state.signin === "waiting") { state.signin = "idle"; state.signinAccount = null; state.sheet = null; await call("sign_in_cancel"); }
+    try { await call("remove_account", { id }); } catch (e) { return String(e?.message || e); }
+    return "Account removed";
+  },
+  "link-pick": async (id) => linkAnswer(true, id),
+  "use-local": () => { state.addr = state.local; focusSearch("server-addr"); },
   rerun: async () => { await call("rerun_setup"); state.screen = "setup"; state.step = 0; state.addr = undefined; },
-  signout: async () => { await call("sign_out"); state.screen = "setup"; state.step = 0; },
+  // Names the account on screen, so a switch that finished meanwhile cannot sign out another one.
+  signout: async () => { const a = (state.status?.accounts || []).find((x) => x.active); await call("sign_out", a ? { account: a.id } : {}); state.screen = "setup"; state.step = 0; },
   request: (id, q = "") => { const x = state.askable.find((y) => y.account_id === id); if (!x) return; state.sheet = { type: "request", account: id, amount: Math.min(20, Math.max(5, floor5(num(x.max_amount)))), duration: "1w", note: "", q }; },
   "ask-pick": (q) => { if (!inTeam()) return; state.sheet = { type: "ask-pick", q: typeof q === "string" ? q : "" }; focusSearch("ask-q"); },
   "ask-go": (id) => actions.request(id, state.sheet?.q || ""),
@@ -672,7 +762,7 @@ const actions = {
   "login-copy": () => { navigator.clipboard?.writeText(state.sheet.authUrl).catch(() => {}); return "Sign-in link copied"; },
   "login-open": () => { call("open_page", { page: "login", url: state.sheet.authUrl }); },
   "device-open": () => { navigator.clipboard?.writeText(state.sheet.device.user_code).catch(() => {}); call("open_page", { page: "device", url: state.sheet.device.verification_uri }); return "Code copied"; },
-  close: () => { if (state.sheet?.type === "someone") call("sign_in_cancel"); if (state.sheet?.loginId) api("DELETE", `/api/app/logins/${state.sheet.loginId}`).catch(() => {}); state.sheet = null; },
+  close: () => { if (state.sheet?.type === "finish" && !state.sheet.error) call("sign_in_cancel"); if (state.sheet?.loginId) api("DELETE", `/api/app/logins/${state.sheet.loginId}`).catch(() => {}); state.sheet = null; },
   "save-share": async (id) => {
     const a = state.accounts.find((x) => x.id === id); const d = state.draft[id];
     const fee = dollars(d.fee); const was = a.fee_by_owner ? num(a.fee_usd) : null;
@@ -748,9 +838,9 @@ document.addEventListener("input", (e) => {
   if (b === "rename" && state.rename) { state.rename.value = v; }
   if (b === "fee") { state.draft[el.dataset.arg].fee = v; }
   if (b === "addr") state.addr = v;
-  if (b === "change-addr" && state.change) {
-    state.change.value = v;
-    const go = document.querySelector('[data-action="change-go"]');
+  if (b === "add-addr" || b === "signin-addr") {
+    const f = b === "add-addr" ? state.add : state.other; if (f) f.value = v;
+    const go = document.querySelector(`[data-action="${b === "add-addr" ? "add-go" : "signin"}"]`);
     if (go) go.disabled = !v.trim();
   }
   if (b === "provider-q" || b === "ask-q") { const [, list, fn] = PICKERS[state.sheet.type]; state.sheet.q = v; const l = document.getElementById(list); if (l) l.innerHTML = toString(fn(state.sheet)); }

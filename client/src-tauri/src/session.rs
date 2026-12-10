@@ -2,14 +2,13 @@
 //! Keycloak PKCE", "Device label at sign-in", "Sign out while offline"). No Tauri types: the shell passes in
 //! how to open the browser.
 
-use crate::api::{Api, DeviceIn, PublicConfig};
+use crate::api::{Api, ApiError, AppMe, DeviceIn, PublicConfig};
 use crate::loopback::{self, PortBusy};
 use crate::oidc::{self, Oidc, OidcError};
+use crate::settings::PendingRevoke;
 use crate::tokens::{SecretStore, Tokens};
 use crate::{app_version, config};
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::task::JoinHandle;
 
 #[derive(Debug)]
 pub enum ConnectError {
@@ -53,8 +52,13 @@ pub enum SignInError {
 pub struct Connected {
     pub api: Arc<Api>,
     pub tokens: Arc<Tokens>,
-    /// The session this sign-in replaced, when revoking it failed: retry with `retry_revoke`.
-    pub replaced: Option<String>,
+}
+
+/// A completed browser sign-in. It counts only when `me` answered (desktop-client "A new sign-in replaces the
+/// stored session"); its token sits under the key the caller passed until the caller moves it (`Tokens::rekey`).
+pub struct SignedIn {
+    pub conn: Connected,
+    pub me: Result<AppMe, ApiError>,
 }
 
 pub struct Resumed {
@@ -75,16 +79,18 @@ pub enum ResumeOutcome {
     Mismatch,
 }
 
-/// App start (desktop-keep-login): read the stored session, then the server's config once. A remembered
+/// App start or switch (desktop-keep-login, desktop-remember-servers): read the session stored under `key` (the
+/// account's `refresh@<id>`), then the server's config once. A remembered
 /// issuer is used only if it passes the sign-in checks; the readable config's values win and are returned in
 /// `remember` when they differ. Below `minAppVersion` the client is latched to must-update (no `/api/app/*`).
 /// With the server unreachable the session resumes on valid remembered values, else asks for sign-in.
 pub async fn resume(
     server: &str,
+    key: &str,
     remembered: Option<(String, String)>,
     store: Arc<dyn SecretStore>,
 ) -> ResumeOutcome {
-    let refresh = match store.get(server) {
+    let refresh = match store.get(key) {
         Ok(Some(r)) => r,
         Ok(None) => {
             return ResumeOutcome::NeedsSignIn {
@@ -114,17 +120,13 @@ pub async fn resume(
             }
         };
     let oidc = Oidc::new(&issuer, &client_id);
-    let tokens = Arc::new(Tokens::with_refresh(oidc, store, server, Some(refresh)));
+    let tokens = Arc::new(Tokens::with_refresh(oidc, store, key, Some(refresh)));
     let api = Arc::new(Api::new(server, Some(tokens.clone())));
     if must_update {
         api.set_must_update();
     }
     ResumeOutcome::Resumed(Box::new(Resumed {
-        conn: Connected {
-            api,
-            tokens,
-            replaced: None,
-        },
+        conn: Connected { api, tokens },
         must_update,
         features,
         remember,
@@ -132,17 +134,19 @@ pub async fn resume(
 }
 
 /// Authorization code + PKCE in the system browser, redirect to `http://127.0.0.1:<port>/callback`.
-/// Drop the future to cancel (the listener closes).
+/// Drop the future to cancel (the listener closes). The new refresh token is stored under `key` right after the
+/// code exchange: the caller passes a pending-revoke key (`revoke@<r>`, recorded before), so a cancel, quit or
+/// crash before the sign-in counts still revokes it.
 pub async fn sign_in(
     server: &str,
     cfg: &PublicConfig,
     store: Arc<dyn SecretStore>,
+    key: &str,
     device_label: &str,
     fresh: bool,
     open_browser: impl FnOnce(String) -> Result<(), String>,
-) -> Result<Connected, SignInError> {
+) -> Result<SignedIn, SignInError> {
     let oidc = Oidc::new(&cfg.issuer, &cfg.desktop_client_id);
-    let old = store.get(server).ok().flatten();
     let pkce = oidc::pkce();
     let state = oidc::random_token();
     let lb = loopback::bind(0)
@@ -168,16 +172,8 @@ pub async fn sign_in(
             OidcError::Refused => SignInError::Refused,
             OidcError::Network(e) => SignInError::Network(e),
         })?;
-    let new_refresh = t.refresh_token.clone();
-    let tokens = Arc::new(Tokens::new(oidc.clone(), store, server));
+    let tokens = Arc::new(Tokens::with_refresh(oidc, store, key, None));
     tokens.signed_in(t).await;
-    // The replaced offline session is revoked (Keycloak revokes per session), so repeated sign-ins leave none.
-    let mut replaced = None;
-    if let Some(old) = old.filter(|o| Some(o) != new_refresh.as_ref()) {
-        if oidc.revoke(&old).await.is_err() {
-            replaced = Some(old);
-        }
-    }
     let api = Arc::new(Api::new(server, Some(tokens.clone())));
     // The server shows the label in the web client's devices list. Best effort: sign-in stands without it.
     let _ = api
@@ -186,41 +182,56 @@ pub async fn sign_in(
             app_version: app_version().into(),
         })
         .await;
-    Ok(Connected {
-        api,
-        tokens,
-        replaced,
+    let me = api.me().await;
+    Ok(SignedIn {
+        conn: Connected { api, tokens },
+        me,
     })
 }
 
-/// Revoke `refresh` every `every` until the server accepts it ("Sign out while offline").
-pub fn retry_revoke(
-    oidc: Oidc,
-    refresh: String,
-    every: Duration,
-) -> JoinHandle<Result<(), OidcError>> {
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(every).await;
-            if oidc.revoke(&refresh).await.is_ok() {
-                return Ok(());
-            }
+/// One try of a pending revoke (desktop-client "Sign out while offline", design.md decision 5). The issuer is
+/// checked like a remembered one first (a failing one is replaced by the server's checked config). With the token under `key`: refresh once (the rotated token is written back
+/// to `key` before use), `POST /api/app/signout` (ends the device row and the offline session), else the Keycloak
+/// revoke. True when done: revoked, or the session is already gone; the entry under `key` is deleted then.
+pub async fn revoke_pending(p: &PendingRevoke, store: Arc<dyn SecretStore>, key: &str) -> bool {
+    let refresh = match store.get(key) {
+        Ok(Some(r)) => r,
+        Ok(None) => return true,
+        Err(_) => return false, // keychain unreadable now: try again later
+    };
+    // Like a remembered issuer: one that fails the checks is replaced by the server's checked config.
+    let (issuer, client_id) = if config::check_issuer_str(&p.server, &p.issuer).is_ok() {
+        (p.issuer.clone(), p.client_id.clone())
+    } else {
+        match discover(&p.server).await {
+            Ok(d) => (d.config.issuer, d.config.desktop_client_id),
+            Err(_) => return false,
         }
-    })
-}
-
-/// Forget tokens locally at once; revoke the offline session now, or keep retrying in the background while
-/// the server is unreachable (the token is then held in memory only). Returns the retry task, if any.
-pub async fn sign_out(
-    api: Arc<Api>,
-    retry_every: Duration,
-) -> Option<JoinHandle<Result<(), OidcError>>> {
-    let tokens = api.tokens()?.clone();
-    let _ = tokio::time::timeout(Duration::from_secs(5), api.signout()).await;
-    let refresh = tokens.forget().await?;
-    let oidc = tokens.oidc().clone();
-    match oidc.revoke(&refresh).await {
-        Ok(()) => None,
-        Err(_) => Some(retry_revoke(oidc, refresh, retry_every)),
+    };
+    let tokens = Arc::new(Tokens::with_refresh(
+        Oidc::new(&issuer, &client_id),
+        store.clone(),
+        key,
+        Some(refresh),
+    ));
+    let api = Api::new(&p.server, Some(tokens.clone()));
+    // No outer timeout: dropping the call mid-refresh could lose a rotated token (the HTTP client has its own).
+    match api.signout().await {
+        Ok(()) => {
+            tokens.forget().await;
+            return true;
+        }
+        // The refresh itself was refused: the session is gone already.
+        Err(ApiError::SignedOut) if !tokens.has_session().await => return true,
+        // Any other answer (a 401 of the server, 5xx, offline): revoke at Keycloak directly.
+        Err(_) => {}
     }
+    let Some(refresh) = tokens.refresh_token().await else {
+        return true;
+    };
+    if tokens.oidc().revoke(&refresh).await.is_ok() {
+        tokens.forget().await;
+        return true;
+    }
+    false
 }

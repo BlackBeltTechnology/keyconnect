@@ -492,14 +492,19 @@ fn remembered_server_values_round_trip() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
     let mut s = settings::Settings::default();
-    s.remember(
+    s.upsert_account(
         "https://keyconnect.example.com",
         "https://keyconnect.example.com/auth/realms/keyconnect",
         "kc-desktop",
+        "u-ben",
+        "Ben",
+        None,
+        1,
+        &mut || "a1".into(),
     );
     s.save(&path).unwrap();
     let back = settings::Settings::load(&path);
     assert_eq!(back, s);
-    assert!(back.remembered_config().is_some());
+    assert!(back.active_account().unwrap().1.issuer.is_some());
     assert_eq!(back.used_servers, vec!["https://keyconnect.example.com"]);
 }

@@ -2,8 +2,9 @@
 offline session for a login that asks for `offline_access`, as the app does, so the app's own sign-in leaves no
 browser session behind. A browser session exists when the user is signed in elsewhere, e.g. the web client; the
 tests create one with a login without `offline_access`. With it, a plain app sign-in is one click as the same
-person, and "Sign in as someone else" (`fresh`, `prompt=login`) still gets the login form; the replaced offline
-session is revoked. The app's Sign out ends an attached browser session too (measured, design.md risks).
+person, and Add account (`fresh`, `prompt=login`, desktop-remember-servers) still gets the login form; the first
+person's offline session stays (two accounts). The app's Sign out ends an attached browser session too (measured,
+design.md risks).
 `setup_done`/`onboarded` and kept local settings are Rust unit tests (client tests/keep_server.rs).
 """
 
@@ -143,9 +144,9 @@ def test_sign_in_again_after_sign_out(keycloak):
         server.down()
 
 
-def test_sign_in_as_someone_else_asks_for_a_login_and_revokes_the_previous_session(keycloak):
-    """3.2: Ben's browser session would sign Ben in again; `fresh` shows the form, Priya signs in, Ben's offline
-    session is revoked."""
+def test_add_account_asks_for_a_login_and_keeps_the_first_person(keycloak):
+    """3.2 / desktop-remember-servers 5.1: Ben's browser session would sign Ben in again; Add account (`fresh`) shows
+    the form, Priya signs in, Ben's offline session stays (a second account, not a replacement)."""
     server, d, br = capture(), Driver(), Browser()
     ben, priya = keycloak.user("ben"), keycloak.user("priya")
     try:
@@ -165,9 +166,8 @@ def test_sign_in_as_someone_else_asks_for_a_login_and_revokes_the_previous_sessi
         assert d.answer() == {"ok": True}
         assert me(d)["user_id"] == priya[0]
         assert len(keycloak.offline_sessions(priya[0])) == 1
-        assert wait_until(lambda: keycloak.offline_sessions(ben[0]) == [], timeout=20), keycloak.offline_sessions(
-            ben[0]
-        )
+        assert not wait_until(lambda: keycloak.offline_sessions(ben[0]) == [], timeout=3)
+        assert len(keycloak.offline_sessions(ben[0])) == 1
     finally:
         d.close()
         server.down()

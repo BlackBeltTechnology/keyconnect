@@ -985,22 +985,6 @@ const axeClean = async (page: Page, what: string) => {
   expect(r.violations.map((v) => `${what}: ${v.id}`)).toEqual([]);
 };
 
-test("B4 signed out after setup: one sign-in screen for the stored server", async ({ page }) => {
-  await open(page, fixtures(), afterSignOut);
-  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
-  await expect(page.getByText("kc.localhost", { exact: true })).toBeVisible();
-  await expect(page.getByText("Your server", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Change server" })).toBeVisible();
-  await expect(page.locator(".steps")).toHaveCount(0);
-  await expect(page.getByLabel("Server address")).toHaveCount(0);
-  await axeClean(page, "sign in again");
-  await page.evaluate(() => { (globalThis as any).kcReplies = { sign_in: async () => { (globalThis as any).kcBridge.emit("kc://status", { setup: false, signed_in: true, onboarded: true, server: "https://kc.localhost:8443", host: "kc.localhost", footer: "connected", footer_text: "Connected · kc.localhost", notices: [], pending_link: null }); return null; } }; });
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("tab", { name: /Accounts/ })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator(".steps")).toHaveCount(0);
-  expect(await shell(page, "sign_in")).toEqual([{ fresh: false }]);
-});
-
 test("B4 first run not finished keeps the wizard", async ({ page }, info) => {
   onlyDark(info.project.name);
   await open(page, fixtures(), { ...afterSignOut, onboarded: false });
@@ -1008,109 +992,210 @@ test("B4 first run not finished keeps the wizard", async ({ page }, info) => {
   await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toHaveCount(0);
 });
 
-test("B5 Change server: prefilled, Continue on for any address (off only when empty), Back keeps the server", async ({ page }) => {
-  await open(page, fixtures(), afterSignOut);
-  await page.getByRole("button", { name: "Change server" }).click();
-  await expect(page.getByRole("heading", { name: "Change server" })).toBeVisible();
-  const field = page.getByLabel("Server address");
-  const go = page.getByRole("button", { name: "Continue" });
+/* ---------- desktop-remember-servers (mockups/remember-servers A1-A5) ---------- */
+const row = (id: string, name: string | null, host: string, o: Record<string, unknown> = {}) => ({ id, name, host, active: false, ended: false, ...o });
+const BEN = row("ben", "Ben Miller", "kc.localhost", { active: true });
+const BEN_B = row("ben-b", "Ben Miller", "keyconnect.example.com");
+const PRIYA = row("priya", "Priya Raman", "kc.localhost", { ended: true });
+const signedIn = { ...LOCAL, setup: false, signed_in: true, onboarded: true, footer_text: "Connected · kc.localhost" };
+const settings = async (page: Page) => { await page.getByRole("button", { name: "Settings" }).click(); return page.locator(".card").filter({ has: page.getByRole("button", { name: "Add account" }) }); };
+
+test("A1 Settings: one account list with Add account and Sign out, no other account controls", async ({ page }) => {
+  await open(page, fixtures(), { ...signedIn, accounts: [BEN, BEN_B, PRIYA] });
+  const card = await settings(page);
+  await expect(card.locator(".acct")).toHaveCount(3);
+  const active = card.locator('.acct[aria-current="true"]');
+  await expect(active).toContainText("Ben Miller");
+  await expect(active).toContainText("kc.localhost");
+  await expect(card.getByRole("button", { name: /Ben Miller keyconnect\.example\.com/ })).toBeVisible();
+  await expect(card.getByRole("button", { name: /Priya Raman kc\.localhost Sign in/ })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Sign in as someone else/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change server" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Sign out/ })).toHaveCount(1);
+  await axeClean(page, "account list");
+  await page.evaluate(() => { (globalThis as any).kcReplies = { switch_account: async () => ({ ok: true }) }; });
+  await card.getByRole("button", { name: /keyconnect\.example\.com/ }).click();
+  expect(await shell(page, "switch_account")).toEqual([{ id: "ben-b" }]);
+  await expect(page.getByRole("tab", { name: /Accounts/ })).toHaveAttribute("aria-selected", "true");
+});
+
+test("A1b one server, one account: the user with the server as small text", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await open(page, fixtures(), { ...signedIn, accounts: [BEN] });
+  const card = await settings(page);
+  await expect(card.locator(".acct")).toHaveCount(1);
+  await expect(card.locator(".acct .title")).toHaveText("Ben Miller");
+  await expect(card.locator(".acct .sub")).toHaveText("kc.localhost");
+  await expect(page.getByLabel("Server", { exact: true })).toHaveCount(0);
+});
+
+test("A1 an account whose name is not known yet shows Your account", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await open(page, fixtures(), { ...signedIn, accounts: [row("old", null, "kc.localhost", { active: true })] });
+  const card = await settings(page);
+  await expect(card.locator(".acct .title")).toHaveText("Your account");
+});
+
+test("A2 Add account: same server by default, Other server only on request, Sign in is fresh", async ({ page }) => {
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { sign_in: () => new Promise(() => {}) }; });
+  await open(page, fixtures(), { ...signedIn, accounts: [BEN] });
+  await (await settings(page)).getByRole("button", { name: "Add account" }).click();
+  await expect(page.getByRole("heading", { name: "Add account" })).toBeVisible();
+  await expect(page.getByText("kc.localhost")).toBeVisible();
+  await expect(page.getByLabel("Server", { exact: true })).toHaveCount(0);
+  await axeClean(page, "add account");
+  await page.getByRole("button", { name: "Other server" }).click();
+  const field = page.getByLabel("Server", { exact: true });
   await expect(field).toHaveValue("https://kc.localhost:8443");
-  await expect(page.getByText("Your account belongs to this server. On another server you sign in with that server's account; your accounts and gifts here don't move.")).toBeVisible();
-  // the current address is a valid choice: Continue re-checks it and returns, still signed in to it
-  await expect(go).toBeEnabled();
-  await axeClean(page, "change server");
-  for (const same of ["KC.localhost:8443/metrics/", "https://kc.localhost:8443"]) { await field.fill(same); await expect(go).toBeEnabled(); }
-  await page.getByRole("button", { name: "Clear address" }).click();
-  await expect(field).toHaveValue("");
   await expect(field).toBeFocused();
+  const go = page.getByRole("button", { name: "Sign in" });
+  await page.getByRole("button", { name: "Clear server" }).click();
   await expect(go).toBeDisabled();
   await field.fill("other.example.org");
   await expect(go).toBeEnabled();
-  await page.getByRole("button", { name: "Back" }).click();
-  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
-  await expect(page.getByText("kc.localhost", { exact: true })).toBeVisible();
-  expect(await shell(page, "check_server")).toEqual([]);
-  await page.getByRole("button", { name: "Change server" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-  expect(await shell(page, "check_server")).toEqual([{ address: "https://kc.localhost:8443" }]);
-  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
-  await expect(page.getByText("kc.localhost", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Change server" }).click();
-  await page.getByLabel("Server address").fill("other.example.org");
-  await page.getByRole("button", { name: "Continue" }).click();
-  expect((await shell(page, "check_server")).at(-1)).toEqual({ address: "other.example.org" });
-  await emit(page, "kc://status", { ...afterSignOut, server: "https://other.example.org", host: "other.example.org" });
-  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
-  await expect(page.getByText("other.example.org", { exact: true })).toBeVisible();
-});
-
-test("B5 Change server shows a refused address and stays", async ({ page }, info) => {
-  onlyDark(info.project.name);
-  await page.addInitScript(() => { (globalThis as any).kcReplies = { check_server: () => Promise.reject(new Error("This server could not be used")) }; });
-  await open(page, fixtures(), afterSignOut);
-  await page.getByRole("button", { name: "Change server" }).click();
-  await page.getByLabel("Server address").fill("other.example.org");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("alert")).toHaveText("This server could not be used");
-  await expect(page.getByRole("heading", { name: "Change server" })).toBeVisible();
-});
-
-test("B1 Settings: server under the name, Sign in as someone else, Sign out on its own", async ({ page }) => {
-  await open(page, fixtures(), { ...LOCAL, footer_text: "Connected · kc.localhost" });
-  await page.getByRole("button", { name: "Settings" }).click();
-  const card = page.locator(".card").filter({ hasText: "Ben Miller" });
-  await expect(card.getByText("Server kc.localhost", { exact: true })).toBeVisible();
-  const other = card.getByRole("button", { name: /Sign in as someone else/ });
-  await expect(other).toContainText("Same server, this app's settings kept");
-  // the group chip belongs to the person: it sits above the button, which closes the card (its hover never touches the chip)
-  const chip = card.locator(".chips");
-  expect((await chip.boundingBox())!.y).toBeLessThan((await other.boundingBox())!.y);
-  expect(await other.evaluate((b) => b.nextElementSibling)).toBeNull();
-  const out = page.getByRole("button", { name: /^Sign out/ });
-  await expect(out).toContainText("Signs Ben out of KeyConnect on this computer");
-  await expect(out.locator("xpath=ancestor::*[contains(@class,'section')][1]")).not.toContainText("kc.localhost");
-  await axeClean(page, "settings");
-  await page.getByRole("button", { name: /Run setup again/ }).click();
-  await expect(page.getByLabel("Server address")).toHaveValue("https://kc.localhost:8443");
-});
-
-test("B1 Sign in as someone else: fresh sign-in over Settings, Cancel keeps Ben", async ({ page }) => {
-  await page.addInitScript(() => { (globalThis as any).kcReplies = { sign_in: () => new Promise(() => {}) }; });
-  const fx = fixtures();
-  await open(page, fx, LOCAL);
-  await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: /Sign in as someone else/ }).click();
+  await axeClean(page, "other server");
+  await go.click();
+  expect(await shell(page, "sign_in")).toEqual([{ fresh: true, address: "other.example.org" }]);
   await expect(page.getByRole("dialog", { name: "Finish in your browser" })).toBeVisible();
-  await expect(page.getByText("Sign in with the other account. Ben stays signed in until it's done.")).toBeVisible();
-  await axeClean(page, "someone else");
-  expect(await shell(page, "sign_in")).toEqual([{ fresh: true }]);
   await page.getByRole("button", { name: "Cancel" }).click();
   expect((await shell(page, "sign_in_cancel")).length).toBe(1);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("Ben Miller", { exact: true })).toBeVisible();
 });
 
-test("B1 Sign in as someone else: back on Accounts as Priya", async ({ page }, info) => {
+test("A2 Add account on the same server, then back as Priya", async ({ page }, info) => {
   onlyDark(info.project.name);
   const fx = fixtures();
   await page.addInitScript(() => { (globalThis as any).kcReplies = { sign_in: async () => null }; });
-  await open(page, fx, LOCAL);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await open(page, fx, { ...signedIn, accounts: [BEN] });
+  await (await settings(page)).getByRole("button", { name: "Add account" }).click();
   fx.me = { ...fx.me, user_id: "u-priya", name: "Priya Raman", email: "priya@example.com" };
-  await page.getByRole("button", { name: /Sign in as someone else/ }).click();
+  await page.getByRole("button", { name: "Sign in" }).click();
+  expect(await shell(page, "sign_in")).toEqual([{ fresh: true }]);
   await expect(page.getByRole("status").filter({ hasText: "Signed in as Priya Raman" })).toBeVisible();
   await expect(page.getByRole("tab", { name: /Accounts/ })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator(".steps")).toHaveCount(0);
 });
 
-test("B1 Sign in as someone else: a failure keeps Ben and says why", async ({ page }, info) => {
+test("A2 Add account Back keeps the account and starts nothing", async ({ page }, info) => {
   onlyDark(info.project.name);
-  await page.addInitScript(() => { (globalThis as any).kcReplies = { sign_in: () => Promise.reject(new Error("Sign-in was refused")) }; });
-  await open(page, fixtures(), LOCAL);
+  await open(page, fixtures(), { ...signedIn, accounts: [BEN] });
+  await (await settings(page)).getByRole("button", { name: "Add account" }).click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("button", { name: "Add account" })).toBeVisible();
+  expect(await shell(page, "sign_in")).toEqual([]);
+});
+
+test("A3 signed out with remembered accounts: pick one or add one", async ({ page }) => {
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { switch_account: async () => ({ ok: true }) }; });
+  await open(page, fixtures(), { ...afterSignOut, accounts: [{ ...BEN_B }, PRIYA] });
+  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
+  await expect(page.locator(".acct")).toHaveCount(2);
+  await expect(page.locator('.acct[aria-current="true"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add account" })).toBeVisible();
+  await expect(page.locator(".steps")).toHaveCount(0);
+  await axeClean(page, "signed out with accounts");
+  await page.getByRole("button", { name: /keyconnect\.example\.com/ }).click();
+  expect(await shell(page, "switch_account")).toEqual([{ id: "ben-b" }]);
+});
+
+test("A3b signed out with nothing remembered: server as small text, Sign in, Other server", async ({ page }) => {
+  await open(page, fixtures(), { ...afterSignOut, accounts: [] });
+  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
+  await expect(page.getByText("kc.localhost")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Other server" })).toBeVisible();
+  await expect(page.getByLabel("Server", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".steps")).toHaveCount(0);
+  await axeClean(page, "signed out, nothing remembered");
+  await page.evaluate(() => { (globalThis as any).kcReplies = { sign_in: async () => { (globalThis as any).kcBridge.emit("kc://status", { setup: false, signed_in: true, onboarded: true, server: "https://kc.localhost:8443", host: "kc.localhost", footer: "connected", footer_text: "Connected · kc.localhost", notices: [], pending_link: null, accounts: [] }); return null; } }; });
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("tab", { name: /Accounts/ })).toHaveAttribute("aria-selected", "true");
+  expect(await shell(page, "sign_in")).toEqual([{ fresh: false }]);
+});
+
+test("A3b Other server on the signed-out screen signs in there", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { sign_in: () => Promise.reject(new Error("This server could not be used")) }; });
+  await open(page, fixtures(), { ...afterSignOut, accounts: [] });
+  await page.getByRole("button", { name: "Other server" }).click();
+  await page.getByLabel("Server", { exact: true }).fill("other.example.org");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  expect(await shell(page, "sign_in")).toEqual([{ fresh: true, address: "other.example.org" }]);
+  await expect(page.getByRole("alert")).toHaveText("This server could not be used");
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByLabel("Server", { exact: true })).toHaveCount(0);
+});
+
+test("A5 ended account: Finish in your browser offers Remove account", async ({ page }) => {
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { switch_account: async () => ({ signin: true }), sign_in: () => new Promise(() => {}) }; });
+  await open(page, fixtures(), { ...signedIn, accounts: [BEN, PRIYA] });
+  const card = await settings(page);
+  await card.getByRole("button", { name: /Priya Raman/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Finish in your browser" });
+  await expect(dialog).toContainText("Priya Raman · kc.localhost");
+  expect(await shell(page, "sign_in")).toEqual([{ account: "priya", fresh: true }]);
+  await axeClean(page, "remove account");
+  await dialog.getByRole("button", { name: "Remove account" }).click();
+  expect((await shell(page, "sign_in_cancel")).length).toBe(1);
+  expect(await shell(page, "remove_account")).toEqual([{ id: "priya" }]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("A4 Open in app link while signed in: the account there, No / Switch, no setup steps", async ({ page }) => {
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { answer_link: async () => ({ ok: true }) }; });
+  const link = { kind: "switch", host: "keyconnect.example.com", text: "Switch to keyconnect.example.com?", accounts: [BEN_B] };
+  await open(page, fixtures(), { ...signedIn, accounts: [BEN, BEN_B], pending_link: link });
+  await expect(page.getByRole("heading", { name: "Switch to keyconnect.example.com?" })).toBeVisible();
+  await expect(page.locator(".acct")).toContainText("Ben Miller");
+  await expect(page.locator(".steps")).toHaveCount(0);
+  await expect(page.getByText("KeyConnect connects only after you confirm.")).toHaveCount(0);
+  await axeClean(page, "switch prompt");
+  await page.getByRole("button", { name: "Switch" }).click();
+  expect(await shell(page, "answer_link")).toEqual([{ yes: true }]);
+});
+
+test("A4 several accounts on the linked server: pick one", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const two = [BEN_B, row("ana-b", "Ana Silva", "keyconnect.example.com")];
+  const link = { kind: "switch", host: "keyconnect.example.com", text: "Switch to keyconnect.example.com?", accounts: two };
+  await open(page, fixtures(), { ...signedIn, accounts: [BEN, ...two], pending_link: link });
+  await expect(page.getByRole("button", { name: "Switch", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /Ana Silva/ }).click();
+  expect(await shell(page, "answer_link")).toEqual([{ yes: true, account: "ana-b" }]);
+});
+
+test("A4 a link to a server with no account starts the sign-in there over the current account", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { answer_link: async () => ({ signin: "https://other.example.org" }), sign_in: () => new Promise(() => {}) }; });
+  const link = { kind: "switch", host: "other.example.org", text: "Switch to other.example.org?", accounts: [] };
+  await open(page, fixtures(), { ...signedIn, accounts: [BEN], pending_link: link });
+  await page.getByRole("button", { name: "Switch" }).click();
+  expect(await shell(page, "sign_in")).toEqual([{ address: "https://other.example.org", fresh: true }]);
+});
+
+test("A4 a linked account whose sign-in ended starts that account's sign-in", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { answer_link: async () => ({ signin: "https://keyconnect.example.com", account: "ben-b" }), sign_in: () => new Promise(() => {}) }; });
+  const link = { kind: "switch", host: "keyconnect.example.com", text: "Switch to keyconnect.example.com?", accounts: [{ ...BEN_B, ended: true }] };
+  await open(page, fixtures(), { ...signedIn, accounts: [BEN, { ...BEN_B, ended: true }], pending_link: link });
+  await page.getByRole("button", { name: "Switch" }).click();
+  expect(await shell(page, "sign_in")).toEqual([{ account: "ben-b", fresh: true }]);
+  await emit(page, "kc://status", { ...signedIn, accounts: [BEN, { ...BEN_B, ended: true }], pending_link: null }); // the shell clears the link
+  await expect(page.getByRole("dialog", { name: "Finish in your browser" })).toContainText("Ben Miller · keyconnect.example.com");
+});
+
+test("Sign out names the account on screen", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await open(page, fixtures(), { ...signedIn, accounts: [BEN, BEN_B] });
+  await (await settings(page)).getByRole("button", { name: "Sign out" }).click();
+  expect(await shell(page, "sign_out")).toEqual([{ account: "ben" }]);
+});
+
+test("Run setup again keeps the server in the wizard", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await open(page, fixtures(), { ...signedIn, accounts: [BEN] });
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: /Sign in as someone else/ }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Sign-in was refused" })).toBeVisible();
-  await expect(page.getByText("Ben Miller", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Run setup again/ }).click();
+  await expect(page.getByLabel("Server address")).toHaveValue("https://kc.localhost:8443");
 });
 
 test("A1 first run: KeyConnect on this computer fills the address, nothing connects", async ({ page }) => {

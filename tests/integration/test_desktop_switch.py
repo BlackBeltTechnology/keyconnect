@@ -19,8 +19,9 @@ def keycloak(stack) -> Keycloak:
 
 
 def test_switch_server_link(keycloak):
-    """12.65 (F421): signed in to A, a link for B: "no" keeps A and sends 0 requests to B; the link again and "yes":
-    Keycloak at A shows 0 offline sessions for the device and the sign-in starts at B's issuer."""
+    """12.65 (F421) / desktop-remember-servers: signed in to A, a link for B: "no" keeps A and sends 0 requests to B;
+    the link again and "yes": the sign-in starts at B's issuer and A keeps its offline session (switching never
+    revokes; the account stays remembered)."""
     a, b = CaptureProxy(), CaptureProxy()
     b.stubs[("GET", "/api/public/config")] = (
         200,
@@ -41,7 +42,8 @@ def test_switch_server_link(keycloak):
         assert d.send("answer_link", yes=True, via=b.origin) == {"ok": True}
         url = d.event()["url"]
         assert url.startswith(f"{b.issuer}/protocol/openid-connect/auth?"), url
-        assert wait_until(lambda: keycloak.offline_sessions(user[0]) == [], timeout=10)
+        assert not wait_until(lambda: keycloak.offline_sessions(user[0]) == [], timeout=3)
+        assert len(keycloak.offline_sessions(user[0])) == 1
     finally:
         d.close()
         a.down()
