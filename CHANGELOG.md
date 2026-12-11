@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 (2026-12-10)
+
+- fix(deploy): keycloak image waits out Maven Central rate limits (429) on CI
+- docs(openspec): archive desktop-remember-servers, sync specs (desktop-client)
+- feat(desktop): remember accounts per person and server, switch without signing out
+- docs(openspec): archive simplify-ci-workflows, sync specs (release-deployment, protocol-conformance, gateway-runtime)
+- ci: two workflows - push CI runs the fast tests, release runs every stack test
+
 ## 0.3.0 (2026-12-10)
 
 - docs(agents): always clean up test Docker resources (test-stack slots, keyconnect-sN leftovers, one-off containers)
