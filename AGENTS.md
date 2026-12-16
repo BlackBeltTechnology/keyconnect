@@ -76,10 +76,19 @@ down` for every slot you started, then remove leftover `keyconnect-sN-*` contain
 networks, run `ops/test-containers.sh --clean`, and stop one-off containers you ran (e.g. gitleaks). Never touch
 `keyconnect-staging` or containers you didn't start.
 
+## Docs
+
+User docs (`docs/`, `README.md`, MkDocs site) change in the same step as the behavior they describe. After any
+change to behavior, UI, config or setup, spawn the `docs-sync` subagent (`.pi/agents/docs-sync.md`, `@fast`) before
+commit. Gates: `ops/docs-impact.py` exits 0 and `uv run pytest tests/release/test_docs_site.py` passes.
+
 ## OpenSpec
 
 This project uses OpenSpec for spec-driven changes. Place change artifacts at
 `openspec/changes/<name>/`. Prefer `openspec change new <name>` to scaffold.
+
+Update the change's specs, design and tasks in the same step as every decision or code change (scope cut,
+mock approval, behaviour change), then run `openspec validate <change> --strict`. Never leave them for later.
 
 When authoring a proposal, add a `## Discipline Skills` line to `proposal.md`
 naming the `eng-disciplines` skills its tasks will trigger (mapped via the
