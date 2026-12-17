@@ -123,6 +123,11 @@ export function patch() {
   requestAnimationFrame(mountCharts);
 }
 
+/** A whole-page notice instead of any data (no home group, suspended: keyconnect-owns-membership). */
+function notice(ic, title, body) {
+  document.getElementById("app").innerHTML = toString(html`<main class="main"><div class="content">${emptyState({ icon: ic, title, body })}</div></main>`);
+}
+
 let seq = 0, ctrl = null;
 /** (Re)loads the current page: the user (open asks count on every page load) and the page's data. Late answers are dropped. */
 let loaded = null;
@@ -138,11 +143,16 @@ export async function load() {
   if (my !== seq) return;
   if (me.status === "rejected") {
     if (me.reason.status === 401) return; // on its way to Keycloak
+    if (me.reason.code === "keyconnect_suspended") { notice("lock", "Your access is suspended"); return; }
   } else {
     state.me = me.value;
     setCsrf(me.value.csrf_token);
   }
   if (!state.me) { document.getElementById("app").innerHTML = toString(errorState({})); return; }
+  if (!state.me.group && !state.me.is_admin) { // membership "No group, no data": nothing to show without a home group
+    notice("users", "You need an invite to join KeyConnect", "Ask a group admin for an invite link.");
+    return;
+  }
   if (data.status === "rejected" && data.reason.status === 401) return;
   state.page = data.status === "fulfilled" ? { status: "ok", data: data.value, updatedAt: Date.now() } : { status: "error", error: data.reason };
   render();

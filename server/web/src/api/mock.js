@@ -154,7 +154,7 @@ export function createMock(overrides = {}) {
     const tab = p.match(/^\/api\/web\/kpi\/(\w+)$/)?.[1];
     if (method === "GET" && tab && KPI[tab]) {
       if (q.scope === "all" && !state.me.is_admin) return err(403, "keyconnect_forbidden", "Admins only");
-      if (q.scope !== "all" && state.me.group_state === "many") return err(403, "keyconnect_group_required", "Your account needs exactly one group");
+      if (q.scope !== "all" && state.me.group_state === "many") return err(403, "keyconnect_group_required", "You need an invite to join KeyConnect. Ask a group admin for an invite link.");
       if (q.scope !== "all" && state.me.group_state === "none") return json(200, { ...KPI[tab](q), meta: { ...meta(q), no_group: true } });
       return pick(tab, q, () => json(200, KPI[tab](q)));
     }

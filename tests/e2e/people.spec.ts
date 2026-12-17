@@ -4,6 +4,7 @@
 import { admin, type Api } from "./keycloak-admin";
 import { expect, signInAs, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
+import { place } from "./membership";
 
 const PASSWORD = "people-e2e-password";
 
@@ -15,10 +16,8 @@ async function member(api: Api, username: string, firstName: string): Promise<vo
     credentials: [{ type: "password", value: PASSWORD, temporary: false }],
   });
   if (res.status !== 201) throw new Error(`create user ${username}: ${res.status} ${await res.text()}`);
-  const [g] = await (await api("GET", `/${REALM}/groups?exact=true&search=${GROUP}`)).json();
   const [u] = await (await api("GET", `/${REALM}/users?exact=true&username=${username}`)).json();
-  const join = await api("PUT", `/${REALM}/users/${u.id}/groups/${g.id}`);
-  if (join.status !== 204) throw new Error(`join group: ${join.status}`);
+  place(u.id, GROUP);
 }
 
 test.describe.configure({ mode: "serial" });

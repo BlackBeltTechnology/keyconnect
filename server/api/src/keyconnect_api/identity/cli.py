@@ -5,7 +5,7 @@ For the stack tests (they set up people and groups through it) and for operators
 effects and audit as the plugin, with actor and source "cli". Prints one JSON object.
 
   user <id> [--email E] [--name N]     the record a sign-in creates (email stored as verified)
-  group-create <name> | group-rename <id> <name> | group-delete <id>
+  group-create <name> | group-ensure <name> | group-rename <id> <name> | group-delete <id>
   home <user> <group|->                set or remove the home group
   ask-add <user> <group> | ask-remove <user> <group>
   grant <user> <role> | revoke <user> <role>
@@ -18,7 +18,9 @@ import argparse
 import json
 from typing import Any
 
-from ..db.models import User
+from sqlalchemy import func, select
+
+from ..db.models import Group, User
 from ..errors import Code, KeyConnectError
 from . import service, store
 from .membership import Actor
@@ -34,6 +36,7 @@ def _parser() -> argparse.ArgumentParser:
     u.add_argument("--email")
     u.add_argument("--name")
     sub.add_parser("group-create").add_argument("name")
+    sub.add_parser("group-ensure").add_argument("name")  # the live group of that name, created when missing
     r = sub.add_parser("group-rename")
     r.add_argument("group")
     r.add_argument("name")
@@ -63,6 +66,11 @@ async def run(argv: list[str]) -> dict[str, Any]:
             return {"user": a.user}
         case "group-create":
             return {"group": await svc.create_group(CLI, a.name)}
+        case "group-ensure":
+            async with svc.sessions() as s:
+                q = select(Group.id).where(func.lower(Group.name) == a.name.lower(), Group.deleted_at.is_(None))
+                found = (await s.execute(q)).scalar_one_or_none()
+            return {"group": found or await svc.create_group(CLI, a.name)}
         case "group-rename":
             await svc.rename_group(CLI, a.group, a.name)
         case "group-delete":
