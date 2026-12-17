@@ -18,6 +18,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcfixtures import KcWorld
@@ -53,9 +54,7 @@ def api_healthy() -> bool:
 @pytest.fixture
 def new_group(stack):
     def make(label: str = "kpi") -> str:
-        r = fresh_admin(stack).post("/groups", json={"name": f"{label}-{uuid.uuid4().hex[:6]}"})
-        r.raise_for_status()
-        return r.headers["Location"].rsplit("/", 1)[1]
+        return members.group(f"{label}-{uuid.uuid4().hex[:6]}")
 
     return make
 

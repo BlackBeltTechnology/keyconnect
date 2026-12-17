@@ -125,9 +125,7 @@ def admin(stack) -> httpx.Client:
 @pytest.fixture(scope="module")
 def group(admin) -> tuple[str, str]:
     name = f"ws-{uuid.uuid4().hex[:6]}"
-    r = admin.post("/groups", json={"name": name})
-    r.raise_for_status()
-    return r.headers["Location"].rsplit("/", 1)[1], name
+    return members.group(name), name  # a KeyConnect group
 
 
 @pytest.fixture
