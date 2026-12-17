@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **BREAKING** feat(membership): KeyConnect owns people, groups, memberships and roles; Keycloak only signs people
+  in. Keycloak groups, the `keyconnect-admin`/`keyconnect-group-admin` realm roles and the `keyconnect.homeGroup` /
+  `keyconnect.sharing` attributes are no longer read; changes made in Keycloak's console have no effect.
+- **BREAKING** The upgrade imports the existing records once (a database migration; no Keycloak read). Before
+  upgrading: stop changing people in Keycloak and wait 5 minutes; set an SMTP server (`KEYCLOAK_SMTP_HOST`,
+  `KEYCLOAK_SMTP_FROM`; now required: people sign up and verify their email) and `KEYCONNECT_FIRST_ADMIN_EMAIL`.
+- **BREAKING** Disabling a user in Keycloak no longer blocks their keys: suspend them in the KeyConnect plugin.
+  Users disabled before the upgrade become suspended.
+- **BREAKING** The Keycloak admin host (`kcadmin.<domain>`, `KEYCONNECT_KC_ADMIN_HOST`), the `keyconnect-events`
+  event listener, the 5-minute Keycloak sync and the `kc-sync` service account are removed; two hosts remain.
+- Rollback: restore the backup the upgrade took (all three databases), then run 0.4; changes made after the
+  upgrade are lost. See docs/deploy.md, "Upgrading to the release that makes KeyConnect the owner of people and
+  groups".
+
 ## 0.4.0 (2026-12-10)
 
 - fix(deploy): keycloak image waits out Maven Central rate limits (429) on CI
