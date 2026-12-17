@@ -71,7 +71,9 @@ accounts and audit rows still match.
   new person is added by a realm admin or joins through a group's invite, so there is no waiting list to manage.
 - Keycloak registration is on with `verifyEmail`, which needs mail: `deploy.sh` preflight refuses the upgrade before
   anything changes when no SMTP server is configured (`KEYCLOAK_SMTP_*` settings, applied by realm-sync), naming the
-  setting. Users who exist at upgrade keep working: the cleanup step sets `emailVerified=true` once on users who exist
+  setting (realm-sync settings `KEYCLOAK_SMTP_HOST` and `KEYCLOAK_SMTP_FROM` are required; registration is always on, so
+  `check` refuses without them). `KEYCONNECT_FIRST_ADMIN_EMAIL` left empty is a `check` warning (module setting
+  `warn_empty`). Users who exist at upgrade keep working: the cleanup step sets `emailVerified=true` once on users who exist
   before registration is turned on (they were vetted by the 0.4.0 admins), so no new verify-email action locks them
   out; registration is switched on after that step, so no sign-up is marked verified by it. Unverified email after that: KeyConnect stores no email
   and the user cannot be found by email (no invite by email lookup, no first-admin match).

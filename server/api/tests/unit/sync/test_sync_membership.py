@@ -451,3 +451,56 @@ async def test_rehydrate_restores_lost_mirror(people, redis, sessions):
 
 async def test_unknown_user_resolves_none(sessions):
     assert await _resolve(sessions, "nobody") is None
+
+
+# ----------------------------------------------------------------------------------------------------- first admin
+FIRST = "alice@example.com"
+
+
+async def _sign_in(svc, uid, email, verified=True):
+    return await svc.signed_in(
+        uid, email=email, email_verified=verified, name=uid.title(), username=uid, first_admin_email=FIRST
+    )
+
+
+@pytest.mark.parametrize("email", ["alice@example.com", "Alice@Example.COM"])
+async def test_first_admin_from_configuration(svc, sessions, email):
+    """membership "First admin": a verified, case-insensitive match while no active admin exists."""
+    t = await _sign_in(svc, "alice", email)
+    assert t is not None and (await _resolve(sessions, "alice")).is_admin
+    (e,) = [e for e in await _audit(sessions, "alice") if e.action == "role.grant"]
+    assert (e.actor, e.source, e.after["role"]) == ("config", "configuration", "realm admin")
+    async with sessions() as s:
+        assert (await s.get(Role, ("alice", ADMIN))).granted_by == "config"
+
+
+async def test_unverified_email_does_not_match(svc, sessions):
+    assert await _sign_in(svc, "alice", FIRST, verified=False) is None
+    r = await _resolve(sessions, "alice")
+    assert not r.is_admin
+    assert (await _get(sessions, User, "alice")).email is None
+
+
+async def test_setting_ignored_while_an_active_admin_exists(svc, people, sessions):
+    await people.user("ben", admin=True)
+    assert await _sign_in(svc, "mallory", FIRST) is None
+    assert not (await _resolve(sessions, "mallory")).is_admin
+
+
+async def test_every_admin_suspended_first_admin_restored(svc, people, sessions):
+    """membership "Every admin suspended": the configured person becomes an active realm admin again."""
+    await people.user("alice", admin=True, email=FIRST)
+    async with sessions() as s:  # a database restore left the only admin suspended
+        (await s.get(User, "alice")).status = "suspended"
+        await s.commit()
+    t = await _sign_in(svc, "alice", FIRST)
+    assert t is not None and not t.old_enabled and t.new_enabled
+    r = await _resolve(sessions, "alice")
+    assert r.is_admin and r.enabled
+    *_, e = await _audit(sessions, "alice")
+    assert e.source == "configuration"
+
+
+async def test_no_setting_no_admin(svc, sessions):
+    assert await svc.signed_in("alice", email=FIRST, email_verified=True, name="A", username="a") is None
+    assert not (await _resolve(sessions, "alice")).is_admin
