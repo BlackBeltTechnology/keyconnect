@@ -5,7 +5,7 @@ body { overflow: hidden; background: var(--surface); }
 .window.app { width: 100%; height: 100vh; border: 0; border-radius: 0; box-shadow: none; overflow: hidden; }
 .window.app::before { display: none; }
 .foot.reconnecting .dot { background: var(--warn); }
-.foot.offline .dot, .foot.signed_out .dot { background: var(--danger); }
+.foot.signed_out .dot { background: var(--danger); }
 .notice { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-3); margin-bottom: var(--space-3); }
 .error { color: var(--danger); }
 

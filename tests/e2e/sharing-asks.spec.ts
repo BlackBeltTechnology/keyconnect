@@ -52,7 +52,7 @@ test("8.35 F204 yes answered during an SSE drop converges after the Last-Event-I
 
   // The core loses the stream; Kenji says yes meanwhile (server: gift joins the end of Ben's queue).
   await emit(page, "kc://status", { setup: false, server: "https://keyconnect.example.com", host: "keyconnect.example.com", footer: "reconnecting",
-    footer_text: "Reconnecting · keyconnect.example.com", notices: [] });
+    footer_text: "Reconnecting… · keyconnect.example.com", notices: [] });
   out.status = "yes";
   fx.gifts.received = [priya, { ...priya, gift_id: "gk", account_id: "k1", account_label: "Kenji Claude", giver: person("Kenji Watanabe"), amount: "25", left_pct: 25, used_pct: 0 }];
   fx.queue = { items: [{ kind: "own", account_id: "a1" }, { kind: "gift", gift_id: "gp" }, { kind: "gift", gift_id: "gk", new: true }, { kind: "spare" }] };
