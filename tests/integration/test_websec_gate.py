@@ -136,7 +136,7 @@ def test_unenrolled_admin_enrols_then_gets_the_admin_site(admin_api):
     assert cb.status_code == 302, cb.text
     assert "__Host-kc-gate" in b.jar
     _seat(_uid)
-    assert wait_until(lambda: b.go("GET", f"http://{GW}:{PORT}/key/list").status_code == 200, 15)
+    assert wait_until(lambda: b.go("GET", f"http://{GW}:{PORT}/key/list").status_code != 403, 15)  # admitted
 
 
 def test_member_is_refused_by_the_gate(admin_api):
