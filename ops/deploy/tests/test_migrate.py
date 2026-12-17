@@ -37,6 +37,8 @@ def old_install(tmp_path: pathlib.Path, extra: str = "", replicas: bool = False)
         "KEYCONNECT_VERSION=0.8.0",
         "KEYCONNECT_DOMAIN=kc.example.org",
         "BACKUP_AGE_RECIPIENT=age1pub",
+        "KEYCLOAK_SMTP_HOST=smtp.example.org",  # required since keyconnect-owns-membership (sign-up verification)
+        "KEYCLOAK_SMTP_FROM=keyconnect@example.org",
         *(f"{k}={v}" for k, v in SECRETS.items()),
     ]
     (ops / ".env").write_text("\n".join(lines) + "\n" + extra)
@@ -62,6 +64,7 @@ def test_production_env_becomes_a_single_host_setup(tmp_path, capsys):
     assert s["KEYCONNECT_VERSION"] == "0.8.0"
     assert s["KEYCONNECT_BACKUP_PATH"] == "/var/backups/keyconnect"  # the production default before
     assert s["KEYCONNECT_CONFIG_DIR"] == str(env.parent / "config")
+    assert s["KEYCLOAK_SMTP_HOST"] == "smtp.example.org"
     new_env = resolve.read_env_file(target / "single-host/.env")
     assert all(new_env[k] == v for k, v in SECRETS.items()) and new_env["BACKUP_AGE_RECIPIENT"] == "age1pub"
     toml = (target / "single-host/setup.toml").read_text()

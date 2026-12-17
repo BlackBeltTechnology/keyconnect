@@ -112,6 +112,11 @@ doc = "URL users open: scheme://host[:port]"
 default = "auto"
 doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
 
+[settings.KEYCONNECT_FIRST_ADMIN_EMAIL]
+default = ""
+doc = "While no active realm admin exists, the first verified sign-in with this email becomes realm admin"
+warn_empty = "nobody can become the first realm admin of a fresh install (or after every admin is gone)"
+
 [settings.KEYCONNECT_LITELLM_ADMIN_HOST]
 default = ""
 doc = "LiteLLM admin host; empty = gateway.<public host>"

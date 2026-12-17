@@ -65,6 +65,9 @@
             },
             "doc": {
               "type": "string"
+            },
+            "warn_empty": {
+              "type": "string"
             }
           }
         }
