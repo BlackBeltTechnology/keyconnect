@@ -124,10 +124,10 @@ async fn linux_keychain_live() {
         }
         "locked" => {
             let t = std::time::Instant::now();
-            assert!(
-                k.set(key, "rt-live").is_err(),
-                "a locked keyring must refuse"
-            );
+            let e = k
+                .set(key, "rt-live")
+                .expect_err("a locked keyring must refuse");
+            eprintln!("locked keyring: {} after {:?}", e.0, t.elapsed());
             assert!(t.elapsed() <= KEYCHAIN_TIMEOUT + std::time::Duration::from_secs(5));
         }
         m => panic!("KC_KEYRING_LIVE={m}: use unlocked or locked"),
