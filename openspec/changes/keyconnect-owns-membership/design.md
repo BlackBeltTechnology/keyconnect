@@ -123,7 +123,7 @@ accounts and audit rows still match.
 
 ### D9. Removed (from KeyConnect; Keycloak objects removed explicitly)
 - realm-sync runs with `no-delete` for roles and clients, so removing them from the realm file is not enough: the
-  realm-sync job of this release deletes `keyconnect-admin`, `keyconnect-group-admin` and the `kc-sync` client by name
+  realm-sync module first runs `realm-cleanup` (a keyconnect-api image job, `identity/realm_cleanup.py`), which deletes `keyconnect-admin`, `keyconnect-group-admin` and the `kc-sync` client by name
   through a one-time cleanup step (idempotent, logged), after the migration has copied the role holders.
 - SPI `ops/keycloak/spi/keyconnect-events`, `/internal/keycloak-events`, `identity/keycloak.py` (group reads),
   `Sync.groups/user/full` Keycloak paths, `run_forever` Keycloak loop (reconcile keeps its own 5-minute loop),

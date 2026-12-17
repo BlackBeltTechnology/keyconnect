@@ -45,20 +45,10 @@ required = true
 secret = true
 doc = "Client secret kc-gate"
 
-[settings.KEYCLOAK_SYNC_CLIENT_SECRET]
-required = true
-secret = true
-doc = "Client secret kc-sync"
-
 [settings.KEYCLOAK_SESSIONS_CLIENT_SECRET]
 required = true
 secret = true
 doc = "Client secret kc-sessions"
-
-[settings.KEYCONNECT_EVENTS_HMAC_SECRET]
-required = true
-secret = true
-doc = "Signs Keycloak events sent to keyconnect-api"
 
 [settings.KEYCONNECT_SESSION_SECRET]
 required = true
