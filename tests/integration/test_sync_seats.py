@@ -10,7 +10,7 @@ import httpx
 import kcmembership as members
 import pytest
 from kcstack import wait_until
-from test_sync_admin import _admin_role, _clear_admins, _litellm_user, rkc  # noqa: F401 (fixture)
+from test_sync_admin import _clear_admins, _litellm_user, rkc  # noqa: F401 (fixture)
 from test_sync_events import admin_client, full_sync
 from test_websec_litellm_sso import GW, drop_default_user, gate_signed_in, litellm_sso, litellm_users
 

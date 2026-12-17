@@ -537,6 +537,7 @@ async def test_membership_cli_runs_the_service_with_audit_source_cli(sync, sessi
         out = await cli.run(["user", "ana", "--email", "ana@example.com", "--name", "Ana"])
         assert out == {"user": "ana"}
         gid = (await cli.run(["group-create", "platform"]))["group"]
+        assert (await cli.run(["group-ensure", "Platform"]))["group"] == gid
         await cli.run(["home", "ana", gid])
         await cli.run(["grant", "ana", "keyconnect-admin"])
         r = await _resolve(sessions, "ana")

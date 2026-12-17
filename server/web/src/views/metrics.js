@@ -48,7 +48,7 @@ function head(title, desc) {
 const empty = () => panel({ body: emptyState({ icon: "chart-line", title: "No requests in this time range", body: "Send a request through KeyConnect from any tool, or pick a longer time range.", action: button({ label: "Show last 30 days", action: "range", attrs: 'data-value="30d"' }) }) });
 const noGroup = () => panel({ body: emptyState({ icon: "users", title: "You have no group", body: "An administrator adds you to a group in Keycloak. You can still choose All groups." }) });
 const noMembers = () => panel({ body: emptyState({ icon: "users", title: "No one in this group yet", body: "An administrator adds people to the group in Keycloak." }) });
-const manyGroups = () => panel({ body: emptyState({ icon: "users", title: "Your account needs exactly one group", body: "Ask an administrator to keep you in one group. You can still choose All groups." }) });
+const manyGroups = () => panel({ body: emptyState({ icon: "users", title: "You need an invite to join KeyConnect", body: "Ask a group admin for an invite link. You can still choose All groups." }) });
 
 /** Shared loading, error, "no group" and empty handling; `isEmpty(data)` decides the empty state (`emptyView`, default "No requests"). */
 const tabView = (title, desc, isEmpty, body, emptyView = empty) => ({ page }) => {

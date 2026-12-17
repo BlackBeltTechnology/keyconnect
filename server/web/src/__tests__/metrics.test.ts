@@ -39,10 +39,10 @@ test("E427 admin without a group: Me shows You have no group, All groups shows d
   expect(text()).toContain("1,906");
 });
 
-test("E4013 admin in two groups: My group shows Your account needs exactly one group, All groups works", async () => {
+test("E4013 admin without a home group: My group shows the invite notice, All groups works", async () => {
   await open("/metrics", { me: { is_admin: true, group: null, group_state: "many" } });
   await click(byText('[data-action="metrics-scope"]', "My group"));
-  expect(text()).toContain("Your account needs exactly one group");
+  expect(text()).toContain("You need an invite to join KeyConnect");
   await click(byText('[data-action="metrics-scope"]', "All groups"));
   expect(text()).toContain("1,906");
 });

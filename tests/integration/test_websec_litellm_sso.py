@@ -13,7 +13,7 @@ import httpx
 import kcmembership as members
 import pytest
 from kcstack import COMPOSE, LITELLM, PROXY, ROOT, api_replicas, wait_until
-from test_sync_admin import _admin_role, _clear_admins, _litellm_user, rkc  # noqa: F401 (fixture)
+from test_sync_admin import _clear_admins, _litellm_user, rkc  # noqa: F401 (fixture)
 from test_sync_events import admin_client, full_sync
 from test_websec_bff import reset_signin_limit
 from test_websec_gate import DOMAIN, PORT, HostBrowser, enrol_totp, make_user, start_gate
