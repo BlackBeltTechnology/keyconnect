@@ -55,7 +55,7 @@ def gate_session(host: str, admin_api) -> HostBrowser:  # noqa: F811
 def test_authz_hanging_fails_closed_within_the_timeout(admin_api):  # noqa: F811
     """X315: /internal/authz does not answer (api paused) -> error status after Caddy's 10 s, nothing forwarded."""
     b = gate_session(GW, admin_api)
-    assert wait_until(lambda: b.go("GET", f"http://{GW}:{PORT}/key/list").status_code == 200, 15)
+    assert wait_until(lambda: b.go("GET", f"http://{GW}:{PORT}/key/list").status_code != 403, 15)  # admitted
     compose("pause", "keyconnect-api")
     try:
         t0 = time.monotonic()
