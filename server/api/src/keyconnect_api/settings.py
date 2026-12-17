@@ -37,7 +37,6 @@ class Settings:
         "KEYCONNECT_PUBLIC_URL", "", "Public URL (scheme, host, port) of the main host; overrides domain and ports."
     )
     litellm_admin_host: str = _v("KEYCONNECT_LITELLM_ADMIN_HOST", "", "LiteLLM admin host; default gateway.<host>.")
-    kc_admin_host: str = _v("KEYCONNECT_KC_ADMIN_HOST", "", "Keycloak admin host; default kcadmin.<host>.")
     first_admin_email: str = _v(
         "KEYCONNECT_FIRST_ADMIN_EMAIL",
         "",
@@ -158,9 +157,10 @@ class Settings:
         return f"{scheme}://{host}{port}"
 
     @property
-    def admin_hosts(self) -> tuple[str, str]:
-        host = self.main_host
-        return self.litellm_admin_host or f"gateway.{host}", self.kc_admin_host or f"kcadmin.{host}"
+    def admin_hosts(self) -> tuple[str]:
+        """The admin hosts behind the gate: only the LiteLLM admin host (the Keycloak admin host is gone,
+        keyconnect-owns-membership D9)."""
+        return (self.litellm_admin_host or f"gateway.{self.main_host}",)
 
     def require(self, name: str) -> str:
         value = getattr(self, name)

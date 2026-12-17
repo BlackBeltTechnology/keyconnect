@@ -12,7 +12,7 @@ from keyconnect_api.db import models
 from keyconnect_api.security import sessions
 from sqlalchemy import delete, select, update
 
-GW, KA = "gateway.kc.test", "kcadmin.kc.test"
+GW, KA = "gateway.kc.test", "kcadmin.kc.test"  # KA: the removed Keycloak admin host (no gate any more)
 
 
 async def seat(db, user_id: str, seated: bool = True) -> None:
@@ -113,11 +113,13 @@ async def test_authz_redirects_without_session_and_admits_with_one(ws, client, k
 
 
 async def test_gate_session_is_host_scoped(ws, client, keycloak, db):
-    """E377 (10.20): a gateway session sent to kcadmin is not a kcadmin session."""
+    """E377 (10.20): the gate session is only valid on its host; the former Keycloak admin host is no admin host
+    (keyconnect-owns-membership 3.4) and a web session is no gate session."""
     await ws.add_user(db, "u-boss", admin=True)
     await seat(db, "u-boss")
     sid = ws.cookie_of(await gate_sign_in(ws, client, keycloak), sessions.GATE_COOKIE)["value"]
-    assert (await client.get("/internal/authz", headers=authz_headers(KA, sid=sid))).status_code == 302
+    assert (await client.get("/internal/authz", headers=authz_headers(KA, sid=sid))).status_code == 403
+    assert (await client.get("/api/web/auth/gate/login", headers={"host": KA})).status_code == 404
     web = await ws.sign_in(client, keycloak, "u-boss")
     assert (await client.get("/internal/authz", headers=authz_headers(GW, sid=web))).status_code == 302
 
@@ -140,12 +142,12 @@ async def test_role_and_seat_rechecked_on_every_request(ws, client, keycloak, db
     r = await client.get("/internal/authz", headers=authz_headers(sid=sid))
     assert r.status_code == 403 and r.json()["error"]["message"] == "LiteLLM admin seats are full"
     assert any("u-boss" in m and "LiteLLM admin seats are full" in m for m in caplog.messages)
-    ka = ws.cookie_of(await gate_sign_in(ws, client, keycloak, host=KA), sessions.GATE_COOKIE)["value"]
-    assert (await client.get("/internal/authz", headers=authz_headers(KA, sid=ka))).status_code == 200
+    await seat(db, "u-boss")
+    assert (await client.get("/internal/authz", headers=authz_headers(sid=sid))).status_code == 200
     async with db() as s:
         await s.execute(delete(models.Role).where(models.Role.user_id == "u-boss"))  # role removed in KeyConnect
         await s.commit()
-    assert (await client.get("/internal/authz", headers=authz_headers(KA, sid=ka))).status_code == 403
+    assert (await client.get("/internal/authz", headers=authz_headers(sid=sid))).status_code == 403
 
 
 @pytest.mark.parametrize(
@@ -277,13 +279,6 @@ async def test_reads_and_litellm_owned_writes_pass_the_gate(ws, client, keycloak
     sid = await _seated_gate(ws, client, keycloak, db)
     r = await client.get("/internal/authz", headers=authz_headers(uri=path, method=method, sid=sid))
     assert r.status_code == 200, (method, path)
-
-
-async def test_write_policy_only_on_the_litellm_admin_host(ws, client, keycloak, db):
-    await ws.add_user(db, "u-boss", admin=True)
-    ka = ws.cookie_of(await gate_sign_in(ws, client, keycloak, host=KA), sessions.GATE_COOKIE)["value"]
-    h = authz_headers(KA, uri="/auth/admin/realms/keyconnect/users", method="POST", sid=ka)
-    assert (await client.get("/internal/authz", headers=h)).status_code == 200  # Keycloak console: people and groups
 
 
 @pytest.mark.parametrize("missing", ["x-forwarded-method", "x-forwarded-uri"])

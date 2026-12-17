@@ -1,7 +1,7 @@
 """`verify`: the edge route contract against a setup's public URL (spec edge-route-contract, design D8/D9).
 
-Inputs come from settings: KEYCONNECT_PUBLIC_URL (required), KEYCONNECT_LITELLM_ADMIN_HOST / KEYCONNECT_KC_ADMIN_HOST
-(default gateway./kcadmin. + host), KEYCONNECT_VERIFY_CONNECT (host:port to connect to instead of DNS),
+Inputs come from settings: KEYCONNECT_PUBLIC_URL (required), KEYCONNECT_LITELLM_ADMIN_HOST
+(default gateway. + host), KEYCONNECT_VERIFY_CONNECT (host:port to connect to instead of DNS),
 KEYCONNECT_VERIFY_CA (CA file, e.g. an internal CA), KEYCONNECT_BODY_CAP_DEFAULT / _INFERENCE, KEYCONNECT_READY_PORT.
 Edge logs come from the `logs` hooks of the modules that provide `route-contract`.
 """
@@ -56,7 +56,6 @@ def target(plan: Plan) -> Target:
     return Target(
         public_url=url,
         litellm_admin_host=s.get("KEYCONNECT_LITELLM_ADMIN_HOST") or f"gateway.{probe.host}",
-        kc_admin_host=s.get("KEYCONNECT_KC_ADMIN_HOST") or f"kcadmin.{probe.host}",
         connect=connect,
         ca=str(plan.setup_file.parent / s["KEYCONNECT_VERIFY_CA"]) if s.get("KEYCONNECT_VERIFY_CA") else None,
         cap_default=size(s.get("KEYCONNECT_BODY_CAP_DEFAULT", ""), 1000**2),

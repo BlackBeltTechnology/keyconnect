@@ -15,7 +15,7 @@ http:
       buffering: {maxRequestBodyBytes: 32000000}
   routers:
     keyconnect:
-      rule: "Host(`keyconnect.example.com`) || Host(`gateway.keyconnect.example.com`) || Host(`kcadmin.keyconnect.example.com`)"
+      rule: "Host(`keyconnect.example.com`) || Host(`gateway.keyconnect.example.com`)"
       entryPoints: [websecure]
       service: keyconnect
       middlewares: [keyconnect-cap-default]

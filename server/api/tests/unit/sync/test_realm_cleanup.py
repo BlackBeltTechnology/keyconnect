@@ -1,7 +1,7 @@
 """keyconnect-owns-membership 3.3 (D9, D3): the one-time realm cleanup before realm-sync applies the new realm file.
 
 realm-sync is `no-delete`, so the old KeyConnect roles and the `kc-sync` client are deleted by name; users that exist
-while registration is still off (vetted by the 0.4.0 admins) get `emailVerified=true` once, so no verify-email step
+while registration is still off (vetted by the 0.4 admins) get `emailVerified=true` once, so no verify-email step
 locks them out. Idempotent: a second run (registration on) changes nothing.
 """
 

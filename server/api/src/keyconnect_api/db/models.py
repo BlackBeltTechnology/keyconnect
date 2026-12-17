@@ -60,7 +60,7 @@ def _uuid_pk() -> Mapped[uuid.UUID]:
 
 # ======================================================================= membership records (identity, membership)
 class Group(Base):
-    """A KeyConnect group (membership): id kept from 0.4.0 (Keycloak ids) or a new uuid string; a rename keeps
+    """A KeyConnect group (membership): id kept from 0.4 (Keycloak ids) or a new uuid string; a rename keeps
     everything. Names are unique among live groups, case-insensitive."""
 
     __tablename__ = "groups"

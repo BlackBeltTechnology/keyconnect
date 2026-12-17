@@ -2,8 +2,8 @@
 
 realm-sync applies the realm file with `no-delete`, so what the file no longer has must be deleted by name: the
 realm roles `keyconnect-admin` and `keyconnect-group-admin` and the `kc-sync` client (its service account goes with
-it). While registration is still off (the 0.4.0 realm), every existing user with an email gets `emailVerified=true`:
-they were vetted by the 0.4.0 admins, and the new realm's `verifyEmail` must not lock them out. Once realm-sync has
+it). While registration is still off (the 0.4 realm), every existing user with an email gets `emailVerified=true`:
+they were vetted by the 0.4 admins, and the new realm's `verifyEmail` must not lock them out. Once realm-sync has
 turned registration on, a re-run verifies nobody (sign-ups verify their own email). Idempotent; logs what it did.
 The migration (0006) has already copied the role holders into KeyConnect's records.
 

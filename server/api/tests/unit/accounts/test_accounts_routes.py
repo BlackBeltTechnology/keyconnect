@@ -182,7 +182,9 @@ async def test_5_21_app_accounts_needs_exactly_one_group(api):
     api.who["p"] = Principal("ben", None, "none", False, "app")
     r = await api.get("/api/app/accounts")
     assert r.status_code == 403
-    assert r.json()["error"]["message"] == "You need an invite to join KeyConnect. Ask a group admin for an invite link."
+    assert (
+        r.json()["error"]["message"] == "You need an invite to join KeyConnect. Ask a group admin for an invite link."
+    )
     assert "accounts" not in r.json()
 
 

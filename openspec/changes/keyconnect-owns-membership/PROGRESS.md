@@ -3,29 +3,22 @@
 Working notes so the implementation can be continued; delete at archive.
 
 ## Done (ticked in tasks.md)
-- 1.1 migration `0006_membership_records.py` (users.status/suspended_at, memberships.kind, roles + group-admin
-  trigger, live-name index, `membership_effects_pending`, migrate-log report, down to 0.4.0 shape).
-- 1.2 `identity/membership.py` `MembershipService` (+ `set_rules`), `identity/sync.py` reduced to LiteLLM
-  convergence/reconcile/pending retry, `identity/store.py` on the records, `mirror.py` same redis shape.
-- 1.3 `auth.resolve` reads the records; suspended = 403 `keyconnect_suspended`; no home group = 403 "You need an
-  invite to join KeyConnect. Ask a group admin for an invite link." (`errors.NEED_INVITE`).
-- 2.1 sign-in upsert (`signed_in`) from the web callback and on first desktop token.
-- 2.4 seats from `roles.granted_at`.
+1.1, 1.2, 1.3, 2.1, 2.2, 2.4, 3.2.
 
-Also done but task still open: `KEYCONNECT_FIRST_ADMIN_EMAIL` setting + first-admin grant in `signed_in` (2.2 needs
-its own L1 tests and the preflight checks); `/internal/keycloak-events`, `identity/keycloak.py`, `groups.py`,
-`signature.py`, kc-sync/events settings removed (3.1 still needs ops/deploy, compose and docs cleanup).
-
-## Current task
-2.2 first admin: L1 tests (match, case-insensitive, unverified, active admin exists, all suspended), preflight
-warning (unset on fresh install) and refusal (registration on without SMTP).
+## Done in code, task still open (needs L2/L3 or docs)
+- 2.3 suspension: `security.devices.end_user` (web/gate sessions, desktop offline sessions via kc-sessions) wired as
+  the default hook of `identity.service.membership()`; L1 green; L2 on slot 4 open.
+- 3.1 Keycloak membership path removed from keyconnect-api; kc-sync/events settings removed from api, modules,
+  `.env.example`s, `ops/dev-env.sh`. Still to check: docs pages, L2 tests that use `/internal/keycloak-events`.
+- 3.3 realm export (no roles/groups/kc-sync/listener, registration + verifyEmail + SMTP placeholders), realm-sync
+  runs `realm-cleanup` (keyconnect-api image job) first; L1 green; L2 upgrade of a 0.4 realm open.
+- 3.4 `kcadmin` host gone from settings (`admin_hosts` = LiteLLM host only), gate, derive.py, every edge
+  (caddy/nginx/traefik/front examples), verify checks, keycloak `KC_HOSTNAME_ADMIN`; L1 green; example CI legs open.
 
 ## Next
-2.3 suspension session ending (`service.set_end_sessions` hook: delete web sessions + desktop offline sessions via
-kc-sessions; not wired yet), 3.1 rest, 3.2 SPI removal, 3.3 realm export + cleanup step, 3.4 kcadmin host removal,
-4.x upgrade test from 0.4.0 on slot 4 + docs/CHANGELOG, 5.x L3 + full L2 on slot 4 (tasks say slot 1: this worktree
-may only use slot 4). L2 fixtures (`tests/integration`) still create groups/roles in Keycloak: they need a
-KeyConnect seam (plan: a `membership` jobs subcommand run in the api container, or the plugin routes of change 2).
+L2 seam for membership (tests/integration create groups/roles in Keycloak today; plan: a `membership` jobs
+subcommand run in the api container, or wait for change 2's plugin routes), test example needs a mail catcher
+(mailpit) for sign-up verification, then 2.3/3.3/4.1 L2 on slot 4, 4.2/4.3 docs + CHANGELOG, 5.0 L3, 5.1 full L2.
 Then change `group-admins-and-admin-plugin`.
 
 ## Test state (L1 `uv run pytest server ops/deploy`)
@@ -34,4 +27,7 @@ Then change `group-admins-and-admin-plugin`.
   missing from the examples index).
 - `server/api/tests/unit/websec/test_websec_bff.py::test_absolute_timeout_thirty_days` fails when run alone (passes
   in the full parallel run).
-Nothing marked xfail. L2/L3 not run yet.
+Also failing before this work (other open changes' files / CI layout), not touched here:
+`tests/release/test_release_set_version.py::test_every_tracked_file_with_the_current_version_is_covered` (version
+string in open openspec changes, mockups), `tests/release/test_release_workflows.py` (2: codeql workflow,
+admin-mock CI job). Nothing marked xfail. L2/L3 not run yet.

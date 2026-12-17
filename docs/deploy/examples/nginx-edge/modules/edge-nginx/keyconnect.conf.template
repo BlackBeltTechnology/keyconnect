@@ -52,7 +52,7 @@ server {
 
 server {
   listen 443 ssl;
-  server_name ${KC_LITELLM_ADMIN_HOST} ${KC_KC_ADMIN_HOST};
+  server_name ${KC_LITELLM_ADMIN_HOST};
   ssl_certificate /certs/cert.pem;
   ssl_certificate_key /certs/key.pem;
   client_max_body_size ${KC_CAP_DEFAULT};
@@ -104,8 +104,6 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Real-IP "";
     proxy_set_header X-KeyConnect-User $kc_user;
-    set $kc_admin_up ${KC_LITELLM_URL};
-    if ($host = ${KC_KC_ADMIN_HOST}) { set $kc_admin_up ${KC_KEYCLOAK_URL}; }
-    proxy_pass $kc_admin_up;
+    proxy_pass ${KC_LITELLM_URL};
   }
 }

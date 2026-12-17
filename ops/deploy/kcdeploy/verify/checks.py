@@ -112,14 +112,14 @@ def internal_paths(ctx: Ctx) -> list[str]:
     t = ctx.target
     return _run(
         expect(ctx, "GET", p, host=h, status=(404,), who=("edge",))
-        for h in (t.host, t.litellm_admin_host, t.kc_admin_host)
-        for p in ("/internal/authz", "/internal/keycloak-events", "/internal/model-cost-map.json")
+        for h in (t.host, t.litellm_admin_host)
+        for p in ("/internal/authz", "/internal/model-cost-map.json")
     )
 
 
 def admin_gate(ctx: Ctx) -> list[str]:
     t = ctx.target
-    probes = ((t.litellm_admin_host, "/ui/"), (t.kc_admin_host, "/auth/admin/keyconnect/console/"))
+    probes = ((t.litellm_admin_host, "/ui/"),)  # the only admin host (no Keycloak admin host)
     forged = {"X-KeyConnect-User": "admin", "Cookie": "__Host-kc-gate=forged"}
 
     def items() -> Iterator[str | None]:

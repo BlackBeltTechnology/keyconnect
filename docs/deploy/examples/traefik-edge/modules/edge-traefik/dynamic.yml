@@ -1,6 +1,6 @@
 # KeyConnect edge route contract on Traefik 3.8 (docs/research/spikes/edge-traefik.md). Go-templated: host names,
 # upstreams and limits come from the container environment (set by the edge-traefik module).
-{{ $main := env "KC_PUBLIC_HOST" }}{{ $llm := env "KC_LITELLM_ADMIN_HOST" }}{{ $kca := env "KC_KC_ADMIN_HOST" }}
+{{ $main := env "KC_PUBLIC_HOST" }}{{ $llm := env "KC_LITELLM_ADMIN_HOST" }}
 {{ $tls := env "KC_TLS_MODE" }}
 http:
   middlewares:
@@ -25,9 +25,8 @@ http:
     management: {rule: "Host(`{{ $main }}`) && (PathRegexp(`^/(key|model|team|user|reload|config|global|spend|sso|v3|fallback|onboarding)/`) || Path(`/ui`) || PathPrefix(`/ui/`) || Path(`/login`) || Path(`/v2/login`) || PathPrefix(`/auth/admin`))", priority: 300, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}
     keycloak: {rule: "Host(`{{ $main }}`) && PathPrefix(`/auth/`)", priority: 200, entryPoints: [websecure], middlewares: [cap-default], service: keycloak, tls: {}}
     main: {rule: "Host(`{{ $main }}`)", priority: 1, entryPoints: [websecure], middlewares: [cap-default], service: api, tls: {}}
-    gate-signin: {rule: "(Host(`{{ $llm }}`) || Host(`{{ $kca }}`)) && PathPrefix(`/api/web/auth/gate/`)", priority: 100, entryPoints: [websecure], middlewares: [cap-default], service: api, tls: {}}
+    gate-signin: {rule: "Host(`{{ $llm }}`) && PathPrefix(`/api/web/auth/gate/`)", priority: 100, entryPoints: [websecure], middlewares: [cap-default], service: api, tls: {}}
     litellm-admin: {rule: "Host(`{{ $llm }}`)", priority: 10, entryPoints: [websecure], middlewares: [cap-default, strip-user, gate], service: litellm-admin, tls: {}}
-    kc-admin: {rule: "Host(`{{ $kca }}`)", priority: 10, entryPoints: [websecure], middlewares: [cap-default, strip-user, gate], service: keycloak, tls: {}}
   services:
     api: {loadBalancer: {servers: [{url: "{{ env "KC_API_URL" }}"}]}}
     keycloak: {loadBalancer: {servers: [{url: "{{ env "KC_KEYCLOAK_URL" }}"}]}}

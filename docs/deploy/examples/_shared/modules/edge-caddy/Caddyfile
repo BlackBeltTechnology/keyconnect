@@ -47,8 +47,3 @@ import keyconnect.caddy
 	{$KC_CADDY_SITE_TLS}
 	import keyconnect_litellm_admin
 }
-
-{$KC_SITE_KC_ADMIN} {
-	{$KC_CADDY_SITE_TLS}
-	import keyconnect_kc_admin
-}

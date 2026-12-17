@@ -5,7 +5,6 @@
 # Site snippets:
 #   import keyconnect_main             main host: inference, models, Keycloak, keyconnect-api
 #   import keyconnect_litellm_admin    LiteLLM admin host, behind the admin gate
-#   import keyconnect_kc_admin         Keycloak admin host, behind the admin gate
 #   import keyconnect_log_fields       redaction field list for the global error log (see the global block below)
 #
 # Upstreams and limits come from environment placeholders, read when Caddy loads the config:
@@ -186,8 +185,4 @@
 
 (keyconnect_litellm_admin) {
 	import keyconnect_admin_host {$KEYCONNECT_LITELLM_ADMIN_UPSTREAM}
-}
-
-(keyconnect_kc_admin) {
-	import keyconnect_admin_host {$KEYCONNECT_KEYCLOAK_UPSTREAM}
 }
