@@ -2,7 +2,8 @@
 
 `migrate` applies KeyConnect's schema (`alembic upgrade head` against KEYCONNECT_DATABASE_URL);
 `model-map-init` writes the served model map base (D3, WP-gateway; still a no-op); `realm-cleanup` is the one-time
-Keycloak cleanup of keyconnect-owns-membership run by realm-sync before the realm file (`identity.realm_cleanup`).
+Keycloak cleanup of keyconnect-owns-membership run by realm-sync before the realm file (`identity.realm_cleanup`);
+`membership <op> ...` runs one membership-service change (`identity.cli`, stack tests and operators).
 """
 
 import os
@@ -10,7 +11,7 @@ import sys
 
 from .db.migrate import upgrade_head
 
-JOBS = ("migrate", "model-map-init", "realm-cleanup")
+JOBS = ("migrate", "model-map-init", "realm-cleanup", "membership")
 
 
 def _migrate() -> int:
@@ -50,8 +51,25 @@ def _realm_cleanup() -> int:
     return 0
 
 
+def _membership(argv: list[str]) -> int:
+    import asyncio
+    import json
+
+    from .errors import KeyConnectError
+    from .identity import cli
+
+    try:
+        print(json.dumps(asyncio.run(cli.run(argv))))
+    except KeyConnectError as e:
+        print(json.dumps({"error": e.message, "status": e.status}), file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if args and args[0] == "membership":
+        return _membership(args[1:])
     if len(args) != 1 or args[0] not in JOBS:
         print(f"usage: python -m keyconnect_api.jobs {{{'|'.join(JOBS)}}}", file=sys.stderr)
         return 2

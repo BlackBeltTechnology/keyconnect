@@ -63,6 +63,10 @@ accounts and audit rows still match.
   admin's role, suspending the last admin, deleting the last admin's only group does not touch roles). Recovery when
   every admin is gone or suspended: `KEYCONNECT_FIRST_ADMIN_EMAIL` applies when no *active* admin exists (D4).
 - Rate limits and authorization (admin for realm writes, group admin for own-group writes) run before the call.
+- Operator and stack-test seam: `python -m keyconnect_api.jobs membership <op>` inside a keyconnect-api container
+  runs the same service calls (actor and source `cli`, audited). It needs shell access to the container, which
+  already holds the database and LiteLLM credentials, so it opens no new door; the L2 suites set up people and
+  groups through it.
 
 ### D3. First sign-in and joining
 - At the OIDC callback, keyconnect-api upserts `users`. A user with no home group gets a session with no group:

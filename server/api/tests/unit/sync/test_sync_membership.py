@@ -524,3 +524,29 @@ async def test_process_service_ends_sessions_through_the_security_layer(sync, mo
     finally:
         service.set_sync(None)
     assert calls == ["bob"]
+
+
+# ---------------------------------------------------------------------------------- operator / test CLI (jobs)
+async def test_membership_cli_runs_the_service_with_audit_source_cli(sync, sessions, fake_litellm):
+    """`python -m keyconnect_api.jobs membership ...`: the stack tests' and operators' seam into the membership
+    service (same checks, effects and audit; actor "cli")."""
+    from keyconnect_api.identity import cli, service
+
+    service.set_sync(sync)
+    try:
+        out = await cli.run(["user", "ana", "--email", "ana@example.com", "--name", "Ana"])
+        assert out == {"user": "ana"}
+        gid = (await cli.run(["group-create", "platform"]))["group"]
+        await cli.run(["home", "ana", gid])
+        await cli.run(["grant", "ana", "keyconnect-admin"])
+        r = await _resolve(sessions, "ana")
+        assert (r.group_id, r.is_admin) == (gid, True)
+        with pytest.raises(KeyConnectError, match=LAST_ADMIN):
+            await cli.run(["suspend", "ana"])
+        assert {(e.action, e.actor, e.source) for e in await _audit(sessions, "ana")} >= {
+            ("membership.home", "cli", "cli"),
+            ("role.grant", "cli", "cli"),
+        }
+        assert (await cli.run(["show", "ana"]))["home_group"] == gid
+    finally:
+        service.set_sync(None)
