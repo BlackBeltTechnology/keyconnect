@@ -5,7 +5,8 @@ sees Anthropic's `anthropic-ratelimit-unified-*` (5-hour / weekly window of the 
 them for the proxy's `async_post_call_response_headers_hook`, which runs before the first streamed chunk:
 
 - the answer's own hidden params (Chat Completions, Responses, streamed /v1/messages);
-- the streamed Responses bridge keeps them on its inner `litellm_custom_stream_wrapper`;
+- the streamed Responses bridge keeps them on its inner `litellm_custom_stream_wrapper`; the Router wraps that
+  stream in `FallbackResponsesStreamWrapper`, whose current source is `_billing_source` (the fallback's after a hop);
 - a non-streamed /v1/messages answer is a plain dict without them; LiteLLM's Messages handler writes the raw headers
   to the request's logging object (`model_call_details["response_headers"]`), trusted only when the attempt that
   answered was Anthropic (an earlier failed attempt may have left another account's headers there).
@@ -22,8 +23,9 @@ PROVIDER = "llm_provider-"
 
 def forward(data: Mapping[str, Any] | None, response: Any) -> dict[str, str]:
     """The `anthropic-ratelimit-unified-*` headers of the upstream answer, unprefixed, values unchanged."""
-    for source in (response, getattr(response, "litellm_custom_stream_wrapper", None)):
-        got = _unified(_additional_headers(source))
+    source = getattr(response, "_billing_source", None) or response
+    for obj in (response, source, getattr(source, "litellm_custom_stream_wrapper", None)):
+        got = _unified(_additional_headers(obj))
         if got:
             return got
     lo = (data or {}).get("litellm_logging_obj")

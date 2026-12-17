@@ -66,6 +66,26 @@ async def test_unified_headers_reach_the_client(handler, fake_base, dialect, str
             pass
 
 
+@pytest.mark.parametrize("dialect", ["responses", "chat"])
+async def test_through_the_router_streamed(handler, fake_base, dialect):
+    """The proxy calls the Router, which wraps a streamed Responses bridge in `FallbackResponsesStreamWrapper`
+    (source kept as `_billing_source`, the hidden params copied before the bridge has any)."""
+    control(fake_base, MODEL, UNIFIED)
+    model = f"anthropic/{MODEL}"
+    router = litellm.Router(
+        model_list=[{"model_name": model, "litellm_params": {"model": model, "api_base": fake_base, "api_key": "k"}}]
+    )
+    cid = str(uuid.uuid4())
+    kw = {"model": model, "max_tokens": 32, "stream": True, "litellm_call_id": cid}
+    if dialect == "responses":
+        r = await router.aresponses(input="hi", **kw)
+    else:
+        r = await router.acompletion(messages=[{"role": "user", "content": "hi"}], **kw)
+    assert await headers_for(handler, {"litellm_call_id": cid}, r) == UNIFIED
+    async for _ in r:
+        pass
+
+
 @pytest.mark.parametrize("dialect", ["messages", "responses", "chat"])
 @pytest.mark.parametrize("stream", [False, True])
 async def test_no_unified_headers_without_them_upstream(handler, fake_base, dialect, stream):
