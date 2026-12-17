@@ -380,12 +380,7 @@ fn place(w: &WebviewWindow, from_tray: bool) {
     } else if gnome() && LINUX_LOOK.get().is_some_and(|l| l.can_position) {
         // Opened from the tray menu: under the tray icon (the pointer is on its menu). Any other open (a link, a
         // second start) or no usable pointer: top right of the window's monitor.
-        if let (true, Ok(c), Ok(s), Ok(ms)) = (
-            from_tray,
-            w.cursor_position(),
-            w.outer_size(),
-            w.available_monitors(),
-        ) {
+        if let (Ok(s), Ok(ms)) = (w.outer_size(), w.available_monitors()) {
             let area = |a: &tauri::PhysicalRect<i32, u32>| {
                 placement::Rect::new(
                     a.position.x as f64,
@@ -406,8 +401,9 @@ fn place(w: &WebviewWindow, from_tray: bool) {
                     (f, area(m.work_area()))
                 })
                 .collect();
+            let pointer = w.cursor_position().ok().map(|c| (c.x, c.y));
             if let Some((x, y)) =
-                placement::gnome_panel_at((c.x, c.y), &mons, (s.width as f64, s.height as f64))
+                placement::gnome_spot(from_tray, pointer, &mons, (s.width as f64, s.height as f64))
             {
                 let _ = w.set_position(PhysicalPosition::new(x, y));
                 return;
@@ -1023,7 +1019,6 @@ fn drop_entry(id: &str, queued: bool) {
 
 /* ---------- pending revokes (desktop-client "Sign out while offline", design.md decision 5) ---------- */
 
-const REVOKE_GIVE_UP: i64 = 30 * 24 * 3600;
 static REVOKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Queue a revoke of `refresh` (keychain, else memory while the app runs); the revoker runs it.
@@ -1074,22 +1069,13 @@ async fn revoke_pass(app: &AppHandle) {
             s.signin_revokes.clone(),
         )
     };
-    let store = store();
-    for (r, p) in pending {
-        if skip.contains(&r) {
-            continue;
+    let done = session::revoke_pass(&pending, &skip, store(), now()).await;
+    if !done.is_empty() {
+        let mut s = shell.lock().await;
+        for r in &done {
+            s.settings.pending_revokes.remove(r);
         }
-        let done = if now() - p.since > REVOKE_GIVE_UP {
-            let _ = store.delete(&revoke_key(&r));
-            true
-        } else {
-            session::revoke_pending(&p, store.clone(), &revoke_key(&r)).await
-        };
-        if done {
-            let mut s = shell.lock().await;
-            s.settings.pending_revokes.remove(&r);
-            save(&s);
-        }
+        save(&s);
     }
     let mut keep = Vec::new();
     for (p, refresh) in mem {
