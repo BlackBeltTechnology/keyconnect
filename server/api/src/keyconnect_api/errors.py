@@ -20,7 +20,8 @@ class Code(StrEnum):
     UNAUTHENTICATED = "keyconnect_unauthenticated"  # 401
     INVALID_SIGNATURE = "keyconnect_invalid_signature"  # 401 (keycloak events, logout token)
     FORBIDDEN = "keyconnect_forbidden"  # 403
-    GROUP_REQUIRED = "keyconnect_group_required"  # 403 "Your account needs exactly one group"
+    GROUP_REQUIRED = "keyconnect_group_required"  # 403 "You need an invite to join KeyConnect. ..." (no home group)
+    SUSPENDED = "keyconnect_suspended"  # 403 "Your access is suspended"
     CSRF = "keyconnect_csrf"  # 403
     ADMIN_SEATS_FULL = "keyconnect_admin_seats_full"  # 403 "LiteLLM admin seats are full"
     NOT_FOUND = "keyconnect_not_found"  # 404
@@ -61,8 +62,16 @@ def not_implemented() -> KeyConnectError:
     return KeyConnectError(501, Code.NOT_IMPLEMENTED, "Not implemented yet")
 
 
+NEED_INVITE = "You need an invite to join KeyConnect. Ask a group admin for an invite link."
+SUSPENDED_TEXT = "Your access is suspended"
+
+
 def group_required() -> KeyConnectError:
-    return KeyConnectError(403, Code.GROUP_REQUIRED, "Your account needs exactly one group")
+    return KeyConnectError(403, Code.GROUP_REQUIRED, NEED_INVITE)
+
+
+def suspended() -> KeyConnectError:
+    return KeyConnectError(403, Code.SUSPENDED, SUSPENDED_TEXT)
 
 
 def unauthenticated(message: str = "Please sign in") -> KeyConnectError:

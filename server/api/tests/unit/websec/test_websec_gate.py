@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from keyconnect_api.db import models
 from keyconnect_api.security import sessions
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 GW, KA = "gateway.kc.test", "kcadmin.kc.test"
 
@@ -143,7 +143,7 @@ async def test_role_and_seat_rechecked_on_every_request(ws, client, keycloak, db
     ka = ws.cookie_of(await gate_sign_in(ws, client, keycloak, host=KA), sessions.GATE_COOKIE)["value"]
     assert (await client.get("/internal/authz", headers=authz_headers(KA, sid=ka))).status_code == 200
     async with db() as s:
-        await s.execute(update(models.User).where(models.User.id == "u-boss").values(is_admin=False))
+        await s.execute(delete(models.Role).where(models.Role.user_id == "u-boss"))  # role removed in KeyConnect
         await s.commit()
     assert (await client.get("/internal/authz", headers=authz_headers(KA, sid=ka))).status_code == 403
 

@@ -1,14 +1,12 @@
 """Who is calling: one FastAPI dependency per route class (web-security), frozen signatures (wave 0).
 
-Identity comes from the validated session, bearer token or API key; group and admin role ALWAYS from
-the synced membership store (identity), never from token claims or request input. Handlers depend on
+Identity comes from the validated session, bearer token or API key; home group, roles and status ALWAYS from
+KeyConnect's membership records (membership), never from token claims, Keycloak or request input. Handlers depend on
 these and nothing else (API keys: `keyauth.api_key_principal`, WP-gateway). Tests of other WPs use
 `app.dependency_overrides[web_principal] = lambda: Principal(...)`.
 """
 
-import asyncio
 import logging
-import time
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
@@ -18,63 +16,14 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .db.models import Device
-from .errors import Code, KeyConnectError, group_required, unauthenticated, unavailable
+from .db.models import Device, User
+from .errors import Code, KeyConnectError, group_required, suspended, unauthenticated, unavailable
 from .security import appversion, ratelimit, runtime, sessions
 from .security.oidc import KeycloakUnavailable, TokenInvalid
 
 log = logging.getLogger(__name__)
 
 GroupState = Literal["one", "none", "many"]
-
-REREAD_S = 30.0
-REREAD_QUEUE = 50  # re-reads waiting at once (per process)
-REREAD_WAIT_S = 2.0  # a request waits at most this long for the re-read (it queues behind a full sync's lock)
-_reread: dict[str, float] = {}  # user id -> monotonic time of the last group re-read (per process)
-_rereading: set[asyncio.Task[object]] = set()  # running re-reads (strong refs until they finish)
-
-
-def _due(user_id: str) -> bool:
-    """At most one Keycloak re-read per user without exactly one group every REREAD_S seconds."""
-    now = time.monotonic()
-    if now - _reread.get(user_id, -REREAD_S) < REREAD_S:
-        return False
-    if len(_reread) > 10_000:  # drop expired stamps first: a clear lets every user re-read at once
-        for uid in [u for u, t in _reread.items() if now - t >= REREAD_S]:
-            del _reread[uid]
-        if len(_reread) > 10_000:  # 10k users without a group inside 30 s: bound memory over Keycloak load
-            _reread.clear()
-    _reread[user_id] = now
-    return True
-
-
-async def _reread_group(user_id: str) -> None:
-    """Re-read one user from Keycloak, waiting at most REREAD_WAIT_S; the read itself runs on in the background
-    (it holds the sync lock and a session, so it is never cancelled half way). Any failure keeps the store."""
-    from .identity import service as identity_service
-
-    if len(_rereading) >= REREAD_QUEUE:  # behind a long sync: no herd on the lock; the next sync brings the group
-        return
-    try:
-        task = asyncio.ensure_future(identity_service.get().user(user_id))
-    except Exception as e:  # no identity service in this process: the store stays authoritative
-        log.warning("group re-read not started: %s", e)
-        return
-    _rereading.add(task)
-    task.add_done_callback(_reread_done)
-    try:
-        await asyncio.wait_for(asyncio.shield(task), REREAD_WAIT_S)
-    except TimeoutError:
-        log.info("group re-read of %s still queued after %.0f s; answering from the store", user_id, REREAD_WAIT_S)
-    except Exception:  # logged by _reread_done
-        pass
-
-
-def _reread_done(task: asyncio.Task[object]) -> None:
-    _rereading.discard(task)
-    if not task.cancelled() and task.exception() is not None:
-        log.warning("group re-read failed (stored state kept): %s", task.exception())
-
 
 PrincipalKind = Literal["web", "app", "gate", "api_key"]
 
@@ -88,9 +37,10 @@ class Principal:
     kind: PrincipalKind
     session_id: str | None = None  # web/gate session id hash, desktop Keycloak session id
     key_hash: str | None = None  # api_key only: LiteLLM hashed token
+    group_admin_of: str | None = None  # `keyconnect-group-admin` of this (home) group
 
     def require_group(self) -> str:
-        """Group-scoped routes: 403 "Your account needs exactly one group" unless exactly one group."""
+        """Group-scoped routes: 403 "You need an invite to join KeyConnect..." without a home group."""
         if self.group_state != "one" or not self.group_id:
             raise group_required()
         return self.group_id
@@ -99,25 +49,18 @@ class Principal:
 async def resolve(
     user_id: str, kind: PrincipalKind, session_id: str | None, db: AsyncSession | None = None
 ) -> Principal:
-    """Group and role from the membership store; a user not synced yet is read from Keycloak once."""
-    from .identity import keycloak, store
-    from .identity import service as identity_service
+    """Home group, roles and status from KeyConnect's membership records (never Keycloak or token claims).
+    Unknown user: 401 (users are created at sign-in); suspended: 403 "Your access is suspended"."""
+    from .identity import store
 
     r = await store.resolve(user_id, db)
     if r is None:
-        try:
-            await identity_service.get().user(user_id)
-        except keycloak.KeycloakUnavailable:
-            raise unavailable() from None
-        r = await store.resolve(user_id)
-    elif r.group_state != "one" and _due(user_id):
-        # stored before the admin gave the group (a sync between "created" and "added to a group"): re-read from
-        # Keycloak now instead of refusing until the next sync; any failure keeps the stored state
-        await _reread_group(user_id)
-        r = await store.resolve(user_id) or r
-    if r is None or not r.enabled:
         raise unauthenticated()
-    return Principal(r.user_id, r.group_id, r.group_state, r.is_admin, kind, session_id)
+    if not r.enabled:
+        raise suspended()
+    return Principal(
+        r.user_id, r.group_id, r.group_state, r.is_admin, kind, session_id, group_admin_of=r.group_admin_of
+    )
 
 
 async def web_principal(request: Request) -> Principal:
@@ -183,7 +126,19 @@ async def app_principal(request: Request) -> Principal:
                 select(Device.id).where(Device.keycloak_session_id == claims["sid"], Device.revoked_at.is_not(None))
             ):
                 raise unauthenticated()  # revoked device: refused now, not at token expiry
-            who = await resolve(str(claims["sub"]), "app", claims.get("sid"), db)
+            sub = str(claims["sub"])
+            if await db.get(User, sub) is None:  # first sight of a desktop-only sign-in: upsert from the token (D3)
+                from .identity import service as identity_service
+
+                await identity_service.membership().signed_in(
+                    sub,
+                    email=claims.get("email"),
+                    email_verified=bool(claims.get("email_verified")),
+                    name=claims.get("name"),
+                    username=claims.get("preferred_username"),
+                    first_admin_email=rt.settings.first_admin_email,
+                )
+            who = await resolve(sub, "app", claims.get("sid"), db)
         await ratelimit.hit(rt, "api", who.user_id)
         return who
     except (SQLAlchemyError, RedisError, OSError):

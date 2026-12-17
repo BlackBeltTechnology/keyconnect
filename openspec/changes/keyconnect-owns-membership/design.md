@@ -31,11 +31,13 @@ group, membership, home group, admin flag and rule; authorization reads it today
 migration, so the upgrade needs no Keycloak read (see D8). Ids are kept, so LiteLLM teams (`litellm_team_id`), keys,
 accounts and audit rows still match.
 - `users` (id = Keycloak `sub`, kept): add `status active|suspended` (from `enabled`: false -> `suspended`, so 0.4.0
-  leavers stay blocked); `email` stored only when verified; `group_state`/`group_id` replaced by the home membership;
+  leavers stay blocked; `disabled_at` is kept as `suspended_at`, the accounts keep-alive window reads it); `email` stored
+  only when verified; `group_state`/`group_id` replaced by the home membership;
   `is_admin`/`admin_granted_at` move to `roles`; `enabled`/`disabled_at` dropped after the copy.
 - `groups` (id kept, `String(64)`: Keycloak ids for imported groups, a new uuid string for groups made in KeyConnect):
   `path`/`parent_id` dropped; `name` unique among live groups only (partial unique index `WHERE deleted_at IS NULL`, so a
-  deleted group's name can be reused). 0.4.0 subgroups (`/platform/infra`) are already flat rows with their own id and
+  deleted group's name can be reused; case-insensitive). 0.4.0 live groups with the same name (two subgroups named
+  `infra`) get " (2)", " (3)" in creation order at the migration and are named in the report. 0.4.0 subgroups (`/platform/infra`) are already flat rows with their own id and
   name; they stay separate groups named by their last path segment, `parent_id` is not used.
 - `memberships`: add `kind home|ask_only`; at most one `home` per user (partial unique index). Filled from
   `users.group_id` (home) and the other rows (ask-only).

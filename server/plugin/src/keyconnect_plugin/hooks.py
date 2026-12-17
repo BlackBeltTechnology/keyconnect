@@ -434,7 +434,11 @@ class KeyConnectHandler(CustomLogger):
         if caller is None or not caller.enabled:
             raise failure.refusal(403, "keyconnect_forbidden", "This key does not belong to an active KeyConnect user")
         if caller.group_state != "one" or not caller.group_id:
-            raise failure.refusal(403, "keyconnect_group_required", "Your account needs exactly one group")
+            raise failure.refusal(
+                403,
+                "keyconnect_group_required",
+                "You need an invite to join KeyConnect. Ask a group admin for an invite link.",
+            )
 
     async def _commit(self, ctx: Ctx, choice: routing.Choice, now: int) -> None:
         a = choice.account

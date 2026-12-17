@@ -14,12 +14,11 @@ from sqlalchemy import select
 
 
 @pytest.fixture
-async def web(sync, keycloak):
-    keycloak.group("G1", "platform")
-    keycloak.user("ben", "G1")
-    keycloak.user("ana", "G1")
-    keycloak.user("adm", admin=True)
-    await sync.full()
+async def web(sync, people):
+    await people.group("G1", "platform")
+    await people.user("ben", "G1")
+    await people.user("ana", "G1")
+    await people.user("adm", admin=True)
     service.set_sync(sync)
     app = create_app()
     who = {"p": Principal("ben", "G1", "one", False, "web")}

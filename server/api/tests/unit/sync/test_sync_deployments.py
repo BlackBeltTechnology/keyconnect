@@ -37,11 +37,10 @@ def gone(monkeypatch):
 
 
 @pytest.fixture
-async def world(sync, keycloak, sessions, ring, fake_litellm):
-    keycloak.group("G1", "platform")
+async def world(sync, people, sessions, ring, fake_litellm):
+    await people.group("G1", "platform")
     for uid in ("ana", "ben"):
-        keycloak.user(uid, "G1")
-    await sync.full()
+        await people.user(uid, "G1")
 
     async def connect(owner="ana", n=0, fail=False) -> uuid.UUID:
         """What a connect does: account row + credential + logged `/model/new` (`fail`: LiteLLM 500)."""
@@ -202,7 +201,8 @@ async def test_pause_batch_is_one_owner_notification_and_per_account_state_event
         assert await tenancy.pause_owned(s, "ana") == 0  # same batch: nothing new, no second notification
         await s.commit()
     async with sessions() as s:
-        rows = list((await s.execute(select(AppEventRow).where(AppEventRow.user_id == "ana"))).scalars())
+        q = select(AppEventRow).where(AppEventRow.user_id == "ana", AppEventRow.type.like("account%"))
+        rows = list((await s.execute(q)).scalars())
     assert sorted(r.type for r in rows) == ["account.changed", "account.changed", "accounts.paused"]
     note = next(r for r in rows if r.type == "accounts.paused")
     assert set(note.payload["account_ids"]) == {str(i) for i in ids} and note.payload["text"]

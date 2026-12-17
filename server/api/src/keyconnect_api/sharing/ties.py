@@ -10,7 +10,7 @@ from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Account, ApiKey, Gift, User
+from ..db.models import Account, ApiKey, Gift, Membership
 from . import asks, gifts, hooks, queue, service, store
 
 
@@ -40,7 +40,9 @@ async def end_ties_with(session: AsyncSession, user_id: str, group_id: str) -> N
     """An ask-only link ended (the user left `group_id`, identity): gifts and open asks between the user and that
     group's members end, unless the two are still linked the other way or share a home group."""
     now = service.now_dt()
-    q = select(User.id).where(User.group_id == group_id, User.group_state == "one", User.id != user_id)
+    q = select(Membership.user_id).where(
+        Membership.group_id == group_id, Membership.kind == "home", Membership.user_id != user_id
+    )
     for other in list((await session.execute(q)).scalars()):
         if await store.group_of(session, other) == await store.group_of(session, user_id):
             continue

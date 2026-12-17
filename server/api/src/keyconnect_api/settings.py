@@ -38,6 +38,11 @@ class Settings:
     )
     litellm_admin_host: str = _v("KEYCONNECT_LITELLM_ADMIN_HOST", "", "LiteLLM admin host; default gateway.<host>.")
     kc_admin_host: str = _v("KEYCONNECT_KC_ADMIN_HOST", "", "Keycloak admin host; default kcadmin.<host>.")
+    first_admin_email: str = _v(
+        "KEYCONNECT_FIRST_ADMIN_EMAIL",
+        "",
+        "While no active realm admin exists, the first verified sign-in with this email becomes realm admin.",
+    )
     http_port: int | None = _v("KEYCONNECT_HTTP_PORT", None, "Dev only: plain HTTP on this port. Unset = HTTPS 443.")
     https_port: int = _v("KEYCONNECT_HTTPS_PORT", 443, "Public HTTPS port; not 443 only for local staging.")
     version: str = _v("KEYCONNECT_VERSION", "dev", "Release version; installers and updates live under it.")
@@ -80,15 +85,12 @@ class Settings:
     desktop_client_id: str = _v("KEYCLOAK_DESKTOP_CLIENT_ID", "kc-desktop", "Public PKCE client of the desktop app.")
     gate_client_id: str = _v("KEYCLOAK_GATE_CLIENT_ID", "kc-gate", "Admin-host gate client.")
     gate_client_secret: str | None = _s("KEYCLOAK_GATE_CLIENT_SECRET", "Secret of kc-gate.")
-    sync_client_id: str = _v("KEYCLOAK_SYNC_CLIENT_ID", "kc-sync", "Service account for the Keycloak admin API.")
-    sync_client_secret: str | None = _s("KEYCLOAK_SYNC_CLIENT_SECRET", "Secret of kc-sync.")
     sessions_client_id: str = _v(
         "KEYCLOAK_SESSIONS_CLIENT_ID",
         "kc-sessions",
         "Service account that deletes revoked desktop offline sessions (manage-users).",
     )
     sessions_client_secret: str | None = _s("KEYCLOAK_SESSIONS_CLIENT_SECRET", "Secret of kc-sessions.")
-    events_hmac_secret: str | None = _s("KEYCONNECT_EVENTS_HMAC_SECRET", "HMAC key of the keyconnect-events SPI.")
     session_secret: str | None = _s("KEYCONNECT_SESSION_SECRET", "HMAC key for session ids and CSRF tokens.")
     download_url_secret: str | None = _s("KEYCONNECT_DOWNLOAD_URL_SECRET", "HMAC key for 5-minute installer URLs.")
     hsts_preload: bool = _v("KEYCONNECT_HSTS_PRELOAD", False, "Add `preload` to HSTS (operator choice).")
