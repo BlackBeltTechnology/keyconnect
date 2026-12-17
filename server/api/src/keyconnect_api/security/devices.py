@@ -40,3 +40,29 @@ async def revoke(rt: Runtime, db: AsyncSession, device: Device) -> None:
         Channel.SESSIONS,
         publish_payload(session_id=device.keycloak_session_id, user_id=device.user_id, reason="revoked"),
     )
+
+
+async def end_user(rt: Runtime, user_id: str) -> None:
+    """Suspension (membership, keyconnect-owns-membership D5): every KeyConnect web and gate session of the user ends,
+    every desktop offline session is deleted in Keycloak (kc-sessions) and its device marked revoked, and open event
+    streams are told. A Keycloak failure leaves that device for the next attempt (the user is refused anyway: every
+    request reads the suspended status)."""
+    from sqlalchemy import select
+
+    from . import sessions
+
+    async with rt.db() as db:
+        await sessions.revoke_keycloak(rt, db, keycloak_sid=None, user_id=user_id)
+        await db.commit()
+        rows = (
+            await db.execute(select(Device).where(Device.user_id == user_id, Device.revoked_at.is_(None)))
+        ).scalars()
+        failed: list[str] = []
+        for device in list(rows):
+            try:
+                await revoke(rt, db, device)
+            except KeycloakUnavailable as e:
+                failed.append(f"{device.id}: {e}")
+    await rt.redis.publish(Channel.SESSIONS, publish_payload(user_id=user_id, reason="suspended"))
+    if failed:
+        raise KeycloakUnavailable("offline sessions not deleted: " + "; ".join(failed))

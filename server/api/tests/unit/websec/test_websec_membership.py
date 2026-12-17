@@ -83,3 +83,21 @@ async def test_role_removed_in_keyconnect_applies_on_the_next_request(ws, client
         await s.execute(delete(models.Role).where(models.Role.user_id == "u-ana"))
         await s.commit()
     assert (await client.get("/api/web/me", headers=ws.web(sid))).json()["is_admin"] is False
+
+
+async def test_suspension_ends_web_gate_and_desktop_sessions(ws, client, keycloak, db, rt):
+    """D5 / membership "Leaver suspended": KeyConnect sessions end, every desktop offline session is deleted in
+    Keycloak through kc-sessions and the device marked revoked; the event stream is told."""
+    from keyconnect_api.security import devices
+
+    await ws.add_user(db)
+    sid = await ws.sign_in(client, keycloak)
+    async with db() as s:
+        s.add(models.Device(user_id="u-ana", keycloak_session_id="kcs-laptop", label="laptop"))
+        s.add(models.Device(user_id="u-ana", keycloak_session_id="kcs-old", label="old", revoked_at=models.func.now()))
+        await s.commit()
+    await devices.end_user(rt, "u-ana")
+    assert keycloak.deleted_offline == ["kcs-laptop"]
+    assert (await client.get("/api/web/me", headers=ws.web(sid))).status_code == 401
+    r = await client.get("/api/app/me", headers=bearer(keycloak.access_token("u-ana", DESKTOP, sid="kcs-laptop")))
+    assert r.status_code == 401

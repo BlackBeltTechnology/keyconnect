@@ -504,3 +504,23 @@ async def test_every_admin_suspended_first_admin_restored(svc, people, sessions)
 async def test_no_setting_no_admin(svc, sessions):
     assert await svc.signed_in("alice", email=FIRST, email_verified=True, name="A", username="a") is None
     assert not (await _resolve(sessions, "alice")).is_admin
+
+
+async def test_process_service_ends_sessions_through_the_security_layer(sync, monkeypatch):
+    """2.3 wiring: the process membership service ends a suspended user's sessions with `devices.end_user`."""
+    from keyconnect_api.identity import service
+    from keyconnect_api.security import devices, runtime
+
+    calls = []
+
+    async def end_user(rt, uid):
+        calls.append(uid)
+
+    monkeypatch.setattr(devices, "end_user", end_user)
+    monkeypatch.setattr(runtime, "get", lambda: "rt")
+    service.set_sync(sync)
+    try:
+        await service.membership().end_sessions("bob")
+    finally:
+        service.set_sync(None)
+    assert calls == ["bob"]
