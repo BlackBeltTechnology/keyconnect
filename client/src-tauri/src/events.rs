@@ -1,6 +1,8 @@
 //! Live server events (desktop-client "Live notifications from the server", "Stream heartbeat and resync",
 //! "Connection state in the footer"): SSE on `/api/app/events` with `Last-Event-ID`; after 90 s without data
-//! the stream counts as down, the app polls `/api/app/events?since=<last id>` every 60 s and retries the stream.
+//! the stream counts as down, the app polls `/api/app/events?since=<last id>` every 60 s and retries the stream
+//! quietly with backoff (1 s, doubling per short-lived stream, at most 60 s). The footer follows the last contact:
+//! "Connected" while the stream or a poll reached the server in the last 60 s, else "Reconnecting…".
 
 use crate::api::{Api, ApiError, EventOut, APP_HEADER};
 use futures_util::StreamExt;
@@ -13,15 +15,13 @@ use tokio::time::{Duration, Instant};
 pub enum Footer {
     Connected,
     Reconnecting,
-    Offline,
     SignedOut,
 }
 
 pub fn footer_text(f: Footer, host: &str) -> String {
     match f {
         Footer::Connected => format!("Connected · {host}"),
-        Footer::Reconnecting => format!("Reconnecting · {host}"),
-        Footer::Offline => format!("Offline · {host}"),
+        Footer::Reconnecting => format!("Reconnecting… · {host}"),
         Footer::SignedOut => "Signed out".into(),
     }
 }
@@ -30,10 +30,13 @@ pub fn footer_text(f: Footer, host: &str) -> String {
 pub struct Timing {
     /// No data for this long: the stream is down.
     pub silence: Duration,
-    /// Poll interval while the stream is down.
+    /// Poll interval while the stream is down; also how long the footer stays "Connected" without contact, and
+    /// the longest wait between stream attempts.
     pub poll: Duration,
     /// Scheduler resolution while down.
     pub tick: Duration,
+    /// First wait before reconnecting after a drop (doubles per stream that lasted less than `poll`).
+    pub retry_min: Duration,
 }
 
 impl Default for Timing {
@@ -42,6 +45,7 @@ impl Default for Timing {
             silence: Duration::from_secs(90),
             poll: Duration::from_secs(60),
             tick: Duration::from_secs(1),
+            retry_min: Duration::from_secs(1),
         }
     }
 }
@@ -56,10 +60,14 @@ pub struct Due {
 pub struct Link {
     t: Timing,
     last_id: i64,
-    up: bool,
-    last_data: Option<Instant>,
+    /// When the open stream opened (None: no stream open).
+    opened: Option<Instant>,
+    /// Last contact with the server: stream opened, stream data or a successful poll.
+    last_ok: Option<Instant>,
     last_poll: Option<Instant>,
-    poll_ok: Option<bool>,
+    /// Wait before the next stream attempt after the next drop.
+    wait: Duration,
+    next_try: Option<Instant>,
     signed_out: bool,
 }
 
@@ -68,10 +76,11 @@ impl Link {
         Link {
             t,
             last_id,
-            up: false,
-            last_data: None,
+            opened: None,
+            last_ok: None,
             last_poll: None,
-            poll_ok: None,
+            wait: t.retry_min,
+            next_try: None,
             signed_out: false,
         }
     }
@@ -88,49 +97,51 @@ impl Link {
         }
     }
     pub fn on_open(&mut self, now: Instant) {
-        self.up = true;
-        self.last_data = Some(now);
-        self.last_poll = None;
-        self.poll_ok = None;
+        self.opened = Some(now);
+        self.last_ok = Some(now);
     }
     pub fn on_data(&mut self, now: Instant) {
-        self.last_data = Some(now);
+        self.last_ok = Some(now);
     }
-    pub fn on_lost(&mut self, _now: Instant) {
-        self.up = false;
+    /// The stream ended or could not open; schedules the next attempt. Returns how long it was open.
+    pub fn on_lost(&mut self, now: Instant) -> Option<Duration> {
+        let lasted = self.opened.take().map(|o| now.duration_since(o));
+        if lasted.is_some_and(|l| l >= self.t.poll) {
+            self.wait = self.t.retry_min;
+        }
+        self.next_try = Some(now + self.wait);
+        self.wait = (self.wait * 2).min(self.t.poll);
+        lasted
     }
     pub fn on_poll(&mut self, now: Instant, ok: bool) {
         self.last_poll = Some(now);
-        self.poll_ok = Some(ok);
+        if ok {
+            self.last_ok = Some(now);
+        }
     }
     pub fn signed_out(&mut self) {
         self.signed_out = true;
     }
-    pub fn due(&mut self, now: Instant) -> Due {
-        if self.up {
-            if self
-                .last_data
-                .is_some_and(|d| now.duration_since(d) < self.t.silence)
-            {
-                return Due::default();
-            }
-            self.up = false;
+    /// What to do while the stream is down (nothing while it is open: `stream` watches the silence).
+    pub fn due(&self, now: Instant) -> Due {
+        if self.opened.is_some() {
+            return Due::default();
         }
-        let poll = self
-            .last_poll
-            .is_none_or(|p| now.duration_since(p) >= self.t.poll);
         Due {
-            poll,
-            reconnect: poll,
+            poll: self
+                .last_poll
+                .is_none_or(|p| now.duration_since(p) >= self.t.poll),
+            reconnect: self.next_try.is_none_or(|n| now >= n),
         }
     }
-    pub fn footer(&self) -> Footer {
+    pub fn footer(&self, now: Instant) -> Footer {
         if self.signed_out {
             Footer::SignedOut
-        } else if self.up {
+        } else if self
+            .last_ok
+            .is_some_and(|o| now.duration_since(o) <= self.t.poll)
+        {
             Footer::Connected
-        } else if self.poll_ok == Some(false) {
-            Footer::Offline
         } else {
             Footer::Reconnecting
         }
@@ -229,12 +240,12 @@ async fn stream(
     http: &reqwest::Client,
     link: &mut Link,
     tx: &UnboundedSender<Out>,
-) -> Result<(), Stop> {
+) -> Result<String, Stop> {
     let token = match api.bearer().await {
         Ok(t) => t,
         Err(ApiError::SignedOut) => return Err(Stop::SignedOut),
         Err(ApiError::MustUpdate) => return Err(Stop::MustUpdate),
-        Err(_) => return Ok(()),
+        Err(_) => return Ok("no access token (server or Keycloak unreachable)".into()),
     };
     let resp = http
         .get(format!("{}/api/app/events", api.base()))
@@ -246,7 +257,7 @@ async fn stream(
         .await;
     let resp = match resp {
         Ok(r) => r,
-        Err(_) => return Ok(()),
+        Err(e) => return Ok(format!("connect failed: {e}")),
     };
     match resp.status().as_u16() {
         200 => {}
@@ -255,20 +266,26 @@ async fn stream(
             api.set_must_update();
             return Err(Stop::MustUpdate);
         }
-        _ => return Ok(()),
+        s => return Ok(format!("status {s}")),
     }
     link.on_open(Instant::now());
-    let _ = tx.send(Out::Footer(link.footer()));
+    let _ = tx.send(Out::Footer(link.footer(Instant::now())));
     let mut body = resp.bytes_stream();
     let mut parser = SseParser::default();
-    while let Ok(Some(Ok(chunk))) = tokio::time::timeout(link.t.silence, body.next()).await {
-        link.on_data(Instant::now());
-        for ev in parser.push(&chunk) {
-            handle(link, ev, tx)?;
+    let why = loop {
+        match tokio::time::timeout(link.t.silence, body.next()).await {
+            Ok(Some(Ok(chunk))) => {
+                link.on_data(Instant::now());
+                for ev in parser.push(&chunk) {
+                    handle(link, ev, tx)?;
+                }
+            }
+            Ok(Some(Err(e))) => break format!("read failed: {e}"),
+            Ok(None) => break "closed by the server or a proxy".into(),
+            Err(_) => break format!("no data for {} s", link.t.silence.as_secs_f32()),
         }
-    }
-    link.on_lost(Instant::now());
-    Ok(())
+    };
+    Ok(why)
 }
 
 async fn poll(api: &Api, link: &mut Link, tx: &UnboundedSender<Out>) -> Result<(), Stop> {
@@ -309,19 +326,38 @@ async fn after_close(api: &Api, tx: &UnboundedSender<Out>) -> Result<(), Stop> {
 pub async fn run(api: Arc<Api>, last_id: i64, t: Timing, tx: UnboundedSender<Out>) {
     let http = crate::api::http_client(None);
     let mut link = Link::new(last_id, t);
+    let mut shown: Option<Footer> = None;
+    let show = |link: &Link, shown: &mut Option<Footer>| {
+        let f = link.footer(Instant::now());
+        if *shown != Some(f) {
+            *shown = Some(f);
+            let _ = tx.send(Out::Footer(f));
+        }
+    };
     let stop = 'outer: loop {
-        match stream(&api, &http, &mut link, &tx).await {
+        let why = match stream(&api, &http, &mut link, &tx).await {
+            Ok(why) => why,
             Err(Stop::Closed) => match after_close(&api, &tx).await {
-                Ok(()) => {
-                    link.on_lost(Instant::now());
-                    continue;
-                }
+                Ok(()) => "closed by the server (session re-check)".into(),
                 Err(s) => break s,
             },
             Err(s) => break s,
-            Ok(()) => {}
+        };
+        let now = Instant::now();
+        let lasted = link.on_lost(now);
+        // Diagnosis only (no token, no payload): why the live stream dropped and how long it lasted.
+        match lasted {
+            Some(l) => eprintln!(
+                "keyconnect: event stream to {} ended after {:.0} s: {why}",
+                api.base(),
+                l.as_secs_f32()
+            ),
+            None => eprintln!(
+                "keyconnect: event stream to {} did not open: {why}",
+                api.base()
+            ),
         }
-        let _ = tx.send(Out::Footer(link.footer()));
+        show(&link, &mut shown);
         loop {
             let due = link.due(Instant::now());
             if due.poll {
@@ -334,8 +370,8 @@ pub async fn run(api: Arc<Api>, last_id: i64, t: Timing, tx: UnboundedSender<Out
                     Err(s) => break 'outer s,
                     Ok(()) => {}
                 }
-                let _ = tx.send(Out::Footer(link.footer()));
             }
+            show(&link, &mut shown);
             if due.reconnect {
                 break;
             }
