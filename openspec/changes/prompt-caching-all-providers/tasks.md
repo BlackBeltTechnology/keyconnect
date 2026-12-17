@@ -27,7 +27,7 @@ TDD for every task: write its test first, see it fail, then implement. Checks an
 - [x] 3.1 Usage mapping (D5). Verify: L1 one case per provider usage shape.
   Done: `test_usage_cache.py` 7 shapes through LiteLLM; Kimi's top-level `cached_tokens` failed first, now read by `_usage`.
 - [x] 3.2 L2 conformance per dialect on the fake provider: cache fields reach upstream, cached tokens reach the event.
-  Done: `tests/conformance/test_prompt_caching.py` 5 cases on slot 2 (Claude 3 failed before the fix and the `fake-anthropic` test host, then green); Gemini goldens re-recorded for `session_id` (normalised); affected suites re-run green.
+  Done: `tests/conformance/test_prompt_caching.py` 5 cases on slot 2 (Claude 3 failed before the fix and the `fake-anthropic` test host, then green); Gemini goldens re-recorded for `session_id` (normalised); full conformance on slot 2: 215 passed, 2 skipped; integration subset (Gemini, KPI, routing, cache) 14 passed; plugin L1 640 passed.
 - [ ] 3.3 Live re-run of 1.2 for every fixed provider: all pass 1.5x.
   Open: runs at the release gate on the merged build.
 
