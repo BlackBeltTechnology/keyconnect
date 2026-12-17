@@ -13,7 +13,7 @@ TDD: each test is written first and seen failing before the fix.
 
 - [x] 1.4 Doubt review fixes (cycle 1): only Anthropic's own host (Z.ai `anthropic/*` on api.z.ai and user gateways left alone), `aresponses` call type, `null` breakpoints and tool-schema properties not counted, operator switch `KEYCONNECT_ANTHROPIC_PROMPT_CACHE=off`, streaming wire tests. Verify: 12 of 21 wire cases fail with the hook call reverted; plugin suite 589 passed on develop, 574 on the 0.4.0 patch tree (`/tmp/kc-spike/v040`, test_hooks.py updated there too).
 - [x] 1.5 Rerun the live acceptance (`tests/integration/live_claude_cache_spike.py` on a slot stack with a real Claude login) after 1.4. Verify: cache read > 0 from turn 2, weighted input <= 1.5x direct pi. Done after 1.4: turns 2-4 read 15,701 / 15,719 / 15,737 from cache, 10 uncached each; same as before 1.4.
-- [ ] 1.6 Separate change for the dropped `anthropic-ratelimit-unified-*` response headers (pi cannot show 5-hour usage through KeyConnect). Verify: change exists and validates.
+- [x] 1.6 Separate change for the dropped `anthropic-ratelimit-unified-*` response headers (pi cannot show 5-hour usage through KeyConnect). Verify: change exists and validates. Done: change `forward-anthropic-ratelimit-headers` created, validates strict.
 
 ## 2. Docs and release
 
