@@ -1,6 +1,6 @@
 ## Why
 
-Teams on KeyConnect 0.4.0 (cluster1) drained every Claude Pro/Max 5-hour window within minutes. A spike with one
+Teams on KeyConnect 0.4.0 drained every Claude Pro/Max 5-hour window within minutes. A spike with one
 Claude login (pi 1.10 in a container, KeyConnect 0.4.0 test stack, same 4-turn conversation with ~16k tokens of context,
 `claude-haiku-4-5`) measured:
 
@@ -34,7 +34,7 @@ cannot show the 5-hour usage. Kept out of this fix (separate change).
   at most 1.5x direct pi).
 - **Off switch:** `KEYCONNECT_ANTHROPIC_PROMPT_CACHE=off` in the LiteLLM environment, should an Anthropic change ever
   refuse the field.
-- **Release:** a patch release (0.4.1) with a CHANGELOG note telling operators the drain is fixed.
+- **Release:** ships in the next release, together with the other open changes, with a CHANGELOG note telling operators the drain is fixed.
 
 ## Capabilities
 
