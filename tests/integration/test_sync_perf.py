@@ -132,11 +132,11 @@ def test_second_group_blocks_keys_on_both_replicas_within_60s(kc, rkc):
     assert max(times) <= 60, times
 
 
-def test_disabled_user_keys_401_on_every_replica_within_60s(kc, rkc):
-    """P305 (5.57): 10 trials; user disabled in Keycloak, both LiteLLM replicas polled -> 401 <= 60 s."""
+def test_suspended_user_keys_401_on_every_replica_within_60s(kc, rkc):
+    """P305 (5.57): 10 trials; user suspended in KeyConnect, both LiteLLM replicas polled -> 401 <= 60 s."""
 
     def disable(uid: str, _other: str) -> None:
-        kc.put(f"/users/{uid}", json={"enabled": False}).raise_for_status()
+        members.suspend(uid)
 
     times = _suspend_trials(kc, rkc, disable, "pdis")
     assert max(times) <= 60, times

@@ -7,6 +7,7 @@ Admins sign in through the gate on `gateway.` and then LiteLLM's own SSO (WP-web
 from urllib.parse import urlsplit
 
 import httpx
+import kcmembership as members
 import pytest
 from kcstack import wait_until
 from test_sync_admin import _admin_role, _clear_admins, _litellm_user, rkc  # noqa: F401 (fixture)
@@ -63,7 +64,7 @@ def test_role_removed_from_second_seats_the_sixth(kc, rkc, stack, litellm_admin)
     r = b6.go("GET", f"{GW}/sso/key/generate")
     assert r.status_code == 403 and "seats are full" in r.text
     uid2 = six[1][1]
-    kc.request("DELETE", f"/users/{uid2}/role-mappings/realm", json=[_admin_role(kc)]).raise_for_status()
+    members.drop_admin(uid2)
     assert wait_until(lambda: rkc.hget(f"kc:user:{uid2}", "is_admin") == "0", timeout=10)
     full_sync()
     want = {six[i][1] for i in (0, 2, 3, 4, 5)}

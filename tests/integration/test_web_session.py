@@ -20,12 +20,7 @@ KPI_TABS = ("overview", "cost", "performance", "reliability", "accounts")
 
 @pytest.fixture(scope="module")
 def groups(admin) -> dict[str, str]:  # noqa: F811
-    out = {}
-    for label in ("platform", "data"):
-        r = admin.post("/groups", json={"name": f"web-{label}-{uuid.uuid4().hex[:6]}"})
-        r.raise_for_status()
-        out[label] = r.headers["Location"].rsplit("/", 1)[1]
-    return out
+    return {label: members.group(f"web-{label}-{uuid.uuid4().hex[:6]}") for label in ("platform", "data")}
 
 
 def fresh_admin(stack) -> httpx.Client:
@@ -69,8 +64,7 @@ def make_user(stack):
         for g in group_ids:
             members.join(uid, g)
         if is_admin:
-            role = kc_admin.get("/roles/keyconnect-admin").json()
-            kc_admin.post(f"/users/{uid}/role-mappings/realm", json=[role]).raise_for_status()
+            members.grant(uid)
         return {"id": uid, "username": name, "password": password}
 
     return make
@@ -217,12 +211,10 @@ def test_e427_admin_without_a_group_and_admin_in_one_group(groups, make_user):
         assert r.status_code == 200 and r.json()["meta"]["no_group"] is False, (scope, r.text)
 
 
-def test_e4013_admin_in_two_groups(groups, make_user):
-    """11.31 (E4013): an admin in two groups gets 403 "Your account needs exactly one group" on me and group,
-    and every group's KPIs on all."""
+def test_e4013_admin_with_an_ask_only_group(groups, make_user):
+    """11.31 (E4013): an admin with home group "platform" and ask-only "data" reads me and group for "platform"
+    (never "data") and every group's KPIs on all."""
     b = signed_in(make_user(groups["platform"], groups["data"], is_admin=True))
-    for scope in ("me", "group"):
+    for scope in ("me", "group", "all"):
         r = _kpi(b, "overview", scope=scope)
-        assert r.status_code == 403, r.text
-        assert "Your account needs exactly one group" in r.json()["error"]["message"]
-    assert _kpi(b, "overview", scope="all").status_code == 200
+        assert r.status_code == 200 and r.json()["meta"]["no_group"] is False, (scope, r.text)

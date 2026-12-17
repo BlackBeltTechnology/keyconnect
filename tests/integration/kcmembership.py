@@ -64,12 +64,19 @@ def show(uid: str) -> dict:
 
 
 def home(uid: str, gid: str | None) -> dict:
+    known(uid)
     return cli("home", uid, gid or "-")
+
+
+def known(uid: str) -> dict:
+    """The person's record, created first (as their first sign-in would; an upsert that keeps what exists)."""
+    user(uid)
+    return show(uid)
 
 
 def join(uid: str, gid: str) -> dict:
     """The first group is the home group, later ones are ask-only (what a realm admin does in the plugin)."""
-    if show(uid).get("home_group"):
+    if known(uid).get("home_group"):
         return cli("ask-add", uid, gid)
     return home(uid, gid)
 
@@ -81,11 +88,44 @@ def leave(uid: str, gid: str) -> dict:
 
 
 def grant(uid: str, role: str = ADMIN) -> dict:
+    known(uid)
     return cli("grant", uid, role)
 
 
 def revoke(uid: str, role: str = ADMIN) -> dict:
     return cli("revoke", uid, role)
+
+
+def drop_admin(uid: str) -> None:
+    """Remove the realm admin role unless it is the last active one ("Appoint another admin first")."""
+    try:
+        revoke(uid)
+    except MembershipError as e:
+        if e.status != 409:
+            raise
+
+
+def clear_admins() -> None:
+    """Test reset: no KeyConnect admin at all (the lockout guard forbids this through the service, so straight in
+    the table); the next reconcile frees their LiteLLM seats."""
+    subprocess.run(
+        [
+            *COMPOSE,
+            "exec",
+            "-T",
+            "postgres",
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "keyconnect",
+            "-c",
+            "delete from roles where role = 'keyconnect-admin'",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+    )
 
 
 def suspend(uid: str) -> dict:

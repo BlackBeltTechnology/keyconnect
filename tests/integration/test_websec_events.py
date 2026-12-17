@@ -101,7 +101,6 @@ def test_twenty_streams_close_after_their_change(admin, group):  # noqa: F811
     users = [new_user(admin, group[0]) for _ in range(20)]
     heads = [app_signed_in(u, f"Laptop {i}") for i, u in enumerate(users)]
     streams = [Stream(h) for h in heads]
-    role = admin.get("/roles/keyconnect-admin").json()
     changed: list[float] = []
     try:
         for i, (u, h) in enumerate(zip(users, heads, strict=True)):
@@ -109,7 +108,7 @@ def test_twenty_streams_close_after_their_change(admin, group):  # noqa: F811
                 members.leave(u['id'], group[0])
                 members.join(u['id'], other)
             elif i < 12:
-                admin.post(f"/users/{u['id']}/role-mappings/realm", json=[role]).raise_for_status()
+                members.grant(u['id'])
             else:
                 assert httpx.post(f"{PROXY}/api/app/signout", headers=h).status_code == 204
             changed.append(time.monotonic())
@@ -120,4 +119,4 @@ def test_twenty_streams_close_after_their_change(admin, group):  # noqa: F811
         assert late == []
     finally:
         for u in users[8:12]:
-            admin.request("DELETE", f"/users/{u['id']}/role-mappings/realm", json=[role])
+            members.drop_admin(u['id'])

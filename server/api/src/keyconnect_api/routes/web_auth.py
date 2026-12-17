@@ -360,6 +360,14 @@ async def gate_callback(
         return await _gate_authorize(request, host, safe_return(txn.get("return_to"), "/"), step="1")
     if time.time() - float(claims.get("auth_time") or 0) > gate.MAX_AUTH_AGE_S:
         raise unauthenticated("Please sign in again")
+    await identity_service.membership().signed_in(  # an OIDC sign-in like the web one (D3, D4)
+        str(claims["sub"]),
+        email=claims.get("email"),
+        email_verified=bool(claims.get("email_verified")),
+        name=claims.get("name"),
+        username=claims.get("preferred_username"),
+        first_admin_email=s.first_admin_email,
+    )
     who = await auth.resolve(str(claims["sub"]), "gate", None)
     if not who.is_admin:
         raise forbidden("Admin sites are for KeyConnect admins only")

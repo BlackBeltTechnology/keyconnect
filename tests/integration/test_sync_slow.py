@@ -77,10 +77,8 @@ def test_sharing_rule_changes_apply_without_restarts(kc, rkc):
     before = {s: _started(s) for s in ("litellm", "litellm-b", "keyconnect-api")}
     times = []
     for days in (3, 9, 4, 12, 6):
-        g = kc.get(f"/groups/{gid}").json()
-        g["attributes"] = {**(g.get("attributes") or {}), "keyconnect.sharing": [json.dumps({"askExpiryDays": days})]}
-        kc.put(f"/groups/{gid}", json=g).raise_for_status()
         start = time.monotonic()
+        members.rules(gid, {"askExpiryDays": days})
 
         def applied(days: int = days) -> bool:
             return (json.loads(rkc.get(f"kc:group:{gid}:rules") or "{}")).get("askExpiryDays") == days
