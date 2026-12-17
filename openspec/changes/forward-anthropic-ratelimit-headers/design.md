@@ -9,7 +9,9 @@ Verified against the installed LiteLLM 1.109.1 (L1 probe on the in-process fake,
   - Chat Completions (streamed and not), Responses (not streamed), streamed `/v1/messages`: the answer's hidden
     params.
   - Streamed Responses bridge (`LiteLLMCompletionStreamingIterator`, pi's usual path for Claude): empty on the
-    iterator; present on its inner `litellm_custom_stream_wrapper`.
+    iterator; present on its inner `litellm_custom_stream_wrapper`. Through the proxy the Router wraps it in
+    `FallbackResponsesStreamWrapper` (hidden params copied while still empty; the source is `_billing_source`, the
+    fallback's after a mid-stream hop). Found on the test stack, then reproduced at L1 with a `Router`.
   - Non-streamed `/v1/messages`: the answer is a plain dict without them. LiteLLM's Messages handler writes the raw
     headers to the request's logging object (`model_call_details["response_headers"]`, per attempt).
 - The proxy calls `CustomLogger.async_post_call_response_headers_hook(data, user_api_key_dict, response, ...)` on
@@ -21,7 +23,7 @@ Verified against the installed LiteLLM 1.109.1 (L1 probe on the in-process fake,
 - Implement `async_post_call_response_headers_hook` on the handler; the logic lives in a new module
   `ratelimit_headers.py` (`forward(data, response)`), so `hooks.py` only gains the one-line hook.
 - Copy only `anthropic-ratelimit-unified-*` (prefix allowlist), unprefixed, values unchanged. Lookup order: answer's
-  hidden params, the Responses bridge's inner stream wrapper, then the logging object.
+  hidden params, the Router wrapper's `_billing_source`, its inner stream wrapper, then the logging object.
 - The logging object is trusted only for a dict answer and when the attempt that answered was Anthropic
   (`model_call_details["custom_llm_provider"] == "anthropic"`): a failed Anthropic attempt before a failover could
   otherwise leave another account's headers there.
