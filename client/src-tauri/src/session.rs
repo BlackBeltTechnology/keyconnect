@@ -235,3 +235,34 @@ pub async fn revoke_pending(p: &PendingRevoke, store: Arc<dyn SecretStore>, key:
     }
     false
 }
+
+/// A pending revoke older than this is given up: its keychain entry is deleted unrevoked.
+pub const REVOKE_GIVE_UP: i64 = 30 * 24 * 3600;
+
+/// One pass over the pending revokes (at start and every minute), except `skip` (the in-flight sign-in's own). Returns
+/// the ids that are done: revoked, already gone, never stored (a sign-in that failed before the keychain write, issue
+/// #3) or past `REVOKE_GIVE_UP` (entry deleted). The caller removes them from the settings.
+pub async fn revoke_pass(
+    pending: &std::collections::BTreeMap<String, PendingRevoke>,
+    skip: &std::collections::HashSet<String>,
+    store: Arc<dyn SecretStore>,
+    now: i64,
+) -> Vec<String> {
+    let mut done = Vec::new();
+    for (r, p) in pending {
+        if skip.contains(r) {
+            continue;
+        }
+        let key = crate::settings::revoke_key(r);
+        let ok = if now - p.since > REVOKE_GIVE_UP {
+            let _ = store.delete(&key);
+            true
+        } else {
+            revoke_pending(p, store.clone(), &key).await
+        };
+        if ok {
+            done.push(r.clone());
+        }
+    }
+    done
+}
