@@ -1,6 +1,6 @@
 ## Why
 
-Teams on KeyConnect 0.4.0 (cluster1) drained every Claude Pro/Max 5-hour window within minutes. A spike with one
+Teams on a KeyConnect 0.4.0 production deployment drained every Claude Pro/Max 5-hour window within minutes. A spike with one
 Claude login (pi 1.10 in a container, KeyConnect 0.4.0 test stack, same 4-turn conversation with ~16k tokens of context,
 `claude-haiku-4-5`) measured:
 
