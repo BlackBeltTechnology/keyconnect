@@ -11,8 +11,11 @@ for the simplest, user-friendly fix; the current desktop setup is already felt t
    address (rate-limit bucket `streamcheck`). Verify rule `event-stream` (deploy.sh verify, so every example leg and the
    conformance suite) passes when the first comment arrives within 5 s and no gap exceeds 5 s.
 2. **Edges.** Caddy flushes `text/event-stream` at once and has no `encode`; nginx already has `proxy_buffering off`
-   and a 600 s read timeout; HAProxy streams by default (300 s idle timeouts, heartbeat 30 s). Each shipped edge is
-   proven by the `event-stream` rule in its example leg; an edge that fails gets a stream-specific route.
+   and a 600 s read timeout; HAProxy streams by default (300 s idle timeouts, heartbeat 30 s). Traefik's `buffering`
+   middleware (our body caps) buffered every response, event streams and streamed answers included: found with the
+   pinned traefik v3.8 in front of the test edge. Fix: `disableResponseBuffer: true` on both cap middlewares
+   (Traefik 3.8+, keeps the request caps); README tells older Traefik to route `/api/app/events` without the
+   middleware. Each shipped edge is proven by the `event-stream` rule in its example leg.
 3. **Footer by last contact.** "Connected · <host>" when the app reached the server in the last 60 s, by stream (open
    or data) or by a successful poll; "Reconnecting… · <host>" otherwise; "Signed out" without a session. "Offline"
    is gone (it meant the same as the new "Reconnecting…").
