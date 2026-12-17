@@ -11,8 +11,8 @@ TDD: each test is written first and seen failing before the fix.
   0.4.0: uncached 62,951, cache read 0, weighted 62,951;
   0.4.0 + fix: uncached 40, cache read 47,157, cache write 15,754, weighted 24,448 (0.98x direct pi).
 
-- [x] 1.4 Doubt review fixes (cycle 1): only Anthropic's own host (Z.ai `anthropic/*` on api.z.ai and user gateways left alone), `aresponses` call type, `null` breakpoints and tool-schema properties not counted, operator switch `KEYCONNECT_ANTHROPIC_PROMPT_CACHE=off`, streaming wire tests. Verify: 12 of 21 wire cases fail with the hook call reverted; plugin suite 589 passed on develop, 574 on the 0.4.0 patch tree (`a scratch worktree of the 0.4.0 tag, test_hooks.py updated there too).
-- [x] 1.5 Rerun the live acceptance (`tests/integration/live_claude_cache_spike.py` on a slot stack with a real Claude login) after 1.4. Verify: cache read > 0 from turn 2, weighted input <= 1.5x direct pi. Done after 1.4: turns 2-4 read 15,701 / 15,719 / 15,737 from cache, 10 uncached each; same as before 1.4.
+- [x] 1.4 Doubt review fixes (cycle 1): only Anthropic's own host (Z.ai `anthropic/*` on api.z.ai and user gateways left alone), `aresponses` call type, `null` breakpoints and tool-schema properties not counted, operator switch `KEYCONNECT_ANTHROPIC_PROMPT_CACHE=off`, streaming wire tests. Verify: 12 of 21 wire cases fail with the hook call reverted; plugin suite 589 passed on develop, 574 on the 0.4.0 patch tree (a local 0.4.0 checkout, test_hooks.py updated there too).
+- [x] 1.5 Rerun the live acceptance (the Claude spike helper, since generalised into `tests/integration/live_cache.py`, on a slot stack with a real Claude login) after 1.4. Verify: cache read > 0 from turn 2, weighted input <= 1.5x direct pi. Done after 1.4: turns 2-4 read 15,701 / 15,719 / 15,737 from cache, 10 uncached each; same as before 1.4.
 - [x] 1.6 Separate change for the dropped `anthropic-ratelimit-unified-*` response headers (pi cannot show 5-hour usage through KeyConnect). Verify: change exists and validates. Done: change `forward-anthropic-ratelimit-headers` created, validates strict.
 
 ## 2. Docs and release

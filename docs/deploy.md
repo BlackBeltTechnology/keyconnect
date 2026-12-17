@@ -120,19 +120,35 @@ home group and ask-only groups in the plugin. Changing a home group ends gifts a
 person's own accounts, after a confirmation that lists those effects. Removing someone from an ask-only group ends
 only the gifts and asks with that group's members.
 
-### Prompt caching on Claude accounts
+### Prompt caching
 
-KeyConnect turns on Anthropic's prompt caching on every request it sends to Anthropic's own API (Claude subscription
-or Anthropic API key): when the client marked no cache breakpoints itself, it adds Anthropic's automatic one. Z.ai and
-other Anthropic-compatible hosts, Bedrock and Vertex are left alone. From the second turn of a
-conversation most of the input is then read from the cache, so a conversation through KeyConnect uses about the same
-quota as the same client talking to Anthropic directly. A client that sets its own breakpoints (pi's Anthropic
-provider, Claude Code) is left as it is. Nothing to configure; to turn it off, set
-`KEYCONNECT_ANTHROPIC_PROMPT_CACHE=off` in the LiteLLM environment.
+Providers bill a cached prompt prefix at a fraction of the normal input price (Anthropic: a tenth). KeyConnect keeps
+caching working on every provider, so a conversation through KeyConnect uses about the same quota as the same client
+talking to the provider directly: it adds a cache breakpoint where the upstream needs one and the client set none,
+passes the client's cache key on, never changes the prompt prefix between turns, and records every provider's cached
+input as the request's cache-read tokens (the cache share in the usage figures). Nothing to configure; to turn it all
+off, set `KEYCONNECT_PROMPT_CACHE=off` in the LiteLLM environment (the older `KEYCONNECT_ANTHROPIC_PROMPT_CACHE=off`
+still works).
 
-KeyConnect 0.4.0 and earlier did not do this: clients that talk to KeyConnect in the OpenAI style (the pi package
-does) paid the whole conversation on every turn, about 10 times the Claude quota per turn, and could drain a 5-hour
-window in minutes. Upgrade to a release with this fix.
+| Account | How the provider caches | What KeyConnect does | Measured through KeyConnect |
+|---|---|---|---|
+| Claude, Anthropic API key | Breakpoints (`cache_control`) | Adds Anthropic's automatic breakpoint | 0.98x direct |
+| OpenRouter, Anthropic models | Breakpoints | Adds OpenRouter's top-level breakpoint | Not yet |
+| OpenRouter, other models | Automatic | Nothing | Not yet |
+| GitHub Copilot, Claude models | Breakpoints (`copilot_cache_control`) | Marks the system prompt and the last message (chat completions) | Not yet |
+| GitHub Copilot, other models | Automatic | Nothing | Not yet |
+| ChatGPT | Automatic, routed by the cache key | Sends the client's `prompt_cache_key` as body field and session id | Not yet |
+| OpenAI API key, Kimi, DeepSeek | Automatic | Passes `prompt_cache_key` on | Not yet |
+| Google AI Pro (Gemini) | Automatic, per session | Sends one session id per conversation | Not yet |
+| Z.ai GLM | Not known | Nothing until measured | Not yet |
+| Mistral | No prompt caching | Nothing | Not applicable |
+
+A client that sets its own breakpoints (pi's Anthropic provider, Claude Code) is left as it is. "Measured" compares the
+same 4-turn conversation sent directly and through KeyConnect (`tests/integration/live_cache.py`).
+
+KeyConnect 0.4.0 and earlier did not add Anthropic's breakpoint: clients that talk to KeyConnect in the OpenAI style
+(the pi package does) paid the whole conversation on every turn, about 10 times the Claude quota per turn, and could
+drain a 5-hour window in minutes. Upgrade to a release with this fix.
 
 ### Claude Code compat (config file)
 

@@ -4,6 +4,8 @@ in process. The fake reproduces Anthropic's live answer on a Claude Max token (`
 plugin a pi-shaped request passes in every dialect the gateway accepts (Messages, Responses bridge, Chat
 Completions); an Anthropic API-key deployment is sent untouched (and so refused by the fake)."""
 
+import json
+
 import httpx
 import litellm
 import pytest
@@ -144,3 +146,24 @@ async def test_api_key_deployment_is_untouched(plugin, fake, dialect):
     body, h = upstream(fake)
     assert IDENTITY not in str(body.get("system")) and "x-app" not in h
     assert "claude-cli" not in h.get("user-agent", "")
+
+
+@pytest.mark.parametrize("dialect", ["messages", "chat"])
+async def test_compat_prefix_is_byte_stable_between_turns(plugin, fake, dialect):
+    """prompt-caching-all-providers D4: every compat addition (identity block, headers, breakpoint) is constant, so
+    turn 2's upstream body repeats turn 1's byte for byte up to turn 1's last message (else no cache read)."""
+    kw = {"model": f"anthropic/{MODEL}", "api_base": fake, "api_key": OAT, "max_tokens": 32}
+    turn1 = [{"role": "user", "content": "hi"}]
+    turn2 = [*turn1, {"role": "assistant", "content": "Hello."}, {"role": "user", "content": "more"}]
+    for msgs in (turn1, turn1, turn2):
+        if dialect == "messages":
+            await litellm.anthropic.messages.acreate(messages=msgs, system="Be brief.", **kw)
+        else:
+            await litellm.acompletion(messages=[{"role": "system", "content": "Be brief."}, *msgs], **kw)
+    reqs = [r for r in httpx.get(f"{fake}/_requests").json() if r["path"] == "/v1/messages"]
+    a, again, b = (r["body"] for r in reqs)
+    assert json.dumps(a, sort_keys=True) == json.dumps(again, sort_keys=True)  # same conversation, same bytes
+    assert {k: v for k, v in a.items() if k != "messages"} == {k: v for k, v in b.items() if k != "messages"}
+    assert json.dumps(b["messages"][: len(a["messages"])]) == json.dumps(a["messages"])
+    ha, hb = ({k.lower(): v for k, v in r["headers"].items() if k.lower() != "content-length"} for r in reqs[::2])
+    assert ha == hb

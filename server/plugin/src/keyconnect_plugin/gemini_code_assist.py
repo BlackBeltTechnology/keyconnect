@@ -10,7 +10,8 @@ answer (and SSE event) is `{"response": <generateContent answer>}`.
 Deployment (WP-accounts): `model: kc_gemini_code_assist/<id>`, `custom_llm_provider: kc_gemini_code_assist`,
 `api_base`, `api_key` = Google OAuth access token, `extra_body: {project: <Code Assist project>}`. Without
 it the project comes from `:loadCodeAssist` (cached per token). Remote media URLs are not
-inlined and Gemini context caching is not used.
+inlined and Gemini context caching is not used; `extra_body.session_id` (the plugin sets it per conversation, change
+prompt-caching-all-providers) goes out as `request.session_id`, which Code Assist's implicit cache keys on.
 """
 
 import asyncio
@@ -181,13 +182,16 @@ class GeminiCodeAssist(CustomLLM):
         params = dict(optional_params)
         params.pop("stream", None)
         params.pop("stream_options", None)
-        project = (params.pop("extra_body", None) or {}).get("project")
+        extra = params.pop("extra_body", None) or {}
+        project = extra.get("project")
         mapped = VertexGeminiConfig().map_openai_params(
             non_default_params=params, optional_params={}, model=model, drop_params=True
         )
         messages = _developer_as_system(messages, model)
         body = dict(transform_request_body(messages, model, mapped, "gemini", dict(litellm_params or {}), None))
         _replay_thoughts(messages, body)
+        if extra.get("session_id"):
+            body["session_id"] = str(extra["session_id"])  # implicit cache per session, as the Gemini CLI sends
         return body, mapped, project
 
     def _client(self, timeout: Any) -> httpx.AsyncClient:
