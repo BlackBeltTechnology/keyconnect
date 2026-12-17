@@ -7,6 +7,7 @@ Task 10.53 (P306).
 import time
 import uuid
 
+import kcmembership as members
 import pytest
 from kcstack import wait_until
 from test_websec_bff import Browser
@@ -35,7 +36,7 @@ def admin_user(stack):
     )
     r.raise_for_status()
     uid = r.headers["Location"].rsplit("/", 1)[1]
-    kc.put(f"/users/{uid}/groups/{gid}").raise_for_status()
+    members.join(uid, gid)
     yield {"id": uid, "username": name, "password": password}
     fresh_admin(stack).delete(f"/users/{uid}")
 

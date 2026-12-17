@@ -13,6 +13,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+import kcmembership as members
 import pytest
 from kcstack import COMPOSE, PROXY, ROOT, wait_until
 from test_sync_events import admin_client, full_sync, new_group
@@ -114,7 +115,7 @@ class Person:
         r.raise_for_status()
         self.id = r.headers["Location"].rsplit("/", 1)[1]
         self.group = group
-        kc.put(f"/users/{self.id}/groups/{group}").raise_for_status()
+        members.join(self.id, group)
         self.token = desktop_token({"username": self.username, "password": self.password})
         self.h = {**APP, "Authorization": f"Bearer {self.token}"}
 

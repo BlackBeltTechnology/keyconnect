@@ -11,6 +11,7 @@ import threading
 import uuid
 
 import httpx
+import kcmembership as members
 import pytest
 from kcstack import PROXY, wait_until
 from test_accounts_logins import APP, _approve, _login, _py, admin, ben, fo, group  # noqa: F401  (fixtures)
@@ -58,7 +59,7 @@ def priya(admin, group, fo):
     )
     r.raise_for_status()
     uid = r.headers["Location"].rsplit("/", 1)[1]
-    admin.put(f"/users/{uid}/groups/{group[0]}").raise_for_status()
+    members.join(uid, group[0])
     u = {"id": uid, "username": name, "password": password, "group": group}
     c = httpx.Client(base_url=PROXY, headers={**APP, "Authorization": f"Bearer {desktop_token(u)}"}, timeout=40)
     if not wait_until(lambda: (c.get("/api/app/me").json() or {}).get("group") is not None, timeout=10):
