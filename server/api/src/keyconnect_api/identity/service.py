@@ -32,12 +32,20 @@ def get() -> Sync:
     return cast(Sync, sync)
 
 
+async def _end_sessions(user_id: str) -> None:
+    """Default suspension hook: web/gate sessions and desktop offline sessions end (security layer, D5)."""
+    from ..security import devices, runtime
+
+    await devices.end_user(runtime.get(), user_id)
+
+
 def membership() -> MembershipService:
     """A membership service on the installed `Sync` (built lazily: a plain sign-in needs no LiteLLM)."""
     made = _state.get("sync")
+    hook = cast(Hook, _state.get("end_sessions") or _end_sessions)
     if isinstance(made, Sync):
-        return MembershipService(made, cast(Hook | None, _state.get("end_sessions")))
-    return MembershipService(get, cast(Hook | None, _state.get("end_sessions")), store.sessions())
+        return MembershipService(made, hook)
+    return MembershipService(get, hook, store.sessions())
 
 
 def set_sync(sync: Sync | None, end_sessions: Hook | None = None) -> None:
