@@ -174,3 +174,14 @@ def test_no_cache_key_to_restore(kw):
 def test_automatic_or_no_cache_providers_get_nothing(model):
     # Mistral has no prompt caching; DeepSeek, Kimi and OpenAI cache a stable prefix by themselves
     assert pc.apply({"model": model, "messages": CHAT}, "acompletion", "conv-1") is None
+
+
+@pytest.mark.parametrize("clock", ["1", ""])
+def test_test_stack_hosts_only_with_the_test_clock(monkeypatch, clock):
+    # the L2 stack's fake provider stands in for Anthropic and Copilot; never honoured outside a test stack
+    monkeypatch.setenv("KEYCONNECT_TEST_CLOCK", clock)
+    monkeypatch.setenv("KEYCONNECT_TEST_PROMPT_CACHE_HOSTS", "fake-provider, other")
+    base = "http://fake-provider:9000"
+    anthropic = {"model": "anthropic/claude-haiku-4-5", "api_base": base, "messages": MSG}
+    copilot = {"model": "openai/claude-sonnet-4.5", "api_base": f"{base}/v1", "messages": CHAT}
+    assert (pc.target(anthropic), pc.target(copilot)) == (("anthropic", "copilot") if clock else (None, None))

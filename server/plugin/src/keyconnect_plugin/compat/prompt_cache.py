@@ -58,12 +58,22 @@ def _provider_and_model(kwargs: Mapping[str, Any]) -> tuple[str | None, str]:
     return provider, model
 
 
+def _test_hosts() -> frozenset[str]:
+    """`KEYCONNECT_TEST_PROMPT_CACHE_HOSTS` (comma-separated): the test stack's fake provider counts as Anthropic's
+    and Copilot's host. Honoured only with `KEYCONNECT_TEST_CLOCK=1` (test stacks only)."""
+    if os.environ.get("KEYCONNECT_TEST_CLOCK") != "1":
+        return frozenset()
+    return frozenset(
+        h.strip() for h in os.environ.get("KEYCONNECT_TEST_PROMPT_CACHE_HOSTS", "").split(",") if h.strip()
+    )
+
+
 def is_anthropic_api(kwargs: Mapping[str, Any]) -> bool:
     provider, _ = _provider_and_model(kwargs)
     if provider != "anthropic":
         return False
     host = _host(kwargs)
-    return host is None or host in ANTHROPIC_HOSTS
+    return host is None or host in ANTHROPIC_HOSTS | _test_hosts()
 
 
 def target(kwargs: Mapping[str, Any]) -> str | None:
@@ -77,7 +87,7 @@ def target(kwargs: Mapping[str, Any]) -> str | None:
     if (
         provider == "openai"
         and model.startswith("claude-")
-        and any(host == d or host.endswith(f".{d}") for d in COPILOT_DOMAINS)
+        and any(host == d or host.endswith(f".{d}") for d in COPILOT_DOMAINS | _test_hosts())
     ):
         return "copilot"
     return None

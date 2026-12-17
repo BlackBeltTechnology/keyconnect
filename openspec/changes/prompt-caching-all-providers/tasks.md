@@ -4,7 +4,8 @@ TDD for every task: write its test first, see it fail, then implement. Checks an
 
 ## 1. Measure
 
-- [ ] 1.1 Live harness `tests/integration/live_cache.py`: generalise `live_claude_cache_spike.py` to any provider and dialect, direct vs through KeyConnect, per-turn uncached/read/write table. Verify: re-run Claude gives the 0.98x result.
+- [ ] 1.1 Live harness `tests/integration/live_cache.py`: generalise the Claude spike helper (removed) to any provider and dialect, direct vs through KeyConnect, per-turn uncached/read/write table. Verify: re-run Claude gives the 0.98x result.
+  Partly done: harness built (paths and names from env); mechanics verified on slot 2 against the fake (4 turns through the slot proxy, wire log, per-turn report). Open: the Claude re-run needs a Claude login (no account on the slot).
 - [ ] 1.2 Run it per provider with the user's accounts (claude, anthropic_api, zai_glm, chatgpt, copilot, openai_api, kimi, deepseek, gemini, openrouter); record results in design.md. Mistral: documented, not run.
 
 ## 2. Fix (only providers that failed 1.2)
@@ -24,7 +25,8 @@ TDD for every task: write its test first, see it fail, then implement. Checks an
 
 - [x] 3.1 Usage mapping (D5). Verify: L1 one case per provider usage shape.
   Done: `test_usage_cache.py` 7 shapes through LiteLLM; Kimi's top-level `cached_tokens` failed first, now read by `_usage`.
-- [ ] 3.2 L2 conformance per dialect on the fake provider: cache fields reach upstream, cached tokens reach the event.
+- [x] 3.2 L2 conformance per dialect on the fake provider: cache fields reach upstream, cached tokens reach the event.
+  Done: `tests/conformance/test_prompt_caching.py` 5 cases on slot 2 (Claude 3 failed before the fix and the `fake-anthropic` test host, then green); Gemini goldens re-recorded for `session_id` (normalised); affected suites re-run green.
 - [ ] 3.3 Live re-run of 1.2 for every fixed provider: all pass 1.5x.
 
 ## 4. Docs

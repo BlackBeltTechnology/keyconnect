@@ -195,6 +195,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_DATABASE_URL` | secret | `postgresql://` URL of the keyconnect database |
 | `KEYCONNECT_REDIS_URL` | required | redis-kc URL (no default; start fails without it) |
 | `KEYCONNECT_TEST_CLOCK` | `false` | Tests only: test clock |
+| `KEYCONNECT_TEST_PROMPT_CACHE_HOSTS` | empty | Tests only (LiteLLM, needs `KEYCONNECT_TEST_CLOCK`): hosts treated as Anthropic's and Copilot's for prompt caching (the test example: `fake-anthropic`, an alias of the fake provider) |
 | `LITELLM_URL` | required | LiteLLM management API (no default) |
 | `LITELLM_REPLICAS_HOST` | required | DNS name resolving to every LiteLLM replica (no default) |
 | `LITELLM_MASTER_KEY` | secret | LiteLLM master key (litellm and keyconnect-api only) |
