@@ -101,6 +101,13 @@ Model ids are provider-prefixed, for example `anthropic/claude-sonnet-4-5`. A ba
 curl https://<domain>/v1/models -H "Authorization: Bearer sk-..."
 ```
 
+## Claude usage in your tool
+
+When a Claude subscription account answers, KeyConnect passes Anthropic's usage headers
+(`anthropic-ratelimit-unified-*`) back to your tool, streamed or not, in every dialect. pi shows them as the 5-hour
+and weekly usage. The numbers describe the account that served the request, your own or one shared in your group,
+so they can change when KeyConnect routes the next request to another account. Other providers add no such headers.
+
 ## Revoke an API key
 
 1. Open **API access**.
