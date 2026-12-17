@@ -160,3 +160,29 @@ def test_error_log_leak_during_an_upstream_failure_is_reported():
         f = failed(verify.run(ctx))
     assert set(f) == {"log-redaction"}, f
     assert ctx.canary in f["log-redaction"][0]
+
+
+def test_event_stream_rule_passes_when_comments_arrive_as_sent():
+    """fix-desktop-reconnecting 2.1: /api/public/stream-check comments reach the client as they are written."""
+    with Edge() as e:
+        f = failed(verify.run(ctx_for(e)))
+    assert "event-stream" not in f, f
+
+
+@pytest.mark.parametrize(
+    ("broken", "needle"),
+    [
+        ("buffer-stream", "The event stream is buffered by a proxy: turn response buffering off for /api/app/events"),
+        ("compress-stream", "compressed"),
+        ("stall-stream", "stopped"),
+        ("no-stream-check", "GET /api/public/stream-check"),
+    ],
+)
+def test_event_stream_rule_reports_a_buffering_edge(monkeypatch, broken, needle):
+    from kcdeploy.verify import checks
+
+    monkeypatch.setattr(checks, "STREAM_WAIT_S", 0.5)
+    with Edge(broken=frozenset({broken})) as e:
+        f = failed(verify.run(ctx_for(e)))
+    assert "event-stream" in f, f
+    assert any(needle in x for x in f["event-stream"]), f["event-stream"]
