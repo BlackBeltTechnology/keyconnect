@@ -12,17 +12,17 @@ Both tasks run on an affected deployment, with the operator's access.
 
 ## 2. Edge contract
 
-- [ ] 2.1 Test first: `/api/public/stream-check` (L1: comments every 2 s for 20 s, no data, 429 on the 7th per minute) and a conformance check through the edge (first comment within 5 s). Verify: fails against an edge with buffering on (test edge variant), passes on the default edge.
+- [x] 2.1 Test first: `/api/public/stream-check` (L1: comments every 2 s for 20 s, no data, 429 on the 7th per minute) and a conformance check through the edge (first comment within 5 s). Verify: fails against an edge with buffering on (test edge variant), passes on the default edge. Done: `test_websec_streamcheck.py` (red: no route, then 2 passed); `test_verify_checks.py` stream breaks (buffer, gzip, stall, old API) red then green; slot 3 `deploy.sh verify` "all 11 rules passed" incl. `event-stream`; `tests/conformance/test_edge_stream.py` 2 passed (Caddy edge passes, in-process buffering proxy fails with the hint). Finding: Traefik's `buffering` middleware (our body caps) holds every response: pinned traefik v3.8 in front of slot 3 failed `event-stream`, with `disableResponseBuffer: true` passed.
 - [ ] 2.2 Edge modules: unbuffered, uncompressed, long read timeout for `/api/app/events` in every shipped edge (Caddy, Traefik, nginx examples). Verify: 2.1 green for each deploy example leg.
-- [ ] 2.3 `deploy.sh verify` runs the stream check. Verify: `uv run pytest ops/deploy`.
-- [ ] 2.4 Client test: a fake server streaming heartbeats every 30 s for 10 simulated minutes keeps "Connected"; one that stops answering shows "Reconnecting…" once neither stream nor poll worked for 60 s. Verify: `cargo test --manifest-path client/src-tauri/Cargo.toml --test flows`.
+- [x] 2.3 `deploy.sh verify` runs the stream check. Verify: `uv run pytest ops/deploy`. Done: rule `event-stream` in `CHECKS` (verify runs it in `up`/`upgrade`/`verify`); `uv run pytest ops/deploy` green bar `test_index_links_every_example_and_the_spec_lists_them` (fails on the base commit too: `all-external` missing from the examples index).
+- [x] 2.4 Client test: a fake server streaming heartbeats every 30 s for 10 simulated minutes keeps "Connected"; one that stops answering shows "Reconnecting…" once neither stream nor poll worked for 60 s. Verify: `cargo test --manifest-path client/src-tauri/Cargo.toml --test flows`. Done: `flows.rs` `heartbeats_keep_connected_for_ten_minutes`, `server_gone_shows_reconnecting_after_a_minute_without_contact`, `stream_cut_at_once_stays_connected_and_backs_off` (compile-red, then 16/16 green, 4 repeated runs).
 - [ ] 2.5 On an affected deployment, with the operator's access (waits for the user): fix its edge and confirm the footer says "Connected" for 10 minutes. Verify: a screenshot.
 
 ## 3. Footer (decided: simplest form)
 
 - [x] 3.0 Decision recorded (user: "best practice, user-friendly and simple"): "Connected · <host>" whenever the app reached the server in the last 60 s by stream or poll; "Reconnecting… · <host>" only when neither worked for 60 s (replaces "Reconnecting" and "Offline"); no "delayed" line; quiet reconnect with backoff; stream drops logged. Done: proposal, design and spec delta updated.
-- [ ] 3.1 Footer by last contact, reconnect backoff, drop log; client tests first. Verify: `cargo test --manifest-path client/src-tauri/Cargo.toml` and `npm run test:ui --prefix client`.
+- [x] 3.1 Footer by last contact, reconnect backoff, drop log; client tests first. Verify: `cargo test --manifest-path client/src-tauri/Cargo.toml` and `npm run test:ui --prefix client`. Done: `link_footer_and_polling_rules`, `link_reconnect_backoff` + the 2.4 tests; `cargo test` all green (130); `npm run test:ui --prefix client` 272 passed (12.40 checks both states and dot colours).
 
 ## 4. Docs
 
-- [ ] 4.1 Deploy troubleshooting "The app says Reconnecting" and edge requirements. Verify: `ops/docs-impact.py` exits 0.
+- [x] 4.1 Deploy troubleshooting "The app says Reconnecting" and edge requirements. Verify: `ops/docs-impact.py` exits 0. Done: docs/deploy.md "Event streams through the edge" + "The app says Reconnecting", members footer table, examples README + behind-traefik README, 11 rules in install.md; `ops/docs-impact.py` exit 0, `tests/release/test_docs_site.py` 4 passed.
