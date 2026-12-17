@@ -12,6 +12,8 @@ const PASSWORD = "Membership-e2e-pass-1";
 const FIRST_ADMIN = "admin@example.com";
 
 test.describe.configure({ mode: "serial" });
+// one theme project only: the first-admin reset and the fixed email are stack state shared by every project
+test.skip(({}, info) => info.project.name !== "light", "runs once (light project)");
 
 async function dropAccount(email: string) {
   const api = await admin();
@@ -44,11 +46,26 @@ async function signUp(page: Page, email: string, username: string) {
   await page.locator("#lastName").fill("Park");
   await page.locator("#password").fill(PASSWORD);
   await page.locator("#password-confirm").fill(PASSWORD);
-  await page.locator("form#kc-register-form [type=submit]").click();
+  await page.locator("#kc-register").click();
   await expect(page.locator("body")).toContainText(/verify your email|Verify email/i);
   await page.goto(await verifyLink(email));
-  const offer = page.locator("#cancelWebAuthnAIA");
-  if (await offer.isVisible().catch(() => false)) await skipPasskeyOffer(page);
+  // after the verification Keycloak may still ask for the new account's password, a password confirmation (the
+  // browser flow's step) and offer a passkey; the app is reached after them
+  for (let i = 0; i < 5 && new URL(page.url()).pathname.startsWith("/auth/"); i++) {
+    if (await page.locator("#password-new").isVisible().catch(() => false)) {
+      await page.locator("#password-new").fill(PASSWORD);
+      await page.locator("#password-confirm").fill(PASSWORD);
+      await page.locator("#kc-update-password").click();
+    } else if (await page.locator("#kc-login").isVisible().catch(() => false)) {
+      await page.locator("#password").fill(PASSWORD);
+      await page.locator("#kc-login").click();
+    } else if (await page.locator("#cancelWebAuthnAIA").isVisible().catch(() => false)) {
+      await skipPasskeyOffer(page);
+    } else {
+      await page.waitForTimeout(500);
+    }
+    await page.waitForLoadState("load");
+  }
   await page.waitForURL((u) => u.pathname.startsWith("/metrics") || u.pathname === "/", { timeout: 30_000 });
 }
 
