@@ -1231,3 +1231,40 @@ test("A1 no local server, a stored server or a pending link: no card, no probe",
     expect(await shell(page, "local_server")).toEqual([]);
   }
 });
+
+// fix-linux-desktop-issues 4.0 / desktop-client "Keychain write fails": the shell finishes the sign-in memory-only and
+// pushes the notice; the view leaves "Finish in your browser", is signed in and shows it.
+const NOT_REMEMBERED = "Sign-in cannot be remembered on this computer. You will sign in at each start.";
+test("Linux: a failed keychain write ends signed in with the cannot-be-remembered notice", async ({ page }) => {
+  await page.addInitScript((notice) => { (globalThis as any).kcReplies = { sign_in: async () => {
+    await new Promise((r) => setTimeout(r, 300)); // the browser round trip
+    (globalThis as any).kcBridge.emit("kc://status", { setup: false, signed_in: true, onboarded: true, server: "https://kc.localhost:8443", host: "kc.localhost", footer: "connected", footer_text: "Connected · kc.localhost", notices: [notice], pending_link: null, accounts: [] });
+    return null;
+  } }; }, NOT_REMEMBERED);
+  await open(page, fixtures(), { ...afterSignOut, accounts: [] });
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Finish in your browser" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Accounts/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: "Finish in your browser" })).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: NOT_REMEMBERED })).toBeVisible();
+  await axeClean(page, "signed in, not remembered");
+});
+
+// A sign-in task that broke in the shell (a panic, issue #3) rejects with SIGN_IN_BROKE: the wizard leaves
+// "Finish in your browser" and shows the error with Sign in to retry.
+test("Linux: a broken sign-in leaves Finish in your browser with an error", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const broke = "Sign-in did not finish because of an error in KeyConnect. Try again; if it keeps failing, restart the app.";
+  await page.addInitScript((msg) => { (globalThis as any).kcReplies = { sign_in: async () => {
+    await new Promise((r) => setTimeout(r, 300));
+    throw new Error(msg);
+  } }; }, broke);
+  await open(page, fixtures(), { setup: true, server: null });
+  await page.getByLabel("Server address").fill("keyconnect.example.com");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Finish in your browser" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText(broke);
+  await expect(page.getByRole("heading", { name: "Finish in your browser" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
+});

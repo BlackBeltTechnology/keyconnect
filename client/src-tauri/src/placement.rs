@@ -40,6 +40,18 @@ pub fn gnome_panel_at(
     Some(fit_in(*work, pointer.0 - w / 2.0, work.y, w, h, 0.0))
 }
 
+/// Where the GNOME panel opens: under the pointer (`gnome_panel_at`) only when opened from the tray menu, whose
+/// pointer is on the icon; `None` (top right) for any other open (a link, a second start, the first run) or without a
+/// usable pointer position.
+pub fn gnome_spot(
+    from_tray: bool,
+    pointer: Option<(f64, f64)>,
+    monitors: &[(Rect, Rect)],
+    size: (f64, f64),
+) -> Option<(f64, f64)> {
+    gnome_panel_at(pointer.filter(|_| from_tray)?, monitors, size)
+}
+
 /// Linux start-up decision for the GNOME panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinuxLook {
