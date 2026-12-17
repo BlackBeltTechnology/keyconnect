@@ -2,11 +2,15 @@
 break: forward-management, log-query, skip-gate, open-internal, no-dot-check, no-cap, loose-v1 (`/v1x/responses`
 to LiteLLM), fail-open (admin hosts open while `api_down`, the auth service stopped), error-log-leak (the
 error line of a failed upstream carries the query), gate-gets-only-get (admin writes reach LiteLLM because the gate
-is asked about GET / instead of the real method and path)."""
+is asked about GET / instead of the real method and path); the event stream check `/api/public/stream-check`
+(a comment every 0.1 s, 4 in all): buffer-stream (all at the end, after 0.8 s), compress-stream (gzip),
+stall-stream (0.8 s pause after 2 comments), no-stream-check (the old API without the route)."""
 
+import gzip
 import http.server
 import re
 import threading
+import time
 
 MGMT = re.compile(
     r"^/(key|model|team|user|reload|config|global|spend|sso|v3|fallback|onboarding)/|^/(ui|login|v2/login)(/|$)"
@@ -51,10 +55,34 @@ class Edge:
                     with open(edge.log_file, "a") as f:
                         f.write(line + "\n")
 
+            def stream_check(self):
+                comment, n = b": keyconnect stream-check\n\n", 4
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                if "compress-stream" in edge.broken:
+                    self.send_header("Content-Encoding", "gzip")
+                self.end_headers()
+                if "compress-stream" in edge.broken:
+                    self.wfile.write(gzip.compress(comment * n))
+                elif "buffer-stream" in edge.broken:
+                    time.sleep(0.8)
+                    self.wfile.write(comment * n)
+                else:
+                    for i in range(n):
+                        self.wfile.write(comment)
+                        self.wfile.flush()
+                        time.sleep(0.8 if "stall-stream" in edge.broken and i == 1 else 0.1)
+                edge.log.append(f"GET {self.path.split('?')[0]} 200")
+                self.close_connection = True
+
             def route(self):
                 host = (self.headers.get("Host") or "").split(":")[0]
                 raw = self.path
                 path = raw.split("?")[0]
+                if (host, path, self.command) == (edge.host, "/api/public/stream-check", "GET"):
+                    if "no-stream-check" not in edge.broken:
+                        return self.stream_check()
                 if "/./" in path or "/../" in path or path.endswith(("/.", "/..")):
                     if "no-dot-check" not in edge.broken:
                         return self.send(404, "edge")

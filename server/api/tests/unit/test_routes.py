@@ -14,6 +14,7 @@ EXPECTED = {
     # public
     ("GET", "/healthz"),
     ("GET", "/api/public/config"),
+    ("GET", "/api/public/stream-check"),
     ("GET", "/updates/latest.json"),
     ("GET", "/updates/{version}/{filename}"),
     # signed-URL downloads
@@ -85,7 +86,7 @@ ROUTE_CLASSES = [  # (class, path regex); order = first match (web-security "Eve
     ("logout_token", r"^/api/keycloak/backchannel-logout$"),
     ("internal", r"^/internal/"),
     ("downloads", r"^/downloads/"),
-    ("public", r"^(/healthz|/api/public/config|/updates/.*)$"),
+    ("public", r"^(/healthz|/api/public/(config|stream-check)|/updates/.*)$"),
 ]
 
 OPEN = {("GET", "/healthz"), ("POST", "/internal/keycloak-events")}
@@ -95,6 +96,7 @@ OPEN |= {("GET", "/api/web/auth/gate/login"), ("GET", "/api/web/auth/gate/callba
 OPEN |= {("GET", "/v1/models"), ("GET", "/v1/models/{model_id}"), ("POST", "/v1/messages/count_tokens")}  # API key
 OPEN |= {("GET", "/internal/model-cost-map.json")}  # WP-gateway: internal network only (Caddy 404s it)
 OPEN |= {("GET", "/updates/latest.json"), ("GET", "/updates/{version}/{filename}")}  # WP-release: public
+OPEN |= {("GET", "/api/public/stream-check")}  # edge stream check (fix-desktop-reconnecting)
 
 
 def _routes(app):

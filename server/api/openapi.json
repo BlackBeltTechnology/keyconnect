@@ -5083,6 +5083,44 @@
         ]
       }
     },
+    "/api/public/stream-check": {
+      "get": {
+        "description": "Edge check without a token (spec edge-route-contract): comments only, sent and passed on like\n`/api/app/events`; a buffering proxy delays the first one. 6 per minute per client address.",
+        "operationId": "stream_check_api_public_stream_check_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            },
+            "description": "SSE comments only, then the end"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Stream Check",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/web/access": {
       "get": {
         "operationId": "access_api_web_access_get",
