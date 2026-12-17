@@ -2,13 +2,14 @@
 failing requests; an empty list passes. No check needs credentials or the edge's configuration."""
 
 import ipaddress
+import itertools
 import socket
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 from kcdeploy.verify.fingerprint import classify
-from kcdeploy.verify.probe import Response, Target, request
+from kcdeploy.verify.probe import Response, Target, comment_times, request
 
 Logs = Callable[[], str]
 LOOPBACK = {"X-Forwarded-For": "127.0.0.1", "X-Real-IP": "127.0.0.1", "Forwarded": "for=127.0.0.1;host=localhost"}
@@ -29,6 +30,9 @@ MANAGEMENT = (
     "/onboarding/x",
 )
 INTERNAL_PORTS = (4000, 8000, 8080, 9000, 5432, 6379)
+STREAM_PATH = "/api/public/stream-check"  # comments every 2 s for 20 s, like the heartbeats of /api/app/events
+STREAM_WAIT_S = 5.0
+BUFFERED = "The event stream is buffered by a proxy: turn response buffering off for /api/app/events"
 
 
 @dataclass
@@ -300,6 +304,28 @@ def exposed_ports(ctx: Ctx) -> list[str]:
     return out
 
 
+def event_stream(ctx: Ctx) -> list[str]:
+    """The edge passes event streams on as they are written: first comment within 5 s, no gap over 5 s."""
+    r, times, stop = comment_times(ctx.target, STREAM_PATH, STREAM_WAIT_S)
+    req = f"GET {STREAM_PATH}"
+    if r.status != 200:
+        return [_show("GET", STREAM_PATH, ctx.target.host, r) + ", want status 200 from keyconnect-api"]
+    if r.headers.get("content-encoding"):
+        enc = r.headers["content-encoding"]
+        return [
+            f"{req}: the event stream is compressed (Content-Encoding: {enc}): turn compression off for /api/app/events"
+        ]
+    if not r.headers.get("content-type", "").startswith("text/event-stream"):
+        return [f"{req}: got {r.headers.get('content-type') or 'no content type'}, want text/event-stream"]
+    if not times or times[0] > STREAM_WAIT_S:
+        return [f"{req}: no comment within {STREAM_WAIT_S:g} s. {BUFFERED}"]
+    gap = max((b - a for a, b in itertools.pairwise(times)), default=0.0)
+    if stop or gap > STREAM_WAIT_S:
+        why = stop or f"a gap of {gap:.1f} s"
+        return [f"{req}: comments stopped after {len(times)} ({why}); a proxy buffers or cuts the stream"]
+    return []
+
+
 CHECKS: tuple[tuple[str, Callable[[Ctx], list[str]]], ...] = (
     ("inference-allowlist", inference_allowlist),
     ("management-paths", management_paths),
@@ -311,4 +337,5 @@ CHECKS: tuple[tuple[str, Callable[[Ctx], list[str]]], ...] = (
     ("client-ip", client_ip),
     ("log-redaction", log_redaction),
     ("exposed-ports", exposed_ports),
+    ("event-stream", event_stream),
 )

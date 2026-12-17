@@ -561,6 +561,37 @@ your setup a module with a `backup` hook that triggers them, or run `upgrade --n
 | `KEYCONNECT_EDGE_AUTH_DIAL_TIMEOUT` | `5s` | Connect timeout of the admin-host auth check |
 | `KEYCONNECT_EDGE_AUTH_TIMEOUT` | `10s` | Response timeout of the admin-host auth check (it fails closed) |
 
+### Event streams through the edge
+
+The desktop app gets live updates over `/api/app/events`, an event stream with a heartbeat every 30 seconds. Every
+proxy between the app and keyconnect-api must pass it on as it is written: no response buffering, no compression,
+and an idle timeout above 30 seconds. The shipped edges do this: Caddy flushes event streams at once, nginx has
+`proxy_buffering off` and `proxy_read_timeout 600s`, HAProxy streams by default, and Traefik's body-cap middlewares
+set `disableResponseBuffer: true` (Traefik 3.8 or later; without it the `buffering` middleware holds every response
+until it ends).
+
+`deploy.sh verify` checks this with rule `event-stream`: it opens the public `GET /api/public/stream-check` (comments
+only, one every 2 seconds for 20 seconds, 6 per minute per address, no token needed) and passes when the first
+comment arrives within 5 seconds and none is more than 5 seconds late.
+
+### The app says Reconnecting
+
+The desktop footer reads "Connected" while the app reached the server in the last minute, by the event stream or by
+its 60-second poll, and "Reconnecting…" only after a minute without either. So "Reconnecting…" means the app cannot
+reach the server at all: check that `https://<domain>/healthz` answers from the user's network.
+
+If live updates lag (asks and gifts show up only after up to a minute) while the footer says "Connected", a proxy
+buffers or cuts the event stream:
+
+1. Run `deploy.sh verify <setup.toml>` from outside, through every proxy and load balancer in front of the edge.
+   `event-stream` fails with "The event stream is buffered by a proxy: turn response buffering off for
+   /api/app/events" when one holds the stream back.
+2. Turn response buffering and compression off for `/api/app/events` on that proxy (nginx `proxy_buffering off`,
+   Traefik `disableResponseBuffer: true` on a `buffering` middleware, a cloud load balancer's streaming or HTTP/1.1
+   setting), and set its idle timeout above 30 seconds.
+3. The app writes each stream drop to its standard error (`keyconnect: event stream to <server> ended after N s:
+   <reason>`), which shows when the stream ends and why.
+
 ## 12. Deployment script, setups and modules
 
 `ops/deploy.sh` (in a release bundle: `./deploy.sh`) deploys whatever your **setup** describes. It knows no

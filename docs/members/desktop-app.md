@@ -80,10 +80,13 @@ The footer shows the connection state and the server:
 
 | Footer | Meaning |
 |---|---|
-| Connected · <host> | Live updates work. |
-| Reconnecting · <host> | The live stream is down. The app checks every 60 seconds. |
-| Offline · <host> | The server cannot be reached. |
+| Connected · <host> | The app reached the server in the last minute. Your data is up to date. |
+| Reconnecting… · <host> | The app has not reached the server for a minute. It keeps trying on its own. |
 | Signed out | The app has no session. |
+
+If the live update stream drops, the app checks the server every 60 seconds and reconnects on its own, so the
+footer still says "Connected". If it often says "Reconnecting…" while the web client works, ask your administrator
+to check the edge (see [The app says Reconnecting](../deploy.md#the-app-says-reconnecting)).
 
 Right-click the icon for the menu: **People asking you**, **Ask for tokens…**, **Connect an account…**, **Open metrics**, **API access**, **Settings…** and **Quit KeyConnect**.
 

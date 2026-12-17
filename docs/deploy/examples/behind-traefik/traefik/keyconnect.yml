@@ -8,11 +8,13 @@ http:
   middlewares:
     # Traefik waits for a declared body before passing a request on, so it refuses oversized uploads itself, with
     # the edge's two caps: KEYCONNECT_BODY_CAP_DEFAULT (1MB) everywhere, KEYCONNECT_BODY_CAP_INFERENCE (32MB) on
-    # the inference paths. Change them together with those settings.
+    # the inference paths. Change them together with those settings. `disableResponseBuffer` (Traefik 3.8+) passes
+    # responses on as they are written: without it the middleware holds every response until it ends, so the desktop
+    # app's event stream (/api/app/events) and streamed answers arrive late or not at all.
     keyconnect-cap-default:
-      buffering: {maxRequestBodyBytes: 1000000}
+      buffering: {maxRequestBodyBytes: 1000000, disableResponseBuffer: true}
     keyconnect-cap-inference:
-      buffering: {maxRequestBodyBytes: 32000000}
+      buffering: {maxRequestBodyBytes: 32000000, disableResponseBuffer: true}
   routers:
     keyconnect:
       rule: "Host(`keyconnect.example.com`) || Host(`gateway.keyconnect.example.com`) || Host(`kcadmin.keyconnect.example.com`)"
