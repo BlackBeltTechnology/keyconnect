@@ -13,7 +13,7 @@ const FIRST_ADMIN = "admin@example.com";
 
 test.describe.configure({ mode: "serial" });
 // one theme project only: the first-admin reset and the fixed email are stack state shared by every project
-test.skip(({}, info) => info.project.name !== "light", "runs once (light project)");
+test.beforeEach(({}, info) => test.skip(info.project.name !== "light", "runs once (light project)"));
 
 async function dropAccount(email: string) {
   const api = await admin();
