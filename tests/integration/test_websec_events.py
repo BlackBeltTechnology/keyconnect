@@ -67,9 +67,7 @@ class Stream:
 
 
 def _new_group(admin, prefix: str) -> str:  # noqa: F811
-    r = admin.post("/groups", json={"name": f"{prefix}-{uuid.uuid4().hex[:6]}"})
-    r.raise_for_status()
-    return r.headers["Location"].rsplit("/", 1)[1]
+    return members.group(f"{prefix}-{uuid.uuid4().hex[:6]}")
 
 
 def test_revoked_device_is_refused_and_its_stream_closes(admin, group):  # noqa: F811
