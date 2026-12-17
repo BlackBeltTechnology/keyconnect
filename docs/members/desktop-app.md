@@ -61,7 +61,7 @@ If a KeyConnect server runs on your own computer at `kc.localhost`, the app can 
 
 The app never sees your password.
 
-On Linux the app stores your sign-in in the Secret Service keyring (gnome-keyring, KWallet). If no keyring is available or it is locked, you stay signed in but the app shows "Sign-in cannot be remembered on this computer" and you sign in again at each start. Unlock or install a keyring to fix this. If the browser link "Open in app" does nothing, reinstall the `.deb`: the launcher entry must pass the link to the app.
+On Linux the app stores your sign-in in the Secret Service keyring (gnome-keyring, KWallet). If no keyring is available or it is locked, you stay signed in but the app shows "Sign-in cannot be remembered on this computer" and you sign in again at each start. Unlock or install a keyring to fix this. When the keyring asks to be unlocked, the app waits up to a minute for your answer, then goes on without remembering. If the app stays on "Finish in your browser" after you signed in (version 0.4.0 on Ubuntu), update the app; a sign-in that fails inside the app now ends with "Sign-in did not finish because of an error in KeyConnect", and you can try again. If the browser link "Open in app" does nothing, reinstall the `.deb`: the launcher entry must pass the link to the app.
 
 ### Steps 3 and 4
 
@@ -71,7 +71,7 @@ You can change both in **Settings**. **Run setup again** in **Settings** restart
 
 ## Use the popover
 
-Click the KeyConnect key icon in the menu bar (system tray on Windows and Linux). The popover has two tabs:
+Click the KeyConnect key icon in the menu bar (system tray on Windows and Linux). On Ubuntu the icon opens a menu: choose **Open KeyConnect** and the panel opens under the icon. The popover has two tabs:
 
 - **Accounts**: your own accounts, the gifts you receive and your queue.
 - **Asks**: people you can ask, and the asks waiting for your answer. The tab shows the number of waiting asks.
