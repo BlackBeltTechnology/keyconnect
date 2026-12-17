@@ -24,10 +24,93 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, key: &str) -> Result<(), StoreError>;
 }
 
-/// OS keychain (macOS Keychain, Windows Credential Manager, Secret Service on Linux).
+/// Runs each call of `S` on its own short-lived thread, which is outside any tokio runtime. The Secret Service
+/// backend (zbus) blocks on its own runtime and panics when called from a tokio thread (issue #3). A panic in `S`
+/// becomes a `StoreError`, so callers fall back to memory-only instead of dying. A call that does not return within
+/// the timeout (an ignored unlock prompt, a stalled D-Bus) also becomes a `StoreError`; its thread is left to finish
+/// on its own, so it never blocks the app or the next keychain call.
+pub struct OffRuntime<S> {
+    store: std::sync::Arc<S>,
+    timeout: std::time::Duration,
+}
+
+/// Long enough for a gnome-keyring unlock prompt the user answers; a sign-in never waits longer.
+pub const KEYCHAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+impl<S: SecretStore + 'static> OffRuntime<S> {
+    pub fn new(store: S) -> Self {
+        Self::with_timeout(store, KEYCHAIN_TIMEOUT)
+    }
+    pub fn with_timeout(store: S, timeout: std::time::Duration) -> Self {
+        Self {
+            store: std::sync::Arc::new(store),
+            timeout,
+        }
+    }
+    fn run<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&S) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<T, StoreError> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let store = self.store.clone();
+        std::thread::spawn(move || {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&store)))
+                .unwrap_or_else(|_| Err(StoreError("the keychain call panicked".into())));
+            let _ = tx.send(r);
+        });
+        rx.recv_timeout(self.timeout)
+            .unwrap_or_else(|_| Err(StoreError("the keychain did not answer".into())))
+    }
+}
+
+impl<S: SecretStore + 'static> SecretStore for OffRuntime<S> {
+    fn get(&self, key: &str) -> Result<Option<String>, StoreError> {
+        let key = key.to_owned();
+        self.run(move |s| s.get(&key))
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), StoreError> {
+        let (key, value) = (key.to_owned(), value.to_owned());
+        self.run(move |s| s.set(&key, &value))
+    }
+    fn delete(&self, key: &str) -> Result<(), StoreError> {
+        let key = key.to_owned();
+        self.run(move |s| s.delete(&key))
+    }
+}
+
+/// OS keychain (macOS Keychain, Windows Credential Manager, Secret Service on Linux). Only Linux goes through
+/// `OffRuntime` (zbus); macOS and Windows call their native APIs directly, as before.
 pub struct Keychain;
 
+#[cfg(target_os = "linux")]
 impl SecretStore for Keychain {
+    fn get(&self, key: &str) -> Result<Option<String>, StoreError> {
+        OffRuntime::new(RawKeychain).get(key)
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), StoreError> {
+        OffRuntime::new(RawKeychain).set(key, value)
+    }
+    fn delete(&self, key: &str) -> Result<(), StoreError> {
+        OffRuntime::new(RawKeychain).delete(key)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+impl SecretStore for Keychain {
+    fn get(&self, key: &str) -> Result<Option<String>, StoreError> {
+        RawKeychain.get(key)
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), StoreError> {
+        RawKeychain.set(key, value)
+    }
+    fn delete(&self, key: &str) -> Result<(), StoreError> {
+        RawKeychain.delete(key)
+    }
+}
+
+struct RawKeychain;
+
+impl SecretStore for RawKeychain {
     fn get(&self, key: &str) -> Result<Option<String>, StoreError> {
         let e =
             keyring::Entry::new(KEYCHAIN_SERVICE, key).map_err(|e| StoreError(e.to_string()))?;

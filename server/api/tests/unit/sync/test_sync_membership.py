@@ -524,3 +524,25 @@ async def test_home_change_is_a_group_change(sync, keycloak, sessions, ties):
     assert ties == [("ana", "group_change")]
     async with sessions() as s:
         assert (await store.resolve("ana", s)).group_id == "G2"
+
+
+async def test_spare_order_is_mirrored_and_a_bad_order_keeps_the_last(sync, keycloak, redis, sessions):
+    """Change group-admins-and-admin-plugin 2.2: the effective spare order reaches redis-kc with the group rules; an
+    order using a key the group may not use is rejected and the last valid order stays (litellm-admin)."""
+    order = [{"key": "planType", "rank": ["unlimited"]}, {"key": "reset", "dir": "asc"}]
+    keycloak.group("G1", "platform", sharing=json.dumps({"spareOrder": order}))
+    await sync.full()
+    assert json.loads(await redis.get(keys.group_rules(group_id="G1")))["spareOrder"] == order
+    keycloak.group("G1", "platform", sharing=json.dumps({"sortKeys": ["reset"], "spareOrder": order}))
+    report = await sync.full()
+    assert "G1" in report.rule_errors
+    assert json.loads(await redis.get(keys.group_rules(group_id="G1")))["spareOrder"] == order
+    keycloak.group("G2", "data")
+    await sync.full()
+    assert json.loads(await redis.get(keys.group_rules(group_id="G2")))["spareOrder"] == rules_defaults()["spareOrder"]
+
+
+def rules_defaults():
+    from keyconnect_api.identity import rules
+
+    return rules.DEFAULTS

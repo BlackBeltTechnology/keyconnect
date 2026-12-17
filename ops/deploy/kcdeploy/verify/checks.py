@@ -141,6 +141,38 @@ def admin_gate(ctx: Ctx) -> list[str]:
     return _run(items())
 
 
+# change group-admins-and-admin-plugin (D11): the admin gate refuses KeyConnect-owned LiteLLM writes. Without a
+# session every request is sent to sign-in, so black-box the edge proves only that it hands the gate the real method
+# and path: a write must never reach LiteLLM, and the gate must see it (an edge sending no X-Forwarded-Method or
+# X-Forwarded-Uri is refused there, never waved through). The policy itself is tested in keyconnect-api (L1, L2).
+ADMIN_WRITES = (
+    ("POST", "/key/generate"),
+    ("POST", "/team/new"),
+    ("POST", "/v1/access_group"),
+    ("PATCH", "/update/ui_settings"),
+)
+
+
+def admin_writes(ctx: Ctx) -> list[str]:
+    t = ctx.target
+    forged = {"X-KeyConnect-User": "admin", "X-Forwarded-Method": "GET", "X-Forwarded-Uri": "/ui/"}
+
+    def items() -> Iterator[str | None]:
+        for m, p in ADMIN_WRITES:
+            yield expect(
+                ctx,
+                m,
+                p,
+                host=t.litellm_admin_host,
+                headers={"Content-Type": "application/json", **forged},
+                body=b"{}",
+                status=(302, 401, 403, 404),
+                who=("api", "edge"),
+            )
+
+    return _run(items())
+
+
 def path_cleaning(ctx: Ctx) -> list[str]:
     def items() -> Iterator[str | None]:
         yield expect(ctx, "GET", "/auth//admin/master/console/", status=(404,), who=("edge", "api"))
@@ -273,6 +305,7 @@ CHECKS: tuple[tuple[str, Callable[[Ctx], list[str]]], ...] = (
     ("management-paths", management_paths),
     ("internal-paths", internal_paths),
     ("admin-gate", admin_gate),
+    ("admin-writes", admin_writes),
     ("path-cleaning", path_cleaning),
     ("body-caps", body_caps),
     ("client-ip", client_ip),

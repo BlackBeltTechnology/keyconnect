@@ -46,7 +46,7 @@ def test_up_runs_verify_and_keeps_a_correct_edge(edge_setup, capsys):
     with Edge(log_file=log) as e:
         assert cli.main(["up", str(make(e))]) == 0
     out = capsys.readouterr().out
-    assert "verify: all 9 rules passed" in out
+    assert "verify: all 10 rules passed" in out
     assert hooks_called(calls)[:2] == ["up", "status"] and "down" not in hooks_called(calls)
 
 
@@ -75,7 +75,7 @@ def test_upgrade_without_backup_needs_the_flag_then_runs_up_and_verify(edge_setu
         assert cli.main(["upgrade", p]) == 1
         assert "--no-backup" in capsys.readouterr().err
         assert cli.main(["upgrade", p, "--no-backup"]) == 0
-    assert "verify: all 9 rules passed" in capsys.readouterr().out
+    assert "verify: all 10 rules passed" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("argv", [["up", "--skip-verify"], ["verify", "--no-backup"]])

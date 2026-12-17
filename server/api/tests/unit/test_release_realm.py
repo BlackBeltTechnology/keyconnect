@@ -101,3 +101,13 @@ def test_passkey_sign_in_is_level_2_and_password_keeps_its_second_factor():
     for alias in ("keyconnect-no-second-factor", "keyconnect-no-second-factor-enrol"):
         assert conf[alias] == {"credentials": "webauthn-passwordless##otp", "included": "false"}
     assert conf["keyconnect-loa2"] == {"loa-condition-level": "2", "loa-max-age": "0"}
+
+
+def test_group_admin_role_has_no_keycloak_rights_and_writes_reuse_kc_sessions():
+    """Change group-admins-and-admin-plugin 3.1 (identity "Group admin role in the realm export", design D3)."""
+    realm = json.loads(REALM.read_text())
+    role = next(r for r in realm["roles"]["realm"] if r["name"] == "keyconnect-group-admin")
+    assert not role.get("composite") and not role.get("composites")
+    sa = next(u for u in realm["users"] if u["username"] == "service-account-kc-sessions")
+    assert sa["clientRoles"] == {"realm-management": ["manage-users", "view-users"]}
+    assert not any(c["clientId"] == "kc-group-admin" for c in realm["clients"])

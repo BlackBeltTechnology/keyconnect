@@ -1,0 +1,469 @@
+# Spec Delta
+
+## Purpose
+
+Give realm admins KeyConnect's own views and controls inside the unchanged LiteLLM admin site, through LiteLLM's UI
+plugin mechanism: groups and their sharing rules, people and roles, keys, accounts and providers, moved or refused
+requests, health and the audit log.
+
+## ADDED Requirements
+
+### Requirement: KeyConnect plugin registered in the LiteLLM admin site
+The LiteLLM configuration SHALL register one UI plugin named `keyconnect` with display name "KeyConnect" and URL
+`https://<LiteLLM admin host>/kc-plugin`, without a plugin key, through LiteLLM's plugin setting and with no change to
+LiteLLM's code or image. keyconnect-api SHALL serve the plugin UI and its manifest there, with the pages listed
+in "Plugin layout inside the LiteLLM frame".
+
+#### Scenario: Plugin in the switcher
+- **WHEN** a seated realm admin opens the LiteLLM admin site
+- **THEN** the workspace switcher offers "KeyConnect", and choosing it shows the plugin in place of the AI Gateway view
+
+#### Scenario: LiteLLM bump keeps the plugin
+- **WHEN** a LiteLLM update pull request runs the conformance suite
+- **THEN** a test checks that LiteLLM lists the `keyconnect` plugin, issues a claim for it, and that the claim decrypts with KeyConnect's derived key, and the update fails if not
+
+### Requirement: Admin site opens in KeyConnect the first time
+The LiteLLM admin host's root `/` SHALL open LiteLLM in the KeyConnect workspace when the browser has no saved
+workspace choice, and SHALL keep LiteLLM's saved choice otherwise. AI Gateway SHALL stay available in the switcher.
+This SHALL use LiteLLM's own settings (`ROOT_REDIRECT_URL` to keyconnect-api's start page `/kc-plugin/start`,
+`DOCS_URL=/docs`) and no change to LiteLLM's code, image or the edge.
+
+#### Scenario: First visit
+- **WHEN** a seated admin opens `https://<LiteLLM admin host>/` in a browser that never chose a workspace
+- **THEN** LiteLLM opens with KeyConnect selected and the plugin shown
+
+#### Scenario: Admin chose AI Gateway before
+- **WHEN** an admin who last chose AI Gateway in the switcher opens the admin host's root again
+- **THEN** LiteLLM opens in AI Gateway
+
+#### Scenario: LiteLLM renames its workspace setting
+- **WHEN** a LiteLLM update pull request runs the conformance suite and LiteLLM no longer reads the workspace choice from `localStorage["litellm_plugin_mode"]`
+- **THEN** the first-visit test fails and the update is not merged
+
+### Requirement: Plugin layout inside the LiteLLM frame
+The plugin SHALL draw no top bar of its own; LiteLLM's top bar holds the workspace switcher, account and theme. It
+SHALL draw a sidebar with three sections, Setup (Groups, Models, Accounts and providers), People and access (People,
+Keys) and Operations (Requests, Health, Audit log), a Usage link that opens the web client's metrics, and the
+signed-in admin at its foot. The sidebar, the page and every dialog or drawer SHALL end where the frame stops being
+visible.
+
+#### Scenario: Pages grouped by purpose
+- **WHEN** a realm admin opens the KeyConnect workspace
+- **THEN** the sidebar lists Groups, Models and Accounts and providers under Setup; People and Keys under People and
+  access; Requests, Health and Audit log under Operations; then Usage; and no second brand bar or theme toggle is drawn
+
+#### Scenario: Long page under a LiteLLM banner
+- **WHEN** LiteLLM shows a banner above the plugin frame and a page is longer than the window
+- **THEN** the page scrolls to its last control, and the control is visible
+
+#### Scenario: Drawer actions visible
+- **WHEN** a realm admin opens a person's drawer in a frame taller than the visible window
+- **THEN** the drawer's action buttons are visible without scrolling the LiteLLM page
+
+### Requirement: Plugin requests are authenticated by gate, claim and membership
+Every plugin API request SHALL pass the LiteLLM admin host's gate and carry a plugin session from
+`/kc-plugin/api/plugin-auth`. That route SHALL accept LiteLLM's identity claim only if it decrypts with the derived key
+for `keyconnect`, names plugin `keyconnect`, is unexpired, and names the gate session's user. The role SHALL come from
+KeyConnect's records (`keyconnect-admin`, membership); the claim's role SHALL NOT be trusted.
+
+#### Scenario: Expired claim
+- **WHEN** a plugin request carries a claim whose expiry passed
+- **THEN** it is refused with 401 and the page asks LiteLLM for a new claim
+
+#### Scenario: Claim for another plugin
+- **WHEN** a claim names plugin `reports`
+- **THEN** the request is refused with 401
+
+#### Scenario: Role removed
+- **WHEN** an admin loses `keyconnect-admin` in the plugin while another admin's plugin is open
+- **THEN** that admin's next plugin request answers 403
+
+#### Scenario: Claim for another user
+- **WHEN** admin Ben's gate session posts a valid claim naming admin Ana
+- **THEN** the exchange is refused with 401 and no plugin session is issued
+
+#### Scenario: No plugin session
+- **WHEN** a request with a valid gate session but no plugin session calls a plugin page API
+- **THEN** it is refused with 401
+
+#### Scenario: Claim accepted
+- **WHEN** LiteLLM posts a fresh claim for seated admin Ben to the plugin frame and the frame exchanges it
+- **THEN** the plugin shows "Signed in through LiteLLM as Ben" and its page APIs answer for Ben
+
+### Requirement: Groups page
+The Groups page SHALL show one group at a time, chosen from a one-row tab strip of the groups with a "+" tab ("New
+group") at its end, and let a realm admin create, rename and delete groups (membership), set the group's sharing
+limits, the options the group admin may use for whose quota is used first, and its group admins, and list its members.
+Neither the tab strip nor a panel SHALL scroll vertically by itself; header actions SHALL align with the panel edge.
+
+#### Scenario: Save bar
+- **WHEN** an admin changes a limit
+- **THEN** a save bar appears, and saving applies the same validation as litellm-admin "Sharing rules validation"
+
+#### Scenario: Invite links listed
+- **WHEN** an admin opens "design"
+- **THEN** the group's invite links are listed with creator, expiry, uses and "Revoke" (group-administration)
+
+#### Scenario: Picking a group from the tabs
+- **WHEN** a realm admin opens Groups with "platform", "design" and "data"
+- **THEN** one row of tabs shows the three groups and "+", and choosing "design" shows that group's settings
+- **AND** the tab strip shows no vertical scroll bar
+
+#### Scenario: Group created
+- **WHEN** a realm admin selects the "+" tab ("New group"), enters "research" and saves
+- **THEN** "research" appears as a tab with 0 members and is chosen
+
+#### Scenario: Duplicate group name
+- **WHEN** a realm admin creates a group named "data" while "data" exists
+- **THEN** the dialog says "A group named data already exists." and nothing is created
+
+#### Scenario: Group deleted
+- **WHEN** a realm admin deletes "research" with 2 members and 1 account
+- **THEN** a confirmation names the 2 members and 1 account first, and after confirming identity "Deleting a group shuts its tenant down" applies
+
+#### Scenario: Invalid value refused
+- **WHEN** an admin sets highest share 73 for "platform"
+- **THEN** the page refuses it with "Use a multiple of 5 between 10 and 100" and nothing is written
+
+### Requirement: Realm admin connects group accounts
+The Accounts and providers page SHALL let a realm admin connect a group account for any group, besides a provider
+shared with all groups, and SHALL show every group account with its group, limit and "Managed by". Group accounts
+needing a new sign-in SHALL be listed first.
+
+#### Scenario: Realm admin adds a key for one group
+- **WHEN** a realm admin connects a Mistral key as a group account of "data" with limit 100%
+- **THEN** only "data" members can be served by it, through the group's spare tokens
+
+### Requirement: Spare tokens movable switch
+The Groups page's sharing limits SHALL include "Members can move the group's spare tokens in their queue" (on by
+default), saved with the other limits. Turning it off SHALL say in the confirmation that every member's spare tokens go
+back to the end of their queue.
+
+#### Scenario: Turn off
+- **WHEN** a realm admin turns the switch off for "platform" and saves
+- **THEN** the confirmation names the effect, the rule is stored, and every "platform" member's queue ends with the spare tokens
+
+### Requirement: Realm admin does not edit the order
+The Groups page SHALL show the group's current order as one sentence and offer "Reset the group's order to the
+default", and SHALL NOT edit the order itself; the group admin sets it in the web client.
+
+#### Scenario: Order belongs to the group admin
+- **WHEN** a realm admin opens Groups for "platform"
+- **THEN** the page shows "Now: Expiring tokens first (the default)" and the allowed options, and no order editor
+
+#### Scenario: Option in use cannot be removed
+- **WHEN** the group's order uses "Try first" and the realm admin unticks it
+- **THEN** saving is blocked with "The group's current order uses Try first. Keep it allowed, or reset the order to the default."
+
+### Requirement: Clamp preview before saving lower bounds
+Before saving a lower bound, the Groups page SHALL list every stored owner limit and gift the next sync would clamp,
+and SHALL save only after "Save and clamp".
+
+#### Scenario: Lower highest share
+- **WHEN** an admin lowers "platform" highest share from 80% to 60% while Johnny's Claude Max is shared up to 70%
+- **THEN** the dialog lists "Johnny Reyes's Claude Max limit 70% to 60%" before saving
+
+### Requirement: Appoint group admins from the plugin
+The Groups page SHALL list each group's group admins and let a realm admin grant or remove the
+`keyconnect-group-admin` role for members whose home group is that group. Both SHALL be audited.
+
+#### Scenario: Group admin appointed
+- **WHEN** a realm admin appoints Ana in "platform"
+- **THEN** Ana gets the role, an audit row "Group admin appointed" is written, and Ana sees "My group" in the web client
+
+#### Scenario: Not a home member
+- **WHEN** a realm admin tries to appoint Kenji, ask-only in "platform", as its group admin
+- **THEN** the plugin refuses with "Kenji's home group is design"
+
+### Requirement: Models page
+The Models page SHALL list the models people can call with their context size and the groups that can use each (a
+group can use a model when one of its active accounts serves it), the short names (aliases) with add and remove, and
+the price and limit data's source and last update. A short name SHALL point to a model of the same provider.
+
+#### Scenario: Short name added
+- **WHEN** an admin adds short name "opus" pointing to `anthropic/claude-opus-4-1`
+- **THEN** requests for "opus" route to that model and an audit row is written
+
+#### Scenario: Short name across providers refused
+- **WHEN** an admin changes short name "claude" to point to `openai/gpt-5`
+- **THEN** the page refuses it with "A short name can't switch provider."
+
+### Requirement: People page
+The People page SHALL list every KeyConnect member with name, email, home group, groups they can ask in, role, status,
+and key and account counts, searchable by name, email or group. It SHALL NOT list signed-up people without a group.
+Opening a person SHALL show a drawer with their keys, accounts and gifts and the actions "Revoke all keys", "Pause all
+accounts" and "Set a temporary password". After the first sign-in, names, emails and passwords SHALL be the person's own.
+
+#### Scenario: Stolen laptop
+- **WHEN** an admin opens Bob and selects "Revoke all keys"
+- **THEN** every key of Bob's stops working on every server, Bob is notified, and one audit row is written
+
+#### Scenario: Lost temporary password
+- **WHEN** a realm admin opens Bob and selects "Set a temporary password"
+- **THEN** the drawer shows a new temporary password once, in place, Bob's old password stops working, and he must choose his own at the next sign-in
+
+### Requirement: Add people from the plugin
+"Add people" on the People page SHALL add one person (name, email, home group, optionally group admin) with a temporary
+password shown once, or create an invite link for a chosen group (expiry, number of uses) shown once.
+
+#### Scenario: Add one person with a temporary password
+- **WHEN** a realm admin selects "Add people", keeps "One person", enters "Nina Berg", nina.berg@northwind.dev and home group "design", and selects "Add person"
+- **THEN** Nina exists with that home group, the dialog shows a temporary password once, Nina must choose her own password at the first sign-in, and one audit row "Person added" is written
+
+#### Scenario: Email already in KeyConnect
+- **WHEN** a realm admin adds a person with an email someone in KeyConnect already uses
+- **THEN** the dialog says "Someone with this email is already in KeyConnect." and nothing is created
+
+#### Scenario: Invite link from People
+- **WHEN** a realm admin selects "Add people", picks "Invite link", group "data", "50 people" and selects "Create link"
+- **THEN** the link is shown once and anyone with it can make an account and join "data" until it expires or 50 people used it
+
+### Requirement: Invite link maximum
+The plugin's Groups page SHALL let a realm admin set the longest lifetime of an invite link for the whole realm (1, 7,
+14 or 30 days; default 7). It SHALL save at once when changed, be audited, apply to links created afterwards, and leave
+live links unchanged.
+
+#### Scenario: Maximum lowered
+- **WHEN** a realm admin sets the invite link maximum to 1 day
+- **THEN** the next "Expires after" choice for any admin offers only "1 hour" and "1 day", and links created earlier keep their expiry
+
+### Requirement: Temporary passwords are guarded
+A realm admin SHALL set a temporary password only for a person who is not a realm admin, only when the email has no
+Keycloak account yet ("Add people") or belongs to that KeyConnect person ("Set a temporary password"), and only with a
+gate sign-in younger than 15 minutes. The person SHALL get an email "An admin set a new password for your KeyConnect
+account" when mail is configured, and the action SHALL be audited.
+
+#### Scenario: Another realm admin
+- **WHEN** realm admin Ben selects "Set a temporary password" for realm admin Ana
+- **THEN** the plugin refuses with "Admins reset their own password with Forgot password?" and nothing changes
+
+#### Scenario: Email already has an account
+- **WHEN** a realm admin adds a person whose email already has a Keycloak account but no KeyConnect membership
+- **THEN** the dialog says "This person already has an account. Send them an invite link instead." and no password is set
+
+#### Scenario: Old admin session
+- **WHEN** a realm admin whose gate sign-in is 2 hours old selects "Set a temporary password"
+- **THEN** Keycloak asks for the sign-in again before the password is set
+
+### Requirement: First run creates the first group
+When no group exists, the plugin's Groups page SHALL show only "Welcome to KeyConnect" with a group name and "Create
+group". Creating it SHALL make it the realm admin's home group and open People with "Add people" focused.
+
+#### Scenario: Fresh install
+- **WHEN** the first realm admin opens the plugin on a fresh install and creates the group "team"
+- **THEN** "team" exists, the admin's home group is "team", and People opens with "Add people" focused, without a notification
+
+### Requirement: People drawer manages membership and roles
+The person drawer SHALL let a realm admin set or change the home group, add any number of ask-only groups (each other group, one "+" at a time) and remove them, grant and remove
+the admin and group-admin roles, and suspend or restore the person (membership). Changes that end gifts, move keys or
+accounts, or block access SHALL be confirmed with what they do.
+
+#### Scenario: Move confirmed
+- **WHEN** a realm admin changes Ana's home group from "platform" to "data"
+- **THEN** a confirmation lists "Her 2 gifts end, her keys and her Claude Max move to data" before anything changes
+
+#### Scenario: Leaver
+- **WHEN** a realm admin suspends Bob and confirms
+- **THEN** Bob's keys stop within 60 seconds, his accounts pause, he is signed out, and the drawer shows "Suspended" with "Restore"
+
+### Requirement: Keys page
+The Keys page SHALL list every API key with owner, group, last use and status, searchable by person, key name or
+group, and SHALL let a realm admin revoke a key after confirming. Revoking SHALL take the same path as a user's own
+revoke and notify the owner.
+
+#### Scenario: Leaked key
+- **WHEN** an admin revokes Sofia's "laptop" key
+- **THEN** the key stops working on every server and Sofia is notified
+
+### Requirement: Accounts and providers page
+The Accounts and providers page SHALL list every connected account grouped by provider, each provider with its account
+count, state, error rate and slow-request time for the last hour, and each account with owner (or "Shared with all
+groups"), group, status, the limit that runs out first or, for pay-per-token accounts, the price per million tokens
+and the spend this week. It SHALL show no credentials or provider emails.
+
+#### Scenario: Grouped by provider
+- **WHEN** a realm admin opens Accounts and providers and expands Claude, ChatGPT and DeepSeek
+- **THEN** each shows as a group with its accounts, a Claude Pro account showing "5-hour window 62% used" and a DeepSeek key showing "$0.27 / $1.10 per 1M tokens, $14 this week"
+
+### Requirement: Provider groups start collapsed
+Each provider group on Accounts and providers SHALL be collapsible and SHALL start collapsed, showing its name, summary
+line and pause action. A collapsed group SHALL say how many of its accounts need attention. "Expand all" and "Collapse
+all" SHALL open or close every group.
+
+#### Scenario: Collapsed by default
+- **WHEN** a realm admin opens Accounts and providers while one Claude account is paused
+- **THEN** every provider group is collapsed, Claude's summary line ends with "1 needs attention", and Expand all opens every group
+
+### Requirement: Pausing accounts and providers
+A realm admin SHALL be able to pause and resume one account or a whole provider, after confirming. A paused account or
+provider SHALL get no new requests; ongoing conversations on it SHALL move to other accounts and keep their thinking
+signatures. The page SHALL list gifts below the accounts with "End gift", confirmed, notifying both people.
+
+#### Scenario: Provider outage
+- **WHEN** an admin pauses Claude during an Anthropic outage
+- **THEN** no request goes to any Claude account, the owners see "Paused", and an audit row is written
+
+#### Scenario: Pause one account
+- **WHEN** an admin pauses Derek's Claude Pro
+- **THEN** no request goes to it, Derek sees "Paused", and an audit row is written
+
+#### Scenario: Gift given by mistake
+- **WHEN** an admin ends Ben's gift to Priya and confirms
+- **THEN** Priya can no longer use Ben's account through the gift and both are notified
+
+### Requirement: Requests page
+The Requests page SHALL list, for the last 7 days, every request that moved to another account or was refused, with
+when, who, what happened and the retry time for refusals, with counts for moved, refused and lost (always 0), and
+SHALL be searchable by person or group and filterable to moved or refused.
+
+#### Scenario: Why was I refused
+- **WHEN** an admin searches "Bob" after Bob reports a refusal
+- **THEN** the page shows "Refused: every Claude account at its limit for others" with "Told to retry in 1h 40m"
+
+### Requirement: Health page
+The Health page SHALL be one list of checks: LiteLLM, keyconnect-api, Keycloak (sign-in), Postgres, Redis, the LiteLLM team mirror,
+the last reconcile, running versions, router settings (read-only, from the server configuration) and edits refused on
+LiteLLM's own pages. Each row SHALL show "Healthy" or "Issue" with a one-line reason, checks with an issue first and
+expanded, and SHALL expand to its diagnostics. The page SHALL have no banners.
+
+#### Scenario: All healthy
+- **WHEN** every check passes
+- **THEN** every row shows "Healthy", all rows are collapsed, and expanding Redis shows its latency and last success
+
+#### Scenario: Redis down
+- **WHEN** Redis stops answering
+- **THEN** the Redis row is first, expanded, shows "Issue: not reachable since 10:42" with code `unreachable`, the last success and the correlation id
+
+#### Scenario: Refused LiteLLM edit listed
+- **WHEN** an admin saves a key change on LiteLLM's Virtual Keys page
+- **THEN** the "Edits refused on LiteLLM's pages" row shows "Issue" and expands to the refused `POST /key/update` with the admin's name and the LiteLLM page
+
+### Requirement: Health diagnostics are safe to show
+Health diagnostics SHALL contain only a status code (`ok`, `unreachable`, `timeout`, `auth_failed`, `degraded`,
+`drift`), latency, last success, last failure time and a correlation id. Raw error text, connection strings, hostnames,
+addresses and secrets SHALL go only to the redacted server log.
+
+#### Scenario: Database error with a password
+- **WHEN** the Postgres check fails with an error text containing the connection string
+- **THEN** the page shows `unreachable` and a correlation id, and the connection string appears in neither the page nor the API response
+
+### Requirement: Health checks run in the background
+Checks SHALL run every 30 seconds against targets from the server configuration with a 5-second timeout, and the page
+SHALL show the last result. Health SHALL NOT call LiteLLM's model-probing `/health`; it SHALL use `/health/liveliness`
+and `/health/readiness`.
+
+#### Scenario: Page opened repeatedly
+- **WHEN** an admin reloads Health 20 times in a minute
+- **THEN** no extra probe runs and no model provider is called
+
+### Requirement: Audit log viewer
+The Audit log page SHALL list every change and refused attempt newest first, with the event attributes of the OWASP
+Logging Cheat Sheet: when, who (and through which surface), what (action and object), outcome (done or refused) and
+the old and new value. It SHALL be filterable by group, source, outcome and time, searchable, and read-only. The same
+table SHALL be used for every list page in the plugin.
+
+#### Scenario: Who changed the order
+- **WHEN** an admin filters the audit log to "platform"
+- **THEN** "Spare order changed" by Ana Kovacs via the web client is listed with outcome "Done" and the old and new order
+
+#### Scenario: Refused attempt listed
+- **WHEN** group admin Ana tries to revoke an invite link of "design"
+- **THEN** the audit log lists "Invite link revoke" by Ana with outcome "Refused"
+
+### Requirement: Plugin values are shown as text
+The plugin SHALL render every value from the server (names, error codes, audit values, request details) as text,
+never as HTML.
+
+#### Scenario: Markup in an account name
+- **WHEN** an account is named `<img src=x onerror=alert(1)>`
+- **THEN** the Accounts and providers page shows that text literally and runs no script
+
+### Requirement: Plugin accepts messages only from LiteLLM
+The plugin SHALL accept LiteLLM's identity claim only from its parent window with the configured LiteLLM origin, and
+SHALL send messages only to that origin. The plugin page SHALL be framable only by the configured LiteLLM origin
+(`frame-ancestors`); every other keyconnect-api page SHALL stay `frame-ancestors 'none'`.
+
+#### Scenario: Claim from another window
+- **WHEN** a page on another origin posts a `litellm-auth` message to the plugin frame
+- **THEN** the plugin ignores it and makes no request
+
+#### Scenario: Plugin framed elsewhere
+- **WHEN** a page on another origin frames `https://gateway.<domain>/kc-plugin/`
+- **THEN** the browser refuses to show it
+
+### Requirement: Plugin writes are audited and rate-limited
+Every plugin write SHALL write an `audit_events` row with the admin, the action, the old and new value and source
+"LiteLLM plugin", and SHALL be rate-limited to 60 writes per admin per minute.
+
+#### Scenario: Write burst
+- **WHEN** an admin script sends 61 plugin writes in one minute
+- **THEN** the 61st gets 429 with Retry-After and is not applied
+
+### Requirement: Admin pages stay quiet and open rows by click
+A click anywhere on a plugin list row, or Enter on it, SHALL open its details. An edit the page already shows SHALL
+raise no notification. An open drawer, dialog or panel SHALL stay open and in place, without replaying its animation,
+when its data updates. A highlighted or expanded row SHALL stay visibly separate from the card below it, also on
+hover.
+
+#### Scenario: Row click opens the person
+- **WHEN** a realm admin clicks the email cell of Bob's row on People
+- **THEN** Bob's drawer opens
+
+#### Scenario: Drawer edit stays put
+- **WHEN** a realm admin adds "design" as an ask-only group in Ana's open drawer
+- **THEN** the chip appears in the drawer, the drawer stays open without animating again, and no notification appears
+
+#### Scenario: Open health check on hover
+- **WHEN** a realm admin hovers an expanded Health check
+- **THEN** its header and its detail card remain visibly distinct
+
+### Requirement: Setup takes a few clicks
+On a fresh install, the first admin (`KEYCONNECT_FIRST_ADMIN_EMAIL`) SHALL land on the plugin's "Welcome to
+KeyConnect" after signing in. Creating the first group and adding the first person SHALL take at most 4 clicks besides
+typing, with no command line, Keycloak console or LiteLLM page.
+
+#### Scenario: First admin sets up a team
+- **WHEN** the first admin signs in on a fresh install, types "team", selects "Create group", opens "Add people", types "Nina Berg" and nina.berg@northwind.dev and selects "Add person"
+- **THEN** Nina is in "team" with a temporary password shown once with "Copy", after at most 4 clicks, and no notification or other page was needed
+
+#### Scenario: Invite link instead
+- **WHEN** the first admin picks "Invite link" in "Add people" and selects "Create link"
+- **THEN** the link is shown once with "Copy" and the next person can join "team" with it
+
+### Requirement: Every admin page and reported issue has an end-to-end test
+Every admin page, the join page, the first-run setup and each UI issue reported in review SHALL have a Playwright test,
+written before the fix and failing first, that drives the task in light, dark and on a 375 px phone and checks the
+page-wide invariants (overflow, aria, danger actions, animation, notifications, axe WCAG 2.2 AA). The suite SHALL run on
+the mock and on the built pages.
+
+#### Scenario: Reported bug gets a test first
+- **WHEN** a reviewer reports that a highlighted row melds with the card below it
+- **THEN** a test reproducing it is added and fails before the style fix, and passes after it
+
+#### Scenario: Built pages
+- **WHEN** CI runs L3 on the test stack
+- **THEN** the admin-mock suite runs against the built plugin and web pages and passes
+
+### Requirement: Usage link to the web client metrics
+The plugin sidebar SHALL offer a Usage link that opens the web client's metrics with scope "All groups" in a new tab.
+
+#### Scenario: Usage opened
+- **WHEN** an admin selects Usage
+- **THEN** the web client's metrics open in a new tab, signed in with the same Keycloak session
+
+### Requirement: Documentation site checks
+The documentation site SHALL be checked in CI: `mkdocs build --strict` passes, every published page is in the
+navigation, the built pages contain no unrendered Markdown, every image and internal link resolves, and user pages
+contain no em-dashes. A failed check MUST fail the CI run.
+
+#### Scenario: Unrendered checklist
+- **WHEN** a page's `- [x]` checklist renders as literal text because the task-list extension is off
+- **THEN** the docs check fails and names the page and the unrendered element
+
+#### Scenario: List without a blank line
+- **WHEN** a list directly follows a paragraph without a blank line and renders inside the paragraph
+- **THEN** the docs check fails and names the page
+
+#### Scenario: Broken link
+- **WHEN** a page links to a page or image that does not exist in the built site
+- **THEN** the docs check fails and names the page and the link

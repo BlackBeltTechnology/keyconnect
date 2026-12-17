@@ -26,6 +26,20 @@ pub fn fit_in(work: Rect, x: f64, y: f64, w: f64, h: f64, gap: f64) -> (f64, f64
     (fit(x, work.x, w, work.w), fit(y, work.y, h, work.h))
 }
 
+/// GNOME panel under the tray icon: centred on the pointer (the Linux tray reports no icon position, the pointer is
+/// on the icon's menu), top at the work-area top of the monitor holding the pointer, inside that work area.
+/// `monitors` = (full area, work area) pairs. `None` when no monitor holds the pointer (position unknown or stale).
+pub fn gnome_panel_at(
+    pointer: (f64, f64),
+    monitors: &[(Rect, Rect)],
+    (w, h): (f64, f64),
+) -> Option<(f64, f64)> {
+    let (_, work) = monitors.iter().find(|(m, _)| {
+        pointer.0 >= m.x && pointer.0 < m.x + m.w && pointer.1 >= m.y && pointer.1 < m.y + m.h
+    })?;
+    Some(fit_in(*work, pointer.0 - w / 2.0, work.y, w, h, 0.0))
+}
+
 /// Linux start-up decision for the GNOME panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinuxLook {

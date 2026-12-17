@@ -18,7 +18,7 @@ from keyconnect_plugin import quota as q
 from keyconnect_plugin.ledger import keys
 from keyconnect_plugin.ledger.client import LedgerUnavailable
 from keyconnect_plugin.ledger.ops import source
-from keyconnect_plugin.routing import Snapshot
+from keyconnect_plugin.routing import Snapshot, spare_order_of
 
 log = logging.getLogger("keyconnect.state")
 COPY_REFRESH_S = 30
@@ -137,9 +137,10 @@ async def _load(
         keys.queue(user_id=uid),
         keys.pin(key_hash=key_hash, conv_hash=conv),
         keys.cost_history(user_id=uid, model=model),
+        keys.group_rules(group_id=gid),
     ]
     args = [now_ms, q.ACTIVE_MS, q.WEEK_MS, ",".join(sorted(q.DOLLAR_PLANS)), *sorted(deployments)]
-    queue, pin_account, hist, rows = await _view_script(r)(keys=ks, args=args, client=r)
+    queue, pin_account, hist, rows, rules = await _view_script(r)(keys=ks, args=args, client=r)
     accounts: dict[str, q.Account] = {}
     for a, head, models, cool, resv, infl, act, pins, spend, wins, gifts, coolm in rows:
         windows = []
@@ -190,7 +191,9 @@ async def _load(
         wt, _, lu = entry.partition("|")
         weighted.append(float(wt or 0))
         usd.append(float(lu or 0))
-    return Snapshot(uid, gid, accounts, tuple(queue), pin_account, tuple(weighted), tuple(usd), model)
+    return Snapshot(
+        uid, gid, accounts, tuple(queue), pin_account, tuple(weighted), tuple(usd), model, spare_order_of(rules or None)
+    )
 
 
 @dataclass

@@ -25,6 +25,9 @@ keyconnect-api ──SSE /api/app/events (app_events outbox)──> desktop app
   key. The plugin's pre-call hook validates (dialect items, bare ids, ignorable fields) and only rejects. The
   KeyConnect routing strategy picks the account from redis-kc alone (membership, rules, queue, gifts, limit,
   taper, leftovers, fair split, pins, cooldowns), reserves in the account's unit, and returns the deployment.
+  Inside the group's spare tokens it ranks the allowed accounts by the group's spare order (`keyconnect.sharing`
+  `spareOrder`, default: binding window reset earliest first, then most headroom; pins and account id break ties).
+  `routing.explain` is the same decision with a trace and no writes (the plugin's "Who answers?" page).
   Hooks settle or release the reservation, observe quota headers, classify failures (spike 2.9), guard
   output (spike 2.14) and write one `RequestEvent` per request. `/v1` never calls keyconnect-api.
 - **Everything else** is keyconnect-api: BFF sessions, desktop API, KPIs, provider OAuth and refresh,
@@ -81,6 +84,7 @@ All api paths are under `server/api/src/keyconnect_api/`. Tests live beside thei
 | `server/api/src/keyconnect_api/services.py` | shared hook (WP-sync wrote it) | Background services started by the app lifespan: append one `register(name, start, stop)` line in `_register_all()`; skipped without `KEYCONNECT_DATABASE_URL`. |
 
 Cross-WP functions frozen now (owner implements first, others call them; until then callers mock them):
+
 - `keyconnect_api.audit.record(session, *, actor, action, source, object_type=None, object_id=None,
   group_id=None, before=None, after=None) -> None` (WP-sync): one `audit_events` row.
 - `keyconnect_api.sharing.notify.emit(session, user_id, type: AppEventType, payload: dict, dedupe_key=None)
@@ -135,6 +139,7 @@ them as `ledger/lua/<op>.lua`. Connection setup: [`ledger/client.py`](../server/
 ### 4.3 Event streams, channels and app events
 
 [`events.py`](../server/plugin/src/keyconnect_plugin/events.py):
+
 - Stream `kc:stream:requests`, consumer group `keyconnect-api`: one `RequestEvent` (flat string fields,
   `v=1`) per request; trimmed by `MINID` to 24 h; drops counted in `kc:stream:requests:dropped`.
 - Stream `kc:stream:signals`, same group: `Signal` (`cooldown` persisted to `cooldowns`, `refresh` handed

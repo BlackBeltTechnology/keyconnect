@@ -375,14 +375,21 @@ def spare_headroom(a: Account, now_ms: int) -> float:
         return (cap - a.spend_7d - r - unused_gifts(a, now_ms, None)) / a.weekly_budget_usd * 100
     if a.plan in CONCURRENCY_PLANS:
         return float(a.parallel_limit - sum(a.inflight.values()))
-    vals = []
+    vals = window_headroom(a, now_ms)
+    return min(v for _, v in vals) if vals else 0.0
+
+
+def window_headroom(a: Account, now_ms: int) -> list[tuple[Window, float]]:
+    """Each window's spare headroom after in-flight holds (percent plans); the minimum is the binding window."""
+    r = held(a)
+    out = []
     for w in a.windows:
         level = a.limit_pct or 0.0
         if a.leftovers:
             lv = leftover_level(w.owner_pace, hours_left(w, now_ms))
             level = max(level, lv if lv is not None else level)
-        vals.append(level - w.used_pct - r - unused_gifts(a, now_ms, w.name))
-    return min(vals) if vals else 0.0
+        out.append((w, level - w.used_pct - r - unused_gifts(a, now_ms, w.name)))
+    return out
 
 
 def next_open_ms(a: Account, now_ms: int) -> int | None:

@@ -96,6 +96,8 @@ fn new_id() -> String {
 const MUST_UPDATE_TEXT: &str =
     "KeyConnect must be updated before it can talk to your server. The update installs by itself, or download it from the Desktop app page.";
 const SIGN_IN_FAILED: &str = "Sign-in did not finish: the server did not answer. Try again.";
+/// A sign-in that failed inside the app (issue #3: a keychain crash), not at the server.
+const SIGN_IN_BROKE: &str = "Sign-in did not finish because of an error in KeyConnect. Try again; if it keeps failing, restart the app.";
 
 /// One account row for the view (desktop-client "Account list in Settings").
 #[derive(Serialize)]
@@ -368,7 +370,7 @@ fn base_look() -> Placed {
 /// the taskbar. GNOME: positioner `TopRight`, under the top bar. Other Linux desktops, or GNOME on Wayland without
 /// XWayland: centred.
 #[cfg(not(target_os = "macos"))]
-fn place(w: &WebviewWindow) {
+fn place(w: &WebviewWindow, from_tray: bool) {
     use tauri_plugin_positioner::{Position, WindowExt as _};
     let gap = if cfg!(target_os = "windows") {
         if w.move_window_constrained(Position::TrayCenter).is_err() {
@@ -376,6 +378,41 @@ fn place(w: &WebviewWindow) {
         }
         placement::WIN_GAP
     } else if gnome() && LINUX_LOOK.get().is_some_and(|l| l.can_position) {
+        // Opened from the tray menu: under the tray icon (the pointer is on its menu). Any other open (a link, a
+        // second start) or no usable pointer: top right of the window's monitor.
+        if let (true, Ok(c), Ok(s), Ok(ms)) = (
+            from_tray,
+            w.cursor_position(),
+            w.outer_size(),
+            w.available_monitors(),
+        ) {
+            let area = |a: &tauri::PhysicalRect<i32, u32>| {
+                placement::Rect::new(
+                    a.position.x as f64,
+                    a.position.y as f64,
+                    a.size.width as f64,
+                    a.size.height as f64,
+                )
+            };
+            let mons: Vec<_> = ms
+                .iter()
+                .map(|m| {
+                    let f = placement::Rect::new(
+                        m.position().x as f64,
+                        m.position().y as f64,
+                        m.size().width as f64,
+                        m.size().height as f64,
+                    );
+                    (f, area(m.work_area()))
+                })
+                .collect();
+            if let Some((x, y)) =
+                placement::gnome_panel_at((c.x, c.y), &mons, (s.width as f64, s.height as f64))
+            {
+                let _ = w.set_position(PhysicalPosition::new(x, y));
+                return;
+            }
+        }
         let _ = w.move_window(Position::TopRight);
         0.0 // the view's transparent padding is the margin
     } else {
@@ -536,10 +573,17 @@ fn apply_theme(app: &AppHandle, theme: Option<&str>) {
 /// Show the popover in its platform place (macOS: NSPopover under the menu-bar icon; Windows: at the tray icon;
 /// GNOME: top right; other Linux desktops: centred).
 fn show(app: &AppHandle, screen: Option<&str>) {
+    show_at(app, screen, false)
+}
+
+/// `from_tray`: opened from the tray menu (GNOME places the panel under the pointer, which is on that menu).
+fn show_at(app: &AppHandle, screen: Option<&str>, from_tray: bool) {
     let Some(w) = popover(app) else { return };
     let _ = app.emit("kc://placed", base_look());
     #[cfg(not(target_os = "macos"))]
-    place(&w);
+    place(&w, from_tray);
+    #[cfg(target_os = "macos")]
+    let _ = from_tray;
     #[cfg(target_os = "macos")]
     if !NSPOPOVER.load(Ordering::SeqCst) {
         let _ = w.center(); // no tray icon: a plain window
@@ -575,14 +619,14 @@ fn show_gated(app: &AppHandle, screen: &'static str) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if !needs_setup(&*shell.lock().await) {
-            show(&app, Some(screen));
+            show_at(&app, Some(screen), true);
         }
     });
 }
 
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
-        "open" => show(app, None),
+        "open" => show_at(app, None, true),
         "asks" => show_gated(app, "requests"),
         "ask" => show_gated(app, "ask"),
         "connect" => show_gated(app, "connect"),
@@ -1441,6 +1485,8 @@ async fn sign_in(
         Err(msg)
     };
     let si = match res {
+        // A panicking task must end visibly, not look like a cancel (issue #3).
+        Err(e) if e.is_panic() => return fail(SIGN_IN_BROKE.into()).await,
         Err(_) => return fail("Sign-in cancelled".into()).await,
         Ok(Err(e)) => {
             return fail(match e {

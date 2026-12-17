@@ -38,6 +38,11 @@
   "roles": {
     "realm": [
       {
+        "name": "keyconnect-group-admin",
+        "description": "KeyConnect group admin: manages the members of their home group in the web client; no Keycloak console rights",
+        "composite": false
+      },
+      {
         "name": "keyconnect-admin",
         "description": "KeyConnect admin: All groups metrics, LiteLLM admin site, people and groups in this realm",
         "composite": true,

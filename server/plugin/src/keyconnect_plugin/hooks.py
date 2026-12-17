@@ -47,7 +47,7 @@ from keyconnect_plugin import (
     state,
     thinking_guard,
 )
-from keyconnect_plugin.compat import claude_code
+from keyconnect_plugin.compat import claude_code, prompt_cache
 from keyconnect_plugin.events import (
     REQUEST_STREAM,
     SIGNAL_STREAM,
@@ -611,14 +611,20 @@ class KeyConnectHandler(CustomLogger):
 
     # ------------------------------------------------------------------ Claude Code compat
     async def async_pre_call_deployment_hook(self, kwargs, call_type):
-        """After the strategy chose a deployment, before the call: Claude Code compat (one function)."""
+        """After the strategy chose a deployment, before the call: Claude Code compat, then Anthropic prompt caching
+        (gateway-runtime "Prompt caching on Anthropic requests"). Neither ever blocks a request."""
+        out = None
         try:
             ctx = self.ctx.get(_call_id_of(kwargs))
             ua = ctx.client_ua if ctx is not None else _client_ua(kwargs)
-            return claude_code.apply(kwargs, call_type, {"user-agent": ua}, await self._compat_settings())
-        except Exception:  # compat never blocks a request
+            out = claude_code.apply(kwargs, call_type, {"user-agent": ua}, await self._compat_settings())
+        except Exception:
             log.warning("keyconnect: Claude Code compat skipped", exc_info=True)
-            return None
+        try:
+            return prompt_cache.apply(out or kwargs, call_type) or out
+        except Exception:
+            log.warning("keyconnect: prompt caching skipped", exc_info=True)
+            return out
 
     async def _compat_settings(self) -> claude_code.Settings:
         if time.monotonic() - self.compat_read >= COMPAT_TTL_S:

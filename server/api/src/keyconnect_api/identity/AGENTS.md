@@ -7,7 +7,7 @@ litellm-admin). Group and role are always read from here, never from token claim
 |---|---|
 | `__init__.py` | Package marker. |
 | `groups.py` | `derive_state(paths, home=None)` -> (`one`/`none`/`many`, group id); a subgroup also counts its parents; with several groups `home` (`keyconnect.homeGroup` path, leading slash optional) naming a direct group -> `one` with it. See change: ask-in-app. |
-| `rules.py` | `keyconnect.sharing` validation: `DEFAULTS` (realm defaults), `parse(raw, last_valid)` -> `Parsed(rules, error)`; any invalid value keeps the last valid rules. |
+| `rules.py` | `keyconnect.sharing` validation: `DEFAULTS` (realm defaults), `parse(raw, last_valid)` -> `Parsed(rules, error)`; any invalid value keeps the last valid rules; `sortKeys`/`spareOrder` (`SORT_KEYS`, `DIR_KEYS`, `RANK_KEYS`, `PLAN_TYPES`): 1..6 distinct allowed keys, dir or rank list. See change: group-admins-and-admin-plugin. |
 | `signature.py` | `sign`/`verify` HMAC-SHA256 `X-KeyConnect-Signature: sha256=<hex>`, constant-time. |
 | `keycloak.py` | `KeycloakAdmin` (client credentials `kc-sync`, read-only): `groups()` -> `GroupSnap`, `user_ids()`, `user(id)` -> `UserSnap` (enabled, admin via effective realm roles, direct group paths, `home_group` from attribute `HOME_GROUP_ATTR` = `keyconnect.homeGroup`) or None; `KeycloakUnavailable`. |
 | `store.py` | `resolve(user_id)` (frozen) -> `Resolved`; `ask_groups(user)` (other direct groups while state `one`: ask-only); `apply_group`, `apply_rules`, `mark_groups_deleted`, `apply_user` -> `Transition` (+ `old_ask`/`new_ask`, `lost_ask` = ask-only groups lost under the same home); `sessions()`/`configure()` process session factory. |

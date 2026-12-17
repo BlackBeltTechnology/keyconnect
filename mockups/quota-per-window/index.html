@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyConnect: a limit per quota, gifts as a share</title>
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/app.css">
+<link rel="stylesheet" href="styles/desktop.css">
+<link rel="stylesheet" href="mock.css">
+</head>
+<body>
+<div class="topbar">
+  <h1>Scenario: Ben sets a limit per quota, Priya asks, Ben gives, Priya uses it</h1>
+  <label>Weekly usage of Claude1
+    <select id="wk" aria-label="Weekly usage of Claude1">
+      <option value="16">16% (normal)</option><option value="34">34% (close to the limit)</option><option value="40">40% (at Ben's weekly limit)</option>
+    </select>
+  </label>
+  <label>Theme
+    <select id="theme" aria-label="Theme"><option value="dark">Dark</option><option value="light">Light</option><option value="contrast">High contrast</option></select>
+  </label>
+</div>
+
+<main class="cols">
+
+  <!-- ============ 1. BEN: settings ============ -->
+  <section class="col" aria-labelledby="h1">
+    <header><span class="badge accent"><span class="step">1</span> Ben, his account</span><h2 id="h1">A limit per quota</h2></header>
+    <div class="card">
+      <div class="row"><span class="logo" aria-hidden="true">C</span>
+        <span class="grow"><span class="title u-block">Claude1</span><span class="sub u-block">Claude · Max · ben@blackbelt.hu</span><span class="sub" id="ben-line">Others stop at 90% of 5-hour, 40% of weekly</span></span>
+        <span class="free"><b id="ben-left">66%</b><span class="sub">left</span></span></div>
+      <div class="pad-bar">
+        <div class="win-head hint"><span>5-hour · New tokens in 2 h 04 min</span><span class="room">Room for others <b id="r5">56%</b></span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="34" aria-label="5-hour quota"><i class="owner" style="width:34%"></i><span class="stop" id="s5" style="left:90%"></span></div>
+        <div class="win-head hint"><span>Weekly · New tokens in 6 days</span><span class="room">Room for others <b id="r7">24%</b></span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-label="Weekly quota"><i class="owner" id="u7" style="width:16%"></i><span class="stop" id="s7" style="left:40%"></span></div>
+        <div class="key" style="margin-top:var(--space-2)"><span><i class="owner"></i>Used (you, the group and outside KeyConnect)</span><span><i class="stop-key"></i>Others stop</span></div>
+      </div>
+      <div class="expand">
+        <label class="kv u-center"><span class="u-text">Let my group use it</span><input type="checkbox" class="switch" id="share" checked aria-label="Let my group use it"></label>
+        <div class="field">
+          <div class="kv"><label for="l5">5-hour: don't let others go over</label><span class="mid-pct" id="l5v">90%</span></div>
+          <input type="range" id="l5" min="10" max="90" step="5" value="90">
+          <p class="hint">Refills every 5 hours, so letting others use more here costs you little.</p>
+        </div>
+        <div class="field">
+          <div class="kv"><label for="l7">Weekly: don't let others go over</label><span class="mid-pct" id="l7v">40%</span></div>
+          <input type="range" id="l7" min="10" max="90" step="5" value="40">
+          <p class="hint">Lasts all week. Keep it lower to protect your own week.</p>
+        </div>
+        <p class="say" id="say">Others, including people you give tokens to, stop at 90% of each 5-hour window and 40% of your week. You are never stopped.</p>
+        <label class="kv u-start u-gap3"><span><span class="u-text u-block">Give away what I won't use</span><span class="hint">Just before new tokens arrive, others can use what's left over.</span></span><input type="checkbox" class="switch" aria-label="Give away what I won't use"></label>
+        <div class="field"><span class="label">You give</span>
+          <div class="kv u-center"><span class="u-text">Tomás · 15% share</span><button class="btn ghost sm">Stop</button></div></div>
+        <div class="actions"><button class="btn primary sm">Save</button></div>
+      </div>
+    </div>
+    <div class="why">
+      <span><b>One slider per quota</b> the account has (Copilot shows one: monthly). Ben's use outside KeyConnect counts too, so "Room for others" shrinks when he works in Claude Code directly.</span>
+      <span><b>Rule:</b> <a href="https://www.nngroup.com/articles/ten-usability-heuristics/">Nielsen #2</a> match the real world: one control per real limit the provider has.</span>
+    </div>
+  </section>
+
+  <!-- ============ 2. PRIYA: ask ============ -->
+  <section class="col" aria-labelledby="h2">
+    <header><span class="badge"><span class="step">2</span> Priya asks</span><h2 id="h2">One number, as today</h2></header>
+    <div class="window flat"><div class="sheetlike">
+      <div class="sheet-head"><h2>Ask Ben for tokens</h2><button class="btn ghost icon-only" aria-label="Close">x</button></div>
+      <div class="row card"><span class="logo" aria-hidden="true">C</span><span class="grow"><span class="title u-block">Claude1</span><span class="sub">Ben Kovács</span></span></div>
+      <div class="field">
+        <div class="kv u-baseline"><label for="ask">How much?</label><span class="big-pct" id="askv">10%</span></div>
+        <input type="range" id="ask" min="5" max="15" step="5" value="10">
+        <p class="hint" id="askmax">Up to 15%: Ben's weekly limit (40%) minus what he already gives (15% to Tomás).</p>
+      </div>
+      <div class="field"><span class="label">For how long?</span><div class="seg" role="group" aria-label="For how long"><button type="button" aria-pressed="false">1 day</button><button type="button" aria-pressed="true">1 week</button><button type="button" aria-pressed="false">Until stopped</button></div></div>
+      <label class="field"><span class="label">Message for Ben (optional)</span><textarea class="input" placeholder="What do you need it for?">Release testing this week</textarea></label>
+      <p class="hint" id="askexp">You'd get a 10% share of Claude1: 10% of every 5-hour window and 10% of the week, fresh at each reset.</p>
+      <div class="actions"><button class="btn ghost">Cancel</button><button class="btn primary">Send</button></div>
+    </div></div>
+    <div class="why">
+      <span><b>No quota to pick.</b> A share is the same percentage of every quota, like being one more user of the account.</span>
+      <span>The maximum comes from the tightest quota: smallest of (limit minus gifts) across quotas.</span>
+      <span><b>Rule:</b> <a href="https://lawsofux.com/hicks-law/">Hick's Law</a>: one decision instead of quota + amount.</span>
+    </div>
+  </section>
+
+  <!-- ============ 3. BEN: answer ============ -->
+  <section class="col" aria-labelledby="h3">
+    <header><span class="badge"><span class="step">3</span> Ben answers</span><h2 id="h3">Sees what it costs per quota</h2></header>
+    <div class="card u-askcard">
+      <div class="row u-p0 u-start"><span class="avatar" aria-hidden="true">PS</span>
+        <span class="grow"><span class="title u-block u-wrap" id="inq">Priya asks: can I get a 10% share of your Claude1?</span><span class="sub">For 1 week · 2 min ago</span></span></div>
+      <p class="note">"Release testing this week"</p>
+      <div class="field">
+        <div class="kv"><label for="give">Give Priya</label><span class="mid-pct" id="givev">10%</span></div>
+        <input type="range" id="give" min="5" max="15" step="5" value="10">
+      </div>
+      <div class="quota-card">
+        <h3>Given out after this, per quota</h3>
+        <div class="win-head hint"><span>5-hour (limit 90%)</span><span class="room">gifts <b id="g5">25%</b> of 90%</span></div>
+        <div class="win-head hint"><span>Weekly (limit 40%)</span><span class="room">gifts <b id="g7">25%</b> of 40%</span></div>
+      </div>
+      <p class="hint">Fresh at every reset. It comes out of what others may use. Priya also stops at your limits.</p>
+      <div class="actions"><button class="btn sm">No thanks</button><button class="btn primary sm" id="giveb">Yes, give 10%</button></div>
+    </div>
+    <div class="why">
+      <span>The slider can't go past the tightest quota's room, so Ben can't give more than his weekly limit allows.</span>
+      <span><b>Rule:</b> <a href="https://www.nngroup.com/articles/ten-usability-heuristics/">Nielsen #5</a> error prevention: impossible amounts can't be chosen.</span>
+    </div>
+  </section>
+
+  <!-- ============ 4. PRIYA: uses it ============ -->
+  <section class="col" aria-labelledby="h4">
+    <header><span class="badge"><span class="step">4</span> Priya uses it</span><h2 id="h4">One bar per quota</h2></header>
+    <div class="card">
+      <div class="row u-pb0"><span class="logo" aria-hidden="true">C</span>
+        <span class="grow"><span class="title u-block">Claude1</span><span class="sub" id="rcv-line">Claude · Ben gives you a 10% share</span></span>
+        <span class="free"><b id="rcv-left">4%</b><span class="sub">left for you</span></span></div>
+      <div class="pad-bar">
+        <div class="win-head hint"><span>5-hour · You used 3 of 10% · New in 2 h</span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="10" aria-valuenow="3" aria-label="5-hour: 3 of 10% used"><i class="mine" style="width:30%"></i></div>
+        <div class="win-head hint"><span id="rw7">Weekly · You used 6 of 10% · New in 6 days</span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="10" aria-valuenow="6" aria-label="Weekly: 6 of 10% used"><i class="mine" id="rb7" style="width:60%"></i></div>
+        <p class="hint first" id="rcv-first">Weekly stops you first</p>
+        <p class="hint" id="paused" hidden></p>
+        <div class="kv u-xs u-center"><span></span><button class="btn ghost sm">Ask for more</button></div>
+      </div>
+    </div>
+    <div class="why">
+      <span>Each quota shows her part of the share; "stops you first" marks the one that runs out sooner.</span>
+      <span><b>Gifts stop at the limit:</b> switch "Weekly usage" at the top to 40%. Her gift pauses until the reset, because Ben's own use (also outside KeyConnect) reached his weekly limit.</span>
+      <span><b>Rule:</b> <a href="https://www.nngroup.com/articles/ten-usability-heuristics/">Nielsen #1</a> visibility of system status: she sees why it stopped and when it comes back.</span>
+    </div>
+  </section>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  $("theme").addEventListener("change", (e) => { document.documentElement.dataset.theme = e.target.value; });
+  const U5 = 34, GIVEN = 15;               // 5-hour usage, Tomás's 15% share
+  function upd() {
+    const l5 = +$("l5").value, l7 = +$("l7").value, u7 = +$("wk").value;
+    $("l5v").textContent = l5 + "%"; $("l7v").textContent = l7 + "%";
+    $("s5").style.left = l5 + "%"; $("s7").style.left = l7 + "%"; $("u7").style.width = u7 + "%";
+    $("r5").textContent = Math.max(0, l5 - U5) + "%"; $("r7").textContent = Math.max(0, l7 - u7) + "%";
+    $("ben-left").textContent = (100 - Math.max(U5, u7)) + "%";
+    $("ben-line").textContent = `Others stop at ${l5}% of 5-hour, ${l7}% of weekly`;
+    $("say").textContent = `Others, including people you give tokens to, stop at ${l5}% of each 5-hour window and ${l7}% of your week. You are never stopped.`;
+    // room to ask = smallest (limit - gifts) across quotas, in 5% steps
+    const room = Math.max(0, Math.floor(Math.min(l5 - GIVEN, l7 - GIVEN) / 5) * 5);
+    const tight = l7 - GIVEN <= l5 - GIVEN ? ["weekly", l7] : ["5-hour", l5];
+    for (const id of ["ask", "give"]) { const el = $(id); el.max = Math.max(5, room); if (+el.value > room) el.value = Math.max(5, room); el.disabled = room < 5; }
+    $("askmax").textContent = room < 5 ? `Not enough room to ask: Ben's ${tight[0]} limit (${tight[1]}%) is already given out.` : `Up to ${room}%: Ben's ${tight[0]} limit (${tight[1]}%) minus what he already gives (15% to Tomás).`;
+    const a = +$("ask").value, g = +$("give").value;
+    $("askv").textContent = a + "%"; $("askexp").textContent = `You'd get a ${a}% share of Claude1: ${a}% of every 5-hour window and ${a}% of the week, fresh at each reset.`;
+    $("inq").textContent = `Priya asks: can I get a ${a}% share of your Claude1?`;
+    $("givev").textContent = g + "%"; $("giveb").textContent = `Yes, give ${g}%`;
+    $("g5").textContent = (GIVEN + g) + "%"; $("g7").textContent = (GIVEN + g) + "%";
+    document.querySelector("#g5").parentElement.lastChild.textContent = ` of ${l5}%`;
+    document.querySelector("#g7").parentElement.lastChild.textContent = ` of ${l7}%`;
+    // receiver: gift paused when the account reaches Ben's weekly limit
+    const atLimit = u7 >= l7;
+    $("paused").hidden = !atLimit; $("rcv-first").hidden = atLimit;
+    $("paused").textContent = `Paused: Claude1 reached Ben's weekly limit (${l7}%). Your share is back in 6 days.`;
+    $("rb7").className = atLimit ? "warn" : "mine";
+    $("rcv-left").textContent = atLimit ? "0%" : "4%";
+  }
+  ["l5", "l7", "ask", "give", "wk"].forEach((id) => { $(id).addEventListener("input", upd); $(id).addEventListener("change", upd); });
+  upd();
+</script>
+</body>
+</html>

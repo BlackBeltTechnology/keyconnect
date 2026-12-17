@@ -1,0 +1,141 @@
+## MODIFIED Requirements
+
+### Requirement: Your queue
+"Your queue" SHALL show the order KeyConnect uses as numbered items: own accounts first, then gifts in approval order,
+then "Group's spare tokens". The user MUST be able to move any item up or down, including "Group's spare tokens" when the
+group allows it (share-requests "Members may move the spare tokens"); when it does not, "Group's spare tokens" stays last
+with no move buttons. Every move SHALL be saved at once, with no Save button. A newly connected own account MUST be
+placed right after the last own account in the current order; a newly approved gift right after the last gift, marked
+New.
+
+#### Scenario: Reorder
+- **WHEN** the user moves item 3 up
+- **THEN** it becomes number 2, the order is saved without a Save button, and the server uses it for the next request
+
+#### Scenario: Spare tokens moved first
+- **WHEN** the queue is "Own A, Gift from Ana, Group's spare tokens" in a group that allows moving them, and the user moves "Group's spare tokens" up twice
+- **THEN** the queue is "Group's spare tokens, Own A, Gift from Ana", and after the app is closed and opened again it is still in that order
+
+#### Scenario: Group does not allow moving the spare tokens
+- **WHEN** the realm admin turned off moving the spare tokens for the user's group
+- **THEN** "Group's spare tokens" is last and has no move buttons, and an order the user saved with it elsewhere is shown with it last
+
+#### Scenario: New gift placement
+- **WHEN** the queue is "Group's spare tokens, Own A, Gift from Ana" and a gift from Kenji is approved
+- **THEN** the queue becomes "Group's spare tokens, Own A, Gift from Ana, Gift from Kenji (New)"
+
+#### Scenario: New own account after a reorder
+- **WHEN** the queue is "Gift from Ana, Own A, Gift from Kenji, Group's spare tokens" and own account B is connected
+- **THEN** the queue becomes "Gift from Ana, Own A, Own B, Gift from Kenji, Group's spare tokens"
+
+#### Scenario: Move refused
+- **WHEN** the server refuses a move (for example the queue changed on another device)
+- **THEN** the app shows the server's order again and says "Your queue changed elsewhere. This is the current order."
+
+### Requirement: Sharing controls per account
+Expanding an own account SHALL show "Let my group use it", a "Don't let others go over" slider in 5% steps with the live
+sentence "Others can use your tokens until N% are used. The other M% stay yours unless you give away what you won't
+use.", "Give away what I won't use", the gifts given with Stop, and Disconnect. Each change SHALL be saved on its own,
+with no Save button (desktop-client "Settings save as you change them").
+
+#### Scenario: Move the slider
+- **WHEN** the user moves the slider to 70%
+- **THEN** the sentence reads "Others can use your tokens until 70% are used. The other 30% stay yours unless you give away what you won't use."
+
+#### Scenario: Save
+- **WHEN** the user turns on "Let my group use it" with the slider at 60%
+- **THEN** the setting is saved without a Save button and "Saved" shows next to the switch
+
+#### Scenario: Stop a gift
+- **WHEN** the user clicks Stop next to "Ana · 10% every week"
+- **THEN** the message "Ana no longer gets tokens from <account>" appears and the gift is removed
+
+### Requirement: Ask someone for tokens
+The Asks tab SHALL start with "Ask someone in <group>": other people's accounts in the user's group that are shared or
+can take gifts, each titled with the account name, subtitled with the owner's first name, with an "Ask" button, or a
+badge with the reason it cannot be asked ("Signed out" while the owner needs to sign in again, "Asked for N%" while an
+ask is open). Accounts the user asked most recently SHALL come first, newest ask first; accounts never asked follow,
+most room left first. The ask picker SHALL use the same order. The section head SHALL carry "+ Ask", which opens the ask
+picker. With no such account the section shows "Nobody in <group> is sharing yet." and "+ Ask" is hidden. The list is
+not on the Accounts tab.
+
+#### Scenario: Send an ask
+- **WHEN** the user clicks Ask on Kenji's account, sets 20% for 1 week and clicks Send
+- **THEN** the message "Sent. Kenji gets a notification." appears, the row shows "Asked for 20%" and moves to the top
+
+#### Scenario: Last asked first
+- **WHEN** the user asked Gabor's "Anthropic" yesterday and Robert's "Rob Claude Ceges" an hour ago, and never asked "Rob Claude Private", which has the most room left
+- **THEN** the list shows "Rob Claude Ceges", "Anthropic", then "Rob Claude Private"
+
+#### Scenario: Owner needs sign-in
+- **WHEN** the account owner's login has expired
+- **THEN** the row shows the badge "Signed out" and no Ask button
+
+#### Scenario: Nobody sharing
+- **WHEN** no other member of the group has an account that is shared or can take gifts
+- **THEN** the section shows "Nobody in team is sharing yet." and no "+ Ask"
+
+### Requirement: Account card name
+Each own account card SHALL show the account name as its title, under it the provider with its plan and the provider
+email ("Claude · Max · ben@example.com") with the provider's initial as logo, and a rename button ("Rename <name>") that
+turns the title into a text box: Enter or leaving the box saves, Escape cancels without hiding the popover, a refusal
+keeps the box open with the server's message. There is no Save button. Other people's accounts SHALL show the provider
+under the name, never the email.
+
+#### Scenario: Inline rename
+- **WHEN** Ben clicks "Rename Work", types " Home " and presses Enter
+- **THEN** the account is renamed "Home" and "Saved" shows next to the name
+
+#### Scenario: Rename saved on leaving the box
+- **WHEN** Ben types "Home" in the rename box and clicks elsewhere in the popover
+- **THEN** the account is renamed "Home"
+
+### Requirement: Plan fee in the account settings
+The expanded card of a subscription account SHALL offer "Plan fee per month (optional)". When the fee comes from the plan
+the field is empty, its placeholder is the detected price and its hint "From your <plan> plan. Enter what you pay if it
+differs."; an owner's fee shows with "Set by you. Clear it to use the plan's price.". The fee SHALL be saved when the user
+leaves the field or presses Enter; clearing it returns to the plan's price.
+
+#### Scenario: Plan fee
+- **WHEN** Ben's Claude Max card shows the plan fee placeholder 100.00, he types 80 and leaves the field
+- **THEN** the fee is $80, "Saved" shows next to the field, and Metrics show "for $80.00 fee"
+
+### Requirement: Device label at sign-in
+At sign-in the app SHALL send a device label, by default the computer name the OS shows to the user, which the user can
+edit in Settings. The Settings field SHALL show the current label as its text (not as a greyed placeholder) on the normal
+field background, and SHALL save it 1 second after the user stops typing or when they leave the field. The server shows
+it in the web client's devices list. The label has 1 to 64 characters; an empty label falls back to the OS computer name.
+An edit applies at the next sign-in.
+
+#### Scenario: Default label shown as text
+- **WHEN** the user opens Settings on a computer named "Botond's MacBook Pro" and never changed the label
+- **THEN** the Device name field holds "Botond's MacBook Pro" as editable text, not as a placeholder
+
+#### Scenario: Default label
+- **WHEN** the app signs in on a computer named "work-laptop"
+- **THEN** the web client's devices list shows "work-laptop" for that session
+
+#### Scenario: Empty label
+- **WHEN** the user clears the device label in Settings and signs in again on "work-laptop"
+- **THEN** the devices list shows "work-laptop"
+
+#### Scenario: Edit applies at next sign-in
+- **WHEN** the user renames the label to "desk" while signed in
+- **THEN** "Saved" shows next to the field, and the devices list keeps the old label until the app signs in again, then shows "desk"
+
+## ADDED Requirements
+
+### Requirement: Settings save as you change them
+Every setting in the app SHALL be saved as the user changes it, with no Save button: a switch or slider when it is
+released, a text field when the user presses Enter or leaves it (the device name also 1 second after typing stops). A
+saved change SHALL show a quiet "Saved" next to the control for 2 seconds and no notification. A refused or failed save
+SHALL put the control back to the stored value and show the reason next to it. Closing the popover SHALL NOT lose a
+change that was already saved.
+
+#### Scenario: Failed save
+- **WHEN** the user moves the slider to 80% while the server is unreachable
+- **THEN** the slider returns to its stored value and "Couldn't save. Check your connection." shows next to it
+
+#### Scenario: Close right after a change
+- **WHEN** the user turns on "Give away what I won't use" and closes the popover at once
+- **THEN** opening the popover again shows the switch on

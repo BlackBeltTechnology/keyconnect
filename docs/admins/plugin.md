@@ -1,0 +1,271 @@
+# The KeyConnect plugin
+
+The **KeyConnect** workspace in the LiteLLM admin site is where realm admins see and change everything KeyConnect
+owns. It has eight pages in three sections, plus a link to the usage metrics.
+
+!!! note "New in this release"
+    The plugin is where you change KeyConnect data. LiteLLM's own Virtual Keys, Teams, Internal Users, Models, Access
+    Groups and Budgets pages stay visible, but saving there is refused. See [LiteLLM and KeyConnect](litellm.md).
+
+| Section | Pages |
+|---|---|
+| **Setup** | [Groups](#groups), [Models](#models), [Accounts and providers](#accounts-and-providers) |
+| **People and access** | [People](#people), [Keys](#keys) |
+| **Operations** | [Requests](#requests), [Health](#health), [Audit log](#audit-log) |
+
+**Usage** is a link in the sidebar. It opens the web client's metrics in a new tab (see [Usage](#usage)).
+
+Your name and role appear at the foot of the plugin's sidebar once LiteLLM's sign-in has been checked.
+
+Every change you make in the plugin is written to the [audit log](#audit-log) with your name and the source "LiteLLM
+plugin". Writes are limited to 60 per admin per minute.
+
+The realm admin does not edit the order in which shared accounts are tried. Each group admin sets that in the web
+client, under **My group > Spare order**. The Groups page shows the current order and can reset it to the default.
+See [For group admins](../group-admins/index.md#spare-order).
+
+---
+
+## Setup
+
+### Groups
+
+The sharing rules for each group and who runs it. Choose a group from the list on the left, which shows each group's
+member count and group admin (on a narrow screen, pick it from the menu at the top). Rules are stored in KeyConnect,
+on the group.
+
+**New group.** Creates a group with no members. Its name must be unique: a second group named the same is refused
+with "A group named <name> already exists". LiteLLM gets a team for it within 10 seconds.
+
+**Rename.** Keeps the members, accounts, keys, gifts, queue, usage history and the LiteLLM team. Only the name changes.
+
+**Delete.** Opens a confirmation that lists the group's members and accounts. Members lose this group as their home or
+ask-only group, and their keys and accounts are moved or paused as the confirmation says. Nothing changes until you
+confirm.
+
+![Groups](../assets/screens/plugin-groups.png){ loading=lazy }
+
+**Sharing limits.** The outer limits. Owners and group admins can only choose values inside them.
+
+| Setting | Meaning |
+|---|---|
+| **Highest share** | The most any owner can share an account up to. |
+| **Highest share for Claude accounts** | The same, for Claude accounts only. |
+| **Biggest gift** | The largest gift one person can give another. |
+| **Safety margin for leftovers** | Safety added to the owner's pace before leftovers are given away. |
+| **Asks expire after** | Days before an unanswered ask lapses. |
+
+**Whose quota is used first.** The page states the group's current order as one sentence, for example "Now: Expiring
+tokens first (the default)". It does not show an order editor: the group admin sets the order. You can:
+
+- Tick the **Options the group admin may use**: **Resets first**, **Most room left**, **Plan type**, **Provider**,
+  **Biggest plan** and **Try first**. An unticked option is locked for the group.
+- Select **Reset the group's order to the default**.
+
+If the group's order uses an option, you cannot untick it. Reset the order first.
+
+**Group admins.** Lists the group's group admins. Only people whose home group is this group can be its group admin.
+
+- To appoint one, choose a member and select **Appoint**.
+- To remove the role, select **Remove** next to their name.
+
+**Members.** Lists the people whose home group this is. To move people, use the **People** page.
+
+**Invite links.** The links that group admins create for their group are listed here too. Select **Revoke** to end a
+link at once. The revoke is audited.
+
+**To save:** after any change, a bar appears at the bottom with **Discard** and **Save**.
+
+!!! warning "Lowering a bound"
+    If a lower bound would cut someone's existing limit or gift, KeyConnect lists every change it will make in a dialog.
+    Select **Save and clamp** to apply them. The people affected are notified, and every clamp is audited.
+
+### Models
+
+The models people can call, with their context size and the groups that can use each. A group can use a model when one
+of its active accounts serves it. Connect or pause accounts to change that.
+
+![Models](../assets/screens/plugin-models.png){ loading=lazy }
+
+**Short names** are alternative names for a model, for example `opus`. To add one:
+
+1. Enter the short name and choose the model it points to.
+2. Select **Add**.
+
+To remove a short name, select **Remove** next to it. A short name can only point to a model of the same provider. The
+page refuses a change that would switch provider.
+
+The page also shows where the price and limit data came from and when it was last updated.
+
+---
+
+## People and access
+
+### People
+
+Everyone in KeyConnect, with their home group and any groups they can ask in. Search by name, email or group.
+
+**Add people** has two ways:
+
+- **One person.** Enter their name, email and home group (and tick **Group admin** if they run it). KeyConnect shows a
+  temporary password once: send it with the email. They sign in at once and choose their own password the first time.
+- **Invite link.** Pick the group, how long it lasts and how many people can use it. Share the link (shown once); each
+  person makes their own account and joins that group.
+
+If someone loses their password, open them and select **Set a temporary password**. After the first sign-in, names,
+emails and passwords are the person's own, in Keycloak's account pages.
+
+![People](../assets/screens/plugin-people.png){ loading=lazy }
+
+Select a name to open a drawer. It has these controls:
+
+- **Home group** selects the one group the person belongs to. Changing it asks for confirmation and lists the effects
+  (for example "Her 2 gifts end, her keys and her Claude Max move to data"). Nothing changes before you confirm.
+- **Can also ask in** lists the ask-only groups as chips. Select **+** to add any other group (one at a time, as many as you like), or **×** on a chip to remove it.
+- **Roles** has two switches: **Realm admin** and **Group admin of <home group>**. The last realm admin cannot remove
+  their own role; the plugin answers "Appoint another admin first".
+- **Suspend access** blocks the person's keys within 60 seconds, pauses their own accounts, ends their gifts and asks,
+  and signs them out. The drawer then shows "Suspended" with **Restore**. Restoring unblocks keys and resumes accounts;
+  ended gifts and asks stay ended. A suspended person who signs in sees "Your access is suspended".
+
+The drawer also shows the person's keys, accounts and gifts, and two buttons that act on everything they own:
+
+- **Revoke all keys (n)** stops every key of that person, on every server. Use it for a stolen laptop.
+- **Pause all accounts (n)** stops routing to every account that person owns.
+
+Each action asks you to confirm. Changes with effects list those effects first. The person is notified and every
+change is audited.
+
+![A person drawer with Revoke all keys and Pause all accounts](../assets/screens/plugin-person.png){ loading=lazy }
+
+### Keys
+
+Every API key people use. People create their own keys in the web workspace; here you can only revoke one. Secrets
+are never shown.
+
+![Keys](../assets/screens/plugin-keys.png){ loading=lazy }
+
+**To revoke a key** (for example, for a lost laptop):
+
+1. Search by person, key name or group.
+2. Select **Revoke** and confirm.
+
+The key stops working at once on every server, the owner is notified, and the revoke is audited. It cannot be
+restored; the owner creates a new key. To revoke all keys of one person, use the **Revoke all keys** button in
+[People](#people).
+
+!!! info "Suspended keys"
+    "Suspended" is automatic: a person's keys are suspended while they belong to more than one group, and work again
+    once that is fixed. You cannot suspend a key by hand.
+
+---
+
+## Operations
+
+### Accounts and providers
+
+Every connected account, in every group, grouped by provider (Claude, ChatGPT, DeepSeek and so on). Each provider
+shows its account count, its state, its error rate and how long its slowest 5% of requests take over the last hour.
+Credentials and provider emails are never shown.
+
+Each provider starts collapsed, showing only that summary line and its **Pause** button. A provider with an account that
+needs attention (paused, or failing to refresh its sign-in) says so on that line, for example "1 needs attention". Click a
+provider's name to open it, or use **Expand all** and **Collapse all**.
+
+![Accounts and providers](../assets/screens/plugin-pool.png){ loading=lazy }
+
+Each account shows its owner (or **Shared with all groups**), its group and its status. The last column depends on the
+kind of account:
+
+- **Subscription accounts** show the limit that runs out first, for example "5-hour window 62% used".
+- **API keys** show the price per 1M tokens and the spend this week, for example "$0.27 / $1.10 per 1M tokens, $14 this
+  week".
+
+Filter by **Group**, **Provider** and **Status**. Select an account to see every limit window.
+
+![Account details](../assets/screens/plugin-pool-details.png){ loading=lazy }
+
+**To pause an account for everyone:**
+
+1. Select the account.
+2. Select **Pause for everyone** and confirm.
+
+KeyConnect stops routing to it at once, including for its owner, who sees "Paused by an admin". Active gifts on it
+are skipped, not ended. Select **Resume** to undo.
+
+**To pause a provider for everyone** (for example during an outage), select **Pause** next to the provider, then
+confirm. No new request goes to any account of that provider. Its owners see "Paused". Conversations already running on
+it move to other accounts and keep their thinking signatures. Select **Resume** to undo.
+
+**Shared providers.** Select **Add shared provider** to offer an API key to all groups. Each group can use it after its
+own accounts and its group's spare tokens, up to a per-group cap. Only API keys can be shared. A subscription login
+cannot be shared.
+
+**Gifts** are listed below the accounts: a share of someone's account given to one person, renewed every period.
+**Used** shows how much has gone. To end a gift given by mistake, select **End gift** and confirm. Both people are
+notified.
+
+### Requests
+
+Every request in the last 7 days that moved to another account or was refused. Counts show requests **moved**,
+**refused** and **lost**. A lost request must always be 0.
+
+![Requests page](../assets/screens/plugin-requests.png){ loading=lazy }
+
+Search by **Person or group**. Use the **Show** filter to see only moved or only refused requests.
+
+| Column | Meaning |
+|---|---|
+| **When** | When the request happened. |
+| **Person** | Who made the request. |
+| **What happened** | For example "Refused: every Claude account at its limit for others". |
+| **Result** | **Moved** (answered by another account) or **Refused**. For a refusal, the page shows when the person can retry. |
+
+### Health
+
+Is everything up? Check here first when people report errors.
+
+![Health](../assets/screens/plugin-health.png){ loading=lazy }
+
+The page is one list of checks: LiteLLM, keyconnect-api, Keycloak, Postgres, Redis, the membership sync, the last
+reconcile, running versions, router settings and edits refused on LiteLLM's own pages. Each row says **Healthy** or
+**Issue**, with a one-line reason.
+
+- Checks with an issue are listed first and open. Select a row to see its diagnostics.
+- Diagnostics show a status code (for example `unreachable` or `timeout`), latency, the last success and a correlation
+  id. Raw error text and connection details are never shown here; they go to the server log.
+- **Router settings** come from the server configuration. The page shows them read-only; change them in git.
+- **Edits refused on LiteLLM's pages** lists every save refused on LiteLLM's pages, with the admin's name, the request
+  and the LiteLLM page.
+
+Checks run every 30 seconds. **Refresh failing** on an account means its sign-in expired: its owner must reconnect it
+in the desktop app.
+
+### Audit log
+
+Every change and every refused attempt, newest first: keys, gifts, rules, memberships, group admin appointments,
+invite links, and corrections KeyConnect made on its own. Rows are kept for a year and cannot be edited.
+
+![Audit log](../assets/screens/plugin-audit.png){ loading=lazy }
+
+Each row shows when, who and through which surface ("via LiteLLM plugin", "via web", "via desktop"), what changed, and
+the old and new values. A refused attempt shows a **Refused** badge. For example, a group admin who tries to revoke an
+invite link of another group is logged as refused. "reconcile" and "sync" are KeyConnect putting things back or applying
+rules.
+
+Filter by **Group**, **Source**, **Outcome** (**Done** or **Refused**) and **Time**, or search for a person, account or
+action.
+
+---
+
+## Usage
+
+**Usage** in the sidebar opens the web client's metrics with scope **All groups** in a new tab, signed in with the same
+Keycloak session. The figures live there, so this plugin does not duplicate them.
+
+## Related
+
+- [For admins](index.md)
+- [LiteLLM and KeyConnect](litellm.md)
+- [For group admins](../group-admins/index.md)
+- [Deploy and operate](../deploy.md)
