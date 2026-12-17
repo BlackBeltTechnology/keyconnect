@@ -8,6 +8,7 @@ their user row (history) stays. People is read with `kpi.queries.people` inside 
 import json
 
 import httpx
+import kcmembership as members
 import pytest
 from kcstack import wait_until
 from test_sync_events import admin_client, full_sync, new_group, new_user
@@ -53,7 +54,7 @@ def read(gid: str, uid: str, op: str = "read") -> dict:
 
 def test_never_signed_in_member_listed_and_removed(kcadm):
     gid, uid = new_group(kcadm, "team"), new_user(kcadm, "bob")
-    kcadm.put(f"/users/{uid}/groups/{gid}").raise_for_status()
+    members.join(uid, gid)
     assert wait_until(lambda: uid in read(gid, uid)["people"], timeout=15)
     facts = read(gid, uid)
     name = kcadm.get(f"/users/{uid}").json()["username"]
@@ -61,7 +62,7 @@ def test_never_signed_in_member_listed_and_removed(kcadm):
     assert facts["user"] == [f"{name}@sync.invalid", gid] and facts["memberships"] == [gid]
     assert facts["keys"] == 0  # mirrored only: no key, nothing in LiteLLM
 
-    kcadm.delete(f"/users/{uid}/groups/{gid}").raise_for_status()
+    members.leave(uid, gid)
     assert wait_until(lambda: uid not in read(gid, uid)["people"], timeout=15)
     facts = read(gid, uid)
     assert facts["user"] == [f"{name}@sync.invalid", None] and facts["memberships"] == []
@@ -69,7 +70,7 @@ def test_never_signed_in_member_listed_and_removed(kcadm):
 
 def test_backstop_sync_mirrors_member_the_events_missed(kcadm):
     gid, uid = new_group(kcadm, "team"), new_user(kcadm, "cy")
-    kcadm.put(f"/users/{uid}/groups/{gid}").raise_for_status()
+    members.join(uid, gid)
     assert wait_until(lambda: uid in read(gid, uid)["people"], timeout=15)
     read(gid, uid, "forget")
     assert uid not in read(gid, uid)["people"]

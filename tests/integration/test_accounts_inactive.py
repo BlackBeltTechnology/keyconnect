@@ -12,6 +12,7 @@ import time
 import uuid
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcstack import LITELLM, PROXY, REDIS_KC_PORT, wait_until
@@ -126,15 +127,15 @@ def test_6_50_admin_disable_stops_pinned_gift_and_asks(keycloak, fo, fake, keys,
 
 
 def test_6_29_disabled_owner_re_enabled(keycloak, fo, fake, keys):
-    """E225: Ana disabled while "Claude Pro" gives Tomás 10%; enabled again: the account is routable for Ana;
+    """E225: Ana suspended while "Claude Pro" gives Tomás 10%; restored: the account is routable for Ana;
     Tomás's gift stays ended and is not in his queue."""
     ana, tomas = people(keycloak, new_group(keycloak, "acc-in"), "Ana", "Tomas")
     aid = _connect(fo, ana)
     gift = _gift(ana, tomas, aid, 10)
     assert any(i.get("gift_id") == gift for i in _queue(tomas))
-    keycloak.put(f"/users/{ana.id}", json={"enabled": False}).raise_for_status()
+    members.suspend(ana.id)
     assert wait_until(lambda: _state(aid)["status"] == "paused", timeout=30), _state(aid)
-    keycloak.put(f"/users/{ana.id}", json={"enabled": True}).raise_for_status()
+    members.restore(ana.id)
     assert wait_until(lambda: _state(aid)["status"] == "active", timeout=30), _state(aid)
     from test_websec_bff import desktop_token
 

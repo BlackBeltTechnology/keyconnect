@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+import kcmembership as members
 import pytest
 from kcstack import COMPOSE, LITELLM, PROXY, ROOT, api_replicas, wait_until
 from test_sync_admin import _admin_role, _clear_admins, _litellm_user, rkc  # noqa: F401 (fixture)
@@ -139,7 +140,7 @@ def test_freed_seat_goes_to_the_sixth_only_after_the_delete(kc, rkc, six_admins,
     b6, _uid6 = six_admins[5]
     subprocess.run([*COMPOSE, "pause", "litellm", "litellm-b"], cwd=ROOT, check=True, capture_output=True)
     try:
-        kc.request("DELETE", f"/users/{uid2}/role-mappings/realm", json=[_admin_role(kc)]).raise_for_status()
+        members.drop_admin(uid2)
         assert wait_until(lambda: rkc.hget(f"kc:user:{uid2}", "is_admin") == "0", timeout=10)
         r = b6.go("GET", f"{GW}/ui/")
         assert r.status_code == 403 and "LiteLLM admin seats are full" in r.text

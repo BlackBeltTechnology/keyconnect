@@ -101,3 +101,11 @@ async def test_suspension_ends_web_gate_and_desktop_sessions(ws, client, keycloa
     assert (await client.get("/api/web/me", headers=ws.web(sid))).status_code == 401
     r = await client.get("/api/app/me", headers=bearer(keycloak.access_token("u-ana", DESKTOP, sid="kcs-laptop")))
     assert r.status_code == 401
+
+
+async def test_gate_sign_in_creates_the_user_and_refuses_a_member(ws, client, keycloak, db):
+    """D3: the gate callback is an OIDC sign-in too: the record is created; without the admin role it answers 403."""
+    r = await gate_sign_in(ws, client, keycloak, sub="u-first", email="first@example.com", email_verified=True)
+    assert r.status_code == 403 and r.json()["error"]["message"] == "Admin sites are for KeyConnect admins only"
+    async with db() as s:
+        assert (await s.get(models.User, "u-first")).email == "first@example.com"

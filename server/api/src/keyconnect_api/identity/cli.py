@@ -18,6 +18,8 @@ import argparse
 import json
 from typing import Any
 
+from ..db.models import User
+from ..errors import Code, KeyConnectError
 from . import service, store
 from .membership import Actor
 
@@ -83,5 +85,7 @@ async def run(argv: list[str]) -> dict[str, Any]:
             return {"rules": await svc.set_rules(CLI, a.group, json.loads(a.rules))}
     if a.op in ("show", "home", "ask-add", "ask-remove", "grant", "revoke", "suspend", "restore"):
         async with svc.sessions() as s:
+            if await s.get(User, a.user) is None:
+                raise KeyConnectError(404, Code.NOT_FOUND, "Person not found")
             return {"user": a.user, **(await store.snapshot(s, a.user)).describe()}
     return {"ok": True}

@@ -1,5 +1,6 @@
 """L2 admin gate with the real realm: step-up to a second factor (enrolment for unenrolled admins), the
-host-scoped gate session, forward_auth admitting an admin to `kcadmin.<domain>` and refusing a member.
+host-scoped gate session, forward_auth admitting an admin to `gateway.<domain>` and refusing a member (the only
+admin host: keyconnect-owns-membership removed `kcadmin.<domain>`).
 
 Tasks 10.77 (X328), 5.10 (E198 enrol case), 10.48 (E3006 password-only refused), 10.17 (admitted half).
 """
@@ -14,13 +15,13 @@ import uuid
 from urllib.parse import urlsplit
 
 import httpx
+import kcmembership as members
 import pytest
 from kcstack import KEYCLOAK_ADMIN, PROXY, wait_until
 from test_websec_bff import reset_signin_limit
 
 U = urlsplit(PROXY)
 DOMAIN, PORT = U.hostname, U.port or 80
-KA = f"kcadmin.{DOMAIN}"
 GW = f"gateway.{DOMAIN}"
 REALM = "keyconnect"
 
@@ -35,7 +36,7 @@ def totp(raw_secret: str, at: float | None = None) -> str:
 
 
 class HostBrowser:
-    """A browser on one admin host (`gateway.`/`kcadmin.`, resolved to 127.0.0.1) plus the main host's /auth."""
+    """A browser on the admin host (`gateway.`, resolved to 127.0.0.1) plus the main host's /auth."""
 
     def __init__(self):
         self.http = httpx.Client(timeout=30, follow_redirects=False)
@@ -99,14 +100,13 @@ def make_user(admin_api, admin: bool) -> tuple[str, str, str]:
     r.raise_for_status()
     uid = r.headers["Location"].rsplit("/", 1)[1]
     if admin:
-        role = admin_api.get("/roles/keyconnect-admin").json()
-        admin_api.post(f"/users/{uid}/role-mappings/realm", json=[role]).raise_for_status()
+        members.grant(uid)
     return uid, name, password
 
 
 def start_gate(b: HostBrowser, username: str, password: str, url: str = "") -> httpx.Response:
     """Opens the admin host, follows to Keycloak, submits the password; returns Keycloak's next answer."""
-    r = b.go("GET", url or f"http://{KA}:{PORT}/auth/admin/{REALM}/console/")
+    r = b.go("GET", url or f"http://{GW}:{PORT}/ui/")
     assert r.status_code == 302 and "/api/web/auth/gate/login" in r.headers["location"]
     r = b.go("GET", r.headers["location"])
     assert r.status_code == 302 and "acr_values=mfa" in r.headers["location"]
@@ -135,7 +135,8 @@ def test_unenrolled_admin_enrols_then_gets_the_admin_site(admin_api):
     cb = b.go("GET", done.headers["location"])
     assert cb.status_code == 302, cb.text
     assert "__Host-kc-gate" in b.jar
-    assert wait_until(lambda: b.go("GET", f"http://{KA}:{PORT}/auth/admin/{REALM}/console/").status_code == 200, 15)
+    _seat(_uid)
+    assert wait_until(lambda: b.go("GET", f"http://{GW}:{PORT}/key/list").status_code == 200, 15)
 
 
 def test_member_is_refused_by_the_gate(admin_api):
@@ -147,19 +148,17 @@ def test_member_is_refused_by_the_gate(admin_api):
     assert cb.status_code == 403 and "__Host-kc-gate" not in b.jar
 
 
-def test_group_admin_role_exists_and_the_gate_refuses_a_group_admin(admin_api):
-    """Change group-admins-and-admin-plugin 3.1 (identity "Group admin in the Keycloak console", "Fresh realm holds
-    the role"): the imported role has no composites; `kc-sessions` keeps only manage-users/view-users (D3); a group
-    admin with a second factor gets no admin session."""
-    role = admin_api.get("/roles/keyconnect-group-admin").json()
-    assert role["composite"] is False
+def test_kc_sessions_keeps_only_user_rights_and_the_gate_refuses_a_group_admin(admin_api):
+    """keyconnect-owns-membership D6: `kc-sessions` keeps only manage-users/view-users; a KeyConnect group admin with a
+    second factor gets no admin session (the gate needs `keyconnect-admin`)."""
     client = admin_api.get("/clients", params={"clientId": "kc-sessions"}).json()[0]
     sa = admin_api.get(f"/clients/{client['id']}/service-account-user").json()
     rm = admin_api.get("/clients", params={"clientId": "realm-management"}).json()[0]
     granted = admin_api.get(f"/users/{sa['id']}/role-mappings/clients/{rm['id']}").json()
     assert {r["name"] for r in granted} == {"manage-users", "view-users"}
     uid, name, password = make_user(admin_api, admin=False)
-    admin_api.post(f"/users/{uid}/role-mappings/realm", json=[role]).raise_for_status()
+    members.home(uid, members.group(f"gate-{uid[:6]}"))
+    members.grant(uid, members.GROUP_ADMIN)
     b = HostBrowser()
     done = enrol_totp(b, start_gate(b, name, password))
     cb = b.go("GET", done.headers["location"])
@@ -200,21 +199,25 @@ asyncio.run(main())
 """
 
 
-def test_keyconnect_owned_writes_refused_through_the_real_edge(admin_api):
-    """Change group-admins-and-admin-plugin D10/D11 through the stack's edge: a seated admin with a gate session
-    reads LiteLLM's keys, but a key write, an access group write, and a UI-settings write are
-    refused by the gate (403 from keyconnect-api) and never reach LiteLLM; the admin pause path stays open."""
+def _seat(uid: str) -> None:
     import subprocess
 
     from kcstack import COMPOSE
 
+    seat = [*COMPOSE, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-c", SEAT, uid]
+    ok = lambda: subprocess.run(seat, check=False, capture_output=True, text=True).stdout.strip() == "ok"  # noqa: E731
+    assert wait_until(ok, 30)
+
+
+def test_keyconnect_owned_writes_refused_through_the_real_edge(admin_api):
+    """Change group-admins-and-admin-plugin D10/D11 through the stack's edge: a seated admin with a gate session
+    reads LiteLLM's keys, but a key write, an access group write, and a UI-settings write are
+    refused by the gate (403 from keyconnect-api) and never reach LiteLLM; the admin pause path stays open."""
     uid, name, password = make_user(admin_api, admin=True)
     b = HostBrowser()
     cb = b.go("GET", enrol_totp(b, start_gate(b, name, password, url=f"http://{GW}:{PORT}/ui/")).headers["location"])
     assert cb.status_code == 302 and "__Host-kc-gate" in b.jar
-    seat = [*COMPOSE, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-c", SEAT, uid]
-    ok = lambda: subprocess.run(seat, check=False, capture_output=True, text=True).stdout.strip() == "ok"  # noqa: E731
-    assert wait_until(ok, 30)
+    _seat(uid)
     assert wait_until(lambda: b.go("GET", f"http://{GW}:{PORT}/key/list").status_code != 403, 15)  # seated: reads pass
     for method, path in (
         ("POST", "/key/generate"),
