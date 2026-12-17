@@ -19,7 +19,7 @@ import pytest
 from kcstack import COMPOSE, KEYCLOAK_ADMIN, PROXY, ROOT
 
 REALM = "keyconnect"
-CLIENTS = ("kc-web", "kc-desktop", "kc-gate", "litellm-admin", "kc-sync")
+CLIENTS = ("kc-web", "kc-desktop", "kc-gate", "litellm-admin", "kc-sessions")
 
 
 @pytest.fixture(scope="module")
@@ -83,12 +83,20 @@ def test_realm_password_policy_is_enforced(kc):
         assert r.status_code == 400, (weak, r.status_code, r.text)
 
 
-def test_admin_role_is_realm_management_composite(kc):
-    """Fresh realm holds the composite role (identity)."""
-    composites = kc.get("/roles/keyconnect-admin/composites").json()
-    names = {r["name"] for r in composites if r.get("clientRole")}
-    assert {"manage-users", "view-users", "query-groups"} <= names
-    assert not names & {"manage-realm", "realm-admin", "manage-clients"}
+def test_keycloak_holds_no_keyconnect_roles_and_sign_up_is_on(kc):
+    """keyconnect-owns-membership 3.3: no `keyconnect-admin`/`keyconnect-group-admin` role, no `kc-sync`, sign-up
+    with verified email and SMTP configured; `kc-sessions` keeps manage-users + view-users only."""
+    assert kc.get("/roles/keyconnect-admin").status_code == 404
+    assert kc.get("/roles/keyconnect-group-admin").status_code == 404
+    assert kc.get("/clients", params={"clientId": "kc-sync"}).json() == []
+    realm = kc.get("").json()
+    assert realm["registrationAllowed"] is True and realm["verifyEmail"] is True
+    assert realm["smtpServer"]["host"] and realm["smtpServer"]["from"]
+    assert "keyconnect-events" not in realm.get("eventsListeners", [])
+    sa = kc.get(f"/clients/{_client(kc, 'kc-sessions')['id']}/service-account-user").json()
+    rm = _client(kc, "realm-management")["id"]
+    roles = {r["name"] for r in kc.get(f"/users/{sa['id']}/role-mappings/clients/{rm}").json()}
+    assert roles == {"manage-users", "view-users"}
 
 
 def test_clients_exist_without_password_grant(kc):
@@ -98,15 +106,6 @@ def test_clients_exist_without_password_grant(kc):
         assert c.get("implicitFlowEnabled") is False, cid
     assert _client(kc, "kc-desktop")["publicClient"] is True
     assert _client(kc, "kc-web")["attributes"].get("pkce.code.challenge.method") == "S256"
-    assert _client(kc, "kc-sync")["serviceAccountsEnabled"] is True
-
-
-def test_sync_service_account_reads_only(kc):
-    sa = kc.get(f"/clients/{_client(kc, 'kc-sync')['id']}/service-account-user").json()
-    rm = _client(kc, "realm-management")["id"]
-    roles = {r["name"] for r in kc.get(f"/users/{sa['id']}/role-mappings/clients/{rm}").json()}
-    assert {"view-users", "query-groups"} <= roles
-    assert not any(r.startswith("manage-") for r in roles)
 
 
 @pytest.mark.parametrize("client_id", CLIENTS[:4])
@@ -147,7 +146,7 @@ def _desktop_access_token(kc: httpx.Client) -> dict:
         json={
             "username": name,
             "enabled": True,
-            "email": f"{name}@test.invalid",
+            "email": f"{name}@example.com",
             "emailVerified": True,
             "firstName": "Ana",
             "lastName": "Test",
@@ -202,7 +201,7 @@ def test_desktop_access_token_carries_sub(kc):
         assert {"basic", "profile", "email", "roles"} <= set(_client(kc, cid)["defaultClientScopes"]), cid
     claims = _desktop_access_token(kc)
     assert claims.get("sub") and claims["azp"] == "kc-desktop"
-    assert claims.get("email", "").endswith("@test.invalid")
+    assert claims.get("email", "").endswith("@example.com")
 
 
 # --- Passkeys (main sign-in) and realm-sync: the shipped realm file applied to a running realm ---
@@ -274,7 +273,7 @@ def test_realm_sync_updates_an_existing_realm_and_keeps_its_users(stack):
         json={
             "username": name,
             "enabled": True,
-            "email": f"{name}@test.invalid",
+            "email": f"{name}@example.com",
             "firstName": "Ana",
             "lastName": "Test",
             "credentials": [{"type": "password", "value": "pw-Realm-sync-1", "temporary": False}],
@@ -284,7 +283,7 @@ def test_realm_sync_updates_an_existing_realm_and_keeps_its_users(stack):
     uid = made.headers["Location"].rsplit("/", 1)[1]
     kc.post("/groups", json={"name": f"{name}-team"}).raise_for_status()
     gid = kc.get("/groups", params={"search": f"{name}-team", "exact": "true"}).json()[0]["id"]
-    kc.put(f"/users/{uid}/groups/{gid}").raise_for_status()
+    kc.put(f"/users/{uid}/groups/{gid}").raise_for_status()  # a Keycloak group (KeyConnect ignores it)
     # the realm as an older release left it: passkeys off, no level 2 passkey step, another file's checksum
     realm = kc.get("").json()
     realm["attributes"][CHECKSUM] = "an-older-realm-file"

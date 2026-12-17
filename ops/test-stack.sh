@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 root=$(pwd)
 if [ "$1" = env ]; then
   n=$2; o=$((n * 10))
-  echo "export COMPOSE_PROJECT_NAME=keyconnect-s$n KEYCONNECT_HTTP_PORT=$((8480 + o)) KC_PORT_LITELLM_A=$((14000 + o)) KC_PORT_LITELLM_B=$((14001 + o)) KC_PORT_API=$((18000 + o)) KC_PORT_API_B=$((18001 + o)) KC_PORT_REDIS_KC=$((16379 + o)) KC_PORT_KEYCLOAK=$((18081 + o)) KC_PORT_FAKE=$((19000 + o)) KC_KEYCLOAK_ADMIN_URL=http://127.0.0.1:$((18081 + o))/auth KC_IMAGE_TAG=s$n KC_STACK_COMPOSE_DIR=$root/.kc-stack/keyconnect-s$n"
+  echo "export COMPOSE_PROJECT_NAME=keyconnect-s$n KEYCONNECT_HTTP_PORT=$((8480 + o)) KC_PORT_LITELLM_A=$((14000 + o)) KC_PORT_LITELLM_B=$((14001 + o)) KC_PORT_API=$((18000 + o)) KC_PORT_API_B=$((18001 + o)) KC_PORT_REDIS_KC=$((16379 + o)) KC_PORT_KEYCLOAK=$((18081 + o)) KC_PORT_FAKE=$((19000 + o)) KC_PORT_MAIL=$((18025 + o)) KC_KEYCLOAK_ADMIN_URL=http://127.0.0.1:$((18081 + o))/auth KC_IMAGE_TAG=s$n KC_STACK_COMPOSE_DIR=$root/.kc-stack/keyconnect-s$n"
   exit 0
 fi
 n=$1; shift

@@ -14,6 +14,7 @@ import uuid
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcstack import COMPOSE, KEYCLOAK_ADMIN, PROXY, REDIS_KC_PORT, ROOT, wait_until
@@ -94,7 +95,7 @@ def make_user(stack, groups):
         )
         r.raise_for_status()
         uid = r.headers["Location"].rsplit("/", 1)[1]
-        kc_admin.put(f"/users/{uid}/groups/{groups[group]}").raise_for_status()
+        members.join(uid, groups[group])
         return {"id": uid, "username": name, "password": password}
 
     return make

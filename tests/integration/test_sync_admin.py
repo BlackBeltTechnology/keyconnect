@@ -9,6 +9,7 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcstack import COMPOSE, REDIS_KC_PORT, ROOT, wait_until
@@ -115,7 +116,7 @@ def test_admin_unblock_of_suspended_key_is_reverted(kc, rkc, litellm_admin):
     full_sync()
     uid = _member(kc, rkc, "ana", gid)
     created = route("create", uid, "laptop")["body"]
-    kc.delete(f"/users/{uid}/groups/{gid}").raise_for_status()
+    members.leave(uid, gid)
     assert wait_until(lambda: mirror_group(rkc, uid)[0] == "none", timeout=10)
     assert wait_until(lambda: models_status(created["secret"], "a") == 401, timeout=70)
     litellm_admin["a"].post("/key/unblock", json={"key": created["secret"]}).raise_for_status()

@@ -9,6 +9,7 @@ import time
 import uuid
 
 import httpx
+import kcmembership as members
 from kcstack import PROXY, wait_until
 from test_websec_bff import Browser, admin, desktop_token, group  # noqa: F401 (fixtures)
 
@@ -32,7 +33,7 @@ def new_user(admin, gid: str) -> dict:  # noqa: F811
     )
     r.raise_for_status()
     uid = r.headers["Location"].rsplit("/", 1)[1]
-    admin.put(f"/users/{uid}/groups/{gid}").raise_for_status()
+    members.join(uid, gid)
     return {"id": uid, "username": name, "password": password}
 
 
@@ -105,8 +106,8 @@ def test_twenty_streams_close_after_their_change(admin, group):  # noqa: F811
     try:
         for i, (u, h) in enumerate(zip(users, heads, strict=True)):
             if i < 8:
-                admin.delete(f"/users/{u['id']}/groups/{group[0]}").raise_for_status()
-                admin.put(f"/users/{u['id']}/groups/{other}").raise_for_status()
+                members.leave(u['id'], group[0])
+                members.join(u['id'], other)
             elif i < 12:
                 admin.post(f"/users/{u['id']}/role-mappings/realm", json=[role]).raise_for_status()
             else:

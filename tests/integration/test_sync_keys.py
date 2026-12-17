@@ -11,10 +11,10 @@ import subprocess
 import time
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcstack import COMPOSE, LITELLM, REDIS_KC_PORT, ROOT, wait_until
-from keyconnect_api.identity.signature import HEADER, sign
 from test_gateway_models import API_B
 from test_sync_events import API, admin_client, full_sync, mirror_group, new_group, new_user
 
@@ -95,7 +95,7 @@ def models_status(secret: str, replica: str) -> int:
 
 def _member(kc, rkc, prefix: str, gid: str) -> str:
     uid = new_user(kc, prefix)
-    kc.put(f"/users/{uid}/groups/{gid}").raise_for_status()
+    members.join(uid, gid)
     assert wait_until(lambda: mirror_group(rkc, uid) == ("one", gid), timeout=10)
     return uid
 
@@ -150,7 +150,7 @@ def test_member_without_group_cannot_create_and_old_key_stops(kc, rkc, platform)
     """E314 (5.29) key half: removed from the group -> key rejected within 60 s, create 403."""
     uid = _member(kc, rkc, "adm", platform)
     created = route("create", uid, "ops")["body"]
-    kc.delete(f"/users/{uid}/groups/{platform}").raise_for_status()
+    members.leave(uid, platform)
     assert wait_until(lambda: mirror_group(rkc, uid)[0] == "none", timeout=10)
     assert wait_until(lambda: models_status(created["secret"], "a") == 401, timeout=70)
     assert route("create", uid, "ops2") == {"status": 403, "code": "keyconnect_group_required"}
@@ -199,7 +199,8 @@ def test_key_is_one_team_key_without_litellm_user(kc, rkc, platform, litellm_adm
 
 
 def test_group_rename_keeps_one_team(kc, litellm_admin):
-    """E304 (5.19): rename + two full syncs -> still exactly 1 team for the group id, same team, new alias."""
+    """E304 (5.19): rename in KeyConnect + two reconciles -> still exactly 1 team for the group id, same team, new
+    alias."""
     gid = new_group(kc, "platform")
     full_sync()
 
@@ -213,7 +214,7 @@ def test_group_rename_keeps_one_team(kc, litellm_admin):
     before = teams()
     assert len(before) == 1
     new_name = f"core-{gid[:6]}"
-    kc.put(f"/groups/{gid}", json={"name": new_name}).raise_for_status()
+    members.rename(gid, new_name)
     full_sync()
     full_sync()
     after = teams()
@@ -233,79 +234,50 @@ def _team_of(litellm_admin, gid: str) -> str:
     return next(t["team_id"] for t in teams if (t.get("metadata") or {}).get("kc_group_id") == gid)
 
 
-def _event(stack, uid: str, gid: str) -> None:
-    body = json.dumps(
-        {"type": "group_membership", "realm": "keyconnect", "time_ms": 1, "user_id": uid, "group_id": gid}
-    )
-    sig = sign(stack["KEYCONNECT_EVENTS_HMAC_SECRET"].encode(), body.encode())
-    r = httpx.post(
-        f"{API}/internal/keycloak-events", content=body, headers={"Content-Type": "application/json", HEADER: sig}
-    )
-    assert r.status_code == 202
-
-
-def test_out_of_order_events_end_in_the_last_group(stack, kc, rkc, litellm_admin):
-    """X303 (5.96): A->B->C with the B->C event before A->B -> Ana in C (Postgres, redis-kc), key in team C."""
+def test_moves_end_in_the_last_group(stack, kc, rkc, litellm_admin):
+    """A->B->C in quick succession -> Ana in C (Postgres, redis-kc), key in team C (each move applies in its own
+    request; there are no Keycloak events to arrive out of order any more)."""
     a, b, c = new_group(kc, "a"), new_group(kc, "b"), new_group(kc, "c")
     full_sync()
     uid = _member(kc, rkc, "ana", a)
     secret = route("create", uid, "laptop")["body"]["secret"]
-    kc.delete(f"/users/{uid}/groups/{a}").raise_for_status()
-    kc.put(f"/users/{uid}/groups/{b}").raise_for_status()
-    kc.delete(f"/users/{uid}/groups/{b}").raise_for_status()
-    kc.put(f"/users/{uid}/groups/{c}").raise_for_status()
-    _event(stack, uid, c)  # replayed late deliveries, newest first
-    _event(stack, uid, b)
-    assert wait_until(lambda: mirror_group(rkc, uid) == ("one", c), timeout=10)
-    time.sleep(2)
+    members.home(uid, b)
+    members.home(uid, c)
     assert mirror_group(rkc, uid) == ("one", c)
-    full_sync()
     assert _py(RESOLVE, uid) == c and mirror_group(rkc, uid) == ("one", c)
     info = litellm_admin["a"].get("/key/info", params={"key": secret}).json()["info"]
     assert info["team_id"] == _team_of(litellm_admin, c) and not info.get("blocked")
 
 
-def test_dropped_group_delete_event_applied_by_backstop(kc, rkc):
-    """X304 (5.97): api down while "research" is deleted -> after restart members 403, keys 401 (< 5 min)."""
-    gid = new_group(kc, "research")
-    full_sync()
-    uid = _member(kc, rkc, "cid", gid)
+def test_litellm_down_during_a_suspension_reconcile_blocks_the_key(kc, rkc, platform):
+    """membership "LiteLLM down during a suspension": the change stands and is refused at once from the records
+    (redis-kc says suspended), the key block is pending; the next reconcile blocks it on both replicas."""
+    boss = new_user(kc, "boss")
+    members.grant(boss)
+    uid = _member(kc, rkc, "bob", platform)
     secret = route("create", uid, "laptop")["body"]["secret"]
-    subprocess.run([*COMPOSE, "stop", "keyconnect-api"], cwd=ROOT, check=True, capture_output=True)
+    subprocess.run([*COMPOSE, "stop", "litellm", "litellm-b"], cwd=ROOT, check=True, capture_output=True, timeout=300)
     try:
-        kc.delete(f"/groups/{gid}").raise_for_status()  # the listener's call finds no api
+        assert members.suspend(uid)["status"] == "suspended"
+        assert rkc.hget(f"kc:user:{uid}", "enabled") == "0"
     finally:
         subprocess.run(
-            [*COMPOSE, "up", "-d", "--wait", "keyconnect-api"], cwd=ROOT, check=True, capture_output=True, timeout=600
+            [*COMPOSE, "up", "-d", "--wait", "litellm", "litellm-b"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            timeout=600,
         )
-    assert wait_until(lambda: mirror_group(rkc, uid)[0] == "none", timeout=300)
-    assert route("create", uid, "again") == {"status": 403, "code": "keyconnect_group_required"}
+    assert wait_until(lambda: _models_status_or_none(secret, "a") is not None, timeout=60, interval=1)
+    full_sync()  # the 5-minute reconcile, once
     assert wait_until(lambda: models_status(secret, "a") == 401 and models_status(secret, "b") == 401, timeout=70)
 
 
-def test_duplicate_signed_move_event_applies_once(stack, kc, rkc):
-    """X302 (5.95): the listener delivers the same signed move event twice -> one move, Ana gets 1
-    `membership.changed` notification, 1 audit move record."""
-    from test_kpi_stream import sql
-
-    a, b = new_group(kc, "a"), new_group(kc, "b")
-    full_sync()
-    uid = _member(kc, rkc, "ana", a)
-    kc.delete(f"/users/{uid}/groups/{a}").raise_for_status()
-    kc.put(f"/users/{uid}/groups/{b}").raise_for_status()
-    assert wait_until(lambda: mirror_group(rkc, uid) == ("one", b), timeout=10)
-    _event(stack, uid, b)
-    _event(stack, uid, b)
-    time.sleep(2)
-    notes = sql(
-        f"select count(*) from app_events where user_id = '{uid}' and type = 'membership.changed'"
-        f" and payload->>'group_id' = '{b}' and payload->>'group_state' = 'one'"
-    )
-    moves = sql(
-        f"select count(*) from audit_events where object_id = '{uid}' and action = 'membership.change'"
-        f" and after->>'group_id' = '{b}'"
-    )
-    assert (notes, moves) == ([["1"]], [["1"]])
+def _models_status_or_none(secret: str, replica: str) -> int | None:
+    try:
+        return models_status(secret, replica)
+    except httpx.TransportError:
+        return None
 
 
 NO_BUST = "from keyconnect_api.litellm_admin import keys as _k\nasync def _nobust(*a, **kw): pass\n_k.bust = _nobust\n"

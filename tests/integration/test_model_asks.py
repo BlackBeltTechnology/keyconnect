@@ -14,6 +14,7 @@ from collections import deque
 from dataclasses import dataclass
 
 import httpx
+import kcmembership as members
 import pytest
 from kcstack import wait_until
 from test_ask_across_teams import set_home
@@ -114,8 +115,8 @@ def cast(kc) -> dict[str, tuple[Person, Person]]:
     (zed,) = people(kc, data, "Zed")
     (olga,) = people(kc, platform, "Olga")
     set_home(kc, ana.id, path)
-    kc.put(f"/users/{ana.id}/groups/{design}").raise_for_status()
-    kc.put(f"/users/{olga.id}/groups/{design}").raise_for_status()
+    members.join(ana.id, design)
+    members.join(olga.id, design)
     time.sleep(2)
     assert wait_until(ana.in_group, timeout=20), "Ana keeps platform as home"
     assert wait_until(lambda: olga.req("GET", "/api/app/me").json().get("group_state") == "many", timeout=20)

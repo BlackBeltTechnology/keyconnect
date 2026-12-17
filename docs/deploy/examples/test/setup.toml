@@ -10,6 +10,7 @@ modules = [
   "../_shared/modules/redis",
   "../_shared/modules/redis-kc",
   "modules/fake-provider",
+  "modules/mailpit",
   "../_shared/modules/migrate",
   "../_shared/modules/model-map-init",
   "../_shared/modules/installers-init",
@@ -25,7 +26,9 @@ modules = [
 
 [settings]
 KEYCONNECT_FIRST_ADMIN_EMAIL = "admin@example.com"         # first verified sign-in with it becomes realm admin
-KEYCLOAK_SMTP_HOST = "smtp.example.com"                     # mail for sign-up email verification (required)
+KEYCLOAK_SMTP_HOST = "mailpit"                              # the test mail catcher (modules/mailpit)
+KEYCLOAK_SMTP_PORT = "1025"
+KEYCLOAK_SMTP_STARTTLS = "false"
 KEYCLOAK_SMTP_FROM = "keyconnect@example.com"
 KEYCONNECT_PUBLIC_URL = "http://localhost:8480"
 KEYCONNECT_COMPOSE_PROJECT = "keyconnect-s0"

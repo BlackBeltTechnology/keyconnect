@@ -9,6 +9,7 @@ import uuid
 from urllib.parse import urlsplit
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcstack import COMPOSE, KEYCLOAK_ADMIN, PROXY, REDIS_KC_PORT, wait_until
@@ -66,7 +67,7 @@ def make_user(stack):
         r.raise_for_status()
         uid = r.headers["Location"].rsplit("/", 1)[1]
         for g in group_ids:
-            kc_admin.put(f"/users/{uid}/groups/{g}").raise_for_status()
+            members.join(uid, g)
         if is_admin:
             role = kc_admin.get("/roles/keyconnect-admin").json()
             kc_admin.post(f"/users/{uid}/role-mappings/realm", json=[role]).raise_for_status()
