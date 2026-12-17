@@ -23,6 +23,10 @@ The app SHALL keep one refresh token per remembered account in the OS keychain a
 - **WHEN** the keychain refuses to store the token after a successful browser sign-in
 - **THEN** the app leaves "Finish in your browser", is signed in, and shows "Sign-in cannot be remembered on this computer. You will sign in at each start."
 
+#### Scenario: Keychain does not answer
+- **WHEN** the Linux keyring does not answer a write after a successful browser sign-in (an unlock prompt left open, a stalled secret service)
+- **THEN** within a minute the app leaves "Finish in your browser", is signed in with the token in memory only, and shows the same notice
+
 ### Requirement: Popover look per platform
 The popover SHALL look native per platform. macOS: a native NSPopover (arrow at the menu-bar icon, system material, shadow, animation). Windows 11: a flyout at the tray icon, off the taskbar on any edge, rounded, Mica (Acrylic fallback), opaque on Windows 10, short slide. Ubuntu GNOME: a rounded panel with shadow under the tray icon (centred on the pointer where the tray was clicked, on that pointer's monitor, just below the top bar and inside the work area; top right under the top bar when the pointer position is unknown), closed by Escape and focus loss. The tray icon is the KeyConnect key. All themes MUST keep WCAG 2.2 AA.
 

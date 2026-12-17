@@ -178,3 +178,20 @@ fn panel_without_a_pointer_on_any_monitor_is_not_placed() {
     assert_eq!(gnome_panel_at((-5.0, 10.0), &m, (PW, PH)), None);
     assert_eq!(gnome_panel_at((100.0, 5000.0), &m, (PW, PH)), None);
 }
+
+// fix-linux-desktop-issues 2.2: only a tray-menu open uses the pointer; a link, a second start or the first run, and
+// an open without a pointer position keep top right (None).
+#[test]
+fn only_tray_opens_follow_the_pointer() {
+    let m = [mon(0.0, 1920.0), mon(1920.0, 2560.0)];
+    // icon in the middle of the right side, at the right edge, on the second monitor
+    for (p, want) in [
+        ((1500.0, 10.0), (1290.0, 32.0)),
+        ((1915.0, 10.0), (1500.0, 32.0)),
+        ((3000.0, 10.0), (2790.0, 32.0)),
+    ] {
+        assert_eq!(gnome_spot(true, Some(p), &m, (PW, PH)), Some(want));
+        assert_eq!(gnome_spot(false, Some(p), &m, (PW, PH)), None);
+    }
+    assert_eq!(gnome_spot(true, None, &m, (PW, PH)), None);
+}
