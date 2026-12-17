@@ -1,8 +1,8 @@
--- KEYS: group_accounts, queue, pin, cost_history
+-- KEYS: group_accounts, queue, pin, cost_history, group_rules
 -- ARGV: now_ms, active_ms, week_ms, dollar plans (comma-separated), deployment ids...
 -- The strategy's routing view in one round trip (routing latency budget). Per-account keys are derived from
 -- the `kc:` patterns in ledger/keys.py. Returns
---   { queue, pin_account|false, cost_history, accounts }
+--   { queue, pin_account|false, cost_history, accounts, group_rules JSON|false }
 --   account = { id, head, models, cooldown, resv, inflight, active (withscores), pins, spend_7d,
 --               windows = { {name, hash, rate|false, attribution}... }, gifts = { {id, hash, spend_7d}... },
 --               model cooldowns (`kc:coolm:<id>` hash: model -> JSON) }
@@ -105,4 +105,5 @@ return {
   redis.call("HGET", KEYS[3], "account_id"),
   redis.call("LRANGE", KEYS[4], 0, 19),
   accounts,
+  redis.call("GET", KEYS[5]),
 }

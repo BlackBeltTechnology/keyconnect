@@ -124,3 +124,57 @@ fn tray_icon_placed() {
     assert!(!icon_placed(Some(r(0.0, 0.0, 44.0, 24.0))));
     assert!(!icon_placed(Some(r(1210.0, 0.0, 0.0, 24.0))));
 }
+
+// GNOME panel under the tray icon: centred on the pointer, top at the work area of the pointer's monitor.
+const PW: f64 = 420.0;
+const PH: f64 = 640.0;
+fn mon(x: f64, w: f64) -> (Rect, Rect) {
+    (r(x, 0.0, w, 1080.0), r(x, 32.0, w, 1048.0))
+}
+
+#[test]
+fn panel_centres_on_the_pointer_under_the_top_bar() {
+    let m = [mon(0.0, 1920.0)];
+    assert_eq!(
+        gnome_panel_at((1200.0, 10.0), &m, (PW, PH)),
+        Some((990.0, 32.0))
+    );
+}
+
+#[test]
+fn panel_at_the_left_of_the_screen_for_a_left_icon() {
+    let m = [mon(0.0, 1920.0)];
+    assert_eq!(
+        gnome_panel_at((60.0, 10.0), &m, (PW, PH)),
+        Some((0.0, 32.0))
+    );
+}
+
+#[test]
+fn panel_near_the_right_edge_is_clamped() {
+    let m = [mon(0.0, 1920.0)];
+    assert_eq!(
+        gnome_panel_at((1900.0, 10.0), &m, (PW, PH)),
+        Some((1500.0, 32.0))
+    );
+}
+
+#[test]
+fn panel_follows_the_pointer_to_the_second_monitor() {
+    let m = [mon(0.0, 1920.0), mon(1920.0, 2560.0)];
+    assert_eq!(
+        gnome_panel_at((500.0, 10.0), &m, (PW, PH)),
+        Some((290.0, 32.0))
+    );
+    assert_eq!(
+        gnome_panel_at((3000.0, 10.0), &m, (PW, PH)),
+        Some((2790.0, 32.0))
+    );
+}
+
+#[test]
+fn panel_without_a_pointer_on_any_monitor_is_not_placed() {
+    let m = [mon(0.0, 1920.0)];
+    assert_eq!(gnome_panel_at((-5.0, 10.0), &m, (PW, PH)), None);
+    assert_eq!(gnome_panel_at((100.0, 5000.0), &m, (PW, PH)), None);
+}

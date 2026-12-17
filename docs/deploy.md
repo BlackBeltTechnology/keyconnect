@@ -24,9 +24,9 @@ Signed-in users also find the bundle and the image sets on the web app's Desktop
 
 - A Linux server (amd64 or arm64) with Docker Engine 25+ and the Compose plugin 2.24+, 4 vCPU / 8 GB RAM,
   Python 3.11+ (`python3`; or `KEYCONNECT_PYTHON` pointing at one), `openssl`, `sha256sum`.
-- A domain you control, `<domain>` below. Three DNS `A`/`AAAA` records pointing at the server (or your front
-  proxy): `<domain>`, `gateway.<domain>`, `kcadmin.<domain>`.
-- `single-host`: inbound TCP 80 and 443 (and UDP 443 for HTTP/3), nothing else published; Caddy obtains the three
+- A domain you control, `<domain>` below. Two DNS `A`/`AAAA` records pointing at the server (or your front
+  proxy): `<domain>` and `gateway.<domain>`. There is no Keycloak admin host.
+- `single-host`: inbound TCP 80 and 443 (and UDP 443 for HTTP/3), nothing else published; Caddy obtains the two
   TLS certificates automatically (ACME) on first start, so port 80 must be reachable. Other examples: their README.
 - Online install: `docker login ghcr.io` with a token that can read the organisation's packages (the images are
   private); `cosign` is optional (`deploy.sh` falls back to the cosign container image).
@@ -52,6 +52,7 @@ Your setup lives outside the bundle (`/etc/keyconnect` here), so a newer bundle 
 |---|---|
 | `setup.toml` `KEYCONNECT_PUBLIC_URL` | `https://<domain>`. Nothing in the images is tied to a domain. |
 | `setup.toml` `KEYCONNECT_VERSION` | `<version>` (the bundle's `release.env` names it). |
+| `setup.toml` `KEYCONNECT_FIRST_ADMIN_EMAIL` | The email you will sign in with. The first verified sign-in with it becomes the realm admin (section 2). |
 | `.env` every `CHANGE-ME` | `openssl rand -hex 32` each; `KEYCONNECT_ENCRYPTION_KEY=k1:$(openssl rand -base64 32)`. |
 | `.env` `BACKUP_AGE_RECIPIENT` | The public key printed by `age-keygen -o keyconnect-backup.key` **on your workstation**. Keep `keyconnect-backup.key` off the server. |
 | `setup.toml` optional | `KEYCONNECT_ALERT_WEBHOOK_URL` (section 6), `KEYCONNECT_BACKUP_PATH` (dumps to a host directory), `KEYCONNECT_MIN_APP_VERSION` (desktop apps below it must update), `KEYCONNECT_CONFIG_DIR` (`config.yaml`). |
@@ -81,52 +82,57 @@ Open `https://<domain>`; the sign-in page is Keycloak's at `https://<domain>/aut
 
 ## 2. First admin (bootstrap)
 
-Keycloak creates a temporary master-realm admin `bootstrap-admin` (password `KC_BOOTSTRAP_ADMIN_PASSWORD`) on its
-first start. If it is gone (or you rotated it), create a new temporary one with `kc.sh bootstrap-admin`:
+KeyConnect owns the people, groups and roles. Keycloak only signs people in. So you do not create users or groups in
+Keycloak. Set the first admin's email in `setup.toml` before `up`:
 
-```bash
-docker compose -p keyconnect run --rm -e PW='<new password>' keycloak bootstrap-admin user \
-  --username temp-admin --password:env PW --optimized --no-prompt
+```toml
+KEYCONNECT_FIRST_ADMIN_EMAIL = "alice@example.org"
 ```
 
-Create your own KeyConnect admin in the `keyconnect` realm with that account (inside the container; nothing is
-exposed):
+Then sign in at `https://<domain>` with that email, verify it and add a passkey (the admin hosts require a passkey and
+no one-time codes are used; see `docs/passkeys.md`). The first verified sign-in with that email gets the realm admin
+role once, and the grant is audited.
 
-```bash
-kc() { docker compose -p keyconnect exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
-kc config credentials --server http://localhost:8080/auth --realm master \
-  --user bootstrap-admin --password "$(sed -n 's/^KC_BOOTSTRAP_ADMIN_PASSWORD=//p' .env)"
-kc create users -r keyconnect -s username=alice -s email=alice@example.org -s enabled=true \
-  -s firstName=Alice -s lastName=Admin \
-  -s 'requiredActions=["CONFIGURE_TOTP","UPDATE_PASSWORD"]'
-kc set-password -r keyconnect --username alice --new-password '<one-time password>' --temporary
-kc add-roles -r keyconnect --uusername alice --rolename keyconnect-admin
-kc create groups -r keyconnect -s name=team                     # every user needs exactly one group
-GID=$(kc get groups -r keyconnect -q search=team --fields id --format csv --noquotes)
-UID_=$(kc get users -r keyconnect -q username=alice --fields id --format csv --noquotes)
-kc update users/$UID_/groups/$GID -r keyconnect -n
-```
+From now on, realm admins manage people, groups and roles in the **KeyConnect** workspace of the LiteLLM admin site at
+`https://gateway.<domain>`, behind KeyConnect's admin gate (second factor, at most 5 LiteLLM admin seats in grant
+order). See [The KeyConnect plugin](admins/plugin.md).
 
-Alice signs in at `https://<domain>`, sets her password and an authenticator app (the admin hosts require a
-second factor: a passkey or an authenticator app code; users add a passkey as in `docs/passkeys.md`). From now on admins manage users and groups in the Keycloak console at
-`https://kcadmin.<domain>/auth/admin/keyconnect/console/` and the LiteLLM admin site at `https://gateway.<domain>`,
-both behind KeyConnect's admin gate (`keyconnect-admin` role, second factor, at most 5 LiteLLM admin seats in grant
-order). Then remove the temporary master admin: `kc delete users/<id> -r master`.
+There is no Keycloak admin console for admins. Keycloak's own console is a break-glass tool for operators on the
+internal network only (section 8).
 
-### A person in more than one team (ask-only teams)
+On the LiteLLM admin site the gate refuses writes to data KeyConnect owns (keys, teams, users, budgets, deployments,
+access groups, UI and SSO settings) with "Managed by KeyConnect: change this in the KeyConnect workspace"; pausing an
+account through `/model/update` still works. LiteLLM's Chat is off (`enable_chat_ui: false`); Moyai is left unused, and reconcile blocks any key it creates.
+The policy is in keyconnect-api's gate, so it holds under any edge (bundled Caddy, your Traefik or nginx, a local
+install) that calls `/internal/authz` and passes `X-Forwarded-Method` and `X-Forwarded-Uri`; `deploy.sh verify` checks
+it (`admin-writes`).
 
-Every user needs one home team. A user in two or more groups is suspended (keys blocked, own accounts paused) unless
-the user attribute `keyconnect.homeGroup` names one of them by path, for example `/platform`. Then that group is the
-home team (keys, own accounts, the group's spare tokens, limits, usage) and the user's other groups are **ask-only**:
-the user and their members can ask each other for tokens and give gifts, but never use each other's spare tokens. Set
-it in the Keycloak console (Users, the user, Details: `keyconnect.homeGroup`; the realm declares it, admins only) or:
+### Joining a group
 
-```bash
-kc update users/$UID_ -r keyconnect -s 'attributes."keyconnect.homeGroup"=["/platform"]'
-```
+A new person joins in one of two ways: a realm admin adds them in the plugin (**People → Add people**) with a temporary
+password, or they use a group's invite (a group admin's email invite or an invite link). Someone who signs up without
+either sees "You need an invite to join KeyConnect. Ask a group admin for an invite link." and has no
+access.
 
-Changing the home team counts as a group change (gifts and asks end); removing someone from an ask-only group ends
+Every person has exactly one home group. A person can also be **ask-only** in other groups: they and that group's
+members can ask each other for tokens and give gifts, but never use each other's spare tokens. Realm admins set the
+home group and ask-only groups in the plugin. Changing a home group ends gifts and asks and moves keys and the
+person's own accounts, after a confirmation that lists those effects. Removing someone from an ask-only group ends
 only the gifts and asks with that group's members.
+
+### Prompt caching on Claude accounts
+
+KeyConnect turns on Anthropic's prompt caching on every request it sends to Anthropic's own API (Claude subscription
+or Anthropic API key): when the client marked no cache breakpoints itself, it adds Anthropic's automatic one. Z.ai and
+other Anthropic-compatible hosts, Bedrock and Vertex are left alone. From the second turn of a
+conversation most of the input is then read from the cache, so a conversation through KeyConnect uses about the same
+quota as the same client talking to Anthropic directly. A client that sets its own breakpoints (pi's Anthropic
+provider, Claude Code) is left as it is. Nothing to configure; to turn it off, set
+`KEYCONNECT_ANTHROPIC_PROMPT_CACHE=off` in the LiteLLM environment.
+
+KeyConnect 0.4.0 and earlier did not do this: clients that talk to KeyConnect in the OpenAI style (the pi package
+does) paid the whole conversation on every turn, about 10 times the Claude quota per turn, and could drain a 5-hour
+window in minutes. Upgrade to a release with this fix.
 
 ### Claude Code compat (config file)
 
@@ -181,6 +187,11 @@ module's `backup` hook (the backup module dumps the three databases: the rollbac
 `verify` included. If a signature does not verify or a backup fails (for example a full backup path) it stops
 before anything changes. A setup without a backup module needs `--no-backup`, after your own backup. KeyConnect
 has no admin updates page.
+
+**Upgrading to the release that makes KeyConnect the owner of people and groups:** the upgrade imports your existing
+Keycloak groups, memberships, home groups, roles and sharing rules into KeyConnect's own tables, once. It never reads
+them again afterwards. The Keycloak event listener, the 5-minute sync, the `kc-sync` service account and the
+`kcadmin.<domain>` host are removed; after the upgrade, change people and groups only in the KeyConnect workspace.
 
 Keycloak imports the shipped realm only on first start. Realm settings added in later versions (flows,
 policies, clients, roles, required actions; for example the password policy and brute force detection of the
@@ -346,6 +357,13 @@ docker stop litellm-breakglass            # on the server, when done
 Changes made this way to KeyConnect-managed teams, keys or deployments are reverted by the reconcile job; use
 break-glass for diagnosis and emergency blocking only.
 
+### Keycloak's console (internal network only)
+
+Keycloak's own admin console is not published on any host. Operators can reach it only from the internal Docker
+network, for example through an SSH tunnel to the Keycloak container, with the bootstrap or a temporary master admin.
+Use it only when Keycloak itself is broken. Do not use it to manage people, groups or roles: KeyConnect ignores what is
+changed there.
+
 ## 9. Local staging
 
 To try the production setup on your own machine (macOS or Linux with Docker), `ops/staging.sh` deploys the
@@ -356,7 +374,6 @@ own images) under `kc.localhost`, which browsers and curl resolve to 127.0.0.1:
 |---|---|
 | Web app and sign-in | `https://kc.localhost:8443` |
 | LiteLLM admin (gate) | `https://gateway.kc.localhost:8443` |
-| Keycloak admin (gate) | `https://kcadmin.kc.localhost:8443/auth/admin/keyconnect/console/` |
 
 Differences from production: images are built from your checkout and tagged as release `0.0.0`; the installers
 image is empty; TLS comes from Caddy's internal CA (`KEYCONNECT_TLS=internal`, never ACME); only `127.0.0.1:8443` is
@@ -508,7 +525,6 @@ your setup a module with a `backup` hook that triggers them, or run `upgrade --n
 |---|---|---|
 | `KEYCONNECT_PUBLIC_URL` | from `KEYCONNECT_DOMAIN` (+ deprecated `KEYCONNECT_HTTP_PORT`/`KEYCONNECT_HTTPS_PORT`) | Public scheme, host and port: issuer, cookies, links, admin origins. Independent of what the edge listens on. |
 | `KEYCONNECT_LITELLM_ADMIN_HOST` | `gateway.<public host>` | LiteLLM admin site host |
-| `KEYCONNECT_KC_ADMIN_HOST` | `kcadmin.<public host>` | Keycloak admin console host |
 
 ### Client IP and trust
 

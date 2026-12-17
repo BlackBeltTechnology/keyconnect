@@ -69,6 +69,7 @@ uv run pytest tests/examples -m examples -k single_host  # one deployment exampl
 ops/staging.sh up                                        # local staging, https://kc.localhost:8443
 ops/test-containers.sh [--clean]                          # leftover test containers
 npx --prefix tests/e2e playwright test -c tests/e2e      # L3
+npx --prefix tests/e2e playwright test -c tests/e2e/admin-mock.config.ts  # L3 on the admin mock (no stack)
 ```
 
 Always clean up test Docker resources when you finish, also after an aborted or failed run: `ops/test-stack.sh N

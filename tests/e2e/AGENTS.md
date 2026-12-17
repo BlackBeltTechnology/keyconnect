@@ -4,6 +4,8 @@ L3: Playwright against the running stack (web client, Keycloak theme, desktop vi
 
 | File | Purpose |
 |---|---|
+| `admin-mock.config.ts` | L3 on the admin-surfaces mock without a stack: static server on `mockups/admin-surfaces` (port `KC_ADMIN_MOCK_PORT`, 5198); projects desktop-light, desktop-dark, phone (iPhone 13 on chromium). CI job `admin-mock`. |
+| `admin-mock.spec.ts` | Every admin page (plugin Groups, Models, Accounts and providers, People, Keys, Requests, Health, Audit; group admin pages; join page): one test per admin task plus invariants after each state (no page overflow, aria booleans never empty, axe WCAG 2.2 AA), red destructive actions, drawer edits re-render without animation or notifications, whole-row clicks. See change: group-admins-and-admin-plugin. |
 | `fixtures.ts` | `test` with `signedIn` (real web session: `/metrics` -> `/api/web/auth/login` -> Keycloak form `#username/#password/#kc-login` -> back on `/metrics`), `signInAs(page, user?, path?)`, `resetSigninLimit()` (clears web-security's per-IP sign-in limit in redis-kc on `KC_PORT_REDIS_KC`; the `context` fixture runs it before every `/api/web/auth/login`), `expectAccessible()` (waits for finite animations, then axe wcag2a/aa/21aa/22aa). |
 | `global-setup.ts` | Seeds user ana in group `platform` of the `keyconnect` realm via admin REST on `KC_KEYCLOAK_ADMIN_URL` (idempotent); with `KC_E2E_RELEASE=1` also runs `tests/integration/web_release.py up` (real 0.9.0 installer set, api recreated). Exports `REALM`, `GROUP`, `USER`. |
 | `package.json` | Dev deps @playwright/test, @axe-core/playwright, typescript, @types/node. |

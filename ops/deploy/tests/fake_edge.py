@@ -1,7 +1,8 @@
 """An in-process fake KeyConnect edge + upstreams for L1 verify tests. Correct by default; `broken` names rules to
 break: forward-management, log-query, skip-gate, open-internal, no-dot-check, no-cap, loose-v1 (`/v1x/responses`
 to LiteLLM), fail-open (admin hosts open while `api_down`, the auth service stopped), error-log-leak (the
-error line of a failed upstream carries the query)."""
+error line of a failed upstream carries the query), gate-gets-only-get (admin writes reach LiteLLM because the gate
+is asked about GET / instead of the real method and path)."""
 
 import http.server
 import re
@@ -76,6 +77,8 @@ class Edge:
                         if "error-log-leak" in edge.broken:  # an error log carrying the request line (query)
                             edge.log.append(f"ERROR upstream down: {self.command} {self.path}")
                         return self.send(502, "edge")
+                    if "gate-gets-only-get" in edge.broken and self.command not in ("GET", "HEAD"):
+                        return self.send(200, "litellm", b'{"key":"sk-x"}')
                     if "skip-gate" in edge.broken:
                         return self.send(200, "litellm", b"<html>LiteLLM Dashboard</html>")
                     return self.send(302, "api", headers={"Location": "/api/web/auth/gate/login"})
@@ -101,7 +104,7 @@ class Edge:
                     return self.send(200, "keycloak")
                 return self.send(401, "api")
 
-            do_GET = do_POST = do_PUT = do_DELETE = route
+            do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = route
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.port = self.server.server_address[1]

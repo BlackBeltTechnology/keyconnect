@@ -35,34 +35,43 @@ The edge examples and the data examples combine: start from the edge example, th
 
 | Example | When | TLS ends at |
 |---|---|---|
-| [single-host](single-host/) | Nothing else on the host; Let's Encrypt | bundled Caddy (ACME) |
-| [own-certs](own-certs/) | Your certificate files (internal CA, purchased, no port 80) | bundled Caddy (your files) |
-| [behind-traefik](behind-traefik/) | Traefik owns 443; KeyConnect's edge behind it on Traefik's network | your Traefik |
-| [traefik-edge](traefik-edge/) | Traefik owns 443 and applies the KeyConnect route rules itself (no second proxy) | your Traefik |
-| [behind-caddy](behind-caddy/) | Your Caddy owns 443; KeyConnect's edge behind it | your Caddy |
-| [caddy-edge-import](caddy-edge-import/) | Your Caddy serves KeyConnect by importing `keyconnect.caddy` (no second proxy) | your Caddy |
-| [nginx-edge](nginx-edge/) | nginx applies the route rules | nginx (your files) |
-| [behind-load-balancer](behind-load-balancer/) | A cloud load balancer, HAProxy or F5 ends TLS | your load balancer |
+| [single-host](single-host/README.md) | Nothing else on the host; Let's Encrypt | bundled Caddy (ACME) |
+| [own-certs](own-certs/README.md) | Your certificate files (internal CA, purchased, no port 80) | bundled Caddy (your files) |
+| [behind-traefik](behind-traefik/README.md) | Traefik owns 443; KeyConnect's edge behind it on Traefik's network | your Traefik |
+| [traefik-edge](traefik-edge/README.md) | Traefik owns 443 and applies the KeyConnect route rules itself (no second proxy) | your Traefik |
+| [behind-caddy](behind-caddy/README.md) | Your Caddy owns 443; KeyConnect's edge behind it | your Caddy |
+| [caddy-edge-import](caddy-edge-import/README.md) | Your Caddy serves KeyConnect by importing `keyconnect.caddy` (no second proxy) | your Caddy |
+| [nginx-edge](nginx-edge/README.md) | nginx applies the route rules | nginx (your files) |
+| [behind-load-balancer](behind-load-balancer/README.md) | A cloud load balancer, HAProxy or F5 ends TLS | your load balancer |
 
 `behind-traefik` versus `traefik-edge`: both keep TLS at your Traefik. `behind-traefik` adds KeyConnect's own
 edge (bundled Caddy) behind it, so Traefik only forwards three host names; `traefik-edge` puts every route rule
 into Traefik (dynamic configuration), with two allowed differences (repeated slashes refused, no path in the
 access log).
 
+### Writing your own edge (or running locally)
+
+Any proxy works if it meets the edge route contract (`deploy.sh verify` checks all 10 rules against it). For the
+admin hosts it only has to call keyconnect-api `/internal/authz` before forwarding (Caddy `forward_auth`, Traefik
+`forwardAuth`, nginx `auth_request`) and pass `X-Forwarded-Host`, `X-Forwarded-Method` and `X-Forwarded-Uri` (set by
+the proxy, never taken from the client), stripping any client `X-KeyConnect-User`. Which LiteLLM writes are refused
+(keys, teams, users, budgets, deployments, access groups, settings) is decided by the gate, not the proxy, so
+there is no path list to copy. A gate check without method or URI is refused.
+
 ## Data and identity: what runs elsewhere
 
 | Example | Yours |
 |---|---|
-| [external-postgres](external-postgres/) | Postgres (databases, roles, backups; TLS in the URL) |
-| [external-redis](external-redis/) | Redis cache and ledger |
-| [external-keycloak](external-keycloak/) | Keycloak 26 with KeyConnect's listener and theme |
-| [all-external](all-external/) | all three: only KeyConnect's application containers run here |
+| [external-postgres](external-postgres/README.md) | Postgres (databases, roles, backups; TLS in the URL) |
+| [external-redis](external-redis/README.md) | Redis cache and ledger |
+| [external-keycloak](external-keycloak/README.md) | Keycloak 26 with KeyConnect's listener and theme |
+| [all-external](all-external/README.md) | all three: only KeyConnect's application containers run here |
 
 ## Scale and environments
 
 | Example | For |
 |---|---|
-| [litellm-replicas](litellm-replicas/) | More than one LiteLLM service |
-| [no-backup](no-backup/) | Volumes backed up from outside; `upgrade --no-backup` |
-| [staging](staging/) | The production setup on your machine (`ops/staging.sh`) |
-| [test](test/) | The stack L2 and conformance tests run on (`ops/test-stack.sh`) |
+| [litellm-replicas](litellm-replicas/README.md) | More than one LiteLLM service |
+| [no-backup](no-backup/README.md) | Volumes backed up from outside; `upgrade --no-backup` |
+| [staging](staging/README.md) | The production setup on your machine (`ops/staging.sh`) |
+| [test](test/README.md) | The stack L2 and conformance tests run on (`ops/test-stack.sh`) |

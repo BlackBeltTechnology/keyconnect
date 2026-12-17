@@ -1,0 +1,658 @@
+// L3 on the admin-surfaces mock: every page of the LiteLLM admin plugin (realm admins), the web client's group admin
+// pages and the invite join page. Config: admin-mock.config.ts (static server, no stack), desktop light/dark + phone.
+// Each test drives one task the way an admin does and checks the outcome, plus the page-wide invariants below, which
+// encode bugs found by hand in review: drawers replaying their open animation on every edit, notifications for edits
+// the drawer already shows, aria booleans rendered empty, grey "danger" actions, horizontal overflow, axe AA.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+const plugin = (page: Page, tab: string) => page.goto(`plugin.html?standalone#${tab}`);
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
+
+/** Page-wide invariants, run after every meaningful state. */
+async function invariants(page: Page) {
+  // no horizontal page overflow
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  // aria booleans are never empty (a template helper drops `false`)
+  const empty = await page.evaluate(() => [...document.querySelectorAll("[aria-expanded], [aria-selected], [aria-pressed]")]
+    .filter((e) => ["aria-expanded", "aria-selected", "aria-pressed"].some((a) => e.hasAttribute(a) && !["true", "false"].includes(e.getAttribute(a)!)))
+    .map((e) => e.outerHTML.slice(0, 80)));
+  expect(empty, "aria booleans must be true or false").toEqual([]);
+  // WCAG 2.2 AA
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`)).toEqual([]);
+}
+
+/** Destructive row actions read red. */
+async function expectDanger(page: Page, selector: string) {
+  const [color, danger] = await page.locator(selector).first().evaluate((el) => {
+    const probe = document.createElement("span"); probe.style.color = "var(--danger)"; document.body.append(probe);
+    const d = getComputedStyle(probe).color; probe.remove(); return [getComputedStyle(el).color, d];
+  });
+  expect(color).toBe(danger);
+}
+
+/** A drawer edit re-renders in place: the drawer does not replay its open animation and no notification appears. */
+async function expectQuietDrawerEdit(page: Page) {
+  const running = await page.locator(".drawer").evaluate((d) => d.getAnimations().filter((a) => a.playState === "running").length);
+  expect(running, "drawer must not re-animate on an edit").toBe(0);
+  await expect(page.locator("#toast-root .toast")).toHaveCount(0);
+}
+
+const openPerson = async (page: Page, id: string) => {
+  await page.locator(`[data-action="personOpen"][data-id="${id}"]`).click();
+  await expect(page.locator(".drawer")).toBeVisible();
+  await page.waitForTimeout(350); // let the one open animation finish
+};
+
+// ------------------------------------------------------------------------------------------------- plugin: shell
+test.describe("plugin shell", () => {
+  test("every page opens from the nav and passes the invariants", async ({ page }) => {
+    test.slow(); // eight pages, an axe run on each
+    for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts and providers"], ["people", "People"], ["keys", "Keys"],
+      ["requests", "Requests"], ["health", "Health"], ["audit", "Audit log"]]) {
+      await plugin(page, "groups");
+      await page.locator(`.pl-nav [data-action="tab"][data-value="${tab}"]`).click();
+      await expect(page.locator("h1")).toHaveText(h1);
+      await expect(page.locator(`.pl-nav [data-value="${tab}"]`)).toHaveAttribute("aria-current", "page");
+      await invariants(page);
+    }
+  });
+
+  test("no tab strip or panel scrolls vertically by itself", async ({ page }) => {
+    for (const tab of ["groups", "pool", "people", "audit"]) {
+      await plugin(page, tab);
+      const scrollers = await page.evaluate(() => [...document.querySelectorAll("body *")].filter((e) => {
+        const c = getComputedStyle(e); return (e as HTMLElement).offsetParent && /(auto|scroll)/.test(c.overflowY) && e.scrollHeight > e.clientHeight && e.clientHeight < 120;
+      }).map((e) => e.className));
+      expect(scrollers, tab).toEqual([]);
+    }
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- plugin: Groups
+test.describe("Groups", () => {
+  test("tabs switch groups and '+' creates one; duplicate names are refused", async ({ page }) => {
+    await plugin(page, "groups");
+    const tabs = page.getByRole("tablist", { name: "Groups" }).getByRole("tab");
+    await expect(tabs).toHaveText(["platform", "design", "data"]);
+    await tabs.nth(1).click();
+    await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".grp-head h2")).toHaveText("design");
+
+    await page.getByRole("button", { name: "New group" }).click();
+    await page.locator("#grp-name").fill("data");
+    await page.locator('[data-action="grpSave"]').click();
+    await expect(page.getByText("A group named data already exists.")).toBeVisible();
+    await page.locator("#grp-name").fill("research");
+    await page.locator('[data-action="grpSave"]').click();
+    await expect(tabs).toHaveText(["platform", "design", "data", "research"]);
+    await expect(page.locator(".grp-head h2")).toHaveText("research");
+    await invariants(page);
+  });
+
+  test("rename keeps the group; delete confirms with its effects", async ({ page }) => {
+    await plugin(page, "groups");
+    await page.locator('[data-action="grpRename"]').click();
+    await page.locator("#grp-name").fill("core");
+    await page.locator('[data-action="grpSave"]').click();
+    await expect(page.locator(".grp-head h2")).toHaveText("core");
+    await expect(page.locator(".grp-head")).toContainText("8 members");
+
+    await expectDanger(page, '[data-action="grpDelete"]');
+    await page.locator('[data-action="grpDelete"]').click();
+    await expect(page.getByRole("dialog")).toContainText("members lose access");
+    await invariants(page);
+    await page.locator('[data-action="grpDeleteOk"]').click();
+    await expect(page.getByRole("tab", { name: "core" })).toHaveCount(0);
+  });
+
+  test("sharing limits save after a confirmation; header actions align with the panel", async ({ page }) => {
+    await plugin(page, "groups");
+    await page.locator("#r-highestLimit").selectOption("60");
+    await expect(page.getByRole("region", { name: "Unsaved changes" })).toBeVisible();
+    await page.locator('[data-action="saveRules"]').click();
+    const confirm = page.locator('[data-action="commitRules"]');
+    if (await confirm.count()) await confirm.click();
+    await expect(page.getByRole("region", { name: "Unsaved changes" })).toHaveCount(0);
+    if (!isPhone(page)) {
+      const right = (sel: string) => page.locator(sel).first().evaluate((e) => Math.round(e.getBoundingClientRect().right));
+      expect(Math.abs((await right(".grp-detail .settings")) - (await right(".grp-tabs")))).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- plugin: Accounts
+test.describe("Accounts and providers", () => {
+  test("providers start collapsed, flag attention, expand and collapse all", async ({ page }) => {
+    await plugin(page, "pool");
+    const toggles = page.locator(".prov-toggle");
+    const n = await toggles.count();
+    expect(n).toBeGreaterThan(3);
+    for (let i = 0; i < n; i++) await expect(toggles.nth(i)).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator(".prov-panel .panel-body[hidden]")).toHaveCount(n);
+    await expect(page.locator(".prov-head").filter({ hasText: "Claude" }).first()).toContainText("needs attention");
+    await invariants(page);
+
+    await page.getByRole("button", { name: "Expand all" }).click();
+    for (let i = 0; i < n; i++) await expect(toggles.nth(i)).toHaveAttribute("aria-expanded", "true");
+    await invariants(page);
+    await page.getByRole("button", { name: "Collapse all" }).click();
+    await expect(page.locator(".prov-panel .panel-body[hidden]")).toHaveCount(n);
+  });
+
+  test("one provider toggles; focus stays on its toggle", async ({ page }) => {
+    await plugin(page, "pool");
+    const t = page.locator('.prov-toggle[data-id="anthropic"]');
+    await t.click();
+    await expect(t).toHaveAttribute("aria-expanded", "true");
+    await expect(t).toBeFocused();
+    await expect(page.locator("#prov-anthropic-body")).toBeVisible();
+  });
+
+  test("Pause is one word, names the provider for screen readers, and confirms", async ({ page }) => {
+    await plugin(page, "pool");
+    const pause = page.locator('[data-action="provPause"][data-id="chatgpt"]');
+    await expect(pause).toHaveText("Pause");
+    await expect(pause).toHaveAttribute("aria-label", "Pause ChatGPT");
+    await pause.click();
+    await expect(page.getByRole("dialog")).toContainText("ChatGPT");
+    await page.locator('[data-action="provPauseOk"]').click();
+    await expect(page.locator('[data-action="provResume"][data-id="chatgpt"]')).toHaveText("Resume");
+  });
+
+  test("clicking anywhere on an account row opens its details", async ({ page }) => {
+    await plugin(page, "pool");
+    await page.locator('.prov-toggle[data-id="anthropic"]').click();
+    await page.locator("#prov-anthropic-body tr.row-link").first().locator("td").nth(2).click();
+    await expect(page.locator(".drawer")).toBeVisible();
+    await expect(page.locator(".drawer")).toContainText("Claude Max");
+    await invariants(page);
+  });
+
+  test("a near-limit bar says so in words, not only in red", async ({ page }) => {
+    await plugin(page, "pool");
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.getByText("over the share").first()).toBeVisible();
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- plugin: People
+test.describe("People", () => {
+  test("lists members only, no waiting list; search narrows", async ({ page }) => {
+    await plugin(page, "people");
+    await expect(page.getByText(/waiting for a group/i)).toHaveCount(0);
+    await expect(page.getByText("No group")).toHaveCount(0);
+    await page.locator("#pp-q").fill("design");
+    await expect(page.locator("tbody tr")).toHaveCount(2);
+    await invariants(page);
+  });
+
+  test("clicking anywhere on a row opens the person", async ({ page }) => {
+    await plugin(page, "people");
+    await page.locator("tr.row-link").nth(2).locator("td").last().click();
+    await expect(page.locator(".drawer h2, #drawer-title").first()).toHaveText("Bob Lindqvist");
+  });
+
+  test("ask-in groups: '+' adds any number, chips remove; drawer stays put, no notifications", async ({ page }) => {
+    await plugin(page, "people");
+    await openPerson(page, "u-ana");
+    const chips = page.locator(".pd-ask .chip");
+    await expect(chips).toHaveCount(0);
+
+    await page.locator('[data-action="pdAskMenu"]').click();
+    await expect(page.getByRole("menu", { name: "Groups to ask in" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "design" }).click();
+    await expectQuietDrawerEdit(page);
+    await expect(chips).toHaveText(["design"]);
+    await expect(page.locator('[data-action="pdAskMenu"]')).toBeFocused();
+
+    await page.locator('[data-action="pdAskMenu"]').click();
+    await page.getByRole("menuitem", { name: "data" }).click();
+    await expectQuietDrawerEdit(page);
+    await expect(chips).toHaveText(["design", "data"]);
+    await expect(page.locator('[data-action="pdAskMenu"]')).toHaveCount(0); // every other group added
+
+    await page.locator('[data-action="pdAskRm"][data-g="design"]').click();
+    await expectQuietDrawerEdit(page);
+    await expect(chips).toHaveText(["data"]);
+    await invariants(page);
+  });
+
+  test("roles toggle in place; the last realm admin cannot be removed", async ({ page }) => {
+    await plugin(page, "people");
+    await openPerson(page, "u-ana");
+    const admin = page.locator('[data-change="pdRole"][data-role="admin"]');
+    await admin.check();
+    await expectQuietDrawerEdit(page);
+    await expect(admin).toBeChecked();
+    await expect(admin).toBeFocused();
+
+    // Ben was the only realm admin; with Ana appointed he can step down, then Ana (now the last one) cannot
+    await page.keyboard.press("Escape");
+    await openPerson(page, "u-ben");
+    await page.locator('[data-change="pdRole"][data-role="admin"]').uncheck();
+    await expect(page.locator('[data-change="pdRole"][data-role="admin"]')).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await openPerson(page, "u-ana");
+    await page.locator('[data-change="pdRole"][data-role="admin"]').click();
+    await expect(page.getByText("Appoint another realm admin first.")).toBeVisible();
+    await expect(page.locator('[data-change="pdRole"][data-role="admin"]')).toBeChecked();
+  });
+
+  test("moving the home group confirms its effects and returns to the drawer", async ({ page }) => {
+    await plugin(page, "people");
+    await openPerson(page, "u-ana");
+    await expect(page.locator("#pd-home option")).not.toContainText(["No group"]);
+    await page.locator("#pd-home").selectOption("data");
+    const dialog = page.getByRole("dialog").filter({ hasText: "Move Ana Kovacs to data?" });
+    await expect(dialog).toContainText("they stop being group admin of platform");
+    await page.locator('[data-action="pdHomeOk"]').click();
+    await expectQuietDrawerEdit(page);
+    await expect(page.locator("#pd-home")).toHaveValue("data");
+  });
+
+  test("suspend confirms, restore is immediate", async ({ page }) => {
+    await plugin(page, "people");
+    await openPerson(page, "u-bob");
+    await expectDanger(page, '[data-action="pdSuspend"]');
+    await page.locator('[data-action="pdSuspend"]').click();
+    await expect(page.getByRole("dialog")).toContainText("signed out");
+    await page.locator('[data-action="pdSuspendOk"]').click();
+    await expectQuietDrawerEdit(page);
+    await page.locator('[data-action="pdRestore"]').click();
+    await expectQuietDrawerEdit(page);
+    await expect(page.locator('[data-action="pdSuspend"]')).toBeVisible();
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- plugin: first run + add people
+test.describe("first run and adding people", () => {
+  test("a fresh install asks for the first group, puts the admin in it, then opens People", async ({ page }) => {
+    await page.goto("plugin.html?standalone&first#groups");
+    await expect(page.locator("h1")).toHaveText("Welcome to KeyConnect");
+    await invariants(page);
+    await page.getByRole("button", { name: "Create group" }).click();
+    await expect(page.getByText("Use 2 to 31 letters")).toBeVisible();
+    await page.locator("#fr-name").fill("Team");
+    await page.getByRole("button", { name: "Create group" }).click();
+    await expect(page.locator("h1")).toHaveText("People");
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await expect(page.locator("tbody tr").first()).toContainText("team");
+    await expect(page.getByRole("button", { name: "Add people" })).toBeFocused();
+    await expect(page.locator("#toast-root .toast")).toHaveCount(0);
+  });
+
+  test("one person: email + temporary password, shown once; refuses a taken email", async ({ page }) => {
+    await plugin(page, "people");
+    await page.getByRole("button", { name: "Add people" }).click();
+    await page.getByRole("button", { name: "Add person" }).click();
+    await expect(page.getByText("Enter their name.")).toBeVisible();
+    await page.locator("#ad-name").fill("Ana Again");
+    await page.locator("#ad-email").fill("ana.kovacs@northwind.dev");
+    await page.getByRole("button", { name: "Add person" }).click();
+    await expect(page.getByText("Someone with this email is already in KeyConnect.")).toBeVisible();
+    await page.locator("#ad-name").fill("Nina Berg");
+    await page.locator("#ad-email").fill("Nina.Berg@northwind.dev");
+    await page.locator("#ad-group").selectOption("design");
+    await page.getByRole("button", { name: "Add person" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Nina Berg was added to design");
+    await expect(dialog.locator(".secret")).toBeVisible();
+    await invariants(page);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(page.locator("tbody")).toContainText("nina.berg@northwind.dev");
+  });
+
+  test("invite link: pick the group, limits, link shown once", async ({ page }) => {
+    await plugin(page, "people");
+    await page.getByRole("button", { name: "Add people" }).click();
+    await page.getByRole("radio", { name: /Invite link/ }).check();
+    await expect(page.locator("#ad-name")).toHaveCount(0);
+    await page.locator("#ad-group").selectOption("data");
+    // one rule for realm and group admins (group-administration "Group admin creates invite links"): lifetime up to
+    // the realm maximum (7 days in the mock), uses 1/5/10/25/50/no limit
+    const opts = (id: string) => page.locator(`#${id} option`).allTextContents();
+    expect(await opts("ad-days")).toEqual(["1 hour", "1 day", "7 days"]);
+    expect(await opts("ad-uses")).toEqual(["1 person", "5 people", "10 people", "25 people", "50 people", "No limit"]);
+    await expect(page.getByText("Your settings allow at most 7 days.")).toBeVisible();
+    await page.locator("#ad-uses").selectOption("50");
+    await page.getByRole("button", { name: "Create link" }).click();
+    await expect(page.getByRole("dialog")).toContainText("join data until it expires or 50 people have used it");
+    await invariants(page);
+  });
+
+  test("a lost password: a new temporary one from the person drawer, in place", async ({ page }) => {
+    await plugin(page, "people");
+    await openPerson(page, "u-bob");
+    await page.getByRole("button", { name: "Set a temporary password" }).click();
+    await expectQuietDrawerEdit(page);
+    await expect(page.locator(".drawer .secret")).toBeVisible();
+    await invariants(page);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- plugin: the rest
+test.describe("Keys, Models, Requests, Health, Audit", () => {
+  test("Keys: Revoke is red and confirms", async ({ page }) => {
+    await plugin(page, "keys");
+    await expectDanger(page, '[data-action="keyRevoke"]');
+    const before = await page.locator("tbody tr").count();
+    await page.locator('[data-action="keyRevoke"]').first().click();
+    await page.locator('[data-action="keyRevokeOk"]').click();
+    await expect(page.locator("tbody tr")).toHaveCount(before - 1);
+    await invariants(page);
+  });
+
+  test("Models: add and remove a short name", async ({ page }) => {
+    await plugin(page, "models");
+    await page.locator('[data-input="aliasName"]').fill("fast");
+    await page.locator('[data-action="aliasAdd"]').click();
+    await expect(page.getByText('"fast"', { exact: false }).first()).toBeVisible();
+    await expectDanger(page, '[data-action="aliasRm"]');
+    await invariants(page);
+  });
+
+  test("Requests: one summary line, filter by kind", async ({ page }) => {
+    await plugin(page, "requests");
+    await expect(page.locator(".summary-line")).toContainText("lost without an answer");
+    await page.locator("#rq-kind").selectOption("refused");
+    for (const r of await page.locator("tbody tr").all()) await expect(r).toContainText("Refused");
+    await invariants(page);
+  });
+
+  test("Health: issues first, healthy checks folded", async ({ page }) => {
+    await plugin(page, "health");
+    await expect(page.locator('[aria-label="Checks that need attention"] .check')).toHaveCount(2);
+    const ok = page.locator(".checks-ok");
+    await expect(ok).not.toHaveAttribute("open", "");
+    await ok.locator(":scope > summary").click();
+    await expect(ok.locator(".check").first()).toBeVisible();
+    await invariants(page);
+  });
+
+  test("Audit: newest first, filters narrow", async ({ page }) => {
+    await plugin(page, "audit");
+    const firstCells = await page.locator("tbody tr td:first-child").allInnerTexts();
+    const mon = firstCells.filter((t) => t.startsWith("Mon ")).map((t) => t.slice(4));
+    expect(mon).toEqual([...mon].sort().reverse());
+    await page.locator("#a-outcome").selectOption("refused");
+    for (const r of await page.locator("tbody tr").all()) await expect(r).toContainText("Refused");
+    await invariants(page);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- phone layouts
+test.describe("phone layouts", () => {
+  test.skip(({ viewport }) => (viewport?.width ?? 1440) >= 640, "phone only");
+  test("tables restack into label/value rows, filters fill the width", async ({ page }) => {
+    for (const tab of ["people", "keys", "audit"]) {
+      await plugin(page, tab);
+      const wraps = await page.locator(".table-wrap").evaluateAll((els) => els.map((e) => e.scrollWidth - e.clientWidth));
+      expect(Math.max(...wraps), `${tab} table must not scroll sideways`).toBeLessThanOrEqual(1);
+      const search = page.locator(".toolbar-row .field:has(.input)").first();
+      const [fw, rw] = await search.evaluate((f) => [f.getBoundingClientRect().width, f.parentElement!.getBoundingClientRect().width]);
+      expect(fw).toBeGreaterThan(rw - 2);
+      await invariants(page);
+    }
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- group admin (web)
+test.describe("group admin pages", () => {
+  test("members: plain members carry no role badge; only removable rows show a red Remove", async ({ page }) => {
+    await page.goto("group.html");
+    await expect(page.locator("h1")).toHaveText("Members of platform");
+    await expect(page.locator("tbody").first().getByText("Member", { exact: true })).toHaveCount(0);
+    await expectDanger(page, '[data-action="removeMember"]');
+    await invariants(page);
+  });
+
+  test("stacked rows label cells in plain words, never markup or empty labels", async ({ page }) => {
+    await page.goto("group.html");
+    for (const id of ["members", "sharing", "audit"]) {
+      if (isPhone(page)) await page.locator('[data-action="toggleNav"]').click();
+      await page.locator(`[data-action="page"][data-value="${id}"]`).click();
+      const labels = await page.locator("td[data-label]").evaluateAll((els) => els.map((e) => e.getAttribute("data-label")!));
+      expect(labels.filter((l) => /[<>"=]/.test(l)), id).toEqual([]);
+      if (isPhone(page)) {
+        const emptyShown = await page.locator("td[data-label]").evaluateAll((els) => els.filter((e) => !e.textContent!.trim() && getComputedStyle(e).display !== "none").length);
+        expect(emptyShown, `${id}: empty cells must not show a bare label`).toBe(0);
+      }
+    }
+  });
+
+  test("audit rows read in words, not ids or sort keys", async ({ page }) => {
+    await page.goto("group.html");
+    if (isPhone(page)) await page.locator('[data-action="toggleNav"]').click();
+    await page.locator('[data-action="page"][data-value="audit"]').click();
+    await expect(page.locator("main")).not.toContainText(/\bil-[a-z0-9]+|\bheadroom\b|\breset\b,/);
+  });
+
+  test("Add person sends an email invite with a personal link", async ({ page }) => {
+    await page.goto("group.html");
+    await page.locator('[data-action="addPerson"]').click();
+    await page.locator("#add-email").fill("new.person@northwind.dev");
+    await page.locator('[data-action="addLookup"]').click();
+    await expect(page.getByRole("dialog")).toContainText("Invite new.person@northwind.dev to platform?");
+    await page.locator('[data-action="createUser"]').click();
+    await expect(page.getByRole("dialog")).toContainText("Invite sent");
+    await invariants(page);
+  });
+
+  test("invite links: create one, revoke it (red)", async ({ page }) => {
+    await page.goto("group.html");
+    await page.locator('[data-action="linkNew"]').click();
+    // same options as the realm admin's "Add people" (one rule)
+    const opts = (id: string) => page.locator(`#${id} option`).allTextContents();
+    expect(await opts("ln-days")).toEqual(["1 hour", "1 day", "7 days"]);
+    expect(await opts("ln-uses")).toEqual(["1 person", "5 people", "10 people", "25 people", "50 people", "No limit"]);
+    await page.locator('[data-action="linkCreate"]').click();
+    await page.locator('[data-action="close-overlay"]').last().click();
+    await expectDanger(page, '[data-action="linkRevoke"]');
+    await page.locator('[data-action="linkRevoke"]').first().click();
+    await expect(page.getByText("Revoked").first()).toBeVisible();
+  });
+
+  test("every group admin page opens", async ({ page }) => {
+    await page.goto("group.html");
+    for (const [id, h] of [["order", /order/i], ["sharing", /shar/i], ["audit", /audit/i], ["members", /Members/]] as const) {
+      if (isPhone(page)) await page.locator('[data-action="toggleNav"]').click(); // picking a page closes the menu
+      await page.locator(`[data-action="page"][data-value="${id}"]`).click();
+      await expect(page.locator("h1")).toHaveText(h);
+      await invariants(page);
+    }
+  });
+
+  test("invitation card: readable text, Join and No thanks, then joined", async ({ page }) => {
+    await page.goto("group.html");
+    await page.locator('[data-action="viewer"][data-value="tomas"]').evaluate((b: HTMLElement) => b.click());
+    const card = page.getByRole("region", { name: "Invitation" });
+    const textW = await card.locator(".grow").evaluate((e) => e.getBoundingClientRect().width);
+    expect(textW, "invite text must not squeeze into a narrow column").toBeGreaterThan(Math.min(280, (page.viewportSize()!.width) - 80));
+    await invariants(page);
+    await card.getByRole("button", { name: "Join platform" }).click();
+    await expect(page.getByText("You joined platform as an ask-only member")).toBeVisible();
+  });
+
+  test("dialog steps and validation re-render in place: no replayed animation", async ({ page }) => {
+    await page.goto("group.html");
+    await page.locator('[data-action="addPerson"]').click();
+    await page.waitForTimeout(350); // the one open animation
+    await page.locator('[data-action="addLookup"]').click(); // empty email → inline error
+    await expect(page.getByRole("dialog")).toContainText("Enter an email like");
+    await page.locator("#add-email").fill("sofia.brandt@northwind.dev");
+    await page.locator('[data-action="addLookup"]').click(); // next step
+    await expect(page.getByRole("dialog")).toContainText("Invite Sofia Brandt?");
+    const running = await page.locator("#overlay-root .modal, #overlay-root .overlay").evaluateAll((els) => els.flatMap((d) => d.getAnimations().filter((a) => a.playState === "running")).length);
+    expect(running, "dialog must not re-animate between steps").toBe(0);
+    await expect(page.locator("#toast-root .toast")).toHaveCount(0);
+  });
+
+  test("edits that are already visible raise no notification", async ({ page }) => {
+    await page.goto("group.html");
+    await page.locator('[data-action="withdraw"]').first().click();
+    await page.locator('[data-action="linkRevoke"]').first().click();
+    await expect(page.locator("#toast-root .toast")).toHaveCount(0);
+    if (isPhone(page)) await page.locator('[data-action="toggleNav"]').click();
+    await page.locator('[data-action="page"][data-value="sharing"]').click();
+    await page.locator("#def-limit").selectOption("50");
+    await expect(page.locator("#toast-root .toast")).toHaveCount(0);
+    if (isPhone(page)) await page.locator('[data-action="toggleNav"]').click();
+    await page.locator('[data-action="page"][data-value="order"]').click();
+    await page.locator("#go-s-room").evaluate((e: HTMLElement) => e.click());
+    await page.locator('[data-action="saveOrder"]').click();
+    await expect(page.getByText("Saved. Used for the next new conversation.")).toBeVisible();
+    await expect(page.locator("#toast-root .toast")).toHaveCount(0);
+  });
+
+  test("audit entries made here use words, not link ids or bare numbers", async ({ page }) => {
+    await page.goto("group.html");
+    await page.locator('[data-action="linkNew"]').click();
+    await page.locator('[data-action="linkCreate"]').click();
+    await page.locator('[data-action="close-overlay"]').last().click();
+    if (isPhone(page)) await page.locator('[data-action="toggleNav"]').click();
+    await page.locator('[data-action="page"][data-value="audit"]').click();
+    const first = page.locator("tbody tr").first();
+    await expect(first).toContainText("Invite link created");
+    await expect(first).not.toContainText(/\bil-/);
+    await expect(first).toContainText(/up to 10 people/);
+  });
+
+  test("default limit is a short select, not a full-width bar", async ({ page }) => {
+    await page.goto("group.html");
+    if (isPhone(page)) await page.locator('[data-action="toggleNav"]').click();
+    await page.locator('[data-action="page"][data-value="sharing"]').click();
+    const w = await page.locator("#def-limit").evaluate((e) => e.getBoundingClientRect().width);
+    expect(w).toBeLessThan(200);
+  });
+
+  test("phone: row actions keep the text its width and are full touch size; dialogs keep their buttons in view", async ({ page }) => {
+    test.skip(!isPhone(page), "phone only");
+    await page.goto("group.html");
+    const kenji = page.locator("tbody tr", { hasText: "Kenji Mori" });
+    const text = (await kenji.locator("td").first().boundingBox())!;
+    const action = (await kenji.locator('[data-action="removeMember"]').boundingBox())!;
+    expect(action.y, "the action sits under the text, not beside it").toBeGreaterThanOrEqual(text.y + text.height - 1);
+    for (const sel of ['[data-action="removeMember"]', '[data-action="withdraw"]', '[data-action="linkRevoke"]']) {
+      expect((await page.locator(sel).first().boundingBox())!.height, sel).toBeGreaterThanOrEqual(44);
+    }
+    await page.locator('[data-action="addPerson"]').click();
+    await page.locator("#add-email").fill("new.person@northwind.dev");
+    await page.locator('[data-action="addLookup"]').click();
+    await page.locator('[data-action="createUser"]').click();
+    const done = await page.locator('.modal [data-action="close-overlay"]', { hasText: "Done" }).boundingBox();
+    expect(done!.y + done!.height, "Done must be on screen").toBeLessThanOrEqual(page.viewportSize()!.height);
+  });
+
+  test("an email in the invite dialog is never broken mid-word", async ({ page }) => {
+    await page.goto("group.html");
+    await page.locator('[data-action="addPerson"]').click();
+    await page.locator("#add-email").fill("sofia.brandt@northwind.dev");
+    await page.locator('[data-action="addLookup"]').click();
+    const lines = await page.locator(".kv dd").first().evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
+    expect(lines).toBe(1);
+  });
+
+  test("the mock switcher opens inside the screen and offers both views", async ({ page }) => {
+    await page.goto("group.html");
+    await page.locator(".mock-top").focus();
+    const r = await page.locator(".mock-top").boundingBox();
+    expect(r!.x).toBeGreaterThanOrEqual(0);
+    expect(r!.x + r!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    for (const b of await page.locator('.mock-top [data-action="viewer"]').all()) {
+      const bb = (await b.boundingBox())!;
+      expect(bb.x + bb.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    }
+  });
+
+  test("custom sort builder: option buttons stay on one line", async ({ page }) => {
+    await page.goto("group.html");
+    if (isPhone(page)) await page.locator('[data-action="toggleNav"]').click();
+    await page.locator('[data-action="page"][data-value="order"]').click();
+    await page.locator("#go-s-custom").evaluate((e: HTMLElement) => e.click());
+    for (const b of await page.locator(".oe-custom .opts .segmented button").all()) expect((await b.boundingBox())!.height).toBeLessThan(44);
+    await invariants(page);
+  });
+
+  test("the preview speaks plainly: no status codes", async ({ page }) => {
+    await page.goto("group.html");
+    if (isPhone(page)) await page.locator('[data-action="toggleNav"]').click();
+    await page.locator('[data-action="page"][data-value="order"]').click();
+    await expect(page.locator("main")).not.toContainText(/\b429\b/);
+  });
+
+  test("top bar stays one row on every page", async ({ page }) => {
+    await page.goto("group.html");
+    for (const id of ["members", "order", "sharing", "audit"]) {
+      if (isPhone(page)) await page.locator('[data-action="toggleNav"]').click();
+      await page.locator(`[data-action="page"][data-value="${id}"]`).click();
+      const lines = await page.locator(".topbar .crumbs strong, .topbar .demo-bar").evaluateAll((els) =>
+        els.map((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight || "20"))));
+      expect(Math.max(...lines), id).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("the mock switcher never covers a row action", async ({ page }) => {
+    await page.goto("group.html");
+    const covered = await page.evaluate(() => {
+      const panel = document.querySelector(".mock-top, .mock-float")!.getBoundingClientRect();
+      return [...document.querySelectorAll("td .btn")].filter((b) => { const r = b.getBoundingClientRect();
+        return r.bottom > panel.top && r.top < panel.bottom && r.right > panel.left && r.left < panel.right; }).length;
+    });
+    expect(covered).toBe(0);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- join page
+test.describe("join page", () => {
+  test("signed in: who you are, one Join button, then joined", async ({ page }) => {
+    await page.goto("join.html");
+    await expect(page.locator("h1")).toHaveText("Ana Kovacs invited you to the platform group");
+    await expect(page.locator(".join-who")).toContainText("lea.roth@northwind.dev");
+    const join = page.getByRole("button", { name: "Join platform" });
+    expect((await join.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await invariants(page);
+    await join.click();
+    await expect(page.getByText("You joined platform")).toBeVisible();
+  });
+
+  test("every state's main button is the same full-width, touch-size button", async ({ page }) => {
+    for (const who of ["signedIn", "signedOut", "new"]) {
+      await page.goto("join.html");
+      await page.locator(".mock-float").focus();
+      await page.locator(`[data-action="who"][data-value="${who}"]`).click();
+      const b = (await page.locator(".login-card .btn-primary").boundingBox())!;
+      const card = (await page.locator(".login-card .panel-body").boundingBox())!;
+      expect(b.height, who).toBeGreaterThanOrEqual(44);
+      expect(b.width, who).toBeGreaterThan(card.width - 48);
+    }
+  });
+
+  test("new person and bad link states", async ({ page }) => {
+    for (const [who, text] of [["new", "Create an account"], ["bad", "invalid or has expired"], ["signedOut", "Sign in to join"]] as const) {
+      await page.goto("join.html");
+      await page.locator(".mock-float").focus();
+      await page.locator(`[data-action="who"][data-value="${who}"]`).click();
+      await expect(page.getByText(text).first()).toBeVisible();
+      await invariants(page);
+    }
+  });
+});
+
+test.describe("nested surfaces", () => {
+  test("an open health check's header and detail card stay distinct on hover", async ({ page }) => {
+    await plugin(page, "health");
+    const check = page.locator("details.check").first();
+    if (!(await check.evaluate((d) => (d as HTMLDetailsElement).open))) await check.locator("> summary").click();
+    await page.mouse.move(0, 0);
+    await check.locator("> summary").hover();
+    const [summaryBg, bodyBg, bodyBorder] = await check.evaluate((d) => {
+      const s = getComputedStyle(d.querySelector(":scope > summary")!);
+      const b = getComputedStyle(d.querySelector(":scope > .check-body")!);
+      return [s.backgroundColor, b.backgroundColor, parseFloat(b.borderTopWidth)];
+    });
+    expect(summaryBg !== bodyBg || bodyBorder >= 1, "hovered summary and detail card must not meld").toBe(true);
+    expect(bodyBorder).toBeGreaterThanOrEqual(1);
+  });
+});

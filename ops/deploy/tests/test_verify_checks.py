@@ -47,6 +47,7 @@ def test_correct_edge_passes_every_rule():
         ("no-dot-check", "path-cleaning", "/api/web/./me"),
         ("no-cap", "body-caps", "POST /api/web/keys"),
         ("loose-v1", "inference-allowlist", "POST /v1x/responses"),
+        ("gate-gets-only-get", "admin-writes", "POST /key/generate (Host gateway.kc.test)"),
     ],
 )
 def test_each_break_is_reported_as_its_rule(broken, rule, needle):

@@ -1,0 +1,14 @@
+# LiteLLM config for the plugin mock only: no models, no DB. Registers the KeyConnect UI plugin the way
+# design D7 plans (general_settings.plugins). In production the url is https://gateway.<domain>/kc-plugin.
+model_list: []
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  # as in ops/litellm/config.yaml (design D10): config beats the saved UI setting, so Chat is greyed in the switcher
+  enable_chat_ui: false
+  plugins:
+    - name: keyconnect
+      display_name: KeyConnect
+      # absolute (LiteLLM uses it as the postMessage target origin). The tour proxy (tour_proxy.py, port 4620) serves
+      # LiteLLM and /kc-plugin on one origin; open the tour at this same address on every device. Set by tour-up.sh.
+      url: "http://192.168.10.172:4620/kc-plugin"

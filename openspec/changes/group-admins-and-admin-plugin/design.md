@@ -1,0 +1,468 @@
+# Design
+
+## Context
+
+See proposal.md for why. The current state that shapes the approach:
+
+- **Prerequisite: `keyconnect-owns-membership`.** Keycloak only signs people in. Users, groups, memberships (home or
+  ask-only), the roles `keyconnect-admin` and `keyconnect-group-admin`, suspensions and per-group sharing rules are
+  KeyConnect records, changed through one audited membership service that updates `redis-kc` in the same request.
+  This change builds on those records; it never calls Keycloak's admin API.
+- **Sharing rules** are validated by `server/api/src/keyconnect_api/identity/rules.py` and mirrored to `redis-kc`.
+- **Spare-token ranking** is hard-coded in `server/plugin/src/keyconnect_plugin/routing.py` `_try_item`:
+  `(-spare_headroom, pins, account_id)`.
+- **LiteLLM v1.109.1 UI plugins** (`general_settings.plugins`, `litellm/proxy/plugin_routes.py`):
+  - the LiteLLM UI shows a registered plugin as a sidebar mode in an iframe;
+  - `/api/plugins/auth-token` gives the iframe a 30-second Fernet claim `{plugin, user_id, user_role, exp}`, encrypted
+    with `HMAC-SHA256(LITELLM_SALT_KEY, plugin_name)`;
+  - `ANY /plugin-proxy/{name}/{path}` is `proxy_admin`-only; it strips the caller's credentials, injects
+    `Authorization: Bearer <plugin_key>` and forces `CSP: sandbox` and `nosniff` on responses;
+  - the plugin must serve `GET /api/plugin-manifest` and `POST /api/plugin-auth`.
+- **LiteLLM licence limits** (`docs/research/litellm.md` §1.4): free SSO is capped at 5 users and team admins are an
+  Enterprise feature. The seat sync gives the 5 seats to `keyconnect-admin` users only.
+- **No nested groups**: groups are flat KeyConnect records.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Group admins work entirely in the web client. Realm admins work in LiteLLM through the plugin. LiteLLM stays
+  unmodified.
+- The spare order is a pure ranking over accounts the gate already allows. The routing latency budget is unchanged.
+- One routing implementation serves both live routing and the group admin's spare-order preview.
+
+**Non-Goals:**
+- Plugin pages for gateway health, drift and alerts, the model catalog, the no-drop report, and gifts and asks
+  (superseded by D16: Health, Requests and Accounts and providers cover them).
+- Sort keys on caller or owner attributes, owner idle time, or LiteLLM latency. Reasons: the spare order runs inside
+  the routing budget (10 ms p95), so every key must be in the ledger already (reset, headroom, plan type, provider,
+  capacity, owner are); caller attributes would make the same account rank differently per caller, which breaks the
+  preview and conversation pins; owner idle time and latency change every minute, so the order would flap and move
+  conversations (each move costs a cache write, change fix-claude-prompt-caching). They can be added later as keys
+  once they are in the ledger.
+- Any Keycloak admin access for group or realm admins. Admins acting for owners: no gift, limit or queue edits.
+
+## Decisions
+
+### D1. Split by audience: plugin for realm admins, web client for group admins
+LiteLLM cannot host group admins:
+- the free tier allows 5 SSO users;
+- team admins need a LiteLLM licence;
+- `/plugin-proxy` is `proxy_admin`-only.
+
+Group admins are members who already have a web client session.
+- **Rejected: a separate admin site.** It means a new host, gate, CSP and session work for no audience the two
+  surfaces don't already cover.
+- **Rejected: everything in the web client.** Realm admins already live in LiteLLM, and a second admin surface would
+  duplicate the gate and its second factor.
+
+### D2. Group admin is a KeyConnect role scoped to the home group
+`keyconnect-group-admin` is a KeyConnect role record whose group is always the holder's home group (membership). On a
+home group change the membership service removes it and audits it.
+- **Rejected: LiteLLM team admins.** Enterprise-only (`team_endpoints.py`: "Assigning team admins is a premium
+  feature").
+
+### D3. Group-admin writes are membership-service calls, scope checked first
+- keyconnect-api checks the group admin's scope from KeyConnect's records, then calls the membership service (add
+  ask-only member on accept, remove ask-only member, set home group on accept). No Keycloak call, no service account.
+- **Superseded:** the earlier plan to write Keycloak users and memberships through `kc-sessions` (removed by
+  `keyconnect-owns-membership`).
+
+### D4. Invites are a KeyConnect table; accept is one transaction
+- `group_invites` holds id, group id, invitee (user id, or a verified email for people without an account yet),
+  inviter, status (`pending` / `accepted` / `declined` / `expired` / `withdrawn`), token hash for email invites,
+  created, expires and answered.
+- Accept is one membership-service call under a row lock: the invite's group becomes the home group when the user has
+  none, else an ask-only membership; the invite is marked accepted; audit; `redis-kc` updated. No ordering across two
+  systems is needed any more.
+
+### D5. New people are invited by email, never created
+- "Add person" makes an email invite: a personal join link bound to the email, valid 7 days, sent by KeyConnect's own
+  mail settings, or shown once to the group admin when mail is not configured.
+- The person signs up (Keycloak registration with verified email, membership) or signs in, opens the link, and joins
+  when the verified email matches. Group admins create no Keycloak user (realm admins can, D21).
+- Email existence is revealed to group admins (they are offered an ask-only invite instead). Accepted: group admins are
+  trusted, writes are rate-limited (web-security) and every lookup is audited.
+
+### D6. Spare order data path
+- **Storage:** `sortKeys` and `spareOrder` in the group's KeyConnect rules.
+- **Realm defaults** in git config:
+  - `sortKeys = [reset, headroom, planType, provider, capacity, owner]`;
+  - `spareOrder = [{key: reset, dir: asc}, {key: headroom, dir: desc}]`.
+- **Parsing:** `rules.py` validates as litellm-admin specifies. The membership service's rules write (task 8.15) mirrors the effective order per group into
+  `redis-kc`, next to the other group rules, so routing still reads only `redis-kc`.
+- **Ranking:** in `routing.py` the spare branch builds a tuple per allowed account: one element per order entry, then
+  `pins`, then `account_id`.
+  - `reset`: per window, compute spare headroom and take the window with the minimum. Its `reset_ms` is the value, or
+    +inf when the plan has no windows.
+  - `planType`, `provider`, `owner`: index in the rank list, or the list length when unlisted.
+  - `capacity`: `-rate`, with unknown as +inf.
+- Group admins write through `/api/web/group/settings`, which may only change `defaultLimit` and `spareOrder`. The
+  plugin writes the whole attribute.
+- Writes are read-modify-write with the attribute value as a compare token, so a realm admin and a group admin
+  editing at once can't overwrite each other silently. The second save gets 409 "Changed by someone else, reload".
+
+### D7. Plugin hosting (spike S1 settled by the mock)
+Evidence:
+- LiteLLM's UI bundle (v1.109.1) renders the active plugin as `<iframe src="${url}/">` and posts
+  `{type: "litellm-auth", session_claim}` to it, with the plugin URL as target origin.
+- LiteLLM's own form says `plugin_key` is only for `/plugin-proxy` and is to be left blank for iframe plugins.
+- `mockups/admin-surfaces/litellm/` ran this against the pinned upstream image. The claim reached the frame and
+  decrypted with the derived key.
+
+Decision:
+- The plugin `url` is `https://gateway.<domain>/kc-plugin`, served by keyconnect-api through the edge on the LiteLLM
+  admin host, behind the existing gate.
+- The iframe is the same origin as the LiteLLM UI. It is our code, and the gate already guards the host.
+- The UI is a separate Vite entry in `server/web`, built to `/kc-plugin/`. Its API is `/kc-plugin/api/*`.
+- No `plugin_key`, and `/plugin-proxy` is not used.
+
+Layout (from reviewing the mock inside LiteLLM):
+- **One plugin, not one per feature.** LiteLLM lists every plugin as its own workspace in the switcher next to AI
+  Gateway, Chat and Moyai, and v1.109.1 ignores the manifest's `nav_items` (no sidebar is drawn for a plugin). So the
+  plugin draws its own navigation.
+- **No second top bar.** LiteLLM's bar already holds the switcher, account and theme toggle. The plugin draws only a
+  sidebar and the page. The signed-in admin sits at the sidebar foot, where LiteLLM shows its account.
+- **Sections split by scope,** in the style of LiteLLM's AI Gateway sidebar: Routing (Who answers?; no-drop report
+  later), Accounts (account pool; health and catalog later), Groups (groups and rules; gifts and asks later),
+  Oversight (audit log; drift and alerts later). Later pages are listed, dimmed.
+- **Scrolling.** LiteLLM gives the frame `min-height: calc(100vh - 56px)` inside a container with `overflow: hidden`,
+  so any banner above it (e.g. "Environment-credential login is enabled") pushes the frame's bottom out of view and the
+  page cannot reach its last controls. The plugin sizes its shell to the visible height (an `IntersectionObserver`
+  reports the frame's rect clipped by the embedding page) and scrolls the sidebar and page separately.
+
+### D8. Claim verification
+- keyconnect-api holds `KC_PLUGIN_AUTH_KEY`, the derived Fernet key `HMAC-SHA256(LITELLM_SALT_KEY, "keyconnect")`. It
+  never holds the salt key itself.
+- The frame posts the claim to `/kc-plugin/api/plugin-auth`. The claim is accepted when:
+  - it decrypts with the derived key;
+  - `plugin == "keyconnect"`;
+  - `exp` is in the future;
+  - `user_id` (the Keycloak subject id = KeyConnect user id, `litellm_admin/seats.py`) equals the gate session's user;
+  - the membership store has `keyconnect-admin` for that user.
+- On success the route sets a host-only, `SameSite=Strict`, `HttpOnly`, `Path=/kc-plugin/` plugin session cookie that
+  lives as long as the gate session, and returns `{user_id, name}`. The CSRF token is held in the plugin's JavaScript
+  memory only (never in `localStorage`, `sessionStorage` or the DOM), so a script in LiteLLM's UI pages cannot read it
+  from storage. Accepted risk: LiteLLM's UI shares the origin, so a script running inside LiteLLM's UI (an XSS in
+  LiteLLM) could still drive the plugin frame; the gate's write policy for LiteLLM paths and the plugin's rate limit and
+  audit bound the damage. A separate origin for the plugin was rejected: LiteLLM's plugin loader frames only a
+  same-origin path (spike S1).
+- Page APIs require the gate session, the plugin session and a CSRF header on writes. Both sessions are re-checked
+  against the membership store on every request. The gate alone would already authenticate the admin. The claim also
+  binds the page to the LiteLLM session that opened it, so a plain link to `/kc-plugin/` does nothing.
+- **Theme:** the frame is same-origin, so it follows LiteLLM's theme toggle by reading LiteLLM's stored theme and
+  listening for `storage` events. The mock (cross-origin on localhost) could not, and showed a light LiteLLM bar over
+  a dark plugin.
+
+### D9. The spare-order preview reuses the routing module
+- keyconnect-api imports `keyconnect_plugin.routing` and `quota` (same uv workspace). It builds the caller's snapshot
+  from `redis-kc` read-only and calls a new pure `explain()`, which returns the trace that `route()` already computes
+  internally.
+- The trace covers per-item verdicts, the reason codes the gate uses, the sort tuples and the final choice or error.
+- `route()` and `explain()` share one code path. `explain()` does not reserve, pin, mark active or record events. A
+  unit test asserts the ledger is unchanged.
+
+### D10. Clamp preview reuses the sync's clamp
+- The sync's clamp ("Lowered bounds clamp stored values") is split into a pure `plan_clamps(rules, accounts, gifts)`
+  and an apply step.
+- The editor calls `plan_clamps` to preview. Saving writes the rules through the membership service, which applies the same plan (clamp) and mirrors the rules
+  into `redis-kc` in the same request (task 8.15; the Keycloak sync that did this is removed).
+
+## Risks / Trade-offs
+
+- **LiteLLM's plugin API is recent (v1.89.3) and may change on auto-update** → conformance test (admin-plugin). A
+  failing bump PR is not merged. The plugin is additive, so KeyConnect routing never depends on it.
+- **Reset-first concentrates load on one account** → per-minute provider limits trigger the existing cooldowns and the
+  next ranked account serves. Prompt caching benefits. Bucketing near-equal resets is an open question.
+- **Weekly windows that reset at the same minute make `reset` tie often** → `headroom` breaks ties by default.
+- **A group admin route could act on another group** → scope checks on every group-admin route from KeyConnect's
+  records, L1 tests for every route against another group, rate limits and audit. No Keycloak credential is involved.
+- **The plugin frame is same-origin with the LiteLLM UI** → it is first-party code behind the same gate. It gets no
+  token from LiteLLM (the claim carries none), and our CSP stays as strict as the web client's.
+- **Group admins learn whether an email has an account** → accepted (D5). Rate-limited and audited.
+- **Default routing changes on deploy** → announced in release notes. To roll back, set the realm default
+  `spareOrder` to `[{key: headroom, dir: desc}]` in config. This restores today's order with no code change.
+- **LiteLLM changes how it loads plugins** (iframe `src`, the `postMessage` shape) → conformance test plus the L3
+  test that opens the plugin from the LiteLLM UI. The mock's `plugin_server.py` is the reference for the contract.
+
+## Migration Plan
+
+0. Prerequisite: `keyconnect-owns-membership` is deployed (KeyConnect owns users, groups and roles).
+1. Migration: create `group_invites` and `invite_links` (expand only).
+2. No Keycloak change for this change (passkey-only flows are task 8.3).
+3. LiteLLM config: add the `keyconnect` plugin (url, no key) and `LITELLM_SALT_KEY`. Compute `KC_PLUGIN_AUTH_KEY` at
+   deploy from the salt key and the plugin name. Only LiteLLM gets the salt key; only keyconnect-api gets the derived
+   key.
+4. Edge: route `gateway.<domain>/kc-plugin/*` to keyconnect-api behind the gate. Answer `/kc-plugin/*` with 404 on
+   every other host.
+5. Deploy keyconnect-api and the gateway plugin together. The new default order takes effect on the next routing
+   decision.
+
+Rollback: the previous release ignores the new rule keys (unknown keys are kept, not applied) and the new tables, and
+the plugin entry 404s harmlessly.
+
+### D10b. LiteLLM's built-in chat and agents are switched off
+Cross-check S2 (`docs/research/spikes/s2-litellm-admin-crosscheck/`) found three LiteLLM extras that KeyConnect does
+not need and that LiteLLM gives no setting to remove:
+- **Chat** (`/ui/chat/`): a chat UI on the admin's own key, on by default (`enable_chat_ui` defaults to true).
+- **Moyai**: quick connect for an outside cloud coding agent. `POST /moyai/connect/exchange` is public (signed code
+  only) and creates a virtual key; the key could never call models (no `kc_user`) and reconcile blocks it.
+- **Aria Agent** (top bar, cmd-J): an admin agent whose tools call `/key/*`, `/team/*`, `/user/*`, `/budget/*` with the
+  admin's session, a third way to change KeyConnect-owned data. Its "Hide" toggle is premium-only and per browser.
+
+Decision: keep it lightweight. Chat: `enable_chat_ui: false` pinned in `config.yaml` (config beats the DB), so it is
+greyed out. Aria: its writes hit the D11 gate policy like any other admin write. Moyai: not gated (a dedicated rule
+would only make an admin's click land on a bare 403); it stays visible and unused, and a key it creates is blocked by
+reconcile like any key created outside KeyConnect. The entries stay visible (removing them needs a forked UI).
+
+### D11. Admin-host write policy in the gate, not in each edge
+- **What:** on the LiteLLM admin host, keyconnect-api `/internal/authz` refuses (403 "Managed by KeyConnect: change
+  this in the KeyConnect workspace", logged with admin, method, path) every non-GET/HEAD/OPTIONS request to:
+  `/key/*`, `/team/*`, `/user/*`, `/budget/*`, `/model/*`, `/scim/*`, `/invitation/*`, `/access_group/*`,
+  `/v1/access_group*`, `/v1/unified_access_group*`, `/management/v1/{users,teams,budgets}*`,
+  `/update/{ui_settings,sso_settings,internal_user_settings,default_team_settings}`. It passes `/key/health`,
+  `/budget/info` (reads sent as POST), `/model/update` and `/model/{id}/update` (admin pause, reconcile puts back any
+  other field). Moyai is not gated (D10b). Paths are matched after the same
+  normalisation as the login block (percent-decoded until stable, `//` collapsed, lower case). Paths come from LiteLLM
+  1.109.1's OpenAPI document (cross-check S2).
+- **Why in the gate:** every edge already calls it (bundled Caddy `forward_auth`, Traefik `forwardAuth`, nginx
+  `auth_request`, an operator's own proxy, a local install), and each already sends `X-Forwarded-Method` and
+  `X-Forwarded-Uri`. One policy, one test suite, no path list to keep in sync across three proxy syntaxes, and an
+  operator who installs under their own Traefik gets it without editing anything.
+- **Fail closed:** a check without method or URI is refused (an edge that forgot them cannot wave a write through as
+  `GET /`). Traefik and Caddy set those headers themselves and drop client values from untrusted peers.
+- **Verify:** a new black-box `admin-writes` check sends writes with forged `X-Forwarded-*` headers to the admin host
+  of any edge; they must never reach LiteLLM. The bundled Caddy, Traefik and nginx edges pass it unchanged.
+- **Upgrades:** a LiteLLM bump that adds a write route for KeyConnect-owned data must extend the list; the conformance
+  suite diffs LiteLLM's OpenAPI against it (task 6.7).
+
+### D12. Plugin pages (approved mock; page list superseded by D16)
+- **What:** twelve pages in four sections, approved on the mock (`mockups/admin-surfaces/plugin.html`, run inside
+  LiteLLM 1.109.1). Routing: Who answers?, No-drop report. Accounts: Account pool, Keys, Model catalog, Gateway
+  health. Groups: Groups and rules, People, Gifts and asks. Oversight: Usage, Audit log, Drift and alerts.
+- **Layout rules from the mock review:** one answer first, then at most one table per question; details in a drawer,
+  not in extra columns; settings as one form with a save bar shown only when something changed; no "later" entries.
+  Groups is master-detail: a list of groups (name, member count, group admin) beside the chosen group's form, not
+  tabs, because tabs stop scaling past a handful of groups and hide who runs each one. Styling is KeyConnect's own
+  (the web client's tokens and components, shared by plugin and web client), not LiteLLM's.
+- **Scope cuts (decided):**
+  - **Model catalog is read-only.** A model is reachable for a group exactly when an active account there serves it;
+    an "offered" switch would be a second, conflicting gate.
+  - **Usage is a link, not a copy.** usage-kpis keeps KPIs in the web client's metrics tabs; the plugin page opens them
+    with scope "All groups". LiteLLM's Usage page counts by key and team, which shows no people.
+  - **Keys: revoke only.** Admin revoke reuses identity's self-revoke path (all replicas, cache bust), notifies the
+    owner and is audited. No manual suspend: suspension stays the automatic "more than one group" state.
+- **Writes added:** key revoke and end gift, both through the existing audited, rate-limited plugin write path.
+- **Refusals stored:** the gate writes each D11 refusal as an `audit_events` row `gate.refused` (source
+  `litellm-admin`, method, path without query), in the request's transaction; the Health page reads it.
+
+### D13. Help lives in the docs, not in the product
+- **What:** no in-app explainers ("About this page" boxes) and no tour page. Each plugin page keeps a one-line
+  subtitle; the documentation site explains every page, with screenshots, under Admins > The KeyConnect plugin.
+- **Docs site:** MkDocs Material over the existing `docs/` Markdown (readable on GitHub as-is), built with
+  `uv run mkdocs build --strict`, served locally with `uv run mkdocs serve`. Contributor material (research, build
+  logs, AGENTS.md) is excluded from the site.
+- **LiteLLM:** one page explains who owns what, what AI Gateway still does, and links LiteLLM's own docs for the parts
+  LiteLLM owns (logs, guardrails, MCP, config), with a warning on LiteLLM pages that KeyConnect manages instead.
+- **Docs stay current (deterministic gates + a fast agent):** `tests/release/test_docs_site.py` (CI `release` job)
+  fails on a non-strict build, a page outside the nav, unrendered Markdown in the built HTML (the `- [x]` checklist
+  shipped as literal text before `pymdownx.tasklist` was on), broken images or internal links, and em-dashes.
+  `ops/docs-impact.py` maps changed sources to the pages that describe them through a fixed prefix table and exits
+  1 when a mapped page was not edited. Judging whether prose is still true is not deterministic, so the `docs-sync`
+  subagent (`@fast` role) reads the diff and specs and edits the pages; root AGENTS.md requires it before commit.
+  Rejected: an LLM step in CI (non-deterministic, needs keys); docs-impact as a hard CI gate (a mapped source can
+  change without changing behavior, so it would block honest commits; it is the agent's input and a local gate).
+
+### D14. The admin site opens in KeyConnect the first time
+- **What:** a first visit to `https://gateway.<domain>/` lands in the KeyConnect workspace; afterwards LiteLLM's own
+  remembered choice wins, so an admin who prefers AI Gateway keeps it. Nothing is hidden.
+- **How:** LiteLLM keeps the workspace in `localStorage["litellm_plugin_mode"]` (default `ai-gateway`, read once on
+  load; spike S1). `/` gets LiteLLM's `ROOT_REDIRECT_URL=/kc-plugin/start` (with `DOCS_URL=/docs`, since the redirect
+  only applies when Swagger is not on `/`). The start page, served by keyconnect-api on the same origin, sets the key
+  to `keyconnect` only when it is unset, then `location.replace("/ui/")`. The admin gate's sign-in returns to `/`,
+  so signing in lands there too. Blocked storage: LiteLLM opens AI Gateway as before.
+- **Rejected:** an edge redirect (every edge would need it; D11 keeps admin-host policy out of edges); always forcing
+  KeyConnect (the user chose first-visit only); patching LiteLLM's bundle (no fork).
+- **Risk:** the key is LiteLLM-internal. The conformance suite checks that a first visit to `/` shows the plugin frame,
+  so a rename fails the LiteLLM update PR instead of silently opening AI Gateway.
+
+### D15. Spare order: people tried first, then one sorting strategy
+- **What:** the spare-order editor has two parts. **Try first** lists people whose shared accounts go first, in the
+  admin's order (for someone who wants their tokens used, for example before a holiday). **Sort the accounts by** is
+  one choice: Expiring tokens first (default), Most room left first, or Custom (the sort-key builder). Both admin sites
+  used the same editor and a live preview (since D16, only the group admin edits the order). Each person tried first shows what they share,
+  and the preview says when someone tried first was skipped and why.
+- **Why not manual reordering of accounts:** accounts are connected, paused and removed all the time, so a hand-made
+  list of accounts goes stale and silently misorders new ones. Ranking people, and sorting everything else by a rule,
+  stays correct as accounts change. Named strategies first and the builder behind "Custom" keep the common choice to
+  one click (Hick's law, progressive disclosure); LiteLLM's own `routing_strategy` setting works the same way.
+- **Why "Try first" is people, not accounts:** the need is "use Ben's tokens first", which should cover any account
+  Ben shares, including one he connects tomorrow.
+- **Storage unchanged:** "Try first" is the existing `owner` rank key at the front of `spareOrder`; a strategy is its
+  key list. The gate, the schema, validation and the allowed-keys switch (`owner` = "Try first (people)") stay as they
+  are, so routing code is untouched.
+- **Mock loop:** `mockups/admin-surfaces/score/score-order.cjs` scores the editor and the realm Groups page (axe WCAG-AA gate
+  plus a 19-item rubric citing Nielsen heuristics, Hick's law and progressive disclosure) at 375/768/1440 in light and
+  dark: 228/228, gate pass.
+
+### D16. Realm admin plugin: nine settings and action pages (spike S3)
+- **What:** Setup (Groups, Models, Providers), People and access (People, Keys), Operations (Accounts, Requests,
+  Health, Audit log), plus a Usage link. Supersedes the page list in D12. Removed: "Who answers?" (users found it
+  unclear; support needs the real past request, so Requests replaces it), the spare-order editor in the plugin (the
+  group admin owns the order; the realm admin keeps the allowed options and a reset), the read-only People table
+  (now a person drawer with "Revoke all keys" and "Pause all accounts"), Model catalog, Gateway health, Drift and
+  alerts, Gifts and asks and the Usage page (folded into Models, Health, Accounts and a link).
+- **Why:** four parallel analyses (`docs/research/spikes/s3-admin-scope/`): LiteLLM features (30 use cases), KeyConnect
+  specs (31 use cases), the realm/group split, and 29 real-life scenarios. Every scenario maps to one page; the gaps
+  they found (person view, provider outage, versions, request search) are now covered.
+- **Router settings stay in git**, shown read-only on Health: retries, timeouts, cooldowns and cache are deliberate
+  values tied to KeyConnect's ledger and signature rules, and git review keeps them consistent.
+- **Provider pause is new** (spec: Providers page): a paused provider gets no new requests and its ongoing
+  conversations move with their signatures, the same as pausing each of its accounts.
+- **Visual loop:** every page captured inside the real LiteLLM at 1024 and 1384 px, light and dark; a script measures
+  overflow, clipped text, overlaps and axe WCAG-AA; vision-role reviewers read the screenshots each round. Nine rounds,
+  ending with no measured defects and every page signed off.
+
+### D17. Invite links: a thin KeyConnect table
+- **What:** `invite_links(id, group_id, token_hash, created_by, created_at, expires_at, max_uses, uses, revoked_at)`.
+  Create, list and revoke for the group admin (own group) and realm admin (any group); `/join/<token>` page; accept
+  reuses D4. New people sign up on Keycloak's page (verified email) and return to the join page; nothing is created in
+  Keycloak by KeyConnect.
+- **Why not reuse:** LiteLLM `/invitation/new` creates a LiteLLM user with a password (forbidden by identity: members
+  are not LiteLLM users), one person per link, fixed 7 days. Keycloak Organizations invites are per email and join an
+  organization, not our groups. Keycloak registration is on (membership), which is safe because an account without a
+  KeyConnect membership has no access.
+- **Security** (`review/security-v3.md`): 256-bit `secrets.token_urlsafe(32)`, only SHA-256 stored and looked up (no
+  timing compare), atomic `UPDATE ... WHERE not revoked and not expired and uses < max_uses RETURNING` in the
+  membership transaction, one generic 404, per-IP and per-user rate limits, no return URL (pending join kept server
+  side during sign-in), token removed from the address bar, never logged, link id in the audit.
+- **Lifetime:** realm maximum `inviteLinkMaxDays` (1, 7, 14 or 30 days; default 7), set by a realm admin on the plugin's
+  Groups page (the user asked for the global admin to set it; a realm-wide value, so not per group). Every admin picks
+  1 hour, 1 day, 7, 14 or 30 days, cut at the maximum, and 1, 5, 10, 25, 50 or unlimited uses (one rule for both
+  admin types, as in both approved mocks).
+
+### D18. Providers shared with all groups
+- **What:** an API-key account with no owner and `kc_shared_all: true`; teams get it through their explicit model
+  allow-list built by `teams.py` on each sync (never a wildcard). Routing tries it after own accounts and spare tokens.
+  Per-group cap = a share of its weekly budget, enforced by the same ledger as gifts.
+- **Not for subscription logins:** a personal plan used by a whole company breaks provider terms.
+- **Drift:** edits to the deployment in LiteLLM's UI are reverted by reconcile (deployments.py), as for any account.
+
+### D19. Passkeys only
+- **Why:** a user complained about scanning QR codes to sign in. The QR code is the browser's cross-device passkey flow
+  (or an authenticator app enrolment); both are avoidable.
+- **What (first version, superseded by "Revised after review" below):** TOTP removed: the `auth-otp-form` steps go from the realm flows, level 2 = passkey with user verification.
+  Admins without a passkey get "Add a passkey" (`webauthn-register-passwordless`) before the gate opens. Passkeys from
+  password managers (KeePassXC, 1Password, iCloud, Google) work because the policy does not restrict authenticator
+  attachment. After a cross-device sign-in, the web client offers a passkey on this computer once.
+- **Recovery:** "Forgot password?" by email, then "Add a passkey". No recovery codes (they would be a second secret to
+  keep).
+- **Trade-off:** members may still use a password alone (level 1); a password is phishable, but members cannot reach
+  admin hosts. Making passkeys mandatory for members is one realm switch later.
+
+- **Revised after review (supersedes the passkey-only part):** users found passkey-plus-code too complicated and the
+  code was asked on every admin sign-in (level 2 `loa-max-age` = 0). Now: one check signs anyone in (passkey or
+  password); members never get a second check; admins get a TOTP code or a passkey, asked once per user per
+  `KEYCONNECT_ADMIN_CHECK_DAYS` (default 30). A deploy setting, not a plugin setting, because keyconnect-api has no
+  right to change the Keycloak realm and should not get one. Keycloak's level-of-authentication max age lives only
+  within one SSO session, so the 30 days are kept by KeyConnect (`users.second_check_at`, written on each `acr` 2 gate
+  sign-in); the gate asks Keycloak for level 2 only when that record is older than the period.
+- **Recovery trade-off:** a lost second check is reset through "Forgot password?" (email). Control of the mailbox
+  therefore reaches the admin host. Accepted to keep recovery simple; every other realm admin is emailed when an admin
+  sets up a new second check, and it is audited. The TOTP issuer names the install so one authenticator
+  app holds several KeyConnect installs.
+
+### D25. Every reported issue gets an end-to-end test first
+- **Why:** the UI bugs found in review (rows that only opened on the name, drawers re-animating and re-opening on
+  every update, notifications for visible edits, a highlighted row melding with its card, scroll bars in the tab strip)
+  had no test, so fixes regressed. The user asked for e2e tests on every admin page.
+- **What:** TDD for UI: a Playwright test reproduces the issue and fails before the fix; page-wide invariants run after
+  every state. One suite (`tests/e2e/admin-mock.spec.ts`) runs on the static mock and on the built pages. The first-run
+  setup is tested end to end and counts clicks (at most 4 besides typing), so setup stays a few buttons.
+
+### D20. Plugin pages after the v3 review
+- Accounts and Providers merged into one page grouped by provider; each account shows its binding limit or, when pay
+  per token, price per 1M tokens and spend this week.
+- Health is one list of checks (Healthy / Issue, issues first and expanded) with diagnostics limited to status codes,
+  latency, times and a correlation id; checks run in the background every 30 s; no banners.
+- Audit log is the standard table for every list page; columns follow the OWASP Logging Cheat Sheet (when, who, source,
+  action, object, outcome, before, after).
+- The plugin accepts LiteLLM's claim only from its parent with the configured origin and renders every value as text.
+
+### D21. Realm admins manage people and groups in the plugin (after keyconnect-owns-membership)
+- **Groups page:** "New group", rename and delete (with a confirmation naming members and accounts) next to the
+  group list; everything else unchanged.
+- **People page:** lists members only (no waiting list), and "Add people" adds one person with email and a temporary
+  password (Keycloak user via `kc-sessions`' `manage-users`, `temporary: true`) or makes an invite link for any group;
+  the drawer's "Set a temporary password" recovers a lost one. A fresh install's Groups page is one "Create the first
+  group" step that also sets the admin's home group. The
+  drawer gains home group, ask-only
+  groups, roles (admin, group admin) and "Suspend"/"Restore", each confirmed with its effects. These call the
+  membership service; nothing else goes to Keycloak.
+- **Temporary passwords are guarded:** setting one for another realm admin is refused (they recover through "Forgot
+  password?"); the person gets an email "An admin set a new password for your KeyConnect account" when mail is
+  configured; the action needs a gate session younger than 15 minutes (fresh sign-in) and is audited.
+- **Group admins:** "Add person" invites by email (D5); invite links (D17); no user creation.
+
+### D22. Desktop app v4: movable spare tokens, settings that save themselves, recent asks first
+- **Spare tokens movable.** The group's spare tokens become a normal queue item: members may move them (for example to
+  use the group's leftovers before their own subscription). `spareMovable` in the group's sharing rules, default true,
+  lets a realm admin turn it off per group; turning it off moves the spare tokens back to the end of every stored queue,
+  so routing never depends on an order the group no longer allows. The routing code already walks the queue in order;
+  only the queue validation (spare last) and the reorder route change.
+- **No Save buttons in the app.** Every control saves on its own: switches and sliders on release, text fields on Enter
+  or blur (device name also after 1 s idle). Feedback is a quiet "Saved" next to the control, never a toast. A failure
+  restores the stored value and says why next to it. The existing per-field routes are used; the account sharing route
+  accepts partial updates. Why: users expected changes to stick and lost them on closing the popover.
+- **Recent asks first.** "Ask someone in <group>" and the picker sort by the user's latest ask on each account (newest
+  first), then the rest by most room left. The server's askable list carries `last_asked_at` for the caller.
+- **Device name field** shows the current label as text on the normal field background; a greyed placeholder read as
+  disabled.
+
+### D23. pi package: browser sign-in through a device code that creates a named API key
+- **What:** `/login keyconnect` offers "Sign in with the browser" (default) or "Paste an API key". The browser way is
+  an OAuth-style device flow on keyconnect-api: `POST /api/device/start` → user code + `https://<domain>/device`;
+  the user signs in on the web as usual and approves "pi on <device>"; `POST /api/device/poll` returns, once, a normal
+  API key (a LiteLLM team key with `kc_user`, identity "API keys are LiteLLM team keys bound to one user").
+- **Why a key and not tokens:** the model API (`/v1/*`, LiteLLM) accepts only API keys; a Keycloak access token would
+  need a new auth path through the gateway and refresh handling in the package. A named key keeps the gateway and the
+  package's credential (`<server>|<key>`, never refreshed) unchanged, shows up on the API access page and can be
+  revoked there like any key.
+- **pi-agent-dashboard contract:** the dashboard runs a package provider's login itself (provider-auth-server "Package
+  provider sign-in start") and renders only `select`, `text`, `secret`, `manual_code` and `device_code` steps, opening
+  only `https:` links. The login therefore uses only `onSelect`, `onPrompt`, `onDeviceCode`, `onProgress` and `signal`,
+  opens no browser and no local listener itself, and returns one credential. So the same code works in pi's `/login`,
+  in the dashboard UI and in a headless terminal, with no KeyConnect code in the dashboard.
+- **Rejected:** an authorization-code flow with a loopback listener (breaks the package's "no local listener" rule and
+  headless use); Keycloak's own device grant (the result would be Keycloak tokens, see above).
+- **Security:** user codes are short-lived (10 min), single-use, rate-limited per address and stored hashed; the
+  approval page needs the normal web session and shows tool and device name; the key is returned once; every grant is
+  audited (security-hardening).
+
+### D24. Group accounts managed by admins
+- **What:** an account owned by a group, not a person (`owner = null`, `kc_group`, `kc_managed: true`), connected by
+  a group admin for their group or by a realm admin for any group. It joins the group's spare tokens only (no personal
+  queue), with a group limit of 100% by default, so a team key can be used in full inside its group.
+- **Who keeps it alive:** every admin of the group gets the expiry ladder notifications and can sign it in again;
+  members see it but cannot change it. Writes go through the same account routes with the group scope check.
+- **Login from the web:** the web client cannot catch a provider's loopback redirect, so it uses the device code where
+  the provider offers one and otherwise "paste the address you end up on"; admins can also use the desktop app.
+- **Risk accepted by the user:** subscription logins as group accounts may break the provider's terms (one personal
+  plan used by many). The admin confirms a warning first, the deploy guide states it, and "shared with all groups"
+  stays API-key only (D18).
+- **Difference to D18:** D18 = one company key for all groups with a per-group cap; D24 = one account for one group,
+  up to 100% of it.
+
+## Open Questions
+- **Our own admin agent (later, separate change; admins only).** KeyConnect would expose its admin operations (route
+  explainer, account pool, rules, audit) as MCP tools on keyconnect-api, and embed the pi-agent-dashboard chat
+  (`?embed=1`, Keycloak-validated sessions) as a plugin page. `chat-embed` is workspace-only, so an iframe is the
+  realistic route. Constraints:
+  - Realm admins (`keyconnect-admin`) only. Members and group admins never get the agent or its MCP tools.
+  - The MCP endpoint lives on the LiteLLM admin host behind the existing admin gate (2FA, seat check), never on the
+    main host. The same scope checks, rate limits and audit as the plugin apply to every tool call.
+  - Not LiteLLM's MCP gateway (`/mcp`, virtual-key auth): its key is not an admin session, and LiteLLM has no
+    pre-call MCP hook for KeyConnect to refuse a call. Not LiteLLM's admin MCP (`/admin`, `LITELLM_ENABLE_ADMIN_MCP`):
+    enterprise-only, and it writes KeyConnect-owned data past KeyConnect's checks, like Aria.
+
+- Should resets within N minutes count as equal (`bucketMinutes`)? It can be added as an optional field of the `reset`
+  entry without changing the order semantics.

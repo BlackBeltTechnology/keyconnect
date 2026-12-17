@@ -1,0 +1,327 @@
+// KeyConnect plugin UI (realm admins), rendered inside the LiteLLM admin site's plugin iframe.
+// LiteLLM posts {type: "litellm-auth", session_claim} to this frame; we send it to our backend's
+// /api/plugin-auth (the mock server decrypts it) and show who we are. Standalone it still works on fixtures.
+import { html } from "./lib/html.js";
+import { duration } from "./lib/format.js";
+import { icon, button, badge, panel, table, field, select, input, modal, drawer, kv, avatar, alert, emptyState } from "./components/ui.js";
+import { mount, render, openOverlay, closeOverlay, toast } from "./kit.js";
+import { ACCOUNTS, AUDIT, GROUPS, PEOPLE, PROVIDERS, RULES, REALM_DEFAULT_ORDER, person } from "./data.js";
+import { KEY_INFO, ALL_KEYS, binding } from "./rank.js";
+import { windowsCell, accountStatus } from "./views.js";
+import { orderSentence } from "./order-editor.js";
+import { keysPage, pageActions } from "./plugin-pages.js";
+import { INVITE_LINKS, REALM_INVITE_MAX_DAYS } from "./plugin-data.js";
+import { modelsPage, peoplePage, requestsPage, healthPage, adminActions, providerHead } from "./plugin-admin.js";
+
+const S = {
+  tab: "groups", provClosed: new Set(Object.keys(PROVIDERS)),
+  auth: { state: window.parent === window ? "standalone" : "waiting" },
+  pool: { group: "all", provider: "all", status: "all" },
+  grp: { sel: "platform", draft: null },
+  audit: { group: "all", source: "all", q: "", when: "all", outcome: "all" },
+};
+// First run (mock: ?first): a fresh install, only the first realm admin, no group, no accounts yet.
+const ME = "u-ben";
+if (new URLSearchParams(location.search).has("first")) {
+  GROUPS.length = 0; ACCOUNTS.length = 0; AUDIT.length = 0;
+  const me = PEOPLE.find((p) => p.id === ME); PEOPLE.length = 0; PEOPLE.push({ ...me, home: null, askOnly: [], roles: ["admin"] });
+  S.first = { name: "", err: "" };
+}
+// Sidebar sections split by scope, in the style of LiteLLM's AI Gateway sidebar. [id, label, icon]; id null = later.
+const NAV = [
+  ["Setup", [["groups", "Groups", "users-group"], ["models", "Models", "list-details"], ["pool", "Accounts and providers", "server"]]],
+  ["People and access", [["people", "People", "users"], ["keys", "Keys", "key"]]],
+  ["Operations", [["requests", "Requests", "route"], ["health", "Health", "activity"], ["audit", "Audit log", "history"]]],
+];
+
+// ---------------------------------------------------------------- auth via LiteLLM claim
+// Only LiteLLM, our parent frame, may hand us the claim (admin-plugin "Plugin accepts messages only from LiteLLM").
+// The proxy serves LiteLLM and the plugin on one origin, so the parent's origin is ours.
+window.addEventListener("message", async (e) => {
+  if (e.source !== window.parent || e.origin !== location.origin) return;
+  if (e.data?.type !== "litellm-auth" || !e.data.session_claim) return;
+  try {
+    const r = await fetch("api/plugin-auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_claim: e.data.session_claim }) });
+    const j = await r.json();
+    S.auth = r.ok ? { state: "ok", user: j.user_id, role: j.user_role, exp: j.exp, origin: e.origin } : { state: "bad", reason: j.detail || r.status };
+  } catch (err) { S.auth = { state: "bad", reason: "plugin backend not reachable" }; }
+  render();
+});
+
+const ident = () => {
+  const a = S.auth;
+  if (a.state === "ok") return html`<div class="pl-ident" title="Claim from ${a.origin}">${icon("shield-check", "icon-sm ok")}<span><b class="num">${a.user}</b><small>${a.role} · via LiteLLM</small></span></div>`;
+  if (a.state === "bad") return html`<div class="pl-ident">${icon("alert-triangle", "icon-sm warn")}<span>Claim refused<small>${a.reason}</small></span></div>`;
+  if (a.state === "waiting") return html`<div class="pl-ident">${icon("hourglass", "icon-sm")}<span>Signing in<small>waiting for LiteLLM</small></span></div>`;
+  return html`<div class="pl-ident">${icon("info-circle", "icon-sm")}<span>Standalone preview<small>no LiteLLM sign-in</small></span></div>`;
+};
+
+// ---------------------------------------------------------------- shell
+// LiteLLM draws the top bar (workspace switcher, account, theme); the plugin draws only its sidebar and page.
+const navItem = ([id, label, ic]) => id
+  ? html`<button class="nav-link" data-action="tab" data-value="${id}" aria-current="${S.tab === id ? "page" : "false"}">${icon(ic, "icon-sm")}${label}</button>`
+  : html`<span class="nav-link is-later" aria-disabled="true" title="Planned after this change">${icon(ic, "icon-sm")}${label}<span class="later">later</span></span>`;
+const view = () => html`<div class="pl-shell">
+  <nav class="pl-nav" aria-label="KeyConnect">
+    ${NAV.map(([title, items]) => html`<div class="nav-section">${title}</div>${items.map(navItem)}`)}
+    <a class="nav-link" href="http://kc.localhost:8443/metrics?scope=all" target="_blank" rel="noopener">${icon("chart-bar", "icon-sm")}Usage<span class="sr-only"> (opens the web client in a new tab)</span>${icon("external-link", "icon-sm nav-ext")}</a>
+    <div class="sidebar-foot">${ident()}</div>
+  </nav>
+  <main class="pl-body" id="main">${{ groups: groupsPage, models: modelsPage, people: peoplePage, keys: keysPage, pool: poolPage, requests: requestsPage, health: healthPage, audit: auditPage }[S.tab]()}</main>
+</div>`;
+
+// ---------------------------------------------------------------- 2. account pool
+/** One meter per account: the window that runs out first for the group (the owner's limit marked). */
+function tightestCell(a) {
+  if (a.plan === "rate_limited") return html`<span class="muted text-xs">${a.slots - a.inflight} of ${a.slots} parallel requests free</span>`;
+  if (a.plan === "metered") return html`<div class="cell-main"><span class="tnum">$${a.price.in.toFixed(2)} in · $${a.price.out.toFixed(2)} out <span class="muted">per 1M tokens</span></span><small>$${a.spent7d.toFixed(2)} of $${a.budget} spent this week</small></div>`;
+  const w = a.windows.reduce((m, x) => (x.used > m.used ? x : m), a.windows[0]);
+  const tone = w.used >= a.limit ? "danger" : "";
+  return html`<div class="win" title="${w.name} window: ${w.used}% used, resets in ${duration(w.resetIn)}. The mark is where others must stop (${a.limit}%)."><span>${w.name}</span>
+    <span class="track"><span class="fill ${tone}" data-w="${w.used}"></span><span class="lim" data-left="${a.limit}"></span></span>
+    <span class="tnum nowrap">${w.used}%${tone ? html` <b class="text-danger">over the share</b>` : ""}<span class="faint"> · resets ${duration(w.resetIn)}</span></span></div>`;
+}
+function poolPage() {
+  const f = S.pool;
+  const inGroup = (a) => f.group === "all" || a.group === f.group || a.shared;
+  const gifts = ACCOUNTS.filter((a) => f.group === "all" || a.group === f.group).flatMap((a) => a.gifts.map((g) => ({ ...g, account: a })));
+  const rows = ACCOUNTS.filter((a) => inGroup(a) && (f.provider === "all" || a.provider === f.provider) && (f.status === "all" || a.status === f.status));
+  const provs = Object.keys(PROVIDERS).filter((p) => rows.some((a) => a.provider === p));
+  const opt = (id, label, cur, opts) => field({ id, label, control: html`<select class="select" id="${id}" data-change="poolFilter" data-key="${id.slice(2)}">${opts.map(([v, l]) => html`<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`)}</select>` });
+  const cols = [
+    { label: "Account", render: (a) => html`<button class="link-cell" data-row-main data-action="poolDetail" data-id="${a.id}" title="Details of ${a.name}"><span>${a.name}</span><small>${a.shared ? html`Shared with all groups · key ends ${a.keyEnd}` : `${person(a.owner).name} · ${a.group} · ${a.tier}`}</small></button>` },
+    { label: "Status", render: accountStatus },
+    { label: "Quota, or price per token", render: tightestCell },
+    { label: "Others may use", align: "right", render: (a) => (a.shared ? html`<span class="muted text-sm">each group up to its cap</span>` : a.limit == null ? html`<span class="muted">all, when shared</span>` : html`<span class="tnum">${a.plan === "metered" ? `$${(a.budget * a.limit) / 100}` : `${a.limit}%`}</span>`) },
+  ];
+  return html`<div class="page-head"><div><h1>Accounts and providers</h1><p>Every connected account, grouped by provider, with how full it is or what it costs. Pause one account or a whole provider for everyone. Keys, passwords and provider emails are never shown.</p></div>
+    ${button({ label: "Add shared provider", icon: "plus", variant: "primary", action: "sharedAdd" })}</div>
+  <div class="toolbar-row">
+    ${opt("f-group", "Group", f.group, [["all", "All groups"], ...GROUPS.map((g) => [g.name, g.name])])}
+    ${opt("f-provider", "Provider", f.provider, [["all", "All providers"], ...Object.entries(PROVIDERS).map(([k, v]) => [k, v.name])])}
+    ${opt("f-status", "Status", f.status, [["all", "Any status"], ["active", "Active"], ["refresh_failing", "Refresh failing"], ["admin_disabled", "Paused by an admin"]])}
+    <span class="muted text-sm ml-auto">${rows.length} accounts</span>
+  </div>
+  ${provs.length ? html`<div class="pool-sub"><p class="muted text-sm">Bars show the limit that runs out first; the mark is where others must stop.</p><div class="tool-actions">${button({ label: "Expand all", size: "sm", variant: "ghost", action: "provAll", attrs: 'data-open="1"' })}${button({ label: "Collapse all", size: "sm", variant: "ghost", action: "provAll", attrs: 'data-open="0"' })}</div></div>
+  <div class="stack prov-stack">${provs.map((p) => provPanel(p, table({ caption: `${PROVIDERS[p].name} accounts`, rowMain: true, columns: cols, rows: rows.filter((a) => a.provider === p) }), rows.filter((a) => a.provider === p)))}</div>`
+    : emptyState({ icon: "filter", title: "No account matches", body: "Clear a filter to see more." })}
+  <p class="muted text-sm mt-2">Select an account to see every limit window and to pause it.</p>
+  <div class="mt-6">${panel({ title: "Gifts", sub: "Tokens one person gives another from their account.", flush: true, body: gifts.length ? table({ caption: "Gifts", columns: [
+    { label: "From", render: (g) => html`<div class="cell-main"><span>${person(g.account.owner).name}</span><small>${g.account.name} · ${g.account.group}</small></div>` },
+    { label: "To", render: (g) => person(g.to).name },
+    { label: "Amount", render: (g) => html`<span class="tnum">${g.pct}%</span> <span class="muted text-sm">every ${g.every}</span>` },
+    { label: "Used", render: (g) => html`<span class="tnum">${g.used}% of ${g.pct}%</span>` },
+    { label: "Action", align: "right", render: (g) => button({ label: "End gift", size: "sm", icon: "x", action: "endGiftAsk", attrs: `data-id="${g.account.id}" data-to="${g.to}"` }) },
+  ], rows: gifts }) : emptyState({ icon: "share", title: "No gifts", body: "Nobody is giving tokens right now." }) })}</div>`;
+}
+
+const sharedBody = (a) => html`${kv([["Status", accountStatus(a)], ["Key", `ends ${a.keyEnd}, stored encrypted`], ["Price", `$${a.price.in.toFixed(2)} in, $${a.price.out.toFixed(2)} out per 1M tokens`], ["Weekly budget", `$${a.budget}, $${a.spent7d.toFixed(2)} spent`], ["Tried", "after own accounts and the group's spare tokens"]])}
+  <h3 class="text-sm">Each group's cap this week</h3>
+  ${table({ caption: "Group caps", columns: [
+    { label: "Group", render: (g) => g },
+    { label: "Cap", align: "right", render: (g) => html`<span class="tnum">${a.groupCap[g]}% · $${((a.budget * a.groupCap[g]) / 100).toFixed(0)}</span>` },
+    { label: "Spent", align: "right", render: (g) => html`<span class="tnum">$${a.groupSpent[g].toFixed(2)}</span>` },
+  ], rows: Object.keys(a.groupCap) })}`;
+const detailDrawer = (a) => () => drawer({ title: a.name, sub: a.shared ? `${PROVIDERS[a.provider].name} · ${a.tier} · shared with all groups` : `${PROVIDERS[a.provider].name} · ${a.tier} · ${person(a.owner).name} · ${a.group}`, body: a.shared ? sharedBody(a) : html`
+  ${kv([["Status", accountStatus(a)], ["Plan", a.plan.replace("_", " ")], ["Sharing", a.sharing ? "Group may use it" : "Owner only"], ["Others stop at", a.limit == null ? "on / off" : `${a.limit}%`],
+    ["Give away what I won't use", a.leftovers ? "On" : "Off"], ["Limit that runs out first", binding(a).resetIn == null ? "none" : `${binding(a).name}, resets in ${duration(binding(a).resetIn)}`], ["Ongoing conversations", a.pins], ["Requests running now", a.inflight]])}
+  <h3 class="text-sm">Limit windows</h3>${windowsCell(a)}
+  <h3 class="text-sm">Gifts</h3>${a.gifts.length ? a.gifts.map((g) => html`<div class="text-sm">${person(g.to).name} · ${g.pct}% every ${g.every} · ${g.used}% used · approved ${g.approved}</div>`) : html`<p class="muted text-sm">No gifts.</p>`}
+  <h3 class="text-sm">Cooldowns and refusals</h3>${a.status === "refresh_failing" ? alert({ tone: "warn", body: `Token refresh failing since ${a.failingSince}. Closed to others; Priya keeps being retried.` }) : html`<p class="muted text-sm">None.</p>`}`,
+  foot: a.status === "admin_disabled" ? button({ label: "Resume", variant: "primary", action: "resume", attrs: `data-id="${a.id}"` }) : button({ label: "Pause for everyone", action: "pause", attrs: `data-id="${a.id}"` }) });
+
+// One collapsible panel per provider. The header button toggles; Pause/Resume stays a separate button. A collapsed
+// panel keeps the summary line and flags accounts that need attention, so nothing urgent hides behind the fold.
+const provPanel = (p, body, accts) => {
+  const h = providerHead(p), open = !S.provClosed.has(p), id = `prov-${p}`;
+  const attention = accts.filter((a) => a.status !== "active").length;
+  return html`<section class="panel prov-panel" aria-labelledby="${id}-h">
+    <header class="panel-head prov-head"><h3 id="${id}-h"><button class="prov-toggle" data-action="provToggle" data-id="${p}" aria-expanded="${String(open)}" aria-controls="${id}-body">${icon("chevron-right", "icon-sm prov-chev")}<span>${h.title}</span></button></h3>
+      <div class="panel-sub">${h.sub}${!open && attention ? html` · <b class="text-warn">${attention} need${attention === 1 ? "s" : ""} attention</b>` : ""}</div>
+      <div class="row prov-actions">${h.actions}</div></header>
+    <div class="panel-body flush" id="${id}-body" ${open ? "" : "hidden"}>${body}</div></section>`;
+};
+
+// ---------------------------------------------------------------- 3. groups and rules
+const grpForm = () => { const f = S.grp.form; return modal({ title: f.mode === "new" ? "New group" : `Rename ${S.grp.sel}`, body: html`
+  ${field({ id: "grp-name", label: "Group name", error: f.err, control: input({ id: "grp-name", value: f.name, invalid: !!f.err, attrs: 'data-input="grpName" autocomplete="off"' }) })}
+  ${f.mode === "new" ? html`<p class="muted text-sm">It starts with the default limits and no members. Then appoint a group admin and share an invite link, or place people on the People page.</p>` : html`<p class="muted text-sm">Members, accounts, keys, gifts and usage history stay with the group.</p>`}`,
+  foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: f.mode === "new" ? "Create group" : "Rename", variant: "primary", action: "grpSave" })}` }); };
+const draft = () => S.grp.draft || (S.grp.draft = structuredClone(RULES[S.grp.sel]));
+function clampPlan(name, d) {
+  const out = [];
+  for (const a of ACCOUNTS.filter((x) => x.group === name && x.limit != null && x.plan !== "metered")) {
+    const prov = d.providerHighestLimit[a.provider];
+    const max = Math.min(d.highestLimit, prov ?? 100);
+    let lim = a.limit;
+    if (lim > max) { out.push({ what: `${person(a.owner).name}'s ${a.name} limit`, b: `${lim}%`, a: `${max}%` }); lim = max; }
+    const gifts = [...a.gifts].reverse(); // newest first
+    let sum = a.gifts.reduce((s, g) => s + Math.min(g.pct, d.biggestGift), 0);
+    for (const g of a.gifts) if (g.pct > d.biggestGift) out.push({ what: `${person(g.to).name}'s gift on ${a.name}`, b: `${g.pct}%`, a: `${d.biggestGift}%` });
+    for (const g of gifts) { if (sum <= lim) break; const cut = Math.min(Math.ceil((sum - lim) / 5) * 5, g.pct); sum -= cut; out.push({ what: `${person(g.to).name}'s gift on ${a.name}`, b: `${g.pct}%`, a: g.pct - cut < 5 ? "ends" : `${g.pct - cut}%` }); }
+  }
+  return out;
+}
+function firstRun() {
+  const f = S.first;
+  return html`<div class="first-run">${panel({ body: html`<div class="stack">
+    <div><h1>Welcome to KeyConnect</h1><p class="muted">One step before anyone can use it: create the first group. You join it, and then add people to it.</p></div>
+    ${field({ id: "fr-name", label: "Group name", hint: "For example your team's name. You can rename it later.", error: f.err, control: input({ id: "fr-name", value: f.name, placeholder: "team", invalid: !!f.err, attrs: 'data-input="firstName" autocomplete="off"' }) })}
+    <div class="row">${button({ label: "Create group", variant: "primary", action: "firstCreate" })}</div></div>` })}</div>`;
+}
+
+function groupsPage() {
+  if (!GROUPS.length) return firstRun();
+  const name = S.grp.sel, d = draft(), saved = RULES[name];
+  const dirty = JSON.stringify(d) !== JSON.stringify(saved);
+  const members = PEOPLE.filter((p) => p.home === name);
+  const askOnly = PEOPLE.filter((p) => p.askOnly.includes(name));
+  const links = INVITE_LINKS.filter((l) => l.group === name);
+  const admins = members.filter((p) => p.roles.includes("group-admin"));
+  const candidates = members.filter((p) => !p.roles.includes("group-admin"));
+  const pct = (from, to) => Array.from({ length: (to - from) / 5 + 1 }, (_, i) => from + i * 5);
+  const sel = (key, opts, label, fmt = (v) => `${v}%`) => html`<select class="select" id="r-${key}" aria-label="${label}" data-change="rule" data-key="${key}">${opts.map((v) => html`<option value="${v}" ${v === d[key] ? "selected" : ""}>${fmt(v)}</option>`)}</select>`;
+  const row = (label, hint, control) => html`<div class="set-row"><div><div class="set-label">${label}</div>${hint ? html`<div class="muted text-xs">${hint}</div>` : ""}</div><div>${control}</div></div>`;
+  const order = d.spareOrder || REALM_DEFAULT_ORDER;
+  const orderBad = order.filter((e) => !d.sortKeys.includes(e.key));
+  const keyLabel = (k) => (k === "owner" ? "Try first" : KEY_INFO[k].label);
+  return html`<div class="grp-page"><div class="page-head"><div><h1>Groups</h1><p>Create groups, set the limits each works within, and choose who runs it. Place people in a group on the People page.</p></div></div>
+  <div class="grp-tabs"><div class="grp-tablist" role="tablist" aria-label="Groups">${GROUPS.map((g) => html`<button class="tab" role="tab" aria-selected="${String(g.name === name)}" data-action="pickGroup" data-value="${g.name}">${g.name}</button>`)}</div>
+    ${button({ icon: "plus", size: "sm", variant: "ghost", title: "New group", action: "grpNew", attrs: 'data-grp-add' })}</div>
+  <div class="grp-detail">
+  <div class="grp-head"><div class="grp-title"><h2>${name}</h2><span class="muted text-sm">${members.length} ${members.length === 1 ? "member" : "members"}${askOnly.length ? ` · ${askOnly.length} from other groups can ask` : ""} · ${admins.length ? `group admin ${admins.map((p) => p.name).join(", ")}` : "no group admin yet"}</span></div>
+    <div class="grp-actions">${button({ label: "Rename", size: "sm", variant: "ghost", action: "grpRename" })}${button({ label: "Delete group", size: "sm", variant: "ghost-danger", action: "grpDelete" })}</div></div>
+  <div class="settings">
+    <section aria-labelledby="h-bounds"><h2 id="h-bounds" class="set-title">Sharing limits</h2><p class="muted text-sm">Account owners and the group admin choose within these. They protect owners, so only you set them.</p>
+      ${row("Highest share", "Owners can't let others use more of an account than this", sel("highestLimit", pct(10, 100), "Highest share"))}
+      ${row("Highest share for Claude accounts", "A lower limit for one provider", html`<select class="select" id="r-prov" aria-label="Highest share for Claude accounts" data-change="ruleProv">${[["", "Same as above"], ...pct(10, d.highestLimit).map((v) => [v, `${v}%`])].map(([v, l]) => html`<option value="${v}" ${String(v) === String(d.providerHighestLimit.anthropic ?? "") ? "selected" : ""}>${l}</option>`)}</select>`)}
+      ${row("Biggest gift", "The most one person can give another", sel("biggestGift", pct(5, d.highestLimit), "Biggest gift"))}
+      ${row("Safety margin for leftovers", "Kept back when an owner gives away what they won't use", sel("leftoverMargin", pct(0, 50), "Safety margin for leftovers"))}
+      ${row("Asks expire after", "An unanswered ask for tokens lapses", sel("askExpiryDays", Array.from({ length: 30 }, (_, i) => i + 1), "Asks expire after", (v) => `${v} ${v === 1 ? "day" : "days"}`))}
+    </section>
+    <section aria-labelledby="h-order"><h2 id="h-order" class="set-title">Whose quota is used first</h2>
+      <p class="muted text-sm">The group admin decides this for the group. Now: <b class="text-strong">${orderSentence(order)}</b>${d.spareOrder ? " (set by the group admin)" : " (the default)"}.</p>
+      <div class="set-sub">Options the group admin may use</div>
+      <fieldset class="chips mt-2"><legend class="sr-only">Options the group admin may use</legend>${ALL_KEYS.map((k) => html`<label class="chip-toggle" for="sk-${k}"><input type="checkbox" id="sk-${k}" data-change="sortKey" data-key="${k}" ${d.sortKeys.includes(k) ? "checked" : ""}><span>${keyLabel(k)}</span></label>`)}</fieldset>
+      ${orderBad.length ? html`<div class="mt-3">${alert({ tone: "danger", title: "Can't save", body: html`The group's current order uses ${orderBad.map((e) => keyLabel(e.key)).join(", ")}. Keep it allowed, or reset the order to the default.` })}</div>` : ""}
+      ${d.spareOrder ? html`<div class="mt-3">${button({ label: "Reset the group's order to the default", size: "sm", variant: "ghost", action: "resetGroupOrder" })}</div>` : ""}
+    </section>
+    <section aria-labelledby="h-admins"><h2 id="h-admins" class="set-title">Group admins</h2><p class="muted text-sm">They manage ${name}'s members, invitations, whose quota is used first and the default share, in the web client.</p>
+      ${admins.length ? admins.map((p) => html`<div class="set-row"><div class="row">${avatar(p.name, true)}<span>${p.name}</span></div>${button({ label: "Remove", size: "sm", variant: "ghost-danger", action: "rmAdmin", attrs: `data-id="${p.id}"` })}</div>`) : html`<p class="oe-empty mt-2">No group admin. Only you can change this group's settings.</p>`}
+      ${candidates.length ? html`<div class="set-row"><div class="grow">${select({ id: "new-admin", label: "Member to appoint", options: candidates.map((p) => [p.id, p.name]) })}</div>${button({ label: "Appoint", icon: "plus", size: "sm", action: "addAdmin" })}</div>` : ""}
+    </section>
+    <section aria-labelledby="h-links"><h2 id="h-links" class="set-title">Invite links</h2><p class="muted text-sm">Made by the group admin in the web client. Revoke one that leaked. Links can last at most ${REALM_INVITE_MAX_DAYS} days.</p>
+      ${links.length ? html`<ul class="plain-list members mt-2">${links.map((l) => html`<li><span class="row"><span class="cell-main"><span>Link by ${person(l.by).name}</span><small>${l.expires} · used ${l.uses}${l.max ? ` of ${l.max}` : ""}</small></span></span>
+        ${l.status === "live" ? button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "linkRevokeAdmin", attrs: `data-id="${l.id}"` }) : badge(l.status === "revoked" ? "Revoked" : "Expired")}</li>`)}</ul>` : html`<p class="muted text-sm mt-2">No invite links.</p>`}
+    </section>
+    <section aria-labelledby="h-members"><h2 id="h-members" class="set-title">Members</h2><p class="muted text-sm">${members.length} in ${name}${askOnly.length ? `, ${askOnly.length} from other groups who can ask for tokens` : ""}.</p>
+      <ul class="plain-list members mt-2">${members.map((p) => html`<li><span class="row">${avatar(p.name, true)}<span class="cell-main"><span>${p.name}</span><small>${p.email}</small></span></span>${p.roles.includes("group-admin") ? badge("Group admin", "outline") : p.roles.includes("admin") ? badge("Realm admin", "accent") : badge("Member")}</li>`)}
+        ${askOnly.map((p) => html`<li><span class="row">${avatar(p.name, true)}<span class="cell-main"><span>${p.name}</span><small>member of ${p.home}, can ask for tokens here</small></span></span>${badge("Can ask", "outline")}</li>`)}</ul>
+    </section>
+  </div>
+  ${dirty ? html`<div class="savebar" role="region" aria-label="Unsaved changes"><span class="dirty">${icon("alert-circle", "icon-sm")}Unsaved changes to ${name}</span>
+    <div class="row">${button({ label: "Discard", variant: "ghost", action: "discard" })}${button({ label: "Save", variant: "primary", action: "saveRules", disabled: orderBad.length > 0 })}</div></div>` : ""}
+  </div></div>`;
+}
+
+// ---------------------------------------------------------------- 4. audit log
+function auditPage() {
+  const f = S.audit;
+  const sources = [...new Set(AUDIT.map((e) => e.source))];
+  const inRange = (t) => f.when === "all" || (f.when === "today" ? /^(Today|Just now)/.test(t) : f.when === "week" ? /^(Today|Just now|Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test(t) : true);
+  const outcome = (e) => e.outcome || "done";
+  const rows = AUDIT.filter((e) => (f.group === "all" || e.group === f.group) && (f.source === "all" || e.source === f.source) && (f.outcome === "all" || outcome(e) === f.outcome) && inRange(e.t) && (!f.q || `${e.actor} ${e.subject} ${e.action}`.toLowerCase().includes(f.q.toLowerCase())));
+  return html`<div class="page-head"><div><h1>Audit log</h1><p>Every change and refused attempt, newest first. Kept for one year and can't be edited.</p></div></div>
+  <div class="toolbar-row">
+    ${field({ id: "a-q", label: "Search", control: input({ id: "a-q", value: f.q, placeholder: "person, account or action", attrs: 'data-input="auditQ"' }) })}
+    ${field({ id: "a-group", label: "Group", control: html`<select class="select" id="a-group" data-change="auditFilter" data-key="group">${[["all", "All groups"], ...GROUPS.map((g) => [g.name, g.name])].map(([v, l]) => html`<option value="${v}" ${v === f.group ? "selected" : ""}>${l}</option>`)}</select>` })}
+    ${field({ id: "a-source", label: "Source", control: html`<select class="select" id="a-source" data-change="auditFilter" data-key="source">${[["all", "Any source"], ...sources.map((s) => [s, s])].map(([v, l]) => html`<option value="${v}" ${v === f.source ? "selected" : ""}>${l}</option>`)}</select>` })}
+    ${field({ id: "a-when", label: "Time", control: html`<select class="select" id="a-when" data-change="auditFilter" data-key="when">${[["all", "Any time"], ["today", "Today"], ["week", "Last 7 days"]].map(([v, l]) => html`<option value="${v}" ${v === f.when ? "selected" : ""}>${l}</option>`)}</select>` })}
+    ${field({ id: "a-outcome", label: "Outcome", control: html`<select class="select" id="a-outcome" data-change="auditFilter" data-key="outcome">${[["all", "Any outcome"], ["done", "Done"], ["refused", "Refused"]].map(([v, l]) => html`<option value="${v}" ${v === f.outcome ? "selected" : ""}>${l}</option>`)}</select>` })}
+  </div>
+  ${panel({ flush: true, body: table({ caption: "Audit events", columns: [
+    { label: "When", render: (e) => html`<span class="nowrap text-sm">${e.t}</span>` },
+    { label: "Who", render: (e) => html`<div class="cell-main"><span>${e.actor[0].toUpperCase() + e.actor.slice(1)}</span><small>via ${e.source}</small></div>` },
+    { label: "What", render: (e) => html`<div class="cell-main"><span>${e.action}${outcome(e) === "refused" ? html` ${badge("Refused", "danger", "circle-x")}` : ""}</span><small>${e.subject} · ${e.group}</small></div>` },
+    { label: "Change", render: (e) => html`<span class="change">${e.before ? html`<span class="b">${e.before}</span>` : ""}<span class="a">${e.before ? icon("arrow-right", "icon-sm") : ""}${e.after || "removed"}</span></span>` },
+  ], rows, empty: emptyState({ icon: "history", title: "No events match", body: "Widen the filters." }) }) })}`;
+}
+
+// ---------------------------------------------------------------- actions
+const audit = (action, subject, before, after, group) => AUDIT.unshift({ t: "Just now", actor: S.auth.user ? `admin ${S.auth.user}` : "Ben Okafor", source: "LiteLLM plugin", group, action, subject, before, after });
+const acct = (el) => ACCOUNTS.find((a) => a.id === el.dataset.id);
+mount(view, {
+  tab: (el) => { S.tab = el.dataset.value; if (el.dataset.group) { S.grp.sel = el.dataset.group; S.grp.draft = null; }
+    history.replaceState(null, "", `#${S.tab}`); render();
+    const to = el.dataset.focus && document.getElementById(el.dataset.focus);
+    if (to) { to.scrollIntoView({ block: "start" }); to.setAttribute("tabindex", "-1"); to.focus({ preventScroll: true }); } else document.getElementById("main")?.scrollTo(0, 0); },
+  poolFilter: (el) => { S.pool[el.dataset.key] = el.value; render(); },
+  poolDetail: (el) => openOverlay(detailDrawer(acct(el))),
+  pause: (el) => { const a = acct(el); openOverlay(() => modal({ title: `Pause ${a.name}?`, body: html`<p>KeyConnect stops routing to ${person(a.owner).name}'s ${a.name} at once, for everyone including ${person(a.owner).name}. The owner sees "Paused by an admin". Active gifts on it are skipped, not ended.</p>`,
+    foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Pause account", variant: "danger", action: "confirmPause", attrs: `data-id="${a.id}"` })}` })); },
+  confirmPause: (el) => { const a = acct(el); a.status = "admin_disabled"; audit("Account paused", `${person(a.owner).name} · ${a.name}`, "active", "paused by an admin", a.group); closeOverlay(); toast(`${a.name} is paused. ${person(a.owner).name} sees "Paused by an admin".`); },
+  resume: (el) => { const a = acct(el); a.status = "active"; audit("Account resumed", `${person(a.owner).name} · ${a.name}`, "paused by an admin", "active", a.group); render(); toast(`${a.name} routes again.`); },
+  linkRevokeAdmin: (el) => { const l = INVITE_LINKS.find((x) => x.id === el.dataset.id); l.status = "revoked"; l.expires = "revoked just now"; audit("Invite link revoked", l.id, "live", "revoked", l.group); render(); toast(`${person(l.by).name}'s link revoked. It stops working at once.`); },
+  firstName: (el) => { S.first.name = el.value; },
+  firstCreate: () => { const n = S.first.name.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9 -]{1,30}$/.test(n)) { S.first.err = "Use 2 to 31 letters, digits, spaces or dashes."; render(); document.getElementById("fr-name")?.focus(); return; }
+    GROUPS.push({ id: `g-${n}`, name: n, members: 1 }); RULES[n] = structuredClone(RULES.platform); delete RULES[n].spareOrder;
+    const me = PEOPLE.find((p) => p.id === ME); me.home = n;
+    audit("Group created", n, "", n, n); audit("Home group set", me.name, "", n, n);
+    S.grp.sel = n; S.grp.draft = null; S.first = null; S.tab = "people"; history.replaceState(null, "", "?standalone#people"); render();
+    document.querySelector('[data-action="addOpen"]')?.focus(); },
+  grpNew: () => { S.grp.form = { mode: "new", name: "", err: "" }; openOverlay(grpForm); },
+  grpRename: () => { S.grp.form = { mode: "rename", name: S.grp.sel, err: "" }; openOverlay(grpForm); },
+  grpName: (el) => { S.grp.form.name = el.value.trim(); },
+  grpSave: () => { const f = S.grp.form, n = (document.getElementById("grp-name")?.value || "").trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9 -]{1,30}$/.test(n)) { f.err = "Use 2 to 31 letters, digits, spaces or dashes."; f.name = n; return openOverlay(grpForm); }
+    if (GROUPS.some((g) => g.name === n && !(f.mode === "rename" && n === S.grp.sel))) { f.err = `A group named ${n} already exists.`; f.name = n; return openOverlay(grpForm); }
+    if (f.mode === "new") { GROUPS.push({ id: `g-${n}`, name: n, members: 0 }); RULES[n] = structuredClone(RULES[GROUPS[0].name]); delete RULES[n].spareOrder; audit("Group created", n, "", n, n); toast(`${n} created. Its LiteLLM team is ready.`); }
+    else { const old = S.grp.sel; GROUPS.find((g) => g.name === old).name = n; RULES[n] = RULES[old]; delete RULES[old]; PEOPLE.forEach((p) => { if (p.home === old) p.home = n; p.askOnly = p.askOnly.map((g) => (g === old ? n : g)); }); ACCOUNTS.forEach((a) => { if (a.group === old) a.group = n; }); audit("Group renamed", n, old, n, n); toast(`${old} is now ${n}. Members, accounts and keys are unchanged.`); }
+    S.grp.sel = n; S.grp.draft = null; S.grp.form = null; closeOverlay(); },
+  grpDelete: () => { const n = S.grp.sel, ms = PEOPLE.filter((p) => p.home === n), ac = ACCOUNTS.filter((a) => a.group === n);
+    openOverlay(() => modal({ title: `Delete ${n}?`, body: html`<p>This takes effect at once:</p><ul class="effects"><li>${ms.length} ${ms.length === 1 ? "member loses" : "members lose"} access and ${ms.length === 1 ? "their keys stop" : "their keys stop"} working${ms.length ? `: ${ms.map((p) => p.name).join(", ")}` : ""}</li><li>${ac.length} ${ac.length === 1 ? "account pauses" : "accounts pause"} and ${ac.length === 1 ? "its" : "their"} gifts end; owners are notified</li><li>usage history is kept</li></ul>`,
+      foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: `Delete ${n}`, variant: "danger", action: "grpDeleteOk" })}` })); },
+  grpDeleteOk: () => { const n = S.grp.sel; GROUPS.splice(GROUPS.findIndex((g) => g.name === n), 1); PEOPLE.forEach((p) => { if (p.home === n) p.home = null; p.askOnly = p.askOnly.filter((g) => g !== n); }); ACCOUNTS.forEach((a) => { if (a.group === n) a.status = "admin_disabled"; });
+    audit("Group deleted", n, n, "", n); S.grp.sel = GROUPS[0].name; S.grp.draft = null; closeOverlay(); toast(`${n} deleted.`); },
+  provToggle: (el) => { const p = el.dataset.id; S.provClosed.has(p) ? S.provClosed.delete(p) : S.provClosed.add(p); render(); document.querySelector(`[data-action="provToggle"][data-id="${p}"]`)?.focus(); },
+  provAll: (el) => { S.provClosed = el.dataset.open === "1" ? new Set() : new Set(Object.keys(PROVIDERS)); render(); },
+  pickGroup: (el) => { S.grp.sel = el.dataset.value; S.grp.draft = null; render(); },
+  rule: (el) => {
+    const d = draft(); d[el.dataset.key] = Number(el.value);
+    for (const k of ["defaultLimit", "biggestGift"]) d[k] = Math.min(d[k], d.highestLimit); // bounds follow the highest limit
+    for (const p of Object.keys(d.providerHighestLimit)) d.providerHighestLimit[p] = Math.min(d.providerHighestLimit[p], d.highestLimit);
+    render();
+  },
+  ruleProv: (el) => { const d = draft(); if (el.value) d.providerHighestLimit.anthropic = Number(el.value); else delete d.providerHighestLimit.anthropic; render(); },
+  sortKey: (el) => { const d = draft(), k = el.dataset.key; d.sortKeys = el.checked ? [...d.sortKeys, k] : d.sortKeys.filter((x) => x !== k); render(); },
+  discard: () => { S.grp.draft = null; render(); },
+  resetGroupOrder: () => { draft().spareOrder = null; render(); },
+  saveRules: () => {
+    const name = S.grp.sel, d = draft(), clamps = clampPlan(name, d);
+    const commit = () => {
+      const before = RULES[name];
+      const changed = Object.keys(d).filter((k) => JSON.stringify(d[k]) !== JSON.stringify(before[k]));
+      changed.forEach((k) => audit("Sharing rule changed", `${name} · ${k}`, JSON.stringify(before[k]), JSON.stringify(d[k]), name));
+      RULES[name] = structuredClone(d); S.grp.draft = null; closeOverlay();
+      toast(`Rules for ${name} saved.${clamps.length ? ` ${clamps.length} clamp${clamps.length > 1 ? "s" : ""} applied and the people affected are notified.` : ""}`);
+    };
+    if (!clamps.length) return commit();
+    S._commit = commit;
+    openOverlay(() => modal({ title: "Save and clamp?", body: html`<p>Lower bounds change stored values at the next sync. These people are notified and every clamp is audited.</p>
+      ${table({ caption: "Clamps", columns: [{ label: "What", key: "what" }, { label: "Change", render: (c) => html`<span class="diff"><span class="b">${c.b}</span><span class="a">${c.a}</span></span>` }], rows: clamps })}`,
+      foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Save and clamp", variant: "danger", action: "commitRules" })}` }));
+  },
+  commitRules: () => S._commit(),
+  addAdmin: () => { const id = document.getElementById("new-admin")?.value; const p = person(id); if (!p) return; p.roles.push("group-admin"); audit("Group admin appointed", `${p.name} · ${S.grp.sel}`, "member", "group admin", S.grp.sel); render(); toast(`${p.name} is now group admin of ${S.grp.sel}. "My group" appears in their web client.`); },
+  rmAdmin: (el) => { const p = person(el.dataset.id); p.roles = p.roles.filter((r) => r !== "group-admin"); audit("Group admin removed", `${p.name} · ${S.grp.sel}`, "group admin", "member", S.grp.sel); render(); toast(`${p.name} is no longer a group admin.`); },
+  auditFilter: (el) => { S.audit[el.dataset.key] = el.value; render(); },
+  auditQ: (el) => { S.audit.q = el.value; render(); },
+  ...pageActions,
+  ...adminActions,
+});
+
+// Deep link: plugin.html#keys opens Keys (docs screenshots use this). LiteLLM itself loads the frame without a hash.
+const fromHash = () => { const t = location.hash.slice(1); if (t && t !== S.tab && document.querySelector(`[data-value="${t}"]`)) { S.tab = t; render(); } };
+addEventListener("hashchange", fromHash);
+fromHash();

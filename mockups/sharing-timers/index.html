@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyConnect: share with the group or one person, with timers</title>
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/app.css">
+<link rel="stylesheet" href="styles/desktop.css">
+<link rel="stylesheet" href="mock.css">
+</head>
+<body>
+<div class="topbar">
+  <h1>Sharing with timers: less text</h1>
+  <label>Theme <select id="theme" aria-label="Theme"><option value="dark">Dark</option><option value="light">Light</option><option value="contrast">High contrast</option></select></label>
+</div>
+
+<main class="cols">
+
+  <!-- 1. collapsed card -->
+  <section class="col" aria-labelledby="h1">
+    <header><span class="badge accent"><span class="step">1</span> Ben's account</span><h2 id="h1">At a glance</h2></header>
+    <div class="card">
+      <div class="row"><span class="logo" aria-hidden="true">C</span>
+        <span class="grow"><span class="title u-block">Claude1</span><span class="sub">Group until Tue · Tomás</span></span>
+        <span class="free"><b>66%</b><span class="sub">left</span></span></div>
+      <div class="pad-bar">
+        <div class="win-head hint"><span>5-hour · 2 h</span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="34" aria-label="5-hour: 34% used, others stop at 90%"><i class="owner" style="width:34%"></i><span class="stop" style="left:90%"></span></div>
+        <div class="win-head hint"><span>Weekly · 6 days</span></div>
+        <div class="bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="16" aria-label="Weekly: 16% used, others stop at 40%"><i class="owner" style="width:16%"></i><span class="stop" style="left:40%"></span></div>
+      </div>
+    </div>
+    <p class="cap">Sub-line says who it's shared with and until when. The tick is where others stop; its value is in the tooltip and the settings.</p>
+  </section>
+
+  <!-- 2. expanded settings -->
+  <section class="col" aria-labelledby="h2">
+    <header><span class="badge"><span class="step">2</span> Ben opens it</span><h2 id="h2">Group and people</h2></header>
+    <div class="card">
+      <div class="row"><span class="logo" aria-hidden="true">C</span>
+        <span class="grow"><span class="title u-block">Claude1</span><span class="sub">Claude · Max</span></span>
+        <span class="free"><b>66%</b><span class="sub">left</span></span></div>
+      <div class="expand">
+        <div class="share-row">
+          <span class="grow u-text">Group</span>
+          <select class="timer" id="gt" aria-label="Group sharing lasts"><option>1 day</option><option selected>1 week</option><option>Until I stop</option></select>
+          <input type="checkbox" class="switch" id="gon" checked aria-label="Share with my group">
+        </div>
+        <div id="glim">
+          <div class="lim"><label for="l5">5-hour</label><input type="range" id="l5" min="10" max="90" step="5" value="90"><b id="l5v">90%</b></div>
+          <div class="lim"><label for="l7">Weekly</label><input type="range" id="l7" min="10" max="90" step="5" value="40"><b id="l7v">40%</b></div>
+          <p class="ends" id="gend">Others stop here · ends Tue 14:00</p>
+        </div>
+        <span class="sec">People</span>
+        <div class="share-row"><span class="avatar" aria-hidden="true">TO</span><span class="grow">Tomás · 15%</span><span class="ends">5 days</span><button class="btn ghost sm">Stop</button></div>
+        <button class="btn sm" id="open-share">+ Share with someone</button>
+        <div class="actions"><button class="btn primary sm">Save</button></div>
+      </div>
+    </div>
+    <p class="cap">Two ways to share, same shape: who, how much, how long. Group defaults to 1 week; "Until I stop" turns the timer off. Every slider is one quota; nothing else to read.</p>
+  </section>
+
+  <!-- 3. share with someone -->
+  <section class="col" aria-labelledby="h3">
+    <header><span class="badge"><span class="step">3</span> Share with someone</span><h2 id="h3">Without being asked</h2></header>
+    <div class="window flat"><div class="sheetlike">
+      <div class="sheet-head"><h2>Share Claude1</h2><button class="btn ghost icon-only" aria-label="Close">x</button></div>
+      <div class="people" role="group" aria-label="Who">
+        <button type="button" aria-pressed="true"><span class="avatar" aria-hidden="true">PS</span>Priya</button>
+        <button type="button" aria-pressed="false"><span class="avatar" aria-hidden="true">KT</span>Kenji</button>
+        <button type="button" aria-pressed="false"><span class="avatar" aria-hidden="true">AN</span>Ana</button>
+      </div>
+      <div class="field">
+        <div class="kv u-baseline"><label for="amt">How much</label><span class="big-pct" id="amtv">10%</span></div>
+        <input type="range" id="amt" min="5" max="25" step="5" value="10">
+        <p class="ends">Of each quota · up to 25%</p>
+      </div>
+      <div class="field"><span class="label" id="dl">How long</span>
+        <div class="seg" role="group" aria-labelledby="dl"><button type="button" aria-pressed="false">1 day</button><button type="button" aria-pressed="true">1 week</button><button type="button" aria-pressed="false">Until I stop</button></div></div>
+      <div class="actions"><button class="btn ghost">Cancel</button><button class="btn primary" id="sharebtn">Share 10%</button></div>
+    </div></div>
+    <p class="cap">Same sheet as answering an ask, minus the message. "Of each quota" is the only explanation; the max is the tightest quota's room.</p>
+  </section>
+
+  <!-- 4. timer ends -->
+  <section class="col" aria-labelledby="h4">
+    <header><span class="badge"><span class="step">4</span> Timer ends</span><h2 id="h4">One tap to renew</h2></header>
+    <div class="toastcard" role="status">
+      <div class="share-row"><span class="mark" aria-hidden="true">K</span><span class="grow"><b>Claude1 group sharing ends tomorrow</b></span></div>
+      <div class="actions"><button class="btn primary sm">Keep 1 more week</button><button class="btn ghost sm">Let it end</button></div>
+    </div>
+    <div class="toastcard" role="status">
+      <div class="share-row"><span class="mark" aria-hidden="true">K</span><span class="grow"><b>Claude1 group sharing ended</b></span></div>
+      <div class="actions"><button class="btn primary sm">Share 1 week</button><button class="btn ghost sm">OK</button></div>
+    </div>
+    <div class="card"><div class="row"><span class="logo" aria-hidden="true">C</span>
+      <span class="grow"><span class="title u-block">Claude1</span><span class="sub">Only you · Tomás</span></span>
+      <span class="free"><b>66%</b><span class="sub">left</span></span></div></div>
+    <p class="cap">A day before: heads-up. At the end: group sharing turns off, gifts keep their own timers. The card just says "Only you".</p>
+  </section>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  $("theme").addEventListener("change", (e) => { document.documentElement.dataset.theme = e.target.value; });
+  const ends = { "1 day": "ends tomorrow 14:00", "1 week": "ends Tue 14:00", "Until I stop": "no end" };
+  function upd() {
+    $("l5v").textContent = $("l5").value + "%"; $("l7v").textContent = $("l7").value + "%";
+    $("glim").hidden = !$("gon").checked; $("gt").disabled = !$("gon").checked;
+    $("gend").textContent = `Others stop here · ${ends[$("gt").value]}`;
+    $("amtv").textContent = $("amt").value + "%"; $("sharebtn").textContent = `Share ${$("amt").value}%`;
+  }
+  ["l5", "l7", "gon", "gt", "amt"].forEach((id) => { $(id).addEventListener("input", upd); $(id).addEventListener("change", upd); });
+  document.querySelectorAll(".seg, .people").forEach((g) => g.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    g.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  }));
+  upd();
+</script>
+</body>
+</html>

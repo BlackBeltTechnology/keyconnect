@@ -19,6 +19,19 @@ MAX_AUTH_AGE_S = 12 * 3600
 LITELLM_LOGIN_PATHS = re.compile(
     r"^/(login|v2/login|v3/login[^/]*|fallback/login|onboarding|sso/cli|sso/debug|sso/saml)(/|$)"
 )
+# Admin-host write policy (change group-admins-and-admin-plugin, design D11). LiteLLM routes that write data KeyConnect
+# owns (litellm-admin "One owner per thing"), plus the access groups that widen key model access, UI/SSO settings that
+# change through git. Enforced here, not in an edge, so every edge (bundled Caddy, nginx,
+# Traefik, a local install) gets it by calling /internal/authz. Paths from LiteLLM 1.109.1's OpenAPI document.
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})  # anything else (incl. unknown verbs) counts as a write
+KEYCONNECT_OWNED_WRITES = re.compile(
+    r"^/(key|team|user|budget|model|scim|invitation|access_group|v1/access_group|v1/unified_access_group"
+    r"|management/v1/(users|teams|budgets)"
+    r"|update/(ui_settings|sso_settings|internal_user_settings|default_team_settings))(/|$)"
+)
+# Reads sent as POST, and the admin pause (`kc_status: paused` through /model/update, litellm-admin "Admin disables an
+# account"); reconcile still puts back any other deployment field.
+WRITE_EXCEPTIONS = re.compile(r"^/(key/health|budget/info|model/update|model/[^/]+/update)$")
 
 
 def admin_host(s: Settings, raw_host: str | None) -> str | None:
@@ -54,6 +67,31 @@ def _normal_path(path: str) -> str:
     return re.sub(r"/{2,}", "/", p).lower()
 
 
+def _resolved_path(path: str) -> str:
+    """`_normal_path` with `.` and `..` segments resolved the way an upstream router does (`/ui/../key/x` is
+    `/key/x`), so a write cannot hide behind dot segments when the edge in front does not refuse them."""
+    out: list[str] = []
+    for seg in _normal_path(path).split("/"):
+        if seg in ("", "."):
+            continue
+        if seg == "..":
+            if out:
+                out.pop()
+            continue
+        out.append(seg)
+    return "/" + "/".join(out)
+
+
 def blocked_path(host: str, s: Settings, path: str) -> bool:
     """LiteLLM login routes other than its Keycloak SSO are refused on the gateway host."""
     return host == s.admin_hosts[0] and bool(LITELLM_LOGIN_PATHS.match(_normal_path(path)))
+
+
+def refused_write(host: str, s: Settings, method: str, path: str) -> bool:
+    """A LiteLLM admin-site write KeyConnect refuses (design D11): writes to KeyConnect-owned data."""
+    if host != s.admin_hosts[0]:
+        return False
+    if method.upper() in SAFE_METHODS:
+        return False
+    p = _resolved_path(path)
+    return bool(KEYCONNECT_OWNED_WRITES.match(p)) and not WRITE_EXCEPTIONS.match(p)

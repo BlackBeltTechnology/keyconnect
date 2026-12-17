@@ -44,7 +44,12 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - Numbers use tabular figures; the headline number on a row is right-aligned (free % or left %).
 - Quota split from the theme palette: owner `--quota-owner` = `--viz-1` (brand amber), named grants `--quota-grant` = `--viz-2` (teal), public `--quota-public` (warm stone neutral). No green beside blue, no off-theme hues. Every split bar carries its own direct-labelled key (`quotaKey`); no detached legends. 2px `--surface` gap between segments. Plan badges are neutral.
 - No em dashes in visible text.
-- The "All groups" metrics scope renders only for the `keyconnect-admin` role. People, groups and roles are managed in Keycloak, not rebuilt in the app.
+- The "All groups" metrics scope renders only for the `keyconnect-admin` role. People, groups and roles are KeyConnect records (change `keyconnect-owns-membership`): realm admins manage them in the LiteLLM admin plugin, group admins manage their own group in the web client. Keycloak only signs people in.
+- Default states are quiet text (a `--ok` dot + "Active"/"Healthy", plain "Member"); badges mark exceptions only (Paused, Issue, Refused, roles above member). Row actions are borderless text, red (`--danger`) when destructive, flush with the column edge.
+- Tables: header `--text-xs` uppercase medium; primary cell medium; row dividers lighter than the card edge. Below 640px every table restacks into label/value rows (row action on the first line, empty and default rows hidden); no horizontal scrolling of data tables.
+- Toolbars: Search first and flexible, selects fixed width, count beside them; on phones the fields pair in a two-column grid.
+- Inputs, selects and toggle-chip off states use `--border-strong` (3:1). In dark, cards and panels sit on `--surface-2` above the page. One radius scale: chips use `--radius-md`.
+- Data pages cap at 1120px, settings pages at 760px, so actions stay near their rows.
 - Groups are isolated tenants. Member-facing screens show only the viewer's group and name it ("Everyone in platform may use", "Other accounts in platform"). The quota segment `public` is labelled "Group". No visibility controls and no group grants anywhere; only admins' "All groups" metrics scope spans groups.
 - Gifts fit inside the owner's limit: the answer slider's max is min(biggest gift, limit minus gifts already given) and the hint states it; under 5% room the Yes button is disabled with "Not enough room left to give". The owner's limit slider runs from max(10, sum of gifts) to the group's highest limit.
 
@@ -53,7 +58,7 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - Every slider has a live sentence under it saying what it means for the user.
 
 ## Admin
-- No admin pages and no links to the LiteLLM admin site from the web client or desktop app (design D17). Admins are read-only in KeyConnect: their only extra is the "All groups" metrics scope. They open the LiteLLM admin site at its own URL (`gateway.<domain>`). Group sharing rules (highest limit, default limit, biggest gift, ask expiry) are Keycloak group attributes, not a KeyConnect screen.
+- No admin pages and no links to the LiteLLM admin site from the web client or desktop app (design D17). Admins are read-only in KeyConnect: their only extra is the "All groups" metrics scope. They open the LiteLLM admin site at its own URL (`gateway.<domain>`). Group sharing rules live in KeyConnect and are set by realm admins in the LiteLLM admin plugin's Groups page.
 
 ## Theme default
 - Default preference is `system`: `prefers-color-scheme` picks light or dark, `prefers-contrast: more` picks high contrast, and the page follows live OS changes. Choices: System, Light, Dark, High contrast (web: one cycling button whose label names the current and next theme; desktop: Settings segmented control).

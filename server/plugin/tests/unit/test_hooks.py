@@ -557,10 +557,10 @@ async def test_deployment_hook_applies_claude_code_compat(gw):
     out = await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages")
     assert out["system"][0]["text"].startswith("You are Claude Code")
     assert out["extra_headers"]["x-app"] == "cli"
-    # API-key deployment: untouched
-    assert (
-        await gw.h.async_pre_call_deployment_hook({**OAT_KW, "api_key": "sk-ant-api03-x"}, "anthropic_messages") is None
-    )
+    # API-key deployment: no compat, only the prompt-cache breakpoint (gateway-runtime "Prompt caching on Anthropic
+    # requests")
+    api = await gw.h.async_pre_call_deployment_hook({**OAT_KW, "api_key": "sk-ant-api03-x"}, "anthropic_messages")
+    assert api == {**OAT_KW, "api_key": "sk-ant-api03-x", "cache_control": {"type": "ephemeral"}}
 
 
 async def test_deployment_hook_skips_claude_code_clients(gw):
@@ -568,7 +568,10 @@ async def test_deployment_hook_skips_claude_code_clients(gw):
     data["proxy_server_request"]["headers"] = {"user-agent": "claude-cli/2.1.327 (external, cli)"}
     await gw.h.async_pre_call_hook(key(), None, data, "anthropic_messages")
     kw = {**OAT_KW, "litellm_call_id": "req-cc"}
-    assert await gw.h.async_pre_call_deployment_hook(kw, "anthropic_messages") is None
+    assert await gw.h.async_pre_call_deployment_hook(kw, "anthropic_messages") == {
+        **kw,
+        "cache_control": {"type": "ephemeral"},
+    }  # no compat; only the prompt-cache breakpoint, since this body carries none
 
 
 async def test_compat_config_change_applies_without_reconnect(gw, monkeypatch):
@@ -578,7 +581,8 @@ async def test_compat_config_change_applies_without_reconnect(gw, monkeypatch):
     assert await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages") is not None
     off = claude_code.to_json(claude_code.parse({"enabled": False}))
     await gw.r.set(keys.cfg_compat(), off)
-    assert await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages") is None
+    out = await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages")
+    assert "extra_headers" not in out and out["cache_control"] == {"type": "ephemeral"}  # compat off, caching stays
     s = claude_code.to_json(claude_code.parse({"version": "2.2.0"}))
     await gw.r.set(keys.cfg_compat(), s)
     out = await gw.h.async_pre_call_deployment_hook(dict(OAT_KW), "anthropic_messages")

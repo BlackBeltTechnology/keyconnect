@@ -1,0 +1,93 @@
+//! Regression (issue #3): keychain calls made from async code must not run on a tokio thread
+//! (zbus' blocking API panics there with "Cannot start a runtime from within a runtime").
+
+use keyconnect_desktop::tokens::{OffRuntime, SecretStore, StoreError};
+
+/// Panics like zbus does when a call arrives on a thread that is inside a tokio runtime.
+struct PanicsInRuntime;
+
+fn guard() {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        panic!("Cannot start a runtime from within a runtime");
+    }
+}
+
+impl SecretStore for PanicsInRuntime {
+    fn get(&self, _: &str) -> Result<Option<String>, StoreError> {
+        guard();
+        Ok(Some("v".into()))
+    }
+    fn set(&self, _: &str, _: &str) -> Result<(), StoreError> {
+        guard();
+        Ok(())
+    }
+    fn delete(&self, _: &str) -> Result<(), StoreError> {
+        guard();
+        Ok(())
+    }
+}
+
+struct Panics;
+impl SecretStore for Panics {
+    fn get(&self, _: &str) -> Result<Option<String>, StoreError> {
+        panic!("boom")
+    }
+    fn set(&self, _: &str, _: &str) -> Result<(), StoreError> {
+        panic!("boom")
+    }
+    fn delete(&self, _: &str) -> Result<(), StoreError> {
+        panic!("boom")
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn calls_leave_the_multi_thread_runtime() {
+    let s = OffRuntime::new(PanicsInRuntime);
+    assert_eq!(s.get("k").unwrap().as_deref(), Some("v"));
+    s.set("k", "v").unwrap();
+    s.delete("k").unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn calls_leave_the_current_thread_runtime() {
+    let s = OffRuntime::new(PanicsInRuntime);
+    s.set("k", "v").unwrap();
+}
+
+#[tokio::test]
+async fn a_panicking_store_is_an_error_not_a_panic() {
+    let s = OffRuntime::new(Panics);
+    assert!(s.get("k").is_err());
+    assert!(s.set("k", "v").is_err());
+    assert!(s.delete("k").is_err());
+}
+
+/// A Secret Service call that never returns (unlock prompt ignored, D-Bus stalled).
+struct Hangs;
+impl SecretStore for Hangs {
+    fn get(&self, _: &str) -> Result<Option<String>, StoreError> {
+        std::thread::sleep(std::time::Duration::from_secs(3600));
+        Ok(None)
+    }
+    fn set(&self, _: &str, _: &str) -> Result<(), StoreError> {
+        std::thread::sleep(std::time::Duration::from_secs(3600));
+        Ok(())
+    }
+    fn delete(&self, _: &str) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hanging_store_times_out_and_does_not_block_other_calls() {
+    let hang = OffRuntime::with_timeout(Hangs, std::time::Duration::from_millis(200));
+    let t = std::time::Instant::now();
+    assert!(
+        hang.set("k", "v").is_err(),
+        "a hung call must end as an error"
+    );
+    assert!(t.elapsed() < std::time::Duration::from_secs(2));
+    // the hung call must not hold a lock that stops the next keychain call
+    let ok = OffRuntime::with_timeout(PanicsInRuntime, std::time::Duration::from_millis(500));
+    assert_eq!(ok.get("k").unwrap().as_deref(), Some("v"));
+}

@@ -1,0 +1,150 @@
+# Desktop app
+
+The desktop app lives in your menu bar or system tray. You use it to connect subscription accounts, share them and answer asks.
+
+The app holds no API keys and sets up no tools. Do that in the [web workspace](api-keys.md).
+
+## Download and install
+
+1. Sign in to the web workspace and open **Desktop app**.
+2. Pick your operating system. The page preselects the one it detects.
+3. Click **Download for <OS>**.
+4. Run the installer.
+
+| OS | Files |
+|---|---|
+| macOS | Apple silicon (arm64) and Intel (x64) `.dmg` |
+| Windows | x64 and ARM64 `Setup.exe`, and a portable `.zip` |
+| Linux | x86_64 and arm64 AppImage and `.deb` |
+
+**All downloads** lists every installer of the current version with its size. On macOS the page offers the Apple silicon `.dmg` first. Choose the Intel `.dmg` if you have an Intel Mac. If your system is not macOS, Windows or Linux, the page shows a "not available for this device" note.
+
+Linux installers are signed. The page shows the GPG key fingerprint and a `gpg --verify` command for each `.deb` and AppImage.
+
+### Updates
+
+| Install | Updates |
+|---|---|
+| macOS, Windows, AppImage | Automatic, from your server |
+| `.deb` | The app shows "Update available, download from the Desktop app page". Download the new version from that page. |
+
+## Set up the app
+
+On first run the app shows a setup wizard with four steps: **Server**, **Sign in**, **Notifications** and **Background**.
+
+### Step 1: Server
+
+Choose one of two ways.
+
+=== "Open in app link"
+
+    1. On the **Desktop app** page, click **Open in app**.
+    2. The app opens and asks "Connect to <host>?". Check the host name.
+    3. Confirm.
+
+    The link carries only the server address. It carries no code, token or user identity.
+
+=== "Type the address"
+
+    1. Type your server address, for example `keyconnect.example.com`.
+    2. Click **Continue**.
+
+    The app adds `https://` if you leave it out. It refuses `http://` addresses. It keeps the port and drops any path.
+
+If a KeyConnect server runs on your own computer at `kc.localhost`, the app can show "KeyConnect on this computer" with **Use it**. **Use it** only fills the address field.
+
+### Step 2: Sign in
+
+1. Click **Sign in**.
+2. The app opens your browser. Sign in there. A passkey works. See [Signing in with a passkey](../passkeys.md).
+3. The app shows "Finish in your browser" until you are done. Click **Cancel** to stop.
+
+The app never sees your password.
+
+On Linux the app stores your sign-in in the Secret Service keyring (gnome-keyring, KWallet). If no keyring is available or it is locked, you stay signed in but the app shows "Sign-in cannot be remembered on this computer" and you sign in again at each start. Unlock or install a keyring to fix this. If the browser link "Open in app" does nothing, reinstall the `.deb`: the launcher entry must pass the link to the app.
+
+### Steps 3 and 4
+
+**Notifications** lets you switch each notification type on or off. **Background** covers **Open at login**. Click **Done** to finish. The app then shows "Setup done. KeyConnect is in the menu bar."
+
+You can change both in **Settings**. **Run setup again** in **Settings** restarts the wizard.
+
+## Use the popover
+
+Click the KeyConnect key icon in the menu bar (system tray on Windows and Linux). The popover has two tabs:
+
+- **Accounts**: your own accounts, the gifts you receive and your queue.
+- **Asks**: people you can ask, and the asks waiting for your answer. The tab shows the number of waiting asks.
+
+The footer shows the connection state and the server:
+
+| Footer | Meaning |
+|---|---|
+| Connected · <host> | Live updates work. |
+| Reconnecting · <host> | The live stream is down. The app checks every 60 seconds. |
+| Offline · <host> | The server cannot be reached. |
+| Signed out | The app has no session. |
+
+Right-click the icon for the menu: **People asking you**, **Ask for tokens…**, **Connect an account…**, **Open metrics**, **API access**, **Settings…** and **Quit KeyConnect**.
+
+## Connect a subscription account
+
+1. Click **Connect**.
+2. Search for a provider, or pick one under **Sign in with your plan** or **Use an API key**.
+3. Optional: enter a **Name**. The default is the provider name, such as "Claude" or "Claude 2".
+4. Follow the sign-in.
+
+=== "Claude, ChatGPT, Gemini, Kimi"
+
+    The app opens your browser. Sign in with the provider. The app passes the result to KeyConnect.
+
+    If you already have an account with the same provider, sign out of the provider's site in your browser first, or use a private window or another browser profile. Click **Copy sign-in link** to open the link in another window.
+
+=== "GitHub Copilot"
+
+    The app shows a code and a link. Click **Copy and open**, then enter the code on the provider's page.
+
+=== "API key"
+
+    Pick the provider and paste the key. For pay-per-token keys, also enter a weekly budget in whole dollars from $1 to $100,000. Z.ai GLM also connects with a pasted key.
+
+When the connection works, the app shows "Connected as '<name>' (<email>). Not shared until you choose."
+
+!!! note "Your login stays on the server"
+    KeyConnect stores the login on the server, never on your computer. A new account starts with sharing off.
+
+If the app shows "Not connected", read the message and click **Try again**. The same provider account can be connected only once. If a port is busy, the app shows "Port N is in use by another program" and may offer **Use a code instead**.
+
+To rename an account, click the rename button on its card. To remove it, expand the card and click **Disconnect**.
+
+## When an account shows "Refresh failing"
+
+KeyConnect keeps each login alive by refreshing its token on the server. An account shows "refresh failing" when refreshes keep failing, for example during a provider outage. KeyConnect does not use the account while it is in this state. Other people cannot ask for it and see "Not available right now".
+
+The account leaves this state on the next successful refresh.
+
+If the provider has revoked the login, the account row shows **Sign in again**. Other members see "<owner> needs to sign in again". Sign in again with the same provider account. Your sharing settings and gifts stay as they were.
+
+You get a notification for "refresh failing", "expiring soon" and "needs login" when **A login is about to expire** is on.
+
+## Switch server or account
+
+The app uses one account at a time. Open **Settings** to see your accounts. Each row shows your name and the server's host. Click a row to switch to it. A row that shows **Sign in** needs a new browser sign-in.
+
+To add an account:
+
+1. Open **Settings** and click **Add account**.
+2. To use a different server, click **Other server** and type its address.
+3. Click **Sign in**.
+
+If you open an **Open in app** link for another server, the app asks "Switch to <host>?". Click **Switch** to go on, or **No** to stay. Your current account stays active until the new sign-in is complete.
+
+To sign out, click **Sign out** in **Settings**. This ends this device's session.
+
+## Related
+
+- [For members](index.md)
+- [Connect your tools](api-keys.md)
+- [Share and ask for quota](sharing.md)
+- [Signing in with a passkey](../passkeys.md)
+- [For group admins](../group-admins/index.md)

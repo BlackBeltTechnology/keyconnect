@@ -31,6 +31,14 @@ def plugin(monkeypatch, redis_kc):
     return h
 
 
+@pytest.fixture(autouse=True)
+def fake_is_anthropic(monkeypatch):
+    """The in-process fake stands in for api.anthropic.com (prompt caching only targets Anthropic's own host)."""
+    from keyconnect_plugin.compat import prompt_cache
+
+    monkeypatch.setattr(prompt_cache, "ANTHROPIC_HOSTS", prompt_cache.ANTHROPIC_HOSTS | {"127.0.0.1"})
+
+
 @pytest.fixture
 def fake(fake_base):
     httpx.post(f"{fake_base}/_reset", json={}).raise_for_status()
@@ -43,8 +51,23 @@ def upstream(base):
     return r["body"], {k.lower(): v for k, v in r["headers"].items()}
 
 
-async def ask(dialect, base, key):
+async def ask(dialect, base, key, stream=False):
     kw = {"model": f"anthropic/{MODEL}", "api_base": base, "api_key": key, "max_tokens": 32}
+    if stream:
+        kw["stream"] = True
+        if dialect == "messages":
+            r = await litellm.anthropic.messages.acreate(
+                messages=[{"role": "user", "content": "hi"}], system="Be brief.", **kw
+            )
+        elif dialect == "responses":
+            r = await litellm.aresponses(input="hi", instructions="Be brief.", **kw)
+        else:
+            r = await litellm.acompletion(
+                messages=[{"role": "system", "content": "Be brief."}, {"role": "user", "content": "hi"}], **kw
+            )
+        async for _ in r:
+            pass
+        return r
     if dialect == "messages":
         return await litellm.anthropic.messages.acreate(
             messages=[{"role": "user", "content": "hi"}], system="Be brief.", **kw
@@ -66,6 +89,51 @@ async def test_pi_shaped_request_passes_on_a_claude_subscription(plugin, fake, d
     assert h["user-agent"] == claude_code.Settings().user_agent and h["x-app"] == "cli"
     assert {"claude-code-20250219", "oauth-2025-04-20"} <= set(h["anthropic-beta"].split(","))
     assert h["authorization"] == f"Bearer {OAT}"
+
+
+CACHE = {"type": "ephemeral"}
+
+
+@pytest.mark.parametrize("dialect", ["messages", "responses", "chat"])
+@pytest.mark.parametrize("key", [OAT, "sk-ant-api03-wire-key"])
+@pytest.mark.parametrize("stream", [False, True])
+async def test_prompt_caching_is_on_for_anthropic(plugin, fake, dialect, key, stream):
+    """gateway-runtime "Prompt caching on Anthropic requests": without it every turn re-sends the whole context
+    uncached (0.4.0 drained Claude 5-hour windows in minutes). pi always streams."""
+    try:
+        await ask(dialect, fake, key, stream)
+    except litellm.RateLimitError:
+        pass  # the fake refuses API keys on a Claude-Code-only model; the upstream body is what counts
+    body, _ = upstream(fake)
+    assert body.get("cache_control") == CACHE
+    assert "cache_control" not in body["system"][0]  # identity block carries no breakpoint of its own
+
+
+@pytest.mark.parametrize("dialect", ["messages", "responses", "chat"])
+async def test_anthropic_compatible_host_gets_no_breakpoint(plugin, fake, monkeypatch, dialect):
+    """Z.ai and other Anthropic-compatible hosts (`anthropic/*` with their own api_base) are left alone."""
+    from keyconnect_plugin.compat import prompt_cache
+
+    monkeypatch.setattr(prompt_cache, "ANTHROPIC_HOSTS", frozenset({"api.anthropic.com"}))
+    try:
+        await ask(dialect, fake, "sk-zai-wire-key")
+    except litellm.RateLimitError:
+        pass
+    body, _ = upstream(fake)
+    assert "cache_control" not in body
+
+
+async def test_client_breakpoints_are_kept_and_none_added(plugin, fake):
+    kw = {"model": f"anthropic/{MODEL}", "api_base": fake, "api_key": OAT, "max_tokens": 32}
+    await litellm.anthropic.messages.acreate(
+        messages=[{"role": "user", "content": [{"type": "text", "text": "hi", "cache_control": CACHE}]}],
+        system=[{"type": "text", "text": "Be brief.", "cache_control": CACHE}],
+        **kw,
+    )
+    body, _ = upstream(fake)
+    assert "cache_control" not in body
+    assert body["system"][-1]["cache_control"] == CACHE
+    assert body["messages"][0]["content"][0]["cache_control"] == CACHE
 
 
 @pytest.mark.parametrize("dialect", ["messages", "chat"])

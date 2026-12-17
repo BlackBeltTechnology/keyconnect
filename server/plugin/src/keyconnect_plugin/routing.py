@@ -10,8 +10,10 @@ unavailable) serves only the caller's own accounts.
 """
 
 import dataclasses
+import json
 import math
 from dataclasses import dataclass, field
+from typing import Any
 
 from keyconnect_plugin import quota as q
 from keyconnect_plugin.events import Source
@@ -19,6 +21,9 @@ from keyconnect_plugin.events import Source
 SPARE = "spare"
 RACE_HOLDER = "\x00race"  # stands for holds other requests write between the read and the reserve
 DEFAULT_RETRY_AFTER_S = 60
+# The realm default spare order (litellm-admin `keyconnect.sharing.spareOrder`, mirrored to `kc:group:*:rules`):
+# the binding window's reset earliest first, then most spare headroom; pins and account id always break ties.
+DEFAULT_SPARE_ORDER: tuple[dict[str, Any], ...] = ({"key": "reset", "dir": "asc"}, {"key": "headroom", "dir": "desc"})
 
 
 @dataclass(frozen=True)
@@ -31,6 +36,7 @@ class Snapshot:
     history_weighted: tuple[float, ...] = ()  # caller's last 20 requests on the model
     history_usd: tuple[float, ...] = ()
     model: str = ""  # requested model (request plans count its multiplier)
+    spare_order: tuple[dict[str, Any], ...] = DEFAULT_SPARE_ORDER  # the caller's group's spare order
 
 
 @dataclass(frozen=True)
@@ -165,8 +171,10 @@ def decide(
     now_ms: int,
     degraded: bool = False,
     excluded: frozenset[str] = frozenset(),
+    trace: list[dict[str, Any]] | None = None,
 ) -> Decision:
-    """`excluded`: deployments that already failed this request (gateway retry); they still count as serving."""
+    """`excluded`: deployments that already failed this request (gateway retry); they still count as serving.
+    `trace`: when given, every queue item and candidate is appended with its verdict (`explain`)."""
     d = Decision()
     serving = {
         a.account_id: a
@@ -190,6 +198,8 @@ def decide(
             if gift is not None
             else q.pinned_may(pinned, snap.user_id, resv, now_ms)
         )
+        if trace is not None:
+            trace.append({"item": "pin", "account_id": pinned.account_id, "ok": bool(may), "reason": "pinned"})
         if pinned.deployment_id not in excluded and may:
             # a foreign gift pin is not sticky: the reserve re-checks it as a gift (`_still_ok`)
             d.choice = Choice(pinned, _lane_for_pinned(pinned, snap, now_ms), resv, sticky=gift is None)
@@ -203,7 +213,7 @@ def decide(
 
     queue = snap.queue or default_queue(snap)
     for item in queue if SPARE in queue else (*queue, SPARE):
-        choice = _try_item(item, pool, snap, now_ms, degraded)
+        choice = _try_item(item, pool, snap, now_ms, degraded, trace)
         if choice is not None:
             d.choice = choice
             return d
@@ -238,12 +248,27 @@ def model_refused(
     return max(found, key=lambda r: int(r.get("last_ms", 0)))
 
 
-def _try_item(item: str, pool: dict[str, q.Account], snap: Snapshot, now_ms: int, degraded: bool) -> Choice | None:
+def _try_item(
+    item: str,
+    pool: dict[str, q.Account],
+    snap: Snapshot,
+    now_ms: int,
+    degraded: bool,
+    trace: list[dict[str, Any]] | None = None,
+) -> Choice | None:
     me = snap.user_id
+
+    def note(a: q.Account, ok: bool, reason: str, **extra: Any) -> None:
+        if trace is not None:
+            trace.append({"item": item, "account_id": a.account_id, "ok": ok, "reason": reason, **extra})
+
     if item.startswith("own:"):
         a = pool.get(item[4:])
-        if a is not None and q.owner_may(a, me, now_ms):
-            return Choice(a, "own", estimate(a, snap))
+        if a is not None:
+            ok = q.owner_may(a, me, now_ms)
+            note(a, ok, "owner" if ok else (q.unroutable_reason(a, now_ms) or "closed"))
+            if ok:
+                return Choice(a, "own", estimate(a, snap))
         return None
     if degraded:
         return None
@@ -253,17 +278,122 @@ def _try_item(item: str, pool: dict[str, q.Account], snap: Snapshot, now_ms: int
             return None
         a, g = found
         resv = estimate(a, snap)
-        return Choice(a, item, resv) if q.gift_may(a, g, me, resv, now_ms) else None
+        ok = q.gift_may(a, g, me, resv, now_ms)
+        note(a, ok, "gift" if ok else "gift_used_or_closed")
+        return Choice(a, item, resv) if ok else None
     if item == SPARE:
-        best: tuple[float, int, str] | None = None
+        best: tuple | None = None
         pick = None
+        seen: list[dict[str, Any]] = []
         for a in pool.values():
             if a.group_id != snap.group_id:
                 continue
             resv = estimate(a, snap)
             if q.spare_may(a, me, resv, now_ms):
-                rank = (-q.spare_headroom(a, now_ms), a.pins, a.account_id)
+                rank = spare_rank(a, snap.spare_order, now_ms)
+                if trace is not None:
+                    seen.append(
+                        {
+                            "item": item,
+                            "account_id": a.account_id,
+                            "ok": True,
+                            "reason": "spare",
+                            "values": spare_values(a, now_ms),
+                            "_rank": rank,
+                        }
+                    )
                 if best is None or rank < best:
                     best, pick = rank, Choice(a, SPARE, resv)
+            elif trace is not None:
+                seen.append(
+                    {"item": item, "account_id": a.account_id, "ok": False, "reason": _spare_reason(a, me, now_ms)}
+                )
+        if trace is not None:
+            seen.sort(key=lambda t: (not t["ok"], t.get("_rank", ())))
+            for t in seen:
+                t.pop("_rank", None)
+                if t["ok"]:
+                    t["picked"] = pick is not None and t["account_id"] == pick.account.account_id
+                trace.append(t)
         return pick
     return None
+
+
+def _spare_reason(a: q.Account, caller: str, now_ms: int) -> str:
+    """Why `spare_may` refused, coarsely, for the explainer (same checks in the same order)."""
+    if caller == a.owner:
+        return "own_account"
+    if not a.sharing:
+        return "not_shared"
+    if (why := q.unroutable_reason(a, now_ms)) is not None:
+        return why
+    if q.usage_unknown(a, now_ms):
+        return "usage_unknown"
+    return "no_room"
+
+
+def explain(snap: Snapshot, model: str, deployments: set[str], now_ms: int) -> tuple[Decision, list[dict[str, Any]]]:
+    """The decision `decide` makes now, plus its trace. Pure: no reservation, pin, active set or event."""
+    trace: list[dict[str, Any]] = []
+    return decide(snap, model, deployments, now_ms, trace=trace), trace
+
+
+# ---- spare order (share-requests "Spare order sort keys")
+def spare_order_of(raw_rules: str | None) -> tuple[dict[str, Any], ...]:
+    """The spare order from a group's mirrored rules JSON; the realm default when absent or unreadable (the API
+    validated it before mirroring, so a bad value here is a mirror fault, not a reason to refuse routing)."""
+    try:
+        order = json.loads(raw_rules or "{}").get("spareOrder")
+    except (ValueError, AttributeError):
+        return DEFAULT_SPARE_ORDER
+    return tuple(order) if isinstance(order, list) and order else DEFAULT_SPARE_ORDER
+
+
+def binding_reset_ms(a: q.Account, now_ms: int) -> float:
+    """Reset time of the window with the least spare headroom; plans without a window reset never (inf)."""
+    if a.plan in q.DOLLAR_PLANS or a.plan in q.CONCURRENCY_PLANS:
+        return math.inf
+    vals = q.window_headroom(a, now_ms)
+    return float(min(vals, key=lambda wv: wv[1])[0].reset_ms) if vals else math.inf
+
+
+def _capacity(a: q.Account) -> float | None:
+    return min(a.windows, key=lambda w: w.length_s).rate if a.windows else None
+
+
+def _key_value(a: q.Account, entry: dict[str, Any], now_ms: int) -> tuple[int, Any]:
+    """(missing, comparable) so unknown values sort last whatever the direction."""
+    key = entry.get("key")
+    if "rank" in entry:
+        value = {"planType": a.plan, "provider": a.family, "owner": a.owner}.get(key, "")
+        rank = entry["rank"]
+        return (0, rank.index(value) if value in rank else len(rank))
+    sign = -1 if entry.get("dir") == "desc" else 1
+    if key == "reset":
+        return (0, sign * binding_reset_ms(a, now_ms))
+    if key == "headroom":
+        return (0, sign * q.spare_headroom(a, now_ms))
+    if key == "capacity":
+        cap = _capacity(a)
+        return (1, 0) if cap is None else (0, sign * cap)
+    return (0, 0)
+
+
+def spare_rank(a: q.Account, order: tuple[dict[str, Any], ...], now_ms: int) -> tuple:
+    """Sort key inside the spare tokens: the group's order, then fewest pins, then account id. It only ranks
+    accounts `spare_may` already allows; it never widens access."""
+    return (*(_key_value(a, e, now_ms) for e in order), a.pins, a.account_id)
+
+
+def spare_values(a: q.Account, now_ms: int) -> dict[str, Any]:
+    """Every sort key's value for one account (explainer display); `reset` None = never."""
+    reset = binding_reset_ms(a, now_ms)
+    return {
+        "reset": None if reset == math.inf else int(reset),
+        "headroom": round(q.spare_headroom(a, now_ms), 2),
+        "planType": a.plan,
+        "provider": a.family,
+        "capacity": _capacity(a),
+        "owner": a.owner,
+        "pins": a.pins,
+    }
