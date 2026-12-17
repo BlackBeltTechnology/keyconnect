@@ -40,6 +40,7 @@ from keyconnect_plugin import (
     logscrub,
     quota,
     quota_headers,
+    ratelimit_headers,
     readiness,
     routing,
     servedmap,
@@ -722,6 +723,11 @@ class KeyConnectHandler(CustomLogger):
                 ctx.empty = True
             raise failure.refusal(502, guard.EMPTY_OUTPUT, guard.EMPTY_MESSAGE)
         return response
+
+    async def async_post_call_response_headers_hook(
+        self, data, user_api_key_dict, response, request_headers=None, litellm_call_info=None
+    ):
+        return ratelimit_headers.forward(data, response) or None
 
     async def async_post_call_streaming_iterator_hook(
         self, user_api_key_dict, response, request_data
