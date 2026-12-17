@@ -32,3 +32,4 @@ TDD for every task: write its test first, see it fail, then implement. Checks an
 ## 4. Docs
 
 - [ ] 4.1 `docs/deploy.md` "Prompt caching": per-provider table (how it caches, measured result); docs-sync subagent.
+  Partly done: section "Prompt caching" with the per-provider table (Claude 0.98x, the rest "Not yet"), architecture env rows, test example README; `ops/docs-impact.py` exits 0, `test_docs_site.py` 4 passed (docs-sync steps run by hand: no subagent tool in this session). Open: measured column after 1.2/3.3.
