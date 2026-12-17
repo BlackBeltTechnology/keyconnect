@@ -9,7 +9,9 @@ from pathlib import Path
 REALM = Path(__file__).resolve().parents[4] / "ops/keycloak/realm/keyconnect-realm.json"
 
 
-SYNC = Path(__file__).resolve().parents[4] / "docs/deploy/examples/_shared/modules/realm-sync/realm/keyconnect-realm.json"
+SYNC = (
+    Path(__file__).resolve().parents[4] / "docs/deploy/examples/_shared/modules/realm-sync/realm/keyconnect-realm.json"
+)
 
 
 def test_keycloak_only_authenticates():

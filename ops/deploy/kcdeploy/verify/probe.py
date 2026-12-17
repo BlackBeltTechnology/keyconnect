@@ -14,7 +14,6 @@ from urllib.parse import urlsplit
 class Target:
     public_url: str
     litellm_admin_host: str
-    kc_admin_host: str
     connect: tuple[str, int] | None = None  # override the address to connect to
     ca: str | None = None
     cap_default: int = 1024 * 1024

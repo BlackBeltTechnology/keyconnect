@@ -52,7 +52,7 @@ def test_0004_renames_listed_duplicate_key_names(pg_url):
     engine = sa.create_engine(sync_url(pg_url))
     t = models.ApiKey.__table__
     with engine.begin() as c:
-        c.execute(  # 0003 shape (0.4.0 users), not the current model
+        c.execute(  # 0003 shape (0.4 users), not the current model
             sa.text(
                 "insert into users (id, username, display_name, enabled, group_state, is_admin, notification_prefs)"
                 " values ('u1', 'u1', 'U1', true, 'none', false, '{}')"

@@ -1,7 +1,7 @@
-"""0006 (keyconnect-owns-membership D1/D8): the 0.4.0 Keycloak mirror becomes KeyConnect's own membership records.
+"""0006 (keyconnect-owns-membership D1/D8): the 0.4 Keycloak mirror becomes KeyConnect's own membership records.
 
 A populated 0005 schema is upgraded in place: ids and seat order kept, disabled -> suspended, a user in several
-groups without a home group gets none (named in the report), then downgraded back to the 0.4.0 shape. Constraint
+groups without a home group gets none (named in the report), then downgraded back to the 0.4 shape. Constraint
 tests: one home group per user, group admin only of the home group, a deleted group's name is reusable.
 """
 

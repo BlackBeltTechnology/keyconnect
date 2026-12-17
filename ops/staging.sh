@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local staging: the `staging` example (docs/deploy/examples/staging) on this machine under
-# https://kc.localhost:8443, gateway.kc.localhost:8443 and kcadmin.kc.localhost:8443 (127.0.0.1 only, Caddy
+# https://kc.localhost:8443 and gateway.kc.localhost:8443 (127.0.0.1 only, Caddy
 # internal CA), deployed with deploy.sh from a copy in $KC_STAGING_DIR/setup, as an operator deploys an example.
 # Images are built from this checkout and tagged as release images (keyconnect-staging/keyconnect-<svc>:0.0.0);
 # the installers image is empty. Secrets, backups and config live in $KC_STAGING_DIR (default ~/.keyconnect-staging).
@@ -53,7 +53,7 @@ case ${1:-} in
     build
     copy_example
     "$ops/deploy.sh" up "$setup"
-    echo "staging up: https://kc.localhost:8443 (gateway.kc.localhost:8443, kcadmin.kc.localhost:8443)"
+    echo "staging up: https://kc.localhost:8443 (gateway.kc.localhost:8443)"
     ;;
   ca)
     echo "$dir/setup/staging/root.crt"

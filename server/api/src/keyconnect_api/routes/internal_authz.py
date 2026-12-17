@@ -1,4 +1,4 @@
-"""Internal: Caddy `forward_auth` for `gateway.<domain>` and `kcadmin.<domain>` (litellm-admin, web-security).
+"""Internal: Caddy `forward_auth` for `gateway.<domain>` (litellm-admin, web-security; no Keycloak admin host).
 
 Reads `X-Forwarded-Host`, `X-Forwarded-Uri`, `X-Forwarded-Method` and the host-scoped gate cookie. Answers
 200 (Caddy copies `X-KeyConnect-User`), 302 to `/api/web/auth/gate/login` without a gate session, or 403

@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[4]
 def test_domain_defaults_to_placeholder():
     s = load({})
     assert s.origin == "https://keyconnect.example.com"
-    assert s.admin_hosts == ("gateway.keyconnect.example.com", "kcadmin.keyconnect.example.com")
+    assert s.admin_hosts == ("gateway.keyconnect.example.com",)  # the only admin host (no Keycloak admin host)
 
 
 def test_operator_domain_needs_no_rebuild():
@@ -29,7 +29,7 @@ def test_public_https_port_other_than_443_is_in_every_origin():
     assert s.origin_for("gateway.kc.localhost") == "https://gateway.kc.localhost:8443"
     assert load({"KEYCONNECT_HTTPS_PORT": "443"}).origin == "https://keyconnect.example.com"
     # admin-host gate redirects (security/gate.py) follow the same port
-    assert gate.admin_origin(s, "kcadmin.kc.localhost") == "https://kcadmin.kc.localhost:8443"
+    assert gate.admin_origin(s, "gateway.kc.localhost") == "https://gateway.kc.localhost:8443"
     assert gate.admin_origin(load({}), "gateway.keyconnect.example.com") == "https://gateway.keyconnect.example.com"
 
 
@@ -105,14 +105,14 @@ def test_public_url_drives_every_public_origin():
     s = load({"KEYCONNECT_PUBLIC_URL": "https://kc.example.com/", "KEYCONNECT_DOMAIN": "ignored.example"})
     assert s.origin == "https://kc.example.com"
     assert s.main_host == "kc.example.com"
-    assert s.admin_hosts == ("gateway.kc.example.com", "kcadmin.kc.example.com")
+    assert s.admin_hosts == ("gateway.kc.example.com",)
     assert gate.admin_origin(s, "gateway.kc.example.com") == "https://gateway.kc.example.com"
 
 
 def test_public_url_port_reaches_admin_origins():
     s = load({"KEYCONNECT_PUBLIC_URL": "https://kc.localhost:8443"})
     assert s.origin == "https://kc.localhost:8443"
-    assert gate.admin_origin(s, "kcadmin.kc.localhost") == "https://kcadmin.kc.localhost:8443"
+    assert gate.admin_origin(s, "gateway.kc.localhost") == "https://gateway.kc.localhost:8443"
 
 
 def test_custom_admin_hostnames():
@@ -120,13 +120,13 @@ def test_custom_admin_hostnames():
         {
             "KEYCONNECT_PUBLIC_URL": "https://kc.example.com",
             "KEYCONNECT_LITELLM_ADMIN_HOST": "llm-admin.corp.example",
-            "KEYCONNECT_KC_ADMIN_HOST": "sso-admin.corp.example",
+            "KEYCONNECT_KC_ADMIN_HOST": "sso-admin.corp.example",  # removed setting: ignored
         }
     )
-    assert s.admin_hosts == ("llm-admin.corp.example", "sso-admin.corp.example")
+    assert s.admin_hosts == ("llm-admin.corp.example",)
+    assert gate.admin_host(s, "sso-admin.corp.example") is None
     assert gate.admin_host(s, "llm-admin.corp.example") == "llm-admin.corp.example"
     assert gate.admin_host(s, "gateway.kc.example.com") is None
-    assert gate.admin_origin(s, "sso-admin.corp.example") == "https://sso-admin.corp.example"
 
 
 def test_https_public_url_behind_plain_http_edge():

@@ -1,11 +1,11 @@
-"""keyconnect-owns-membership D1/D8: the 0.4.0 Keycloak mirror becomes KeyConnect's own membership records.
+"""keyconnect-owns-membership D1/D8: the 0.4 Keycloak mirror becomes KeyConnect's own membership records.
 
 In place, no Keycloak read: ids are kept (LiteLLM teams, keys, accounts and audit rows still match).
-- `users.status` active|suspended from `enabled` (0.4.0 leavers stay blocked), `disabled_at` -> `suspended_at`.
+- `users.status` active|suspended from `enabled` (0.4 leavers stay blocked), `disabled_at` -> `suspended_at`.
 - `memberships.kind` home|ask_only: home from `users.group_id` (state "one"), every other row ask-only; one home per
   user (partial unique index). A user in several groups without a home group gets none.
 - `roles` from `users.is_admin` with `granted_at = admin_granted_at` (NULL: migration time, after the dated ones, ties
-  by user id: the 0.4.0 seat order). `keyconnect-group-admin` must name the holder's home group (deferred constraint
+  by user id: the 0.4 seat order). `keyconnect-group-admin` must name the holder's home group (deferred constraint
   triggers on both tables, so a write may set both in one transaction).
 - `groups`: `path`/`parent_id` dropped (subgroups stay their own groups, named by their last segment); names unique
   among live groups, case-insensitive (duplicates get " (2)", " (3)" in creation order and are reported).

@@ -13,7 +13,6 @@ def ctx_for(edge: Edge, logs=True) -> Ctx:
     t = Target(
         public_url=f"http://kc.test:{edge.port}",
         litellm_admin_host="gateway.kc.test",
-        kc_admin_host="kcadmin.kc.test",
         connect=("127.0.0.1", edge.port),
         cap_default=1_000_000,
         cap_inference=32_000_000,

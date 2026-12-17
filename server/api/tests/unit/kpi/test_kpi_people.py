@@ -145,10 +145,7 @@ async def test_latency_with_many_members(api, sessions):
     async with sessions() as s, s.begin():
         await s.execute(
             sa.insert(User),
-            [
-                {"id": u, "username": u, "display_name": u.upper()}
-                for u in members
-            ],
+            [{"id": u, "username": u, "display_name": u.upper()} for u in members],
         )
         await s.execute(
             sa.insert(Membership), [{"user_id": u, "group_id": "g-platform", "kind": "home"} for u in members]
