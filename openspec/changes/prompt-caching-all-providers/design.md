@@ -22,6 +22,9 @@
   completions on `*.githubcopilot.com`): `copilot_cache_control: {type: ephemeral}` on the first system message and the
   last message, the field VS Code Copilot Chat sends (2 of 4 breakpoints; the last one moves with the conversation).
   Over the Responses API the Copilot request has no chat messages and is left alone until 1.2 shows whether it caches.
+  L2: the test stack's fake provider answers as Anthropic's host only under its alias `fake-anthropic`
+  (`KEYCONNECT_TEST_PROMPT_CACHE_HOSTS`, honoured only with `KEYCONNECT_TEST_CLOCK=1`), so suites that reach it as
+  `fake-provider` (GLM's Anthropic-compatible stand-in, goldens) keep seeing what a non-Anthropic host gets.
 - **D3 Keep cache keys.** `prompt_cache_key` passes unchanged to OpenAI-style upstreams; LiteLLM's ChatGPT path maps it
   to the session id (verified in `llms/chatgpt/common_utils.py`) but its body allowlist
   (`llms/chatgpt/responses/transformation.py`) drops the field, while pi (`openai-codex-responses`) and the Codex CLI

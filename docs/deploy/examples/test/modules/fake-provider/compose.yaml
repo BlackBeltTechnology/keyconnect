@@ -5,6 +5,9 @@ services:
     volumes:
       - ../../../../../../tests/integration/fake_provider:/fake:ro
     ports: ["127.0.0.1:${KC_PORT_FAKE:-19000}:9000"]
+    networks:  # fake-anthropic: stands in for Anthropic's own host (KEYCONNECT_TEST_PROMPT_CACHE_HOSTS)
+      default:
+        aliases: [fake-anthropic]
     healthcheck:
       test: ["CMD", "/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/healthz')"]
       interval: 3s
