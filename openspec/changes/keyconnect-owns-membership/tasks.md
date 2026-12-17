@@ -18,7 +18,7 @@ TDD for every task: write its test first (as its Verify line names), see it fail
 ## 3. Remove the Keycloak membership path
 
 - [ ] 3.1 Remove `/internal/keycloak-events`, the Keycloak group/role reads in `identity/keycloak.py` and `sync.py`, the Keycloak part of the 5-minute loop (reconcile keeps its loop), `kc-sync` settings (D9). Verify: no import of the removed modules; L1 green.
-- [ ] 3.2 Remove the `keyconnect-events` SPI from `ops/keycloak` and the image build check. Verify: image builds; release-deployment test updated.
+- [x] 3.2 Remove the `keyconnect-events` SPI from `ops/keycloak` and the image build check. Verify: image builds; release-deployment test updated. Done: `ops/keycloak/spi` and the Dockerfile `spi` stage removed; `tests/release/test_release_keycloak_image.py` (3 passed: no listener, builder stage builds, release order); L2 `test_release_keycloak_events.py` removed.
 - [ ] 3.3 Realm export: drop `keyconnect-admin`, `keyconnect-group-admin`, `kc-sync` and its roles from the file AND delete them in the running realm through a one-time realm-sync cleanup step (realm-sync is `no-delete`, D9); registration on with `verifyEmail` and SMTP settings (`KEYCLOAK_SMTP_*`); existing users get `emailVerified=true` once; `kc-sessions` = `manage-users` + `view-users`. Verify: `test_release_realm.py`, realm-sync idempotence test, L2 upgrade of a 0.4.0 realm shows the roles and `kc-sync` gone and an existing user signs in without a verify-email step.
 - [ ] 3.4 Edge and deploy: remove the `kcadmin` host, its certificate, gate rule, `KC_HOSTNAME_ADMIN` and the Keycloak admin hostname setting; keep `/auth/admin` blocked; deploy examples and verify checks updated. Verify: `ops/deploy` tests, deploy examples (CI legs).
 

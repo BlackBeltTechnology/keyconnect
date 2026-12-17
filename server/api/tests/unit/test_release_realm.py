@@ -1,7 +1,7 @@
-"""E495 (13.15): the shipped realm export's `keyconnect-admin` is a composite with the realm-management roles to
-manage people and groups, and nothing that changes the realm itself. Keycloak has no `manage-groups` role: group
-management is part of `manage-users` (WP-sync decision); `query-groups` lists them. A member at `kcadmin.` gets
-403 at the gate (tests/integration/test_websec_gate.py::test_member_is_refused_by_the_gate)."""
+"""The shipped realm export (release-deployment): Keycloak only authenticates (keyconnect-owns-membership 3.3): no
+KeyConnect roles, no `kc-sync`, no event listener; sign-up with verified email and SMTP from settings; `kc-sessions`
+keeps only manage-users + view-users. Password policy, brute force and passkeys as before. Both realm files (image
+import and realm-sync) are the same."""
 
 import json
 from pathlib import Path
@@ -9,14 +9,31 @@ from pathlib import Path
 REALM = Path(__file__).resolve().parents[4] / "ops/keycloak/realm/keyconnect-realm.json"
 
 
-def test_admin_role_is_people_and_groups_management_only():
+SYNC = Path(__file__).resolve().parents[4] / "docs/deploy/examples/_shared/modules/realm-sync/realm/keyconnect-realm.json"
+
+
+def test_keycloak_only_authenticates():
     realm = json.loads(REALM.read_text())
-    role = next(r for r in realm["roles"]["realm"] if r["name"] == "keyconnect-admin")
-    assert role["composite"] is True
-    rm = set(role["composites"]["client"]["realm-management"])
-    assert {"manage-users", "view-users", "query-groups"} <= rm
-    assert not rm & {"manage-realm", "realm-admin", "manage-clients", "manage-authorization", "impersonation"}
-    assert set(role["composites"]) == {"client"}  # no realm-role composites (e.g. member roles stay separate)
+    assert not [r for r in realm.get("roles", {}).get("realm", []) if r["name"].startswith("keyconnect-")]
+    assert not any(c["clientId"] == "kc-sync" for c in realm["clients"])
+    assert not any(u.get("serviceAccountClientId") == "kc-sync" for u in realm.get("users", []))
+    assert "keyconnect-events" not in realm.get("eventsListeners", [])
+    assert not realm.get("groups")
+    sa = next(u for u in realm["users"] if u["username"] == "service-account-kc-sessions")
+    assert sa["clientRoles"] == {"realm-management": ["manage-users", "view-users"]}
+
+
+def test_sign_up_with_verified_email_and_smtp_from_settings():
+    realm = json.loads(REALM.read_text())
+    assert realm["registrationAllowed"] is True and realm["verifyEmail"] is True
+    assert realm["registrationEmailAsUsername"] is False and realm["duplicateEmailsAllowed"] is False
+    smtp = realm["smtpServer"]
+    assert smtp["host"] == "${KEYCLOAK_SMTP_HOST}" and smtp["from"] == "${KEYCLOAK_SMTP_FROM}"
+    assert smtp["port"] == "${KEYCLOAK_SMTP_PORT}" and smtp["starttls"] == "${KEYCLOAK_SMTP_STARTTLS}"
+
+
+def test_image_import_and_realm_sync_ship_the_same_realm():
+    assert json.loads(REALM.read_text()) == json.loads(SYNC.read_text())
 
 
 def test_password_policy_and_brute_force_detection():
@@ -101,13 +118,3 @@ def test_passkey_sign_in_is_level_2_and_password_keeps_its_second_factor():
     for alias in ("keyconnect-no-second-factor", "keyconnect-no-second-factor-enrol"):
         assert conf[alias] == {"credentials": "webauthn-passwordless##otp", "included": "false"}
     assert conf["keyconnect-loa2"] == {"loa-condition-level": "2", "loa-max-age": "0"}
-
-
-def test_group_admin_role_has_no_keycloak_rights_and_writes_reuse_kc_sessions():
-    """Change group-admins-and-admin-plugin 3.1 (identity "Group admin role in the realm export", design D3)."""
-    realm = json.loads(REALM.read_text())
-    role = next(r for r in realm["roles"]["realm"] if r["name"] == "keyconnect-group-admin")
-    assert not role.get("composite") and not role.get("composites")
-    sa = next(u for u in realm["users"] if u["username"] == "service-account-kc-sessions")
-    assert sa["clientRoles"] == {"realm-management": ["manage-users", "view-users"]}
-    assert not any(c["clientId"] == "kc-group-admin" for c in realm["clients"])

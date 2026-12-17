@@ -1,6 +1,7 @@
 [module]
 name = "realm-sync"
-description = "One-shot: applies the realm file to the running keyconnect realm (keycloak-config-cli)"
+description = "One-shot: realm cleanup (keyconnect-api image), then applies the realm file (keycloak-config-cli)"
+signed_images = ["${KEYCONNECT_REGISTRY}/keyconnect-api:${KEYCONNECT_IMAGE_TAG}"]
 [provides]
 "keycloak.realm.synced" = "keyconnect"
 
@@ -27,11 +28,6 @@ required = true
 secret = true
 doc = "Client secret kc-gate"
 
-[settings.KEYCLOAK_SYNC_CLIENT_SECRET]
-required = true
-secret = true
-doc = "Client secret kc-sync"
-
 [settings.KEYCLOAK_LITELLM_CLIENT_SECRET]
 required = true
 secret = true
@@ -54,6 +50,10 @@ doc = "SMTP port"
 required = true
 doc = "Sender address of Keycloak's mails"
 
+[settings.KEYCLOAK_SMTP_AUTH]
+default = "false"
+doc = "SMTP authentication with KEYCLOAK_SMTP_USER/KEYCLOAK_SMTP_PASSWORD (true|false)"
+
 [settings.KEYCLOAK_SMTP_USER]
 default = ""
 doc = "SMTP user; empty = no SMTP authentication"
@@ -70,6 +70,18 @@ doc = "STARTTLS on the SMTP connection (true|false)"
 [settings.KEYCLOAK_SMTP_SSL]
 default = "false"
 doc = "Implicit TLS (SMTPS) instead of STARTTLS (true|false)"
+
+[settings.KEYCONNECT_REGISTRY]
+default = "ghcr.io/blackbelttechnology"
+doc = "Registry of the KeyConnect images"
+
+[settings.KEYCONNECT_VERSION]
+required = true
+doc = "KeyConnect release to run"
+
+[settings.KEYCONNECT_IMAGE_TAG]
+default = ""
+doc = "Image tag of the KeyConnect images; empty = KEYCONNECT_VERSION (tests run local builds)"
 
 [settings.KEYCONNECT_COMPOSE_PROJECT]
 required = true
