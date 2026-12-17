@@ -124,7 +124,7 @@ Keycloak run elsewhere, start from another example instead:
 | Managed Postgres, Redis or Keycloak | `external-postgres`, `external-redis`, `external-keycloak`, `all-external` |
 
 The [deployment examples](../deploy/examples/README.md) page has a decision chart and every example's README. Any
-proxy works if it passes the 10 rules of the edge route contract; `deploy.sh verify` checks them against yours.
+proxy works if it passes the 11 rules of the edge route contract; `deploy.sh verify` checks them against yours.
 
 ## Develop locally
 

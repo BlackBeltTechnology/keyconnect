@@ -11,6 +11,7 @@ labelled via `kc_test_containers.owned()`.
 | `fixtures/openai-responses-text.json` | Seed Responses SSE stream (text). `MODEL` placeholder. Replaced by live recording in protocol-conformance group. |
 | `package.json` | Pins `@earendil-works/pi-ai` 1.5.2 (pi's own client). |
 | `pi_client.mjs` | Runs pi-ai `complete()` for one model/context from stdin; prints the AssistantMessage JSON. |
+| `test_edge_stream.py` | Slot edge passes `/api/public/stream-check` as written (10 comments ~2 s apart, first within 5 s, kcdeploy `comment_times`); the same check through an in-process buffering proxy fails with `checks.BUFFERED`. See change: fix-desktop-reconnecting. |
 | `test_smoke.py` | Conformance exemplar: pi openai-responses → Caddy → LiteLLM → fake replay; checks pi's message and the upstream request (KeyConnect key). |
 | `test_passthrough.py` | No prompt rewriting (4.4), 413/422 passed through (4.7), damaged signature forwarded unchanged and not stripped (4.10), redacted_thinking byte-identical (4.12), no parameter dropping + `store` allowlisted (4.15), unsupported input types 400 with 0 calls (4.17), every schema item type forwarded native / refused or bridged to Claude (`NATIVE_SHAPES`, 4.22). |
 | `test_prompt_caching.py` | Prompt caching per dialect through the stack: Claude on `fake-anthropic` gets the top-level breakpoint (Messages, Responses, Chat) and `cache_read_input_tokens` -> `request_events.cache_read_tokens`; OpenAI keeps `prompt_cache_key` (Responses, Chat) and `cached_tokens` reach the event. See change: prompt-caching-all-providers |

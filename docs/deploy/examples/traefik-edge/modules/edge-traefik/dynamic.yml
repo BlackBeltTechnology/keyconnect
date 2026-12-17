@@ -11,8 +11,10 @@ http:
       forwardAuth:
         address: "{{ env "KC_API_URL" }}/internal/authz"
         authResponseHeaders: ["X-KeyConnect-User"]
-    cap-default: {buffering: {maxRequestBodyBytes: {{ env "KC_CAP_DEFAULT" }}}}
-    cap-inference: {buffering: {maxRequestBodyBytes: {{ env "KC_CAP_INFERENCE" }}}}
+    # Body caps only: `disableResponseBuffer` (Traefik 3.8+) lets responses through as they are written; without it
+    # the buffering middleware holds every response, event streams included, until it ends.
+    cap-default: {buffering: {maxRequestBodyBytes: {{ env "KC_CAP_DEFAULT" }}, disableResponseBuffer: true}}
+    cap-inference: {buffering: {maxRequestBodyBytes: {{ env "KC_CAP_INFERENCE" }}, disableResponseBuffer: true}}
   routers:
     dotseg: {rule: "PathRegexp(`(^|/)\\.\\.?(/|$)`)", priority: 1000, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}
     dblslash: {rule: "PathRegexp(`//`)", priority: 960, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}

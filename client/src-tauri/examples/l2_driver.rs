@@ -304,6 +304,7 @@ async fn main() {
                     silence: ms("silence_ms", 90_000),
                     poll: ms("poll_ms", 60_000),
                     tick: ms("tick_ms", 1_000),
+                    retry_min: ms("retry_ms", 1_000),
                 };
                 let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
                 let run = tokio::spawn(events::run(api, c["last_id"].as_i64().unwrap_or(0), t, tx));

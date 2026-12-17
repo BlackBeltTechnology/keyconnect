@@ -16,7 +16,9 @@ flowchart LR
 1. Add `traefik/keyconnect.yml` to your Traefik's file provider, with your host names and certificate resolver.
    Its two body caps repeat the edge's (`KEYCONNECT_BODY_CAP_DEFAULT`, `KEYCONNECT_BODY_CAP_INFERENCE`): Traefik
    waits for a whole body before passing it on, so it has to refuse an oversized upload itself. Change them
-   together.
+   together. Both set `disableResponseBuffer: true` (Traefik 3.8 or later) so responses, the desktop app's event
+   stream included, pass on as they are written; on an older Traefik, give `/api/app/events` a router without
+   the buffering middleware.
 2. On the entry point that serves KeyConnect (static configuration), pass paths unchanged:
    `--entryPoints.websecure.http.sanitizePath=false` and
    `--entryPoints.websecure.http.encodedCharacters.allowEncodedSlash=true`. Traefik normalizes `/a/./b` and

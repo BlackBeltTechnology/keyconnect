@@ -127,10 +127,22 @@ test("12.40 footer follows the connection state", async ({ page }, info) => {
   await open(page, fixtures());
   const base = await page.evaluate(() => (globalThis as any).kcCalls.length);
   expect(base).toBeGreaterThan(0);
-  for (const [footer, text] of [["connected", "Connected · keyconnect.example.com"], ["reconnecting", "Reconnecting · keyconnect.example.com"],
-    ["offline", "Offline · keyconnect.example.com"]]) {
+  // fix-desktop-reconnecting: two states only. Connected (stream or poll in the last 60 s): no warning colour;
+  // Reconnecting… (no contact for 60 s): the warning dot.
+  for (const [footer, text, dot] of [["connected", "Connected · keyconnect.example.com", "--ok"],
+    ["reconnecting", "Reconnecting… · keyconnect.example.com", "--warn"]]) {
     await emit(page, "kc://status", { setup: false, server: "https://keyconnect.example.com", host: "keyconnect.example.com", footer, footer_text: text, notices: [] });
     await expect(page.getByTestId("footer")).toHaveText(text);
+    const [got, want] = await page.evaluate((v) => {
+      const d = document.querySelector(".foot .dot")!;
+      const probe = document.createElement("span");
+      probe.style.color = `var(${v})`;
+      document.body.append(probe);
+      const w = getComputedStyle(probe).color;
+      probe.remove();
+      return [getComputedStyle(d).backgroundColor, w];
+    }, dot);
+    expect(got).toBe(want);
   }
   // No session: the app shows the setup wizard (sign-in step); the footer model reads "Signed out" (Rust L1 test).
   await emit(page, "kc://status", { setup: true, server: "https://keyconnect.example.com", host: "keyconnect.example.com", footer: "signed_out", footer_text: "Signed out", notices: [] });
