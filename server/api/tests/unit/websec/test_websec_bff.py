@@ -104,7 +104,7 @@ async def test_me_returns_user_group_and_csrf_token(ws, client, keycloak, db):
     r = await client.get("/api/web/me", headers=ws.web(sid))
     assert r.status_code == 200, r.text
     me = r.json()
-    assert me["user_id"] == "u-ana" and me["name"] == "Ana Lee" and me["email"] == "u-ana@kc.test"
+    assert me["user_id"] == "u-ana" and me["name"] == "Ana Lee" and me["email"] == "u-ana@example.com"
     assert me["group"] == {"id": "g-platform", "name": "platform"} and me["group_state"] == "one"
     assert me["is_admin"] is False and me["groups"] is None and me["open_asks"] == 0 and me["csrf_token"]
 
@@ -465,36 +465,70 @@ async def test_backchannel_logout_token_replay_is_refused(ws, client, keycloak, 
     assert (await client.get("/api/web/me", headers=ws.web(sid))).status_code == 401
 
 
-async def test_user_unknown_to_the_store_is_synced_once_at_sign_in(ws, client, keycloak, db):
-    from keyconnect_api.identity import service
-
-    calls = []
-
-    class FakeSync:
-        async def user(self, user_id):
-            calls.append(user_id)
-            await ws.add_user(db, user_id)
-
-    service.set_sync(FakeSync())  # type: ignore[arg-type]
-    try:
-        sid = await ws.sign_in(client, keycloak, "u-new")
-    finally:
-        service.set_sync(None)
-    assert calls == ["u-new"]
-    assert (await client.get("/api/web/me", headers=ws.web(sid))).json()["user_id"] == "u-new"
-
-
-async def test_disabled_user_cannot_sign_in(ws, client, keycloak, db):
-    await ws.add_user(db, enabled=False)
+async def test_first_sign_in_creates_the_user_without_a_group(ws, client, keycloak, db):
+    """membership "Users are created at first sign-in" (D3): the record comes from `sub`, the verified email and the
+    name; no group, no role; the web client gets "You need an invite"."""
     start = await client.get("/api/web/auth/login")
-    code, state = keycloak.authorize(start.headers["location"], "u-ana")
+    code, state = keycloak.authorize(
+        start.headers["location"], "u-lea", email="lea@example.com", email_verified=True, name="Lea Park"
+    )
     login = ws.cookie_of(start, sessions.LOGIN_COOKIE)["value"]
-    r = await client.get(
+    done = await client.get(
         "/api/web/auth/callback",
         params={"code": code, "state": state},
         headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}"},
     )
-    assert r.status_code == 401 and ws.cookie_of(r, sessions.SESSION_COOKIE) is None
+    sid = ws.cookie_of(done, sessions.SESSION_COOKIE)["value"]
+    me = (await client.get("/api/web/me", headers=ws.web(sid))).json()
+    assert (me["user_id"], me["email"], me["name"], me["group"], me["is_admin"]) == (
+        "u-lea",
+        "lea@example.com",
+        "Lea Park",
+        None,
+        False,
+    )
+    r = await client.get("/api/web/accounts", headers=ws.web(sid))
+    assert r.status_code == 403
+    assert (
+        r.json()["error"]["message"] == "You need an invite to join KeyConnect. Ask a group admin for an invite link."
+    )
+
+
+async def test_unverified_email_is_not_stored(ws, client, keycloak, db):
+    await ws.add_user(db, "u-eve")
+    sid = await _sign_in_with(ws, client, keycloak, "u-eve", email="eve@example.com", email_verified=False)
+    assert (await client.get("/api/web/me", headers=ws.web(sid))).json()["email"] is None
+
+
+async def test_email_changed_in_keycloak_keeps_the_user(ws, client, keycloak, db):
+    await ws.add_user(db)
+    sid = await _sign_in_with(ws, client, keycloak, "u-ana", email="ana.new@example.com", email_verified=True)
+    me = (await client.get("/api/web/me", headers=ws.web(sid))).json()
+    assert (me["user_id"], me["email"], me["group"]["id"]) == ("u-ana", "ana.new@example.com", "g-platform")
+
+
+async def _sign_in_with(ws, client, keycloak, sub, **claims):
+    start = await client.get("/api/web/auth/login")
+    code, state = keycloak.authorize(start.headers["location"], sub, **claims)
+    login = ws.cookie_of(start, sessions.LOGIN_COOKIE)["value"]
+    done = await client.get(
+        "/api/web/auth/callback",
+        params={"code": code, "state": state},
+        headers={"cookie": f"{sessions.LOGIN_COOKIE}={login}"},
+    )
+    return ws.cookie_of(done, sessions.SESSION_COOKIE)["value"]
+
+
+async def test_suspended_user_signs_in_and_sees_access_suspended(ws, client, keycloak, db):
+    """membership "Suspension": Keycloak still signs them in; KeyConnect answers "Your access is suspended"."""
+    await ws.add_user(db, enabled=False)
+    sid = await ws.sign_in(client, keycloak)
+    r = await client.get("/api/web/me", headers=ws.web(sid))
+    assert r.status_code == 403 and r.json()["error"] == {
+        "type": "keyconnect_suspended",
+        "message": "Your access is suspended",
+        "code": 403,
+    }
 
 
 def test_authlib_hooks_overridden_by_oidc_client_still_exist():

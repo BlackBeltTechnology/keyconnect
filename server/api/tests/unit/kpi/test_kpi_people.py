@@ -8,7 +8,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
-from keyconnect_api.db.models import Device, User, WebSession
+from keyconnect_api.db.models import Device, Membership, User, WebSession
 
 from .conftest import NOW, add_rows, ev
 from .test_kpi_api import _account, get
@@ -102,8 +102,7 @@ async def test_last_sign_in_and_signed_in_flag(api, sessions):
 async def test_removed_member_disappears_history_stays(api, sessions):
     await add_rows(sessions, [ev(ts=ago(minutes=5), user_id="ben") for _ in range(4)] + [ev(ts=ago(minutes=5))])
     async with sessions() as s, s.begin():
-        ben = await s.get(User, "ben")
-        ben.group_state, ben.group_id = "none", None
+        await s.execute(sa.delete(Membership).where(Membership.user_id == "ben"))
     _, body = await get(api, "people", scope="group")
     assert rows(body) == [("ana", 1), ("cara", 0)]
     _, ov = await get(api, "overview", scope="group")
@@ -114,7 +113,7 @@ async def test_moved_member_listed_in_new_group_with_new_usage(api, sessions):
     await add_rows(sessions, [ev(ts=ago(days=3)) for _ in range(50)])
     await add_rows(sessions, [ev(ts=ago(days=1), group_id="g-data") for _ in range(10)])
     async with sessions() as s, s.begin():
-        (await s.get(User, "ana")).group_id = "g-data"
+        await s.execute(sa.update(Membership).where(Membership.user_id == "ana").values(group_id="g-data"))
     _, body = await get(api, "people", scope="group", range="7d")
     assert rows(body) == [("ben", 0), ("cara", 0)]
     api.as_("olga", "g-data")
@@ -124,7 +123,7 @@ async def test_moved_member_listed_in_new_group_with_new_usage(api, sessions):
 
 async def test_disabled_member_not_listed(api, sessions):
     async with sessions() as s, s.begin():
-        (await s.get(User, "cara")).enabled = False
+        (await s.get(User, "cara")).status = "suspended"
     _, body = await get(api, "people", scope="group")
     assert [u for u, _ in rows(body)] == ["ana", "ben"]
 
@@ -147,9 +146,12 @@ async def test_latency_with_many_members(api, sessions):
         await s.execute(
             sa.insert(User),
             [
-                {"id": u, "username": u, "display_name": u.upper(), "group_state": "one", "group_id": "g-platform"}
+                {"id": u, "username": u, "display_name": u.upper()}
                 for u in members
             ],
+        )
+        await s.execute(
+            sa.insert(Membership), [{"user_id": u, "group_id": "g-platform", "kind": "home"} for u in members]
         )
         await s.execute(
             sa.insert(WebSession),

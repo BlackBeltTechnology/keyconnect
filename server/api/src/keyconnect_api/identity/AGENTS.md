@@ -1,17 +1,16 @@
 # identity (WP-sync)
 
-Membership store, Keycloak admin client, 5-minute sync, event handling, redis-kc mirror (specs identity,
-litellm-admin). Group and role are always read from here, never from token claims.
+KeyConnect-owned membership records, membership service, LiteLLM convergence and reconcile, redis-kc mirror
+(specs membership, identity, litellm-admin). Group, status and roles are always read from here, never from token
+claims or Keycloak.
 
 | File | Purpose |
 |---|---|
 | `__init__.py` | Package marker. |
-| `groups.py` | `derive_state(paths, home=None)` -> (`one`/`none`/`many`, group id); a subgroup also counts its parents; with several groups `home` (`keyconnect.homeGroup` path, leading slash optional) naming a direct group -> `one` with it. See change: ask-in-app. |
 | `rules.py` | `keyconnect.sharing` validation: `DEFAULTS` (realm defaults), `parse(raw, last_valid)` -> `Parsed(rules, error)`; any invalid value keeps the last valid rules; `sortKeys`/`spareOrder` (`SORT_KEYS`, `DIR_KEYS`, `RANK_KEYS`, `PLAN_TYPES`): 1..6 distinct allowed keys, dir or rank list. See change: group-admins-and-admin-plugin. |
-| `signature.py` | `sign`/`verify` HMAC-SHA256 `X-KeyConnect-Signature: sha256=<hex>`, constant-time. |
-| `keycloak.py` | `KeycloakAdmin` (client credentials `kc-sync`, read-only): `groups()` -> `GroupSnap`, `user_ids()`, `user(id)` -> `UserSnap` (enabled, admin via effective realm roles, direct group paths, `home_group` from attribute `HOME_GROUP_ATTR` = `keyconnect.homeGroup`) or None; `KeycloakUnavailable`. |
-| `store.py` | `resolve(user_id)` (frozen) -> `Resolved`; `ask_groups(user)` (other direct groups while state `one`: ask-only); `apply_group`, `apply_rules`, `mark_groups_deleted`, `apply_user` -> `Transition` (+ `old_ask`/`new_ask`, `lost_ask` = ask-only groups lost under the same home); `sessions()`/`configure()` process session factory. |
-| `mirror.py` | redis-kc durable keys `kc:user:*`, `kc:group:*:members`, `kc:group:*:rules` in MULTI/EXEC + `INCR kc:mirror:version` + `kc:chan:membership`; `rehydrate` sets `kc:mirror:ready`. |
+| `membership.py` | `MembershipService`: one audited call per change (`create_group`/`rename_group`/`delete_group`, `set_home`, `add_ask_only`/`remove_ask_only`, `grant`/`remove_role`, `suspend`/`restore`, `set_rules`, `signed_in` + first admin); rows + audit in one transaction, then effects (`tenancy`, keys, redis-kc, sessions hook, seats); failures -> pending; lockout guard `LAST_ADMIN` ("Appoint another admin first", pg advisory lock). `Actor(user_id, source)`. See change: keyconnect-owns-membership. |
+| `store.py` | Membership records (users, memberships home/ask_only, roles): `snapshot` -> `State`, `Transition` (old/new State), `resolve(user_id)` (frozen) -> `Resolved` (+`group_admin_of`, `status`), `home_group`, `ask_groups`, `active_admins`, `home_of()` SQL subquery; `sessions()`/`configure()`. See change: keyconnect-owns-membership. |
+| `mirror.py` | redis-kc durable keys `kc:user:*` (same shape for the plugin: one/none, enabled = active), `kc:group:*:members`, `kc:group:*:rules` in MULTI/EXEC + `INCR kc:mirror:version` + `kc:chan:membership`; `write_user(r, u, state, old_group)`; `rehydrate` from the records sets `kc:mirror:ready`. See change: keyconnect-owns-membership. |
 | `tenancy.py` | Effects outside identity: `sharing.end_ties` / `end_ties_with` (ask-only group lost) / `apply_bounds` / `notify.emit` (looked up at call time); own accounts `pause_owned`/`resume_owned`/`move_owned` (`paused_by=keyconnect`), `remirror` rewrites touched accounts' redis-kc copy after the commit. |
-| `sync.py` | `Sync(kc, litellm, redis, sessions)`: `user(id)` re-read + effects (keys move/block/unblock/revoke, ties, `end_ties_with` per lost ask-only group, accounts, audit incl. `ask_groups`) then mirror + pub/sub, seats on role change; `purge(*hashes)` background `/key/delete` of revoked (blocked) keys outside the lock, 5 attempts with backoff (`purge_backoff_s`), `drain()`; `groups()` (rules, alerts, teams, deletions); `group_members_resync`; `seats()`; `reconcile()` (then purges `pending_delete`); `full()`; `run_forever(300 s, retry 30 s)` = full + reconcile. |
-| `service.py` | Process wiring: `get()` builds the `Sync` from settings, `set_sync()` for tests, `start()` (rehydrate mirror, then 5-minute loop) / `stop()`, registered in `services.py`. |
+| `sync.py` | `Sync(ll, redis, sessions)`: LiteLLM write `lock`, `purge` of revoked keys, `seats()`, `reconcile()`, `converge_user` (keys to home team or blocked), `converge_group` (team + rules mirror / drop), `mirror_user`, `retry_pending` (`membership_effects_pending`), `converge_all`, `tick`/`run_forever` (5-minute reconcile, no Keycloak); `pending(...)` records a failed effect. See change: keyconnect-owns-membership. |
+| `service.py` | Process wiring: `get()` Sync from settings, `membership()` -> `MembershipService` (lazy Sync), `set_sync()` / `set_end_sessions()`, `start()` (rehydrate, then 5-minute reconcile) / `stop()`. See change: keyconnect-owns-membership. |

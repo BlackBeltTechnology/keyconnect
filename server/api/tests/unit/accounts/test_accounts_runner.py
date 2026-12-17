@@ -42,7 +42,7 @@ async def test_idle_account_refreshes_at_keep_alive_unless_owner_disabled_30_day
     ana = await _claude(deps, fake_oauth, "acct-2", user="ana")
     async with deps.sessions() as s, s.begin():
         u = await s.get(User, "ana")
-        u.enabled, u.disabled_at = False, datetime.fromtimestamp(clock.t - 31 * 86400, UTC)
+        u.status, u.suspended_at = "suspended", datetime.fromtimestamp(clock.t - 31 * 86400, UTC)
     clock.advance(24 * 86400 + 1)  # 80% of the 30-day refresh token lifetime
     await runner.tick(deps)
     async with deps.sessions() as s:

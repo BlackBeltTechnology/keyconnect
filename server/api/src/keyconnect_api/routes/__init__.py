@@ -5,7 +5,7 @@ model `/v1/*`, logout token `/api/keycloak/backchannel-logout`, internal `/inter
 `/downloads/*`, public `/healthz`, `/api/public/config`, `/updates/*` and static assets.
 """
 
-from . import app, count_tokens, internal_authz, keycloak_events, kpi, models_v1, public, releases, web, web_auth
+from . import app, count_tokens, internal_authz, kpi, models_v1, public, releases, web, web_auth
 
 ROUTERS = [
     public.router,
@@ -16,6 +16,5 @@ ROUTERS = [
     app.router,
     models_v1.router,
     count_tokens.router,
-    keycloak_events.router,
     internal_authz.router,
 ]

@@ -72,7 +72,6 @@ EXPECTED = {
     ("GET", "/v1/models/{model_id}"),
     ("POST", "/v1/messages/count_tokens"),
     # internal (compose network only)
-    ("POST", "/internal/keycloak-events"),
     ("GET", "/internal/authz"),
     ("GET", "/internal/model-cost-map.json"),
 }
@@ -88,7 +87,7 @@ ROUTE_CLASSES = [  # (class, path regex); order = first match (web-security "Eve
     ("public", r"^(/healthz|/api/public/config|/updates/.*)$"),
 ]
 
-OPEN = {("GET", "/healthz"), ("POST", "/internal/keycloak-events")}
+OPEN = {("GET", "/healthz")}
 # WP-websec: implemented routes without a credential dependency (own tests in test_websec_*.py)
 OPEN |= {("GET", "/api/public/config"), ("GET", "/api/web/auth/login"), ("POST", "/api/keycloak/backchannel-logout")}
 OPEN |= {("GET", "/api/web/auth/gate/login"), ("GET", "/api/web/auth/gate/callback"), ("GET", "/internal/authz")}

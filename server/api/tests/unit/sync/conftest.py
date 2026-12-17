@@ -1,15 +1,16 @@
 """WP-sync L1 fixtures: throwaway Postgres (Docker, schema at head), fakeredis, fake LiteLLM management API
-(httpx MockTransport with in-memory keys/teams/users), fake Keycloak admin client, and a wired `Sync`."""
+(httpx MockTransport with in-memory keys/teams/users), the membership service (`svc`) on a wired `Sync`, and
+`people` to seed records through it."""
 
 import json
-from dataclasses import dataclass, field
 from typing import Any
 
 import fakeredis
 import httpx
 import pytest
 from keyconnect_api.db import async_url
-from keyconnect_api.identity.keycloak import GroupSnap, UserSnap
+from keyconnect_api.db.models import Group
+from keyconnect_api.identity.membership import ADMIN, Actor, MembershipService
 from keyconnect_api.identity.sync import Sync
 from keyconnect_api.litellm_admin.client import LiteLLM
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -160,67 +161,57 @@ def litellm(fake_litellm) -> LiteLLM:
     )
 
 
-@dataclass
-class FakeKeycloak:
-    """In-memory realm: `groups[id] = GroupSnap`, `users[id] = UserSnap`. `down` raises unavailable."""
+ROOT = Actor("u-root", "test")
 
-    groups_: dict[str, GroupSnap] = field(default_factory=dict)
-    users: dict[str, UserSnap] = field(default_factory=dict)
-    reads: list[str] = field(default_factory=list)
-    down: bool = False
 
-    def group(self, gid: str, name: str, sharing: str | None = None, parent: str | None = None) -> GroupSnap:
-        path = (self.groups_[parent].path if parent else "") + f"/{name}"
-        self.groups_[gid] = GroupSnap(gid, name, path, parent, sharing)
-        return self.groups_[gid]
+class People:
+    """Seeds membership records through the membership service (with effects): `group(gid, name)` creates a group
+    with a fixed id, `user(uid, home, ask=..., admin=..., suspended=...)` signs a person in and applies the rest."""
 
-    def user(
-        self, uid: str, *gids: str, enabled: bool = True, admin: bool = False, home: str | None = None
-    ) -> UserSnap:
-        self.users[uid] = UserSnap(
-            uid, uid, f"{uid}@test.invalid", uid.title(), enabled, admin, {g: self.groups_[g].path for g in gids}, home
+    def __init__(self, svc: MembershipService):
+        self.svc, self.sessions = svc, svc.sessions
+
+    async def group(self, gid: str, name: str | None = None) -> str:
+        async with self.sessions() as s:
+            s.add(Group(id=gid, name=name or gid))
+            await s.commit()
+        await self.svc._group_effects(gid)
+        return gid
+
+    async def user(
+        self,
+        uid: str,
+        home: str | None = None,
+        *,
+        ask: tuple[str, ...] = (),
+        admin: bool = False,
+        suspended: bool = False,
+        email: str | None = None,
+    ) -> str:
+        await self.svc.signed_in(
+            uid, email=email or f"{uid}@example.com", email_verified=True, name=uid.title(), username=uid
         )
-        return self.users[uid]
-
-    def _check(self):
-        if self.down:
-            from keyconnect_api.identity.keycloak import KeycloakUnavailable
-
-            raise KeycloakUnavailable("down")
-
-    async def groups(self):
-        self._check()
-        return list(self.groups_.values())
-
-    async def user_ids(self):
-        self._check()
-        return list(self.users)
-
-    async def get_user(self, uid):
-        self._check()
-        self.reads.append(uid)
-        return self.users.get(uid)
-
-
-class _KcAdapter:
-    def __init__(self, fake: FakeKeycloak):
-        self.fake = fake
-
-    async def groups(self):
-        return await self.fake.groups()
-
-    async def user_ids(self):
-        return await self.fake.user_ids()
-
-    async def user(self, uid):
-        return await self.fake.get_user(uid)
+        if home:
+            await self.svc.set_home(ROOT, uid, home)
+        for g in ask:
+            await self.svc.add_ask_only(ROOT, uid, g)
+        if admin:
+            await self.svc.grant(ROOT, uid, ADMIN)
+        if suspended:
+            await self.svc.suspend(ROOT, uid)
+        return uid
 
 
 @pytest.fixture
-def keycloak() -> FakeKeycloak:
-    return FakeKeycloak()
+def sync(litellm, redis, sessions) -> Sync:
+    return Sync(litellm, redis, sessions)
 
 
 @pytest.fixture
-def sync(keycloak, litellm, redis, sessions) -> Sync:
-    return Sync(_KcAdapter(keycloak), litellm, redis, sessions)  # type: ignore[arg-type]
+def svc(sync) -> MembershipService:
+    return MembershipService(sync)
+
+
+@pytest.fixture
+def people(svc) -> People:
+    return People(svc)
