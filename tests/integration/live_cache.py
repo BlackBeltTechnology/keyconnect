@@ -8,21 +8,26 @@ per turn and the weighted input (uncached + 0.1 x read + 1.25 x write) through K
 passes when turns 2 to 4 read the cache and KeyConnect's weighted input is at most 1.5x direct (without a direct run:
 turns 2 to 4 read more than 10,000 cached tokens, the spec's automatic-cache scenario).
 
-Paths and names come from the environment, nothing is fixed:
-  KC_LIVE_DIR         required: private work directory (logs, pi agent dir with the logins; created 0700)
-  KC_LIVE_CONTAINER   pi container name (default: "$COMPOSE_PROJECT_NAME-live-pi", e.g. keyconnect-s2-live-pi)
-  KC_LIVE_IMAGE       pi image tag (default: keyconnect-live-pi:<KC_LIVE_PI_VERSION>)
-  KC_LIVE_PI_VERSION  pi version installed in the image (default below)
-  KC_LIVE_BASE_URL    KeyConnect as the container reaches it on the host network (default: $KC_BASE_URL, else
-                      http://localhost:$KEYCONNECT_HTTP_PORT; the slot's proxy answers only its own host name)
-  KC_LIVE_KEY         KeyConnect API key for the "kc" runs (created in the slot's web client, or by `seed-claude`)
+Works against any KeyConnect (a test-stack slot, local staging, a merged build). Paths and names come from options
+or the environment, nothing is fixed (an option wins over its variable):
+  --dir        KC_LIVE_DIR         required: private work directory (logs, pi agent dir with the logins; made 0700)
+  --container  KC_LIVE_CONTAINER   pi container name (default: "$COMPOSE_PROJECT_NAME-live-pi" on a test slot)
+  --base-url   KC_LIVE_BASE_URL    KeyConnect as the container reaches it; the container uses the host network, so
+                                   use the address the browser uses (default: $KC_BASE_URL, else
+                                   http://localhost:$KEYCONNECT_HTTP_PORT); a `*.localhost` host maps to 127.0.0.1
+  --key-file   KC_LIVE_KEY_FILE    file holding the KeyConnect API key for the "kc" runs (KC_LIVE_KEY: the key
+                                   itself); the key is never put on a command line
+  --ca-file    KC_LIVE_CA_FILE     CA certificate for an https stack with a private CA (staging: `ops/staging.sh ca`)
+               KC_LIVE_IMAGE       pi image tag (default: keyconnect-live-pi:<KC_LIVE_PI_VERSION>)
+               KC_LIVE_PI_VERSION  pi version installed in the image (default below)
 
-Usage (slot N of ops/test-stack.sh):
-  eval "$(ops/test-stack.sh env N)"; export KC_LIVE_DIR=<private dir>
+Usage:
+  eval "$(ops/test-stack.sh env N)"   # on a test slot; elsewhere pass --base-url and --container
+  export KC_LIVE_DIR=<private dir>
   uv run python tests/integration/live_cache.py up            # build the image, start the container
   docker exec -it "$KC_LIVE_CONTAINER" pi                      # once per provider: /login for the direct runs
   uv run python tests/integration/live_cache.py run direct-claude anthropic/claude-haiku-4-5
-  uv run python tests/integration/live_cache.py run kc-claude keyconnect/anthropic/claude-haiku-4-5
+  uv run python tests/integration/live_cache.py --key-file <file> run kc-claude keyconnect/anthropic/claude-haiku-4-5
   uv run python tests/integration/live_cache.py report kc-claude [direct-claude]
   uv run python tests/integration/live_cache.py seed-claude    # optional: a Claude account from the container's
                                                               # pi login on the slot, prints a key (fix-claude spike)
@@ -35,6 +40,7 @@ import os
 import pathlib
 import subprocess
 import sys
+from urllib.parse import urlsplit
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PI_VERSION = os.environ.get("KC_LIVE_PI_VERSION", "1.10.0")
@@ -97,6 +103,15 @@ if (r.errors.size) { console.error(String(r.errors.get("keyconnect")?.message));
 """
 
 
+OPTIONS = {
+    "--dir": "KC_LIVE_DIR",
+    "--container": "KC_LIVE_CONTAINER",
+    "--base-url": "KC_LIVE_BASE_URL",
+    "--key-file": "KC_LIVE_KEY_FILE",
+    "--ca-file": "KC_LIVE_CA_FILE",
+}
+
+
 def env(name: str, default: str | None = None) -> str:
     v = os.environ.get(name, default)
     if not v:
@@ -112,7 +127,16 @@ def work() -> pathlib.Path:
 
 
 def container() -> str:
-    return os.environ.get("KC_LIVE_CONTAINER") or f"{env('COMPOSE_PROJECT_NAME')}-live-pi"
+    if os.environ.get("KC_LIVE_CONTAINER"):
+        return os.environ["KC_LIVE_CONTAINER"]
+    if not os.environ.get("COMPOSE_PROJECT_NAME"):
+        sys.exit("name the pi container: --container or KC_LIVE_CONTAINER (or run on a test slot)")
+    return f"{os.environ['COMPOSE_PROJECT_NAME']}-live-pi"
+
+
+def api_key() -> str:
+    path = os.environ.get("KC_LIVE_KEY_FILE")
+    return pathlib.Path(path).read_text().strip() if path else os.environ.get("KC_LIVE_KEY", "")
 
 
 def image() -> str:
@@ -146,8 +170,15 @@ def up() -> None:
     if sh("docker", "inspect", container(), check=False, capture_output=True).returncode == 0:
         print(f"{container()} already runs")
         return
+    extra: list[str] = []
+    host = urlsplit(base_url()).hostname or ""
+    if host.endswith(".localhost"):  # the browser maps *.localhost to loopback; the container's resolver does not
+        extra += ["--add-host", f"{host}:127.0.0.1"]
+    if os.environ.get("KC_LIVE_CA_FILE"):
+        ca = pathlib.Path(os.environ["KC_LIVE_CA_FILE"]).resolve()
+        extra += ["-v", f"{ca}:/work/kc-ca.crt:ro", "-e", "NODE_EXTRA_CA_CERTS=/work/kc-ca.crt"]
     sh(
-        "docker", "run", "-d", "--name", container(), "--network", "host",
+        "docker", "run", "-d", "--name", container(), "--network", "host", *extra,
         "-v", f"{d / 'logs'}:/logs", "-v", f"{d / 'agent'}:/root/.pi/agent",
         "-v", f"{ROOT / 'client/pi-provider'}:/work/pi-keyconnect:ro", image(),
         stdout=subprocess.DEVNULL,
@@ -162,8 +193,8 @@ def run(label: str, model: str) -> None:
     session = f"/logs/s-{label}"
     sh("docker", "exec", container(), "rm", "-rf", session)
     e = ["-e", f"KC_WIRE_LOG=/logs/wire-{label}.jsonl", "-e", f"KEYCONNECT_BASE_URL={base_url()}"]
-    key_env = {**os.environ, "KEYCONNECT_API_KEY": os.environ.get("KC_LIVE_KEY", "")}
-    if os.environ.get("KC_LIVE_KEY"):
+    key_env = {**os.environ, "KEYCONNECT_API_KEY": api_key()}
+    if key_env["KEYCONNECT_API_KEY"]:
         e += ["-e", "KEYCONNECT_API_KEY"]  # value from this environment, never on the command line
         sh("docker", "exec", "-i", container(), "sh", "-c", "cat > /work/kc-refresh.mjs", input=REFRESH_MJS)
         sh("docker", "exec", *e, "-w", "/work", container(), "node", "kc-refresh.mjs", env=key_env)
@@ -272,6 +303,8 @@ def unseed() -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    for opt, var in OPTIONS.items():
+        p.add_argument(opt, dest=var, help=f"overrides ${var}")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("up")
     sub.add_parser("down")
@@ -284,6 +317,7 @@ def main() -> None:
     sub.add_parser("seed-claude")
     sub.add_parser("unseed")
     a = p.parse_args()
+    os.environ.update({var: v for var in OPTIONS.values() if (v := getattr(a, var))})
     if a.cmd == "up":
         up()
     elif a.cmd == "down":
