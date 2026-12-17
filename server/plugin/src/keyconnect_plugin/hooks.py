@@ -611,9 +611,10 @@ class KeyConnectHandler(CustomLogger):
 
     # ------------------------------------------------------------------ Claude Code compat
     async def async_pre_call_deployment_hook(self, kwargs, call_type):
-        """After the strategy chose a deployment, before the call: Claude Code compat, then Anthropic prompt caching
-        (gateway-runtime "Prompt caching on Anthropic requests"). Neither ever blocks a request."""
-        out = None
+        """After the strategy chose a deployment, before the call: Claude Code compat, then prompt caching
+        (gateway-runtime "Prompt caching on every provider"; cache routing by the conversation key). Neither ever
+        blocks a request."""
+        out, ctx = None, None
         try:
             ctx = self.ctx.get(_call_id_of(kwargs))
             ua = ctx.client_ua if ctx is not None else _client_ua(kwargs)
@@ -621,7 +622,8 @@ class KeyConnectHandler(CustomLogger):
         except Exception:
             log.warning("keyconnect: Claude Code compat skipped", exc_info=True)
         try:
-            return prompt_cache.apply(out or kwargs, call_type) or out
+            conv = ctx.conv if ctx is not None else convkey.conv_hash(kwargs, "")
+            return prompt_cache.apply(out or kwargs, call_type, conv) or out
         except Exception:
             log.warning("keyconnect: prompt caching skipped", exc_info=True)
             return out
@@ -1122,6 +1124,10 @@ def _actual_cost(resp: Any) -> float | None:
 
 
 def _usage(resp: Any) -> dict[str, int]:
+    """Input, output and cached input tokens. Cached (one figure for every provider, D5 of change
+    prompt-caching-all-providers): `prompt_tokens_details` / `input_tokens_details.cached_tokens` (LiteLLM maps
+    Anthropic, DeepSeek and Gemini there), else Anthropic's `cache_read_input_tokens`, DeepSeek's
+    `prompt_cache_hit_tokens`, Kimi's top-level `cached_tokens`."""
     u = _get(resp, "usage")
     if u is None:
         return {"input": 0, "output": 0, "cache_read": 0}
@@ -1138,7 +1144,7 @@ def _usage(resp: Any) -> dict[str, int]:
     return {
         "input": n("prompt_tokens", "input_tokens"),
         "output": n("completion_tokens", "output_tokens"),
-        "cache_read": cached or n("cache_read_input_tokens"),
+        "cache_read": cached or n("cache_read_input_tokens", "prompt_cache_hit_tokens", "cached_tokens"),
     }
 
 

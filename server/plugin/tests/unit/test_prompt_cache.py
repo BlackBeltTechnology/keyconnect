@@ -64,3 +64,113 @@ def test_client_breakpoint_anywhere_wins(where):
 
 def test_other_call_types_untouched():
     assert pc.apply({"model": "anthropic/claude-haiku-4-5", "input": "hi"}, "aembedding") is None
+
+
+# ---- change prompt-caching-all-providers (D2, D6): breakpoint by upstream, not by prefix
+
+OR_BASE = "https://openrouter.ai/api/v1"
+COPILOT_BASE = "https://api.individual.githubcopilot.com"
+CHAT = [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "hi"}]
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"model": "openrouter/anthropic/claude-sonnet-4.5", "messages": CHAT},
+        {"model": "anthropic/claude-sonnet-4.5", "custom_llm_provider": "openrouter", "messages": CHAT},
+        {"model": "openrouter/anthropic/claude-sonnet-4.5", "api_base": OR_BASE, "input": "hi"},
+    ],
+)
+def test_openrouter_anthropic_model_gets_top_level_breakpoint(kw):
+    # OpenRouter's automatic caching: one top-level `cache_control` (LiteLLM forwards it through extra_body)
+    out = pc.apply(kw, "acompletion")
+    assert out["extra_body"] == {"cache_control": {"type": "ephemeral"}} and "extra_body" not in kw
+
+
+def test_openrouter_extra_body_is_kept():
+    kw = {"model": "openrouter/anthropic/claude-sonnet-4.5", "messages": CHAT, "extra_body": {"route": "fallback"}}
+    assert pc.apply(kw, "acompletion")["extra_body"] == {"route": "fallback", "cache_control": {"type": "ephemeral"}}
+
+
+@pytest.mark.parametrize("model", ["openrouter/openai/gpt-5", "openrouter/deepseek/deepseek-chat", "openrouter/x"])
+def test_openrouter_other_models_untouched(model):
+    # automatic caches (OpenAI, DeepSeek, ...) behind OpenRouter need nothing
+    assert pc.apply({"model": model, "messages": CHAT}, "acompletion") is None
+
+
+def test_openrouter_client_breakpoint_wins():
+    msgs = [{"role": "user", "content": [{"type": "text", "text": "hi", "cache_control": {"type": "ephemeral"}}]}]
+    assert pc.apply({"model": "openrouter/anthropic/claude-sonnet-4.5", "messages": msgs}, "acompletion") is None
+
+
+def test_copilot_claude_gets_breakpoints_on_system_and_last_message():
+    # Copilot's chat completions take Anthropic breakpoints as `copilot_cache_control` on messages (VS Code)
+    msgs = [*CHAT, {"role": "assistant", "content": "ok"}, {"role": "user", "content": "more"}]
+    kw = {"model": "openai/claude-sonnet-4.5", "api_base": COPILOT_BASE, "messages": msgs}
+    out = pc.apply(kw, "acompletion")
+    marked = [n for n, m in enumerate(out["messages"]) if m.get("copilot_cache_control")]
+    assert marked == [0, 3] and out["messages"][0]["copilot_cache_control"] == {"type": "ephemeral"}
+    assert all("copilot_cache_control" not in m for m in msgs)  # input not mutated
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"model": "openai/gpt-5", "api_base": COPILOT_BASE, "messages": CHAT},  # automatic cache
+        {"model": "openai/claude-sonnet-4.5", "api_base": "https://llm-gw.example.com", "messages": CHAT},
+        {"model": "openai/claude-sonnet-4.5", "api_base": COPILOT_BASE, "input": "hi"},  # no chat messages
+        {
+            "model": "openai/claude-sonnet-4.5",
+            "api_base": COPILOT_BASE,
+            "messages": [{**CHAT[0], "copilot_cache_control": {"type": "ephemeral"}}, CHAT[1]],
+        },
+    ],
+)
+def test_copilot_untouched(kw):
+    assert pc.apply(kw, "acompletion") is None
+
+
+@pytest.mark.parametrize("name", ["KEYCONNECT_PROMPT_CACHE", "KEYCONNECT_ANTHROPIC_PROMPT_CACHE"])
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"model": "anthropic/claude-haiku-4-5", "messages": MSG},
+        {"model": "openrouter/anthropic/claude-sonnet-4.5", "messages": CHAT},
+        {"model": "openai/claude-sonnet-4.5", "api_base": COPILOT_BASE, "messages": CHAT},
+    ],
+)
+def test_off_switch_new_and_old_name(monkeypatch, name, kw):
+    monkeypatch.setenv(name, "off")
+    assert pc.apply(kw, "acompletion") is None
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"model": "chatgpt/gpt-5", "input": "hi", "prompt_cache_key": "s-1"},
+        {"model": "gpt-5", "custom_llm_provider": "chatgpt", "messages": CHAT, "prompt_cache_key": "s-1"},
+    ],
+)
+def test_chatgpt_keeps_prompt_cache_key_in_the_body(kw):
+    # D3: LiteLLM's ChatGPT transform keeps only an allowlist of body keys; pi and the Codex CLI send the key in
+    # the body too (LiteLLM merges extra_body after the transform)
+    assert pc.apply(kw, "aresponses")["extra_body"] == {"prompt_cache_key": "s-1"}
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"model": "chatgpt/gpt-5", "input": "hi"},
+        {"model": "openai/gpt-5", "input": "hi", "prompt_cache_key": "s-1"},  # OpenAI keeps it itself
+    ],
+)
+def test_no_cache_key_to_restore(kw):
+    assert pc.apply(kw, "aresponses") is None
+
+
+@pytest.mark.parametrize(
+    "model", ["mistral/mistral-large-latest", "deepseek/deepseek-chat", "openai/kimi-for-coding", "openai/gpt-5"]
+)
+def test_automatic_or_no_cache_providers_get_nothing(model):
+    # Mistral has no prompt caching; DeepSeek, Kimi and OpenAI cache a stable prefix by themselves
+    assert pc.apply({"model": model, "messages": CHAT}, "acompletion", "conv-1") is None
