@@ -11,6 +11,7 @@ from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from ..db import async_engine
 from ..db.models import Membership, Role, User
@@ -204,4 +205,5 @@ async def active_admins(session: AsyncSession) -> int:
 
 def home_of(user_col=User.id):  # type: ignore[no-untyped-def]
     """Correlated scalar subquery: the home group id of `user_col` (NULL without one)."""
-    return select(Membership.group_id).where(Membership.user_id == user_col, Membership.kind == HOME).scalar_subquery()
+    m = aliased(Membership)  # its own alias: safe in queries that also join `memberships`
+    return select(m.group_id).where(m.user_id == user_col, m.kind == HOME).correlate_except(m).scalar_subquery()

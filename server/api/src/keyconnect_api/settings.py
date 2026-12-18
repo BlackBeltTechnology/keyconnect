@@ -127,7 +127,9 @@ class Settings:
     smtp_ssl: bool = _v("KEYCLOAK_SMTP_SSL", False, "Implicit TLS (SMTPS) instead of STARTTLS.")
     # ---- group admins (group-admins-and-admin-plugin)
     ratelimit_group_invites_per_hour: int = _v(
-        "KEYCONNECT_RATELIMIT_GROUP_INVITES_PER_HOUR", 20, "New users, invites and invite links per hour per group admin."
+        "KEYCONNECT_RATELIMIT_GROUP_INVITES_PER_HOUR",
+        20,
+        "New users, invites and invite links per hour per group admin.",
     )
     ratelimit_group_writes_per_hour: int = _v(
         "KEYCONNECT_RATELIMIT_GROUP_WRITES_PER_HOUR", 60, "Other group-admin writes per hour per group admin."
