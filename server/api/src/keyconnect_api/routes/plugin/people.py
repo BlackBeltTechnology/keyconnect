@@ -325,7 +325,11 @@ class NewPerson(StrictBody):
 
 
 async def _notify_mail(to: str, subject: str, body: str) -> bool:
-    mail = _mail()
+    try:
+        mail = _mail()
+    except ImportError:  # an install without the mail module: nothing is sent, the admin passes the password on
+        log.warning("no mail module: the notice to a person was not sent")
+        return False
     s = runtime.get().settings
     if not mail.configured(s):
         return False
