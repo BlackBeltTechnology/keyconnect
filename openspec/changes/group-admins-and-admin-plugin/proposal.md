@@ -147,7 +147,9 @@ section. Names, emails and passwords are the person's own, in Keycloak's account
 - `release-deployment`: the gate asks realm admins for a second check (passkey, or password plus code) once per period, recorded by KeyConnect.
 - `web-frontend`: the sidebar gains a "My group" section for group admins; the two-step code page shows only for a realm
   admin whose second check is due; a `/device` approval page for tool sign-in.
-- `desktop-client`: movable spare tokens, settings that save themselves, recent asks first, device name shown as text.
+- `desktop-client`: movable spare tokens, settings that save themselves, recent asks first, device name shown as text,
+  "Sign in again" on a signed-out account row, last known usage kept on signed-out and stale rows.
+- `quota`: account views carry each window's last known percentage and snapshot time (`last_used_pct`, `observed_at`).
 - `pi-provider-package`: browser sign-in with a device code that creates a named API key.
 
 ## Impact
@@ -175,7 +177,8 @@ section. Names, emails and passwords are the person's own, in Keycloak's account
   - L2 for invitations, invite links and membership writes;
   - a conformance test that LiteLLM still lists and proxies the plugin after a LiteLLM bump;
   - L3 for both UIs.
-- **Mockups:** `mockups/admin-surfaces/`: `plugin.html`, which runs inside the real LiteLLM UI through `litellm/`, and `group.html`.
+- **Mockups:** `mockups/admin-surfaces/`: `plugin.html`, which runs inside the real LiteLLM UI through `litellm/`, and `group.html`;
+  `mockups/desktop-relogin/` (desktop "Sign in again").
 
 ## Discipline Skills
 
