@@ -11,7 +11,7 @@ import httpx
 import pytest
 from kcstack import COMPOSE, KEYCLOAK_ADMIN, PROXY, ROOT, wait_until
 from test_websec_bff import Browser, admin, group, user  # noqa: F401 (fixtures)
-from test_websec_gate import GW, PORT, HostBrowser, _seat, admin_api, enrol_totp, form_action, make_user  # noqa: F401
+from test_websec_gate import GW, PORT, HostBrowser, _seat, admin_api, enrol_totp, form_action, make_user, second_check  # noqa: F401
 
 
 def compose(*args: str) -> None:
@@ -46,7 +46,7 @@ def gate_session(host: str, admin_api) -> HostBrowser:  # noqa: F811
     r = b.go("GET", r.headers["location"])
     page = b.go("GET", r.headers["location"])
     answer = b.go("POST", form_action(page.text), data={"username": name, "password": password, "credentialId": ""})
-    done = enrol_totp(b, answer)
+    done = enrol_totp(b, second_check(b, answer))  # one check, then the gate asks for level 2
     cb = b.go("GET", done.headers["location"])
     assert cb.status_code == 302 and "__Host-kc-gate" in b.jar, cb.text[:200]
     return b

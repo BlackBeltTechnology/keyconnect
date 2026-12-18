@@ -17,7 +17,7 @@ from kcstack import COMPOSE, LITELLM, PROXY, ROOT, api_replicas, wait_until
 from test_sync_admin import _clear_admins, _litellm_user, rkc  # noqa: F401 (fixture)
 from test_sync_events import admin_client, full_sync
 from test_websec_bff import reset_signin_limit
-from test_websec_gate import DOMAIN, PORT, HostBrowser, enrol_totp, make_user, start_gate
+from test_websec_gate import DOMAIN, PORT, HostBrowser, enrol_totp, make_user, second_check, start_gate
 from test_websec_stack import logs
 
 GW = f"http://gateway.{DOMAIN}:{PORT}"
@@ -39,7 +39,8 @@ def gate_signed_in(kc, clear: bool = True) -> tuple[HostBrowser, str]:
     full_sync()
     b = HostBrowser()
     reset_signin_limit()  # several sign-ins from one IP within a minute
-    done = enrol_totp(b, start_gate(b, name, password, f"{GW}/ui/"))
+    # one check first; the gate callback sends a new admin back for level 2 (enrolment), never a session before it
+    done = enrol_totp(b, second_check(b, start_gate(b, name, password, f"{GW}/ui/")))
     assert b.go("GET", done.headers["location"]).status_code == 302 and "__Host-kc-gate" in b.jar
     return b, uid
 
