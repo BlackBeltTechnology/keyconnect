@@ -315,7 +315,7 @@ export const orderView = page(() => {
           <div class="row">${button({ label: "Discard", variant: "ghost", action: "ga-order-discard", disabled: !dirty() })}${button({ label: "Save order", variant: "primary", action: "ga-order-save", disabled: !dirty() })}</div></div>` })}
     </div>
     <div class="stack">
-      ${panel({ title: "Preview", sub: "With the order on the left, right now. Nothing is sent.", body: orderPreview({ result: o.result, options, pv: o.pv, group, prefix: "go" }) })}
+      ${panel({ title: "Preview", sub: "With the order you set, right now. Nothing is sent.", body: orderPreview({ result: o.result, options, pv: o.pv, group, prefix: "go" }) })}
     </div>
   </div>`;
 });
