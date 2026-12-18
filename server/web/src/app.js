@@ -9,6 +9,7 @@ import { api, setCsrf, browser } from "./api/client.js";
 import * as metrics from "./views/metrics.js";
 import * as download from "./views/download.js";
 import * as apiAccess from "./views/api.js";
+import * as device from "./views/device.js";
 
 /* Theme preference: "system" (default) follows the OS light/dark setting (and "more contrast" → high contrast). */
 const mqLight = matchMedia("(prefers-color-scheme: light)"), mqMore = matchMedia("(prefers-contrast: more)");
@@ -25,6 +26,7 @@ let ROUTES = null;
 const routes = () => (ROUTES ??= {
   "/download": { view: download.view, load: download.load, title: "Desktop app" },
   "/api-access": { view: apiAccess.view, load: apiAccess.load, title: "API access", live: true },
+  "/device": { view: device.view, load: device.load, title: "Approve a sign-in" }, // tool sign-in (no nav entry)
   "/metrics": { ...metrics.page("overview"), title: "Overview", section: "Metrics", live: true },
   "/metrics/cost": { ...metrics.page("cost"), title: "Cost and tokens", section: "Metrics", live: true },
   "/metrics/performance": { ...metrics.page("performance"), title: "Performance", section: "Metrics", live: true },
@@ -288,7 +290,7 @@ const isPageLink = (a, e) => a && !a.hasAttribute("download") && !a.target && !e
   && /^\/(?!\/|api\/|downloads\/|updates\/|auth\/)/.test(a.getAttribute("href") || "");
 
 /** Page actions are looked up at call time (the view modules finish loading after this one). */
-const action = (name) => ACTIONS[name] || metrics.actions[name] || download.actions[name] || apiAccess.actions[name];
+const action = (name) => ACTIONS[name] || metrics.actions[name] || download.actions[name] || apiAccess.actions[name] || device.actions[name];
 
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-action]");

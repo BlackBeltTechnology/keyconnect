@@ -22,11 +22,19 @@ blocks when it replays them.
 
 ## Sign in
 
-1. Create an API key on the KeyConnect **API access** page.
-2. In pi, run `/login keyconnect`, choose **Sign in with an account** and pick **KeyConnect**. Enter the server
-   address (the `https://…` address, with or without `/v1`; an empty answer takes `KEYCONNECT_BASE_URL`) and paste
-   the key. pi checks the key against `/v1/models`, stores key and address as one credential in
-   `~/.pi/agent/auth.json` and says "Signed in to KeyConnect at <server>". pi's own prompt shows what you type.
+1. In pi, run `/login keyconnect`, choose **Sign in with an account** and pick **KeyConnect**. Enter the server
+   address (the `https://…` address, with or without `/v1`; an empty answer takes `KEYCONNECT_BASE_URL`).
+2. Pick how to sign in:
+   - **Sign in with the browser** (first): pi shows a code and the address `<server>/device`. Open it in a browser,
+     sign in to KeyConnect as usual, type the code and click **Approve**. KeyConnect creates an API key named
+     "pi on <this computer>" (listed and revocable on the **API access** page) and pi receives it. **Deny**, or 10
+     minutes without an answer, ends the sign-in ("KeyConnect sign-in was not approved." / "The KeyConnect code
+     expired. Run /login keyconnect again."). Only approve a code you started yourself.
+   - **Paste an API key**: create a key on the **API access** page and paste it. pi's own prompt shows what you type.
+
+   Either way pi checks the key against `/v1/models`, stores key and address as one credential in
+   `~/.pi/agent/auth.json` and says "Signed in to KeyConnect at <server>". The sign-in opens no browser and no local
+   port itself, so it works the same in a terminal over SSH and in the pi-agent-dashboard's package sign-in.
 3. pi lists your models under `keyconnect/…` after the refresh that follows the sign-in; `/model` refreshes the
    list on demand (so does `pi update`). pi keeps the list, so `pi -p` and `pi --list-models` see it from the
    next run on.

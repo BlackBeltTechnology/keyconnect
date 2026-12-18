@@ -551,6 +551,7 @@ Every setting the images and the edge read. The full keyconnect-api list is `doc
 | `KEYCLOAK_SMTP_STARTTLS` / `KEYCLOAK_SMTP_SSL` | Keycloak | `true` / `false` |
 | `KEYCLOAK_SMTP_AUTH`, `KEYCLOAK_SMTP_USER`, `KEYCLOAK_SMTP_PASSWORD` (`.env`) | Keycloak | `false`, empty, empty |
 | `KEYCONNECT_FIRST_ADMIN_EMAIL` | keyconnect-api | empty (`check` warns): see section 2 |
+| `KEYCONNECT_ADMIN_CHECK_DAYS` | keyconnect-api | `30` (1 to 90): realm admins confirm a second check (passkey or authenticator code) on the LiteLLM admin site at most once per this many days |
 
 ### Your Postgres
 

@@ -18,7 +18,12 @@ function callbacks(answers: string[], signal?: AbortSignal) {
   const queue = [...answers];
   return {
     prompts, progress,
-    cb: { onPrompt: async (p: Prompt) => { prompts.push(p); return queue.shift() ?? ""; }, onProgress: (m: string) => { progress.push(m); }, signal },
+    cb: {
+      onPrompt: async (p: Prompt) => { prompts.push(p); return queue.shift() ?? ""; },
+      onSelect: async () => "key", // the paste way (the browser way: device-login.test.ts)
+      onProgress: (m: string) => { progress.push(m); },
+      signal,
+    },
   };
 }
 const login = (cb: any) => provider().oauth.login(cb);

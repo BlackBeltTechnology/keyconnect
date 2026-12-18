@@ -14,7 +14,7 @@ KEYCONNECT_FIRST_ADMIN_EMAIL = "alice@example.org"
 
 1. Open `https://<domain>` and sign up with that email.
 2. Verify the email from the message Keycloak sends.
-3. Add a passkey when Keycloak asks for it. See [Passkeys](../passkeys.md).
+3. Optionally add a passkey when KeyConnect offers it (**Not now** skips it). See [Signing in](../passkeys.md).
 
 The first verified sign-in with `KEYCONNECT_FIRST_ADMIN_EMAIL` gets the realm admin role, once. The grant is audited.
 No Keycloak console steps are needed: KeyConnect owns people, groups and roles.
@@ -31,7 +31,10 @@ Later, appoint group admins on **Groups**; they add their own people from the we
 
 ## 4. Sign in
 
-The admin hosts require a passkey. No one-time codes are used.
+Realm admins confirm a second check on the LiteLLM admin site: your passkey, or, after a password, a code from an
+authenticator app. Without a passkey, the first sign-in to `https://gateway.<domain>` asks you to set up an
+authenticator app (entry "KeyConnect (&lt;domain&gt;)", one code). After that the code is asked about once a month
+(`KEYCONNECT_ADMIN_CHECK_DAYS`, default 30), in any browser. Members and group admins never get a code.
 
 ## Where admins work from now on
 

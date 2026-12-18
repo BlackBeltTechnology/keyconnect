@@ -112,6 +112,9 @@ export function createMock(overrides = {}) {
       { id: "k-2", name: "ci", prefix: "sk-kc-Pz81", status: "active", models: "All models of your group", created_at: iso(30000), last_used_at: iso(180) },
       { id: "k-3", name: "old-desktop", prefix: "sk-kc-a0Lm", status: "revoked", models: "All models of your group", created_at: iso(90000), last_used_at: iso(20000) },
     ],
+    // device sign-in: one pending tool sign-in with user code WDJB-MJHT (server: only its hash is stored)
+    device: overrides.device || { code: "WDJBMJHT", client: "pi", device: "work-laptop", name: "pi on work-laptop", started_at: iso(2), ip: "203.0.113.7", status: "pending" },
+    deviceAnswers: [],
     calls: [],
   };
   const pick = (key, q, fallback) => {
@@ -119,7 +122,9 @@ export function createMock(overrides = {}) {
     if (typeof o === "function") { const r = o(q); return r?.then ? r.then((x) => x ?? fallback()) : r ?? fallback(); }
     return o !== undefined && key !== "me" && key !== "devices" && key !== "access" && key !== "keys" ? json(200, o) : fallback();
   };
-  function handle(method, url, body) {
+  const deviceCode = (raw) => String(raw || "").toUpperCase().replace(/[^BCDFGHJKLMNPQRSTVWXZ]/g, "");
+  const deviceMissing = () => err(404, "keyconnect_not_found", "This code is not valid. Check the code in your tool, or start the sign-in again there.");
+  function handle(method, url, body, headers = {}) {
     const u = new URL(url, "http://kc.local");
     const q = Object.fromEntries(u.searchParams);
     const p = u.pathname;
@@ -158,6 +163,19 @@ export function createMock(overrides = {}) {
       if (q.scope !== "all" && state.me.group_state === "none") return json(200, { ...KPI[tab](q), meta: { ...meta(q), no_group: true } });
       return pick(tab, q, () => json(200, KPI[tab](q)));
     }
+    if (method === "POST" && p === "/api/web/device/lookup") return pick("deviceLookup", body, () => {
+      const d = state.device;
+      if (d.status !== "pending" || deviceCode(body.user_code) !== d.code) return deviceMissing();
+      return json(200, { client: d.client, device: d.device, name: d.name, started_at: d.started_at, ip: d.ip });
+    });
+    const answer = p.match(/^\/api\/web\/device\/(approve|deny)$/)?.[1];
+    if (method === "POST" && answer) {
+      const d = state.device;
+      if (d.status !== "pending" || deviceCode(body.user_code) !== d.code) return deviceMissing();
+      d.status = answer === "approve" ? "approved" : "denied";
+      state.deviceAnswers.push({ path: answer, user_code: body.user_code, csrf: headers["X-CSRF-Token"] });
+      return json(204, null);
+    }
     if (method === "POST" && p === "/api/web/auth/logout") return json(200, { end_session_url: "/auth/realms/keyconnect/protocol/openid-connect/logout" });
     return err(404, "keyconnect_not_found", "Not found");
   }
@@ -168,7 +186,7 @@ export function createMock(overrides = {}) {
 export function installFetchMock(overrides) {
   const mock = createMock(overrides);
   globalThis.fetch = async (url, init = {}) => {
-    const { status, body } = await mock.handle(init.method || "GET", String(url), init.body ? JSON.parse(init.body) : undefined);
+    const { status, body } = await mock.handle(init.method || "GET", String(url), init.body ? JSON.parse(init.body) : undefined, init.headers || {});
     return new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   };
   return mock;

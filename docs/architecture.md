@@ -184,6 +184,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_PUBLIC_URL` | derived | Public URL (scheme, host, port) of the main host; issuer, cookies, links, admin origins. Unset: from domain + deprecated `KEYCONNECT_HTTP_PORT`/`KEYCONNECT_HTTPS_PORT` |
 | `KEYCONNECT_LITELLM_ADMIN_HOST` | `gateway.<host>` | LiteLLM admin hostname |
 | `KEYCONNECT_FIRST_ADMIN_EMAIL` | empty | While no active realm admin exists, the first verified sign-in with this email becomes realm admin |
+| `KEYCONNECT_ADMIN_CHECK_DAYS` | 30 | Realm admins confirm a second check (passkey or authenticator code) on the LiteLLM admin host at most once per this many days (1..90); KeyConnect records each admin's last one |
 | `KEYCONNECT_KC_ADMIN_HOST` | `kcadmin.<host>` | Keycloak admin hostname |
 | `KEYCONNECT_HTTP_PORT` | unset | Dev only: plain HTTP port |
 | `KEYCONNECT_HTTPS_PORT` | 443 | Public HTTPS port; not 443 only for local staging (`ops/staging.sh`) |

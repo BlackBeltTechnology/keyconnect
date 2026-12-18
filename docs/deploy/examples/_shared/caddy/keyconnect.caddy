@@ -145,6 +145,11 @@
 	handle @litellm_admin {
 		respond 404
 	}
+	# LiteLLM's MCP gateway and its OAuth routes: admins only, on the LiteLLM admin host (edge-route-contract).
+	@litellm_mcp path_regexp ^/(mcp|mcp-rest|\.well-known/oauth-[^/]+)(/|$)|^/.+/mcp(/|$)|^/(authorize|token|register|revoke|introspect)(/|$)
+	handle @litellm_mcp {
+		respond 404
+	}
 
 	handle /auth/admin* {
 		respond 404

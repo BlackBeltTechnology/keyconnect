@@ -605,6 +605,21 @@ async def test_silent_sign_in_right_after_another_sign_in_gets_no_passkey_offer(
     assert ws.cookie_of(sso, sessions.SESSION_COOKIE)
 
 
+@pytest.mark.parametrize("down", [False, True])
+async def test_no_passkey_offer_for_a_user_with_an_authenticator_app(ws, client, keycloak, db, down):
+    """Keycloak asks for the authenticator code before registering a credential for a user who has one, so the offer
+    would put a code in the web client (8.3: only the admin host asks for a second check): a user with an OTP
+    credential (a realm admin) is signed in at once; the menu's "Add a passkey" stays. Credentials unreadable: no
+    offer either."""
+    await ws.add_user(db)
+    keycloak.credentials["u-ana"] = [{"id": "c1", "type": "otp", "createdDate": 0}, {"id": "c2", "type": "password"}]
+    keycloak.credentials_down = down
+    start = await client.get("/api/web/auth/login", params={"return_to": "/metrics/cost"})
+    done = await _callback(client, keycloak, ws, start)
+    assert done.status_code == 302 and done.headers["location"] == "/metrics/cost"
+    assert ws.cookie_of(done, sessions.SESSION_COOKIE)
+
+
 async def test_add_a_passkey_starts_the_registration_action(ws, client, keycloak, db):
     """The web client's "Add a passkey" (`/api/web/auth/passkey`): Keycloak's registration action (not skipped for a
     user who has one: a second passkey; Keycloak re-asks for the sign-in if it is older than 5 minutes); the callback

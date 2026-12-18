@@ -1116,3 +1116,32 @@ async def test_only_source_whose_refresh_does_not_come_is_refused_after_the_wait
     with pytest.raises(Exception, match="No account with room"):
         await call(gw)
     assert 0.4 < time.perf_counter() - t0 < 2.0
+
+
+GATEWAY_MCP = (
+    {"type": "mcp", "server_url": "litellm_proxy", "server_label": "all"},
+    {"type": "mcp", "server_url": "litellm_proxy/mcp/github", "server_label": "github"},
+    {"type": "mcp", "server_url": "https://gateway.kc.example.com/mcp/github", "server_label": "github"},
+)
+
+
+@pytest.mark.parametrize("tool", GATEWAY_MCP)
+@pytest.mark.parametrize(
+    ("path", "call_type"),
+    [("/v1/responses", "aresponses"), ("/v1/chat/completions", "acompletion"), ("/v1/messages", "anthropic_messages")],
+)
+async def test_mcp_tools_run_by_the_gateway_refused_in_every_dialect(gw, tool, path, call_type):
+    # edge-route-contract "LiteLLM MCP only for admins" (8.14): a member key cannot make LiteLLM call its MCP servers
+    data = {**request(path=path), "tools": [{"type": "function", "name": "f"}, tool]}
+    with pytest.raises(Exception) as ei:
+        await gw.h.async_pre_call_hook(key(), None, data, call_type)
+    assert (ei.value.code, ei.value.type) == ("400", "keyconnect_bad_request")
+    assert ei.value.message == "MCP tools run by the gateway are for admins only"
+    assert await gw.r.hlen(keys.account_reservations(account_id="A")) == 0
+
+
+async def test_provider_hosted_mcp_tool_and_function_tools_pass(gw):
+    tools = [{"type": "function", "name": "f"}, {"type": "mcp", "server_url": "https://mcp.example.com/sse"}]
+    data = {**request(), "tools": tools}
+    out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert out["tools"] == tools
