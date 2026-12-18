@@ -5,6 +5,7 @@ Task 9.11 of `openspec/changes/group-admins-and-admin-plugin` (desktop-client "S
 
 - `styles/` and `vendor/fonts/` are copies of `client/ui/styles` and `client/ui/vendor/fonts`; the icon symbols used are
   inlined from `client/ui/vendor/icons.svg`, so the page also works from `file://`.
+- The signed-out line (badge + "Sign in again") sits under the name; `.relogin` in `mock.css` is the proposed app rule.
 - States: A accounts list, B browser login sheet, B2 device code sheet, C success note, D different account, E opened
   row. Pick one with the State select or the address, e.g. `index.html#state=d&theme=light`; Theme switches dark,
   light, high contrast. "Sign in again" on row A jumps to B.
