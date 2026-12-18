@@ -52,7 +52,8 @@ def build(tree: Path, tag: str) -> None:
 
 def old_py(code: str, env: dict, old: Path) -> str:
     r = stack(old, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-c", code, env=env)
-    return r.stdout.strip().splitlines()[-1]
+    lines = r.stdout.strip().splitlines()
+    return lines[-1] if lines else ""
 
 
 @pytest.fixture(scope="module")
@@ -60,21 +61,30 @@ def trees():
     work = Path(tempfile.mkdtemp(prefix="kc-upgrade-"))
     old = work / "old"
     sh("git", "worktree", "add", "--detach", str(old), OLD)
-    shutil.copy(ROOT / "ops/.env", old / "ops/.env")  # the slot's secrets (untracked)
-    yield old, work
-    sh("git", "worktree", "remove", "--force", str(old), check=False)
-    shutil.rmtree(work, ignore_errors=True)
-
-
-def _age_key(env: dict) -> tuple[str, str]:
-    out = sh(
-        "docker",
-        "run",
-        "--rm",
-        "--entrypoint",
-        "age-keygen",
-        f"keyconnect-local/keyconnect-backup:{env['KC_IMAGE_TAG']}",
+    secrets = ROOT / "ops/.env"  # the slot's secrets (untracked); the backup recipient is this run's key
+    kept = secrets.read_text()
+    identity, recipient = _age_key()
+    (work / "identity.txt").write_text(identity)
+    patched = "".join(
+        f"BACKUP_AGE_RECIPIENT={recipient}\n" if ln.startswith("BACKUP_AGE_RECIPIENT=") else ln + "\n"
+        for ln in kept.splitlines()
     )
+    secrets.write_text(patched)
+    (old / "ops/.env").write_text(patched)
+    try:
+        yield old, work
+    finally:
+        secrets.write_text(kept)
+        sh("git", "worktree", "remove", "--force", str(old), check=False)
+        sh("git", "worktree", "prune", check=False)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _age_key() -> tuple[str, str]:
+    image = f"keyconnect-local/keyconnect-backup:{os.environ['KC_IMAGE_TAG']}"
+    if sh("docker", "image", "inspect", image, check=False).returncode != 0:
+        sh("docker", "build", "-q", "-f", "ops/backup/Dockerfile", "-t", image, ".")
+    out = sh("docker", "run", "--rm", "--entrypoint", "age-keygen", image)
     identity = out.stdout
     recipient = next(ln.split(": ", 1)[1] for ln in (out.stdout + out.stderr).splitlines() if "public key" in ln)
     return identity, recipient.strip()
@@ -108,8 +118,6 @@ def test_upgrade_from_040_keeps_access_and_seat_order_then_rolls_back(trees):
     sh(*COMPOSE[:2], "down", "-v", check=False)  # this slot only
     # ---- 0.4 stack, seeded the 0.4 way
     stack(old, "up", "--build", env=env, timeout=5400)
-    identity, recipient = _age_key(env)
-    (work / "identity.txt").write_text(identity)
     kc = _kc()
     tag = uuid.uuid4().hex[:5]
     gid = {}
@@ -146,18 +154,7 @@ def test_upgrade_from_040_keeps_access_and_seat_order_then_rolls_back(trees):
 
     # ---- upgrade with this tree's deploy.sh (backup first)
     build(ROOT, env["KC_IMAGE_TAG"])
-    secrets = ROOT / "ops/.env"  # test-stack.sh reads the recipient from it: this run's key, put back afterwards
-    kept = secrets.read_text()
-    secrets.write_text(
-        "".join(
-            f"BACKUP_AGE_RECIPIENT={recipient}\n" if ln.startswith("BACKUP_AGE_RECIPIENT=") else ln + "\n"
-            for ln in kept.splitlines()
-        )
-    )
-    try:
-        upgraded = sh(str(ROOT / "ops/test-stack.sh"), SLOT, "deploy", "upgrade", env=env, timeout=5400)
-    finally:
-        secrets.write_text(kept)
+    upgraded = sh(str(ROOT / "ops/test-stack.sh"), SLOT, "deploy", "upgrade", env=env, timeout=5400)
     assert "without a home group" in upgraded.stdout + upgraded.stderr  # the 0006 report in the migrate log
 
     show = {n: members.show(uid) for n, uid in ids.items()}
@@ -199,6 +196,14 @@ def test_upgrade_from_040_keeps_access_and_seat_order_then_rolls_back(trees):
     assert stamps, ts
     sh(*COMPOSE, "stop", "proxy", "litellm", "litellm-b", "keyconnect-api", "api-b", "keycloak", "backup", check=False)
     for db in ("litellm", "keyconnect", "keycloak"):
+        # documented rollback (docs/deploy.md): the keyconnect database recreated empty first (a `--clean` restore
+        # cannot drop what this release added on top, e.g. `roles`), the other two restored with `--clean`
+        clean = " --clean --if-exists"
+        if db == "keyconnect":
+            clean = ""
+            sh(*COMPOSE, "exec", "-T", "postgres", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1",
+               "-c", "drop database keyconnect with (force)", "-c", "create database keyconnect owner keyconnect",
+               "-c", "revoke all on database keyconnect from public")  # fmt: skip
         sh(
             *COMPOSE,
             "run",
@@ -212,7 +217,7 @@ def test_upgrade_from_040_keeps_access_and_seat_order_then_rolls_back(trees):
             "backup",
             "-c",
             f"set -o pipefail; age -d -i /identity /backups/{db}-{stamps[-1]}.dump.age"
-            " | pg_restore -U postgres -d " + db + " --clean --if-exists --exit-on-error",
+            f" | pg_restore -U postgres -d {db}{clean} --exit-on-error",
         )
     build(old, env["KC_IMAGE_TAG"])
     stack(old, "deploy", "up", env=env, timeout=5400)

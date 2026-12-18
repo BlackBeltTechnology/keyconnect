@@ -18,7 +18,7 @@ import httpx
 import kcmembership as members
 import pytest
 import redis
-from kcstack import KEYCLOAK_ADMIN, PROXY, REDIS_KC_PORT, wait_until
+from kcstack import PROXY, REDIS_KC_PORT, wait_until
 
 REALM = "keyconnect"
 ISSUER = f"{PROXY}/auth/realms/{REALM}"
@@ -105,21 +105,10 @@ class Browser:
 
 @pytest.fixture(scope="module")
 def admin(stack) -> httpx.Client:
-    tok = httpx.post(
-        f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
-        data={
-            "grant_type": "password",
-            "client_id": "admin-cli",
-            "username": stack.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin"),
-            "password": stack["KC_BOOTSTRAP_ADMIN_PASSWORD"],
-        },
-    )
-    tok.raise_for_status()
-    return httpx.Client(
-        base_url=f"{KEYCLOAK_ADMIN}/admin/realms/{REALM}",
-        headers={"Authorization": f"Bearer {tok.json()['access_token']}"},
-        timeout=15,
-    )
+    """Keycloak admin REST for the realm; re-fetches the 60 s master token on a 401 (`test_sync_events`)."""
+    from test_sync_events import admin_client
+
+    return admin_client(stack)
 
 
 @pytest.fixture(scope="module")

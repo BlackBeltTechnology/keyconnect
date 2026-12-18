@@ -16,7 +16,7 @@ import redis
 from kcfixtures import KcWorld
 from kcstack import COMPOSE, LITELLM, PROXY, REDIS_KC_PORT, ROOT, wait_until
 from test_sharing_api import _py, account, people
-from test_sync_events import admin_client, full_sync, new_group
+from test_sync_events import admin_client, new_group
 
 B = LITELLM["b"]
 
@@ -126,8 +126,8 @@ def test_queue_picks_first_serving_item(kc, fake):
 
 
 def move(keycloak: httpx.Client, person, to_group: str) -> None:
-    members.leave(person.id, person.group)
-    members.join(person.id, to_group)
+    """A realm admin changes the person's home group (one membership-service change)."""
+    members.home(person.id, to_group)
 
 
 def ask_status(account_id: str) -> list[str]:
@@ -150,27 +150,16 @@ def test_group_move_ends_ties_and_pins(keycloak, world, fake):
     assert served(fake) == [other]
 
 
-@pytest.fixture
-def no_event_listener(keycloak):
-    cfg = keycloak.get("/events/config").json()
-    off = {**cfg, "eventsListeners": [x for x in cfg["eventsListeners"] if x != "keyconnect-events"]}
-    keycloak.put("/events/config", json=off).raise_for_status()
-    yield
-    keycloak.put("/events/config", json=cfg).raise_for_status()
-
-
-def test_group_move_without_events_ends_ties_at_full_sync(keycloak, world, no_event_listener):
-    """X218 (8.43): Keycloak event listener disabled; Ana moved group: by the first full sync Tomás's gift
-    from Ana ended, Ana's asks closed, her queue cleared (own accounts and the new group's spare tokens)."""
+def test_group_move_ends_ties_in_the_same_request(keycloak, world):
+    """X218 (8.43) / membership "Home group change ends ties": Ana moved group: when the change answers, Tomás's
+    gift from Ana has ended, Ana's asks are closed and her queue cleared (own accounts and the new group's spare
+    tokens). No Keycloak event or sync is involved any more."""
     ana, ben, tomas = people(keycloak, new_group(keycloak, "shg"), "Ana", "Ben", "Tomas")
     anas, bens = connect(world, ana, "Claude Pro"), connect(world, ben, "Ben Pro")
     ask = tomas.ask(anas, 10).json()["ask_id"]
     assert ana.answer(ask, amount=10).status_code == 200
     assert ana.ask(bens, 10).status_code == 201
     move(keycloak, ana, new_group(keycloak, "shg-data"))
-    time.sleep(3)
-    assert ask_status(bens) == ["open"]  # no event reached KeyConnect
-    full_sync()  # the 5-minute full sync
     assert [g["status"] for g in _py("state", account=anas)["gifts"]] == ["ended"]  # type: ignore[index]
     assert ask_status(bens) == ["closed"]
     assert [i["kind"] for i in tomas.req("GET", "/api/app/queue").json()["items"]] == ["spare"]

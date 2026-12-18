@@ -38,5 +38,5 @@ export default async function globalSetup() {
   });
   if (![201, 409].includes(user.status)) throw new Error(`create user: ${user.status} ${await user.text()}`);
   const [u] = await (await fetch(`${base}/users?exact=true&username=${USER.username}`, { headers: h })).json();
-  place(u.id, GROUP);
+  place(u.id, GROUP, `${USER.firstName} ${USER.lastName}`, USER.email);
 }

@@ -5,6 +5,7 @@ front of the same stack; server B answers its own `/api/public/config` so its is
 from urllib.parse import quote
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from desktop_kit import DESKTOP_CLIENT, CaptureProxy, Driver, Keycloak, build_driver, sign_in
@@ -67,7 +68,7 @@ def test_min_app_version(keycloak):
         d = Driver(path)
         try:
             user = keycloak.user()
-            keycloak.members.join(user[0], gid)
+            members.join(user[0], gid)
             if not wait_until(lambda: mirror_group(rkc, user[0]) == ("one", gid), timeout=20):  # noqa: B023
                 full_sync()
                 assert wait_until(lambda: mirror_group(rkc, user[0]) == ("one", gid), timeout=20)  # noqa: B023

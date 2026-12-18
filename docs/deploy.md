@@ -230,7 +230,10 @@ on change people and groups only in the KeyConnect workspace; disabling a user i
 keys (suspend them in the plugin).
 
 Rollback: restore the backup the upgrade took (section 7: all three databases, so Keycloak's roles with their
-holders, `kc-sync` and the listener come back), then upgrade to 0.4 (section 4). Everything done after the upgrade
+holders, `kc-sync` and the listener come back; recreate the `keyconnect` database empty first, `drop database
+keyconnect with (force); create database keyconnect owner keyconnect; revoke all on database keyconnect from public`,
+and restore its dump without `--clean`: this release added tables a clean restore cannot drop), then upgrade to 0.4
+(section 4). Everything done after the upgrade
 is lost: changes to people and groups, and Keycloak accounts, passwords and sign-ups made since. Do not re-run 0.4's
 `realm-sync` instead of the restore: it would re-create the roles without their holders.
 
@@ -404,6 +407,17 @@ Keycloak's own admin console is not published on any host. Operators can reach i
 network, for example through an SSH tunnel to the Keycloak container, with the bootstrap or a temporary master admin.
 Use it only when Keycloak itself is broken. Do not use it to manage people, groups or roles: KeyConnect ignores what is
 changed there.
+
+Keycloak creates a temporary master-realm admin `bootstrap-admin` (password `KC_BOOTSTRAP_ADMIN_PASSWORD`) on its
+first start. If it is gone (or you rotated it), create a new temporary one with `kc.sh bootstrap-admin` inside the
+deployment's project (nothing is exposed):
+
+```bash
+docker compose -p keyconnect run --rm -e PW='<new password>' keycloak bootstrap-admin user \
+  --username temp-admin --password:env PW --optimized --no-prompt
+docker compose -p keyconnect exec keycloak /opt/keycloak/bin/kcadm.sh config credentials \
+  --server http://localhost:8080/auth --realm master --user temp-admin
+```
 
 ## 9. Local staging
 

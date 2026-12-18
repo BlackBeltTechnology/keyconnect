@@ -148,9 +148,9 @@ def test_admin_in_two_groups_reads_all_only(kca, rkc):
         assert mirror_group(rkc, adm.id)[0] == "none"
         r = b.get("/api/web/kpi/overview", params={"scope": "all", "range": "24h"})
         assert r.status_code == 200, r.text
-        for scope in ("me", "group"):
+        for scope in ("me", "group"):  # usage-kpis "Admin without a group": no data
             r = b.get("/api/web/kpi/overview", params={"scope": scope, "range": "24h"})
-            assert r.status_code == 403 and r.json()["error"]["message"] == NEEDS_GROUP, r.text
+            assert r.status_code == 200 and r.json()["meta"]["no_group"] is True, r.text
         r = b.post("/api/web/keys", json={"name": "ops"}, headers={"X-CSRF-Token": b.csrf()})
         assert r.status_code == 403 and r.json()["error"]["message"] == NEEDS_GROUP, r.text
     finally:

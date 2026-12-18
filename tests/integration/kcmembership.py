@@ -68,9 +68,35 @@ def home(uid: str, gid: str | None) -> dict:
     return cli("home", uid, gid or "-")
 
 
+def _account(uid: str) -> dict:
+    """The Keycloak account (bootstrap admin of the slot): what a first sign-in would bring (name, email)."""
+    import httpx
+    from kcstack import KEYCLOAK_ADMIN
+
+    secrets = dict(ln.split("=", 1) for ln in (ROOT / "ops/.env").read_text().splitlines() if "=" in ln)
+    tok = httpx.post(
+        f"{KEYCLOAK_ADMIN}/realms/master/protocol/openid-connect/token",
+        data={
+            "grant_type": "password",
+            "client_id": "admin-cli",
+            "username": secrets.get("KC_BOOTSTRAP_ADMIN_USERNAME", "bootstrap-admin"),
+            "password": secrets["KC_BOOTSTRAP_ADMIN_PASSWORD"],
+        },
+    ).json()["access_token"]
+    r = httpx.get(f"{KEYCLOAK_ADMIN}/admin/realms/keyconnect/users/{uid}", headers={"Authorization": f"Bearer {tok}"})
+    return r.json() if r.status_code == 200 else {}
+
+
 def known(uid: str) -> dict:
-    """The person's record, created first (as their first sign-in would; an upsert that keeps what exists)."""
-    user(uid)
+    """The person's record, created first (as their first sign-in would, from the Keycloak account) when missing."""
+    try:
+        return show(uid)
+    except MembershipError as e:
+        if e.status != 404:
+            raise
+    acc = _account(uid)
+    name = " ".join(p for p in (acc.get("firstName"), acc.get("lastName")) if p) or None
+    user(uid, acc.get("email") if acc.get("emailVerified") else None, name)
     return show(uid)
 
 
