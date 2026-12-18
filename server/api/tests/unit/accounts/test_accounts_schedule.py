@@ -100,8 +100,6 @@ def test_6_37_expiring_soon_once_per_expiry():
     assert s.expiring_soon(exp2 - 40 * H, exp2, notified)
 
 
-def test_6_28_disabled_owner_keepalive_30_days():
-    dis = T0
-    assert s.keepalive_allowed(dis + 29 * D, dis)
-    assert not s.keepalive_allowed(dis + 30 * D, dis)
-    assert not s.keepalive_allowed(dis + 32 * D, dis)
+def test_6_28_disabled_owner_keepalive_never_stops():
+    """never-sign-users-out D7: the 30-day cutoff is gone."""
+    assert not hasattr(s, "keepalive_allowed") and not hasattr(s, "DISABLED_KEEPALIVE_S")

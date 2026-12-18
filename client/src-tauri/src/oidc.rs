@@ -18,7 +18,8 @@ pub struct TokenResponse {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum OidcError {
-    /// `invalid_grant` and friends: the session is gone (revoked, rotated token replayed).
+    /// `invalid_grant`: the session is gone (signed out, revoked, expired, rotated token replayed). The only
+    /// answer that signs the app out (desktop-client "When the app asks to sign in again").
     Refused,
     Network(String),
 }
@@ -96,13 +97,25 @@ impl Oidc {
             .send()
             .await
             .map_err(|e| OidcError::Network(e.to_string()))?;
-        match resp.status().as_u16() {
-            200 => resp
+        let status = resp.status().as_u16();
+        if status == 200 {
+            return resp
                 .json()
                 .await
-                .map_err(|e| OidcError::Network(e.to_string())),
-            400 | 401 => Err(OidcError::Refused),
-            s => Err(OidcError::Network(format!("token endpoint HTTP {s}"))),
+                .map_err(|e| OidcError::Network(e.to_string()));
+        }
+        // Only Keycloak's own `invalid_grant` is definitive; `invalid_client`, a proxy's page or a 5xx is transient.
+        let error = resp
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|b| b.get("error").and_then(|e| e.as_str()).map(str::to_string));
+        match (status, error.as_deref()) {
+            (400 | 401, Some("invalid_grant")) => Err(OidcError::Refused),
+            (s, e) => Err(OidcError::Network(format!(
+                "token endpoint HTTP {s}{}",
+                e.map(|e| format!(" {e}")).unwrap_or_default()
+            ))),
         }
     }
 

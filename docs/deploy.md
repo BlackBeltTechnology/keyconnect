@@ -262,6 +262,15 @@ and restore its dump without `--clean`: this release added tables a clean restor
 is lost: changes to people and groups, and Keycloak accounts, passwords and sign-ups made since. Do not re-run 0.4's
 `realm-sync` instead of the restore: it would re-create the roles without their holders.
 
+**Desktop sessions across upgrades.** The desktop app's session is a Keycloak offline session stored in Keycloak's
+database. The realm sets its idle timeout to 90 days with no maximum lifetime, and the app refreshes it at least
+twice a day while it runs, so people stay signed in until they sign out, a device is revoked, you suspend them, or
+the app has not run for 90 days. `deploy.sh upgrade`, realm-sync and Keycloak restarts or image upgrades keep these
+sessions (the L2 suite checks it). Changing the public URL ends them (the token issuer changes), and so does
+deleting realm keys in the Keycloak console. A LiteLLM deployment of an account that disappears (deleted in the
+LiteLLM admin site, or lost in a LiteLLM restore) is recreated and paused by an admin; KeyConnect never disconnects
+an account by itself.
+
 Keycloak imports the shipped realm only on first start. Realm settings added in later versions (flows,
 policies, clients, roles, required actions; for example the password policy and brute force detection of the
 security review 14.2 fixes, or the passkey policy and step-up flow) reach an existing realm by themselves: on
@@ -394,7 +403,10 @@ project `keyconnect-restorecheck`, own volumes, no network egress, no edge, no b
 service is healthy, checks keyconnect-api, prints `PASS` or `FAIL` (exit 1) and removes the throwaway copy. The
 running deployment is not touched.
 
-Restore for real (after a failed upgrade that needs it):
+Restore for real (after a failed upgrade that needs it). A restore of the Keycloak database signs out every desktop
+app that refreshed its session after the backup was taken (Keycloak rotates refresh tokens, so the restored database
+does not know the app's newest token); those people sign in once again. An upgrade, a realm-sync run and a Keycloak
+restart keep every desktop session.
 
 ```bash
 P=keyconnect                                  # your KEYCONNECT_COMPOSE_PROJECT

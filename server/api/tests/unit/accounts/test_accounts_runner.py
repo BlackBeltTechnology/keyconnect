@@ -1,4 +1,4 @@
-"""Background runner: due refreshes (80% when used, keep-alive when idle), disabled-owner cutoff, startup
+"""Background runner: due refreshes (80% when used, keep-alive when idle, also for a suspended owner), startup
 recovery of a pending pair, expired-while-failing status, and the retry passes (6.3)."""
 
 from datetime import UTC, datetime
@@ -37,7 +37,9 @@ async def test_token_in_use_refreshes_at_80_percent_idle_one_does_not(deps, fake
     assert fake_oauth.count("refresh") == 1  # not used since this refresh
 
 
-async def test_idle_account_refreshes_at_keep_alive_unless_owner_disabled_30_days(deps, fake_oauth, clock):
+async def test_idle_account_refreshes_at_keep_alive_also_for_an_owner_suspended_31_days(deps, fake_oauth, clock):
+    """never-sign-users-out D7 (subscription-accounts "Accounts of a disabled owner"): keep-alive never stops, so a
+    restored owner finds the login alive."""
     ben = await _claude(deps, fake_oauth, "acct-1")
     ana = await _claude(deps, fake_oauth, "acct-2", user="ana")
     async with deps.sessions() as s, s.begin():
@@ -47,7 +49,7 @@ async def test_idle_account_refreshes_at_keep_alive_unless_owner_disabled_30_day
     await runner.tick(deps)
     async with deps.sessions() as s:
         assert (await s.get(AccountCredential, ben)).last_refresh_at.timestamp() == clock.t
-        assert (await s.get(AccountCredential, ana)).last_refresh_at.timestamp() < clock.t - 3600
+        assert (await s.get(AccountCredential, ana)).last_refresh_at.timestamp() == clock.t
 
 
 async def test_startup_adopts_pending_pair_without_provider_call(deps, fake_oauth, clock):
@@ -79,6 +81,30 @@ async def test_expired_while_failing_turns_refresh_failing_between_retries(deps,
     await runner.tick(deps)
     async with deps.sessions() as s:
         assert (await s.get(Account, aid)).status == "refresh_failing"
+
+
+async def test_three_days_of_failed_refreshes_stay_refresh_failing_never_needs_login(deps, fake_oauth, clock):
+    """never-sign-users-out (subscription-accounts "Long refresh failure never asks to sign in"): 503 for 3 days
+    keeps "refresh failing", retried at least every 15 minutes; the first success makes it active again."""
+    aid = await _claude(deps, fake_oauth)
+    fake_oauth.script("refresh", *[(503, {"error": "temporarily_unavailable"})] * 400)
+    clock.advance(60)
+    await _use(deps, aid)
+    clock.advance(int(0.8 * 28800))
+    seen = set()
+    for _ in range(3 * 24 * 4):
+        await runner.tick(deps)
+        async with deps.sessions() as s:
+            seen.add((await s.get(Account, aid)).status)
+        clock.advance(15 * 60)
+    assert seen <= {"active", "refresh_failing"} and "refresh_failing" in seen
+    assert fake_oauth.count("refresh") >= 3 * 24 * 4 - 8  # backoff caps at 15 min
+    async with deps.sessions() as s:
+        assert (await s.get(Account, aid)).status == "refresh_failing"
+    fake_oauth.scripts["refresh"] = []
+    await runner.tick(deps)
+    async with deps.sessions() as s:
+        assert (await s.get(Account, aid)).status == "active"
 
 
 async def test_tick_polls_usage_of_shared_account_with_unknown_usage(deps, fake_oauth, clock):
