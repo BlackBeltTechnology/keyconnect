@@ -1,0 +1,15 @@
+/* Mockup stage for "Sign in again from the account row". Tokens only (styles/tokens.css); the app's own CSS is in styles/. */
+[hidden] { display: none !important; }
+body { background: var(--bg); }
+.topbar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-2) var(--space-4); background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
+.topbar h1 { font-size: var(--text-md); flex: 1; }
+.topbar select { height: var(--control-h-sm); padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); }
+.cols { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-6); justify-content: center; align-items: flex-start; padding: var(--space-8) var(--space-4) var(--space-12); }
+.col { width: 400px; display: grid; gap: var(--space-3); align-content: start; }
+.col > header { display: grid; gap: var(--space-1); padding: 0 var(--space-1); }
+.col > header h2 { font-size: var(--text-lg); }
+.col > header .badge { justify-self: start; }
+.col .window { height: 560px; }
+.step { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: var(--radius-full); background: var(--surface-3); font-size: var(--text-xs); }
+.cap { font-size: var(--text-xs); color: var(--text-muted); padding: 0 var(--space-1); }
+.row-head > .btn.primary { flex: none; }
