@@ -157,13 +157,13 @@ function groupAccountsPage() {
     { label: "Status", render: gaStatus },
     { label: "Others stop at", align: "right", render: (a) => html`<label class="sr-only" for="ga-limit-${a.id}">Limit for ${a.name}</label><select class="select select-sm" id="ga-limit-${a.id}" data-change="gaLimit" data-id="${a.id}">${[10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((v) => html`<option value="${v}" ${v === a.limit ? "selected" : ""}>${v}%</option>`)}</select>` },
     { label: "Managed by", render: (a) => html`<span class="text-sm">${person(a.by).name}</span>` },
-    { label: "Action", align: "right", render: (a) => html`<div class="row gap-1 wrap">
-      ${a.status === "needs_login" ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "gaRelogin", attrs: `data-id="${a.id}"` }) : ""}
+    { label: "Action", align: "right", render: (a) => html`<div class="row gap-1 wrap ga-actions">
+      ${a.status === "needs_login" ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "gaRelogin", attrs: `data-id="${a.id}"` }) : html`<span class="btn btn-sm ga-slot" aria-hidden="true">Sign in again</span>`}
       ${button({ label: "Rename", size: "sm", variant: "ghost", action: "gaRename", attrs: `data-id="${a.id}"` })}
       ${button({ label: a.status === "paused" ? "Resume" : "Pause", size: "sm", variant: "ghost", action: "gaPause", attrs: `data-id="${a.id}"` })}
       ${button({ label: "Disconnect", size: "sm", variant: "ghost-danger", action: "gaDisconnect", attrs: `data-id="${a.id}"` })}</div>` },
   ], rows }) })}
-  <p class="faint text-sm mt-3">A group account needing a new sign-in tells every group admin of ${GROUP}. The first one to sign in again fixes it for everyone; the group's other accounts keep working meanwhile.</p>`;
+  <p class="faint text-sm mt-4">A group account needing a new sign-in tells every group admin of ${GROUP}. The first one to sign in again fixes it for everyone; the group's other accounts keep working meanwhile.</p>`;
 }
 const gaDialog = () => {
   const c = S.ga;

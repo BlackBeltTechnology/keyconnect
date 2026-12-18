@@ -623,6 +623,20 @@ test.describe("group accounts (mock, task 9.10)", () => {
     await invariants(page);
   });
 
+  test("actions line up: Rename sits at the same x in every row (review fix)", async ({ page }) => {
+    await openAccounts(page);
+    const xs = await page.locator('[data-action="gaRename"]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().x)));
+    expect(xs.length).toBeGreaterThan(1);
+    expect(new Set(xs).size, `Rename x per row: ${xs}`).toBe(1);
+  });
+
+  test("the note under the table keeps the panel-to-text spacing (review fix)", async ({ page }) => {
+    await openAccounts(page);
+    const gap = await page.locator("main p.faint").last().evaluate((p) => p.getBoundingClientRect().top - p.previousElementSibling!.getBoundingClientRect().bottom);
+    const token = await page.evaluate(() => { const d = document.createElement("div"); d.style.height = "var(--space-4)"; document.body.append(d); const h = d.getBoundingClientRect().height; d.remove(); return h; });
+    expect(Math.round(gap)).toBeGreaterThanOrEqual(Math.round(token));
+  });
+
   test("connect an API key: saved on its own, 100% by default, audited in words", async ({ page }) => {
     await openAccounts(page);
     await page.locator('[data-action="gaConnect"]').click();
