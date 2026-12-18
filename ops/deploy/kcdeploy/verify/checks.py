@@ -123,7 +123,8 @@ def management_paths(ctx: Ctx) -> list[str]:
         for p in MANAGEMENT:
             yield expect(ctx, "POST", p, headers=bearer, body=b"{}", status=(404,), who=("edge", "api"))
         for m, p in MCP:
-            yield expect(ctx, m, p, headers=bearer, body=b"{}" if m == "POST" else None, status=(404,), who=("edge", "api"))
+            body = b"{}" if m == "POST" else None
+            yield expect(ctx, m, p, headers=bearer, body=body, status=(404,), who=("edge", "api"))
         for p in ("/auth/admin", "/auth/admin/master/console/", "/auth/admin/realms/keyconnect/users"):
             yield expect(ctx, "GET", p, status=(404,), who=("edge", "api"))
 
