@@ -84,6 +84,8 @@ function tightestCell(a) {
     <span class="track"><span class="fill ${tone}" data-w="${w.used}"></span>${a.limit != null ? html`<span class="lim" data-left="${a.limit}"></span>` : ""}</span>
     <span class="tnum nowrap">${w.used}% used${tone ? html` <b class="text-danger">over the share</b>` : ""}${w.resetIn != null ? html`<span class="faint"> · resets ${duration(w.resetIn)}</span>` : ""}</span></div>`;
 }
+/** Whose account: a person, a group account (D24: no owner, its group, who manages it) or a shared provider (D18). */
+const whose = (a) => (a.shared ? "Shared with all groups" : a.groupAccount ? `Group account · ${a.group}${a.managedBy ? ` · managed by ${a.managedBy}` : ""}` : `${person(a.owner).name} · ${a.group}`);
 function poolPage() {
   const f = S.pool;
   const inGroup = (a) => f.group === "all" || a.group === f.group || a.shared;
@@ -92,7 +94,7 @@ function poolPage() {
   const provs = Object.keys(PROVIDERS).filter((p) => rows.some((a) => a.provider === p));
   const opt = (id, label, cur, opts) => field({ id, label, control: html`<select class="select" id="${id}" data-change="poolFilter" data-key="${id.slice(2)}">${opts.map(([v, l]) => html`<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`)}</select>` });
   const cols = [
-    { label: "Account", render: (a) => html`<button class="link-cell" data-row-main data-action="poolDetail" data-id="${a.id}" title="Details of ${a.name}"><span>${a.name}</span><small>${a.shared ? `Shared with all groups${a.keyEnd ? ` · key ends ${a.keyEnd}` : ""}` : `${person(a.owner).name} · ${a.group}${a.tier ? ` · ${a.tier}` : ""}`}</small></button>` },
+    { label: "Account", render: (a) => html`<button class="link-cell" data-row-main data-action="poolDetail" data-id="${a.id}" title="Details of ${a.name}"><span>${a.name}</span><small>${whose(a)}${a.shared ? (a.keyEnd ? ` · key ends ${a.keyEnd}` : "") : !a.groupAccount && a.tier ? ` · ${a.tier}` : ""}</small></button>` },
     { label: "Status", render: accountStatus },
     { label: "Quota, or price per token", render: tightestCell },
     { label: "Others may use", align: "right", render: (a) => (a.shared ? html`<span class="muted text-sm">each group up to its cap</span>` : a.limit == null ? html`<span class="muted">all, when shared</span>` : html`<span class="tnum">${a.plan === "metered" && a.budget ? `$${(a.budget * a.limit) / 100}` : `${a.limit}%`}</span>`) },
@@ -128,13 +130,21 @@ const detailDrawer = (id) => () => {
   const a = ACCOUNTS.find((x) => x.id === id);
   if (!a) return drawer({ title: "Account", body: html`<p class="muted">This account is gone.</p>` });
   const pname = PROVIDERS[a.provider]?.name || a.provider, b = binding(a);
+  const pause = a.status === "admin_disabled" ? button({ label: "Resume", variant: "primary", action: "resume", attrs: `data-id="${a.id}"` }) : button({ label: "Pause for everyone", action: "pause", attrs: `data-id="${a.id}"` });
+  if (a.groupAccount) return drawer({ title: a.name, sub: `${pname}${a.tier ? ` · ${a.tier}` : ""} · ${whose(a)}`, body: html`
+  ${kv([["Status", accountStatus(a)], ["Plan", a.plan.replace("_", " ")], ["Belongs to", `${a.group}, as a group account`], ["Managed by", a.managedBy || "no one now"],
+    ["Used by", `${a.group}'s spare tokens only`], ["Others stop at", a.limit == null ? "on / off" : `${a.limit}%`],
+    ["Limit that runs out first", b.resetIn == null ? "none" : `${b.name}, resets in ${duration(b.resetIn)}`]])}
+  <h3 class="text-sm">Limit windows</h3>${windowsCell(a)}
+  <p class="muted text-sm">A group admin of ${a.group} connects, renames and signs in again to group accounts in the web client (My group, Group accounts).</p>`,
+    foot: html`${pause}${button({ label: "Disconnect", variant: "ghost-danger", action: "gaDisconnect", attrs: `data-id="${a.id}"` })}` });
   return drawer({ title: a.name, sub: a.shared ? `${pname} · shared with all groups` : `${pname}${a.tier ? ` · ${a.tier}` : ""} · ${person(a.owner).name} · ${a.group}`, body: a.shared ? sharedBody(a) : html`
   ${kv([["Status", accountStatus(a)], ["Plan", a.plan.replace("_", " ")], ["Sharing", a.sharing ? "Group may use it" : "Owner only"], ["Others stop at", a.limit == null ? "on / off" : `${a.limit}%`],
     ["Limit that runs out first", b.resetIn == null ? "none" : `${b.name}, resets in ${duration(b.resetIn)}`]])}
   <h3 class="text-sm">Limit windows</h3>${windowsCell(a)}
   <h3 class="text-sm">Gifts</h3>${a.gifts.length ? a.gifts.map((g) => html`<div class="text-sm">${g.toName} · ${g.pct}${g.unit === "usd" ? " USD" : "%"} · approved ${g.approved}</div>`) : html`<p class="muted text-sm">No gifts.</p>`}
   <h3 class="text-sm">Cooldowns and refusals</h3>${a.status === "refresh_failing" ? alert({ tone: "warn", body: "Token refresh failing. Closed to others; the owner keeps being retried." }) : html`<p class="muted text-sm">None.</p>`}`,
-  foot: a.status === "admin_disabled" ? button({ label: "Resume", variant: "primary", action: "resume", attrs: `data-id="${a.id}"` }) : button({ label: "Pause for everyone", action: "pause", attrs: `data-id="${a.id}"` }) });
+  foot: pause });
 };
 
 const provPanel = (p, panelBody, accts) => {
@@ -260,10 +270,14 @@ mount(view, {
     if (to) { to.scrollIntoView({ block: "start" }); to.setAttribute("tabindex", "-1"); to.focus({ preventScroll: true }); } else document.getElementById("main")?.scrollTo(0, 0); },
   poolFilter: (el) => { S.pool[el.dataset.key] = el.value; render(); },
   poolDetail: (el) => openOverlay(detailDrawer(el.dataset.id)),
-  pause: (el) => { const a = acct(el); openOverlay(() => modal({ title: `Pause ${a.name}?`, body: html`<p>KeyConnect stops routing to ${person(a.owner).name}'s ${a.name} at once, for everyone including ${person(a.owner).name}. The owner sees "Paused by an admin". Active gifts on it are skipped, not ended.</p>${S.err ? alert({ tone: "danger", body: S.err }) : ""}`,
+  pause: (el) => { const a = acct(el); openOverlay(() => modal({ title: `Pause ${a.name}?`, body: html`<p>${a.groupAccount ? `KeyConnect stops routing to ${a.group}'s group account ${a.name} at once, for everyone in ${a.group}. Its group admins see "Paused by an admin" and can't resume it.` : `KeyConnect stops routing to ${person(a.owner).name}'s ${a.name} at once, for everyone including ${person(a.owner).name}. The owner sees "Paused by an admin". Active gifts on it are skipped, not ended.`}</p>${S.err ? alert({ tone: "danger", body: S.err }) : ""}`,
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Pause account", variant: "danger", action: "confirmPause", attrs: `data-id="${a.id}"` })}` })); },
   confirmPause: async (el) => { const a = acct(el); const r = await act(() => api.pause(a.id), "pool");
-    if (r?.error) return toast(r.error, "warn"); closeOverlay(); toast(`${a.name} is paused. ${person(a.owner).name} sees "Paused by an admin".`); },
+    if (r?.error) return toast(r.error, "warn"); closeOverlay(); toast(`${a.name} is paused. ${a.groupAccount ? `${a.group}'s group admins see` : `${person(a.owner).name} sees`} "Paused by an admin".`); },
+  gaDisconnect: (el) => { const a = acct(el); openOverlay(() => modal({ title: `Disconnect ${a.name}?`, body: html`<p>${a.group}'s spare tokens stop using it at once, and KeyConnect deletes its sign-in or key. A group admin of ${a.group} can connect it again in the web client.</p>`,
+    foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Disconnect", variant: "danger", action: "gaDisconnectOk", attrs: `data-id="${a.id}"` })}` })); },
+  gaDisconnectOk: async (el) => { const a = acct(el); const r = await act(() => api.disconnect(a.id), "pool"); closeOverlay();
+    if (r?.error) return toast(r.error, "warn"); toast(`${a.name} is disconnected. ${a.group}'s spare tokens no longer use it.`); },
   resume: async (el) => { const a = acct(el); const r = await act(() => api.resume(a.id), "pool"); if (r?.error) return toast(r.error, "warn"); closeOverlay(); toast(`${a.name} routes again.`); },
   linkRevokeAdmin: async (el) => { const l = INVITE_LINKS.find((x) => x.id === el.dataset.id); const r = await act(() => api.revokeLink(l.id), "groups");
     if (r?.error) return toast(r.error, "warn"); render(); toast(`${l.byName || person(l.by).name}'s link revoked. It stops working at once.`); },

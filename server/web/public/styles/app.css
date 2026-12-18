@@ -15,6 +15,7 @@
 .w-full { width: 100%; }
 .w-group { width: 190px; }
 .min-w-bar { min-width: 320px; }
+@media (max-width: 640px) { .min-w-bar { min-width: 0; flex: 1; } } /* stacked table rows: the bar fills the row, no sideways scroll */
 .track-thin { height: 6px; }
 .btn-tall { height: 44px; width: 100%; }
 .pull-up { margin-top: calc(-1 * var(--space-3)); }

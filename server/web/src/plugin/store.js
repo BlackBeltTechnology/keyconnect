@@ -156,6 +156,7 @@ async function loadAccounts() {
     id: a.id, name: a.label, provider: a.provider, plan: a.plan, tier: a.tier || a.provider_name, owner: a.owner?.user_id ?? null,
     group: a.shared ? "all" : a.group?.name || "", status: a.admin_paused ? "admin_disabled" : a.status, sharing: a.sharing_enabled,
     limit: a.limit_pct, shared: a.shared, keyEnd: a.key_end || "", needsAttention: a.needs_attention,
+    groupAccount: !a.shared && !a.owner, managedBy: a.managed_by?.name || "",
     windows: a.windows.map((w) => ({ name: WINDOW_NAME[w.window] || w.window, used: w.used_pct ?? 0, known: w.known, resetIn: minsUntil(w.reset_at) })),
     gifts: gifts.filter((g) => g.account.id === a.id).map((g) => ({ id: g.id, to: g.receiver.user_id, toName: g.receiver.name, pct: Number(g.amount), unit: g.unit, used: 0, approved: when(g.approved_at), every: "week" })),
     budget: a.weekly_budget_usd || 0, spent7d: a.spent_7d_usd || 0, price: a.price || null, models: a.models,

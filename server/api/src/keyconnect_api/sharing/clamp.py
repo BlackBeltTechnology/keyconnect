@@ -23,6 +23,7 @@ class Planned:
     account: Account
     live: list[Gift]
     result: rules.Clamp
+    owner: str  # only personal accounts are clamped (D24)
 
 
 async def plan_clamps(session: AsyncSession, group_id: str, r: dict[str, Any] | None = None) -> list[Planned]:
@@ -44,7 +45,7 @@ async def plan_clamps(session: AsyncSession, group_id: str, r: dict[str, Any] | 
             int(r["biggestGift"]),
         )
         if result.limit_pct is not None or result.gifts:
-            out.append(Planned(a, live, result))
+            out.append(Planned(a, live, result, a.owner_id))
     return out
 
 
@@ -75,7 +76,7 @@ async def apply_bounds(session: AsyncSession, group_id: str) -> int:
                 after={"limit_pct": a.limit_pct},
             )
             await notify.emit(
-                session, a.owner_id, AppEventType.LIMIT_CLAMPED, {"account_id": str(a.id), "limit_pct": a.limit_pct}
+                session, p.owner, AppEventType.LIMIT_CLAMPED, {"account_id": str(a.id), "limit_pct": a.limit_pct}
             )
             mirror.mark(session, accounts=[a.id])
             n += 1

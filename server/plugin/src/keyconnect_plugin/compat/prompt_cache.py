@@ -114,7 +114,8 @@ def _copilot(kwargs: Mapping[str, Any]) -> dict[str, Any] | None:
     first_system = next(
         (n for n, m in enumerate(out) if isinstance(m, dict) and m.get("role") in ("system", "developer")), None
     )
-    for n in {first_system, len(out) - 1} - {None}:
+    marks = {len(out) - 1} if first_system is None else {first_system, len(out) - 1}
+    for n in marks:
         if isinstance(out[n], dict):
             out[n] = {**out[n], COPILOT_MARK: dict(BREAKPOINT)}
     return {**kwargs, "messages": out}

@@ -78,8 +78,10 @@ async def boss(ws, db):
 def sent(monkeypatch):
     out: list[dict] = []
 
-    async def send(settings, to, subject, body):
-        out.append({"to": list(to), "subject": subject, "body": body})
+    async def send(settings, to, subject, body):  # mail.send's contract: one address (str), True when sent
+        assert isinstance(to, str)
+        out.append({"to": to, "subject": subject, "body": body})
+        return True
 
     monkeypatch.setattr(mail, "configured", lambda settings: True)
     monkeypatch.setattr(mail, "send", send)
@@ -193,7 +195,7 @@ async def test_new_second_check_emails_every_other_realm_admin_and_is_audited(ws
     ]
     r = await sign_in(ws, client, keycloak, acr="mfa")
     assert ws.cookie_of(r, sessions.GATE_COOKIE)
-    assert [m["to"] for m in sent] == [["u-cara@example.com"]]
+    assert [m["to"] for m in sent] == ["u-cara@example.com"]
     assert sent[0]["subject"] == "Boss set up a new second check"
     assert "gateway.kc.test" in sent[0]["body"] and "cred-7f3a" not in sent[0]["body"]  # no credential ids
     async with db() as s:

@@ -4,6 +4,7 @@ env only. At most 5 admins hold a LiteLLM seat (5.75 X133, 5.15 E1013).
 """
 
 import re
+import socket
 import subprocess
 import time
 from pathlib import Path
@@ -16,7 +17,7 @@ from kcstack import COMPOSE, LITELLM, PROXY, ROOT, api_replicas, wait_until
 from test_sync_admin import _clear_admins, _litellm_user, rkc  # noqa: F401 (fixture)
 from test_sync_events import admin_client, full_sync
 from test_websec_bff import reset_signin_limit
-from test_websec_gate import DOMAIN, PORT, HostBrowser, enrol_totp, make_user, start_gate
+from test_websec_gate import DOMAIN, PORT, HostBrowser, enrol_totp, make_user, second_check, start_gate
 from test_websec_stack import logs
 
 GW = f"http://gateway.{DOMAIN}:{PORT}"
@@ -38,7 +39,8 @@ def gate_signed_in(kc, clear: bool = True) -> tuple[HostBrowser, str]:
     full_sync()
     b = HostBrowser()
     reset_signin_limit()  # several sign-ins from one IP within a minute
-    done = enrol_totp(b, start_gate(b, name, password, f"{GW}/ui/"))
+    # one check first; the gate callback sends a new admin back for level 2 (enrolment), never a session before it
+    done = enrol_totp(b, second_check(b, start_gate(b, name, password, f"{GW}/ui/")))
     assert b.go("GET", done.headers["location"]).status_code == 302 and "__Host-kc-gate" in b.jar
     return b, uid
 
@@ -201,10 +203,38 @@ def test_management_paths_reach_litellm_only_on_the_gateway_host(kc, master_key)
     assert wait_until(lambda: len(_reached(since)) == len(MANAGEMENT), 10), _reached(since)
 
 
+def _up(url: str) -> bool:
+    try:
+        return httpx.get(url).status_code == 200
+    except httpx.TransportError:
+        return False
+
+
 def test_break_glass_master_key_only_inside_the_container_network(stack):
-    """X129 (5.71): Keycloak down: master key on public `gateway.` refused and never reaches LiteLLM; the same
-    login straight to LiteLLM (SSH tunnel into the container network) signs in."""
+    """X129 (5.71): Keycloak down: master key on public `gateway.` refused and never reaches LiteLLM; the live
+    LiteLLM refuses it even from inside the network (disable_env_credential_login); the break-glass instance
+    (docs/deploy.md section 8: the image's keyconnect-breakglass.yaml, loopback only) signs in."""
     form = {"username": "admin", "password": stack["LITELLM_MASTER_KEY"]}
+    with socket.socket() as sock:  # a free loopback port for the break-glass instance
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    glass = [
+        "run",
+        "--rm",
+        "-d",
+        "--no-deps",
+        "--name",
+        f"kc-breakglass-{port}",
+        "-p",
+        f"127.0.0.1:{port}:4000",
+        "litellm",
+        "--port",
+        "4000",
+        "--num_workers",
+        "1",
+        "--config",
+        "/app/keyconnect-breakglass.yaml",
+    ]
     subprocess.run([*COMPOSE, "stop", "keycloak"], cwd=ROOT, check=True, capture_output=True)
     try:
         since = time.time() - 1
@@ -212,8 +242,14 @@ def test_break_glass_master_key_only_inside_the_container_network(stack):
         assert r.status_code == 403 and "token" not in r.cookies
         assert "POST /login " not in logs(since, "litellm", "litellm-b")
         r = httpx.post(f"{LITELLM['a']}/login", data=form)
+        assert r.status_code not in (302, 303) and not r.cookies.get("token"), r.text[:300]
+        subprocess.run([*COMPOSE, *glass], cwd=ROOT, check=True, capture_output=True)
+        url = f"http://127.0.0.1:{port}"
+        assert wait_until(lambda: _up(f"{url}/health/liveliness"), 180)
+        r = httpx.post(f"{url}/login", data=form)
         assert r.status_code in (302, 303) and "login=success" in r.headers["location"], r.text[:300]
         assert r.cookies.get("token")
     finally:
+        subprocess.run(["docker", "rm", "-f", f"kc-breakglass-{port}"], check=False, capture_output=True)
         subprocess.run([*COMPOSE, "up", "-d", "--wait", "keycloak"], cwd=ROOT, check=True, capture_output=True)
         drop_default_user(stack)  # the master-key login created it; it would hold an admin seat

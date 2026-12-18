@@ -209,7 +209,8 @@ async def _one(rt: Runtime, cid: str, name: str, probe: Probe, prev: dict[str, A
         corr = secrets.token_hex(6)
         log.warning("health check %s failed [%s]: %s", cid, corr, logscrub.scrub(f"{type(e).__name__}: {e}"))
         was = {d.get("name"): d.get("value") for d in prev.get("details") or []}
-        since = was.get("down_since") if prev.get("code") == "unreachable" and was.get("down_since") else _iso(now)
+        down = was.get("down_since")
+        since = str(down) if prev.get("code") == "unreachable" and down else _iso(now)
         reason = f"not reachable since {since[11:16]}"
         details = [{"name": "down_since", "value": since}]
         return Result(cid, name, "issue", reason, code, None, prev.get("last_success"), _iso(now), corr, details)

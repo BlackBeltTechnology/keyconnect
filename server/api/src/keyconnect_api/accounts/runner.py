@@ -16,7 +16,7 @@ import uuid
 from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
 
-from ..db.models import Account, AccountCredential, PendingRefresh, User
+from ..db.models import Account, AccountCredential, PendingRefresh
 from . import allowlist, definitions, disconnect, plans, quota, refresh, schedule, signals, store
 from . import service as service_mod
 from .service import Deps
@@ -45,15 +45,14 @@ async def _due(deps: Deps) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
     """(accounts to refresh, accounts whose token expired while refresh fails)."""
     now = deps.now()
     q = (
-        select(Account.id, Account.status, AccountCredential, User.status, User.suspended_at)
+        select(Account.id, Account.status, AccountCredential)
         .join(AccountCredential, AccountCredential.account_id == Account.id)
-        .outerjoin(User, User.id == Account.owner_id)  # a group account (D24) has no owner: always kept alive
         .where(Account.status.notin_(refresh.NOT_REFRESHED), AccountCredential.deployment_synced.is_(True))
     )
     async with deps.sessions() as s:
         rows = (await s.execute(q)).all()
     due, failing = [], []
-    for aid, status, cred, owner_status, suspended_at in rows:
+    for aid, status, cred in rows:
         nxt = cred.next_refresh_at.timestamp() if cred.next_refresh_at else None
         exp = cred.access_expires_at.timestamp() if cred.access_expires_at else None
         if cred.refresh_failures > 0:  # backoff: only at the scheduled retry
@@ -64,8 +63,7 @@ async def _due(deps: Deps) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
             continue
         issued = cred.issued_at.timestamp() if cred.issued_at else None
         last_use = max(await _last_use_ms(deps, aid) / 1000, cred.last_used_at.timestamp() if cred.last_used_at else 0)
-        off_since = None if owner_status in ("active", None) else (suspended_at.timestamp() if suspended_at else now)
-        keepalive = nxt if schedule.keepalive_allowed(now, off_since) else None
+        keepalive = nxt  # also for a suspended owner: the login stays alive for a restore (never-sign-users-out D7)
         used = issued is not None and last_use > issued
         if schedule.is_due(now, issued_at=issued, expires_at=exp, used_since_refresh=used, keepalive_at=keepalive):
             due.append(aid)

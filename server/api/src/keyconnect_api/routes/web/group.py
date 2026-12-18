@@ -204,7 +204,7 @@ async def update_settings(body: SettingsUpdate, who: WebUser) -> GroupSettings:
     await _limit(who, "ga_write")
     svc = service.membership()
     current = await svc.get_rules(gid)
-    changed = {}
+    changed: dict[str, Any] = {}
     if body.defaultLimit is not None and body.defaultLimit != current.get("defaultLimit"):
         changed["defaultLimit"] = body.defaultLimit
     if body.spareOrder is not None and body.spareOrder != current.get("spareOrder"):

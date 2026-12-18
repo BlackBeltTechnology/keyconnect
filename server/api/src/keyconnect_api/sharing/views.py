@@ -120,9 +120,13 @@ async def askable(session: AsyncSession, user_id: str, group_id: str, now: datet
         )
         .order_by(Account.connected_at, Account.id)
     )
-    accounts = [a for a in (await session.execute(q)).scalars() if rules.has_gifts(a.plan)]
+    accounts = [  # personal accounts only: a group account (no owner) is never askable
+        (a, a.owner_id)
+        for a in (await session.execute(q)).scalars()
+        if a.owner_id is not None and rules.has_gifts(a.plan)
+    ]
     names = {g.id: g.name for g in (await session.execute(select(Group))).scalars()}
-    people = await store.people(session, {a.owner_id for a in accounts})
+    people = await store.people(session, {owner for _, owner in accounts})
     open_asks = {
         x.account_id: x
         for x in (
@@ -138,10 +142,10 @@ async def askable(session: AsyncSession, user_id: str, group_id: str, now: datet
             )
         ).all()
     )
-    out = []
-    for a in accounts:
-        home = await store.group_of(session, a.owner_id)
-        if home is None or home != a.group_id or (home != group_id and a.owner_id not in linked):
+    out: list[dict[str, Any]] = []
+    for a, owner in accounts:
+        home = await store.group_of(session, owner)
+        if home is None or home != a.group_id or (home != group_id and owner not in linked):
             continue
         r = await store.group_rules(session, home)
         reason = asks_mod.why_not_askable(a)
@@ -158,7 +162,7 @@ async def askable(session: AsyncSession, user_id: str, group_id: str, now: datet
                 "account_id": a.id,
                 "label": a.label,
                 "provider_name": await store.provider_name(session, a),
-                "owner": people[a.owner_id],
+                "owner": people[owner],
                 "unit": rules.unit(a.plan),
                 "window_label": await store.label(session, a),
                 "max_amount": rules.biggest(r, a.plan, a.weekly_budget_usd),

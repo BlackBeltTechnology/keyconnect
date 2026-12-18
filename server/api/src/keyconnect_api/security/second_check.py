@@ -98,8 +98,7 @@ async def announce_if_new(rt: Runtime, user_id: str, previous: datetime | None, 
             )
             for to in others:
                 try:
-                    await mail.send(rt.settings, [to], f"{name} set up a new second check", body)
-                    told += 1
+                    told += int(await mail.send(rt.settings, to, f"{name} set up a new second check", body))
                 except Exception as e:  # one failed address must not stop the others or the sign-in
                     log.warning("second check notice for admin %s not sent: %s", user_id, type(e).__name__)
         audit.record(

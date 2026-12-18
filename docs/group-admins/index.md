@@ -199,7 +199,8 @@ Each change saves on its own and is written to the audit log with you as the act
 | Remove it | Select **Disconnect** and confirm. Your group's spare tokens stop using it now, and conversations on it move to another account. |
 
 If a realm admin paused the account in the plugin, **Resume** answers "A realm admin paused this account." Ask a
-realm admin.
+realm admin. Realm admins see your group accounts in the plugin as "Group account · \<group\> · managed by \<name\>"
+and can pause, resume or disconnect them there; connecting one stays with you, on this page.
 
 Members cannot change group accounts.
 

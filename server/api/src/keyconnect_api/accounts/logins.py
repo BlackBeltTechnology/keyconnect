@@ -498,8 +498,10 @@ async def _retire_removed(
         await store.mirror(deps.redis, old, None)
 
 
-async def _taken(session: AsyncSession, d: Definition, provider_account_id: str) -> tuple[str, str, uuid.UUID] | None:
-    """(owner, label, id) of the live account with this provider identity, if any."""
+async def _taken(
+    session: AsyncSession, d: Definition, provider_account_id: str
+) -> tuple[str | None, str, uuid.UUID] | None:
+    """(owner (None: a group or shared account), label, id) of the live account with this provider identity, if any."""
     q = select(Account.owner_id, Account.label, Account.id).where(
         Account.family == d.family,
         Account.provider_account_id == provider_account_id,
@@ -509,7 +511,7 @@ async def _taken(session: AsyncSession, d: Definition, provider_account_id: str)
     return None if row is None else (row[0], row[1], row[2])
 
 
-def _dup_message(d: Definition, user_id: str, taken: tuple[str, str, uuid.UUID], who: str | None = None) -> str:
+def _dup_message(d: Definition, user_id: str, taken: tuple[str | None, str, uuid.UUID], who: str | None = None) -> str:
     """The owner's own account is named with the email this login returned (and the sign-out hint); someone
     else's stays generic (G6)."""
     owner, label, _ = taken
@@ -691,7 +693,7 @@ async def _relogin(
 async def connect_api_key(
     deps: Deps,
     user_id: "str | scope.Actor",
-    group_id: str,
+    group_id: str | None,
     provider_id: str,
     values: dict[str, Any],
     weekly_budget_usd: Any,

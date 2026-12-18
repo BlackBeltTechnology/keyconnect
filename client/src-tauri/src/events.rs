@@ -252,7 +252,7 @@ async fn stream(
         .header(APP_HEADER, crate::app_version())
         .header("Accept", "text/event-stream")
         .header("Last-Event-ID", link.last_id().to_string())
-        .bearer_auth(token)
+        .bearer_auth(&token)
         .send()
         .await;
     let resp = match resp {
@@ -261,7 +261,15 @@ async fn stream(
     };
     match resp.status().as_u16() {
         200 => {}
-        401 => return Err(Stop::SignedOut),
+        // Not a sign-out by itself: Keycloak decides; a renewed token reconnects (never-sign-users-out D2).
+        401 => {
+            return match api.renew(&token).await {
+                Err(ApiError::SignedOut) => Err(Stop::SignedOut),
+                Err(ApiError::MustUpdate) => Err(Stop::MustUpdate),
+                Ok(_) => Ok("status 401, session token renewed".into()),
+                Err(e) => Ok(format!("status 401, renewal failed: {e}")),
+            }
+        }
         426 => {
             api.set_must_update();
             return Err(Stop::MustUpdate);
