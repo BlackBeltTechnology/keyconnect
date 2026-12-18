@@ -398,6 +398,7 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
 .copy-wrap code { white-space: normal; word-break: break-all; font-size: var(--text-md); }
 .prov-stack table { table-layout: fixed; width: 100%; }
 .prov-stack th:nth-child(1) { width: 30%; } .prov-stack th:nth-child(2) { width: 16%; } .prov-stack th:nth-child(3) { width: 34%; } .prov-stack th:nth-child(4) { width: 20%; }
+.prov-stack .link-cell { white-space: normal; } /* fixed columns: a long "Group account · <group> · managed by <name>" wraps, never runs under Status */
 
 /* People: waiting callout, person drawer membership rows, confirmation effects (design D21) */
 .callout { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--accent-soft); }

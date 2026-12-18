@@ -9,6 +9,8 @@ providers"; tasks 6.2, 6.9, 6.15, 8.2).
 - Gifts with "End gift" (`sharing.gifts.end`: both people notified).
 - Providers shared with all groups (D18): "Add shared provider" (`accounts.shared.connect`: API key only, 422 for a
   subscription login) and per-group caps; listed with the key's last 4 characters, each group's cap and 7-day spend.
+- Group accounts (D24, task 9.10): listed with their group and `managed_by`; realm admins pause, resume and
+  disconnect them (`groupaccounts.delete`); connecting one is the group admin's job in the web client.
 """
 
 import uuid
@@ -22,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import audit
 from ...accounts import deployments as acc_dep
-from ...accounts import scope, shared, views
+from ...accounts import groupaccounts, scope, shared, views
 from ...accounts import service as accounts_service
 from ...db.models import Account, Gift, Group, RequestEventRow, User
 from ...errors import Code, KeyConnectError, unavailable
@@ -92,7 +94,7 @@ async def list_accounts(who: pauth.Admin) -> dict[str, Any]:
         accounts = [a for a in await views._listed(session) if a.status not in LISTED]
         windows = await views._windows(session, [a.id for a in accounts], now.timestamp())
         pnames = await views.provider_names(session, {a.provider_id for a in accounts})
-        people = await _names(session, {a.owner_id for a in accounts if a.owner_id})
+        people = await _names(session, {u for a in accounts for u in (a.owner_id, a.managed_by) if u})
         groups = await _group_names(session)
         stats = await _hour_stats(session, now - timedelta(hours=1))
         spent = await _spent_7d(session, now - timedelta(days=7))
@@ -116,6 +118,10 @@ async def list_accounts(who: pauth.Admin) -> dict[str, Any]:
                 "owner": {"user_id": a.owner_id, "name": people.get(a.owner_id, a.owner_id)} if a.owner_id else None,
                 "group": {"id": a.group_id, "name": groups.get(a.group_id, "")} if a.group_id else None,
                 "shared": a.shared_all,
+                # a group account (D24): no owner, its group, the admin who connected it
+                "managed_by": {"user_id": a.managed_by, "name": people.get(a.managed_by, a.managed_by)}
+                if a.owner_id is None and a.managed_by and not a.shared_all
+                else None,
                 "admin_paused": a.admin_disabled,
                 "needs_attention": _needs_attention(a),
                 "weekly_budget_usd": a.weekly_budget_usd,
@@ -223,6 +229,13 @@ async def resume_account(account_id: uuid.UUID, who: pauth.Writer) -> dict:
     if not await _pause_accounts(who, Account.id == account_id, False) and not await _exists(account_id):
         raise _not_found("Account")
     return {"ok": True}
+
+
+@router.delete("/accounts/{account_id}", status_code=204)
+async def disconnect_group_account(account_id: uuid.UUID, who: pauth.Writer) -> None:
+    """Disconnect a group account (D24) as a realm admin; personal accounts 404, shared providers 403. Connecting
+    one stays the group admin's job in the web client."""
+    await groupaccounts.delete(accounts_service.get(), _actor(who), account_id)
 
 
 async def _exists(account_id: uuid.UUID) -> bool:

@@ -178,6 +178,40 @@ async def test_shared_provider_listed_with_group_caps_and_spend(db, boss, pl):
     assert "api_key" not in r.text
 
 
+# ---------------------------------------------------------------- group accounts (D24, task 9.10 plugin part)
+async def test_group_account_listed_with_its_group_and_manager(db, boss, pl):
+    """A group account (no owner, a group, `managed_by`) is not "Shared with all groups": the row names its group
+    and who manages it; a shared provider and a personal account carry no `managed_by`."""
+    gid = await pl.account(db, None, "g-platform", "Team Claude", limit_pct=100, managed_by="u-priya")
+    await pl.account(db, "u-derek", "g-platform", "Claude Pro")
+    await _shared(db, pl)
+    rows = {a["label"]: a for a in (await boss.get("/accounts")).json()["accounts"]}
+    ga = rows["Team Claude"]
+    assert ga["id"] == str(gid) and ga["owner"] is None and ga["shared"] is False
+    assert ga["group"]["name"] == "platform" and ga["managed_by"] == {"user_id": "u-priya", "name": "Priya Nair"}
+    assert rows["Claude Pro"]["managed_by"] is None and rows["Company DeepSeek key"]["managed_by"] is None
+
+
+async def test_realm_admin_disconnects_a_group_account(db, boss, pl, monkeypatch):
+    """Disconnect from Accounts and providers: `groupaccounts.delete` with the realm-admin actor, source "LiteLLM
+    plugin" (scope: personal accounts 404, shared providers 403, there); CSRF required."""
+    from keyconnect_api.accounts import groupaccounts
+
+    calls = []
+
+    async def delete(deps, actor, account_id):
+        calls.append((actor, account_id))
+
+    monkeypatch.setattr(groupaccounts, "delete", delete)
+    monkeypatch.setattr("keyconnect_api.accounts.service.get", lambda: None)
+    aid = await pl.account(db, None, "g-platform", "Team Claude", limit_pct=100, managed_by="u-priya")
+    assert (await boss.send("DELETE", f"/accounts/{aid}", csrf=False)).status_code == 403
+    r = await boss.send("DELETE", f"/accounts/{aid}")
+    assert r.status_code == 204, r.text
+    ((actor, account_id),) = calls
+    assert (actor.user_id, actor.is_admin, actor.source, account_id) == ("u-boss", True, "LiteLLM plugin", aid)
+
+
 async def test_add_shared_provider(db, boss, pl, monkeypatch):
     """The dialog's "Check and add": realm admin actor, source "LiteLLM plugin", CSRF required."""
     from keyconnect_api.accounts import shared
