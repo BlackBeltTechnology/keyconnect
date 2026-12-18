@@ -14,7 +14,7 @@ Each route SHALL belong to exactly one of these classes:
 - browser `/api/web/*` other paths;
 - desktop `/api/app/*`;
 - model `/v1/*`;
-- public (incl. static web client assets);
+- public (incl. static web client assets, and the tool sign-in `/api/device/start` and `/api/device/poll`, rate-limited per address);
 - logout token `/api/keycloak/backchannel-logout`;
 - internal `/internal/*`;
 - signed-URL downloads `/downloads/*`;
@@ -33,6 +33,10 @@ API requests without valid credentials for their class SHALL get 401. `/api/even
 #### Scenario: Sign-in callback without a session
 - **WHEN** Keycloak redirects a browser that has only the `__Host-kc-login` cookie to `/api/web/auth/callback`
 - **THEN** the callback is handled in the OIDC login class and no session cookie or CSRF token is required
+
+#### Scenario: Tool sign-in without a session
+- **WHEN** pi calls `POST /api/device/start` with no credentials
+- **THEN** the call is handled in the public class, and approving the code needs the browser class's session and CSRF token
 
 #### Scenario: Old event path
 - **WHEN** a client calls `GET /api/events`
@@ -126,13 +130,18 @@ ask for a password or code. Members SHALL never be asked for a second check or a
 ### Requirement: Passkey offered after a password sign-in
 After a fresh password sign-in in the web client, KeyConnect SHALL offer to add a passkey ("Add a passkey") at most
 once every 30 days until the user has one; "Not now" SHALL continue the sign-in and hide the offer for 30 days. The offer SHALL NOT appear on a silent sign-in
-through an existing Keycloak session. The web client's account menu SHALL offer "Add a passkey" at any time; Keycloak
+through an existing Keycloak session, nor to a user with an authenticator app (Keycloak asks for the code before adding
+a credential to such a user, which would put a code in the web client). The web client's account menu SHALL offer "Add a passkey" at any time; Keycloak
 asks for the sign-in again first when it is older than 5 minutes. Registration SHALL prefer this device or the browser's
 password manager, so the user does not need a phone.
 
 #### Scenario: Passkey offer skipped
 - **WHEN** a user without a passkey signs in with email and password and clicks "Not now" on "Add a passkey"
 - **THEN** the web client opens signed in, and password sign-ins in the next 30 days show no offer
+
+#### Scenario: No offer for an admin with an authenticator app
+- **WHEN** a realm admin with an authenticator app signs in to the web client with a password
+- **THEN** the web client opens without a passkey offer and without a code; "Add a passkey" stays in the account menu
 
 #### Scenario: Passkey added after a password sign-in
 - **WHEN** a user clicks "Add a passkey" after a password sign-in and the device confirms
@@ -143,7 +152,9 @@ Only realm admins SHALL have a second check, and only on the LiteLLM admin host:
 passkey. Group admins work in the web client like members and have none. KeyConnect SHALL record the time of each
 admin's last second check and SHALL ask for it at most once per `KEYCONNECT_ADMIN_CHECK_DAYS` (deploy setting, default
 30, 1..90), across sessions and browsers: the gate requests level 2 (`acr_values`) only when the recorded check is
-older than the period, else level 1. A passkey sign-in SHALL count as the check. Setting up an
+older than the period, else level 1. A browser the admin host has not seen before SHALL be asked for level 1 first
+and, when the record is due, sent to Keycloak once more for level 2 within the same Keycloak session. Sign-in clients
+SHALL default to level 1, so no other sign-in runs level 2. A passkey sign-in SHALL count as the check. Setting up an
 authenticator app SHALL ask for one code once. The authenticator entry SHALL name the install ("KeyConnect
 (<domain>)"), so several installs sit side by side in one app. An admin who lost every passkey and authenticator SHALL
 recover through "Forgot password?" (an email link) and set up a new check.
@@ -168,6 +179,10 @@ recover through "Forgot password?" (an email link) and set up a new check.
 #### Scenario: New browser within the period
 - **WHEN** an admin entered a code 10 days ago and signs in with a password in another browser
 - **THEN** the gate requests no second check and the admin site opens
+
+#### Scenario: Passkey admin in a new browser
+- **WHEN** an admin whose second check is due signs in with a passkey in a browser the admin host has not seen
+- **THEN** Keycloak may ask for the passkey once more, never for a password or a code, and the admin site opens
 
 #### Scenario: Group admin has no second check
 - **WHEN** group admin Ana signs in to the web client with a password
