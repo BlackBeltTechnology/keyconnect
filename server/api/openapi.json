@@ -2587,7 +2587,7 @@
         "additionalProperties": false,
         "properties": {
           "email": {
-            "format": "email",
+            "maxLength": 320,
             "title": "Email",
             "type": "string"
           },
@@ -2601,6 +2601,7 @@
             "type": "string"
           },
           "name": {
+            "maxLength": 255,
             "title": "Name",
             "type": "string"
           }
