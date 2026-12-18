@@ -332,7 +332,11 @@ rollback (section 4) on any failure.
   above 20% of accounts, admin-host sign-in failure bursts. Without a URL they are only logged.
 - Every service has a health check (`deploy.sh status setup.toml`, `docker compose -p keyconnect ps`); an
   unresponsive service turns unhealthy within 30 s. Logs go to stdout (`docker compose -p keyconnect logs`) without
-  prompts, tokens or query strings.
+  prompts, tokens or query strings. Join links carry their secret in the path: every shipped edge writes
+  `/join/[redacted]` and `/api/web/invite-links/[redacted]`, and an edge of your own must mask the part after these
+  prefixes too (`deploy.sh verify` checks it, rule `log-redaction`).
+- Mail: KeyConnect sends group admins' email invites through the same mail server as Keycloak (`KEYCLOAK_SMTP_*`).
+  Without one, the group admin gets the personal join link to send themselves.
 - A LiteLLM replica is healthy (and gets traffic from Caddy) only once the KeyConnect plugin has loaded its first
   copy of the ledger from `redis-kc`: its readiness listener `http://<replica>:4001/ready` (Docker network only,
   never published or proxied) answers 503 until then. A replica started while `redis-kc` is down stays out of
