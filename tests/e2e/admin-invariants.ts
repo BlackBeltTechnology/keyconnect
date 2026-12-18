@@ -34,8 +34,8 @@ export async function expectQuietDrawerEdit(page: Page) {
 
 /** The floating "Unsaved changes" bar never hides content (user review of the 9.2 mock): on each of 375/768/1440,
  *  `change` makes the bar show; then the control just changed (`changed`) and, scrolled to the end, the last content
- *  element (`last`) both end above the bar's top. */
-export async function expectSavebarClear(page: Page, open: () => Promise<unknown>, change: () => Promise<unknown>, changed: string, last: string) {
+ *  element (`last`) both end above the bar's top. `scroller` is the area the bar floats in (the page or a drawer body). */
+export async function expectSavebarClear(page: Page, open: () => Promise<unknown>, change: () => Promise<unknown>, changed: string, last: string, scroller = ".pl-body") {
   for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await page.goto("about:blank"); // a fresh page each time (same-URL goto keeps the state)
@@ -46,7 +46,7 @@ export async function expectSavebarClear(page: Page, open: () => Promise<unknown
     const top = async () => (await bar.boundingBox())!.y;
     const bottom = async (sel: string) => { const b = (await page.locator(sel).last().boundingBox())!; return b.y + b.height; };
     await expect.poll(async () => (await bottom(changed)) - (await top()), `${width}px: the changed control ends above the bar`).toBeLessThanOrEqual(0);
-    await page.locator(".pl-body").evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    await page.locator(scroller).evaluate((e) => { e.scrollTop = e.scrollHeight; });
     expect(await bottom(last), `${width}px: the last content ends above the bar`).toBeLessThanOrEqual(await top());
   }
 }

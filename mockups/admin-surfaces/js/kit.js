@@ -32,6 +32,10 @@ export function mount(fn, actions) {
   render();
 }
 
+// The Unsaved changes bar's height (page or drawer): while it shows, focus and scrolling keep content clear of it
+// (scroll-padding in mock.css).
+const savebarSpace = () => document.documentElement.style.setProperty("--savebar-h", `${document.querySelector(".savebar")?.offsetHeight ?? 0}px`);
+
 export function render() {
   const app = document.getElementById("app");
   const focusId = document.activeElement?.id;
@@ -40,8 +44,7 @@ export function render() {
   const root = document.getElementById("overlay-root");
   root.innerHTML = overlay ? toString(overlay()) : "";
   applyStyles(root);
-  // The Unsaved changes bar's height: while it shows, focus and scrolling keep content clear of it (scroll-padding).
-  document.documentElement.style.setProperty("--savebar-h", `${app.querySelector(".savebar")?.offsetHeight ?? 0}px`);
+  savebarSpace();
   if (focusId) document.getElementById(focusId)?.focus();
 }
 
@@ -51,9 +54,13 @@ export function refreshOverlay(fn) {
   const root = document.getElementById("overlay-root");
   const top = root.querySelector(".drawer-body, .modal-body")?.scrollTop || 0;
   const key = root.contains(document.activeElement) ? focusKey(document.activeElement) : "";
+  const caret = key ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : []; // typing keeps its place
   overlay = fn; root.classList.add("no-anim"); root.innerHTML = toString(overlay()); applyStyles(root);
   const body = root.querySelector(".drawer-body, .modal-body"); if (body) body.scrollTop = top;
-  if (key) ([...root.querySelectorAll("button, select, input")].find((e) => focusKey(e) === key) || root.querySelector("[role=dialog]"))?.focus();
+  savebarSpace();
+  const to = key && ([...root.querySelectorAll("button, select, input")].find((e) => focusKey(e) === key) || root.querySelector("[role=dialog]"));
+  to?.focus();
+  if (to && caret[0] != null && to.setSelectionRange) to.setSelectionRange(caret[0], caret[1]);
 }
 
 export function openOverlay(fn) { document.getElementById("overlay-root")?.classList.remove("no-anim"); overlay = fn; render(); document.querySelector("#overlay-root [role=dialog] button, #overlay-root [role=dialog] input")?.focus(); }
