@@ -158,6 +158,8 @@ async def start(
         options: dict[str, Any] = {"group_id": group_id}
         if owner is None:
             options["group_account"] = True
+        if who.source != "app":
+            options["source"] = who.source
         if name is not None:
             options["label"] = name
         login = PendingLogin(
@@ -445,6 +447,7 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
                 d,
                 owner_id=owner,
                 managed_by=None if owner else login.user_id,
+                source=login.options.get("source", "app"),
                 group_id=group_id,
                 provider_account_id=provider_account_id,
                 payload=payload,
@@ -535,6 +538,7 @@ async def create_account(
     label: str | None = None,
     plan_name: str = "",
     managed_by: str | None = None,
+    source: str = "app",
 ) -> Account:
     """`owner_id` None = a group account (D24): `managed_by` connected it; shared with its group at 100% at once."""
     now = deps.now()
@@ -599,7 +603,7 @@ async def create_account(
         session,
         actor=owner_id or managed_by or "keyconnect",
         action="account.connect",
-        source="app",
+        source=source,
         object_type="account",
         object_id=str(aid),
         group_id=group_id,
@@ -732,6 +736,7 @@ async def connect_api_key(
                     d,
                     owner_id=owner,
                     managed_by=None if owner else user_id,
+                    source=who.source,
                     group_id=group_id,
                     provider_account_id=ident,
                     payload=payload,

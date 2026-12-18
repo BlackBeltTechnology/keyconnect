@@ -38,7 +38,7 @@ async def disconnect(deps: Deps, user_id: "str | scope.Actor", account_id: uuid.
             s,
             actor=user_id,
             action="account.disconnect",
-            source="app",
+            source=who.source,
             object_type="account",
             object_id=str(account_id),
             group_id=a.group_id,
