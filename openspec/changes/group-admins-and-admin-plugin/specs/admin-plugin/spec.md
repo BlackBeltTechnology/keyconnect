@@ -22,6 +22,10 @@ in "Plugin layout inside the LiteLLM frame".
 - **WHEN** a LiteLLM update pull request runs the conformance suite
 - **THEN** a test checks that LiteLLM lists the `keyconnect` plugin, issues a claim for it, and that the claim decrypts with KeyConnect's derived key, and the update fails if not
 
+#### Scenario: Existing install keeps its stored LiteLLM credentials
+- **WHEN** an install from before the plugin is upgraded and LiteLLM gets `LITELLM_SALT_KEY` for the first time
+- **THEN** the salt key is set to the value of `LITELLM_MASTER_KEY` (LiteLLM's former encryption key), so LiteLLM still reads its stored deployments, and keyconnect-api receives only the derived key
+
 ### Requirement: Admin site opens in KeyConnect the first time
 The LiteLLM admin host's root `/` SHALL open LiteLLM in the KeyConnect workspace when the browser has no saved
 workspace choice, and SHALL keep LiteLLM's saved choice otherwise. AI Gateway SHALL stay available in the switcher.
