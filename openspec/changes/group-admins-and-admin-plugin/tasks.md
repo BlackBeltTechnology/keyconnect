@@ -94,14 +94,15 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 
 ## 10. Models page at scale, model details, connection settings (D28)
 
-- [ ] 10.1 Mock first (`mockups/admin-surfaces`, Models): provider sections with counts, groups and routes; Search,
+- [x] 10.1 Mock first (`mockups/admin-surfaces`, Models): provider sections with counts, groups and routes; Search,
   Provider and Group filters, "Showing N of M", collapsed past 30 models, dated versions folded; "Add short name" in the
   header, Models / Short names tabs, prices status line, short names on rows and in the drawer; model drawer (limits,
   prices, can do, served by, connection settings with "Set by KeyConnect"); route settings with write-only headers.
   Fixture: about 120 models across 6 providers, snapshots, one model and one route with settings. Verify: admin-mock
   e2e (entry points above the fold at 1440x900 and 375x812, search, folding, drawer, settings validation, header
   masking) in light, dark and phone; `score/score-models.cjs` gate + rubric at 375/768/1440 light and dark; the user's
-  approval recorded under "User sign-off".
+  approval recorded under "User sign-off". Done: approved 2026-12-18; admin-mock D28 21 passed, `score-models.cjs`
+  1188/1188 with the gate passing.
 - [ ] 10.2 API (test first): `GET /kc-plugin/api/models` returns makers, routes, model data from the served map, folded
   snapshots, short names, model and route settings (header names only); `PUT|DELETE /kc-plugin/api/model-settings/{id}`
   and `PUT|DELETE /kc-plugin/api/route-settings/{provider}` with the D28 bounds and header rules, values encrypted with
@@ -157,10 +158,13 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
   Models, Sharing had the same gaps); rule in ui-contract.md Invariants, checked by `expectPanelGaps` and
   `expectHealthRows` (tests/e2e/admin-invariants.ts) in the admin-mock, plugin-built and group-admin suites.
 
-- Models page at scale (D28, 10.1): mocked with the second note (short names and prices above the list), awaiting the
-  user's approval.
-- Person drawer roles (10.7): the Roles checkboxes are rejected; roles use the "Can also ask in" tag + / - row, realm
-  admin hides group admin. Mocked, awaiting approval.
+- Models page at scale (D28, 10.1), approved 2026-12-18: provider sections, search and filters, dated versions folded, short
+  names and the prices line above the list, model drawer, connection settings (model timeouts; route timeouts and
+  write-only headers on API-key routes). Deviations approved: headers per route only; reconcile puts the
+  KeyConnect-written `litellm_params` back (audited); a route save stores first and reconcile retries a failed write.
+- Person drawer roles (10.7), approved 2026-12-18: the Roles checkboxes are replaced by the "Can also ask in" tag + / - row,
+  realm admin hides group admin, last realm admin kept in the drawer. Fix at sign-off: both + buttons carry their text,
+  "Add group" and "Add role" (mock, e2e and scorer updated).
 
 ## Workflow follow-up
 

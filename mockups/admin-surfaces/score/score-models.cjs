@@ -66,9 +66,9 @@ const CHECKS = [
     p.evaluate(() => !/\bsk-[A-Za-z0-9-]{6,}/.test(document.documentElement.outerHTML) && [...document.querySelectorAll('input[type="password"]')].every((i) => !i.value) || "a secret is in the page")],
   ["tag-rows", "H4 consistency: \"Can also ask in\" and \"Roles\" are the same tag row, no role checkboxes", (p) =>
     p.evaluate(() => { const r = document.querySelector(".drawer .pd-rows"); return !r || (r.querySelectorAll(".tagset").length === 2 && !r.querySelector('input[type="checkbox"]')) || "rows differ or a checkbox is left"; })],
-  ["remove-names", "WCAG 4.1.2 name, role, value: each tag's button is named \"Remove <value>\", + is \"Add ...\"", (p) =>
+  ["remove-names", "WCAG 4.1.2 name, role, value: each tag's button is named \"Remove <value>\", + shows \"Add group\" / \"Add role\"", (p) =>
     p.evaluate(() => [...document.querySelectorAll(".tagset .tag")].every((t) => t.querySelector("button")?.getAttribute("aria-label") === `Remove ${t.textContent.trim()}`)
-      && [...document.querySelectorAll('.tagset [data-action="pdMenu"]')].every((b) => /^Add (role|group)$/.test(b.getAttribute("aria-label") || b.textContent.trim())) || "a tag button without its name")],
+      && [...document.querySelectorAll('.tagset [data-action="pdMenu"]')].every((b) => /^Add (role|group)$/.test(b.textContent.trim())) || "a tag button without its name or + without its text")],
   ["touch-44", "WCAG 2.5.5 target size (enhanced) on phones: tag buttons and menu items >= 44px", (p) =>
     p.evaluate(() => innerWidth >= 640 || [...document.querySelectorAll(".tagset button")].every((b) => { const r = b.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; }) || "a tag button under 44px")],
   ["aria-booleans", "WAI-ARIA: state attributes are true or false", (p) =>
