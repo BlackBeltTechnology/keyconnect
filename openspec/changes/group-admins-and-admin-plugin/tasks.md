@@ -132,8 +132,11 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
   (`js/plugin-admin.js` `tagSet`). Verify: admin-mock "roles:" tests (add, remove, realm admin hides group admin,
   keyboard, 44 px on phones, last admin) and `score-models.cjs` person drawer states; then the built plugin
   (`server/web/src/plugin/admin.js`, grant/revoke API unchanged) with the same tests in `plugin-built.spec.ts`.
-- [ ] 10.6 Docs: `docs/admins/plugin.md` Models (sections, search, drawer, connection settings, what is not editable),
+- [x] 10.6 Docs: `docs/admins/plugin.md` Models (sections, search, drawer, connection settings, what is not editable),
   AGENTS.md rows. Verify: `ops/docs-impact.py` exits 0, `tests/release/test_docs_site.py` passes.
+  Done: `docs/admins/plugin.md` Models rewritten, `docs/admins/litellm.md` reconcile row; `ops/docs-impact.py dba436a
+  --reviewed docs/admins/litellm.md` exits 0 (litellm.md edited), `test_docs_site.py` 4 passed. The docs-sync subagent
+  could not be spawned from this session (no subagent tool); its steps were run by hand.
 
 ## 7. Integration
 

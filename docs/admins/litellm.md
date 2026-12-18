@@ -71,6 +71,7 @@ LiteLLM admin site within 2 minutes before the change, the audit row names them;
 | A key deleted | Marked revoked; not recreated |
 | A key or team created outside KeyConnect | Blocked, audited, alert raised |
 | An account deployment deleted | Account marked "removed by admin"; its owner must reconnect it |
+| An account deployment's timeouts or extra headers edited | Restored to the route's settings from the plugin's [Models](plugin.md#models) page |
 
 ## LiteLLM documentation
 
