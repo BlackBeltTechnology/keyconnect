@@ -2,7 +2,7 @@
 import { html } from "./lib/html.js";
 import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, kv, segmented, emptyState } from "./components/ui.js";
 import { mount, render, openOverlay, refreshOverlay, closeOverlay, toast, themeButton, cycleTheme } from "./kit.js";
-import { ACCOUNTS, ASKS, AUDIT, INVITES, MODELS, PEOPLE, RULES, REALM_DEFAULT_ORDER, person } from "./data.js";
+import { ACCOUNTS, ASKS, AUDIT, INVITES, MODELS, PEOPLE, PROVIDERS, RULES, REALM_DEFAULT_ORDER, person } from "./data.js";
 import { KEY_INFO } from "./rank.js";
 import { accountCell, windowsCell, accountStatus, meterHead } from "./views.js";
 import { orderEditor, orderActions, orderSentence, orderPreview } from "./order-editor.js";
@@ -38,7 +38,7 @@ const dirty = () => JSON.stringify(S.order) !== JSON.stringify(savedOrder());
 
 // ---------------------------------------------------------------- shell (same structure as server/web app.js)
 const NAV_USER = [["Overview", "layout-dashboard"], ["Cost and tokens", "coins"], ["Performance", "bolt"], ["Reliability", "shield-check"], ["Accounts", "gauge"], ["People", "users"]];
-const NAV_GROUP = [["members", "Members", "users-group"], ["order", "Spare order", "arrows-exchange"], ["sharing", "Sharing", "share"], ["audit", "Audit", "history"]];
+const NAV_GROUP = [["members", "Members", "users-group"], ["accounts", "Group accounts", "plug"], ["order", "Spare order", "arrows-exchange"], ["sharing", "Sharing", "share"], ["audit", "Audit", "history"]];
 function shell(title, body) {
   const me = S.viewer === "ana" ? person("u-ana") : person("u-tomas");
   const isGA = S.viewer === "ana";
@@ -64,7 +64,7 @@ function shell(title, body) {
 const view = () => {
   if (S.viewer === "tomas") return shell("Overview", invitedPage());
   const [, title] = NAV_GROUP.find(([id]) => id === S.page);
-  return shell(title, { members: membersPage, order: orderPage, sharing: sharingPage, audit: auditPage }[S.page]());
+  return shell(title, { members: membersPage, accounts: groupAccountsPage, order: orderPage, sharing: sharingPage, audit: auditPage }[S.page]());
 };
 
 // ---------------------------------------------------------------- invited user's view
@@ -133,6 +133,61 @@ const addDialog = () => {
     <p>They join ${GROUP} when they sign up with this email and open the link. You see them as "Invited" until then.</p>
     ${alert({ tone: "info", body: "If the email doesn't arrive, copy the link below and send it yourself. It is shown once." })}
     <div class="copyable copy-wrap mt-2"><code tabindex="0" class="secret">https://keyconnect.northwind.dev/join/e/Rk2vXq8LmT0pZc4NwHy7sAb3</code>${button({ label: "Copy", size: "sm", action: "fakeCopy" })}</div>`,
+    foot: button({ label: "Done", variant: "primary", action: "close-overlay" }) });
+  return "";
+};
+
+// ---------------------------------------------------------------- group accounts (design D24, task 9.10)
+// Accounts owned by the group, not a person: only the group's spare tokens use them (limit 100% by default). Every
+// group admin keeps them signed in; members see them on Sharing but cannot change them. Each change saves on its own.
+const GA_ACCOUNTS = [
+  { id: "ga-1", name: "Team Claude", provider: "anthropic", plan: "Claude Max 20x", kind: "login", status: "needs_login", limit: 100, by: "u-ana", windows: [["5h", 0], ["7d", 41]] },
+  { id: "ga-2", name: "Team OpenAI key", provider: "openai", plan: "API key", kind: "key", status: "active", limit: 100, by: "u-ana", windows: [] },
+  { id: "ga-3", name: "DeepSeek for builds", provider: "deepseek", plan: "API key", kind: "key", status: "paused", limit: 60, by: "u-ben", windows: [] },
+];
+const SUBSCRIPTION = { anthropic: "Claude Max", chatgpt: "ChatGPT Plus or Pro", copilot: "GitHub Copilot", gemini: "Gemini" };
+const DEVICE_CODE = new Set(["copilot", "chatgpt"]); // providers with a device code; the others: paste the address
+const gaStatus = (a) => (a.status === "needs_login" ? badge("Needs sign-in", "warn", "alert-triangle") : a.status === "paused" ? badge("Paused", "", "player-pause") : quiet("Active"));
+function groupAccountsPage() {
+  const rows = [...GA_ACCOUNTS].sort((a, b) => (b.status === "needs_login") - (a.status === "needs_login"));
+  return html`<div class="page-head"><div><h1>Group accounts</h1><p>Accounts that belong to ${GROUP}, not to one person. Only ${GROUP}'s spare tokens use them, so anyone in ${GROUP} can use them up to the limit. Every group admin of ${GROUP} keeps them signed in.</p></div>
+    <div class="row">${button({ label: "Connect account", icon: "plus", variant: "primary", action: "gaConnect" })}</div></div>
+  ${panel({ flush: true, body: table({ caption: "Group accounts", columns: [
+    { label: "Account", render: (a) => html`<div class="cell-main"><span>${a.name}</span><small>${PROVIDERS[a.provider].name} · ${a.plan}</small></div>` },
+    { label: "Status", render: gaStatus },
+    { label: "Others stop at", align: "right", render: (a) => html`<label class="sr-only" for="ga-limit-${a.id}">Limit for ${a.name}</label><select class="select select-sm" id="ga-limit-${a.id}" data-change="gaLimit" data-id="${a.id}">${[10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((v) => html`<option value="${v}" ${v === a.limit ? "selected" : ""}>${v}%</option>`)}</select>` },
+    { label: "Managed by", render: (a) => html`<span class="text-sm">${person(a.by).name}</span>` },
+    { label: "Action", align: "right", render: (a) => html`<div class="row gap-1 wrap">
+      ${a.status === "needs_login" ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "gaRelogin", attrs: `data-id="${a.id}"` }) : ""}
+      ${button({ label: "Rename", size: "sm", variant: "ghost", action: "gaRename", attrs: `data-id="${a.id}"` })}
+      ${button({ label: a.status === "paused" ? "Resume" : "Pause", size: "sm", variant: "ghost", action: "gaPause", attrs: `data-id="${a.id}"` })}
+      ${button({ label: "Disconnect", size: "sm", variant: "ghost-danger", action: "gaDisconnect", attrs: `data-id="${a.id}"` })}</div>` },
+  ], rows }) })}
+  <p class="faint text-sm mt-3">A group account needing a new sign-in tells every group admin of ${GROUP}. The first one to sign in again fixes it for everyone; the group's other accounts keep working meanwhile.</p>`;
+}
+const gaDialog = () => {
+  const c = S.ga;
+  const foot = (primary) => html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${primary}`;
+  if (c.step === "pick") return modal({ title: `Connect an account for ${GROUP}`, body: html`<div class="stack">
+    ${field({ id: "ga-provider", label: "Provider", control: html`<select class="select" id="ga-provider" data-change="gaProvider">${[["openai", "OpenAI API key"], ["deepseek", "DeepSeek API key"], ["anthropic", "Claude Max (subscription login)"], ["chatgpt", "ChatGPT Plus or Pro (subscription login)"], ["copilot", "GitHub Copilot (subscription login)"]].map(([v, l]) => html`<option value="${v}" ${v === c.provider ? "selected" : ""}>${l}</option>`)}</select>` })}
+    ${field({ id: "ga-name", label: "Name", hint: "What members see, for example Team OpenAI key.", control: input({ id: "ga-name", value: c.name || "" }) })}
+    ${SUBSCRIPTION[c.provider] ? "" : field({ id: "ga-key", label: "API key", error: c.error, control: input({ id: "ga-key", type: "password", attrs: 'autocomplete="off"' }) })}</div>`,
+    foot: foot(button({ label: SUBSCRIPTION[c.provider] ? "Continue" : "Connect", variant: "primary", action: "gaNext" })) });
+  if (c.step === "terms") return modal({ title: `Use ${SUBSCRIPTION[c.provider]} for all of ${GROUP}?`, body: html`
+    ${alert({ tone: "warn", body: `A personal plan used by a whole group may break ${PROVIDERS[c.provider].name}'s terms and get the plan blocked.` })}
+    <p class="text-sm mt-2">Only continue if your company's agreement with ${PROVIDERS[c.provider].name} allows it.</p>`,
+    foot: foot(button({ label: "Continue", variant: "primary", action: "gaTermsOk" })) });
+  if (c.step === "device") return modal({ title: `Sign in to ${PROVIDERS[c.provider].name}`, body: html`
+    <p class="text-sm">Open the sign-in page in a new tab and enter this code. This page updates when you are done.</p>
+    <div class="copyable copy-wrap mt-2"><code tabindex="0" class="secret">KQ7M-4TZP</code>${button({ label: "Copy", size: "sm", action: "fakeCopy" })}</div>
+    <p class="mt-2">${button({ label: "Open the sign-in page", icon: "external-link", action: "gaLoginDone" })}</p>`,
+    foot: button({ label: "Cancel", variant: "ghost", action: "close-overlay" }) });
+  if (c.step === "paste") return modal({ title: `Sign in to ${PROVIDERS[c.provider].name}`, body: html`
+    <ol class="stack text-sm"><li>${button({ label: "Open the sign-in page", icon: "external-link", size: "sm", action: "inert" })} It opens in a new tab.</li>
+      <li>After you sign in, the browser shows an address that does not load. Copy it from the address bar.</li></ol>
+    ${field({ id: "ga-url", label: "Paste the address you end up on", error: c.error, control: input({ id: "ga-url", attrs: 'autocomplete="off" placeholder="http://localhost/callback?code=…"' }) })}`,
+    foot: foot(button({ label: "Connect", variant: "primary", action: "gaPasteOk" })) });
+  if (c.step === "done") return modal({ title: c.relogin ? `${c.name} is signed in again` : `${c.name} is connected`, body: html`<p>${GROUP}'s spare tokens can use it now, up to ${c.relogin ? "its limit" : "100%"}.</p>`,
     foot: button({ label: "Done", variant: "primary", action: "close-overlay" }) });
   return "";
 };
@@ -228,6 +283,31 @@ const actions = {
   discardOrder: () => { S.order = structuredClone(savedOrder()); S.orderUi.custom = false; render(); },
   saveOrder: () => { log("Spare order changed", GROUP, orderSentence(savedOrder()), orderSentence(S.order)); rules().spareOrder = structuredClone(S.order); render(); },
   defLimit: (el) => { const b = rules().defaultLimit; rules().defaultLimit = Number(el.value); log("Default limit changed", GROUP, `${b}%`, `${el.value}%`); render(); },
+  gaConnect: () => { S.ga = { step: "pick", provider: "openai" }; openOverlay(gaDialog); },
+  gaProvider: (el) => { S.ga.provider = el.value; S.ga.name = document.getElementById("ga-name").value; refreshOverlay(gaDialog); },
+  gaNext: () => {
+    const c = S.ga; c.name = document.getElementById("ga-name").value.trim() || (SUBSCRIPTION[c.provider] ? `Team ${PROVIDERS[c.provider].name}` : `Team ${PROVIDERS[c.provider].name} key`);
+    if (SUBSCRIPTION[c.provider]) { c.step = "terms"; return refreshOverlay(gaDialog); }
+    if (!document.getElementById("ga-key").value.trim()) { c.error = "Paste the API key"; return refreshOverlay(gaDialog); }
+    GA_ACCOUNTS.push({ id: `ga-${GA_ACCOUNTS.length + 1}`, name: c.name, provider: c.provider, plan: "API key", kind: "key", status: "active", limit: 100, by: "u-ana", windows: [] });
+    log("Group account connected", c.name, "", "limit 100%"); c.step = "done"; refreshOverlay(gaDialog); render();
+  },
+  gaTermsOk: () => { S.ga.step = DEVICE_CODE.has(S.ga.provider) ? "device" : "paste"; refreshOverlay(gaDialog); },
+  gaLoginDone: () => { const c = S.ga; if (c.relogin) { const a = GA_ACCOUNTS.find((x) => x.id === c.relogin); a.status = "active"; log("Group account signed in again", a.name, "needs sign-in", "active"); }
+    else { GA_ACCOUNTS.push({ id: `ga-${GA_ACCOUNTS.length + 1}`, name: c.name, provider: c.provider, plan: SUBSCRIPTION[c.provider], kind: "login", status: "active", limit: 100, by: "u-ana", windows: [] }); log("Group account connected", c.name, "", "limit 100%"); }
+    c.step = "done"; refreshOverlay(gaDialog); render(); },
+  gaPasteOk: () => { if (!document.getElementById("ga-url").value.trim()) { S.ga.error = "Paste the whole address from the address bar"; return refreshOverlay(gaDialog); } actions.gaLoginDone(); },
+  gaRelogin: (el) => { const a = GA_ACCOUNTS.find((x) => x.id === el.dataset.id); S.ga = { step: DEVICE_CODE.has(a.provider) ? "device" : "paste", provider: a.provider, name: a.name, relogin: a.id }; openOverlay(gaDialog); },
+  gaLimit: (el) => { const a = GA_ACCOUNTS.find((x) => x.id === el.dataset.id); log("Group account limit changed", a.name, `${a.limit}%`, `${el.value}%`); a.limit = Number(el.value); render(); },
+  gaPause: (el) => { const a = GA_ACCOUNTS.find((x) => x.id === el.dataset.id); const was = a.status; a.status = a.status === "paused" ? "active" : "paused"; log(a.status === "paused" ? "Group account paused" : "Group account resumed", a.name, was, a.status); render(); },
+  gaRename: (el) => { const a = GA_ACCOUNTS.find((x) => x.id === el.dataset.id); S.ga = { step: "rename", id: a.id };
+    openOverlay(() => modal({ title: `Rename ${a.name}`, body: field({ id: "ga-rename", label: "Name", control: input({ id: "ga-rename", value: a.name }) }),
+      foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Save name", variant: "primary", action: "gaRenameOk", attrs: `data-id="${a.id}"` })}` })); },
+  gaRenameOk: (el) => { const a = GA_ACCOUNTS.find((x) => x.id === el.dataset.id); const v = document.getElementById("ga-rename").value.trim(); if (v && v !== a.name) { log("Group account renamed", v, a.name, v); a.name = v; } closeOverlay(); },
+  gaDisconnect: (el) => { const a = GA_ACCOUNTS.find((x) => x.id === el.dataset.id);
+    openOverlay(() => modal({ title: `Disconnect ${a.name}?`, body: html`<p>${GROUP}'s spare tokens stop using it now. Conversations on it move to another account.</p>`,
+      foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Disconnect", variant: "danger", action: "gaDisconnectOk", attrs: `data-id="${a.id}"` })}` })); },
+  gaDisconnectOk: (el) => { const i = GA_ACCOUNTS.findIndex((x) => x.id === el.dataset.id); log("Group account disconnected", GA_ACCOUNTS[i].name, "connected", "disconnected"); GA_ACCOUNTS.splice(i, 1); closeOverlay(); },
   acceptInvite: () => { const i = INVITES.find((x) => x.id === "inv-1"); i.status = "accepted"; person("u-tomas").askOnly.push(GROUP); render(); },
   declineInvite: () => { INVITES.find((x) => x.id === "inv-1").status = "declined"; render(); },
 };
