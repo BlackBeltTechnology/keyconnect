@@ -170,6 +170,24 @@ class ApiKey(Base):
     )
 
 
+class DeviceGrant(Base):
+    """Device sign-in for tools (pi `/login keyconnect`, group-admins-and-admin-plugin D23): one pending approval.
+    Only HMACs of the device code (the tool's secret) and the user code (typed on `/device`) are kept; 10 minutes,
+    single use (`pending` -> `approved`|`denied` -> `used` when the key is handed to the tool)."""
+
+    __tablename__ = "device_grants"
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    device_code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    client: Mapped[str] = mapped_column(String(32))  # "pi"
+    device_name: Mapped[str] = mapped_column(String(64))  # "work-laptop"
+    ip: Mapped[str] = mapped_column(String(64))  # where the sign-in started, shown on the approval page
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|approved|denied|used
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))  # who approved
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+
+
 class LitellmWriteLog(Base):
     """Every write KeyConnect makes to LiteLLM (desired state, admin edit/delete detection)."""
 
