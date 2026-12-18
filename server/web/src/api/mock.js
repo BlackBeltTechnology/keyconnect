@@ -1,6 +1,8 @@
 // Mock keyconnect-api for vitest and for Playwright route interception while the /api/web/* handlers are
 // 501 stubs. Shapes follow server/api/openapi.json (response models in routes/web/*.py, kpi.py, releases.py).
 // createMock(overrides) returns a stateful handler; `overrides` replaces whole responses by key.
+import { groupState, handleGroup } from "./mock-group.js";
+
 const RANGES = { "1h": [60, 60], "24h": [96, 900], "7d": [168, 3600], "30d": [30, 86400] };
 const END = Date.UTC(2025, 10, 17, 12, 0, 0) / 1000;
 
@@ -113,6 +115,8 @@ export function createMock(overrides = {}) {
       { id: "k-3", name: "old-desktop", prefix: "sk-kc-a0Lm", status: "revoked", models: "All models of your group", created_at: iso(90000), last_used_at: iso(20000) },
     ],
     calls: [],
+    group: groupState(overrides),
+    signedOut: !!overrides.signedOut, // the join page opened without a session: /api/web/me answers 401
   };
   const pick = (key, q, fallback) => {
     const o = overrides[key];
@@ -124,7 +128,11 @@ export function createMock(overrides = {}) {
     const q = Object.fromEntries(u.searchParams);
     const p = u.pathname;
     state.calls.push(`${method} ${p}${u.search}`);
-    if (method === "GET" && p === "/api/web/me") return pick("me", q, () => json(200, state.me));
+    if (method === "GET" && p === "/api/web/me") return state.signedOut ? err(401, "keyconnect_unauthenticated", "Please sign in") : pick("me", q, () => json(200, state.me));
+    const route = overrides[`${method} ${p}`]; // e.g. "PUT /api/web/group/settings": (body, state) => {status, body}
+    if (typeof route === "function") { const r = route(body, state); if (r) return r; }
+    const g = handleGroup(state.group, state.signedOut ? null : state.me, method, p, body);
+    if (g !== undefined) return g;
     if (method === "GET" && p === "/api/web/devices") return json(200, state.devices);
     if (method === "DELETE" && p.startsWith("/api/web/devices/")) {
       const id = decodeURIComponent(p.split("/").pop());

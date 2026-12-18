@@ -22,6 +22,7 @@ class Target:
     group_id: str
     group_name: str
     object_id: uuid.UUID
+    inviter: str  # user id of who made the link or invite
     email: str | None = None  # personal links: the invited email
 
 
@@ -29,18 +30,24 @@ async def target(session: AsyncSession, h: str, now: datetime) -> Target | None:
     """By token hash (the held join of a signed-out visitor keeps only the hash)."""
     found = await links.find(session, h, now)
     if found is not None:
-        return Target("link", found.group_id, found.group_name, found.link_id)
+        return Target("link", found.group_id, found.group_name, found.link_id, found.created_by)
     personal = await invites.find_personal(session, h, now)
     if personal is not None:
         inv, name = personal
-        return Target("personal", inv.group_id, name, inv.id, inv.invitee_email)
+        return Target("personal", inv.group_id, name, inv.id, inv.inviter_id, inv.invitee_email)
     return None
 
 
 async def describe(session: AsyncSession, t: Target, user_id: str | None) -> dict[str, Any]:
     """What the join page shows: the group, and for a signed-in user whether they are in it already and (personal
     links) whether their verified email matches."""
-    out: dict[str, Any] = {"group": t.group_name, "kind": t.kind, "signed_in": user_id is not None}
+    by = await session.get(User, t.inviter)
+    out: dict[str, Any] = {
+        "group": t.group_name,
+        "kind": t.kind,
+        "inviter": by.display_name if by else "",
+        "signed_in": user_id is not None,
+    }
     if user_id is not None:
         out["already_member"] = await session.get(Membership, (user_id, t.group_id)) is not None
         if t.kind == "personal":

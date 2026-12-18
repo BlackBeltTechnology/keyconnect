@@ -214,6 +214,7 @@ class Found:
     link_id: uuid.UUID
     group_id: str
     group_name: str
+    created_by: str
 
 
 async def find(session: AsyncSession, h: str, now: datetime) -> Found | None:
@@ -226,7 +227,7 @@ async def find(session: AsyncSession, h: str, now: datetime) -> Found | None:
     row = (await session.execute(q)).first()
     if row is None or status_of(row[0], now) != "live":
         return None
-    return Found(row[0].id, row[0].group_id, row[1])
+    return Found(row[0].id, row[0].group_id, row[1], row[0].created_by)
 
 
 def claim(link_id: uuid.UUID, now: datetime):  # type: ignore[no-untyped-def]

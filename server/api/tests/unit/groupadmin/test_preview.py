@@ -124,4 +124,5 @@ async def test_preview_options(client, ga, db, redis):
     await _world(db, redis)
     body = (await client.get("/api/web/group/preview-options", headers=ga.as_user("ana"))).json()
     assert body["models"] == [MODEL]
-    assert {"user_id": "bob", "name": "Bob Lee"} in body["people"]
+    assert {"user_id": "bob", "name": "Bob Lee", "shares": []} in body["people"]
+    assert {"user_id": "derek", "name": "Derek Hale", "shares": ["Derek's Claude Max"]} in body["people"]
