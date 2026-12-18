@@ -10,6 +10,11 @@
     location.replace("/ui/");
     return;
   }
+  // A claim LiteLLM posts before the page module has loaded is kept for it (same check as app.js).
+  addEventListener("message", (e) => {
+    if (e.source === window.parent && e.origin === location.origin && e.data && e.data.type === "litellm-auth"
+      && typeof e.data.session_claim === "string") window.__kcClaim = e.data.session_claim;
+  });
   const root = document.documentElement;
   const themeOf = () => {
     try {

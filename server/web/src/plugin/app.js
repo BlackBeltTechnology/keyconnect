@@ -4,7 +4,7 @@
 // it is accepted only from the parent window on our own origin and exchanged for a plugin session.
 import { html } from "../lib/html.js";
 import { duration } from "../lib/format.js";
-import { icon, button, badge, panel, table, field, input, modal, drawer, kv, avatar, alert, emptyState, select } from "../components/ui.js";
+import { icon, button, badge, panel, table, field, input, modal, drawer, kv, avatar, alert, emptyState, select, setSprite } from "../components/ui.js";
 import { mount, render, openOverlay, closeOverlay, toast } from "./kit.js";
 import { api, onSessionLost } from "./api.js";
 import * as store from "./store.js";
@@ -14,6 +14,7 @@ import { KEY_INFO, ALL_KEYS, binding, windowsCell, accountStatus, orderSentence 
 import { keysPage, pageActions } from "./pages.js";
 import { modelsPage, peoplePage, requestsPage, healthPage, adminActions, providerHead } from "./admin.js";
 
+setSprite("/kc-plugin/vendor/icons.svg");
 const NAV = [
   ["Setup", [["groups", "Groups", "users-group"], ["models", "Models", "list-details"], ["pool", "Accounts and providers", "server"]]],
   ["People and access", [["people", "People", "users"], ["keys", "Keys", "key"]]],
@@ -38,11 +39,11 @@ async function boot(claim) {
   }
   render();
 }
-window.addEventListener("message", (e) => {
-  if (e.source !== window.parent || e.origin !== location.origin) return; // admin-plugin "Plugin accepts messages only from LiteLLM"
-  if (e.data?.type !== "litellm-auth" || typeof e.data.session_claim !== "string") return;
-  boot(e.data.session_claim);
-});
+// plugin-boot.js (classic script, runs first) keeps a claim that arrives before this module loads; both apply the same
+// check: only our parent window on our own origin (admin-plugin "Plugin accepts messages only from LiteLLM").
+const claimOf = (e) => (e.source === window.parent && e.origin === location.origin && e.data?.type === "litellm-auth"
+  && typeof e.data.session_claim === "string" ? e.data.session_claim : null);
+window.addEventListener("message", (e) => { const c = claimOf(e); if (c) boot(c); });
 onSessionLost(() => { if (window.parent !== window) location.reload(); }); // LiteLLM posts a fresh claim on load
 
 
@@ -336,3 +337,4 @@ const fromHash = () => { const t = location.hash.slice(1); if (t && t !== S.tab 
 addEventListener("hashchange", fromHash);
 fromHash();
 if (S.auth.state === "standalone") boot(null); // outside LiteLLM: only useful with an existing plugin session (tests)
+else if (window.__kcClaim) boot(window.__kcClaim);
