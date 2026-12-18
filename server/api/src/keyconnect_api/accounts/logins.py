@@ -773,7 +773,7 @@ async def connect_api_key(
                     budget=budget,
                     extra=extra,
                     initial=initial,
-                    label=await naming.free(session, owner, name or d.name, group_id),
+                    label=await naming.free(session, owner, name or (f"{d.name} (shared)" if shared_all else d.name), group_id),
                 )
             except LiteLLMError as e:
                 raise _bad("The gateway did not accept the account. Try again.", 503, Code.UNAVAILABLE) from e
