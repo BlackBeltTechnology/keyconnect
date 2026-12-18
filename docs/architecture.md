@@ -212,6 +212,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCLOAK_GATE_CLIENT_SECRET` | secret | |
 | `KEYCLOAK_SESSIONS_CLIENT_ID` | `kc-sessions` | Service account deleting revoked desktop offline sessions (WP-websec) |
 | `KEYCLOAK_SESSIONS_CLIENT_SECRET` | secret | |
+| `KC_PLUGIN_AUTH_KEY` | secret | Derived plugin claim key, `urlsafe_b64(HMAC-SHA256(LITELLM_SALT_KEY, "keyconnect"))`; keyconnect-api never gets the salt key |
 | `KEYCONNECT_SESSION_SECRET` | secret | Session id and CSRF HMAC |
 | `KEYCONNECT_DOWNLOAD_URL_SECRET` | secret | Signed installer URLs |
 | `KEYCONNECT_HSTS_PRELOAD` | `false` | HSTS preload (operator choice) |
@@ -220,6 +221,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_RATELIMIT_SIGNIN_PER_MIN` | `10` | Per IP |
 | `KEYCONNECT_RATELIMIT_API_PER_MIN` | `120` | Per user |
 | `KEYCONNECT_RATELIMIT_KEYS_PER_HOUR` | `10` | Per user |
+| `KEYCONNECT_RATELIMIT_PLUGIN_WRITES_PER_MIN` | `60` | KeyConnect plugin writes per realm admin |
 | `KEYCONNECT_RATELIMIT_KEY_PER_MIN` | `120` | Per API key: `/v1/models*` + count_tokens |
 | `KEYCONNECT_RATELIMIT_KEY_IP_PER_MIN` | `1200` | Per IP: `/v1/models*` + count_tokens |
 | `KEYCONNECT_RATELIMIT_KEY_FAIL_PER_MIN` | `30` | Per IP: unknown API keys looked up |

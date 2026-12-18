@@ -742,6 +742,20 @@
         "title": "Body_backchannel_logout_api_keycloak_backchannel_logout_post",
         "type": "object"
       },
+      "ClaimBody": {
+        "additionalProperties": false,
+        "properties": {
+          "session_claim": {
+            "title": "Session Claim",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_claim"
+        ],
+        "title": "ClaimBody",
+        "type": "object"
+      },
       "ConnectField": {
         "properties": {
           "hint": {
@@ -1378,6 +1392,24 @@
           "name"
         ],
         "title": "Group",
+        "type": "object"
+      },
+      "GroupRef": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "GroupRef",
         "type": "object"
       },
       "Health": {
@@ -2355,6 +2387,20 @@
         "title": "ModelPerf",
         "type": "object"
       },
+      "NewGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "NewGroup",
+        "type": "object"
+      },
       "NotificationPrefs": {
         "additionalProperties": false,
         "properties": {
@@ -2945,6 +2991,35 @@
           "last_sign_in"
         ],
         "title": "PersonUsage",
+        "type": "object"
+      },
+      "PluginMe": {
+        "properties": {
+          "csrf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csrf"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "title": "PluginMe",
         "type": "object"
       },
       "Point": {
@@ -6548,6 +6623,194 @@
         "summary": "Model Cost Map",
         "tags": [
           "models"
+        ]
+      }
+    },
+    "/kc-plugin/api/groups": {
+      "post": {
+        "operationId": "create_group_kc_plugin_api_groups_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewGroup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupRef"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Create Group",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/me": {
+      "get": {
+        "operationId": "me_kc_plugin_api_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginMe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Me",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/plugin-auth": {
+      "post": {
+        "description": "Exchange LiteLLM's 30-second claim for a plugin session (D8). The CSRF token is in the body only.",
+        "operationId": "plugin_auth_kc_plugin_api_plugin_auth_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginMe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Plugin Auth",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/plugin-manifest": {
+      "get": {
+        "description": "LiteLLM's plugin contract (`GET /api/plugin-manifest`); served on the LiteLLM admin host only.",
+        "operationId": "plugin_manifest_kc_plugin_api_plugin_manifest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Plugin Manifest Kc Plugin Api Plugin Manifest Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Plugin Manifest",
+        "tags": [
+          "plugin"
         ]
       }
     },

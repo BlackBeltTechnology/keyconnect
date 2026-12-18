@@ -37,6 +37,7 @@ WINDOWS = {
     "keyfail": 60,
     "logins": 600,
     "streamcheck": 60,
+    "plugin": 60,
 }
 STREAM_CHECK_PER_MIN = 6  # public edge stream check per client IP (fixed: it carries nothing)
 Net = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -130,6 +131,7 @@ def limit_for(s: Settings, bucket: str) -> int:
         "keyfail": s.ratelimit_key_fail_per_min,
         "logins": s.ratelimit_logins_per_10min,
         "streamcheck": STREAM_CHECK_PER_MIN,
+        "plugin": s.ratelimit_plugin_writes_per_min,
     }[bucket]
 
 
