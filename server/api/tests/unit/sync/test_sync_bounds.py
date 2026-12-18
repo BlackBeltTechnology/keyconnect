@@ -118,3 +118,35 @@ async def test_unchanged_or_invalid_rules_do_not_clamp(svc, sessions, world, mon
     assert calls == []
     await svc.set_rules(ROOT, "G1", _rules(60))
     assert calls == ["G1"]
+
+
+async def test_rules_write_clamps_and_mirrors_before_the_answer_without_litellm(
+    svc, sessions, redis, world, fake_litellm
+):
+    """8.15 (rules effects without the Keycloak sync): lowering highestLimit 80 -> 60 clamps a 75% share to 60 and
+    the effective rules with the spare order are in redis-kc when `set_rules` returns, even with LiteLLM down."""
+    import json
+
+    aid, _ = world
+    fake_litellm.fail["/team/list"] = 503
+    fake_litellm.fail["/team/new"] = 503
+    order = [{"key": "headroom", "dir": "desc"}]
+    await svc.set_rules(ROOT, "G1", {**_rules(60), "spareOrder": order})
+    async with sessions() as s:
+        assert (await s.get(Account, aid)).limit_pct == 60
+    mirrored = json.loads(await redis.get(keys.group_rules(group_id="G1")))
+    assert mirrored["highestLimit"] == 60 and mirrored["spareOrder"] == order
+    assert await redis.hget(keys.account(account_id=str(aid)), "limit_pct") == "60"
+
+
+async def test_rules_write_with_a_stale_compare_token_is_refused(svc, sessions, world):
+    """D6: read-modify-write with a compare token; the second save gets 409 and the stored rules stay."""
+    from keyconnect_api.identity.membership import rules_token
+
+    current = await svc.get_rules("G1")
+    token = rules_token(current)
+    await svc.set_rules(ROOT, "G1", {**current, "defaultLimit": 40}, expected=token)
+    with pytest.raises(KeyConnectError) as e:
+        await svc.set_rules(ROOT, "G1", {**current, "defaultLimit": 30}, expected=token)
+    assert e.value.status == 409 and e.value.message == "Changed by someone else, reload"
+    assert (await svc.get_rules("G1"))["defaultLimit"] == 40

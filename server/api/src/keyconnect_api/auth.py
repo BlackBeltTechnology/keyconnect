@@ -94,6 +94,17 @@ async def web_principal(request: Request) -> Principal:
     return who
 
 
+async def web_principal_optional(request: Request) -> Principal | None:
+    """Public pages that also serve signed-in users (the join page): the web principal, or None without a valid
+    session (an invalid, ended or suspended one counts as signed out)."""
+    if not request.cookies.get(sessions.SESSION_COOKIE):
+        return None
+    try:
+        return await web_principal(request)
+    except KeyConnectError:
+        return None
+
+
 async def web_csrf(request: Request) -> None:
     """State-changing `/api/web/*` calls: `X-CSRF-Token` must match the session (derived from its id)."""
     sid = request.cookies.get(sessions.SESSION_COOKIE)
@@ -159,4 +170,5 @@ def app_update_required(min_app_version: str, origin: str) -> KeyConnectError:
 
 
 WebUser = Annotated[Principal, Depends(web_principal)]
+MaybeWebUser = Annotated[Principal | None, Depends(web_principal_optional)]
 AppUser = Annotated[Principal, Depends(app_principal)]

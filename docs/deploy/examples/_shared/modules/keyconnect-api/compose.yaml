@@ -28,6 +28,15 @@ services:
       KEYCONNECT_CHAT_FAMILIES_FILE: ${KEYCONNECT_CHAT_FAMILIES_FILE:-/usr/share/keyconnect/chat-completions-families.json}
       KEYCONNECT_ALERT_WEBHOOK_URL: ${KEYCONNECT_ALERT_WEBHOOK_URL:-}
       LITELLM_SPEND_DATABASE_URL: ${LITELLM_SPEND_DATABASE_URL:-}
+      # the install's one mail server (realm-sync gives Keycloak the same values): invites from group admins
+      KEYCLOAK_SMTP_HOST: ${KEYCLOAK_SMTP_HOST:-}
+      KEYCLOAK_SMTP_PORT: ${KEYCLOAK_SMTP_PORT:-587}
+      KEYCLOAK_SMTP_FROM: ${KEYCLOAK_SMTP_FROM:-}
+      KEYCLOAK_SMTP_AUTH: ${KEYCLOAK_SMTP_AUTH:-false}
+      KEYCLOAK_SMTP_USER: ${KEYCLOAK_SMTP_USER:-}
+      KEYCLOAK_SMTP_PASSWORD: ${KEYCLOAK_SMTP_PASSWORD:-}
+      KEYCLOAK_SMTP_STARTTLS: ${KEYCLOAK_SMTP_STARTTLS:-true}
+      KEYCLOAK_SMTP_SSL: ${KEYCLOAK_SMTP_SSL:-false}
     healthcheck:  # the image's test; production timing
       interval: 10s
       timeout: 5s
