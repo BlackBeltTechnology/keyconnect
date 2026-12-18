@@ -12,6 +12,10 @@
   Users disabled before the upgrade become suspended.
 - **BREAKING** The Keycloak admin host (`kcadmin.<domain>`, `KEYCONNECT_KC_ADMIN_HOST`), the `keyconnect-events`
   event listener, the 5-minute Keycloak sync and the `kc-sync` service account are removed; two hosts remain.
+- feat(group-admins): group admins run their own group in the web client ("My group": members, invites, invite
+  links, spare order, sharing, audit); realm admins work in the KeyConnect plugin inside LiteLLM. Ships in the same
+  release as the membership change above: neither is released alone (the plugin pages replace Keycloak's people
+  management).
 - Rollback: restore the backup the upgrade took (all three databases), then run 0.4; changes made after the
   upgrade are lost. See docs/deploy.md, "Upgrading to the release that makes KeyConnect the owner of people and
   groups".

@@ -463,3 +463,8 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
 .text-warn { color: var(--warn-text, var(--warn)); font-weight: var(--weight-medium); }
 @media (prefers-reduced-motion: reduce) { .prov-chev { transition: none; } }
 @media (max-width: 720px) { .prov-head { grid-template-areas: "t" "s" "a"; grid-template-columns: minmax(0, 1fr); } .prov-actions { justify-self: start; margin-top: var(--space-2); } }
+/* Group accounts: actions right-aligned in a fixed order, so Rename, Pause and Disconnect sit at the same x in every
+   row whether or not "Sign in again" (left of them) is shown (user review of the 9.10 mock). */
+.ga-actions { justify-content: flex-end; }
+.ga-actions .ga-slot { visibility: hidden; } /* the primary action's slot is kept in every row */
+.ga-actions [data-action="gaPause"] { min-width: 5.5rem; justify-content: center; } /* Pause and Resume: one width */

@@ -186,13 +186,15 @@ async def finish_login(
 
 
 @router.get("/api/web/auth/login", response_class=RedirectResponse)
-async def login(request: Request, return_to: str = "/metrics") -> RedirectResponse:
-    """302 to Keycloak (Authorization Code + PKCE); `return_to` must be a same-site path."""
+async def login(request: Request, return_to: str = "/metrics", create: bool = False) -> RedirectResponse:
+    """302 to Keycloak (Authorization Code + PKCE); `return_to` must be a same-site path. `create`: Keycloak's
+    sign-up page instead of the sign-in form (`prompt=create`; the join page's "Create an account")."""
     rt = runtime.get()
     await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
     s = rt.settings
+    extra = {"prompt": "create"} if create else {}
     return await start_login(
-        request, "web", s.web_client_id, f"{s.origin}/api/web/auth/callback", safe_return(return_to)
+        request, "web", s.web_client_id, f"{s.origin}/api/web/auth/callback", safe_return(return_to), **extra
     )
 
 

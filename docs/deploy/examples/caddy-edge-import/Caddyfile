@@ -19,7 +19,7 @@
 		format filter {
 			wrap json
 			fields {
-				request>uri regexp \?.*$ ?[redacted]
+				request>uri regexp (\?).*$|^(/join/|/api/web/invite-links/)[A-Za-z0-9_-]{40,} ${1}${2}[redacted]
 				request>headers>Authorization delete
 				request>headers>Proxy-Authorization delete
 				request>headers>Cookie delete

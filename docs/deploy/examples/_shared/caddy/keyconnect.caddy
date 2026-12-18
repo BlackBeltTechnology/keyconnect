@@ -40,7 +40,8 @@
 # TCP peer unless the request comes from a trusted proxy; Caddy replaces any client-sent X-Forwarded-For otherwise.
 
 (keyconnect_log_fields) {
-	request>uri regexp \?.*$ ?[redacted]
+	# the query, and join tokens in the path (`/join/<token>`, `/api/web/invite-links/<token>`; link ids are shorter)
+	request>uri regexp (\?).*$|^(/join/|/api/web/invite-links/)[A-Za-z0-9_-]{40,} ${1}${2}[redacted]
 	request>headers>Authorization delete
 	request>headers>Proxy-Authorization delete
 	request>headers>Cookie delete

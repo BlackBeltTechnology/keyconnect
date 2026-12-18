@@ -21,7 +21,7 @@ export const signIn = () => {
 /** Full-page navigation (indirection so tests can observe it; jsdom cannot navigate). */
 export const browser = { leaving: false, go: (url) => location.assign(url) };
 
-export async function request(method, path, { params, body, signal } = {}) {
+export async function request(method, path, { params, body, signal, anonymous = false } = {}) {
   const qs = params ? new URLSearchParams(Object.entries(params).filter(([, v]) => v != null)).toString() : "";
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -30,7 +30,7 @@ export async function request(method, path, { params, body, signal } = {}) {
     method, headers, signal, credentials: "same-origin", cache: "no-store",
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (res.status === 401) { signIn(); throw new ApiError(401, null); }
+  if (res.status === 401) { if (!anonymous) signIn(); throw new ApiError(401, null); } // anonymous: the join page signs in itself
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null));
   return res.status === 204 ? null : res.json();
 }
@@ -54,4 +54,30 @@ export const api = {
   kpi: (tab, query, signal) => get(`/api/web/kpi/${tab}`, { params: query, signal }),
   modelInsight: (signal) => get("/api/web/kpi/model-insight", { signal }),
   logout: () => request("POST", "/api/web/auth/logout"),
+  /** The join page: the user if signed in, else null (no sign-in redirect). */
+  meMaybe: () => request("GET", "/api/web/me", { anonymous: true }).catch((e) => { if (e.status === 401) return null; throw e; }),
+  // invitations (web-frontend "Invitations on the home page")
+  invites: () => get("/api/web/invites"),
+  acceptInvite: (id) => request("POST", `/api/web/invites/${encodeURIComponent(id)}/accept`),
+  declineInvite: (id) => request("POST", `/api/web/invites/${encodeURIComponent(id)}/decline`),
+  // group admins ("My group"; group-administration)
+  group: (signal) => get("/api/web/group", { signal }),
+  groupSettings: (body) => request("PUT", "/api/web/group/settings", { body }),
+  groupMembers: (signal) => get("/api/web/group/members", { signal }),
+  groupLookup: (email) => request("POST", "/api/web/group/lookup", { body: { email } }),
+  groupAddPerson: (email) => request("POST", "/api/web/group/people", { body: { email } }),
+  groupInvite: (email) => request("POST", "/api/web/group/invites", { body: { email } }),
+  groupWithdraw: (id) => request("DELETE", `/api/web/group/invites/${encodeURIComponent(id)}`),
+  groupRemove: (userId) => request("DELETE", `/api/web/group/members/${encodeURIComponent(userId)}`),
+  groupSharing: (signal) => get("/api/web/group/sharing", { signal }),
+  groupAudit: (signal) => get("/api/web/group/audit", { signal }),
+  previewOptions: (signal) => get("/api/web/group/preview-options", { signal }),
+  preview: (body, signal) => request("POST", "/api/web/group/preview", { body, signal }),
+  // invite links (admin side) and the join page
+  inviteLinks: (signal) => get("/api/web/invite-links", { signal }),
+  createLink: (lifetime, max_uses) => request("POST", "/api/web/invite-links", { body: { lifetime, max_uses } }),
+  revokeLink: (id) => request("DELETE", `/api/web/invite-links/${encodeURIComponent(id)}`),
+  joinInfo: (token) => request("GET", token ? `/api/web/invite-links/${encodeURIComponent(token)}` : "/api/web/invite-links/held", { anonymous: true }),
+  joinHold: (token) => request("POST", `/api/web/invite-links/${encodeURIComponent(token)}/hold`, { anonymous: true }),
+  joinAccept: (token) => request("POST", token ? `/api/web/invite-links/${encodeURIComponent(token)}/accept` : "/api/web/invite-links/held/accept"),
 };

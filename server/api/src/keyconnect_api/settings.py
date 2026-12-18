@@ -129,6 +129,27 @@ class Settings:
     ratelimit_logins_per_10min: int = _v(
         "KEYCONNECT_RATELIMIT_LOGINS_PER_10MIN", 10000, "Sign-in starts (10-minute login records) per 10 min, all IPs."
     )
+    # ---- mail: the install's one mail server, shared with Keycloak (realm-sync applies the same values there)
+    smtp_host: str = _v("KEYCLOAK_SMTP_HOST", "", "SMTP server; empty = KeyConnect sends no mail.")
+    smtp_port: int = _v("KEYCLOAK_SMTP_PORT", 587, "SMTP port.")
+    smtp_from: str = _v("KEYCLOAK_SMTP_FROM", "", "Sender address; empty = KeyConnect sends no mail.")
+    smtp_auth: bool = _v("KEYCLOAK_SMTP_AUTH", False, "SMTP authentication with the user and password.")
+    smtp_user: str = _v("KEYCLOAK_SMTP_USER", "", "SMTP user.")
+    smtp_password: str | None = _s("KEYCLOAK_SMTP_PASSWORD", "SMTP password.")
+    smtp_starttls: bool = _v("KEYCLOAK_SMTP_STARTTLS", True, "STARTTLS on the SMTP connection.")
+    smtp_ssl: bool = _v("KEYCLOAK_SMTP_SSL", False, "Implicit TLS (SMTPS) instead of STARTTLS.")
+    # ---- group admins (group-admins-and-admin-plugin)
+    ratelimit_group_invites_per_hour: int = _v(
+        "KEYCONNECT_RATELIMIT_GROUP_INVITES_PER_HOUR",
+        20,
+        "New users, invites and invite links per hour per group admin.",
+    )
+    ratelimit_group_writes_per_hour: int = _v(
+        "KEYCONNECT_RATELIMIT_GROUP_WRITES_PER_HOUR", 60, "Other group-admin writes per hour per group admin."
+    )
+    ratelimit_join_per_min: int = _v(
+        "KEYCONNECT_RATELIMIT_JOIN_PER_MIN", 30, "Join page lookups and accepts per minute per client IP and per user."
+    )
     # ---- accounts (WP-accounts)
     encryption_key: str | None = _s(
         "KEYCONNECT_ENCRYPTION_KEY", "Current AES-256-GCM key `<key_id>:<base64 32 bytes>` for token blobs."

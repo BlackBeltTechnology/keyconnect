@@ -21,6 +21,11 @@ _PATTERNS = [
     (re.compile(r"\bya29\.[\w.-]+"), REDACTED),
     (re.compile(r"\btid=[^\s\"',}]+"), "tid=" + REDACTED),
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@]+@"), r"\1" + REDACTED + "@"),  # URL user:password@
+    # join tokens in paths (group-administration "Invite link tokens are secrets"); link ids (uuids) stay readable
+    (
+        re.compile(r"(/join/|/api/web/invite-links/)(?![0-9a-fA-F]{8}-[0-9a-fA-F]{4}-)[A-Za-z0-9_-]{16,}"),
+        r"\1" + REDACTED,
+    ),
     (
         re.compile(
             r"(?i)\b((?:access_token|refresh_token|id_token|logout_token|client_secret|code_verifier|code|state|nonce"

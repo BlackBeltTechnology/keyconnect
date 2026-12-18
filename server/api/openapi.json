@@ -543,6 +543,20 @@
         "title": "AskCreate",
         "type": "object"
       },
+      "AskOnlyInvite": {
+        "properties": {
+          "invite_id": {
+            "format": "uuid",
+            "title": "Invite Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invite_id"
+        ],
+        "title": "AskOnlyInvite",
+        "type": "object"
+      },
       "AskOut": {
         "properties": {
           "account_id": {
@@ -1320,6 +1334,64 @@
         "title": "Downloads",
         "type": "object"
       },
+      "EmailBody": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 320,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "EmailBody",
+        "type": "object"
+      },
+      "EmailInvite": {
+        "properties": {
+          "emailed": {
+            "title": "Emailed",
+            "type": "boolean"
+          },
+          "invite_id": {
+            "format": "uuid",
+            "title": "Invite Id",
+            "type": "string"
+          },
+          "join_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Join Url"
+          }
+        },
+        "required": [
+          "invite_id",
+          "emailed",
+          "join_url"
+        ],
+        "title": "EmailInvite",
+        "type": "object"
+      },
       "ErrorDetail": {
         "properties": {
           "code": {
@@ -1703,6 +1775,56 @@
         "title": "GroupRow",
         "type": "object"
       },
+      "GroupSettings": {
+        "properties": {
+          "default_order": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Default Order",
+            "type": "array"
+          },
+          "group": {
+            "$ref": "#/components/schemas/Group"
+          },
+          "invite_link_lifetimes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Invite Link Lifetimes",
+            "type": "array"
+          },
+          "invite_link_max_days": {
+            "title": "Invite Link Max Days",
+            "type": "integer"
+          },
+          "mail": {
+            "title": "Mail",
+            "type": "boolean"
+          },
+          "rules": {
+            "additionalProperties": true,
+            "title": "Rules",
+            "type": "object"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "rules",
+          "token",
+          "default_order",
+          "invite_link_max_days",
+          "invite_link_lifetimes",
+          "mail"
+        ],
+        "title": "GroupSettings",
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "status": {
@@ -1714,6 +1836,24 @@
           "status"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "Held": {
+        "properties": {
+          "login": {
+            "title": "Login",
+            "type": "string"
+          },
+          "signup": {
+            "title": "Signup",
+            "type": "string"
+          }
+        },
+        "required": [
+          "login",
+          "signup"
+        ],
+        "title": "Held",
         "type": "object"
       },
       "HomeBody": {
@@ -1904,6 +2044,206 @@
         "title": "Installer",
         "type": "object"
       },
+      "InvitationCard": {
+        "properties": {
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "group": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Group",
+            "type": "object"
+          },
+          "home_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Group"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "inviter": {
+            "title": "Inviter",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "group",
+          "inviter",
+          "home_group",
+          "expires_at"
+        ],
+        "title": "InvitationCard",
+        "type": "object"
+      },
+      "InviteOut": {
+        "properties": {
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "home_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Group"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invite_again_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Again At"
+          },
+          "kind": {
+            "enum": [
+              "ask_only",
+              "email"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "made_by": {
+            "$ref": "#/components/schemas/MadeBy"
+          },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          },
+          "sent_at": {
+            "title": "Sent At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "declined",
+              "expired",
+              "withdrawn"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "person",
+          "home_group",
+          "status",
+          "sent_at",
+          "expires_at",
+          "invite_again_at",
+          "made_by"
+        ],
+        "title": "InviteOut",
+        "type": "object"
+      },
+      "JoinInfo": {
+        "properties": {
+          "already_member": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Already Member"
+          },
+          "email_matches": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Matches"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "inviter": {
+            "title": "Inviter",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "link",
+              "personal"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "signed_in": {
+            "title": "Signed In",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "group",
+          "kind",
+          "inviter",
+          "signed_in"
+        ],
+        "title": "JoinInfo",
+        "type": "object"
+      },
+      "Joined": {
+        "properties": {
+          "group": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Group",
+            "type": "object"
+          },
+          "membership": {
+            "enum": [
+              "home",
+              "ask_only"
+            ],
+            "title": "Membership",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "membership"
+        ],
+        "title": "Joined",
+        "type": "object"
+      },
       "KeyCreate": {
         "additionalProperties": false,
         "properties": {
@@ -2035,6 +2375,168 @@
           "last_used_at"
         ],
         "title": "KeyOut",
+        "type": "object"
+      },
+      "LinkCreate": {
+        "additionalProperties": false,
+        "description": "No role field: a link grants plain membership only (an extra field is refused with 422).",
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "lifetime": {
+            "title": "Lifetime",
+            "type": "string"
+          },
+          "max_uses": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Uses"
+          }
+        },
+        "required": [
+          "lifetime"
+        ],
+        "title": "LinkCreate",
+        "type": "object"
+      },
+      "LinkCreated": {
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/LinkOut"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "url"
+        ],
+        "title": "LinkCreated",
+        "type": "object"
+      },
+      "LinkOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "made_by": {
+            "$ref": "#/components/schemas/MadeBy"
+          },
+          "max_uses": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Uses"
+          },
+          "status": {
+            "enum": [
+              "live",
+              "revoked",
+              "expired",
+              "used_up"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "uses": {
+            "title": "Uses",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "made_by",
+          "created_at",
+          "expires_at",
+          "max_uses",
+          "uses",
+          "status"
+        ],
+        "title": "LinkOut",
+        "type": "object"
+      },
+      "Links": {
+        "properties": {
+          "group": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Group",
+            "type": "object"
+          },
+          "lifetimes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lifetimes",
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinkOut"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "max_days": {
+            "title": "Max Days",
+            "type": "integer"
+          },
+          "uses": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Uses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group",
+          "max_days",
+          "lifetimes",
+          "uses",
+          "links"
+        ],
+        "title": "Links",
         "type": "object"
       },
       "LoginRedirect": {
@@ -2303,6 +2805,84 @@
         "title": "LogoutResult",
         "type": "object"
       },
+      "Lookup": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "new",
+              "existing"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LookupPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "email"
+        ],
+        "title": "Lookup",
+        "type": "object"
+      },
+      "LookupPerson": {
+        "properties": {
+          "home_group": {
+            "title": "Home Group",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "home_group"
+        ],
+        "title": "LookupPerson",
+        "type": "object"
+      },
+      "MadeBy": {
+        "properties": {
+          "former": {
+            "title": "Former",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "former"
+        ],
+        "title": "MadeBy",
+        "type": "object"
+      },
       "MaxDays": {
         "additionalProperties": false,
         "properties": {
@@ -2315,6 +2895,27 @@
           "days"
         ],
         "title": "MaxDays",
+        "type": "object"
+      },
+      "MaxDaysOut": {
+        "properties": {
+          "lifetimes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lifetimes",
+            "type": "array"
+          },
+          "max_days": {
+            "title": "Max Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_days",
+          "lifetimes"
+        ],
+        "title": "MaxDaysOut",
         "type": "object"
       },
       "Me": {
@@ -2366,6 +2967,11 @@
             "title": "Is Admin",
             "type": "boolean"
           },
+          "is_group_admin": {
+            "default": false,
+            "title": "Is Group Admin",
+            "type": "boolean"
+          },
           "litellm_admin_url": {
             "anyOf": [
               {
@@ -2401,6 +3007,108 @@
           "open_asks"
         ],
         "title": "Me",
+        "type": "object"
+      },
+      "Member": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "home_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Group"
+          },
+          "kind": {
+            "enum": [
+              "home",
+              "ask_only"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_active_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "realm_admin",
+              "group_admin",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "email",
+          "kind",
+          "home_group",
+          "role",
+          "status",
+          "last_active_at"
+        ],
+        "title": "Member",
+        "type": "object"
+      },
+      "Members": {
+        "properties": {
+          "invites": {
+            "items": {
+              "$ref": "#/components/schemas/InviteOut"
+            },
+            "title": "Invites",
+            "type": "array"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Members",
+            "type": "array"
+          }
+        },
+        "required": [
+          "members",
+          "invites"
+        ],
+        "title": "Members",
         "type": "object"
       },
       "Meta": {
@@ -3525,6 +4233,45 @@
         "title": "Preview",
         "type": "object"
       },
+      "PreviewBody": {
+        "additionalProperties": false,
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "spareOrder": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Spareorder",
+            "type": "array"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "model",
+          "spareOrder"
+        ],
+        "title": "PreviewBody",
+        "type": "object"
+      },
       "Provider": {
         "properties": {
           "device_code_fallback": {
@@ -4105,6 +4852,59 @@
           "install"
         ],
         "title": "ServerFile",
+        "type": "object"
+      },
+      "SettingsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultLimit": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Defaultlimit"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "spareOrder": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spareorder"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "SettingsUpdate",
         "type": "object"
       },
       "SharingSettings": {
@@ -6140,7 +6940,7 @@
     },
     "/api/web/auth/login": {
       "get": {
-        "description": "302 to Keycloak (Authorization Code + PKCE); `return_to` must be a same-site path.",
+        "description": "302 to Keycloak (Authorization Code + PKCE); `return_to` must be a same-site path. `create`: Keycloak's\nsign-up page instead of the sign-in form (`prompt=create`; the join page's \"Create an account\").",
         "operationId": "login_api_web_auth_login_get",
         "parameters": [
           {
@@ -6151,6 +6951,16 @@
               "default": "/metrics",
               "title": "Return To",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "create",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Create",
+              "type": "boolean"
             }
           }
         ],
@@ -6545,6 +7355,1387 @@
         "summary": "Downloads",
         "tags": [
           "releases"
+        ]
+      }
+    },
+    "/api/web/group": {
+      "get": {
+        "operationId": "group_settings_api_web_group_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Group Settings",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/audit": {
+      "get": {
+        "operationId": "group_audit_api_web_group_audit_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Group Audit Api Web Group Audit Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Group Audit",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/invites": {
+      "post": {
+        "description": "Ask-only invite of an existing user (exact email); they join only after they accept.",
+        "operationId": "invite_api_web_group_invites_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskOnlyInvite"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Invite",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/invites/{invite_id}": {
+      "delete": {
+        "operationId": "withdraw_api_web_group_invites__invite_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invite Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Withdraw",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/lookup": {
+      "post": {
+        "description": "\"Add person\" step 1: new person (email invite) or existing user (ask-only invite). Audited (D5).",
+        "operationId": "lookup_api_web_group_lookup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lookup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Lookup",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/members": {
+      "get": {
+        "operationId": "members_api_web_group_members_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Members"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Members",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/members/{user_id}": {
+      "delete": {
+        "description": "Ask-only members only; their gifts and asks with the group's members end (share-requests).",
+        "operationId": "remove_member_api_web_group_members__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Remove Member",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/members/{user_id}/home": {
+      "put": {
+        "description": "Group admins never set, change or clear a home group (group-administration): always 403, audited.",
+        "operationId": "change_home_api_web_group_members__user_id__home_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Change Home",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/people": {
+      "post": {
+        "description": "Email invite with a personal join link (D5): emailed when mail is configured, else returned once.",
+        "operationId": "add_person_api_web_group_people_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailInvite"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Add Person",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/preview": {
+      "post": {
+        "description": "The editor's live preview (D9): nothing is saved, reserved or pinned. The order is validated like a save.",
+        "operationId": "preview_api_web_group_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Preview Api Web Group Preview Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Preview",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/preview-options": {
+      "get": {
+        "operationId": "preview_options_api_web_group_preview_options_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Preview Options Api Web Group Preview Options Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Preview Options",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/settings": {
+      "put": {
+        "description": "Only `defaultLimit` and `spareOrder` (D6); everything else stays the realm admin's. Compare token: a save in\nbetween answers 409 \"Changed by someone else, reload\".",
+        "operationId": "update_settings_api_web_group_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Update Settings",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/sharing": {
+      "get": {
+        "operationId": "sharing_api_web_group_sharing_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Sharing Api Web Group Sharing Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Sharing",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/invite-links": {
+      "get": {
+        "operationId": "list_links_api_web_invite_links_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Links"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "List Links",
+        "tags": [
+          "web"
+        ]
+      },
+      "post": {
+        "operationId": "create_link_api_web_invite_links_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Create Link",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/invite-links/held": {
+      "get": {
+        "description": "The join page after sign-in (`/join`, no token in the address): the link held for this browser.",
+        "operationId": "held_info_api_web_invite_links_held_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Held Info",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/invite-links/held/accept": {
+      "post": {
+        "operationId": "held_accept_api_web_invite_links_held_accept_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Joined"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Held Accept",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/invite-links/settings": {
+      "put": {
+        "description": "Realm admins: the longest invite link lifetime for the whole realm; live links keep their expiry.",
+        "operationId": "set_max_days_api_web_invite_links_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaxDays"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaxDaysOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Set Max Days",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/invite-links/{link_id}": {
+      "delete": {
+        "operationId": "revoke_link_api_web_invite_links__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Revoke Link",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/invite-links/{token}": {
+      "get": {
+        "description": "Anonymous lookup of a join link (invite link or personal link): the group name, or the generic 404.",
+        "operationId": "link_info_api_web_invite_links__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Link Info",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/invite-links/{token}/accept": {
+      "post": {
+        "operationId": "accept_link_api_web_invite_links__token__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Joined"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Accept Link",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/invite-links/{token}/hold": {
+      "post": {
+        "description": "Signed out: keep the link for this browser (hash only, 1 hour) and sign in or sign up; the sign-in returns to\nthe fixed `/join`, never to an address from the request.",
+        "operationId": "hold_api_web_invite_links__token__hold_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Held"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Hold",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/invites": {
+      "get": {
+        "operationId": "my_invites_api_web_invites_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InvitationCard"
+                  },
+                  "title": "Response My Invites Api Web Invites Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "My Invites",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/invites/{invite_id}/accept": {
+      "post": {
+        "operationId": "accept_invite_api_web_invites__invite_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invite Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Joined"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Accept Invite",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/invites/{invite_id}/decline": {
+      "post": {
+        "operationId": "decline_invite_api_web_invites__invite_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invite Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Decline Invite",
+        "tags": [
+          "web"
         ]
       }
     },

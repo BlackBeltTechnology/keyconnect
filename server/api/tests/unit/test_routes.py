@@ -49,6 +49,33 @@ EXPECTED = {
     ("POST", "/api/web/device/lookup"),
     ("POST", "/api/web/device/approve"),
     ("POST", "/api/web/device/deny"),
+    # browser: group admins (group-admins-and-admin-plugin 4.5)
+    ("GET", "/api/web/group"),
+    ("PUT", "/api/web/group/settings"),
+    ("GET", "/api/web/group/preview-options"),
+    ("POST", "/api/web/group/preview"),
+    ("GET", "/api/web/group/members"),
+    ("POST", "/api/web/group/lookup"),
+    ("POST", "/api/web/group/people"),
+    ("POST", "/api/web/group/invites"),
+    ("DELETE", "/api/web/group/invites/{invite_id}"),
+    ("DELETE", "/api/web/group/members/{user_id}"),
+    ("PUT", "/api/web/group/members/{user_id}/home"),
+    ("GET", "/api/web/group/sharing"),
+    ("GET", "/api/web/group/audit"),
+    # browser: invitations and invite links
+    ("GET", "/api/web/invites"),
+    ("POST", "/api/web/invites/{invite_id}/accept"),
+    ("POST", "/api/web/invites/{invite_id}/decline"),
+    ("GET", "/api/web/invite-links"),
+    ("POST", "/api/web/invite-links"),
+    ("PUT", "/api/web/invite-links/settings"),
+    ("DELETE", "/api/web/invite-links/{link_id}"),
+    ("GET", "/api/web/invite-links/held"),
+    ("POST", "/api/web/invite-links/held/accept"),
+    ("GET", "/api/web/invite-links/{token}"),
+    ("POST", "/api/web/invite-links/{token}/hold"),
+    ("POST", "/api/web/invite-links/{token}/accept"),
     # desktop
     ("GET", "/api/app/me"),
     ("PUT", "/api/app/me/notifications"),
@@ -103,6 +130,9 @@ OPEN |= {("GET", "/internal/model-cost-map.json")}  # WP-gateway: internal netwo
 OPEN |= {("GET", "/updates/latest.json"), ("GET", "/updates/{version}/{filename}")}  # WP-release: public
 OPEN |= {("GET", "/api/public/stream-check")}  # edge stream check (fix-desktop-reconnecting)
 OPEN |= {("POST", "/api/device/start"), ("POST", "/api/device/poll")}  # device sign-in (test_websec_device.py)
+# join page: the anonymous link lookup and hold (generic 404 for every invalid link; tests in unit/groupadmin)
+OPEN |= {("GET", "/api/web/invite-links/{token}"), ("POST", "/api/web/invite-links/{token}/hold")}
+OPEN |= {("GET", "/api/web/invite-links/held")}
 
 
 def _routes(app):
