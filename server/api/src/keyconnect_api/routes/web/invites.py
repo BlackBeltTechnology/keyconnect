@@ -17,13 +17,13 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
-from ...auth import Principal, WebUser, web_csrf, web_principal
+from ...auth import MaybeWebUser, Principal, WebUser, web_csrf
 from ...db.models import Group
 from ...errors import Code, KeyConnectError, forbidden
 from ...groupadmin import invites, join, links, tokens
 from ...identity import service
 from ...identity.membership import Actor
-from ...security import ratelimit, runtime, sessions
+from ...security import ratelimit, runtime
 from ..common import StrictBody
 from ..web_auth import clear_cookie, set_cookie
 from .group import NOT_GROUP_ADMIN, SOURCE, _refused
@@ -227,19 +227,9 @@ class Held(BaseModel):
     signup: str
 
 
-async def _optional_user(request: Request) -> Principal | None:
-    if not request.cookies.get(sessions.SESSION_COOKIE):
-        return None
-    try:
-        return await web_principal(request)
-    except KeyConnectError:
-        return None
-
-
-async def _info(request: Request, h: str) -> JoinInfo:
+async def _info(request: Request, who: Principal | None, h: str) -> JoinInfo:
     rt = runtime.get()
     await ratelimit.hit(rt, "join", ratelimit.client_ip(request))
-    who = await _optional_user(request)
     async with rt.db() as db:
         t = await join.target(db, h, await _now())
         if t is None:
@@ -263,9 +253,9 @@ async def _accept(request: Request, who: Principal, h: str) -> Joined:
 
 
 @router.get("/api/web/invite-links/held")
-async def held_info(request: Request) -> JoinInfo:
+async def held_info(request: Request, who: MaybeWebUser) -> JoinInfo:
     """The join page after sign-in (`/join`, no token in the address): the link held for this browser."""
-    return await _info(request, await _held_hash(request))
+    return await _info(request, who, await _held_hash(request))
 
 
 @router.post("/api/web/invite-links/held/accept", dependencies=[Depends(web_csrf)])
@@ -277,9 +267,9 @@ async def held_accept(request: Request, response: Response, who: WebUser) -> Joi
 
 
 @router.get("/api/web/invite-links/{token}")
-async def link_info(request: Request, token: str) -> JoinInfo:
+async def link_info(request: Request, token: str, who: MaybeWebUser) -> JoinInfo:
     """Anonymous lookup of a join link (invite link or personal link): the group name, or the generic 404."""
-    return await _info(request, tokens.token_hash(token))
+    return await _info(request, who, tokens.token_hash(token))
 
 
 @router.post("/api/web/invite-links/{token}/hold")
@@ -287,7 +277,7 @@ async def hold(request: Request, response: Response, token: str) -> Held:
     """Signed out: keep the link for this browser (hash only, 1 hour) and sign in or sign up; the sign-in returns to
     the fixed `/join`, never to an address from the request."""
     h = tokens.token_hash(token)
-    await _info(request, h)  # the same 404 for every invalid link
+    await _info(request, None, h)  # the same 404 for every invalid link
     nonce = secrets.token_urlsafe(24)
     await runtime.get().redis.set(_held_key(nonce), h, ex=HOLD_TTL_S)
     set_cookie(response, JOIN_COOKIE, nonce, HOLD_TTL_S, "lax")

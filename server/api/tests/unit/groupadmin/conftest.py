@@ -12,12 +12,12 @@ import types
 
 import fakeredis
 import httpx
-from fastapi import Request
 import pytest
+from fastapi import Request
 from kc_people import person
 from keyconnect_api import settings as settings_mod
 from keyconnect_api.app import create_app
-from keyconnect_api.auth import resolve, web_principal
+from keyconnect_api.auth import resolve, web_principal, web_principal_optional
 from keyconnect_api.db import async_url
 from keyconnect_api.db.models import Group
 from keyconnect_api.identity import service, store
@@ -105,7 +105,11 @@ async def client(rt, seeded):
         sid = request.cookies.get(sessions.SESSION_COOKIE, "")
         return await resolve(sid.removeprefix("sid-"), "web", sid)
 
+    async def maybe(request: Request):
+        return await principal(request) if request.cookies.get(sessions.SESSION_COOKIE) else None
+
     app.dependency_overrides[web_principal] = principal
+    app.dependency_overrides[web_principal_optional] = maybe
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN) as c:
         yield c
 

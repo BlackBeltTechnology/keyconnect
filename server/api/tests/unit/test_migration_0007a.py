@@ -29,7 +29,8 @@ def _seed(engine) -> None:
     _ex(
         engine,
         "insert into users (id, username, email, display_name, notification_prefs)"
-        " values ('u-kenji', 'kenji', 'kenji@example.com', 'Kenji', '{}'), ('u-ana', 'ana', 'ana@example.com', 'Ana', '{}')",
+        " values ('u-kenji', 'kenji', 'kenji@example.com', 'Kenji', '{}'),"
+        " ('u-ana', 'ana', 'ana@example.com', 'Ana', '{}')",
     )
     _ex(engine, "insert into memberships (user_id, group_id, kind) values ('u-kenji', 'g-design', 'home')")
 

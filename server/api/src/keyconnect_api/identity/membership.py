@@ -28,8 +28,8 @@ from .. import audit
 from ..db.models import Group, GroupSharingRules, Membership, Role, User
 from ..errors import Code, KeyConnectError, suspended
 from ..litellm_admin import keys as api_keys
-from . import rules as sharing_rules
 from . import mirror, store, tenancy
+from . import rules as sharing_rules
 from .sync import Sync, pending
 
 log = logging.getLogger("keyconnect.identity")
