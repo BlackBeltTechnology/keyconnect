@@ -84,7 +84,7 @@ export const ACCOUNTS = [
     id: "a-shared-deepseek", name: "Company DeepSeek key", provider: "deepseek", plan: "metered", tier: "$200 per week",
     owner: null, shared: true, keyEnd: "7f2c", group: "all", status: "active", sharing: true, limit: null, leftovers: false,
     capacity: null, pins: 0, inflight: 1, budget: 200, spent7d: 61.4, price: { in: 0.27, out: 1.1 }, models: ["deepseek/deepseek-chat"], windows: [], gifts: [],
-    groupCap: { platform: 34, design: 33, data: 33 }, groupSpent: { platform: 38.2, design: 14.9, data: 8.3 },
+    groupCap: null /* even split */, groupSpent: { platform: 38.2, design: 14.9, data: 8.3 },
   },
   {
     id: "a-priya-glm", name: "GLM Coding Plan", provider: "glm", plan: "subscription_window", tier: "Pro",
