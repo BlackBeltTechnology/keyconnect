@@ -51,7 +51,7 @@ access log).
 
 ### Writing your own edge (or running locally)
 
-Any proxy works if it meets the edge route contract (`deploy.sh verify` checks all 11 rules against it). For the
+Any proxy works if it meets the edge route contract (`deploy.sh verify` checks all 12 rules against it). For the
 admin hosts it only has to call keyconnect-api `/internal/authz` before forwarding (Caddy `forward_auth`, Traefik
 `forwardAuth`, nginx `auth_request`) and pass `X-Forwarded-Host`, `X-Forwarded-Method` and `X-Forwarded-Uri` (set by
 the proxy, never taken from the client), stripping any client `X-KeyConnect-User`. Which LiteLLM writes are refused

@@ -33,6 +33,11 @@ required = true
 secret = true
 doc = "LiteLLM master key"
 
+[settings.LITELLM_SALT_KEY]
+required = true
+secret = true
+doc = "LiteLLM's salt key; deploy derives KC_PLUGIN_AUTH_KEY from it, the keyconnect-api container gets only that"
+
 [settings.KEYCLOAK_WEB_CLIENT_SECRET]
 required = true
 secret = true

@@ -33,6 +33,11 @@ required = true
 secret = true
 doc = "LiteLLM master key"
 
+[settings.LITELLM_SALT_KEY]
+required = true
+secret = true
+doc = "LiteLLM's salt key: encrypts stored credentials and keys the KeyConnect plugin's sign-in claim (LiteLLM only)"
+
 [settings.KEYCLOAK_LITELLM_CLIENT_SECRET]
 required = true
 secret = true
