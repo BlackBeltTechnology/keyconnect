@@ -63,6 +63,15 @@ EXPECTED = {
     ("PUT", "/api/web/group/members/{user_id}/home"),
     ("GET", "/api/web/group/sharing"),
     ("GET", "/api/web/group/audit"),
+    ("GET", "/api/web/group/accounts"),  # group accounts (task 9.10)
+    ("POST", "/api/web/group/accounts"),
+    ("PATCH", "/api/web/group/accounts/{account_id}"),
+    ("DELETE", "/api/web/group/accounts/{account_id}"),
+    ("POST", "/api/web/group/accounts/{account_id}/relogin"),
+    ("GET", "/api/web/group/providers"),
+    ("POST", "/api/web/group/logins"),
+    ("GET", "/api/web/group/logins/{login_id}"),
+    ("POST", "/api/web/group/logins/{login_id}/redirect"),
     # browser: invitations and invite links
     ("GET", "/api/web/invites"),
     ("POST", "/api/web/invites/{invite_id}/accept"),

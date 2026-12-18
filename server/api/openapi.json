@@ -824,6 +824,77 @@
         "title": "ClaimBody",
         "type": "object"
       },
+      "Connect": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "title": "Fields",
+            "type": "object"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "provider_id": {
+            "maxLength": 100,
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "weekly_budget_usd": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekly Budget Usd"
+          }
+        },
+        "required": [
+          "provider_id"
+        ],
+        "title": "Connect",
+        "type": "object"
+      },
       "ConnectField": {
         "properties": {
           "hint": {
@@ -1677,6 +1748,144 @@
         "title": "Group",
         "type": "object"
       },
+      "GroupAccount": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "limit_max_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Max Pct"
+          },
+          "limit_min_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Min Pct"
+          },
+          "limit_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Pct"
+          },
+          "managed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paused_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keyconnect",
+                  "admin"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused By"
+          },
+          "plan": {
+            "enum": [
+              "subscription_window",
+              "subscription_requests",
+              "metered",
+              "prepaid",
+              "rate_limited",
+              "unlimited"
+            ],
+            "title": "Plan",
+            "type": "string"
+          },
+          "plan_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Name"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "needs_login",
+              "refresh_failing",
+              "paused",
+              "admin_disabled",
+              "removed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/Window"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "provider",
+          "provider_name",
+          "plan",
+          "plan_name",
+          "status",
+          "paused_by",
+          "limit_pct",
+          "limit_min_pct",
+          "limit_max_pct",
+          "windows",
+          "managed_by"
+        ],
+        "title": "GroupAccount",
+        "type": "object"
+      },
       "GroupBody": {
         "additionalProperties": false,
         "properties": {
@@ -1691,6 +1900,89 @@
         "title": "GroupBody",
         "type": "object"
       },
+      "GroupLogin": {
+        "properties": {
+          "authorize_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorize Url"
+          },
+          "expires_in_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In S"
+          },
+          "interval_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval S"
+          },
+          "kind": {
+            "enum": [
+              "device",
+              "paste"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "login_id": {
+            "format": "uuid",
+            "title": "Login Id",
+            "type": "string"
+          },
+          "user_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Code"
+          },
+          "verification_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Uri"
+          }
+        },
+        "required": [
+          "login_id",
+          "kind",
+          "authorize_url",
+          "verification_uri",
+          "user_code",
+          "interval_s",
+          "expires_in_s"
+        ],
+        "title": "GroupLogin",
+        "type": "object"
+      },
       "GroupName": {
         "additionalProperties": false,
         "properties": {
@@ -1703,6 +1995,52 @@
           "name"
         ],
         "title": "GroupName",
+        "type": "object"
+      },
+      "GroupProvider": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs_weekly_budget": {
+            "title": "Needs Weekly Budget",
+            "type": "boolean"
+          },
+          "sign_in": {
+            "enum": [
+              "api_key",
+              "device",
+              "paste"
+            ],
+            "title": "Sign In",
+            "type": "string"
+          },
+          "subscription": {
+            "title": "Subscription",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "subscription",
+          "sign_in",
+          "needs_weekly_budget",
+          "fields"
+        ],
+        "title": "GroupProvider",
         "type": "object"
       },
       "GroupRef": {
@@ -2554,89 +2892,6 @@
         "title": "LoginRedirect",
         "type": "object"
       },
-      "LoginStart": {
-        "additionalProperties": false,
-        "properties": {
-          "account_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Id"
-          },
-          "fee_usd": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fee Usd"
-          },
-          "for_group": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "For Group"
-          },
-          "label": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
-          },
-          "provider_id": {
-            "maxLength": 100,
-            "title": "Provider Id",
-            "type": "string"
-          },
-          "use_device_code": {
-            "default": false,
-            "title": "Use Device Code",
-            "type": "boolean"
-          },
-          "weekly_budget_usd": {
-            "anyOf": [
-              {
-                "maximum": 100000.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Weekly Budget Usd"
-          }
-        },
-        "required": [
-          "provider_id"
-        ],
-        "title": "LoginStart",
-        "type": "object"
-      },
       "LoginStarted": {
         "properties": {
           "authorize_url": {
@@ -2705,91 +2960,6 @@
           "device"
         ],
         "title": "LoginStarted",
-        "type": "object"
-      },
-      "LoginStatus": {
-        "properties": {
-          "account_email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Email"
-          },
-          "account_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Id"
-          },
-          "account_label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Label"
-          },
-          "authorize_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Authorize Url"
-          },
-          "login_id": {
-            "format": "uuid",
-            "title": "Login Id",
-            "type": "string"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "status": {
-            "enum": [
-              "pending",
-              "done",
-              "expired",
-              "denied",
-              "failed",
-              "cancelled"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "login_id",
-          "status",
-          "account_id",
-          "message"
-        ],
-        "title": "LoginStatus",
         "type": "object"
       },
       "LogoutResult": {
@@ -3911,6 +4081,58 @@
         "title": "OwnAccount",
         "type": "object"
       },
+      "Patch": {
+        "additionalProperties": false,
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "limit_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Pct"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused"
+          }
+        },
+        "title": "Patch",
+        "type": "object"
+      },
       "PctPoint": {
         "properties": {
           "p95": {
@@ -4380,6 +4602,68 @@
         "title": "Provider",
         "type": "object"
       },
+      "ProviderField": {
+        "properties": {
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "kind": {
+            "enum": [
+              "secret",
+              "text",
+              "url",
+              "json",
+              "select"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "kind",
+          "required",
+          "hint",
+          "options"
+        ],
+        "title": "ProviderField",
+        "type": "object"
+      },
       "PublicConfig": {
         "description": "Read by the desktop app before sign-in; it accepts it only if `issuer` is https://<same host>/auth/...",
         "properties": {
@@ -4546,6 +4830,21 @@
           "value"
         ],
         "title": "Ranked",
+        "type": "object"
+      },
+      "Redirect": {
+        "additionalProperties": false,
+        "properties": {
+          "redirect_url": {
+            "maxLength": 8192,
+            "title": "Redirect Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_url"
+        ],
+        "title": "Redirect",
         "type": "object"
       },
       "Reliability": {
@@ -5186,6 +5485,280 @@
           "outside_pct"
         ],
         "title": "WindowSplit",
+        "type": "object"
+      },
+      "keyconnect_api__routes__app__accounts__LoginStart": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "fee_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Usd"
+          },
+          "for_group": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Group"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "provider_id": {
+            "maxLength": 100,
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "use_device_code": {
+            "default": false,
+            "title": "Use Device Code",
+            "type": "boolean"
+          },
+          "weekly_budget_usd": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekly Budget Usd"
+          }
+        },
+        "required": [
+          "provider_id"
+        ],
+        "title": "LoginStart",
+        "type": "object"
+      },
+      "keyconnect_api__routes__app__accounts__LoginStatus": {
+        "properties": {
+          "account_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Email"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "account_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Label"
+          },
+          "authorize_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorize Url"
+          },
+          "login_id": {
+            "format": "uuid",
+            "title": "Login Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "done",
+              "expired",
+              "denied",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "login_id",
+          "status",
+          "account_id",
+          "message"
+        ],
+        "title": "LoginStatus",
+        "type": "object"
+      },
+      "keyconnect_api__routes__web__groupaccounts__LoginStart": {
+        "additionalProperties": false,
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "provider_id": {
+            "maxLength": 100,
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "terms_confirmed": {
+            "default": false,
+            "title": "Terms Confirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider_id"
+        ],
+        "title": "LoginStart",
+        "type": "object"
+      },
+      "keyconnect_api__routes__web__groupaccounts__LoginStatus": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "account_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Label"
+          },
+          "login_id": {
+            "format": "uuid",
+            "title": "Login Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "done",
+              "expired",
+              "denied",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "login_id",
+          "status",
+          "account_id",
+          "message"
+        ],
+        "title": "LoginStatus",
         "type": "object"
       }
     }
@@ -5886,7 +6459,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LoginStart"
+                "$ref": "#/components/schemas/keyconnect_api__routes__app__accounts__LoginStart"
               }
             }
           },
@@ -5995,7 +6568,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LoginStatus"
+                  "$ref": "#/components/schemas/keyconnect_api__routes__app__accounts__LoginStatus"
                 }
               }
             },
@@ -6058,7 +6631,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LoginStatus"
+                  "$ref": "#/components/schemas/keyconnect_api__routes__app__accounts__LoginStatus"
                 }
               }
             },
@@ -7417,6 +7990,314 @@
         ]
       }
     },
+    "/api/web/group/accounts": {
+      "get": {
+        "description": "Those needing a new sign-in first, then by name.",
+        "operationId": "list_accounts_api_web_group_accounts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GroupAccount"
+                  },
+                  "title": "Response List Accounts Api Web Group Accounts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "List Accounts",
+        "tags": [
+          "web"
+        ]
+      },
+      "post": {
+        "description": "An API key as a group account (limit 100%, \"Managed by\" the caller).",
+        "operationId": "connect_api_web_group_accounts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Connect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Connect",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/accounts/{account_id}": {
+      "delete": {
+        "operationId": "disconnect_api_web_group_accounts__account_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Disconnect",
+        "tags": [
+          "web"
+        ]
+      },
+      "patch": {
+        "description": "Name, limit (10..100 in steps of 5) and pause; each saves on its own.",
+        "operationId": "update_api_web_group_accounts__account_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Patch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Update",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/accounts/{account_id}/relogin": {
+      "post": {
+        "description": "\"Sign in again\" by any admin of the group; the first to finish clears it for all.",
+        "operationId": "relogin_api_web_group_accounts__account_id__relogin_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupLogin"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Relogin",
+        "tags": [
+          "web"
+        ]
+      }
+    },
     "/api/web/group/audit": {
       "get": {
         "operationId": "group_audit_api_web_group_audit_get",
@@ -7639,6 +8520,190 @@
           }
         },
         "summary": "Withdraw",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/logins": {
+      "post": {
+        "operationId": "start_login_api_web_group_logins_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/keyconnect_api__routes__web__groupaccounts__LoginStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupLogin"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Start Login",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/logins/{login_id}": {
+      "get": {
+        "operationId": "login_status_api_web_group_logins__login_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Login Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/keyconnect_api__routes__web__groupaccounts__LoginStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Login Status",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/logins/{login_id}/redirect": {
+      "post": {
+        "description": "\"Paste the address you end up on\": the full address the provider sent the browser to.",
+        "operationId": "login_redirect_api_web_group_logins__login_id__redirect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Login Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Redirect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/keyconnect_api__routes__web__groupaccounts__LoginStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Login Redirect",
         "tags": [
           "web"
         ]
@@ -8030,6 +9095,70 @@
           }
         },
         "summary": "Preview Options",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/api/web/group/providers": {
+      "get": {
+        "description": "The Connect dialog: subscription logins, then API-key providers with one key and nothing else.",
+        "operationId": "providers_api_web_group_providers_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GroupProvider"
+                  },
+                  "title": "Response Providers Api Web Group Providers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Providers",
         "tags": [
           "web"
         ]
