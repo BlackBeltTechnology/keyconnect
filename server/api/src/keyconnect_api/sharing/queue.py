@@ -10,8 +10,9 @@ import uuid
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Account, Gift, QueueItem, User
-from . import mirror, rules
+from .. import audit
+from ..db.models import Account, Gift, Membership, QueueItem, User
+from . import mirror, rules, store
 
 
 async def stored(session: AsyncSession, user_id: str) -> list[str]:
@@ -61,20 +62,27 @@ async def _lock(session: AsyncSession, user_id: str) -> None:
     await session.execute(select(User.id).where(User.id == user_id).with_for_update())
 
 
+async def spare_movable(session: AsyncSession, user_id: str) -> bool:
+    """The home group's `spareMovable` sharing rule (share-requests "Members may move the spare tokens")."""
+    group = await store.group_of(session, user_id)
+    return bool(group and (await store.group_rules(session, group)).get("spareMovable", True))
+
+
 async def ensure(session: AsyncSession, user_id: str) -> list[str]:
     await _lock(session, user_id)
     before = await stored(session, user_id)
     own, gifts = await current_sources(session, user_id)
-    items = rules.normalize_queue(before, own, gifts)
+    items = rules.normalize_queue(before, own, gifts, await spare_movable(session, user_id))
     if items != before:
         await _write(session, user_id, items)
     return items
 
 
 async def reorder(session: AsyncSession, user_id: str, submitted: list[str]) -> list[str]:
-    """Raises `rules.Invalid` and changes nothing unless `submitted` is a permutation with spare last."""
+    """Raises `rules.Invalid` and changes nothing unless `submitted` is a permutation of the current queue, with
+    spare last unless the group lets members move it."""
     current = await ensure(session, user_id)
-    rules.check_order(current, submitted)
+    rules.check_order(current, submitted, await spare_movable(session, user_id))
     if submitted != current:
         await _write(session, user_id, submitted)
     return submitted
@@ -86,3 +94,28 @@ async def clear(session: AsyncSession, user_id: str) -> None:
     await session.flush()
     await ensure(session, user_id)
     mirror.mark(session, users=[user_id])
+
+
+async def spare_last(session: AsyncSession, group_id: str) -> int:
+    """`spareMovable` turned off: every home member's stored queue ends with the spare tokens again, the other
+    items keep their order; one audit row for the group when any queue changed. Returns the queues changed."""
+    q = select(Membership.user_id).where(Membership.group_id == group_id, Membership.kind == "home")
+    changed = 0
+    for user_id in sorted((await session.execute(q)).scalars()):
+        await _lock(session, user_id)
+        before = await stored(session, user_id)
+        if before and before[-1] != rules.SPARE:
+            await _write(session, user_id, [*(i for i in before if i != rules.SPARE), rules.SPARE])
+            changed += 1
+    if changed:
+        audit.record(
+            session,
+            actor="system",
+            action="queue.spare_last",
+            source="sync:sharing_rules",
+            object_type="group",
+            object_id=group_id,
+            group_id=group_id,
+            after={"queues": changed},
+        )
+    return changed

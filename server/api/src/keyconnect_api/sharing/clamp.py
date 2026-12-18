@@ -8,15 +8,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
 from ..db.models import Account
-from . import gifts, mirror, notify, rules, service, store
+from . import gifts, mirror, notify, queue, rules, service, store
 
 SOURCE = "sync:sharing_rules"
 
 
 async def apply_bounds(session: AsyncSession, group_id: str) -> int:
-    """Returns the number of changes (limits and gifts)."""
+    """Returns the number of changes (limits and gifts). `spareMovable` off also moves the spare tokens last in
+    every member's queue (`queue.spare_last`)."""
     now = service.now_dt()
     r = await store.group_rules(session, group_id)
+    if not r.get("spareMovable", True):
+        await queue.spare_last(session, group_id)
     q = (
         select(Account)
         .where(Account.group_id == group_id, Account.status != "disconnected")

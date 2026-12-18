@@ -3158,6 +3158,11 @@
             },
             "title": "Spare",
             "type": "array"
+          },
+          "spare_movable": {
+            "default": false,
+            "title": "Spare Movable",
+            "type": "boolean"
           }
         },
         "required": [
