@@ -21,6 +21,7 @@ class Setting:
     secret: bool = False
     doc: str = ""
     warn_empty: str = ""  # `check`/`plan` warn with this text when the setting is empty (never fails)
+    missing_hint: str = ""  # a required setting's error adds this: what to set (e.g. on an upgrade) and why
 
 
 @dataclass(frozen=True)

@@ -26,6 +26,10 @@ in "Plugin layout inside the LiteLLM frame".
 - **WHEN** an install from before the plugin is upgraded and LiteLLM gets `LITELLM_SALT_KEY` for the first time
 - **THEN** the salt key is set to the value of `LITELLM_MASTER_KEY` (LiteLLM's former encryption key), so LiteLLM still reads its stored deployments, and keyconnect-api receives only the derived key
 
+#### Scenario: Upgrade with a .env that lacks the salt key
+- **WHEN** an operator runs `deploy.sh plan` or `upgrade` on an existing install whose `.env` has no `LITELLM_SALT_KEY`
+- **THEN** it stops before changing anything and says to set `LITELLM_SALT_KEY` to the value of `LITELLM_MASTER_KEY` and why (LiteLLM encrypted its stored credentials with the master key), without printing the key, and that only a new install sets a random value
+
 ### Requirement: Admin site opens in KeyConnect the first time
 The LiteLLM admin host's root `/` SHALL open LiteLLM in the KeyConnect workspace when the browser has no saved
 workspace choice, and SHALL keep LiteLLM's saved choice otherwise. AI Gateway SHALL stay available in the switcher.
@@ -129,14 +133,20 @@ Neither the tab strip nor a panel SHALL scroll vertically by itself; header acti
 - **WHEN** an admin sets highest share 73 for "platform"
 - **THEN** the page refuses it with "Use a multiple of 5 between 10 and 100" and nothing is written
 
-### Requirement: Realm admin connects group accounts
-The Accounts and providers page SHALL let a realm admin connect a group account for any group, besides a provider
-shared with all groups, and SHALL show every group account with its group, limit and "Managed by". Group accounts
-needing a new sign-in SHALL be listed first.
+### Requirement: Group accounts on Accounts and providers
+The Accounts and providers page SHALL show every group account (no owner, one group, connected by a group admin) as
+"Group account · <group> · managed by <name>", and SHALL show "Shared with all groups" only for a provider shared with
+all groups. A realm admin SHALL be able to pause, resume and disconnect a group account there, after confirming.
+Connecting a group account SHALL stay the group admin's job in the web client: the page SHALL offer no "add group
+account" action.
 
-#### Scenario: Realm admin adds a key for one group
-- **WHEN** a realm admin connects a Mistral key as a group account of "data" with limit 100%
-- **THEN** only "data" members can be served by it, through the group's spare tokens
+#### Scenario: Group account named by its group
+- **WHEN** a realm admin opens Accounts and providers while "design" has a group account "Design team Claude" that Kenji connected, and a DeepSeek key is shared with all groups
+- **THEN** the Claude group lists "Design team Claude" as "Group account · design · managed by Kenji Mori", only the DeepSeek key says "Shared with all groups", and the page offers no action to add a group account
+
+#### Scenario: Realm admin disconnects a group account
+- **WHEN** a realm admin opens "Design team Claude", chooses Disconnect and confirms
+- **THEN** design's spare tokens stop using it at once, its credentials are deleted, and the audit log records the disconnect with source "LiteLLM plugin"
 
 ### Requirement: Spare tokens movable switch
 The Groups page's sharing limits SHALL include "Members can move the group's spare tokens in their queue" (on by
@@ -281,8 +291,8 @@ revoke and notify the owner.
 
 ### Requirement: Accounts and providers page
 The Accounts and providers page SHALL list every connected account grouped by provider, each provider with its account
-count, state, error rate and slow-request time for the last hour, and each account with owner (or "Shared with all
-groups"), group, status, the limit that runs out first or, for pay-per-token accounts, the price per million tokens
+count, state, error rate and slow-request time for the last hour, and each account with owner (a group account or a
+shared provider: its own label), group, status, the limit that runs out first or, for pay-per-token accounts, the price per million tokens
 and the spend this week. It SHALL show no credentials or provider emails.
 
 #### Scenario: Grouped by provider

@@ -188,8 +188,8 @@ async def audit(
         except ValueError:
             continue
     if ids:
-        for link in (await session.execute(select(InviteLink).where(InviteLink.id.in_(ids)))).scalars():
-            linkrows[str(link.id)] = link
+        for il in (await session.execute(select(InviteLink).where(InviteLink.id.in_(ids)))).scalars():
+            linkrows[str(il.id)] = il
     out = []
     for r in rows:
         after, before = dict(r.after or {}), dict(r.before or {})
@@ -267,11 +267,12 @@ async def preview_options(session: AsyncSession, r: aioredis.Redis, group_id: st
     models: set[str] = set()
     for aid, a in accts.items():
         if a.sharing_enabled:
-            models |= set(await r.smembers(keys.account_models(account_id=aid)))  # type: ignore[misc]
+            found = await r.smembers(keys.account_models(account_id=aid))  # type: ignore[misc]
+            models |= {m.decode() if isinstance(m, bytes) else m for m in found}
     people = [m for m in await members(session, group_id) if m["kind"] == "home"]
     shares: dict[str, list[str]] = {}
     for a in accts.values():
-        if a.sharing_enabled:
+        if a.sharing_enabled and a.owner_id is not None:  # a group account is nobody's share (D24)
             shares.setdefault(a.owner_id, []).append(a.label)
     return {
         "people": [
@@ -303,7 +304,7 @@ async def preview(
 
     def label(aid: str) -> dict[str, Any]:
         a = accts.get(aid)
-        owner = people.get(a.owner_id, "") if a else ""
+        owner = people.get(a.owner_id, "") if a and a.owner_id else ""
         return {"label": a.label if a else "", "owner": owner, "owner_id": a.owner_id if a else None}
 
     ranked = []

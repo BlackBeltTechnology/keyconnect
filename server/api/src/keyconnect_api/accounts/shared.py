@@ -153,5 +153,6 @@ async def group_spend(session: AsyncSession, account_ids: list[uuid.UUID], since
     )
     out: dict[uuid.UUID, dict] = {}
     for aid, gid, usd in (await session.execute(q)).all():
-        out.setdefault(aid, {})[gid] = float(usd or 0)
+        if aid is not None:  # the column is nullable; `in_(account_ids)` never matches NULL
+            out.setdefault(aid, {})[gid] = float(usd or 0)
     return out

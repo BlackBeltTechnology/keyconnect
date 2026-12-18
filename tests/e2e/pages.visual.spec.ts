@@ -1,7 +1,8 @@
 // Visual regression of every web client page and the group admin dialogs, light and dark (projects in
-// visual.config.ts), desktop and phone widths, on fixed data and a fixed clock. Guards style-sheet refactors
-// (group-admins-and-admin-plugin stream F: one CSS set for polish.css and surfaces.css): a refactor that changes
-// nothing must keep every baseline.
+// visual.config.ts), on fixed data and a fixed clock. Guards style-sheet refactors (group-admins-and-admin-plugin
+// stream F: one CSS set for polish.css and surfaces.css): a refactor that changes nothing must keep every baseline.
+// Baselines: desktop 1440 px only (light and dark), to limit repo growth. The phone width (390 px) is checked
+// without a baseline: no sideways scroll, nothing wider than the screen, a dialog inside the screen.
 // Update baselines: npx --prefix tests/e2e playwright test -c tests/e2e/visual.config.ts pages --update-snapshots
 import { expect, test, type Page } from "@playwright/test";
 import { mockApi, type Overrides } from "./web-api";
@@ -22,6 +23,31 @@ async function settle(page: Page) {
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
 }
 
+/** Phone width without a baseline: no sideways page scroll, no visible element past the right edge, a dialog inside
+ * the screen. */
+async function phoneFits(page: Page, dialog: boolean) {
+  const out = await page.evaluate(() => {
+    const w = document.documentElement.clientWidth;
+    const wide = [...document.querySelectorAll<HTMLElement>("body *")].filter((el) => {
+      const r = el.getBoundingClientRect();
+      if (!r.width || getComputedStyle(el).visibility === "hidden") return false;
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { // content scrolled inside its own box is fine
+        const ox = getComputedStyle(p).overflowX;
+        if (ox === "auto" || ox === "scroll" || ox === "hidden" || ox === "clip") return false;
+      }
+      return r.right > w + 1;
+    }).map((el) => `${el.tagName.toLowerCase()}.${el.className}`);
+    return { scroll: document.documentElement.scrollWidth - w, wide: wide.slice(0, 5) };
+  });
+  expect(out.scroll, `no sideways page scroll (${out.wide.join(", ")})`).toBeLessThanOrEqual(0);
+  expect(out.wide, "nothing wider than the screen").toEqual([]);
+  if (dialog) {
+    const box = (await page.locator("#overlay-root .modal").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }
+}
+
 async function shot(page: Page, name: string, path: string, o: Overrides, then?: (page: Page) => Promise<void>) {
   for (const s of SIZES) {
     await page.setViewportSize({ width: s.width, height: s.height });
@@ -31,8 +57,9 @@ async function shot(page: Page, name: string, path: string, o: Overrides, then?:
     await expect(page.locator("main h1, h1").first()).toBeVisible();
     if (then) await then(page);
     await settle(page);
+    if (s.name === "phone") await phoneFits(page, name.startsWith("dialog-"));
     // dialogs: the dialog itself (a full-page shot of a fixed overlay depends on the scroll position)
-    if (name.startsWith("dialog-")) await expect(page.locator("#overlay-root .modal")).toHaveScreenshot(`${name}-${s.name}.png`);
+    else if (name.startsWith("dialog-")) await expect(page.locator("#overlay-root .modal")).toHaveScreenshot(`${name}-${s.name}.png`);
     else await expect(page).toHaveScreenshot(`${name}-${s.name}.png`, { fullPage: true });
     await page.unrouteAll({ behavior: "ignoreErrors" });
   }

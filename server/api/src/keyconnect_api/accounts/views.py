@@ -7,7 +7,7 @@ from collections import defaultdict
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Account, AccountCredential, Gift, QuotaSnapshot, User
@@ -159,7 +159,7 @@ async def own(session: AsyncSession, user_id: str, account_ids: list[uuid.UUID] 
 
 
 async def group(session: AsyncSession, group_id: str, account_id: uuid.UUID | None = None) -> list[dict[str, Any]]:
-    where = [(Account.group_id == group_id) | Account.shared_all.is_(True)]
+    where: list[ColumnElement[bool]] = [(Account.group_id == group_id) | Account.shared_all.is_(True)]
     if account_id is not None:
         where.append(Account.id == account_id)
     accounts = await _listed(session, *where)
