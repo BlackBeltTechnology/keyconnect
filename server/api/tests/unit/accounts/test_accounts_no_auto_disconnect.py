@@ -18,11 +18,7 @@ def _files() -> list[Path]:
 
 
 def test_disconnect_is_reached_only_from_owner_and_group_admin_routes():
-    callers = {
-        str(p.relative_to(SRC))
-        for p in _files()
-        if re.search(r"\bdisconnect(?:_mod)?\.disconnect\(", _code(p))
-    }
+    callers = {str(p.relative_to(SRC)) for p in _files() if re.search(r"\bdisconnect(?:_mod)?\.disconnect\(", _code(p))}
     assert callers == {"routes/app/accounts.py", "accounts/groupaccounts.py"}
 
 
