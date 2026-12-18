@@ -35,7 +35,8 @@ async def _people(session: AsyncSession, ids: set[str]) -> dict[str, dict[str, s
 async def _windows(
     session: AsyncSession, ids: list[uuid.UUID], now: float | None = None
 ) -> dict[uuid.UUID, list[dict[str, Any]]]:
-    """Snapshots per account; one older than min(2 window lengths, 2 h) reads `known: false` ("Usage unknown")."""
+    """Snapshots per account; one older than min(2 window lengths, 2 h) reads `known: false` ("Usage unknown").
+    `last_used_pct` and `observed_at` keep the last known value and its time, also when stale (desktop-client 9.11)."""
     out: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
     if ids:
         now = service.get().now() if now is None else now
@@ -49,6 +50,8 @@ async def _windows(
                     "used_pct": q.used_pct if known else None,
                     "reset_at": _iso(q.reset_at),
                     "known": known,
+                    "last_used_pct": q.used_pct,
+                    "observed_at": _iso(q.observed_at),
                 }
             )
     for ws in out.values():
