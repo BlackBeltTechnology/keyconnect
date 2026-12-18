@@ -80,6 +80,8 @@ working.
 - [An admin who deletes a deployment in LiteLLM sees it come back paused] -> it is not routed; disconnecting is done
   in KeyConnect, which is the documented admin surface.
 - [Keep-alive for suspended owners costs a provider refresh per account per keep-alive interval] -> negligible.
+- [A pending revoke still gives up after 30 days (desktop-client "Sign out while offline") while an untouched
+  offline session now lives 90 days] -> the device stays revocable on the website, as before.
 - [A repeated server 401 now loops "Reconnecting…" instead of signing out] -> intended; the log names the 401.
 
 ## Migration Plan
