@@ -15,9 +15,9 @@ export function membership(...args: string[]): Record<string, unknown> {
   return JSON.parse(out.trim().split("\n").pop() ?? "{}");
 }
 
-/** The person's record (as a first sign-in creates it), placed in `group` as home group when given. */
-export function place(userId: string, group?: string): void {
-  membership("user", userId);
+/** The person's record (as a first sign-in creates it: name, verified email), placed in `group` as home group. */
+export function place(userId: string, group?: string, name?: string, email?: string): void {
+  membership("user", userId, ...(name ? ["--name", name] : []), ...(email ? ["--email", email] : []));
   if (group) membership("home", userId, membership("group-ensure", group).group as string);
 }
 
@@ -28,4 +28,13 @@ export function clearAdmins(): void {
     [SLOT, "exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "keyconnect", "-c", "delete from roles where role = 'keyconnect-admin'"],
     { cwd: ROOT, encoding: "utf8" },
   );
+}
+
+/** The person leaves their home group (an earlier run's record of a re-created account); no record: nothing. */
+export function forget(userId: string): void {
+  try {
+    membership("home", userId, "-");
+  } catch {
+    // never signed in / no record
+  }
 }
