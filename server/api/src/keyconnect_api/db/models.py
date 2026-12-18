@@ -225,6 +225,10 @@ class Account(Base):
     owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), index=True)
     group_id: Mapped[str | None] = mapped_column(ForeignKey("groups.id"), index=True)
     managed_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))  # who connected it
+    # D18: an API-key account with no owner and no group, used by every group after own accounts and spare tokens
+    shared_all: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # group id (or "*" = every other group) -> percent of the weekly budget; no entry = an even split
+    shared_caps: Mapped[dict[str, int]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
     provider_id: Mapped[str] = mapped_column(String(64))
     provider_version: Mapped[int]
     family: Mapped[str] = mapped_column(String(32))
@@ -252,7 +256,7 @@ class Account(Base):
     connected_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
     __table_args__ = (
-        CheckConstraint("owner_id IS NOT NULL OR group_id IS NOT NULL", name="owner_or_group"),
+        CheckConstraint("owner_id IS NOT NULL OR group_id IS NOT NULL OR shared_all", name="owner_or_group"),
         # one provider account once per deployment (disconnected rows keep history)
         Index(
             "uq_accounts_provider_identity",
