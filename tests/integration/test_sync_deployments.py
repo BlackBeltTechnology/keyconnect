@@ -281,3 +281,16 @@ def test_foreign_team_and_deployment_are_disabled(ana, kc, rkc, litellm_admin, f
         assert fake.requests() == []
     finally:
         litellm_admin["a"].post("/model/delete", json={"id": "rogue-dep"})
+
+
+def test_hand_edited_timeout_is_set_back(ana, litellm_admin):
+    """Design D28 / litellm-admin "Route settings written into account deployments": a hand `/model/update` of
+    `timeout` is restored by the reconcile pass (`deployment.restore_params`). Not run before the 7.1 gate."""
+    (aid,) = connect(ana)
+    litellm_admin["a"].post(
+        "/model/update", json={"model_info": {"id": dep_id(aid)}, "litellm_params": {"timeout": 45}}
+    ).raise_for_status()
+    settled(litellm_admin, lambda m: m[dep_id(aid)]["litellm_params"].get("timeout") == 45)
+    out = reconcile([aid])
+    assert ["deployment.restore_params", str(aid)] in out["audits"]
+    settled(litellm_admin, lambda m: m[dep_id(aid)]["litellm_params"].get("timeout") in (None, 600))

@@ -34,6 +34,7 @@ from . import (
     oauth,
     plans,
     refresh,
+    route_settings,
     schedule,
     scope,
     store,
@@ -605,7 +606,10 @@ async def create_account(
         label=acc.label,
         shared_all=shared_all,
     )
-    await deployments.create(session, deps.litellm, dep_id, deployments.new_body(d, deploy_key, info, api_base, extra))
+    stored = await route_settings.load(session, route_settings.ROUTE_KEY)
+    route = route_settings.deployment_params(d, stored.get(d.id), deps.ring)
+    body = deployments.new_body(d, deploy_key, info, api_base, extra, route)
+    await deployments.create(session, deps.litellm, dep_id, body)
     await store.mirror(deps.redis, acc, cred)
     audit.record(
         session,
