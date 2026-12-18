@@ -5,6 +5,7 @@
 // the drawer already shows, aria booleans rendered empty, grey "danger" actions, horizontal overflow, axe AA.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { expectSavebarClear } from "./admin-invariants";
 
 const plugin = (page: Page, tab: string) => page.goto(`plugin.html?standalone#${tab}`);
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
@@ -89,6 +90,11 @@ test.describe("Groups", () => {
     await expect(tabs).toHaveText(["platform", "design", "data", "research"]);
     await expect(page.locator(".grp-head h2")).toHaveText("research");
     await invariants(page);
+  });
+
+  test("the Unsaved changes bar never hides the content under it (375/768/1440)", async ({ page }) => {
+    await expectSavebarClear(page, () => plugin(page, "groups"), () => page.locator(".chips .chip-toggle").last().click(),
+      ".chips", ".settings > section:last-child li");
   });
 
   test("spare tokens switch: on by default, turning it off confirms that queues end with them (9.2)", async ({ page }) => {
@@ -194,6 +200,74 @@ test.describe("Accounts and providers", () => {
     await plugin(page, "pool");
     await page.getByRole("button", { name: "Expand all" }).click();
     await expect(page.getByText("over the share").first()).toBeVisible();
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- plugin: shared caps (8.2a, mock)
+// Mocked for the user's approval (task 8.2a, design D18); not built in this change.
+test.describe("shared provider caps (mock, task 8.2a)", () => {
+  const openShared = async (page: Page) => {
+    await plugin(page, "pool");
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await page.locator('[data-action="poolDetail"][data-id="a-shared-deepseek"]').click();
+    await expect(page.locator(".drawer")).toBeVisible();
+    await page.waitForTimeout(350); // let the one open animation finish
+  };
+  const bar = (page: Page) => page.locator(".drawer").getByRole("region", { name: "Unsaved changes" });
+
+  test("one row per group with its cap and spend; the even split by default", async ({ page }) => {
+    await openShared(page);
+    const caps = page.locator(".drawer").getByRole("region", { name: "Group caps" });
+    await expect(caps.locator("tbody tr")).toHaveCount(3);
+    for (const g of ["platform", "design", "data"]) await expect(page.locator(`#cap-${g}`)).toHaveValue("33.33");
+    await expect(caps).toContainText("$38.20");
+    await expect(page.locator(".drawer")).toContainText("Even split: each group may use 33.33% ($66.66) a week.");
+    await expect(page.getByRole("button", { name: "Reset to even split" })).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+    await invariants(page);
+  });
+
+  test("changing a cap shows the Unsaved changes bar; Save keeps it, quietly; Reset to even split goes back", async ({ page }) => {
+    await openShared(page);
+    await page.locator("#cap-platform").fill("");
+    await page.locator("#cap-platform").pressSequentially("50");
+    await expect(page.locator("#cap-platform")).toHaveValue("50");
+    await expect(bar(page)).toContainText("Unsaved changes to the group caps");
+    await expect(page.locator(".drawer")).toContainText("$100 a week");
+    await expectQuietDrawerEdit(page);
+    await invariants(page);
+    await bar(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(bar(page)).toHaveCount(0);
+    await expectQuietDrawerEdit(page);
+    await expect(page.locator(".drawer")).not.toContainText("Even split");
+    // saved: reopening shows it
+    await page.keyboard.press("Escape");
+    await page.locator('[data-action="poolDetail"][data-id="a-shared-deepseek"]').click();
+    await expect(page.locator("#cap-platform")).toHaveValue("50");
+    await page.getByRole("button", { name: "Reset to even split" }).click();
+    await expect(page.locator("#cap-platform")).toHaveValue("33.33");
+    await bar(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.locator(".drawer")).toContainText("Even split: each group may use 33.33% ($66.66) a week.");
+    await expect(page.getByRole("button", { name: "Reset to even split" })).toHaveCount(0);
+    await plugin(page, "audit");
+    await expect(page.locator("main")).toContainText("Shared caps changed");
+  });
+
+  test("a cap can't go below what the group spent this week, explained inline; Discard restores", async ({ page }) => {
+    await openShared(page);
+    await page.locator("#cap-platform").fill("10");
+    await expect(page.locator("#cap-platform")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#cap-platform-err")).toHaveText("platform has spent $38.20 this week, so its cap can't go below 20% ($40).");
+    await expect(bar(page).getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await invariants(page);
+    await bar(page).getByRole("button", { name: "Discard" }).click();
+    await expect(page.locator("#cap-platform")).toHaveValue("33.33");
+    await expect(bar(page)).toHaveCount(0);
+  });
+
+  test("the Unsaved changes bar never hides a cap (375/768/1440)", async ({ page }) => {
+    await expectSavebarClear(page, () => openShared(page), () => page.locator("#cap-data").fill("40"),
+      "#cap-data", ".drawer [aria-label='Group caps'] tbody tr", ".drawer-body");
   });
 });
 
