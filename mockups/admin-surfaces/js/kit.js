@@ -40,6 +40,8 @@ export function render() {
   const root = document.getElementById("overlay-root");
   root.innerHTML = overlay ? toString(overlay()) : "";
   applyStyles(root);
+  // The Unsaved changes bar's height: while it shows, focus and scrolling keep content clear of it (scroll-padding).
+  document.documentElement.style.setProperty("--savebar-h", `${app.querySelector(".savebar")?.offsetHeight ?? 0}px`);
   if (focusId) document.getElementById(focusId)?.focus();
 }
 
