@@ -159,7 +159,7 @@ keyconnect_api.openapi`, test-enforced). Route classes, each path exactly one:
 |---|---|---|
 | public | `/healthz`, `/api/public/config`, `/updates/latest.json`, `/updates/{version}/{file}`, static assets | none |
 | OIDC login | `/api/web/auth/*` (incl. `gate/*` on the admin hosts) | `__Host-kc-login` transaction cookie |
-| browser | `/api/web/*` (`me`, `devices`, `access`, `keys`, `accounts`, `downloads`, `kpi/*`) | `auth.WebUser` + `auth.web_csrf` on changes |
+| browser | `/api/web/*` (`me`, `devices`, `access`, `keys`, `accounts`, `downloads`, `kpi/*`, `group/*` (group admins), `invites/*`, `invite-links/*` (the link lookup and hold are anonymous)) | `auth.WebUser` + `auth.web_csrf` on changes |
 | desktop | `/api/app/*` (`me`, `device`, `signout`, `events`, `providers`, `accounts`, `logins`, `gifts`, `queue`, `group/accounts`, `asks`) | `auth.AppUser` (bearer, `azp`, 426) |
 | model | `GET /v1/models`, `GET /v1/models/{id}`, `POST /v1/messages/count_tokens` | `keyauth.ApiKeyUser` |
 | logout token | `POST /api/keycloak/backchannel-logout` | realm-signed logout token |
