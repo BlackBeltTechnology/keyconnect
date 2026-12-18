@@ -39,6 +39,8 @@ export function story(opts: { empty?: boolean } = {}) {
       { id: "a-johnny-max", label: "Claude Max", provider: "anthropic", plan: "subscription_window", owner: "u-johnny", group: "g-platform", status: "active", admin_paused: false, limit_pct: 70, windows: [{ window: "5h", used_pct: 62, reset_at: later(190), known: true }, { window: "7d", used_pct: 20, reset_at: later(3000), known: true }] },
       { id: "a-bob-pro", label: "<img src=x onerror=alert(1)>", provider: "anthropic", plan: "subscription_window", owner: "u-bob", group: "g-platform", status: "active", admin_paused: false, limit_pct: 60, windows: [{ window: "5h", used_pct: 10, reset_at: later(60), known: true }] },
       { id: "a-ana-gpt", label: "GPT Team", provider: "chatgpt", plan: "subscription_window", owner: "u-ana", group: "g-platform", status: "active", admin_paused: false, limit_pct: 60, windows: [{ window: "7d", used_pct: 30, reset_at: later(900), known: true }] },
+      { id: "a-shared-deepseek", label: "Company DeepSeek key", provider: "deepseek", plan: "metered", owner: null, group: null, shared: true, key_end: "7f2c", weekly_budget_usd: 200, spent_7d_usd: 41.5, status: "active", admin_paused: false, limit_pct: null, windows: [],
+        group_caps: { platform: 33.33, design: 33.33, data: 33.33 }, group_spent: { platform: 30, data: 11.5 } },
     ] as Json[],
     gifts: [{ id: "gift-1", account: "a-johnny-max", giver: "u-johnny", receiver: "u-bob", group: "g-platform", amount: "20", unit: "pct" }] as Json[],
     keys: [
@@ -151,8 +153,16 @@ function api(s: Story, method: string, path: string, body: any): { status?: numb
     const provs = [...new Set(s.accounts.map((a) => a.provider))];
     const pname: Record<string, string> = { anthropic: "Claude", chatgpt: "ChatGPT", deepseek: "DeepSeek" };
     return { body: { accounts: s.accounts.map((a) => ({ id: a.id, label: a.label, provider: a.provider, provider_name: pname[a.provider], family: a.provider, plan: a.plan, status: a.admin_paused ? "paused" : a.status, sharing_enabled: true, limit_pct: a.limit_pct, windows: a.windows,
-      tier: "", owner: a.owner ? { user_id: a.owner, name: name(a.owner) } : null, group: a.group ? { id: a.group, name: gname(a.group) } : null, shared: false, admin_paused: a.admin_paused, needs_attention: a.admin_paused, weekly_budget_usd: null, spent_7d_usd: 0, models: [] })),
+      tier: "", owner: a.owner ? { user_id: a.owner, name: name(a.owner) } : null, group: a.group ? { id: a.group, name: gname(a.group) } : null, shared: !!a.shared, admin_paused: a.admin_paused, needs_attention: a.admin_paused, weekly_budget_usd: a.weekly_budget_usd ?? null, spent_7d_usd: a.spent_7d_usd ?? 0, models: [],
+      ...(a.shared ? { key_end: a.key_end, group_caps: a.group_caps, group_spent: a.group_spent } : {}) })),
       providers: provs.map((pr) => { const as = s.accounts.filter((a) => a.provider === pr); return { id: pr, name: pname[pr], accounts: as.length, attention: as.filter((a) => a.admin_paused).length, paused: as.every((a) => a.admin_paused), requests_1h: 40, error_rate_1h: 0.002, slow_1h: 1 }; }) } };
+  }
+  if (path === "/accounts/shared" && method === "POST") { // D18: API keys only, checked with one call
+    if (!String(body.api_key).startsWith("sk-")) return err(400, "This doesn't look like a key for this provider.");
+    const even = Math.round(10000 / live().length) / 100, cap = body.group_cap_pct ?? even;
+    s.accounts.push({ id: `a-shared-${s.accounts.length}`, label: "DeepSeek", provider: body.provider, plan: "metered", owner: null, group: null, shared: true, key_end: String(body.api_key).slice(-4), weekly_budget_usd: body.weekly_budget_usd, spent_7d_usd: 0, status: "active", admin_paused: false, limit_pct: null, windows: [],
+      group_caps: Object.fromEntries(live().map((x) => [x.name, cap])), group_spent: {} });
+    return { status: 201, body: { id: s.accounts.at(-1)!.id } };
   }
   if ((r = m(/^\/accounts\/([^/]+)\/(pause|resume)$/))) { s.accounts.find((a) => a.id === r![1])!.admin_paused = r[2] === "pause"; return { body: { ok: true } }; }
   if ((r = m(/^\/providers\/([^/]+)\/(pause|resume)$/))) { const as = s.accounts.filter((a) => a.provider === r![1]); as.forEach((a) => { a.admin_paused = r![2] === "pause"; }); return { body: { paused: as.length, resumed: as.length } }; }

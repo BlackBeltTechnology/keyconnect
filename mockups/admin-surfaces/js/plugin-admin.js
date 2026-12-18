@@ -57,7 +57,7 @@ export function providerHead(id) {
 const sharedForm = () => modal({ title: "Add a provider shared with all groups", body: html`
   <p class="text-sm">A pay-per-token key the company pays for. Every group can use it after their own accounts and their group's spare tokens, each group up to its cap. Subscription sign-ins (Claude, ChatGPT and the like) can't be shared with all groups: their terms are for one person.</p>
   <div class="stack mt-4">
-    ${field({ id: "sp-prov", label: "Provider", control: html`<select class="select" id="sp-prov"><option>DeepSeek</option><option>OpenAI API</option><option>Mistral</option><option>Together AI</option></select>` })}
+    ${field({ id: "sp-prov", label: "Provider", control: html`<select class="select" id="sp-prov"><option>DeepSeek</option><option>OpenAI API</option><option>Mistral</option><option>Anthropic API</option></select>` })}
     ${field({ id: "sp-key", label: "API key", hint: "Checked with one call, stored encrypted, never shown again.", control: html`<input class="input" id="sp-key" type="password" autocomplete="off" placeholder="sk-...">` })}
     ${field({ id: "sp-budget", label: "Weekly budget", control: input({ id: "sp-budget", value: "200", attrs: 'inputmode="decimal"' }) })}
     ${field({ id: "sp-cap", label: "Each group may use", hint: "An even split by default. Change it per group later.", control: html`<select class="select" id="sp-cap"><option>An even share (a third each)</option><option>Up to half each</option><option>No cap</option></select>` })}
