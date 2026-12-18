@@ -16,7 +16,12 @@ export const DEFAULT_ORDERED = {};
 export const AUDIT = [];
 export const KEYS = [];
 export const GIFTS = [];
-export const MODEL_CATALOG = [];
+export const MODELS_ALL = [];
+export const MAKERS = {};
+export const ROUTES = {};
+export const MODEL_SETTINGS = {};
+export const ROUTE_SETTINGS = {};
+export const GATEWAY = { timeout: 600, streamTimeout: 120 };
 export const ALIASES = [];
 export const COST_MAP = { source: "", version: "", models: 0 };
 export const CHECKS = [];
@@ -163,11 +168,22 @@ async function loadKeys() {
     group: k.group?.name || "", created: when(k.created_at), lastUsed: k.last_used_at ? when(k.last_used_at) : "never", status: k.status })));
 }
 
+const CAP_LETTERS = { vision: "v", tools: "t", reasoning: "r", prompt_caching: "c", pdf: "p" };
+const settingsOf = (x) => ({ ...(x.timeout != null && { timeout: x.timeout }), ...(x.stream_timeout != null && { streamTimeout: x.stream_timeout }) });
+
 async function loadModels() {
   const m = await api.models();
-  replace(MODEL_CATALOG, m.models.map((x) => ({ id: x.id, ctx: x.context ? (x.context >= 1e6 ? `${x.context / 1e6}M` : `${Math.round(x.context / 1000)}k`) : "", groups: x.groups })));
+  replace(MODELS_ALL, m.models.map((x) => ({ id: x.id, name: x.name, maker: x.maker, base: x.base || undefined, ctx: x.context || 0, out: x.max_output || 0, price: x.price,
+    caps: Object.entries(CAP_LETTERS).filter(([k]) => x.caps[k]).map(([, l]) => l).join(""), groups: x.groups.map((g) => g.name), routes: x.routes, served: x.served })));
+  assign(MAKERS, Object.fromEntries(Object.entries(m.makers).sort((a, b) => a[1].localeCompare(b[1]))));
+  assign(ROUTES, Object.fromEntries(Object.entries(m.routes).map(([id, r]) => [id, { name: r.name, kind: r.kind, host: r.host || "", litellm: r.litellm, own: r.own_headers,
+    headersAllowed: r.headers_allowed, accounts: r.accounts, groups: r.groups }])));
+  assign(MODEL_SETTINGS, Object.fromEntries(Object.entries(m.model_settings).map(([id, v]) => [id, settingsOf(v)])));
+  assign(ROUTE_SETTINGS, Object.fromEntries(Object.entries(m.routes).filter(([, r]) => Object.keys(settingsOf(r.settings)).length || r.settings.headers.length)
+    .map(([id, r]) => [id, { ...settingsOf(r.settings), ...(r.settings.headers.length && { headers: r.settings.headers.map((name) => ({ name })) }) }])));
+  Object.assign(GATEWAY, { timeout: m.gateway.timeout, streamTimeout: m.gateway.stream_timeout });
   replace(ALIASES, m.short_names.map((s) => ({ alias: s.name, target: s.target })));
-  Object.assign(COST_MAP, { source: m.source?.name || "not loaded yet", version: m.source ? when(m.source.updated_at) : "", models: m.models.length });
+  Object.assign(COST_MAP, { source: m.source?.name || "not loaded yet", version: m.source ? when(m.source.updated_at) : "not yet", models: m.models.length });
 }
 
 async function loadRequests() {

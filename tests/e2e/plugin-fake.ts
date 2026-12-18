@@ -12,6 +12,12 @@ const DIST = join(dirname(fileURLToPath(import.meta.url)), "../../server/web/dis
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".ico": "image/x-icon" };
 
 type Json = Record<string, any>;
+// ~120 models of 6 makers with their routes, from the approved mock's fixture (models-data.js), in the API's shape
+const CATALOG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "plugin-models.json"), "utf8")) as { models: Json[]; makers: Json; routes: Json };
+const GATEWAY = { timeout: 600, stream_timeout: 120 };
+const KEY_HEADERS = ["authorization", "proxy-authorization", "x-api-key", "api-key", "x-goog-api-key", "cookie", "chatgpt-account-id", "openai-organization", "openai-project"];
+const OUR_HEADERS = ["user-agent", "x-app", "anthropic-beta", "anthropic-version", "host", "content-length", "content-type", "transfer-encoding", "connection", "te", "upgrade", "keep-alive", "accept-encoding", "forwarded"];
+const OUR_PREFIXES = ["x-forwarded-", "x-kc-", "x-keyconnect-", "x-litellm-", "litellm-"];
 const iso = (minsAgo = 0) => new Date(Date.now() - minsAgo * 60000).toISOString();
 const later = (mins: number) => new Date(Date.now() + mins * 60000).toISOString();
 const DEFAULT_ORDER = [{ key: "reset", dir: "asc" }, { key: "headroom", dir: "desc" }];
@@ -49,7 +55,9 @@ export function story(opts: { empty?: boolean } = {}) {
     ] as Json[],
     links: [{ id: "il-1", group: "g-platform", made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false }, created_at: iso(600), expires_at: later(8000), max_uses: 10, uses: 3, status: "live" }] as Json[],
     maxDays: 7,
-    shortNames: { claude: "anthropic/claude-sonnet-4-5" } as Record<string, string>,
+    shortNames: { claude: "anthropic/claude-sonnet-4-5", gpt: "openai/gpt-5", flash: "gemini/gemini-2.5-flash" } as Record<string, string>,
+    modelSettings: { "openai/o3-pro": { stream_timeout: 300 } } as Record<string, Json>,
+    routeSettings: { deepseek: { timeout: 300, stream_timeout: 60, headers: { "X-Egress-Token": "egress-7f2c-91aa-0b3d" } } } as Record<string, Json>,
     audit: [{ id: 2, when: iso(5), who: "Ana Kovacs", actor: "u-ana", source: "web (group admin)", action: "invite_link.revoke.refused", object: { type: "invite_link", id: "il-9" }, group: { id: "g-design", name: "design" }, outcome: "refused", before: null, after: null },
       { id: 1, when: iso(30), who: "Ana Kovacs", actor: "u-ana", source: "web (group admin)", action: "group.rules", object: { type: "group", id: "g-platform" }, group: { id: "g-platform", name: "platform" }, outcome: "done", before: { spareOrder: [{ key: "headroom", dir: "desc" }] }, after: { spareOrder: DEFAULT_ORDER } }] as Json[],
     health: [
@@ -174,11 +182,51 @@ function api(s: Story, method: string, path: string, body: any): { status?: numb
   if ((r = m(/^\/gifts\/([^/]+)\/end$/))) { s.gifts = s.gifts.filter((x) => x.id !== r![1]); return { body: { ok: true } }; }
   if (path === "/keys") return { body: s.keys.filter((k) => k.status !== "revoked").map((k) => ({ id: k.id, name: k.name, prefix: "sk-kc-Ab", status: k.status, last_used_at: iso(2), owner: { user_id: k.owner, name: name(k.owner) }, group: { id: k.group, name: gname(k.group) }, created_at: iso(9000) })) };
   if ((r = m(/^\/keys\/([^/]+)\/revoke$/))) { s.keys.find((k) => k.id === r![1])!.status = "revoked"; return { body: { ok: true } }; }
-  if (path === "/models") return { body: { models: [{ id: "anthropic/claude-sonnet-4-5", context: 200000, groups: [{ id: "g-platform", name: "platform" }] }, { id: "anthropic/claude-opus-4-1", context: 200000, groups: [{ id: "g-platform", name: "platform" }] }, { id: "openai/gpt-5", context: 400000, groups: [] }],
-    short_names: Object.entries(s.shortNames).map(([n, t]) => ({ name: n, target: t })), source: { name: "models.dev", updated_at: iso(40) } } };
+  if (path === "/models" && method === "GET") {
+    const short = (id: string) => Object.entries(s.shortNames).filter(([, t]) => t === id).map(([n]) => n);
+    const routes = Object.fromEntries(Object.entries(CATALOG.routes).map(([id, r]) => {
+      const st = s.routeSettings[id] || {};
+      return [id, { ...r, settings: { ...(st.timeout != null && { timeout: st.timeout }), ...(st.stream_timeout != null && { stream_timeout: st.stream_timeout }), headers: Object.keys(st.headers || {}).sort() } }];
+    }));
+    return { body: { models: CATALOG.models.map((x) => ({ ...x, short: short(x.id) })), makers: CATALOG.makers, routes, short_names: Object.entries(s.shortNames).map(([n, t]) => ({ name: n, target: t })),
+      model_settings: s.modelSettings, gateway: GATEWAY, source: { name: "models.dev", updated_at: iso(40) } } };
+  }
+  const bounds = (b: Json) => {
+    for (const [f, lo] of [["timeout", 30], ["stream_timeout", 10]] as const) {
+      if (b[f] != null && b[f] < lo) return err(400, `At least ${lo} s.`, { field: f });
+      if (b[f] != null && b[f] > 600) return err(400, "At most 600 s.", { field: f });
+    }
+    if (b.stream_timeout != null && b.stream_timeout > (b.timeout ?? GATEWAY.timeout)) return err(400, "At most the whole-answer timeout.", { field: "stream_timeout" });
+    return null;
+  };
+  if ((r = m(/^\/model-settings\/(.+)$/))) {
+    const id = decodeURIComponent(r[1]);
+    if (method === "DELETE") { delete s.modelSettings[id]; return { body: { ok: true } }; }
+    const bad = bounds(body); if (bad) return bad;
+    s.modelSettings[id] = Object.fromEntries(Object.entries(body).filter(([, v]) => v != null)); return { body: s.modelSettings[id] };
+  }
+  if ((r = m(/^\/route-settings\/([^/]+)$/))) {
+    const id = r[1], route = CATALOG.routes[id];
+    if (!route) return err(404, "No such route");
+    if (method === "DELETE") { delete s.routeSettings[id]; return { body: { ok: true } }; }
+    const bad = bounds(body); if (bad) return bad;
+    const old = s.routeSettings[id]?.headers || {}, headers: Record<string, string> = {};
+    for (const [n, v] of Object.entries<string | null>(body.headers || {})) {
+      const low = n.toLowerCase();
+      if (!route.headers_allowed) return err(400, "Subscription sign-ins send only what the provider's own app sends.", { field: "headers" });
+      if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/.test(n)) return err(400, "Use letters, digits and dashes, up to 64.", { field: "headers" });
+      if (KEY_HEADERS.includes(low)) return err(400, "KeyConnect sets the key. This header can't be added.", { field: "headers" });
+      if (OUR_HEADERS.includes(low) || OUR_PREFIXES.some((x) => low.startsWith(x))) return err(400, "KeyConnect or LiteLLM sets this header.", { field: "headers" });
+      if (v == null && !(n in old)) return err(400, "Enter a value.", { field: "headers" });
+      headers[n] = v ?? old[n];
+    }
+    s.routeSettings[id] = { ...(body.timeout != null && { timeout: body.timeout }), ...(body.stream_timeout != null && { stream_timeout: body.stream_timeout }), headers };
+    return { body: { ...s.routeSettings[id], headers: Object.keys(headers).sort() } };
+  }
   if ((r = m(/^\/short-names\/([^/]+)$/)) && method === "PUT") {
     const old = s.shortNames[r[1]];
     if (old && old.split("/")[0] !== body.target.split("/")[0]) return err(400, "A short name can't switch provider.");
+    if (!CATALOG.models.some((x) => x.id === body.target)) return err(400, `No account serves ${body.target}.`);
     s.shortNames[r[1]] = body.target; return { body: { name: r[1], target: body.target } };
   }
   if ((r = m(/^\/short-names\/([^/]+)$/))) { delete s.shortNames[decodeURIComponent(r[1])]; return { body: { ok: true } }; }

@@ -17,6 +17,7 @@ const OUT = process.argv[2] || join(tmpdir(), "kc-plugin-score");
 mkdirSync(OUT, { recursive: true });
 
 const click = (sel) => async (p) => { await p.locator(sel).first().click(); await p.waitForTimeout(350); };
+const fill = (sel, text) => async (p) => { await p.locator(sel).fill(text); await p.waitForTimeout(150); };
 const seq = (...steps) => async (p) => { for (const s of steps) await s(p); };
 const expand = click('button:has-text("Expand all")');
 
@@ -25,6 +26,13 @@ const STATES = [
   ["groups", "groups"],
   ["groups-spare-confirm", "groups", seq(click("#r-spareMovable"), click('button:has-text("Save")'))],
   ["models", "models"],
+  ["models-open", "models", click('[data-action="mAll"][data-open="1"]')],
+  ["models-short-names", "models", click('[role="tab"][data-value="short"]')],
+  ["models-alias-dialog", "models", click('.page-head [data-action="aliasOpen"]')],
+  ["models-drawer", "models", seq(fill("#m-q", "o3-pro"), click('[data-action="modelOpen"][data-id="openai/o3-pro"]'))],
+  ["models-model-settings", "models", seq(fill("#m-q", "o3-pro"), click('[data-action="modelOpen"][data-id="openai/o3-pro"]'), click('[data-action="modelEdit"]'))],
+  ["models-route-settings", "models", seq(fill("#m-q", "deepseek-chat"), click('[data-action="modelOpen"][data-id="deepseek/deepseek-chat"]'), click('[data-action="routeOpen"]'))],
+  ["models-route-subscription", "models", seq(fill("#m-q", "sonnet-4-5"), click('[data-action="modelOpen"][data-id="anthropic/claude-sonnet-4-5"]'), click('[data-action="routeOpen"][data-route="claude"]'))],
   ["pool", "pool", expand],
   ["pool-shared-drawer", "pool", seq(expand, click('[data-action="poolDetail"][data-id="a-shared-deepseek"]'))],
   ["pool-add-shared", "pool", click('[data-action="sharedAdd"]')],

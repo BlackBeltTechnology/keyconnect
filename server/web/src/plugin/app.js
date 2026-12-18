@@ -12,7 +12,8 @@ import { S, act, reload, message } from "./ctx.js";
 import { ACCOUNTS, AUDIT, GROUPS, PEOPLE, PROVIDERS, RULES, TOKENS, INVITE_LINKS, INVITE, REALM_DEFAULT_ORDER, GIFTS, ME, person, gid } from "./store.js";
 import { KEY_INFO, ALL_KEYS, binding, windowsCell, accountStatus, orderSentence } from "./views.js";
 import { keysPage, pageActions } from "./pages.js";
-import { modelsPage, peoplePage, requestsPage, healthPage, adminActions, providerHead } from "./admin.js";
+import { peoplePage, requestsPage, healthPage, adminActions, providerHead } from "./admin.js";
+import { modelsPage, modelActions } from "./models.js";
 
 setSprite("/kc-plugin/vendor/icons.svg");
 const NAV = [
@@ -334,6 +335,7 @@ mount(view, {
   auditQ: (el) => { S.audit.q = el.value; reloadAudit(); },
   ...pageActions,
   ...adminActions,
+  ...modelActions,
 });
 
 // Deep link: #keys opens Keys (docs screenshots). LiteLLM itself loads the frame without a hash.

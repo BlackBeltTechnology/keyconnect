@@ -121,9 +121,12 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
   applied per request" scenario; L2 against the fake provider: a 300 s first-byte setting lets a slow first byte through.
   Done: L1 `server/plugin` `test_hooks.py` model-timeout cases (5 passed: model wins, client dropped, dated inherits,
   last good kept); the L2 test is written (`tests/integration/test_gateway_timeouts.py`), L2 runs at the 7.1 gate.
-- [ ] 10.5 Plugin UI from the approved mock (`server/web/src/plugin/`). Verify: built-plugin L3 (`plugin-built.spec.ts`
+- [x] 10.5 Plugin UI from the approved mock (`server/web/src/plugin/`). Verify: built-plugin L3 (`plugin-built.spec.ts`
   with `plugin-fake.ts` holding 120 models) runs the same checks as 10.1; `score-plugin.mjs` gains the Models states
   (sections, drawer, route settings) at full score.
+  Done: `server/web/src/plugin/models.js`; `plugin-built.spec.ts` 181 passed (9 Models D28 tests in light, dark, phone),
+  `score-plugin.mjs` 1638/1638 with 7 Models states, gate pass; `npm test` 118 passed. Short names that already
+  exist are refused in the dialog as in the approved mock ("already used"); the cross-provider refusal is API-side (L1).
 - [ ] 10.7 Person drawer roles as tag rows (admin-plugin "Roles and ask-only groups as tag rows", user review): "Roles"
   uses the "Can also ask in" tag + / - component; realm admin replaces group admin; last realm admin kept; mock first
   (`js/plugin-admin.js` `tagSet`). Verify: admin-mock "roles:" tests (add, remove, realm admin hides group admin,

@@ -1,0 +1,4808 @@
+{
+ "models": [
+  {
+   "id": "anthropic/claude-opus-4-5",
+   "maker": "anthropic",
+   "name": "claude-opus-4-5",
+   "base": null,
+   "context": 200000,
+   "max_output": 64000,
+   "price": {
+    "in": 5,
+    "out": 25,
+    "cache": 0.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-opus-4-5-20251101",
+   "maker": "anthropic",
+   "name": "claude-opus-4-5-20251101",
+   "base": "anthropic/claude-opus-4-5",
+   "context": 200000,
+   "max_output": 64000,
+   "price": {
+    "in": 5,
+    "out": 25,
+    "cache": 0.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-opus-4-1",
+   "maker": "anthropic",
+   "name": "claude-opus-4-1",
+   "base": null,
+   "context": 200000,
+   "max_output": 32000,
+   "price": {
+    "in": 15,
+    "out": 75,
+    "cache": 1.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude",
+    "copilot"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-opus-4-1-20250805",
+   "maker": "anthropic",
+   "name": "claude-opus-4-1-20250805",
+   "base": "anthropic/claude-opus-4-1",
+   "context": 200000,
+   "max_output": 32000,
+   "price": {
+    "in": 15,
+    "out": 75,
+    "cache": 1.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude",
+    "copilot"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-opus-4",
+   "maker": "anthropic",
+   "name": "claude-opus-4",
+   "base": null,
+   "context": 200000,
+   "max_output": 32000,
+   "price": {
+    "in": 15,
+    "out": 75,
+    "cache": 1.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-opus-4-20250514",
+   "maker": "anthropic",
+   "name": "claude-opus-4-20250514",
+   "base": "anthropic/claude-opus-4",
+   "context": 200000,
+   "max_output": 32000,
+   "price": {
+    "in": 15,
+    "out": 75,
+    "cache": 1.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-sonnet-4-5",
+   "maker": "anthropic",
+   "name": "claude-sonnet-4-5",
+   "base": null,
+   "context": 200000,
+   "max_output": 64000,
+   "price": {
+    "in": 3,
+    "out": 15,
+    "cache": 0.3
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude",
+    "copilot"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-sonnet-4-5-20250929",
+   "maker": "anthropic",
+   "name": "claude-sonnet-4-5-20250929",
+   "base": "anthropic/claude-sonnet-4-5",
+   "context": 200000,
+   "max_output": 64000,
+   "price": {
+    "in": 3,
+    "out": 15,
+    "cache": 0.3
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude",
+    "copilot"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-sonnet-4",
+   "maker": "anthropic",
+   "name": "claude-sonnet-4",
+   "base": null,
+   "context": 200000,
+   "max_output": 64000,
+   "price": {
+    "in": 3,
+    "out": 15,
+    "cache": 0.3
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude",
+    "copilot"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-sonnet-4-20250514",
+   "maker": "anthropic",
+   "name": "claude-sonnet-4-20250514",
+   "base": "anthropic/claude-sonnet-4",
+   "context": 200000,
+   "max_output": 64000,
+   "price": {
+    "in": 3,
+    "out": 15,
+    "cache": 0.3
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude",
+    "copilot"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-haiku-4-5",
+   "maker": "anthropic",
+   "name": "claude-haiku-4-5",
+   "base": null,
+   "context": 200000,
+   "max_output": 64000,
+   "price": {
+    "in": 1,
+    "out": 5,
+    "cache": 0.1
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude",
+    "copilot"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-haiku-4-5-20251001",
+   "maker": "anthropic",
+   "name": "claude-haiku-4-5-20251001",
+   "base": "anthropic/claude-haiku-4-5",
+   "context": 200000,
+   "max_output": 64000,
+   "price": {
+    "in": 1,
+    "out": 5,
+    "cache": 0.1
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude",
+    "copilot"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-3-7-sonnet",
+   "maker": "anthropic",
+   "name": "claude-3-7-sonnet",
+   "base": null,
+   "context": 200000,
+   "max_output": 64000,
+   "price": {
+    "in": 3,
+    "out": 15,
+    "cache": 0.3
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-3-7-sonnet-20250219",
+   "maker": "anthropic",
+   "name": "claude-3-7-sonnet-20250219",
+   "base": "anthropic/claude-3-7-sonnet",
+   "context": 200000,
+   "max_output": 64000,
+   "price": {
+    "in": 3,
+    "out": 15,
+    "cache": 0.3
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-3-5-sonnet",
+   "maker": "anthropic",
+   "name": "claude-3-5-sonnet",
+   "base": null,
+   "context": 200000,
+   "max_output": 8192,
+   "price": {
+    "in": 3,
+    "out": 15,
+    "cache": 0.3
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-3-5-sonnet-20241022",
+   "maker": "anthropic",
+   "name": "claude-3-5-sonnet-20241022",
+   "base": "anthropic/claude-3-5-sonnet",
+   "context": 200000,
+   "max_output": 8192,
+   "price": {
+    "in": 3,
+    "out": 15,
+    "cache": 0.3
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-3-5-sonnet-20240620",
+   "maker": "anthropic",
+   "name": "claude-3-5-sonnet-20240620",
+   "base": "anthropic/claude-3-5-sonnet",
+   "context": 200000,
+   "max_output": 8192,
+   "price": {
+    "in": 3,
+    "out": 15,
+    "cache": 0.3
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-3-5-haiku",
+   "maker": "anthropic",
+   "name": "claude-3-5-haiku",
+   "base": null,
+   "context": 200000,
+   "max_output": 8192,
+   "price": {
+    "in": 0.8,
+    "out": 4,
+    "cache": 0.08
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-3-5-haiku-20241022",
+   "maker": "anthropic",
+   "name": "claude-3-5-haiku-20241022",
+   "base": "anthropic/claude-3-5-haiku",
+   "context": 200000,
+   "max_output": 8192,
+   "price": {
+    "in": 0.8,
+    "out": 4,
+    "cache": 0.08
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-3-opus",
+   "maker": "anthropic",
+   "name": "claude-3-opus",
+   "base": null,
+   "context": 200000,
+   "max_output": 4096,
+   "price": {
+    "in": 15,
+    "out": 75,
+    "cache": 1.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "anthropic/claude-3-opus-20240229",
+   "maker": "anthropic",
+   "name": "claude-3-opus-20240229",
+   "base": "anthropic/claude-3-opus",
+   "context": 200000,
+   "max_output": 4096,
+   "price": {
+    "in": 15,
+    "out": 75,
+    "cache": 1.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "claude"
+   ],
+   "served": {
+    "claude": {
+     "accounts": 3,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-5.1",
+   "maker": "openai",
+   "name": "gpt-5.1",
+   "base": null,
+   "context": 400000,
+   "max_output": 128000,
+   "price": {
+    "in": 1.25,
+    "out": 10,
+    "cache": 0.125
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "copilot",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-5.1-codex",
+   "maker": "openai",
+   "name": "gpt-5.1-codex",
+   "base": null,
+   "context": 400000,
+   "max_output": 128000,
+   "price": {
+    "in": 1.25,
+    "out": 10,
+    "cache": 0.125
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-5.1-codex-mini",
+   "maker": "openai",
+   "name": "gpt-5.1-codex-mini",
+   "base": null,
+   "context": 400000,
+   "max_output": 128000,
+   "price": {
+    "in": 0.25,
+    "out": 2,
+    "cache": 0.025
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-5",
+   "maker": "openai",
+   "name": "gpt-5",
+   "base": null,
+   "context": 400000,
+   "max_output": 128000,
+   "price": {
+    "in": 1.25,
+    "out": 10,
+    "cache": 0.125
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "copilot",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-5-2025-08-07",
+   "maker": "openai",
+   "name": "gpt-5-2025-08-07",
+   "base": "openai/gpt-5",
+   "context": 400000,
+   "max_output": 128000,
+   "price": {
+    "in": 1.25,
+    "out": 10,
+    "cache": 0.125
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "copilot",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-5-mini",
+   "maker": "openai",
+   "name": "gpt-5-mini",
+   "base": null,
+   "context": 400000,
+   "max_output": 128000,
+   "price": {
+    "in": 0.25,
+    "out": 2,
+    "cache": 0.025
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "copilot",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-5-mini-2025-08-07",
+   "maker": "openai",
+   "name": "gpt-5-mini-2025-08-07",
+   "base": "openai/gpt-5-mini",
+   "context": 400000,
+   "max_output": 128000,
+   "price": {
+    "in": 0.25,
+    "out": 2,
+    "cache": 0.025
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "copilot",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-5-nano",
+   "maker": "openai",
+   "name": "gpt-5-nano",
+   "base": null,
+   "context": 400000,
+   "max_output": 128000,
+   "price": {
+    "in": 0.05,
+    "out": 0.4,
+    "cache": 0.005
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-5-nano-2025-08-07",
+   "maker": "openai",
+   "name": "gpt-5-nano-2025-08-07",
+   "base": "openai/gpt-5-nano",
+   "context": 400000,
+   "max_output": 128000,
+   "price": {
+    "in": 0.05,
+    "out": 0.4,
+    "cache": 0.005
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-5-codex",
+   "maker": "openai",
+   "name": "gpt-5-codex",
+   "base": null,
+   "context": 400000,
+   "max_output": 128000,
+   "price": {
+    "in": 1.25,
+    "out": 10,
+    "cache": 0.125
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "copilot",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-5-pro",
+   "maker": "openai",
+   "name": "gpt-5-pro",
+   "base": null,
+   "context": 400000,
+   "max_output": 272000,
+   "price": {
+    "in": 15,
+    "out": 120,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": false,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4.1",
+   "maker": "openai",
+   "name": "gpt-4.1",
+   "base": null,
+   "context": 1047576,
+   "max_output": 32768,
+   "price": {
+    "in": 2,
+    "out": 8,
+    "cache": 0.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "copilot",
+    "openai_api"
+   ],
+   "served": {
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4.1-2025-04-14",
+   "maker": "openai",
+   "name": "gpt-4.1-2025-04-14",
+   "base": "openai/gpt-4.1",
+   "context": 1047576,
+   "max_output": 32768,
+   "price": {
+    "in": 2,
+    "out": 8,
+    "cache": 0.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "copilot",
+    "openai_api"
+   ],
+   "served": {
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4.1-mini",
+   "maker": "openai",
+   "name": "gpt-4.1-mini",
+   "base": null,
+   "context": 1047576,
+   "max_output": 32768,
+   "price": {
+    "in": 0.4,
+    "out": 1.6,
+    "cache": 0.1
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4.1-mini-2025-04-14",
+   "maker": "openai",
+   "name": "gpt-4.1-mini-2025-04-14",
+   "base": "openai/gpt-4.1-mini",
+   "context": 1047576,
+   "max_output": 32768,
+   "price": {
+    "in": 0.4,
+    "out": 1.6,
+    "cache": 0.1
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4.1-nano",
+   "maker": "openai",
+   "name": "gpt-4.1-nano",
+   "base": null,
+   "context": 1047576,
+   "max_output": 32768,
+   "price": {
+    "in": 0.1,
+    "out": 0.4,
+    "cache": 0.025
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4o",
+   "maker": "openai",
+   "name": "gpt-4o",
+   "base": null,
+   "context": 128000,
+   "max_output": 16384,
+   "price": {
+    "in": 2.5,
+    "out": 10,
+    "cache": 1.25
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "copilot",
+    "openai_api"
+   ],
+   "served": {
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4o-2024-11-20",
+   "maker": "openai",
+   "name": "gpt-4o-2024-11-20",
+   "base": "openai/gpt-4o",
+   "context": 128000,
+   "max_output": 16384,
+   "price": {
+    "in": 2.5,
+    "out": 10,
+    "cache": 1.25
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "copilot",
+    "openai_api"
+   ],
+   "served": {
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4o-2024-08-06",
+   "maker": "openai",
+   "name": "gpt-4o-2024-08-06",
+   "base": "openai/gpt-4o",
+   "context": 128000,
+   "max_output": 16384,
+   "price": {
+    "in": 2.5,
+    "out": 10,
+    "cache": 1.25
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "copilot",
+    "openai_api"
+   ],
+   "served": {
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4o-mini",
+   "maker": "openai",
+   "name": "gpt-4o-mini",
+   "base": null,
+   "context": 128000,
+   "max_output": 16384,
+   "price": {
+    "in": 0.15,
+    "out": 0.6,
+    "cache": 0.075
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4o-mini-2024-07-18",
+   "maker": "openai",
+   "name": "gpt-4o-mini-2024-07-18",
+   "base": "openai/gpt-4o-mini",
+   "context": 128000,
+   "max_output": 16384,
+   "price": {
+    "in": 0.15,
+    "out": 0.6,
+    "cache": 0.075
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4o-search-preview",
+   "maker": "openai",
+   "name": "gpt-4o-search-preview",
+   "base": null,
+   "context": 128000,
+   "max_output": 16384,
+   "price": {
+    "in": 2.5,
+    "out": 10,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": false,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4o-mini-search-preview",
+   "maker": "openai",
+   "name": "gpt-4o-mini-search-preview",
+   "base": null,
+   "context": 128000,
+   "max_output": 16384,
+   "price": {
+    "in": 0.15,
+    "out": 0.6,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": false,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/chatgpt-4o-latest",
+   "maker": "openai",
+   "name": "chatgpt-4o-latest",
+   "base": null,
+   "context": 128000,
+   "max_output": 16384,
+   "price": {
+    "in": 5,
+    "out": 15,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": false,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4-turbo",
+   "maker": "openai",
+   "name": "gpt-4-turbo",
+   "base": null,
+   "context": 128000,
+   "max_output": 4096,
+   "price": {
+    "in": 10,
+    "out": 30,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4-turbo-2024-04-09",
+   "maker": "openai",
+   "name": "gpt-4-turbo-2024-04-09",
+   "base": "openai/gpt-4-turbo",
+   "context": 128000,
+   "max_output": 4096,
+   "price": {
+    "in": 10,
+    "out": 30,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-4",
+   "maker": "openai",
+   "name": "gpt-4",
+   "base": null,
+   "context": 8192,
+   "max_output": 4096,
+   "price": {
+    "in": 30,
+    "out": 60,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-3.5-turbo",
+   "maker": "openai",
+   "name": "gpt-3.5-turbo",
+   "base": null,
+   "context": 16385,
+   "max_output": 4096,
+   "price": {
+    "in": 0.5,
+    "out": 1.5,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/gpt-3.5-turbo-0125",
+   "maker": "openai",
+   "name": "gpt-3.5-turbo-0125",
+   "base": null,
+   "context": 16385,
+   "max_output": 4096,
+   "price": {
+    "in": 0.5,
+    "out": 1.5,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/o3",
+   "maker": "openai",
+   "name": "o3",
+   "base": null,
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 2,
+    "out": 8,
+    "cache": 0.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/o3-2025-04-16",
+   "maker": "openai",
+   "name": "o3-2025-04-16",
+   "base": "openai/o3",
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 2,
+    "out": 8,
+    "cache": 0.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/o3-pro",
+   "maker": "openai",
+   "name": "o3-pro",
+   "base": null,
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 20,
+    "out": 80,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": false,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/o3-mini",
+   "maker": "openai",
+   "name": "o3-mini",
+   "base": null,
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 1.1,
+    "out": 4.4,
+    "cache": 0.55
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/o3-deep-research",
+   "maker": "openai",
+   "name": "o3-deep-research",
+   "base": null,
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 10,
+    "out": 40,
+    "cache": 2.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": false,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/o4-mini",
+   "maker": "openai",
+   "name": "o4-mini",
+   "base": null,
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 1.1,
+    "out": 4.4,
+    "cache": 0.275
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/o4-mini-2025-04-16",
+   "maker": "openai",
+   "name": "o4-mini-2025-04-16",
+   "base": "openai/o4-mini",
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 1.1,
+    "out": 4.4,
+    "cache": 0.275
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/o4-mini-deep-research",
+   "maker": "openai",
+   "name": "o4-mini-deep-research",
+   "base": null,
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 2,
+    "out": 8,
+    "cache": 0.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": false,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/o1",
+   "maker": "openai",
+   "name": "o1",
+   "base": null,
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 15,
+    "out": 60,
+    "cache": 7.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/o1-2024-12-17",
+   "maker": "openai",
+   "name": "o1-2024-12-17",
+   "base": "openai/o1",
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 15,
+    "out": 60,
+    "cache": 7.5
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/o1-pro",
+   "maker": "openai",
+   "name": "o1-pro",
+   "base": null,
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 150,
+    "out": 600,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": false,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "openai_api"
+   ],
+   "served": {
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "openai/codex-mini-latest",
+   "maker": "openai",
+   "name": "codex-mini-latest",
+   "base": null,
+   "context": 200000,
+   "max_output": 100000,
+   "price": {
+    "in": 1.5,
+    "out": 6,
+    "cache": 0.375
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "chatgpt",
+    "openai_api"
+   ],
+   "served": {
+    "chatgpt": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "openai_api": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-3-pro-preview",
+   "maker": "gemini",
+   "name": "gemini-3-pro-preview",
+   "base": null,
+   "context": 1048576,
+   "max_output": 65536,
+   "price": {
+    "in": 2,
+    "out": 12,
+    "cache": 0.2
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-2.5-pro",
+   "maker": "gemini",
+   "name": "gemini-2.5-pro",
+   "base": null,
+   "context": 1048576,
+   "max_output": 65536,
+   "price": {
+    "in": 1.25,
+    "out": 10,
+    "cache": 0.31
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    },
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "copilot",
+    "gemini"
+   ],
+   "served": {
+    "copilot": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    },
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-2.5-flash",
+   "maker": "gemini",
+   "name": "gemini-2.5-flash",
+   "base": null,
+   "context": 1048576,
+   "max_output": 65536,
+   "price": {
+    "in": 0.3,
+    "out": 2.5,
+    "cache": 0.075
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-2.5-flash-preview-09-2025",
+   "maker": "gemini",
+   "name": "gemini-2.5-flash-preview-09-2025",
+   "base": null,
+   "context": 1048576,
+   "max_output": 65536,
+   "price": {
+    "in": 0.3,
+    "out": 2.5,
+    "cache": 0.075
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-2.5-flash-lite",
+   "maker": "gemini",
+   "name": "gemini-2.5-flash-lite",
+   "base": null,
+   "context": 1048576,
+   "max_output": 65536,
+   "price": {
+    "in": 0.1,
+    "out": 0.4,
+    "cache": 0.025
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-2.5-flash-lite-preview-09-2025",
+   "maker": "gemini",
+   "name": "gemini-2.5-flash-lite-preview-09-2025",
+   "base": null,
+   "context": 1048576,
+   "max_output": 65536,
+   "price": {
+    "in": 0.1,
+    "out": 0.4,
+    "cache": 0.025
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-2.5-computer-use-preview-10-2025",
+   "maker": "gemini",
+   "name": "gemini-2.5-computer-use-preview-10-2025",
+   "base": null,
+   "context": 128000,
+   "max_output": 64000,
+   "price": {
+    "in": 1.25,
+    "out": 10,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-flash-latest",
+   "maker": "gemini",
+   "name": "gemini-flash-latest",
+   "base": null,
+   "context": 1048576,
+   "max_output": 65536,
+   "price": {
+    "in": 0.3,
+    "out": 2.5,
+    "cache": 0.075
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-flash-lite-latest",
+   "maker": "gemini",
+   "name": "gemini-flash-lite-latest",
+   "base": null,
+   "context": 1048576,
+   "max_output": 65536,
+   "price": {
+    "in": 0.1,
+    "out": 0.4,
+    "cache": 0.025
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-2.0-flash",
+   "maker": "gemini",
+   "name": "gemini-2.0-flash",
+   "base": null,
+   "context": 1048576,
+   "max_output": 8192,
+   "price": {
+    "in": 0.1,
+    "out": 0.4,
+    "cache": 0.025
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-2.0-flash-001",
+   "maker": "gemini",
+   "name": "gemini-2.0-flash-001",
+   "base": null,
+   "context": 1048576,
+   "max_output": 8192,
+   "price": {
+    "in": 0.1,
+    "out": 0.4,
+    "cache": 0.025
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-2.0-flash-lite",
+   "maker": "gemini",
+   "name": "gemini-2.0-flash-lite",
+   "base": null,
+   "context": 1048576,
+   "max_output": 8192,
+   "price": {
+    "in": 0.075,
+    "out": 0.3,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-2.0-flash-lite-001",
+   "maker": "gemini",
+   "name": "gemini-2.0-flash-lite-001",
+   "base": null,
+   "context": 1048576,
+   "max_output": 8192,
+   "price": {
+    "in": 0.075,
+    "out": 0.3,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-1.5-pro",
+   "maker": "gemini",
+   "name": "gemini-1.5-pro",
+   "base": null,
+   "context": 2097152,
+   "max_output": 8192,
+   "price": {
+    "in": 1.25,
+    "out": 5,
+    "cache": 0.3125
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-1.5-pro-002",
+   "maker": "gemini",
+   "name": "gemini-1.5-pro-002",
+   "base": null,
+   "context": 2097152,
+   "max_output": 8192,
+   "price": {
+    "in": 1.25,
+    "out": 5,
+    "cache": 0.3125
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-1.5-flash",
+   "maker": "gemini",
+   "name": "gemini-1.5-flash",
+   "base": null,
+   "context": 1048576,
+   "max_output": 8192,
+   "price": {
+    "in": 0.075,
+    "out": 0.3,
+    "cache": 0.01875
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-1.5-flash-002",
+   "maker": "gemini",
+   "name": "gemini-1.5-flash-002",
+   "base": null,
+   "context": 1048576,
+   "max_output": 8192,
+   "price": {
+    "in": 0.075,
+    "out": 0.3,
+    "cache": 0.01875
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-1.5-flash-8b",
+   "maker": "gemini",
+   "name": "gemini-1.5-flash-8b",
+   "base": null,
+   "context": 1048576,
+   "max_output": 8192,
+   "price": {
+    "in": 0.0375,
+    "out": 0.15,
+    "cache": 0.01
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": true
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemma-3-27b-it",
+   "maker": "gemini",
+   "name": "gemma-3-27b-it",
+   "base": null,
+   "context": 131072,
+   "max_output": 8192,
+   "price": {
+    "in": 0,
+    "out": 0,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": false,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemma-3-12b-it",
+   "maker": "gemini",
+   "name": "gemma-3-12b-it",
+   "base": null,
+   "context": 131072,
+   "max_output": 8192,
+   "price": {
+    "in": 0,
+    "out": 0,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": false,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemma-3-4b-it",
+   "maker": "gemini",
+   "name": "gemma-3-4b-it",
+   "base": null,
+   "context": 131072,
+   "max_output": 8192,
+   "price": {
+    "in": 0,
+    "out": 0,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": false,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "gemini/gemini-robotics-er-1.5-preview",
+   "maker": "gemini",
+   "name": "gemini-robotics-er-1.5-preview",
+   "base": null,
+   "context": 1048576,
+   "max_output": 65536,
+   "price": {
+    "in": 0.3,
+    "out": 2.5,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-design",
+     "name": "design"
+    }
+   ],
+   "routes": [
+    "gemini"
+   ],
+   "served": {
+    "gemini": {
+     "accounts": 1,
+     "groups": [
+      "design"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/mistral-large-latest",
+   "maker": "mistral",
+   "name": "mistral-large-latest",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 2,
+    "out": 6,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/mistral-large-2411",
+   "maker": "mistral",
+   "name": "mistral-large-2411",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 2,
+    "out": 6,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/mistral-medium-latest",
+   "maker": "mistral",
+   "name": "mistral-medium-latest",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 0.4,
+    "out": 2,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/mistral-medium-2508",
+   "maker": "mistral",
+   "name": "mistral-medium-2508",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 0.4,
+    "out": 2,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/mistral-small-latest",
+   "maker": "mistral",
+   "name": "mistral-small-latest",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 0.1,
+    "out": 0.3,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/mistral-small-2506",
+   "maker": "mistral",
+   "name": "mistral-small-2506",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 0.1,
+    "out": 0.3,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/codestral-latest",
+   "maker": "mistral",
+   "name": "codestral-latest",
+   "base": null,
+   "context": 256000,
+   "max_output": 256000,
+   "price": {
+    "in": 0.3,
+    "out": 0.9,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/codestral-2508",
+   "maker": "mistral",
+   "name": "codestral-2508",
+   "base": null,
+   "context": 256000,
+   "max_output": 256000,
+   "price": {
+    "in": 0.3,
+    "out": 0.9,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/devstral-medium-2507",
+   "maker": "mistral",
+   "name": "devstral-medium-2507",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 0.4,
+    "out": 2,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/devstral-small-2507",
+   "maker": "mistral",
+   "name": "devstral-small-2507",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 0.1,
+    "out": 0.3,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/devstral-small-latest",
+   "maker": "mistral",
+   "name": "devstral-small-latest",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 0.1,
+    "out": 0.3,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/magistral-medium-latest",
+   "maker": "mistral",
+   "name": "magistral-medium-latest",
+   "base": null,
+   "context": 40000,
+   "max_output": 40000,
+   "price": {
+    "in": 2,
+    "out": 5,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/magistral-medium-2509",
+   "maker": "mistral",
+   "name": "magistral-medium-2509",
+   "base": null,
+   "context": 128000,
+   "max_output": 40000,
+   "price": {
+    "in": 2,
+    "out": 5,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/magistral-small-latest",
+   "maker": "mistral",
+   "name": "magistral-small-latest",
+   "base": null,
+   "context": 40000,
+   "max_output": 40000,
+   "price": {
+    "in": 0.5,
+    "out": 1.5,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/magistral-small-2509",
+   "maker": "mistral",
+   "name": "magistral-small-2509",
+   "base": null,
+   "context": 128000,
+   "max_output": 40000,
+   "price": {
+    "in": 0.5,
+    "out": 1.5,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/ministral-8b-latest",
+   "maker": "mistral",
+   "name": "ministral-8b-latest",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 0.1,
+    "out": 0.1,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/ministral-3b-latest",
+   "maker": "mistral",
+   "name": "ministral-3b-latest",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 0.04,
+    "out": 0.04,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/pixtral-large-latest",
+   "maker": "mistral",
+   "name": "pixtral-large-latest",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 2,
+    "out": 6,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/pixtral-12b-2409",
+   "maker": "mistral",
+   "name": "pixtral-12b-2409",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 0.15,
+    "out": 0.15,
+    "cache": null
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/open-mistral-nemo",
+   "maker": "mistral",
+   "name": "open-mistral-nemo",
+   "base": null,
+   "context": 131072,
+   "max_output": 131072,
+   "price": {
+    "in": 0.15,
+    "out": 0.15,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/mistral-saba-latest",
+   "maker": "mistral",
+   "name": "mistral-saba-latest",
+   "base": null,
+   "context": 32768,
+   "max_output": 32768,
+   "price": {
+    "in": 0.2,
+    "out": 0.6,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": false,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/voxtral-small-latest",
+   "maker": "mistral",
+   "name": "voxtral-small-latest",
+   "base": null,
+   "context": 32768,
+   "max_output": 32768,
+   "price": {
+    "in": 0.1,
+    "out": 0.3,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "mistral/voxtral-mini-latest",
+   "maker": "mistral",
+   "name": "voxtral-mini-latest",
+   "base": null,
+   "context": 32768,
+   "max_output": 32768,
+   "price": {
+    "in": 0.04,
+    "out": 0.04,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": false,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-data",
+     "name": "data"
+    }
+   ],
+   "routes": [
+    "mistral"
+   ],
+   "served": {
+    "mistral": {
+     "accounts": 1,
+     "groups": [
+      "data"
+     ]
+    }
+   }
+  },
+  {
+   "id": "deepseek/deepseek-chat",
+   "maker": "deepseek",
+   "name": "deepseek-chat",
+   "base": null,
+   "context": 131072,
+   "max_output": 8192,
+   "price": {
+    "in": 0.27,
+    "out": 1.1,
+    "cache": 0.07
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "*",
+     "name": "All groups"
+    }
+   ],
+   "routes": [
+    "deepseek"
+   ],
+   "served": {
+    "deepseek": {
+     "accounts": 1,
+     "groups": [
+      "All groups"
+     ]
+    }
+   }
+  },
+  {
+   "id": "deepseek/deepseek-reasoner",
+   "maker": "deepseek",
+   "name": "deepseek-reasoner",
+   "base": null,
+   "context": 131072,
+   "max_output": 65536,
+   "price": {
+    "in": 0.55,
+    "out": 2.19,
+    "cache": 0.14
+   },
+   "caps": {
+    "vision": false,
+    "tools": false,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "*",
+     "name": "All groups"
+    }
+   ],
+   "routes": [
+    "deepseek"
+   ],
+   "served": {
+    "deepseek": {
+     "accounts": 1,
+     "groups": [
+      "All groups"
+     ]
+    }
+   }
+  },
+  {
+   "id": "deepseek/deepseek-coder",
+   "maker": "deepseek",
+   "name": "deepseek-coder",
+   "base": null,
+   "context": 131072,
+   "max_output": 8192,
+   "price": {
+    "in": 0.27,
+    "out": 1.1,
+    "cache": 0.07
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "*",
+     "name": "All groups"
+    }
+   ],
+   "routes": [
+    "deepseek"
+   ],
+   "served": {
+    "deepseek": {
+     "accounts": 1,
+     "groups": [
+      "All groups"
+     ]
+    }
+   }
+  },
+  {
+   "id": "glm/glm-4.6",
+   "maker": "zai",
+   "name": "glm-4.6",
+   "base": null,
+   "context": 200000,
+   "max_output": 128000,
+   "price": {
+    "in": 0.6,
+    "out": 2.2,
+    "cache": 0.11
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "zai_glm"
+   ],
+   "served": {
+    "zai_glm": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "glm/glm-4.5",
+   "maker": "zai",
+   "name": "glm-4.5",
+   "base": null,
+   "context": 131072,
+   "max_output": 98304,
+   "price": {
+    "in": 0.6,
+    "out": 2.2,
+    "cache": 0.11
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "zai_glm"
+   ],
+   "served": {
+    "zai_glm": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "glm/glm-4.5-air",
+   "maker": "zai",
+   "name": "glm-4.5-air",
+   "base": null,
+   "context": 131072,
+   "max_output": 98304,
+   "price": {
+    "in": 0.2,
+    "out": 1.1,
+    "cache": 0.03
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "zai_glm"
+   ],
+   "served": {
+    "zai_glm": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "glm/glm-4.5-airx",
+   "maker": "zai",
+   "name": "glm-4.5-airx",
+   "base": null,
+   "context": 131072,
+   "max_output": 98304,
+   "price": {
+    "in": 1.1,
+    "out": 4.5,
+    "cache": 0.22
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "zai_glm"
+   ],
+   "served": {
+    "zai_glm": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "glm/glm-4.5-x",
+   "maker": "zai",
+   "name": "glm-4.5-x",
+   "base": null,
+   "context": 131072,
+   "max_output": 98304,
+   "price": {
+    "in": 2.2,
+    "out": 8.9,
+    "cache": 0.45
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": true,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "zai_glm"
+   ],
+   "served": {
+    "zai_glm": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "glm/glm-4.5-flash",
+   "maker": "zai",
+   "name": "glm-4.5-flash",
+   "base": null,
+   "context": 131072,
+   "max_output": 98304,
+   "price": {
+    "in": 0,
+    "out": 0,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "zai_glm"
+   ],
+   "served": {
+    "zai_glm": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "glm/glm-4.5v",
+   "maker": "zai",
+   "name": "glm-4.5v",
+   "base": null,
+   "context": 65536,
+   "max_output": 16384,
+   "price": {
+    "in": 0.6,
+    "out": 1.8,
+    "cache": 0.11
+   },
+   "caps": {
+    "vision": true,
+    "tools": true,
+    "reasoning": true,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "zai_glm"
+   ],
+   "served": {
+    "zai_glm": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "glm/glm-4-32b-0414-128k",
+   "maker": "zai",
+   "name": "glm-4-32b-0414-128k",
+   "base": null,
+   "context": 131072,
+   "max_output": 16384,
+   "price": {
+    "in": 0.1,
+    "out": 0.1,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "zai_glm"
+   ],
+   "served": {
+    "zai_glm": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "glm/glm-4-plus",
+   "maker": "zai",
+   "name": "glm-4-plus",
+   "base": null,
+   "context": 131072,
+   "max_output": 4096,
+   "price": {
+    "in": 0.7,
+    "out": 0.7,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "zai_glm"
+   ],
+   "served": {
+    "zai_glm": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  },
+  {
+   "id": "glm/glm-4-flash",
+   "maker": "zai",
+   "name": "glm-4-flash",
+   "base": null,
+   "context": 131072,
+   "max_output": 4096,
+   "price": {
+    "in": 0,
+    "out": 0,
+    "cache": null
+   },
+   "caps": {
+    "vision": false,
+    "tools": true,
+    "reasoning": false,
+    "prompt_caching": false,
+    "pdf": false
+   },
+   "groups": [
+    {
+     "id": "g-platform",
+     "name": "platform"
+    }
+   ],
+   "routes": [
+    "zai_glm"
+   ],
+   "served": {
+    "zai_glm": {
+     "accounts": 1,
+     "groups": [
+      "platform"
+     ]
+    }
+   }
+  }
+ ],
+ "makers": {
+  "anthropic": "Anthropic",
+  "openai": "OpenAI",
+  "gemini": "Google",
+  "mistral": "Mistral",
+  "deepseek": "DeepSeek",
+  "zai": "Z.ai"
+ },
+ "routes": {
+  "claude": {
+   "name": "Claude",
+   "kind": "subscription",
+   "headers_allowed": false,
+   "host": "api.anthropic.com",
+   "litellm": "anthropic/*",
+   "own_headers": [],
+   "accounts": 3,
+   "groups": [
+    "platform"
+   ],
+   "settings": {
+    "headers": []
+   }
+  },
+  "copilot": {
+   "name": "GitHub Copilot",
+   "kind": "subscription",
+   "headers_allowed": false,
+   "host": "api.githubcopilot.com",
+   "litellm": "openai/*",
+   "own_headers": [
+    "Copilot-Integration-Id",
+    "Editor-Version",
+    "Editor-Plugin-Version",
+    "Openai-Intent",
+    "X-Github-Api-Version"
+   ],
+   "accounts": 1,
+   "groups": [
+    "platform"
+   ],
+   "settings": {
+    "headers": []
+   }
+  },
+  "chatgpt": {
+   "name": "ChatGPT",
+   "kind": "subscription",
+   "headers_allowed": false,
+   "host": "chatgpt.com",
+   "litellm": "chatgpt/*",
+   "own_headers": [],
+   "accounts": 1,
+   "groups": [
+    "platform"
+   ],
+   "settings": {
+    "headers": []
+   }
+  },
+  "openai_api": {
+   "name": "OpenAI API",
+   "kind": "api",
+   "headers_allowed": true,
+   "host": "api.openai.com",
+   "litellm": "openai/*",
+   "own_headers": [],
+   "accounts": 1,
+   "groups": [
+    "platform"
+   ],
+   "settings": {
+    "headers": []
+   }
+  },
+  "gemini": {
+   "name": "Gemini",
+   "kind": "subscription",
+   "headers_allowed": false,
+   "host": "cloudcode-pa.googleapis.com",
+   "litellm": "kc_gemini_code_assist/*",
+   "own_headers": [],
+   "accounts": 1,
+   "groups": [
+    "design"
+   ],
+   "settings": {
+    "headers": []
+   }
+  },
+  "mistral": {
+   "name": "Mistral API",
+   "kind": "api",
+   "headers_allowed": true,
+   "host": "api.mistral.ai",
+   "litellm": "mistral/*",
+   "own_headers": [],
+   "accounts": 1,
+   "groups": [
+    "data"
+   ],
+   "settings": {
+    "headers": []
+   }
+  },
+  "deepseek": {
+   "name": "DeepSeek",
+   "kind": "api",
+   "headers_allowed": true,
+   "host": "api.deepseek.com",
+   "litellm": "deepseek/*",
+   "own_headers": [],
+   "accounts": 1,
+   "groups": [
+    "All groups"
+   ],
+   "settings": {
+    "headers": []
+   }
+  },
+  "zai_glm": {
+   "name": "Z.ai GLM",
+   "kind": "subscription",
+   "headers_allowed": false,
+   "host": "api.z.ai",
+   "litellm": "anthropic/*",
+   "own_headers": [],
+   "accounts": 1,
+   "groups": [
+    "platform"
+   ],
+   "settings": {
+    "headers": []
+   }
+  }
+ }
+}
