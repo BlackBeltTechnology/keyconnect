@@ -599,6 +599,117 @@ security-hardening checklist (authorization per object, input bounds, abuse limi
 - **Left as is:** the `api` per-user limit bounds reads; the device-code `verification_uri` of the desktop app's own
   login is not filtered on the server (the app opens it in the system browser; out of this review's scope).
 
+### D28. Models page at scale, model details and connection settings (user review on staging)
+
+The user reviewed the Models page on staging (one flat table, 15+ `anthropic/claude-*` rows) and asked for provider
+sections, a page that holds hundreds of models, LiteLLM's model data per model, and editable LiteLLM connection
+settings. A second note: "Short names" and "Prices and limits" sat under the table, where nobody scrolls.
+
+**Findings (pinned LiteLLM 1.109.1, `litellm` package paths; KeyConnect paths from the repo root):**
+- One wildcard deployment per account (`<modelPrefix>/*`, `accounts/deployments.py` `new_body`), and a Copilot
+  account serves several model families through one deployment. A deployment can therefore carry route-wide values
+  only, never per-model ones (gateway-runtime "New models usable within the hour" keeps the wildcard).
+- Per-deployment parameters LiteLLM accepts: `GenericLiteLLMParams` (`types/router.py:582-692`: `timeout`,
+  `stream_timeout`, `max_retries`, `drop_params`, `organization`, `tpm`/`rpm`, `max_budget`, `tags`, `mock_response`,
+  `merge_reasoning_content_in_choices`, `thought_signature_in_tool_call_id`, `use_in_pass_through`,
+  `configurable_clientside_auth_params`, ...), credentials and endpoints in `CredentialLiteLLMParams`
+  (`types/router.py:399-491`: `api_key`, `api_base`, `api_version`, AWS, Vertex, Azure, federation), routing options in
+  `DeploymentOptions` (`types/litellm_params.py:187-204`: `weight`, `order`, `max_parallel_requests`, ...). `extra_headers`
+  is not a declared field; it passes through `extra="allow"` (`types/router.py:647`) and reaches the provider call.
+- Timeout precedence: the request's `timeout`/`stream_timeout` first, then the deployment's, then `router_settings`
+  (`router_python_core.py:5532-5556` `_get_stream_timeout`, `_get_non_stream_timeout`). The router resolves them
+  while building the call (`router_python_core.py:5430-5474`), before `async_pre_call_deployment_hook`.
+- Call kwargs are `{**deployment litellm_params, ..., **request kwargs}` (`router_python_core.py:3544-3552`):
+  a request-level `extra_headers` replaces the deployment's dict. `async_pre_call_deployment_hook` sees the final call
+  kwargs (`utils.py:1772-1797`, called at `utils.py:2332`).
+- `/model/update` merges: stored params are updated with the non-None patch values, every value encrypted with the
+  salt key (`proxy/management_endpoints/model_management_endpoints.py:1427-1447`); a key cannot be removed with null.
+  `/model/info` drops `api_key`, `client_secret`, Vertex and AWS keys and masks values whose names look sensitive
+  (`proxy/common_utils/openai_endpoint_utils.py:18-50`).
+- KeyConnect today: reconcile restores `model_info.kc_*` only (`litellm_admin/deployments.py` `_restore`). A hand edit
+  of `litellm_params` on LiteLLM's Models page (the gate lets `/model/update` through for the admin pause,
+  `security/gate.py` `WRITE_EXCEPTIONS`) stays until the deployment is recreated, although the gate's comment says
+  reconcile puts it back. Gateway values live in git: `num_retries: 1`, `timeout: 600`, `stream_timeout: 120`,
+  `drop_params: false`, `disable_cooldowns: true` (`ops/litellm/config.yaml`), the 600 s stream cap in the plugin
+  (`hooks.STREAM_TOTAL_S`). KeyConnect sets headers itself: the provider definition's `extraHeaders` (Copilot), Claude
+  Code compat (`user-agent`, `x-app`, `anthropic-beta`), and forwards the client's headers
+  (`forward_client_headers_to_llm_api`). Claude subscriptions carry no added headers (gateway-runtime "Claude requests
+  carry no added client identity").
+- What LiteLLM knows per model is KeyConnect's served map (`catalog/served.py` `lookup`, LiteLLM cost-map shape:
+  `max_input_tokens`, `max_output_tokens`, `input_cost_per_token`, `output_cost_per_token`,
+  `cache_read_input_token_cost`, `supports_vision`, `supports_function_calling`, `supports_reasoning`,
+  `supports_prompt_caching`, `supports_pdf_input`, `mode`, `litellm_provider`), served to LiteLLM as its cost map.
+
+**Page (mock `mockups/admin-surfaces`, Models):**
+- **Provider sections** by model maker (Anthropic, OpenAI, Google, Mistral, DeepSeek, Z.ai): the served map's
+  `litellm_provider`, else the family of the account that serves it (alias entries such as `anthropic/glm-4.6` list
+  under Z.ai). Each section header: name, model count, groups that can use any of its models, routes that serve it.
+  Same collapsible panel as Accounts and providers (one pattern, Nielsen H4 consistency).
+- **Scale:** Search first (model id, short name), Provider and Group selects, a "Showing N of M" count (ui-contract
+  toolbars). Sections start collapsed when more than 30 models are listed, open below that (progressive disclosure,
+  NN/g; Hick's law: 6 section choices instead of 120 rows). A search or filter opens the sections with matches and hides
+  the rest. Dated snapshots (`<alias>-YYYYMMDD` or `-YYYY-MM-DD` when the alias is listed too) fold under their alias
+  as "N dated versions" (Gestalt common region), so 120 ids show as about 90 rows, 6 headers when collapsed. No paging
+  or infinite scroll: search beats paging for a known item (NN/g "Infinite scrolling is not for every website").
+- **Short names and prices above the list** (second note): "Add short name" is the page's primary action in the
+  header, opening a dialog (Short name, Points to); a tab pair "Models (N)" / "Short names (N)" sits above the list;
+  each short name also shows as a chip on its model's row and in its drawer, with "Add short name" there. "Prices
+  and limits" is a one-line status under the title ("Prices and limits from models.dev, updated 16 Dec 09:00, 214
+  models"). Nielsen H1 (visibility of system status), H6 (recognition rather than recall); Fitts's law and scroll
+  depth (NN/g "Scrolling and attention": attention drops below the fold). An e2e check holds these above the fold
+  at 1440x900 and 375x812 with 120 models.
+- **Model drawer** (the same drawer as People and accounts; row click opens it, admin-plugin "Admin pages stay quiet"):
+  short names, limits and prices (context, max output, input/output/cache read per 1M tokens), what it can do (Vision,
+  Tools, Reasoning, Prompt caching, PDF input; Yes/No as text and icon), dated versions, served by (routes with their
+  account count and groups, the route's endpoint host; never keys or owners' emails), connection settings.
+
+**Connection settings: what is editable, where it lives, how it is applied:**
+- **Model scope (any model, its dated versions inherit):** `timeout` (whole answer, 30..600 s) and `stream_timeout`
+  (first byte and gap between chunks, 10..600 s, at most `timeout`). Applied by the gateway's pre-call hook as the
+  request's `timeout`/`stream_timeout` (request values win, `router_python_core.py:5532-5556`). The hook drops a
+  client-sent `timeout`, `stream_timeout` or `request_timeout` first: timeouts belong to KeyConnect (a client's own
+  HTTP timeout still applies on its side), which also closes a client raising them past the gateway's.
+- **Route scope (a provider definition: Anthropic API, OpenAI API, DeepSeek, Mistral, Claude subscription, ...):**
+  `timeout`, `stream_timeout` (same bounds) and, for API-key routes only, extra headers (at most 10; name an RFC 9110
+  token up to 64 characters; value 1..1024 visible ASCII, no CR/LF). Written into each of the route's account
+  deployments (`litellm_params.timeout`, `stream_timeout`, `extra_headers` = the definition's headers plus the admin's),
+  at create, recreate and on save; LiteLLM stores them encrypted. Headers stay on the route because a value (an egress
+  token) must only reach that route's host; a model-scope header would follow the model to Copilot or another route.
+  Precedence: model, then route, then the gateway default in git.
+- **Never editable (shown read-only in the drawer under "Set by KeyConnect", one reason each):** credentials and
+  endpoint (`api_key`, `api_base`, `api_version`, `organization`, AWS/Vertex/Azure/federation fields: set at connect,
+  a new endpoint would send the key elsewhere, so reconnect instead); retries (`max_retries`, `num_retries`: one gateway
+  retry re-invokes KeyConnect's strategy; retries inside one call would hide 429/5xx from the ledger's cooldowns);
+  `drop_params`, `merge_reasoning_content_in_choices`, `thought_signature_in_tool_call_id`, `mock_response`, extra
+  body or free-form `litellm_params` (drop or rewrite content, breaking no-drop and thinking signatures); `tpm`/`rpm`,
+  `weight`, `order`, `max_parallel_requests`, `tags`, budgets (routing and spend are KeyConnect's ledger); prices
+  (models.dev, quota "Unknown model price"); `use_in_pass_through`, `configurable_clientside_auth_params`
+  (clientside credentials bypass the gate's key checks).
+- **Headers never allowed** (case-insensitive): credentials (`authorization`, `proxy-authorization`, `x-api-key`,
+  `api-key`, `x-goog-api-key`, `cookie`, `chatgpt-account-id`, `openai-organization`, `openai-project`), transport
+  (`host`, `content-length`, `content-type`, `transfer-encoding`, `connection`, `te`, `upgrade`, `keep-alive`,
+  `accept-encoding`, `forwarded`, `x-forwarded-*`), the ones KeyConnect or LiteLLM set (`user-agent`, `x-app`,
+  `anthropic-beta`, `anthropic-version`, the route definition's `extraHeaders`, `x-kc-*`, `x-keyconnect-*`,
+  `x-litellm-*`, `litellm-*`). No headers on subscription routes (Claude, ChatGPT, Copilot, Gemini Code Assist): they
+  send what the provider's own app sends.
+- **Storage:** `settings` rows `plugin.model_settings` (model id -> timeouts) and `plugin.route_settings` (provider
+  id -> timeouts, headers; each header value encrypted with the accounts `KeyRing`, `key_id` kept). Model settings are
+  mirrored to redis-kc `kc:cfg:model_settings` (no secrets), re-read by the hook every `COMPAT_TTL_S` like short names.
+  Header values are write-only: the API returns names and "set", never values; editing one means typing a new value.
+- **Reconcile keeps it:** the desired deployment now includes the route settings. Reconcile compares the
+  `litellm_params` KeyConnect writes (`model`, `custom_llm_provider`, `api_base`, `timeout`, `stream_timeout`, header
+  names, and header values where `/model/info` shows them unmasked) and puts drift back with one `/model/update`
+  (`extra_headers` is replaced whole; a hand-added timeout is set back to the gateway value), audited
+  `deployment.restore_params`, source `reconcile`. This also closes today's gap for hand edits of `litellm_params`.
+- **Save:** validate, store, commit, then write the route's deployments (a failed write is logged and reconcile
+  retries it; the drawer says "Saved. Accounts pick it up within a minute."). Audited `model_settings.set|clear` or
+  `route_settings.set|clear`, source "LiteLLM plugin", before/after with timeouts and header names only. Plugin
+  writes keep the 60 per minute limit (D26).
+
+**Alternatives rejected:** per-model deployments (breaks the wildcard and multiplies writes); all settings in the
+pre-call hook (headers would need plaintext secrets in redis-kc and could reach the wrong host); free-form
+`litellm_params` JSON (no way to keep the guarantees above); paging the table (hides the item a search finds).
+
 ## Open Questions
 - **Our own admin agent (later, separate change; admins only).** KeyConnect would expose its admin operations (route
   explainer, account pool, rules, audit) as MCP tools on keyconnect-api, and embed the pi-agent-dashboard chat

@@ -112,6 +112,25 @@ admin with no second check set up SHALL get Keycloak's required action to set up
 
 ## ADDED Requirements
 
+### Requirement: Route settings written into account deployments
+keyconnect-api SHALL write a route's connection settings into every deployment of its accounts (`litellm_params`
+`timeout`, `stream_timeout`, `extra_headers` = the definition's headers plus the admin's) at create, recreate and save.
+Reconcile SHALL compare the `litellm_params` KeyConnect writes with the desired state and put drift back with one
+`/model/update`, audited `deployment.restore_params` (source `reconcile`, no header values).
+
+#### Scenario: Hand edit on LiteLLM's model page reverted
+- **WHEN** an admin changes a DeepSeek account deployment's `timeout` to 5 on LiteLLM's Models page while the DeepSeek
+  route has a whole-answer timeout of 300 s
+- **THEN** the next reconcile sets it back to 300 and writes a `deployment.restore_params` audit row
+
+#### Scenario: Hand-added header removed
+- **WHEN** an admin adds `extra_headers.X-Debug` to an OpenAI API deployment on LiteLLM's page
+- **THEN** the next reconcile writes the route's `extra_headers` whole and `X-Debug` is gone
+
+#### Scenario: Saved route settings reach every account
+- **WHEN** a realm admin saves header `X-Egress-Token` on the DeepSeek route served by two accounts
+- **THEN** both deployments carry it in `extra_headers` and an account connected later is created with it
+
 ### Requirement: LiteLLM's built-in agents and chat are switched off
 KeyConnect SHALL NOT use LiteLLM's Chat, Moyai or Aria. Chat SHALL be off through `enable_chat_ui: false` in
 `config.yaml`. Aria's writes SHALL be refused like any KeyConnect-owned write on the admin host. Moyai SHALL NOT be
