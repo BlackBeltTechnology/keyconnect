@@ -4944,6 +4944,17 @@
           "group_cap_pct": {
             "title": "Group Cap Pct"
           },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
           "provider": {
             "title": "Provider",
             "type": "string"

@@ -249,6 +249,7 @@ class SharedIn(BaseModel):
     api_key: str
     weekly_budget_usd: Any = None
     group_cap_pct: Any = None  # None: an even split; else the cap of every group, percent of the weekly budget
+    label: str | None = None  # the account name; empty: "<Provider> (shared)"
 
 
 class CapsIn(BaseModel):
@@ -269,6 +270,7 @@ async def add_shared(body: SharedIn, who: pauth.Writer) -> dict:
         {"api_key": body.api_key},
         body.weekly_budget_usd,
         body.group_cap_pct,
+        body.label,
     )
     return {"id": str(a.id)}
 

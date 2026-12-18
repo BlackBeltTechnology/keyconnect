@@ -185,7 +185,7 @@ async def test_add_shared_provider(db, boss, pl, monkeypatch):
     calls = []
 
     async def connect(deps, actor, provider, values, budget, cap=None, label=None):
-        calls.append((actor, provider, values, budget, cap))
+        calls.append((actor, provider, values, budget, cap, label))
         return types.SimpleNamespace(id="00000000-0000-0000-0000-000000000001")
 
     monkeypatch.setattr(shared, "connect", connect)
@@ -195,9 +195,29 @@ async def test_add_shared_provider(db, boss, pl, monkeypatch):
     r = await boss.send("POST", "/accounts/shared", body)
     assert r.status_code == 201, r.text
     assert r.json() == {"id": "00000000-0000-0000-0000-000000000001"} and "sk-company" not in r.text
-    ((actor, provider, values, budget, cap),) = calls
+    r = await boss.send("POST", "/accounts/shared", {**body, "label": "Company DeepSeek key"})
+    assert r.status_code == 201, r.text
+    (actor, provider, values, budget, cap, label), named = calls
     assert (actor.user_id, actor.is_admin, actor.source) == ("u-boss", True, "LiteLLM plugin")
-    assert (provider, values, budget, cap) == ("deepseek", {"api_key": "sk-company-0091ab"}, 200, None)
+    assert (provider, values, budget, cap, label) == ("deepseek", {"api_key": "sk-company-0091ab"}, 200, None, None)
+    assert named[5] == "Company DeepSeek key"
+
+
+async def test_add_shared_provider_name_errors_pass_through(db, boss, monkeypatch):
+    """The Name has the rules of other account names: a duplicate 409 and a bad length 400, with their messages."""
+    from keyconnect_api.accounts import naming, shared
+
+    async def connect(deps, actor, provider, values, budget, cap=None, label=None):
+        name = naming.clean(label)
+        raise naming._bad(f"You already have an account named '{name}'.", 409, naming.Code.CONFLICT)
+
+    monkeypatch.setattr(shared, "connect", connect)
+    monkeypatch.setattr("keyconnect_api.accounts.service.get", lambda: None)
+    body = {"provider": "deepseek", "api_key": "sk-company-0091ab", "weekly_budget_usd": 200}
+    r = await boss.send("POST", "/accounts/shared", {**body, "label": "Company DeepSeek key"})
+    assert r.status_code == 409 and "already have an account named 'Company DeepSeek key'" in r.text
+    r = await boss.send("POST", "/accounts/shared", {**body, "label": "x" * 41})
+    assert r.status_code == 400 and "Enter a name of 1 to 40 characters." in r.text
 
 
 async def test_add_shared_subscription_login_is_422(db, boss, monkeypatch):
