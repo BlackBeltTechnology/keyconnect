@@ -143,7 +143,7 @@ async def test_anonymous_lookup_and_generic_404(client, ga, db, redis):
     url = (await _create(client, ga, max_uses=1)).json()["url"]
     token = _token(url)
     r = await client.get(f"/api/web/invite-links/{token}")
-    assert r.status_code == 200 and r.json() == {"group": "design", "kind": "link", "signed_in": False,
+    assert r.status_code == 200 and r.json() == {"group": "design", "kind": "link", "inviter": "Kenji Sato", "signed_in": False,
                                                   "already_member": None, "email_matches": None}  # fmt: skip
     bodies = [(await client.get("/api/web/invite-links/" + "x" * 43)).json()]
     async with db() as s:

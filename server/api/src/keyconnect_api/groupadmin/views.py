@@ -113,20 +113,23 @@ async def sharing(session: AsyncSession, group_id: str) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ spare order in words
 
-STRATEGIES = {
-    "Expiring tokens first": [{"key": "reset", "dir": "asc"}, {"key": "headroom", "dir": "desc"}],
-    "Most room left first": [{"key": "headroom", "dir": "desc"}],
+STRATEGIES = {  # the web editor's named strategies (server/web/src/views/order-editor.js)
+    "Expiring tokens first": [[{"key": "reset", "dir": "asc"}, {"key": "headroom", "dir": "desc"}]],
+    "Most room left first": [
+        [{"key": "headroom", "dir": "desc"}, {"key": "reset", "dir": "asc"}],
+        [{"key": "headroom", "dir": "desc"}],  # the rollback order of design D6
+    ],
 }
 
 
 def order_words(order: list[dict[str, Any]] | None, people: dict[str, str]) -> str:
     """ "Try first: Ben Okafor · Expiring tokens first" (strategy names, never sort-key ids)."""
-    order = list(order or STRATEGIES["Expiring tokens first"])
+    order = list(order or STRATEGIES["Expiring tokens first"][0])
     first: list[str] = []
     if order and order[0].get("key") == "owner":
         first = [people.get(u, "someone") for u in order[0].get("rank", [])]
         order = order[1:]
-    strategy = next((n for n, o in STRATEGIES.items() if o == order), "Custom order")
+    strategy = next((n for n, os in STRATEGIES.items() if order in os), "Custom order")
     return f"Try first: {', '.join(first)} · {strategy}" if first else strategy
 
 
@@ -279,8 +282,14 @@ async def preview_options(session: AsyncSession, r: aioredis.Redis, group_id: st
         if a.sharing_enabled:
             models |= set(await r.smembers(keys.account_models(account_id=aid)))  # type: ignore[misc]
     people = [m for m in await members(session, group_id) if m["kind"] == "home"]
+    shares: dict[str, list[str]] = {}
+    for a in accts.values():
+        if a.sharing_enabled:
+            shares.setdefault(a.owner_id, []).append(a.label)
     return {
-        "people": [{"user_id": m["user_id"], "name": m["name"]} for m in people],
+        "people": [
+            {"user_id": m["user_id"], "name": m["name"], "shares": sorted(shares.get(m["user_id"], []))} for m in people
+        ],
         "models": sorted(models),
     }
 

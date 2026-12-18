@@ -1826,6 +1826,10 @@
             "title": "Group",
             "type": "string"
           },
+          "inviter": {
+            "title": "Inviter",
+            "type": "string"
+          },
           "kind": {
             "enum": [
               "link",
@@ -1842,6 +1846,7 @@
         "required": [
           "group",
           "kind",
+          "inviter",
           "signed_in"
         ],
         "title": "JoinInfo",

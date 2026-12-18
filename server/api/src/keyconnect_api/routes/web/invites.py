@@ -217,6 +217,7 @@ async def revoke_link(link_id: uuid.UUID, who: WebUser) -> None:
 class JoinInfo(BaseModel):
     group: str
     kind: Literal["link", "personal"]
+    inviter: str  # who made the link or invite ("Ana Kovacs invited you to the platform group")
     signed_in: bool
     already_member: bool | None = None
     email_matches: bool | None = None  # personal links only

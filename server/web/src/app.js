@@ -4,11 +4,13 @@ import { html, toString } from "./lib/html.js";
 import { mountCharts, destroyCharts, keepCharts } from "./lib/charts.js";
 import { applyStyles } from "./lib/dom.js";
 import { morphChildren } from "./lib/morph.js";
-import { icon, button, avatar, errorState, modal, table, emptyState } from "./components/ui.js";
+import { icon, button, avatar, errorState, modal, table, emptyState, alert } from "./components/ui.js";
 import { api, setCsrf, browser } from "./api/client.js";
 import * as metrics from "./views/metrics.js";
 import * as download from "./views/download.js";
 import * as apiAccess from "./views/api.js";
+import * as group from "./views/group.js";
+import * as join from "./views/join.js";
 
 /* Theme preference: "system" (default) follows the OS light/dark setting (and "more contrast" → high contrast). */
 const mqLight = matchMedia("(prefers-color-scheme: light)"), mqMore = matchMedia("(prefers-contrast: more)");
@@ -31,6 +33,11 @@ const routes = () => (ROUTES ??= {
   "/metrics/reliability": { ...metrics.page("reliability"), title: "Reliability", section: "Metrics", live: true },
   "/metrics/accounts": { ...metrics.page("accounts"), title: "Accounts", section: "Metrics", live: true },
   "/metrics/people": { ...metrics.page("people"), title: "People", section: "Metrics", live: true },
+  // My group: group admins only (others get "Page not found")
+  "/group/members": { view: group.membersView, load: group.loadMembers, title: "Members", section: "My group", groupAdmin: true },
+  "/group/order": { view: group.orderView, load: group.loadOrder, title: "Spare order", section: "My group", groupAdmin: true },
+  "/group/sharing": { view: group.sharingView, load: group.loadSharing, title: "Sharing", section: "My group", groupAdmin: true },
+  "/group/audit": { view: group.auditView, load: group.loadAudit, title: "Audit", section: "My group", groupAdmin: true },
 });
 const REDIRECTS = { "/": "/metrics", "/api": "/api-access" }; // `/api`: old mockup path (the server also answers 301)
 const NOT_FOUND = {
@@ -43,8 +50,10 @@ const NAV_USER = [
   ["/metrics/reliability", "Reliability", "shield-check"], ["/metrics/accounts", "Accounts", "gauge"], ["/metrics/people", "People", "users"],
 ];
 
+const NAV_GROUP = [["/group/members", "Members", "users-group"], ["/group/order", "Spare order", "arrows-exchange"], ["/group/sharing", "Sharing", "share"], ["/group/audit", "Audit", "history"]];
+
 export const path = () => location.pathname.replace(/\/+$/, "") || "/";
-const route = () => routes()[path()] || NOT_FOUND;
+const route = () => { const r = routes()[path()]; return r && (!r.groupAdmin || !state.me || state.me.is_group_admin) ? r : NOT_FOUND; };
 
 function shell(meta, body) {
   const current = path();
@@ -61,11 +70,12 @@ function shell(meta, body) {
       <a class="brand" href="/metrics"><span class="brand-mark">${icon("key", "icon-sm")}</span>KeyConnect</a>
       ${navLink(["/api-access", "API access", "key"])}${navLink(["/download", "Desktop app", "device-desktop"])}
       <div class="nav-section">Metrics</div>${NAV_USER.map(navLink)}
+      ${me.is_group_admin ? html`<div class="nav-section">My group · ${me.group?.name || ""}</div>${NAV_GROUP.map(navLink)}` : ""}
       ${me.litellm_admin_url ? html`<div class="nav-section">Admin</div>
       <a class="nav-link" href="${me.litellm_admin_url}" target="_blank" rel="noopener noreferrer">${icon("shield-lock")}<span>LiteLLM admin</span>${icon("external-link", "icon-sm faint")}</a>` : ""}
       <div class="sidebar-foot stack gap-2">
         <div class="row p-2">${avatar(me.name)}<div class="grow text-sm"><div>${me.name}</div>
-          <div class="faint text-xs">${me.is_admin ? "Administrator" : "Member"} · Keycloak</div></div>
+          <div class="faint text-xs">${me.is_admin ? "Administrator" : me.is_group_admin ? "Group admin" : "Member"} · Keycloak</div></div>
           ${button({ icon: "logout", variant: "ghost", size: "sm", title: "Sign out", action: "sign-out" })}</div>
         ${button({ label: "Signed-in devices", icon: "device-desktop", variant: "ghost", size: "sm", action: "devices" })}
         ${button({ label: "Add a passkey", icon: "key", variant: "ghost", size: "sm", href: `/api/web/auth/passkey?return_to=${encodeURIComponent(current)}` })}
@@ -77,9 +87,21 @@ function shell(meta, body) {
         <div class="crumbs">${crumbs}</div>
         <div class="demo-bar">${themeButton()}</div>
       </header>
-      <main id="main" class="content" tabindex="-1">${body}</main>
+      <main id="main" class="content" tabindex="-1">${invitationCard()}${body}</main>
     </div>
   </div>`;
+}
+
+/** web-frontend "Invitations on the home page": a card on every page until answered or expired. */
+function invitationCard() {
+  const inv = (state.invites || [])[0];
+  if (state.ui.joined) return alert({ tone: "ok", title: `You joined ${state.ui.joined} as an ask-only member`, body: `Your home group is still ${state.me.group?.name || ""}. Open the desktop app to ask ${state.ui.joined} members for tokens.` });
+  if (!inv) return "";
+  const g = inv.group.name;
+  return html`<section class="invite" aria-label="Invitation">${avatar(inv.inviter)}
+    <div class="grow"><strong>${inv.inviter} invites you to join ${g} as an ask-only member.</strong>
+      <p>You can ask ${g} members for tokens; your keys and accounts stay in ${inv.home_group || "your group"}.</p></div>
+    <div class="invite-actions">${button({ label: "No thanks", variant: "ghost", action: "invite-decline", attrs: `data-id="${inv.id}"` })}${button({ label: "Join", variant: "primary", action: "invite-accept", attrs: `data-id="${inv.id}"` })}</div></section>`;
 }
 
 const THEME_ORDER = ["system", "light", "dark", "contrast"];
@@ -93,6 +115,7 @@ export function themeButton() {
 }
 [mqLight, mqMore].forEach((m) => m.addEventListener("change", () => { if (state.theme === "system") render(); }));
 
+let shownOverlay = null;
 export function render() {
   destroyCharts();
   document.documentElement.dataset.theme = resolveTheme(state.theme);
@@ -101,7 +124,10 @@ export function render() {
   const r = route();
   document.title = `${r.title} · KeyConnect`;
   root.innerHTML = toString(shell(r, r.view({ state, page: state.page })));
-  document.getElementById("overlay-root").innerHTML = state.overlay ? toString(state.overlay()) : "";
+  const overlayRoot = document.getElementById("overlay-root");
+  if (state.overlay && state.overlay === shownOverlay) overlayRoot.classList.add("no-anim"); // the same dialog: no replay
+  shownOverlay = state.overlay;
+  overlayRoot.innerHTML = state.overlay ? toString(state.overlay()) : "";
   renderToasts();
   applyStyles(document.body);
   requestAnimationFrame(mountCharts);
@@ -139,8 +165,9 @@ export async function load() {
   const my = ++seq;
   state.page = { status: "loading" };
   render();
-  const [me, data] = await Promise.allSettled([api.me(), r.load ? r.load(ctrl.signal) : Promise.resolve(null)]);
+  const [me, data, invites] = await Promise.allSettled([api.me(), r.load ? r.load(ctrl.signal) : Promise.resolve(null), api.invites()]);
   if (my !== seq) return;
+  state.invites = invites.status === "fulfilled" ? invites.value : [];
   if (me.status === "rejected") {
     if (me.reason.status === 401) return; // on its way to Keycloak
     if (me.reason.code === "keyconnect_suspended") { notice("lock", "Your access is suspended"); return; }
@@ -215,14 +242,26 @@ export function navigate(to, { replace = false } = {}) {
 }
 
 function start() {
+  if (join.isJoin(path())) return join.start(); // public: renders without the shell and without a sign-in redirect
   const to = REDIRECTS[path()];
   if (to) { history.replaceState(null, "", to + location.search); }
   return load();
 }
 
 let onClose = null;
-export const openOverlay = (fn, closed = null) => { state.overlay = fn; onClose = closed; render(); };
-export const closeOverlay = () => { state.overlay = null; const fn = onClose; onClose = null; render(); fn?.(); };
+export const openOverlay = (fn, closed = null) => { document.getElementById("overlay-root")?.classList.remove("no-anim"); state.overlay = fn; onClose = closed; render(); };
+export const closeOverlay = () => { state.overlay = null; const fn = onClose; onClose = null; document.getElementById("overlay-root")?.classList.remove("no-anim"); render(); fn?.(); };
+/** Redraws only the open dialog, in place: no open animation, scroll and focus kept (a dialog changing step). */
+export function refreshOverlay(fn) {
+  const root = document.getElementById("overlay-root");
+  const top = root.querySelector(".drawer-body, .modal-body")?.scrollTop || 0;
+  const focused = root.contains(document.activeElement) ? document.activeElement : null;
+  const key = focused ? `${focused.id}|${focused.dataset.action || ""}|${focused.dataset.change || ""}` : "";
+  state.overlay = fn; root.classList.add("no-anim"); root.innerHTML = toString(fn()); applyStyles(root);
+  const body = root.querySelector(".drawer-body, .modal-body"); if (body) body.scrollTop = top;
+  const again = key && [...root.querySelectorAll("button, select, input")].find((e) => `${e.id}|${e.dataset.action || ""}|${e.dataset.change || ""}` === key);
+  (again || root.querySelector("input, select, button:not([data-action='close-overlay'])"))?.focus();
+}
 /** Toasts redraw only #toast-root: a full render() would rebuild the page (flicker, focus and scroll lost). */
 function renderToasts() {
   document.getElementById("toast-root").innerHTML = toString(html`${state.toasts.map((t) => html`<div class="toast" role="status">${icon(t.icon || "circle-check")}<div class="grow"><strong>${t.title}</strong>${t.body ? html`<div class="muted">${t.body}</div>` : ""}</div></div>`)}`);
@@ -281,6 +320,15 @@ const ACTIONS = {
   retry: () => load(),
   copy,
   "sign-out": async () => { const r = await api.logout(); browser.go(r.end_session_url); },
+  "invite-accept": async (el) => {
+    let r;
+    try { r = await api.acceptInvite(el.dataset.id); } catch (e) { toast("Could not join", e.message, "alert-triangle"); return; }
+    state.invites = state.invites.filter((i) => i.id !== el.dataset.id); state.ui.joined = r.group.name; render();
+  },
+  "invite-decline": async (el) => {
+    try { await api.declineInvite(el.dataset.id); } catch (e) { toast("Could not answer", e.message, "alert-triangle"); return; }
+    state.invites = state.invites.filter((i) => i.id !== el.dataset.id); render();
+  },
 };
 
 /** Same-origin page links are handled by the router; API, download and update paths load normally. */
@@ -288,7 +336,7 @@ const isPageLink = (a, e) => a && !a.hasAttribute("download") && !a.target && !e
   && /^\/(?!\/|api\/|downloads\/|updates\/|auth\/)/.test(a.getAttribute("href") || "");
 
 /** Page actions are looked up at call time (the view modules finish loading after this one). */
-const action = (name) => ACTIONS[name] || metrics.actions[name] || download.actions[name] || apiAccess.actions[name];
+const action = (name) => ACTIONS[name] || metrics.actions[name] || download.actions[name] || apiAccess.actions[name] || group.actions[name] || join.actions[name];
 
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-action]");

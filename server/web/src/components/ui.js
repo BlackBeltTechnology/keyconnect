@@ -26,6 +26,7 @@ const STATUS = {
   needs_login: ["Needs login", "danger", "alert-triangle"], paused: ["Paused", "warn", "clock"], admin_disabled: ["Disabled by admin", "", "circle-x"],
   removed: ["Removed", "", "circle-x"],
 };
+export const quiet = (text, dot = true) => html`<span class="${dot ? "quiet-state" : "quiet-state plain"}">${text}</span>`;
 export const status = (key) => { const [t, tone, ic] = STATUS[key] || [key, "", "info-circle"]; return badge(t, tone, ic); };
 
 export const planBadge = (plan) => ({
@@ -68,17 +69,17 @@ export const quotaKey = (items, free) => html`<span class="quota-key">${items.fi
 
 export const usageTone = (used) => (used >= 90 ? "danger" : used >= 75 ? "warn" : "used");
 
-export const table = ({ columns, rows, empty, caption }) => html`
+export const table = ({ columns, rows, empty, caption, rowMain }) => html`
   <div class="table-wrap" tabindex="0" role="region" aria-label="${caption || "Table"}"><table class="table">${caption ? html`<caption class="sr-only">${caption}</caption>` : ""}
     <thead><tr>${columns.map((c) => html`<th scope="col" class="${c.align === "right" ? "r" : ""}">${c.label}</th>`)}</tr></thead>
-    <tbody>${rows.length ? rows.map((r) => html`<tr ${r._href ? html`data-href="${r._href}" tabindex="0"` : ""}>${columns.map((c) => html`<td class="${c.align === "right" ? "r" : ""}">${c.render ? c.render(r) : r[c.key]}</td>`)}</tr>`)
+    <tbody>${rows.length ? rows.map((r) => html`<tr class="${rowMain ? "row-link" : ""}" ${r._href ? html`data-href="${r._href}" tabindex="0"` : ""}>${columns.map((c) => html`<td class="${c.align === "right" ? "r" : ""}" data-label="${c.labelText ?? (typeof c.label === "string" ? c.label : "")}">${c.render ? c.render(r) : r[c.key]}</td>`)}</tr>`)
       : html`<tr><td colspan="${columns.length}">${empty || emptyState({ title: "Nothing here yet" })}</td></tr>`}</tbody></table></div>`;
 
 export const tabs = (items, current, action) => html`<div class="tabs" role="tablist">${items.map((t) => html`
-  <button class="tab" role="tab" aria-selected="${t.id === current}" data-action="${action}" data-value="${t.id}">${t.label}${t.count != null ? html` <span class="badge">${t.count}</span>` : ""}</button>`)}</div>`;
+  <button class="tab" role="tab" aria-selected="${String(t.id === current)}" data-action="${action}" data-value="${t.id}">${t.label}${t.count != null ? html` <span class="badge">${t.count}</span>` : ""}</button>`)}</div>`;
 
 export const segmented = (items, current, action, label) => html`<div class="segmented" role="group" aria-label="${label || ""}">${items.map((t) => html`
-  <button aria-pressed="${t.id === current}" data-action="${action}" data-value="${t.id}">${t.label}</button>`)}</div>`;
+  <button aria-pressed="${String(t.id === current)}" data-action="${action}" data-value="${t.id}">${t.label}</button>`)}</div>`;
 
 export const field = ({ id, label, hint, error, control, optional }) => html`
   <div class="field"><label for="${id}">${label}${optional ? html` <span class="faint">(optional)</span>` : ""}</label>${control}
@@ -130,7 +131,7 @@ export const modal = ({ title, body, foot, wide }) => html`<div class="overlay" 
     <div class="modal-body">${body}</div>${foot ? html`<footer class="modal-foot">${foot}</footer>` : ""}</div>`;
 
 export const drawer = ({ title, sub, body, foot }) => html`<div class="overlay" data-action="close-overlay"></div>
-  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1">
     <header class="drawer-head"><div><h2 id="drawer-title" class="text-lg">${title}</h2>${sub ? html`<div class="muted text-sm">${sub}</div>` : ""}</div>
       ${button({ icon: "x", variant: "ghost", title: "Close", action: "close-overlay" })}</header>
     <div class="drawer-body">${body}</div>${foot ? html`<footer class="drawer-foot">${foot}</footer>` : ""}</aside>`;
