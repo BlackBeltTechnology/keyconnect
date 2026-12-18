@@ -19,6 +19,11 @@
 - Rollback: restore the backup the upgrade took (all three databases), then run 0.4; changes made after the
   upgrade are lost. See docs/deploy.md, "Upgrading to the release that makes KeyConnect the owner of people and
   groups".
+- feat(plugin): Models page at scale: sections per maker, search and filters, model drawer, model and route
+  connection settings (whole-answer and first-byte timeouts; write-only route headers). Admin model timeouts apply
+  per request; client timeouts are ignored.
+- feat(plugin): person drawer roles are tag rows; a realm admin replaces group admin in the list, and the last realm
+  admin cannot be removed.
 
 ## 0.4.0 (2026-12-10)
 
