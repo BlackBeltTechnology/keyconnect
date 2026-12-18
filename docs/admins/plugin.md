@@ -167,9 +167,10 @@ Select a name to open a drawer. It has these controls:
 
 - **Home group** selects the one group the person belongs to. Changing it asks for confirmation and lists the effects
   (for example "Her 2 gifts end, her keys and her Claude Max move to data"). Nothing changes before you confirm.
-- **Can also ask in** lists the ask-only groups as chips. Select **+** to add any other group (one at a time, as many as you like), or **×** on a chip to remove it.
-- **Roles** has two switches: **Realm admin** and **Group admin of <home group>**. The last realm admin cannot remove
-  their own role; the plugin answers "Appoint another admin first".
+- **Can also ask in** and **Roles** are the same kind of row: one tag per value. Select **-** on a tag ("Remove <value>") to
+  take it away, or **Add group** / **Add role** to pick from the values still available (arrow keys move in the menu,
+  Escape closes it). A **Realm admin** shows only that tag, since it covers **Group admin of <home group>**; removing
+  it leaves "Member". The last realm admin cannot be removed: the drawer says "Appoint another realm admin first.".
 - **Suspend access** blocks the person's keys within 60 seconds, pauses their own accounts, ends their gifts and asks,
   and signs them out. The drawer then shows "Suspended" with **Restore**. Restoring unblocks keys and resumes accounts;
   ended gifts and asks stay ended. A suspended person who signs in sees "Your access is suspended".
