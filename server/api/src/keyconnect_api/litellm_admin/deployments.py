@@ -8,6 +8,9 @@ foreign deployments). Desired state is the `accounts` row (+ credential expiry);
 - Missing deployment after KeyConnect's last successful write = admin delete (`removed`, `admin_removed`,
   `sharing.account_gone`, owner notified); last write failed (creation 500) = recreated. More than 20 % of
   KeyConnect's deployments missing at once = restore/crash: all recreated, operator alert, none removed.
+- Route settings (design D28): the `litellm_params` they own (`timeout`, `stream_timeout`, `extra_headers`) are compared
+  with the desired state and drift is put back with one `/model/update` (`deployment.restore_params`, header names
+  only). A missing timeout reads as the gateway value; a header value `/model/info` masks is checked by name only.
 - Deployments without a KeyConnect account are foreign: `kc_status: disabled` once, audited, alerted (the
   strategy routes only to accounts in redis-kc, so they get no traffic).
 A `/model/info` failure raises before any change (caller logs it).
@@ -23,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
-from ..accounts import definitions, scope
+from ..accounts import definitions, route_settings, scope
 from ..accounts import deployments as acc_dep
 from ..accounts import store as acc_store
 from ..accounts.crypto import KeyRing
@@ -140,6 +143,76 @@ async def _restore(session: AsyncSession, ll: LiteLLM, a: Account, live: dict[st
     return True
 
 
+def _masked(v: Any) -> bool:
+    return "*" in str(v)
+
+
+def _params_drift(live: dict[str, Any], want: dict[str, Any]) -> dict[str, Any]:
+    diff: dict[str, Any] = {}
+    for f in ("timeout", "stream_timeout"):
+        if route_settings.effective(live, f) != route_settings.effective(want, f):
+            diff[f] = route_settings.effective(want, f)
+    lh, wh = live.get("extra_headers") or {}, want.get("extra_headers") or {}
+    lower = {k.lower(): v for k, v in lh.items()}
+    if {k.lower() for k in lh} != {k.lower() for k in wh} or any(
+        lower[k.lower()] != v and not _masked(lower[k.lower()]) for k, v in wh.items()
+    ):
+        diff["extra_headers"] = wh
+    return diff
+
+
+def _shown(params: dict[str, Any]) -> dict[str, Any]:
+    """Audit form: timeouts as they are, headers by name only."""
+    out = {k: v for k, v in params.items() if k != "extra_headers"}
+    if "extra_headers" in params:
+        out["headers"] = sorted(params["extra_headers"] or {}, key=str.lower)
+    return out
+
+
+async def _restore_params(
+    session: AsyncSession, ll: LiteLLM, a: Account, dep: dict[str, Any], want: dict[str, Any]
+) -> bool:
+    assert a.deployment_id
+    live = dep.get("litellm_params") or {}
+    diff = _params_drift(live, want)
+    if not diff:
+        return False
+    await acc_dep.update(session, ll, a.deployment_id, acc_dep.params_body(a.deployment_id, diff))
+    before = {k: live.get(k) for k in diff}
+    audit.record(
+        session,
+        actor=await attribute(session, _when(dep.get("model_info") or {})),
+        action="deployment.restore_params",
+        source="reconcile",
+        object_type="account",
+        object_id=str(a.id),
+        group_id=a.group_id,
+        before=_shown({k: v for k, v in before.items() if v is not None or k == "extra_headers"}),
+        after=_shown(diff),
+    )
+    return True
+
+
+class _Routes:
+    """Route settings and definitions for one pass; header values decrypted only for routes that have headers."""
+
+    def __init__(self, session: AsyncSession, ring: KeyRing | None) -> None:
+        self.session, self.ring, self.defs, self.stored = session, ring, {}, None
+
+    async def want(self, provider_id: str) -> dict[str, Any] | None:
+        if self.stored is None:
+            self.stored = await route_settings.load(self.session, route_settings.ROUTE_KEY)
+        if provider_id not in self.defs:
+            self.defs[provider_id] = await definitions.active(self.session, provider_id)
+        d = self.defs[provider_id]
+        if d is None:
+            return None
+        entry = self.stored.get(provider_id)
+        if route_settings.header_names(entry) and self.ring is None:
+            self.ring = _ring()
+        return route_settings.deployment_params(d, entry, self.ring)
+
+
 async def _remove(session: AsyncSession, a: Account) -> None:
     a.status, a.admin_removed, a.paused_by = "removed", True, None
     audit.record(
@@ -167,7 +240,9 @@ async def _recreate(session: AsyncSession, ll: LiteLLM, ring: KeyRing, a: Accoun
         return False
     secret = ring.open_json(cred.ciphertext, cred.key_id)
     key = secret.get("access") or secret.get("api_key") or ""
-    body = acc_dep.new_body(d, key, desired_info(a, cred), extra=secret.get("params"))
+    entry = (await route_settings.load(session, route_settings.ROUTE_KEY)).get(a.provider_id)
+    route = route_settings.deployment_params(d, entry, ring)
+    body = acc_dep.new_body(d, key, desired_info(a, cred), extra=secret.get("params"), route=route)
     await acc_dep.create(session, ll, a.deployment_id, body)
     return True
 
@@ -208,6 +283,7 @@ async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRin
         live.pop(busy, None)  # ours, only busy: never counted as foreign or missing
     touched: list[uuid.UUID] = []
     missing: list[Account] = []
+    routes = _Routes(session, ring)
     for a in ours:
         assert a.deployment_id
         dep = live.pop(a.deployment_id, None)
@@ -223,7 +299,11 @@ async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRin
         want = desired_info(a, cred)
         if cred is not None and not cred.deployment_synced:
             want.pop("kc_token_expires")  # the deployment still holds the old token (WP-accounts retries)
-        if await _restore(session, ll, a, info, want):
+        restored = await _restore(session, ll, a, info, want)
+        params = await routes.want(a.provider_id)
+        if params is not None and await _restore_params(session, ll, a, dep, params):
+            restored = True
+        if restored:
             report.restored.append(str(a.id))
     deleted: list[Account] = []
     retry: list[Account] = []

@@ -79,8 +79,10 @@ def new_body(
     info: dict[str, Any],
     api_base: str | None = None,
     extra: dict[str, str] | None = None,
+    route: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    params = litellm_params(d, api_key, api_base, extra)
+    """`route`: the route settings' params (`route_settings.deployment_params`: timeouts, `extra_headers`)."""
+    params = {**litellm_params(d, api_key, api_base, extra), **(route or {})}
     model_info = {**d.deployment.model_info, **info}
     urls = sorted(k for k, v in (extra or {}).items() if str(v).startswith(("http://", "https://")))
     if urls:
@@ -97,6 +99,11 @@ def token_body(dep_id: str, api_key: str, token_expires_ms: int | None) -> dict[
 
 def state_body(dep_id: str, fields: dict[str, Any]) -> dict[str, Any]:
     return {"model_info": {"id": dep_id, **fields}, "litellm_params": {}}
+
+
+def params_body(dep_id: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Route settings into a live deployment; `/model/update` merges, so `extra_headers` goes whole."""
+    return {"model_info": {"id": dep_id}, "litellm_params": params}
 
 
 async def create(session: AsyncSession, ll: LiteLLM, dep_id: str, body: dict[str, Any]) -> None:

@@ -109,10 +109,12 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
   the `KeyRing`, audit `model_settings.*` / `route_settings.*` (names only), redis-kc mirror `kc:cfg:model_settings`.
   Verify: L1 per admin-plugin scenario (bounds, forbidden names, subscription route has no headers, no value in any
   answer or audit row, CSRF, rate limit).
-- [ ] 10.3 Deployments and reconcile (test first): `accounts/deployments.litellm_params` merges route settings (create,
+- [x] 10.3 Deployments and reconcile (test first): `accounts/deployments.litellm_params` merges route settings (create,
   recreate, save pushes `/model/update` to the route's deployments); reconcile restores `litellm_params` drift
   (`deployment.restore_params`). Verify: L1 `test_sync_deployments.py` cases for every litellm-admin "Route settings
   written into account deployments" scenario; L2 on slot 3: a hand `/model/update` of `timeout` is set back.
+  Done: L1 `test_sync_deployments.py` 154 passed in `unit/sync`; the L2 test is written
+  (`tests/integration/test_sync_deployments.py::test_hand_edited_timeout_is_set_back`), L2 runs at the 7.1 gate.
 - [ ] 10.4 Gateway hook (test first): pre-call drops client timeouts and applies `kc:cfg:model_settings` (snapshot
   inherits, last settings kept on redis-kc errors). Verify: L1 `test_hooks.py` per gateway-runtime "Admin timeouts
   applied per request" scenario; L2 against the fake provider: a 300 s first-byte setting lets a slow first byte through.

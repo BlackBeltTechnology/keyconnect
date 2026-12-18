@@ -42,16 +42,16 @@ async def world(sync, people, sessions, ring, fake_litellm):
     for uid in ("ana", "ben"):
         await people.user(uid, "G1")
 
-    async def connect(owner="ana", n=0, fail=False) -> uuid.UUID:
+    async def connect(owner="ana", n=0, fail=False, provider="claude") -> uuid.UUID:
         """What a connect does: account row + credential + logged `/model/new` (`fail`: LiteLLM 500)."""
         aid = uuid.uuid4()
-        d = definitions.shipped()["claude"]
+        d = definitions.shipped()[provider]
         async with sessions() as s:
             a = Account(
                 id=aid,
                 owner_id=owner,
                 group_id="G1",
-                provider_id="claude",
+                provider_id=provider,
                 provider_version=d.version,
                 family=d.family,
                 plan=d.plan,
@@ -313,3 +313,82 @@ async def test_account_committed_while_the_list_is_fetched_is_not_removed(sync, 
     assert report.removed == [] and report.recreated == []
     a = await _acc(sessions, aid)
     assert a.status == "active" and a.admin_removed is False
+
+
+# ------------------------------------------------------------------ route settings (design D28, litellm-admin
+# "Route settings written into account deployments")
+async def _route(sessions, ring, provider, **entry):
+    from keyconnect_api.accounts import route_settings as rs
+
+    headers = entry.pop("headers", {})
+    async with sessions() as s:
+        await rs.store(s, rs.ROUTE_KEY, {provider: {**entry, **rs.seal_headers(headers, ring)}})
+        await s.commit()
+
+
+def _params(fake, aid):
+    return fake.models[acc_dep.deployment_id(str(aid))]["litellm_params"]
+
+
+async def test_hand_edited_timeout_is_put_back_to_the_route_value(sync, sessions, ring, world, fake_litellm):
+    """Scenario "Hand edit on LiteLLM's model page reverted"."""
+    aid = await world(provider="deepseek")
+    await _route(sessions, ring, "deepseek", timeout=300)
+    _params(fake_litellm, aid)["timeout"] = 5
+    await _run(sync, sessions, ring)
+    assert _params(fake_litellm, aid)["timeout"] == 300
+    (ev,) = await _audits(sessions, "deployment.restore_params")
+    assert ev.source == "reconcile" and ev.before == {"timeout": 5} and ev.after == {"timeout": 300}
+    await _run(sync, sessions, ring)  # quiet afterwards
+    assert len(await _audits(sessions, "deployment.restore_params")) == 1
+
+
+async def test_hand_added_timeout_without_route_settings_goes_back_to_the_gateway_value(
+    sync, sessions, ring, world, fake_litellm
+):
+    aid = await world()
+    _params(fake_litellm, aid)["stream_timeout"] = 2
+    await _run(sync, sessions, ring)
+    assert _params(fake_litellm, aid)["stream_timeout"] == 120
+    await _run(sync, sessions, ring)
+    assert len(await _audits(sessions, "deployment.restore_params")) == 1
+
+
+async def test_hand_added_header_removed_and_route_header_kept_secret(sync, sessions, ring, world, fake_litellm):
+    """Scenario "Hand-added header removed": `extra_headers` written whole; the audit holds names, never values."""
+    aid = await world(provider="deepseek")
+    await _route(sessions, ring, "deepseek", headers={"X-Egress-Token": "egress-91aa"})
+    _params(fake_litellm, aid)["extra_headers"] = {"X-Debug": "1"}
+    await _run(sync, sessions, ring)
+    assert _params(fake_litellm, aid)["extra_headers"] == {"X-Egress-Token": "egress-91aa"}
+    (ev,) = await _audits(sessions, "deployment.restore_params")
+    assert ev.before == {"headers": ["X-Debug"]} and ev.after == {"headers": ["X-Egress-Token"]}
+    assert "egress-91aa" not in repr((ev.before, ev.after))
+
+
+async def test_masked_header_value_is_not_drift(sync, sessions, ring, world, fake_litellm):
+    """`/model/info` masks values whose names look secret: a masked value with the right name is no drift."""
+    aid = await world(provider="deepseek")
+    await _route(sessions, ring, "deepseek", headers={"X-Egress-Token": "egress-91aa"})
+    _params(fake_litellm, aid)["extra_headers"] = {"X-Egress-Token": "eg****aa"}
+    await _run(sync, sessions, ring)
+    assert await _audits(sessions, "deployment.restore_params") == []
+
+
+async def test_recreated_deployment_carries_the_route_settings(sync, sessions, ring, world, fake_litellm):
+    aid = await world(provider="deepseek", fail=True)
+    await _route(sessions, ring, "deepseek", timeout=300, stream_timeout=60, headers={"X-Cost-Center": "plat-ai"})
+    report = await _run(sync, sessions, ring)
+    assert report.recreated == [str(aid)]
+    p = _params(fake_litellm, aid)
+    assert (p["timeout"], p["stream_timeout"], p["extra_headers"]) == (300, 60, {"X-Cost-Center": "plat-ai"})
+
+
+async def test_copilot_definition_headers_are_part_of_the_desired_state(sync, sessions, ring, world, fake_litellm):
+    """The route's own headers (Copilot) stay in `extra_headers`; removing one by hand is drift."""
+    d = definitions.shipped()["copilot"]
+    assert d.deployment.extra_headers
+    aid = await world(provider="copilot")
+    _params(fake_litellm, aid)["extra_headers"] = {}
+    await _run(sync, sessions, ring)
+    assert _params(fake_litellm, aid)["extra_headers"] == d.deployment.extra_headers
