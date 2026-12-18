@@ -1154,3 +1154,25 @@ async def test_provider_hosted_mcp_tool_and_function_tools_pass(gw):
     data = {**request(), "tools": tools}
     out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
     assert out["tools"] == tools
+
+
+async def test_shared_provider_lane_settles_the_group_spend_and_event_source(gw, seed):
+    """D18: a provider shared with all groups serves after the group's spare tokens on lane `shared:<group>`; the
+    settle records the group's spend (its cap), the actual cost replaces it there too, the event says `shared`."""
+    await gw.r.hset(keys.account(account_id="A"), "status", "paused")  # no spare tokens left in "platform"
+    gw.router.deployments_.append(dep("dep-SH"))
+    await seed.account(gw.r, "SH", "", "platform", [CLAUDE], plan="metered", windows=(), weekly_budget_usd=200)
+    await gw.r.hset(keys.account(account_id="SH"), mapping={"group": "", "shared_all": "1"})
+    await gw.r.hset(keys.shared_caps(account_id="SH"), mapping={"platform": "50"})
+    _, chosen = await call(gw, "req-sh")
+    assert chosen["model_info"]["id"] == "dep-SH"
+    held = await gw.r.hgetall(keys.account_reservations(account_id="SH"))
+    assert held["req-sh"].startswith("priya|shared:platform|")
+    await settle(gw, "req-sh")
+    group_spend = keys.shared_spend(account_id="SH", group_id="platform")
+    (member,) = await gw.r.zrange(group_spend, 0, -1)
+    assert member.startswith("req-sh|")
+    await gw.h.actual_cost("SH", "req-sh", 0.01, shared_group="platform")
+    assert await gw.r.zrange(group_spend, 0, -1) == ["req-sh|0.01"]
+    (ev,) = await events(gw.r)
+    assert (ev.source, ev.account_id, ev.group_id, ev.gift_id) == ("shared", "SH", "platform", None)

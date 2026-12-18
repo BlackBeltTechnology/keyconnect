@@ -29,6 +29,7 @@ class Source(StrEnum):
     OWN = "own"
     GIFT = "gift"
     SPARE = "spare"
+    SHARED = "shared"  # a provider shared with all groups (D18), after own accounts and spare tokens
     NONE = "none"  # refused before an account served it
 
 

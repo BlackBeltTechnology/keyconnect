@@ -1,12 +1,15 @@
 -- KEYS: group_accounts, queue, pin, cost_history, group_rules
--- ARGV: now_ms, active_ms, week_ms, dollar plans (comma-separated), deployment ids...
+-- ARGV: now_ms, active_ms, week_ms, dollar plans (comma-separated), group_id, deployment ids...
 -- The strategy's routing view in one round trip (routing latency budget). Per-account keys are derived from
 -- the `kc:` patterns in ledger/keys.py. Returns
 --   { queue, pin_account|false, cost_history, accounts, group_rules JSON|false }
 --   account = { id, head, models, cooldown, resv, inflight, active (withscores), pins, spend_7d,
 --               windows = { {name, hash, rate|false, attribution}... }, gifts = { {id, hash, spend_7d}... },
---               model cooldowns (`kc:coolm:<id>` hash: model -> JSON) }
--- Hashes are flat field/value lists; sums are strings (%.17g). Only accounts whose deployment_id is in ARGV[5..].
+--               model cooldowns (`kc:coolm:<id>` hash: model -> JSON),
+--               shared = false | { cap|false, group spend_7d, oldest group spend ts|false } }
+-- Hashes are flat field/value lists; sums are strings (%.17g). Only accounts whose deployment_id is in ARGV[6..].
+-- A provider shared with all groups (`shared_all` 1, D18) is in the group's account set only when keyconnect-api
+-- listed the group; its `shared` entry carries the caller's group cap and the group's 7-day spend on it.
 -- The 7-day spend (account and gift) is summed only for dollar plans, the only ones that use it: it costs one
 -- step per request of the last week.
 -- Accounts of other groups are added only when the caller's queue holds a gift on them (ask-only groups):
@@ -16,8 +19,9 @@ local dollar = {}
 for _, p in ipairs(kc_split(ARGV[4], ",")) do
   dollar[p] = true
 end
+local gid = ARGV[5]
 local deployments = {}
-for i = 5, #ARGV do
+for i = 6, #ARGV do
   deployments[ARGV[i]] = true
 end
 
@@ -84,6 +88,15 @@ for _, a in ipairs(ids) do
         gifts[#gifts + 1] = { g, gh, gs }
       end
     end
+    local shared = false
+    if field(head, "shared_all") == "1" then
+      local gs = redis.call("ZRANGEBYSCORE", "kc:sharedspend:" .. a .. ":" .. gid, week_from, "+inf", "WITHSCORES")
+      local members = {}
+      for i = 1, #gs, 2 do
+        members[#members + 1] = gs[i]
+      end
+      shared = { redis.call("HGET", "kc:acct:" .. a .. ":caps", gid), sum_tail(members), gs[2] or false }
+    end
     accounts[#accounts + 1] = {
       a,
       head,
@@ -97,6 +110,7 @@ for _, a in ipairs(ids) do
       windows,
       gifts,
       redis.call("HGETALL", "kc:coolm:" .. a),
+      shared,
     }
   end
 end

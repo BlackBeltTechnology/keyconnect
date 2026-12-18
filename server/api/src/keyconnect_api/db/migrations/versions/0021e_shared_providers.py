@@ -23,9 +23,7 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.add_column("accounts", sa.Column("shared_all", sa.Boolean(), nullable=False, server_default=sa.false()))
-    op.add_column(
-        "accounts", sa.Column("shared_caps", JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb"))
-    )
+    op.add_column("accounts", sa.Column("shared_caps", JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")))
     op.drop_constraint(op.f("ck_accounts_owner_or_group"), "accounts", type_="check")
     op.create_check_constraint(
         op.f("ck_accounts_owner_or_group"),

@@ -42,8 +42,11 @@ def test_up_and_down(url, populated):
     engine = sa.create_engine(sync_url(url))
     if populated:
         _ex(engine, "insert into groups (id, name) values ('g-platform', 'platform')")
-        _ex(engine, "insert into users (id, username, display_name, status, notification_prefs)"
-            " values ('ana', 'ana', 'Ana Kovacs', 'active', '{}')")
+        _ex(
+            engine,
+            "insert into users (id, username, display_name, status, notification_prefs)"
+            " values ('ana', 'ana', 'Ana Kovacs', 'active', '{}')",
+        )
         personal = _account(engine, "ana", "g-platform")
     command.upgrade(cfg, "0021e")
     if populated:
