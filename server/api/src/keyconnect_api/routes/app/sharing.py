@@ -82,13 +82,14 @@ class RunningLow(BaseModel):
 
 
 class Queue(BaseModel):
-    items: list[QueueItem]  # `spare` always last
+    items: list[QueueItem]  # `spare` last unless `spare_movable`
+    spare_movable: bool = False  # the group lets members move the spare tokens (sharing rule `spareMovable`)
     spare: list[SpareAccount] = []  # what the spare tokens hold: other members' shared accounts, most room first
     low: RunningLow | None = None  # running low before the spare tokens
 
 
 class QueueOrder(StrictBody):
-    items: list[QueueItem]  # exact permutation of the current queue, spare last; else 400
+    items: list[QueueItem]  # exact permutation of the current queue, spare last unless movable; else 400
 
 
 class AskableAccount(BaseModel):
@@ -211,6 +212,7 @@ async def _queue(s: AsyncSession, user_id: str, group_id: str, items: list[str])
     extras = await low.queue_extras(s, d.redis, user_id, group_id, int(d.now() * 1000))
     return Queue(
         items=[QueueItem.model_validate(views.queue_item(i, new)) for i in items],
+        spare_movable=await queue_mod.spare_movable(s, user_id),
         spare=[SpareAccount.model_validate(x) for x in extras["spare"]],
         low=RunningLow.model_validate(extras["low"]) if extras["low"] else None,
     )

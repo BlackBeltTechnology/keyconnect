@@ -2,7 +2,7 @@
 
 Percents are integers in steps of 5: 10 <= highestLimit <= 100, defaultLimit <= highestLimit,
 5 <= biggestGift <= highestLimit, providerHighestLimit values 10..highestLimit; askExpiryDays 1..30;
-leftoverMargin 0..50; sortKeys a non-empty subset of SORT_KEYS; spareOrder 1..6 distinct keys from sortKeys, each
+leftoverMargin 0..50; spareMovable a bool; sortKeys a non-empty subset of SORT_KEYS; spareOrder 1..6 distinct keys from sortKeys, each
 with a direction (`reset`, `headroom`, `capacity`) or a rank list (`planType`, `provider`, `owner`). Missing fields
 take the realm defaults. Any invalid value rejects the whole value:
 the last valid rules (or the defaults when none exist) stay in force and `error` says why (the caller
@@ -27,6 +27,7 @@ DEFAULTS: dict[str, Any] = {
     "providerHighestLimit": {},
     "sortKeys": list(SORT_KEYS),
     "spareOrder": [{"key": "reset", "dir": "asc"}, {"key": "headroom", "dir": "desc"}],
+    "spareMovable": True,  # members may move the group's spare tokens in their queue (share-requests)
 }
 
 
@@ -61,6 +62,8 @@ def validate(r: dict[str, Any]) -> str | None:
     phl = r["providerHighestLimit"]
     if not isinstance(phl, dict) or not all(isinstance(k, str) and _pct(v, 10, hi) for k, v in phl.items()):
         return "providerHighestLimit values must be 10..highestLimit in steps of 5"
+    if type(r["spareMovable"]) is not bool:
+        return "spareMovable must be true or false"
     return _validate_order(r["sortKeys"], r["spareOrder"])
 
 

@@ -131,3 +131,17 @@ def test_plan_types_match_the_account_plans():
     from keyconnect_api.accounts.definitions import Plan
 
     assert set(rules.PLAN_TYPES) == set(get_args(Plan))
+
+
+def test_spare_movable_default_true():
+    """litellm-admin "Spare tokens movable by default" (9.1)."""
+    assert rules.parse(None, None).rules["spareMovable"] is True
+    assert rules.parse(json.dumps({"highestLimit": 70}), None).rules["spareMovable"] is True
+
+
+@pytest.mark.parametrize(("value", "ok"), [(True, True), (False, True), ("false", False), (0, False), (None, False)])
+def test_spare_movable_is_a_bool(value, ok):
+    """9.1: a non-bool `spareMovable` is refused and the last valid value stays."""
+    result = _apply(spareMovable=value)
+    assert (result.error is None) is ok
+    assert result.rules["spareMovable"] == (value if ok else True)
