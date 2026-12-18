@@ -189,8 +189,25 @@
             ],
             "title": "Limit Pct"
           },
+          "managed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "owner": {
-            "$ref": "#/components/schemas/Person"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "plan": {
             "enum": [
@@ -308,6 +325,18 @@
             "maxProperties": 20,
             "title": "Fields",
             "type": "object"
+          },
+          "for_group": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Group"
           },
           "label": {
             "anyOf": [
@@ -1725,6 +1754,18 @@
             ],
             "title": "Fee Usd"
           },
+          "for_group": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Group"
+          },
           "label": {
             "anyOf": [
               {
@@ -2604,6 +2645,16 @@
               }
             ],
             "title": "Limit Pct"
+          },
+          "managed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "paused_by": {
             "anyOf": [

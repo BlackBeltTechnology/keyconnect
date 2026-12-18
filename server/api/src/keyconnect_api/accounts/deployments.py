@@ -24,7 +24,7 @@ def model_info(
     *,
     dep_id: str,
     account_id: str,
-    owner: str,
+    owner: str | None,
     group: str | None,
     plan: str,
     status: str,
@@ -36,7 +36,7 @@ def model_info(
     info: dict[str, Any] = {
         "id": dep_id,
         "kc_account": account_id,
-        "kc_owner": owner,
+        "kc_owner": owner or "",
         "kc_group": group or "",
         "kc_plan": plan,
         "kc_token_expires": token_expires_ms or 0,
@@ -45,6 +45,8 @@ def model_info(
     }
     if paused_by == "keyconnect":
         info["kc_paused_by"] = "keyconnect"
+    if owner is None:
+        info["kc_managed"] = True  # a group account (D24), kept alive by the group's admins
     if label is not None:
         info["kc_label"] = label  # the owner's account name, for admins in the LiteLLM UI
     return info

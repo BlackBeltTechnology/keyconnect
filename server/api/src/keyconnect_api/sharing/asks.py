@@ -66,7 +66,7 @@ async def _visible_account(
 ) -> Account:
     """An account of `group_id`, or (with `asker`) of a group linked to the asker by an ask-only membership."""
     a = await (store.lock_account(session, account_id) if lock else session.get(Account, account_id))
-    if a is None or a.status == "disconnected":
+    if a is None or a.status == "disconnected" or a.owner_id is None:  # group accounts: spare tokens only (D24)
         raise Refused(404, "No such account in your group")
     home = await store.group_of(session, a.owner_id)
     if home is None or a.group_id != home:

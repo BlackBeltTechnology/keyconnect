@@ -86,5 +86,5 @@ async def account_gone(session: AsyncSession, account_id: uuid.UUID, reason: str
         await gifts.end(session, g, reason, now, actor="system", source="accounts")
     await asks.close_for_account(session, account_id, "account_disconnected", now)
     a = await session.get(Account, account_id)
-    if a is not None:
+    if a is not None and a.owner_id is not None:  # a group account (D24) is in nobody's queue
         await queue.ensure(session, a.owner_id)

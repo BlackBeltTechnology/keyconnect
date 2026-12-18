@@ -35,11 +35,13 @@ from . import (
     plans,
     refresh,
     schedule,
+    scope,
     store,
 )
 from .definitions import Definition
 from .service import Deps
 
+GROUP_LIMIT_PCT = 100  # a group account's limit for its group (D24), settable down to 10%
 log = logging.getLogger("keyconnect.accounts")
 
 LOGIN_TTL_S = 600
@@ -118,15 +120,24 @@ async def _pending_count(session: AsyncSession, user_id: str, now: datetime) -> 
 # ---------------------------------------------------------------- start
 async def start(
     deps: Deps,
-    user_id: str,
+    user_id: "str | scope.Actor",
     group_id: str,
     provider_id: str,
     account_id: uuid.UUID | None = None,
     fee_usd: Decimal | None = None,  # ignored (older apps): the fee comes from the detected plan
     use_device_code: bool = False,
     label: str | None = None,
+    for_group: str | None = None,
 ) -> Started:
+    """`user_id` may be a `scope.Actor`: re-login of a group account by its group's admins, or `for_group` = a new
+    group account of that group (D24; 403 unless realm admin or that group's admin)."""
     now = deps.now()
+    who = scope.actor(user_id)
+    user_id = who.user_id
+    if for_group is not None:
+        scope.check_group(who, for_group)
+        group_id = for_group
+    owner = None if for_group is not None else user_id
     name = None if label is None else naming.clean(label)
     async with deps.sessions() as session, session.begin():
         d = await _definition(session, provider_id)
@@ -135,16 +146,18 @@ async def start(
         if use_device_code and d.login == "browser" and not d.device_code_fallback:
             raise _bad("This provider has no device-code sign-in.")
         if account_id is not None:
-            acc = await store.load(session, account_id)
-            if acc is None or acc.owner_id != user_id or acc.provider_id != provider_id or acc.status in store.GONE:
+            acc = scope.check_account(who, await store.load(session, account_id), gone=store.GONE)
+            if acc.provider_id != provider_id:
                 raise _bad("Account not found", 404, Code.NOT_FOUND)
         # one user's starts are serialized so the 3-pending limit holds under parallel calls
         await session.execute(select(User.id).where(User.id == user_id).with_for_update())
         if await _pending_count(session, user_id, _dt(now)) >= MAX_PENDING:
             raise _bad("You already have 3 sign-ins in progress. Finish or cancel one first.", 409, Code.CONFLICT)
         if name is not None:
-            await naming.check_free(session, user_id, name)
+            await naming.check_free(session, owner, name, group_id=group_id)
         options: dict[str, Any] = {"group_id": group_id}
+        if owner is None:
+            options["group_account"] = True
         if name is not None:
             options["label"] = name
         login = PendingLogin(
@@ -407,7 +420,9 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
     if login.account_id is not None:
         await _relogin(deps, session, d, login, provider_account_id, payload, deploy_key, expires_at, t, email)
         return
-    await _retire_removed(deps, session, d, login.user_id, provider_account_id)
+    owner = None if login.options.get("group_account") else login.user_id
+    if owner is not None:
+        await _retire_removed(deps, session, d, owner, provider_account_id)
     taken = await _taken(session, d, provider_account_id)
     if taken is not None:
         if taken[0] == login.user_id and email:  # connected before emails were stored: fill it in now
@@ -419,16 +434,18 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
         await _duplicate(deps, session, login, d, _dup_message(d, login.user_id, taken, email))
         return
     plan_name, fee = await plans.detect(deps, d, t.access, t.raw.get("id_token"))
-    await naming.lock_owner(session, login.user_id)
-    label = await naming.free(session, login.user_id, login.options.get("label") or d.name)
+    group_id = login.options.get("group_id")
+    await naming.lock_owner(session, owner, group_id)
+    label = await naming.free(session, owner, login.options.get("label") or d.name, group_id)
     try:
         async with session.begin_nested():
             acc = await create_account(
                 deps,
                 session,
                 d,
-                owner_id=login.user_id,
-                group_id=login.options.get("group_id"),
+                owner_id=owner,
+                managed_by=None if owner else login.user_id,
+                group_id=group_id,
                 provider_account_id=provider_account_id,
                 payload=payload,
                 deploy_key=deploy_key,
@@ -503,7 +520,7 @@ async def create_account(
     session: AsyncSession,
     d: Definition,
     *,
-    owner_id: str,
+    owner_id: str | None,
     group_id: str | None,
     provider_account_id: str,
     payload: dict[str, Any],
@@ -517,8 +534,11 @@ async def create_account(
     initial: tuple[list[str], str | None] | None = None,
     label: str | None = None,
     plan_name: str = "",
+    managed_by: str | None = None,
 ) -> Account:
+    """`owner_id` None = a group account (D24): `managed_by` connected it; shared with its group at 100% at once."""
     now = deps.now()
+    group_account = owner_id is None
     aid = uuid.uuid4()
     dep_id = deployments.deployment_id(str(aid))
     models, etag = initial or await allowlist.initial(deps, d, deploy_key)  # routable at once, no restart (6.13)
@@ -526,6 +546,7 @@ async def create_account(
         id=aid,
         owner_id=owner_id,
         group_id=group_id,
+        managed_by=managed_by,
         provider_id=d.id,
         provider_version=d.version,
         family=d.family,
@@ -540,8 +561,10 @@ async def create_account(
         weekly_budget_usd=budget,
         subscription_fee_usd=fee_usd,
         plan_name=plan_name,
-        sharing_enabled=False,
-        limit_pct=await store.default_limit(session, group_id, d.id, d.family, d.plan),
+        sharing_enabled=group_account,
+        limit_pct=GROUP_LIMIT_PCT
+        if group_account
+        else await store.default_limit(session, group_id, d.id, d.family, d.plan),
         leftovers_enabled=False,
     )
     blob, key_id = deps.ring.seal_json(payload)
@@ -574,13 +597,13 @@ async def create_account(
     await store.mirror(deps.redis, acc, cred)
     audit.record(
         session,
-        actor=owner_id,
+        actor=owner_id or managed_by or "keyconnect",
         action="account.connect",
         source="app",
         object_type="account",
         object_id=str(aid),
         group_id=group_id,
-        after={"provider": d.id, "plan": d.plan},
+        after={"provider": d.id, "plan": d.plan, **({"group_account": True} if group_account else {})},
     )
     return acc
 
@@ -646,16 +669,24 @@ async def _relogin(
 # ---------------------------------------------------------------- API-key accounts
 async def connect_api_key(
     deps: Deps,
-    user_id: str,
+    user_id: "str | scope.Actor",
     group_id: str,
     provider_id: str,
     values: dict[str, Any],
     weekly_budget_usd: Any,
     fee_usd: Any,
     label: str | None = None,
+    for_group: str | None = None,
 ) -> Account:
     """A pasted credential: the provider's form fields (one API key, or LiteLLM's credential params), checked with
-    one cheap call through LiteLLM (`keycheck`), then one wildcard deployment like every API-key account."""
+    one cheap call through LiteLLM (`keycheck`), then one wildcard deployment like every API-key account.
+    `for_group`: a group account of that group (D24; `user_id` a `scope.Actor`, 403 unless its admin)."""
+    who = scope.actor(user_id)
+    user_id = who.user_id
+    if for_group is not None:
+        scope.check_group(who, for_group)
+        group_id = for_group
+    owner = None if for_group is not None else user_id
     async with deps.sessions() as session:
         d = await _definition(session, provider_id)
     if d.login != "api_key":
@@ -664,7 +695,7 @@ async def connect_api_key(
     name = None if label is None else naming.clean(label)
     if name is not None:
         async with deps.sessions() as session:
-            await naming.check_free(session, user_id, name)
+            await naming.check_free(session, owner, name, group_id=group_id)
     try:
         c = await connect_form.check(d, values, deps.base_hosts(), deps.resolver)
     except connect_form.FormError as e:
@@ -693,13 +724,14 @@ async def connect_api_key(
             retry = await _dup_attempt(deps, session, user_id, d)
             message = _dup_message(d, user_id, taken)
         else:
-            await naming.lock_owner(session, user_id)
+            await naming.lock_owner(session, owner, group_id)
             try:
                 return await create_account(
                     deps,
                     session,
                     d,
-                    owner_id=user_id,
+                    owner_id=owner,
+                    managed_by=None if owner else user_id,
                     group_id=group_id,
                     provider_account_id=ident,
                     payload=payload,
@@ -711,7 +743,7 @@ async def connect_api_key(
                     budget=budget,
                     extra=extra,
                     initial=initial,
-                    label=await naming.free(session, user_id, name or d.name),
+                    label=await naming.free(session, owner, name or d.name, group_id),
                 )
             except LiteLLMError as e:
                 raise _bad("The gateway did not accept the account. Try again.", 503, Code.UNAVAILABLE) from e
