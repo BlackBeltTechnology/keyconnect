@@ -12,9 +12,12 @@ Tasks: 6.1, 6.2, 6.9, 6.3, 6.4, 6.8, 6.15, 6.13, 6.5, 6.6, 8.2, 8.4, 8.7, 8.8, 8
 
 ## Interfaces assumed from other streams (code against, stubbed in tests)
 
-- Stream A: `keyconnect_api.mail`: `configured(settings)`, `async send(settings, to, subject, body)` (8.10 notice).
-- Stream A: `keyconnect_api.groupadmin.links`: `create_link`, `list_links`, `revoke_link`, `get_max_days`,
-  `set_max_days(actor, ...)`; mounted under `/kc-plugin/api` for invite links and the invite link maximum (8.13).
+- Stream A: `keyconnect_api.mail`: `configured(settings) -> bool`, `async send(settings, to, subject, body) -> bool`.
+- Stream A: `keyconnect_api.groupadmin.links` (all take the caller's session; caller commits):
+  `get_max_days(session)`, `set_max_days(session, actor, days)`, `lifetimes_allowed(max_days)` (sync),
+  `list_links(session, group_id, now)` (dicts: id, made_by {user_id, name, former}, created_at, expires_at, max_uses,
+  uses, status), `create_link(session, actor, group_id, lifetime, max_uses, now, origin) -> (InviteLink, url)`,
+  `get_link(session, link_id: UUID)`, `revoke_link(session, actor, link, now)`; KeyConnectError 422 on bad input.
 
 ## Log
 

@@ -21,7 +21,9 @@ async def test_claim_accepted_sets_a_strict_plugin_session(ws, client, keycloak,
     await admin(ws, db)
     gate = await pl.gate_session(client, keycloak)
     pc = pl.Client(client, gate)
-    r = await client.post("/kc-plugin/api/plugin-auth", json={"session_claim": pl.claim("u-boss")}, headers=pc.headers())
+    r = await client.post(
+        "/kc-plugin/api/plugin-auth", json={"session_claim": pl.claim("u-boss")}, headers=pc.headers()
+    )
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["user_id"] == "u-boss" and body["name"] == "Ben" and body["csrf"]
@@ -98,7 +100,9 @@ async def test_member_claim_refused(ws, client, keycloak, db, pl):
     """LiteLLM's `proxy_admin` role in the claim is not trusted: the membership records decide."""
     await ws.add_user(db, "u-bob", admin=False)
     # a member cannot even hold a gate session; a claim alone gets nothing
-    r = await client.post("/kc-plugin/api/plugin-auth", json={"session_claim": pl.claim("u-bob")}, headers={"host": pl.GW})
+    r = await client.post(
+        "/kc-plugin/api/plugin-auth", json={"session_claim": pl.claim("u-bob")}, headers={"host": pl.GW}
+    )
     assert r.status_code == 401
 
 
