@@ -87,9 +87,18 @@ export async function expectHealthRows(page: Page) {
           out.push(`"${s.innerText.trim().slice(0, 30)}" parts ${Math.round(b.left - a.right)}px apart < ${min}px`);
       }
     }
+    // an opened check's detail card sits --space-3 below its row, never right under it (user review of Health)
+    const q = document.createElement("div"); q.style.cssText = "position:absolute;width:var(--space-3)"; document.body.append(q);
+    const gap = q.getBoundingClientRect().width; q.remove();
+    for (const d of document.querySelectorAll<HTMLElement>(".check[open]")) {
+      const s = d.querySelector(":scope > summary"), b = d.querySelector(":scope > .check-body");
+      if (!s || !b || !b.getClientRects().length) continue;
+      const g = b.getBoundingClientRect().top - s.getBoundingClientRect().bottom;
+      if (g < gap - 0.5) out.push(`"${s.textContent!.trim().slice(0, 30)}" details ${Math.round(g)}px below its row < ${gap}px`);
+    }
     return out;
   });
-  expect(bad, "Health rows: 56px tall, parts --space-4 apart").toEqual([]);
+  expect(bad, "Health rows: 56px tall, parts --space-4 apart, details --space-3 below the row").toEqual([]);
 }
 
 export async function expectDanger(page: Page, selector: string) {
