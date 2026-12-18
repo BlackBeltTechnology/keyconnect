@@ -3,7 +3,7 @@
 // invite link maximum, Groups writes and the quiet-page rules (admin-plugin; tasks 6.3, 6.15, 8.4, 8.7, 8.8, 8.10,
 // 8.12, 8.13). The stack L3 (plugin.spec.ts) drives the same pages through the real LiteLLM and keyconnect-api.
 import { expect, test, type Page } from "@playwright/test";
-import { expectDanger, expectQuietDrawerEdit, expectSavebarClear, invariants } from "./admin-invariants";
+import { expectDanger, expectHealthRows, expectPanelGaps, expectQuietDrawerEdit, expectSavebarClear, invariants } from "./admin-invariants";
 import { fakePlugin, openPlugin, ORIGIN, story } from "./plugin-fake";
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
@@ -297,7 +297,22 @@ test.describe("Accounts, Health, Models", () => {
     await expect(first).toContainText("unreachable");
     await expect(first).toContainText("c0ffee12");
     await expect(page.locator(".checks-ok")).not.toHaveAttribute("open", "");
+    await expectHealthRows(page);
+    await page.locator(".checks-ok > summary").click();
+    await expectHealthRows(page);
     await invariants(page);
+  });
+
+  test("stacked panels and notes keep the gap tokens on every page, 375/768/1440, light and dark", async ({ page }) => {
+    test.skip(test.info().project.name !== "desktop-light", "sweeps every width and theme itself");
+    test.setTimeout(240_000);
+    await fakePlugin(page);
+    const tabs = ["groups", "models", "pool", "people", "keys", "requests", "health", "audit"];
+    await expectPanelGaps(page, [
+      ...tabs.map((t) => [t, () => openPlugin(page, t)] as [string, () => Promise<unknown>]),
+      ["pool expanded", async () => { await openPlugin(page, "pool"); await page.getByRole("button", { name: "Expand all" }).click(); }],
+      ["health all open", async () => { await openPlugin(page, "health"); await page.locator(".checks-ok > summary").click(); }],
+    ]);
   });
 
   test("a short name cannot switch provider", async ({ page }) => {

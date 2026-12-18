@@ -5,7 +5,7 @@
 // the drawer already shows, aria booleans rendered empty, grey "danger" actions, horizontal overflow, axe AA.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { expectSavebarClear } from "./admin-invariants";
+import { expectHealthRows, expectPanelGaps, expectSavebarClear } from "./admin-invariants";
 
 const plugin = (page: Page, tab: string) => page.goto(`plugin.html?standalone#${tab}`);
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
@@ -200,6 +200,26 @@ test.describe("Accounts and providers", () => {
     await plugin(page, "pool");
     await page.getByRole("button", { name: "Expand all" }).click();
     await expect(page.getByText("over the share").first()).toBeVisible();
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- spacing
+// ui-contract.md Invariants "Stacked panels" (user review of the Health page): every page, 375/768/1440, light and dark.
+test.describe("spacing between stacked panels and notes", () => {
+  test("every plugin page and every My group page keeps the gap tokens", async ({ page }) => {
+    test.skip(test.info().project.name !== "desktop-light", "sweeps every width and theme itself");
+    test.setTimeout(240_000);
+    const tabs = ["groups", "models", "pool", "people", "keys", "requests", "health", "audit"];
+    const groupPage = (id: string) => async () => {
+      await page.goto("group.html");
+      await page.locator(`[data-action="page"][data-value="${id}"]`).dispatchEvent("click");
+    };
+    await expectPanelGaps(page, [
+      ...tabs.map((t) => [t, () => plugin(page, t)] as [string, () => Promise<unknown>]),
+      ["pool expanded", async () => { await plugin(page, "pool"); await page.getByRole("button", { name: "Expand all" }).click(); }],
+      ["health all open", async () => { await plugin(page, "health"); await page.locator(".checks-ok > summary").click(); }],
+      ...["members", "accounts", "order", "sharing", "audit"].map((id) => [`My group ${id}`, groupPage(id)] as [string, () => Promise<unknown>]),
+    ]);
   });
 });
 
@@ -500,8 +520,10 @@ test.describe("Keys, Models, Requests, Health, Audit", () => {
     await expect(page.locator('[aria-label="Checks that need attention"] .check')).toHaveCount(2);
     const ok = page.locator(".checks-ok");
     await expect(ok).not.toHaveAttribute("open", "");
+    await expectHealthRows(page);
     await ok.locator(":scope > summary").click();
     await expect(ok.locator(".check").first()).toBeVisible();
+    await expectHealthRows(page);
     await invariants(page);
   });
 

@@ -4,6 +4,7 @@
 // red destructive actions, dialogs updating in place without notifications, plain words.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { expectPanelGaps } from "./admin-invariants";
 import { mockApi, type Overrides } from "./web-api";
 
 const GA: Overrides = { me: { name: "Ana Kovacs", is_group_admin: true } };
@@ -229,5 +230,17 @@ test.describe("join page (8.1)", () => {
     await go(page, "/join/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", { join: JOIN });
     await expect(page.getByText("This invite link is invalid or has expired")).toBeVisible();
     await invariants(page);
+  });
+});
+
+// ui-contract.md Invariants "Stacked panels" (user review of the Health page): the My group pages, 375/768/1440, light
+// and dark.
+test.describe("spacing between stacked panels and notes", () => {
+  test("every My group page keeps the gap tokens", async ({ page }) => {
+    test.skip(test.info().project.name !== "desktop-light", "sweeps every width and theme itself");
+    test.setTimeout(240_000);
+    await mockApi(page, GA);
+    await expectPanelGaps(page, ["/group/members", "/group/order", "/group/sharing", "/group/audit"]
+      .map((path) => [path, () => page.goto(path)] as [string, () => Promise<unknown>]));
   });
 });
