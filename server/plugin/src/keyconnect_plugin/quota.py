@@ -98,6 +98,12 @@ class Account:
     pins: int = 0
     request_allowance: float = 0.0  # subscription_requests: monthly request allowance
     multipliers: dict[str, float] = field(default_factory=dict)  # provider definition: bare model id -> multiplier
+    # D18 provider shared with all groups (owner and group ""): the caller's group's cap (percent of the weekly
+    # budget, 0 = not listed), its 7-day spend on the account and the time of its oldest entry in the week
+    shared_all: bool = False
+    group_cap_pct: float = 0.0
+    group_spend_7d: float = 0.0
+    group_spend_oldest_ms: int = 0
 
     def request_pct(self, model: str) -> tuple[float, bool] | None:
         """Request plans: (percent of the allowance one request on `model` counts, estimate); None otherwise."""
@@ -353,6 +359,24 @@ def spare_may(a: Account, caller: str, resv: float, now_ms: int) -> bool:
     return all(_spare_window_ok(a, w, mine, resv, now_ms, n) for w in a.windows)
 
 
+def shared_lane(group_id: str) -> str:
+    return f"shared:{group_id}"
+
+
+def shared_may(a: Account, group_id: str, resv: float, now_ms: int) -> bool:
+    """A provider shared with all groups (D18), after own accounts and spare tokens: the group's 7-day spend on it
+    plus its in-flight holds and the reservation stay within its cap (a share of the weekly budget), and the account
+    keeps room for twice the reservation overall. Dollar plans only (API keys)."""
+    if not a.shared_all or a.group_cap_pct <= 0 or a.plan not in DOLLAR_PLANS:
+        return False
+    if unroutable_reason(a, now_ms) or not last_room_ok(a, resv):
+        return False
+    cap = a.weekly_budget_usd * a.group_cap_pct / 100
+    lane = shared_lane(group_id)
+    inflight = sum(h.amount for h in a.holds if h.lane == lane)
+    return a.group_spend_7d + inflight + resv <= cap + EPS
+
+
 def pinned_may(a: Account, caller: str, resv: float, now_ms: int) -> bool:
     """A pinned turn stays while the account has any room for the caller (taper/limit/allowance ignored)."""
     if unroutable_reason(a, now_ms):
@@ -394,8 +418,11 @@ def window_headroom(a: Account, now_ms: int) -> list[tuple[Window, float]]:
 
 
 def next_open_ms(a: Account, now_ms: int) -> int | None:
-    """Earliest time the account may open again: its cooldown end, else its soonest window reset."""
+    """Earliest time the account may open again: its cooldown end, else its soonest window reset (a shared provider:
+    when the group's oldest spend of the week drops out)."""
     if a.cooldown_until_ms > now_ms:
         return a.cooldown_until_ms
     resets = [w.reset_ms for w in a.windows if w.reset_ms > now_ms]
+    if a.shared_all and a.group_spend_oldest_ms and a.group_spend_oldest_ms + WEEK_MS > now_ms:
+        resets.append(a.group_spend_oldest_ms + WEEK_MS)
     return min(resets) if resets else None

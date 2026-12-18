@@ -4,7 +4,7 @@
 // it is accepted only from the parent window on our own origin and exchanged for a plugin session.
 import { html } from "../lib/html.js";
 import { duration } from "../lib/format.js";
-import { icon, button, badge, panel, table, field, input, modal, drawer, kv, avatar, alert, emptyState, select, setSprite } from "../components/ui.js";
+import { icon, button, badge, quiet, panel, table, field, input, modal, drawer, kv, avatar, alert, emptyState, select, setSprite } from "../components/ui.js";
 import { mount, render, openOverlay, closeOverlay, toast } from "./kit.js";
 import { api, onSessionLost } from "./api.js";
 import * as store from "./store.js";
@@ -112,7 +112,7 @@ function poolPage() {
     { label: "From", render: (g) => html`<div class="cell-main"><span>${g.giver.name}</span><small>${g.account.label} · ${g.group.name}</small></div>` },
     { label: "To", render: (g) => g.receiver.name },
     { label: "Amount", render: (g) => html`<span class="tnum">${g.unit === "usd" ? `$${g.amount}` : `${g.amount}%`}</span> <span class="muted text-sm">${g.unit === "usd" ? "per 7 days" : "of every window"}</span>` },
-    { label: "Action", align: "right", render: (g) => button({ label: "End gift", size: "sm", icon: "x", action: "endGiftAsk", attrs: `data-id="${g.id}"` }) },
+    { label: "Action", align: "right", render: (g) => button({ label: "End gift", size: "sm", variant: "ghost-danger", action: "endGiftAsk", attrs: `data-id="${g.id}"` }) },
   ], rows: gifts }) : emptyState({ icon: "share", title: "No gifts", body: "Nobody is giving tokens right now." }) })}</div>`;
 }
 
@@ -192,6 +192,7 @@ function groupsPage() {
       ${row("Biggest gift", "The most one person can give another", sel("biggestGift", pct(5, d.highestLimit), "Biggest gift"))}
       ${row("Safety margin for leftovers", "Kept back when an owner gives away what they won't use", sel("leftoverMargin", pct(0, 50), "Safety margin for leftovers"))}
       ${row("Asks expire after", "An unanswered ask for tokens lapses", sel("askExpiryDays", Array.from({ length: 30 }, (_, i) => i + 1), "Asks expire after", (v) => `${v} ${v === 1 ? "day" : "days"}`))}
+      ${row("Members can move the group's spare tokens in their queue", "For example to use the group's leftovers before their own accounts. Off: the spare tokens are always tried last", html`<label class="switch" for="r-spareMovable"><input type="checkbox" role="switch" id="r-spareMovable" data-change="ruleMovable" ${d.spareMovable !== false ? "checked" : ""}><span class="sr-only">Members can move the group's spare tokens in their queue</span></label>`)}
     </section>
     <section aria-labelledby="h-order"><h2 id="h-order" class="set-title">Whose quota is used first</h2>
       <p class="muted text-sm">The group admin decides this for the group. Now: <b class="text-strong">${orderSentence(order)}</b>${d.spareOrder ? " (set by the group admin)" : " (the default)"}.</p>
@@ -211,7 +212,7 @@ function groupsPage() {
         ${l.status === "live" ? button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "linkRevokeAdmin", attrs: `data-id="${l.id}"` }) : badge(l.status === "revoked" ? "Revoked" : "Expired")}</li>`)}</ul>` : html`<p class="muted text-sm mt-2">No invite links.</p>`}
     </section>
     <section aria-labelledby="h-members"><h2 id="h-members" class="set-title">Members</h2><p class="muted text-sm">${members.length} in ${name}${askOnly.length ? `, ${askOnly.length} from other groups who can ask for tokens` : ""}.</p>
-      <ul class="plain-list members mt-2">${members.map((p) => html`<li><span class="row">${avatar(p.name, true)}<span class="cell-main"><span>${p.name}</span><small>${p.email}</small></span></span>${p.roles.includes("group-admin") ? badge("Group admin", "outline") : p.roles.includes("admin") ? badge("Realm admin", "accent") : badge("Member")}</li>`)}
+      <ul class="plain-list members mt-2">${members.map((p) => html`<li><span class="row">${avatar(p.name, true)}<span class="cell-main"><span>${p.name}</span><small>${p.email}</small></span></span>${p.roles.includes("group-admin") ? badge("Group admin", "outline") : p.roles.includes("admin") ? badge("Realm admin", "accent") : quiet("Member", false)}</li>`)}
         ${askOnly.map((p) => html`<li><span class="row">${avatar(p.name, true)}<span class="cell-main"><span>${p.name}</span><small>member of ${p.home}, can ask for tokens here</small></span></span>${badge("Can ask", "outline")}</li>`)}</ul>
     </section>
   </div>
@@ -300,6 +301,7 @@ mount(view, {
     for (const p of Object.keys(d.providerHighestLimit)) d.providerHighestLimit[p] = Math.min(d.providerHighestLimit[p], d.highestLimit);
     render();
   },
+  ruleMovable: (el) => { draft().spareMovable = el.checked; render(); },
   ruleProv: (el) => { const d = draft(); if (el.value) d.providerHighestLimit.anthropic = Number(el.value); else delete d.providerHighestLimit.anthropic; render(); },
   sortKey: (el) => { const d = draft(), k = el.dataset.key; d.sortKeys = el.checked ? [...d.sortKeys, k] : d.sortKeys.filter((x) => x !== k); render(); },
   discard: () => { S.grp.draft = null; S.grp.saveErr = ""; render(); },
@@ -315,10 +317,12 @@ mount(view, {
       S.grp.draft = null; S.grp.saveErr = ""; closeOverlay();
       toast(`Rules for ${name} saved.${clamps.length ? ` ${clamps.length} clamp${clamps.length > 1 ? "s" : ""} applied and the people affected are notified.` : ""}`);
     };
-    if (!clamps.length) return S._commit();
-    openOverlay(() => modal({ title: "Save and clamp?", body: html`<p>Lower bounds change these stored values at once. The people are notified and every clamp is audited.</p>
-      <ul class="effects">${clamps.map((c) => html`<li>${c}</li>`)}</ul>`,
-      foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Save and clamp", variant: "danger", action: "commitRules" })}` }));
+    const spareLast = RULES[name].spareMovable !== false && d.spareMovable === false; // admin-plugin "Spare tokens movable switch"
+    if (!clamps.length && !spareLast) return S._commit();
+    const spareNote = spareLast ? html`<p>Every member of ${name} gets the group's spare tokens back at the end of their queue. Their other items keep their order.</p>` : "";
+    openOverlay(() => modal({ title: clamps.length ? "Save and clamp?" : "Save the sharing limits?", body: html`${spareNote}${clamps.length ? html`<p>Lower bounds change these stored values at once. The people are notified and every clamp is audited.</p>
+      <ul class="effects">${clamps.map((c) => html`<li>${c}</li>`)}</ul>` : ""}`,
+      foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: clamps.length ? "Save and clamp" : "Save", variant: clamps.length ? "danger" : "primary", action: "commitRules" })}` }));
   },
   commitRules: () => S._commit(),
   addAdmin: async () => { const id = document.getElementById("new-admin")?.value; const p = person(id); if (!id) return;

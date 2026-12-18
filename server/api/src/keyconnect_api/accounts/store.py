@@ -35,6 +35,10 @@ async def mirror(r: redis.asyncio.Redis, a: Account, cred: AccountCredential | N
     if a.status in GONE:
         if a.group_id:
             p.srem(keys.group_accounts(group_id=a.group_id), aid)
+        if a.shared_all:  # D18: listed in every group of its caps
+            for g in await r.hkeys(keys.shared_caps(account_id=aid)):
+                p.srem(keys.group_accounts(group_id=g), aid)
+            p.delete(keys.shared_caps(account_id=aid))
         p.delete(key, keys.account_models(account_id=aid))
         if a.deployment_id:
             p.delete(keys.deployment_account(deployment_id=a.deployment_id))
@@ -55,6 +59,7 @@ async def mirror(r: redis.asyncio.Redis, a: Account, cred: AccountCredential | N
         "limit_pct": "" if a.limit_pct is None else a.limit_pct,
         "leftovers": "1" if a.leftovers_enabled else "0",
         "weekly_budget_usd": a.weekly_budget_usd or 0,
+        "shared_all": "1" if a.shared_all else "0",  # D18: groups and caps in `shared_caps` (`shared.mirror_caps`)
     }
     if cred is not None and not cred.deployment_synced:
         # the gateway still holds the old token: keep its expiry; it serves until then (one failure, so

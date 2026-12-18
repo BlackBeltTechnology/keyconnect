@@ -358,6 +358,32 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
   Per-group cap = a share of its weekly budget, enforced by the same ledger as gifts.
 - **Not for subscription logins:** a personal plan used by a whole company breaks provider terms.
 - **Drift:** edits to the deployment in LiteLLM's UI are reverted by reconcile (deployments.py), as for any account.
+- **Built (stream E):** migration `0021e` (`accounts.shared_all`, `shared_caps` JSONB, `key_end`; the 0013d CHECK
+  becomes owner OR group OR shared_all; `0022e` unused). Row: `owner_id` and `group_id` NULL, `managed_by` = the realm
+  admin who connected it (stream D's pattern), deployment `kc_shared_all: true` (reconcile restores it).
+  `accounts/shared.py`: `connect` (realm admins only, 403; a login provider 422 "Subscription logins can't be shared
+  with all groups"; dollar plans only, so the cap is a share of a weekly budget; then `logins.connect_api_key` with
+  its one-call check, endpoint policy and duplicate 409), `set_caps` (audited `account.shared_caps`).
+- **Explicit team allow-list, as built:** account deployments are one wildcard per provider prefix (`deepseek/*`),
+  so a LiteLLM team `models` list cannot tell one DeepSeek account from another; group isolation is the routing
+  strategy's job (gateway-runtime "One routing locus"). The explicit per-team list is therefore KeyConnect's per-group
+  account set in redis-kc: `shared.mirror_caps` lists the shared account by name in each live group's
+  `kc:group:<g>:accounts` with that group's cap in `kc:acct:<id>:caps` (never a wildcard), and drops it from deleted
+  groups. It runs after a connect, a cap change, `Sync.converge_group` (group create, rename, delete) and the redis-kc
+  rehydrate. A group that is not listed, or has cap 0, is not served (404 when nothing else serves the model).
+- **Caps:** `shared_caps` maps a group id (or `*` = every group without its own) to a whole percent 0..100 of the
+  weekly budget; none = an even split (100 / live groups, 2 decimals). The plugin's dialog sends `group_cap_pct`
+  (None = even, 50, 100 -> `*`); `PUT /kc-plugin/api/accounts/{id}/caps` sets one group. The plugin shows the key's
+  last 4 characters only (`key_end`, stored at connect only for keys of 12+ characters). No account has a base-URL
+  edit, so "Changing the base URL requires the key again" holds by construction (a new URL = a new connect).
+- **Routing, as built:** after the caller's whole queue (also when the member moved the spare tokens first), never in
+  degraded mode: `routing._try_shared` picks the shared account with the most room under the group's cap, lane
+  `shared:<group>`, event source `shared`. Gate `quota.shared_may`: group 7-day spend + the group's in-flight holds on
+  that lane + the reservation <= weekly budget x cap, and the account keeps room for twice the reservation overall.
+  The same ledger as gifts: `kc_settle` records a `shared:` lane in `kc:sharedspend:<acct>:<group>` (and the actual
+  cost replaces it there), `kc_view` returns the caller group's cap, spend and oldest entry. At the cap the 429 carries
+  `Retry-After` = when the group's oldest spend of the week drops out. A pinned conversation on it is re-checked as a
+  shared lane (not sticky).
 
 ### D19. Passkeys only
 - **Why:** a user complained about scanning QR codes to sign in. The QR code is the browser's cross-device passkey flow

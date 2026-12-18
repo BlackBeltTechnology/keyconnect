@@ -3,6 +3,7 @@ providers"; tasks 6.2, 6.9, 6.15): account list without secrets, admin pause/res
 provider pause, gifts with "End gift"."""
 
 import datetime as dt
+import types
 from decimal import Decimal
 
 import pytest
@@ -119,3 +120,106 @@ async def test_end_gift_notifies_both(db, boss, pl):
     (row,) = await audit_rows(db, "gift.end")
     assert row.source == "LiteLLM plugin"
     assert (await boss.get("/gifts")).json() == []
+
+
+# ---------------------------------------------------------------- providers shared with all groups (D18, task 8.2)
+async def _shared(db, pl, caps=None):
+    return await pl.account(
+        db,
+        None,
+        None,
+        "Company DeepSeek key",
+        plan="metered",
+        provider="deepseek",
+        family="deepseek",
+        limit_pct=None,
+        shared_all=True,
+        shared_caps=caps or {},
+        key_end="91ab",
+        weekly_budget_usd=200,
+    )
+
+
+async def _spend(db, aid, group, usd, actual=None):
+    import uuid
+
+    async with db() as s:
+        s.add(
+            models.RequestEventRow(
+                request_id=uuid.uuid4().hex,
+                ts=dt.datetime.now(dt.UTC),
+                user_id="u-derek",
+                group_id=group,
+                source="shared",
+                model="deepseek/deepseek-chat",
+                dialect="openai",
+                status_class="success",
+                origin="none",
+                http_status=200,
+                account_id=aid,
+                cost_list_usd=usd,
+                cost_actual_usd=actual,
+            )
+        )
+        await s.commit()
+
+
+async def test_shared_provider_listed_with_group_caps_and_spend(db, boss, pl):
+    """Accounts and providers: "Shared with all groups", the key's last 4 only, each group's cap and spend."""
+    await pl.group(db, "g-data")
+    aid = await _shared(db, pl, caps={"g-data": 10})
+    await _spend(db, aid, "g-platform", 4.0)
+    await _spend(db, aid, "g-platform", 2.0, actual=1.5)
+    r = await boss.get("/accounts")
+    (a,) = [x for x in r.json()["accounts"] if x["shared"]]
+    assert (a["owner"], a["group"], a["key_end"], a["weekly_budget_usd"]) == (None, None, "91ab", 200)
+    assert a["group_caps"] == {"data": 10, "platform": 50}
+    assert a["group_spent"] == {"platform": 5.5}
+    assert "api_key" not in r.text
+
+
+async def test_add_shared_provider(db, boss, pl, monkeypatch):
+    """The dialog's "Check and add": realm admin actor, source "LiteLLM plugin", CSRF required."""
+    from keyconnect_api.accounts import shared
+
+    calls = []
+
+    async def connect(deps, actor, provider, values, budget, cap=None, label=None):
+        calls.append((actor, provider, values, budget, cap))
+        return types.SimpleNamespace(id="00000000-0000-0000-0000-000000000001")
+
+    monkeypatch.setattr(shared, "connect", connect)
+    monkeypatch.setattr("keyconnect_api.accounts.service.get", lambda: None)
+    body = {"provider": "deepseek", "api_key": "sk-company-0091ab", "weekly_budget_usd": 200, "group_cap_pct": None}
+    assert (await boss.send("POST", "/accounts/shared", body, csrf=False)).status_code == 403
+    r = await boss.send("POST", "/accounts/shared", body)
+    assert r.status_code == 201, r.text
+    assert r.json() == {"id": "00000000-0000-0000-0000-000000000001"} and "sk-company" not in r.text
+    ((actor, provider, values, budget, cap),) = calls
+    assert (actor.user_id, actor.is_admin, actor.source) == ("u-boss", True, "LiteLLM plugin")
+    assert (provider, values, budget, cap) == ("deepseek", {"api_key": "sk-company-0091ab"}, 200, None)
+
+
+async def test_add_shared_subscription_login_is_422(db, boss, monkeypatch):
+    from keyconnect_api.accounts import logins, shared
+
+    async def connect(*a, **kw):
+        raise logins._bad(logins.SHARED_LOGIN_REFUSED, 422)
+
+    monkeypatch.setattr(shared, "connect", connect)
+    monkeypatch.setattr("keyconnect_api.accounts.service.get", lambda: None)
+    body = {"provider": "claude", "api_key": "x", "weekly_budget_usd": 200}
+    r = await boss.send("POST", "/accounts/shared", body)
+    assert r.status_code == 422 and "can't be shared with all groups" in r.text
+
+
+async def test_set_group_caps(db, boss, pl, msvc, redis):
+    """Per-group cap set by the realm admin: stored, audited, mirrored to redis-kc."""
+    await pl.group(db, "g-data")
+    aid = await _shared(db, pl)
+    r = await boss.send("PUT", f"/accounts/{aid}/caps", {"caps": {"g-data": 20}})
+    assert r.status_code == 200, r.text
+    assert await redis.hgetall(f"kc:acct:{aid}:caps") == {"g-data": "20", "g-platform": "50"}
+    (row,) = await audit_rows(db, "account.shared_caps")
+    assert row.source == "LiteLLM plugin" and row.after == {"caps": {"g-data": 20}}
+    assert (await boss.send("PUT", f"/accounts/{aid}/caps", {"caps": {"g-data": 120}})).status_code == 400

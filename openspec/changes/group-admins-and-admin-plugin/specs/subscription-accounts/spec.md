@@ -29,6 +29,10 @@ group by the realm admin. A group at its cap SHALL get the typed "out of capacit
 - **WHEN** Bob has his own Claude Pro with room left
 - **THEN** his request is served by his Claude Pro and the shared key is not used
 
+#### Scenario: New group gets an even share
+- **WHEN** the shared key splits evenly between 4 groups and a realm admin creates group "research"
+- **THEN** each of the 5 groups may use 20% of the weekly budget, and "research" members can be served by it
+
 ### Requirement: Subscription logins are not shared with all groups
 A subscription login (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) SHALL NOT be marked "Shared with all groups",
 because one personal plan used by a whole company breaks the provider's terms and risks a ban.

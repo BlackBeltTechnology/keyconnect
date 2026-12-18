@@ -148,6 +148,30 @@ test.describe("Groups", () => {
     expect(s.calls.at(-1)!.path).toBe("/groups/g-platform/rules");
   });
 
+  test("spare tokens switch: on by default, turning it off confirms that queues end with them (9.2)", async ({ page }) => {
+    const s = await fakePlugin(page);
+    await openPlugin(page);
+    const sw = page.getByRole("switch", { name: "Members can move the group's spare tokens in their queue" });
+    await expect(sw).toBeChecked();
+    await sw.uncheck();
+    await expect(page.getByRole("region", { name: "Unsaved changes" })).toBeVisible();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Every member of platform gets the group's spare tokens back at the end of their queue.");
+    await invariants(page);
+    await dialog.locator('[data-action="commitRules"]').click();
+    await expect(page.getByRole("region", { name: "Unsaved changes" })).toHaveCount(0);
+    await expect(sw).not.toBeChecked();
+    expect(s.calls.at(-1)).toMatchObject({ path: "/groups/g-platform/rules", body: { rules: { spareMovable: false } } });
+    // turning it on again needs no confirmation
+    await sw.check();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Unsaved changes" })).toHaveCount(0);
+    await expect(sw).toBeChecked();
+    expect(s.calls.at(-1)).toMatchObject({ path: "/groups/g-platform/rules", body: { rules: { spareMovable: true } } });
+  });
+
   test("Delete group is a red, borderless row action", async ({ page }) => {
     await fakePlugin(page);
     await openPlugin(page);
@@ -191,6 +215,44 @@ test.describe("Accounts, Health, Models", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Pause Claude" }).click();
     await expect(page.getByRole("button", { name: "Resume Claude" })).toBeVisible();
     expect(s.calls.at(-1)!.path).toBe("/providers/anthropic/pause");
+  });
+
+  test("Add shared provider: API keys only, a refused key stays in the dialog, then listed with each group's cap (8.2)", async ({ page }) => {
+    const s = await fakePlugin(page);
+    await openPlugin(page, "pool");
+    await page.getByRole("button", { name: "Add shared provider" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Subscription sign-ins (Claude, ChatGPT and the like) can't be shared with all groups");
+    await expect(page.locator("#sp-prov option")).toHaveText(["DeepSeek", "OpenAI API", "Mistral", "Anthropic API"]);
+    await page.locator("#sp-key").fill("not-a-key");
+    await page.getByRole("button", { name: "Check and add" }).click();
+    await expect(dialog).toContainText("This doesn't look like a key for this provider.");
+    await page.locator("#sp-key").fill("sk-company-91ab");
+    await page.locator("#sp-cap").selectOption("50");
+    await page.getByRole("button", { name: "Check and add" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(s.calls.at(-1)).toEqual({ method: "POST", path: "/accounts/shared", body: { provider: "deepseek", api_key: "sk-company-91ab", weekly_budget_usd: 200, group_cap_pct: 50 } });
+    expect(JSON.stringify(await page.evaluate(() => ({ ...localStorage, ...sessionStorage })))).not.toContain("sk-company");
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await page.locator('[data-action="poolDetail"][data-id="a-shared-4"]').click();
+    const drawer = page.locator(".drawer");
+    await expect(drawer).toContainText("shared with all groups");
+    await expect(drawer).toContainText("ends 91ab, stored encrypted");
+    await expect(drawer.getByRole("table", { name: "Group caps" })).toContainText("50% · $100");
+    await expect(drawer).not.toContainText("sk-company");
+    await invariants(page);
+  });
+
+  test("a shared provider's drawer shows each group's cap and spend this week", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page, "pool");
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.locator('[data-action="poolDetail"][data-id="a-shared-deepseek"]')).toContainText("Shared with all groups");
+    await page.locator('[data-action="poolDetail"][data-id="a-shared-deepseek"]').click();
+    const caps = page.locator(".drawer").getByRole("table", { name: "Group caps" });
+    await expect(caps.locator("tbody tr")).toHaveCount(3);
+    await expect(caps).toContainText("$30.00");
+    await expect(page.locator(".drawer")).toContainText("after own accounts and the group's spare tokens");
   });
 
   test("Health shows issues first and open, codes and correlation ids only", async ({ page }) => {

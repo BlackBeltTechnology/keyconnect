@@ -130,7 +130,19 @@ account = _spec(
     "deployment_id, token_expires_ms, sharing 0|1, limit_pct, leftovers 0|1, weekly_budget_usd, parallel_limit, "
     "quota_headers (provider definition `quota.headers`, e.g. anthropic_unified|codex; absent = none), "
     "request_allowance (subscription_requests: monthly requests), multipliers (JSON bare model id -> request "
-    "multiplier, provider definition `quota.multipliers`).",
+    "multiplier, provider definition `quota.multipliers`), shared_all 1 = a provider shared with all groups (D18: "
+    "owner and group empty, caps in `shared_caps`).",
+)
+shared_caps = _spec(
+    "shared_caps",
+    "kc:acct:{account_id}:caps",
+    H,
+    None,
+    "api (WP-accounts)",
+    "strategy, api",
+    True,
+    "Provider shared with all groups (D18): group id -> effective cap, percent of the weekly budget. The same groups "
+    "list the account in `group_accounts` (explicit, never a wildcard); a group not here is not served.",
 )
 account_models = _spec(
     "account_models",
@@ -244,6 +256,17 @@ spend = _spec(
     "strategy, api (WP-kpi)",
     False,
     "Rolling 7-day settled spend: member `<request_id>|<usd>`, score ts_ms; trimmed past 7 days.",
+)
+shared_spend = _spec(
+    "shared_spend",
+    "kc:sharedspend:{account_id}:{group_id}",
+    KeyType.ZSET,
+    8 * 86400,
+    "hooks",
+    "strategy, api",
+    False,
+    "A group's spend on a provider shared with all groups (lane `shared:<group>`) in the rolling 7 days, same shape "
+    "as `spend`; checked against the group's cap.",
 )
 gift_spend = _spec(
     "gift_spend",
@@ -586,13 +609,14 @@ OPS: dict[str, OpSpec] = {
             "spend",
             "gift_spend",
             "cost_history",
+            "shared_spend",
         ),
         ("request_id", "now_ms", "cost_pct", "cost_usd", "weighted_tokens", "list_usd"),
         "1 settled | 0 unknown (runs once per litellm_call_id)",
         "hooks (success)",
     ),
     "kc_actual_cost": OpSpec(
-        ("spend", "gift_spend"),
+        ("spend", "gift_spend", "shared_spend"),
         ("request_id", "usd"),
         "1 replaced | 0 unchanged (no settled spend, or same cost); the actual cost replaces the list price",
         "hooks (actual cost reported after settle)",
@@ -627,9 +651,10 @@ OPS: dict[str, OpSpec] = {
     "kc_unpin": OpSpec(("pin", "account_pins"), (), "1 removed | 0 none", "strategy"),
     "kc_view": OpSpec(
         ("group_accounts", "queue", "pin", "cost_history", "group_rules"),
-        ("now_ms", "active_ms", "week_ms", "dollar_plans", "deployment_ids..."),
+        ("now_ms", "active_ms", "week_ms", "dollar_plans", "group_id", "deployment_ids..."),
         "read only: the routing view (queue, pinned account, cost history, every group account on a candidate "
-        "deployment with its windows, gifts, holds, active set, pins and, for dollar plans, 7-day spend, and the "
+        "deployment with its windows, gifts, holds, active set, pins and, for dollar plans, 7-day spend; for a "
+        "provider shared with all groups the caller's group cap, 7-day group spend and its oldest entry; and the "
         "group's rules JSON for its spare order) in one round trip",
         "strategy (state.load)",
     ),

@@ -42,6 +42,8 @@ from .definitions import Definition
 from .service import Deps
 
 GROUP_LIMIT_PCT = 100  # a group account's limit for its group (D24), settable down to 10%
+SHARED_LOGIN_REFUSED = "Subscription logins can't be shared with all groups"  # D18: provider terms
+SHARED_PLANS = ("metered", "prepaid")  # pay-per-token keys with a weekly budget: a per-group cap is a share of it
 log = logging.getLogger("keyconnect.accounts")
 
 LOGIN_TTL_S = 600
@@ -539,10 +541,12 @@ async def create_account(
     plan_name: str = "",
     managed_by: str | None = None,
     source: str = "app",
+    shared_all: bool = False,
 ) -> Account:
-    """`owner_id` None = a group account (D24): `managed_by` connected it; shared with its group at 100% at once."""
+    """`owner_id` None = a group account (D24): `managed_by` connected it; shared with its group at 100% at once.
+    `shared_all`: a provider shared with all groups (D18), no owner and no group, capped per group instead."""
     now = deps.now()
-    group_account = owner_id is None
+    group_account = owner_id is None and not shared_all
     aid = uuid.uuid4()
     dep_id = deployments.deployment_id(str(aid))
     models, etag = initial or await allowlist.initial(deps, d, deploy_key)  # routable at once, no restart (6.13)
@@ -551,6 +555,7 @@ async def create_account(
         owner_id=owner_id,
         group_id=group_id,
         managed_by=managed_by,
+        shared_all=shared_all,
         provider_id=d.id,
         provider_version=d.version,
         family=d.family,
@@ -566,7 +571,9 @@ async def create_account(
         subscription_fee_usd=fee_usd,
         plan_name=plan_name,
         sharing_enabled=group_account,
-        limit_pct=GROUP_LIMIT_PCT
+        limit_pct=None
+        if shared_all
+        else GROUP_LIMIT_PCT
         if group_account
         else await store.default_limit(session, group_id, d.id, d.family, d.plan),
         leftovers_enabled=False,
@@ -596,6 +603,7 @@ async def create_account(
         models=models,
         token_expires_ms=store.ms(cred.access_expires_at),
         label=acc.label,
+        shared_all=shared_all,
     )
     await deployments.create(session, deps.litellm, dep_id, deployments.new_body(d, deploy_key, info, api_base, extra))
     await store.mirror(deps.redis, acc, cred)
@@ -607,7 +615,12 @@ async def create_account(
         object_type="account",
         object_id=str(aid),
         group_id=group_id,
-        after={"provider": d.id, "plan": d.plan, **({"group_account": True} if group_account else {})},
+        after={
+            "provider": d.id,
+            "plan": d.plan,
+            **({"group_account": True} if group_account else {}),
+            **({"shared_all": True} if shared_all else {}),
+        },
     )
     return acc
 
@@ -681,20 +694,31 @@ async def connect_api_key(
     fee_usd: Any,
     label: str | None = None,
     for_group: str | None = None,
+    shared_all: bool = False,
 ) -> Account:
     """A pasted credential: the provider's form fields (one API key, or LiteLLM's credential params), checked with
     one cheap call through LiteLLM (`keycheck`), then one wildcard deployment like every API-key account.
-    `for_group`: a group account of that group (D24; `user_id` a `scope.Actor`, 403 unless its admin)."""
+    `for_group`: a group account of that group (D24; `user_id` a `scope.Actor`, 403 unless its admin).
+    `shared_all`: a provider shared with all groups (D18; realm admins only, pay-per-token keys only, no group)."""
     who = scope.actor(user_id)
     user_id = who.user_id
+    if shared_all and for_group is not None:
+        raise _bad("A provider shared with all groups belongs to no group.")
+    if shared_all:
+        scope.check_realm_admin(who)
+        group_id = None
     if for_group is not None:
         scope.check_group(who, for_group)
         group_id = for_group
-    owner = None if for_group is not None else user_id
+    owner = None if for_group is not None or shared_all else user_id
     async with deps.sessions() as session:
         d = await _definition(session, provider_id)
+    if shared_all and d.login != "api_key":
+        raise _bad(SHARED_LOGIN_REFUSED, 422)
     if d.login != "api_key":
         raise _bad("This provider connects by signing in.")
+    if shared_all and d.plan not in SHARED_PLANS:
+        raise _bad("Only pay-per-token keys can be shared with all groups.", 422)
     budget = validate_budget(d, weekly_budget_usd)  # `fee_usd` ignored (older apps)
     name = None if label is None else naming.clean(label)
     if name is not None:
@@ -737,6 +761,7 @@ async def connect_api_key(
                     owner_id=owner,
                     managed_by=None if owner else user_id,
                     source=who.source,
+                    shared_all=shared_all,
                     group_id=group_id,
                     provider_account_id=ident,
                     payload=payload,

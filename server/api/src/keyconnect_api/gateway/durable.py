@@ -115,12 +115,14 @@ async def rehydrate_cooldowns(r: aioredis.Redis, sessions: Sessions, now_ms: int
 
 
 async def rehydrate_accounts(r: aioredis.Redis, sessions: Sessions) -> int:
-    from ..accounts import store
+    from ..accounts import shared, store
 
     async with sessions() as s:
         rows = (await s.execute(select(Account, AccountCredential).outerjoin(AccountCredential))).all()
     for a, cred in rows:
         await store.mirror(r, a, cred)
+    async with sessions() as s:
+        await shared.mirror_caps(s, r)  # D18: shared providers listed in each live group with its cap
     return len(rows)
 
 

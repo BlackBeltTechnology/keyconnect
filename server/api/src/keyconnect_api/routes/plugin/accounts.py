@@ -7,6 +7,8 @@ providers"; tasks 6.2, 6.9, 6.15, 8.2).
   the deployment's `kc_status` written in the same transaction (a failed LiteLLM write changes nothing, else
   reconcile would read the live `active` as an admin re-enable), the owner notified, redis-kc rewritten.
 - Gifts with "End gift" (`sharing.gifts.end`: both people notified).
+- Providers shared with all groups (D18): "Add shared provider" (`accounts.shared.connect`: API key only, 422 for a
+  subscription login) and per-group caps; listed with the key's last 4 characters, each group's cap and 7-day spend.
 """
 
 import uuid
@@ -14,12 +16,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import audit
 from ...accounts import deployments as acc_dep
-from ...accounts import views
+from ...accounts import scope, shared, views
+from ...accounts import service as accounts_service
 from ...db.models import Account, Gift, Group, RequestEventRow, User
 from ...errors import Code, KeyConnectError, unavailable
 from ...identity import service as identity_service
@@ -92,9 +96,18 @@ async def list_accounts(who: pauth.Admin) -> dict[str, Any]:
         groups = await _group_names(session)
         stats = await _hour_stats(session, now - timedelta(hours=1))
         spent = await _spent_7d(session, now - timedelta(days=7))
+        live = await shared.live_groups(session)
+        by_group = await shared.group_spend(session, [a.id for a in accounts if a.shared_all], now - timedelta(days=7))
     rows, providers = [], {}
     for a in accounts:
-        shared = bool(getattr(a, "shared_all", False))
+        extra = {}
+        if a.shared_all:  # D18: the key's last 4 only; each group's cap and spend this week, by group name
+            caps = shared.effective(a.shared_caps or {}, live)
+            extra = {
+                "key_end": a.key_end or "",
+                "group_caps": {groups.get(g, g): v for g, v in caps.items()},
+                "group_spent": {groups.get(g, g): round(v, 2) for g, v in by_group.get(a.id, {}).items()},
+            }
         rows.append(
             {
                 **views._base(a, windows.get(a.id, []), pnames),
@@ -102,12 +115,13 @@ async def list_accounts(who: pauth.Admin) -> dict[str, Any]:
                 "tier": a.plan_name or "",
                 "owner": {"user_id": a.owner_id, "name": people.get(a.owner_id, a.owner_id)} if a.owner_id else None,
                 "group": {"id": a.group_id, "name": groups.get(a.group_id, "")} if a.group_id else None,
-                "shared": shared,
+                "shared": a.shared_all,
                 "admin_paused": a.admin_disabled,
                 "needs_attention": _needs_attention(a),
                 "weekly_budget_usd": a.weekly_budget_usd,
                 "spent_7d_usd": round(spent.get(a.id, 0.0), 2),
                 "models": sorted(a.models or []),
+                **extra,
             }
         )
         p = providers.setdefault(
@@ -227,6 +241,42 @@ async def pause_provider(provider_id: str, who: pauth.Writer) -> dict:
 async def resume_provider(provider_id: str, who: pauth.Writer) -> dict:
     n = await _pause_accounts(who, Account.provider_id == provider_id, False, {"provider": provider_id})
     return {"resumed": n}
+
+
+# ---------------------------------------------------------------- providers shared with all groups (D18)
+class SharedIn(BaseModel):
+    provider: str
+    api_key: str
+    weekly_budget_usd: Any = None
+    group_cap_pct: Any = None  # None: an even split; else the cap of every group, percent of the weekly budget
+
+
+class CapsIn(BaseModel):
+    caps: dict[str, int | None]  # group id or "*" -> percent 0..100, None = back to the default
+
+
+def _actor(who: pauth.PluginAdmin) -> scope.Actor:
+    return scope.Actor(who.user_id, is_admin=True, source=SOURCE)
+
+
+@router.post("/accounts/shared", status_code=201)
+async def add_shared(body: SharedIn, who: pauth.Writer) -> dict:
+    """Scenario "Company DeepSeek key for everyone": checked with one call, stored encrypted, never returned."""
+    a = await shared.connect(
+        accounts_service.get(),
+        _actor(who),
+        body.provider,
+        {"api_key": body.api_key},
+        body.weekly_budget_usd,
+        body.group_cap_pct,
+    )
+    return {"id": str(a.id)}
+
+
+@router.put("/accounts/{account_id}/caps")
+async def set_caps(account_id: uuid.UUID, body: CapsIn, who: pauth.Writer) -> dict:
+    caps = await shared.set_caps(runtime.get().db, identity_service.get().redis, _actor(who), account_id, body.caps)
+    return {"caps": caps}
 
 
 # ---------------------------------------------------------------- gifts
