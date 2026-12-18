@@ -118,6 +118,11 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - [ ] 10.5 Plugin UI from the approved mock (`server/web/src/plugin/`). Verify: built-plugin L3 (`plugin-built.spec.ts`
   with `plugin-fake.ts` holding 120 models) runs the same checks as 10.1; `score-plugin.mjs` gains the Models states
   (sections, drawer, route settings) at full score.
+- [ ] 10.7 Person drawer roles as tag rows (admin-plugin "Roles and ask-only groups as tag rows", user review): "Roles"
+  uses the "Can also ask in" tag + / - component; realm admin replaces group admin; last realm admin kept; mock first
+  (`js/plugin-admin.js` `tagSet`). Verify: admin-mock "roles:" tests (add, remove, realm admin hides group admin,
+  keyboard, 44 px on phones, last admin) and `score-models.cjs` person drawer states; then the built plugin
+  (`server/web/src/plugin/admin.js`, grant/revoke API unchanged) with the same tests in `plugin-built.spec.ts`.
 - [ ] 10.6 Docs: `docs/admins/plugin.md` Models (sections, search, drawer, connection settings, what is not editable),
   AGENTS.md rows. Verify: `ops/docs-impact.py` exits 0, `tests/release/test_docs_site.py` passes.
 
@@ -154,6 +159,8 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 
 - Models page at scale (D28, 10.1): mocked with the second note (short names and prices above the list), awaiting the
   user's approval.
+- Person drawer roles (10.7): the Roles checkboxes are rejected; roles use the "Can also ask in" tag + / - row, realm
+  admin hides group admin. Mocked, awaiting approval.
 
 ## Workflow follow-up
 

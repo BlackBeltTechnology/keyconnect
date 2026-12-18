@@ -303,3 +303,12 @@ body:has(.mock-top) .modal-foot { position: sticky; bottom: 0; background: var(-
 .drawer-body section > h3, .drawer-body .row-between h3 { margin: 0 0 var(--space-2); }
 .drawer-body > .btn { align-self: flex-start; flex: none; }
 .models-stack .link-cell { min-height: 24px; justify-content: center; }
+
+/* Tag rows in the person drawer ("Can also ask in", "Roles"): one component, tag + "-" per value, "+" opens a menu of
+   what is left. Chips use --radius-md (ui-contract); touch targets 44px on phones (WCAG 2.5.5, Apple HIG). */
+.tagset { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.tag { display: inline-flex; align-items: center; gap: 2px; padding: 0 0 0 var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--text); }
+.tag .btn { min-width: 24px; min-height: 24px; }
+@media (max-width: 640px) { .tagset .tag .btn, .tagset .ask-add > .btn, .tagset .ask-item { min-width: 44px; min-height: 44px; } }
+.tagset .ask-menu { left: auto; right: 0; }
+.pd-err { margin: 0; padding-left: calc(7.5rem + var(--space-3)); } @media (max-width: 720px) { .pd-err { padding-left: 0; } }

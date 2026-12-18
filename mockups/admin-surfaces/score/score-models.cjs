@@ -1,7 +1,8 @@
-// Models page scorer (design D28, frontend-mockup-loop step 4): axe-core WCAG 2.2 AA gate + boolean rubric with cited
-// rules, score computed in code. States: the page with 120 models (collapsed, searched, expanded), the short names tab
-// and dialog, the model drawer (data, timeout edit with an error), a route with write-only headers and a subscription
-// route. Widths 375 / 768 / 1440, light and dark. Exit 1 while a gate or rubric item fails.
+// Models page and person drawer scorer (design D28 + the roles review, frontend-mockup-loop step 4): axe-core WCAG 2.2 AA
+// gate + boolean rubric with cited rules, score computed in code. States: the page with 120 models (collapsed, searched,
+// expanded), the short names tab and dialog, the model drawer (data, timeout edit with an error), a route with
+// write-only headers, a subscription route, and the person drawer's tag rows (roles menu open, last realm admin).
+// Widths 375 / 768 / 1440, light and dark. Exit 1 while a gate or rubric item fails.
 // Usage: NODE_PATH=tests/e2e/node_modules node mockups/admin-surfaces/score/score-models.cjs <mock base url> [outDir]
 const { chromium } = require("@playwright/test");
 const fs = require("fs");
@@ -16,7 +17,8 @@ const fill = (sel, v) => async (p) => { await p.locator(sel).fill(v); await p.wa
 const seq = (...s) => async (p) => { for (const f of s) await f(p); };
 const openModel = (q, id) => seq(fill("#m-q", q), click(`[data-action="modelOpen"][data-id="${id}"]`));
 
-// [id, open the state, page-level (fold checks apply)]
+const person = (id) => click(`[data-action="personOpen"][data-id="${id}"]`);
+// [id, open the state, page-level (fold checks apply), page tab]
 const STATES = [
   ["models", null, true],
   ["search", fill("#m-q", "haiku"), true],
@@ -27,6 +29,8 @@ const STATES = [
   ["drawer-edit", seq(openModel("o3-pro", "openai/o3-pro"), click('[data-action="modelEdit"]'), fill("#st-stream", "700"))],
   ["route-api", seq(openModel("deepseek-chat", "deepseek/deepseek-chat"), click('[data-action="routeOpen"]'))],
   ["route-sub", seq(openModel("sonnet-4-5", "anthropic/claude-sonnet-4-5"), click('[data-action="routeOpen"][data-route="anthropic"]'))],
+  ["person-roles", seq(person("u-ana"), click('[data-action="pdMenu"][data-menu="role"]')), false, "people"],
+  ["person-last-admin", seq(person("u-ben"), click('[data-action="pdRoleRm"]')), false, "people"],
 ];
 const HEIGHT = { 375: 812, 768: 1024, 1440: 900 };
 
@@ -60,6 +64,13 @@ const CHECKS = [
     p.evaluate(() => { const hit = document.body.innerText.match(/\b(u|g|a|k|il)-[a-z][a-z0-9-]+\b|kc-acct-|[0-9a-f]{8}-[0-9a-f]{4}-/g); return !hit || `ids: ${[...new Set(hit)].slice(0, 3)}`; })],
   ["no-secret", "admin-plugin \"Extra headers are write-only and checked\": no header value in the page", (p) =>
     p.evaluate(() => !/\bsk-[A-Za-z0-9-]{6,}/.test(document.documentElement.outerHTML) && [...document.querySelectorAll('input[type="password"]')].every((i) => !i.value) || "a secret is in the page")],
+  ["tag-rows", "H4 consistency: \"Can also ask in\" and \"Roles\" are the same tag row, no role checkboxes", (p) =>
+    p.evaluate(() => { const r = document.querySelector(".drawer .pd-rows"); return !r || (r.querySelectorAll(".tagset").length === 2 && !r.querySelector('input[type="checkbox"]')) || "rows differ or a checkbox is left"; })],
+  ["remove-names", "WCAG 4.1.2 name, role, value: each tag's button is named \"Remove <value>\", + is \"Add ...\"", (p) =>
+    p.evaluate(() => [...document.querySelectorAll(".tagset .tag")].every((t) => t.querySelector("button")?.getAttribute("aria-label") === `Remove ${t.textContent.trim()}`)
+      && [...document.querySelectorAll('.tagset [data-action="pdMenu"]')].every((b) => /^Add (role|group)$/.test(b.getAttribute("aria-label") || b.textContent.trim())) || "a tag button without its name")],
+  ["touch-44", "WCAG 2.5.5 target size (enhanced) on phones: tag buttons and menu items >= 44px", (p) =>
+    p.evaluate(() => innerWidth >= 640 || [...document.querySelectorAll(".tagset button")].every((b) => { const r = b.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; }) || "a tag button under 44px")],
   ["aria-booleans", "WAI-ARIA: state attributes are true or false", (p) =>
     p.evaluate(() => [...document.querySelectorAll("[aria-expanded], [aria-selected], [aria-pressed]")].every((e) => ["aria-expanded", "aria-selected", "aria-pressed"].every((a) => !e.hasAttribute(a) || ["true", "false"].includes(e.getAttribute(a)))) || "empty aria boolean")],
 ];
@@ -67,10 +78,10 @@ const CHECKS = [
 (async () => {
   const b = await chromium.launch();
   const rows = []; let gateFail = 0;
-  for (const [id, open, page] of STATES) for (const theme of ["light", "dark"]) for (const w of [375, 768, 1440]) {
+  for (const [id, open, page, tab] of STATES) for (const theme of ["light", "dark"]) for (const w of [375, 768, 1440]) {
     const p = await b.newPage({ viewport: { width: w, height: HEIGHT[w] }, colorScheme: theme });
     const errs = []; p.on("pageerror", (e) => errs.push(e.message));
-    await p.goto(`${BASE}plugin.html?standalone#models`); await p.waitForTimeout(400);
+    await p.goto(`${BASE}plugin.html?standalone#${tab || "models"}`); await p.waitForTimeout(400);
     if (open) { try { await open(p); } catch (e) { errs.push(`open: ${e.message.split("\n")[0]}`); } }
     await p.addScriptTag({ path: AXE });
     const axe = await p.evaluate(async () => (await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] } })).violations.map((v) => `${v.id} (${v.nodes.length})`));
