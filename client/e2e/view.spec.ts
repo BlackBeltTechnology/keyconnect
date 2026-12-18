@@ -782,7 +782,7 @@ test("keep-login: resume after the first status moves Sign in on to Notification
 });
 
 test("keep-login: no session keeps the Sign in step with the keychain notice", async ({ page }) => {
-  const notice = "Sign-in could not be read from the keychain. Sign in again.";
+  const notice = "Sign-in could not be read from the keychain yet. KeyConnect keeps trying; unlock the keychain or sign in.";
   await open(page, fixtures(), { ...signedOut, notices: [notice] });
   await expect(step(page)).toContainText("Sign in");
   await expect(page.getByRole("status").filter({ hasText: notice })).toBeVisible();

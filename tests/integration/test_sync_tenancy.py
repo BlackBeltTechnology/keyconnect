@@ -223,10 +223,10 @@ def test_group_delete_shuts_the_tenant_down(kca, rkc):
     assert "accounts.paused" not in f["events"][cid.id]
 
 
-def test_admin_delete_leaves_every_queue_and_stops_polls(kca, rkc, litellm_admin, clock):
-    """X139 (5.81): Ana's deployment in the queues of Ben, Cara and Dan (one gift each); admin deletes it ->
-    out of all 3 queues, 0 active gifts, nothing due for refresh or usage polls in the next hour, Ana notified.
-    Five more connected accounts keep the delete under the 20 % restore threshold."""
+def test_admin_delete_pauses_the_account_and_keeps_its_gifts(kca, rkc, litellm_admin):
+    """X139 (5.81), never-sign-users-out D7: Ana's deployment in the queues of Ben, Cara and Dan (one gift each); an
+    admin deletes it in LiteLLM -> recreated paused by an admin, the 3 gifts stay (paused with the account, not ended),
+    Ana notified. Five more connected accounts keep the delete under the 20 % restore threshold."""
     gid, t = team(kca, "Ana", "Ben", "Cara", "Dan")
     ana = t["ana"]
     ids = connect((ana.id, gid), n=6)
@@ -236,17 +236,17 @@ def test_admin_delete_leaves_every_queue_and_stops_polls(kca, rkc, litellm_admin
         gift(ana, t[name], acct)
     others = [t[n].id for n in ("ben", "cara", "dan")]
     assert all(len(q) == 1 for q in (facts(users=others)["queue"][u] for u in others))
+    gifts_before = facts(accounts=[acct], users=[ana.id, *others])["active_gifts"]
     litellm_admin["a"].post("/model/delete", json={"id": dep_id(acct)}).raise_for_status()
     settled(litellm_admin, lambda d: dep_id(acct) not in d)
     report = reconcile(ids)
-    assert report["accounts"][acct][0] == "removed"
+    assert report["accounts"][acct][:2] == ["paused", True]
     f = facts(accounts=[acct], users=[ana.id, *others])
-    assert all(f["queue"][u] == [] for u in others) and f["active_gifts"] == []
-    assert wait_until(lambda: all(queued(rkc, u) == [] for u in others), timeout=10)
+    assert f["active_gifts"] == gifts_before
     assert f["events"][ana.id].get("account.changed", 0) >= 1
-    clock.advance(3600)
-    assert acct not in facts("due")
-    assert all(dep_id(i) in live(litellm_admin) for i in ids[1:])
+    assert wait_until(lambda: rkc.hget(f"kc:acct:{acct}", "status") == "paused", timeout=10)
+    settled(litellm_admin, lambda d: dep_id(acct) in d)
+    assert all(dep_id(i) in live(litellm_admin) for i in ids)
 
 
 def test_two_groups_block_both_keys_and_one_group_unblocks_them(kca, litellm_admin):

@@ -1,6 +1,6 @@
 """Refresh timing rules (pure; times are epoch seconds). subscription-accounts: access token refresh
-timing, idle keep-alive, refresh errors and the "refresh failing" state, the expiry notification ladder,
-accounts of a disabled owner; gap answers G27, G28, G31."""
+timing, idle keep-alive (also for a suspended owner: never-sign-users-out D7), refresh errors and the "refresh
+failing" state, the expiry notification ladder; gap answers G27, G28, G31."""
 
 import random
 
@@ -10,7 +10,6 @@ BACKOFF_CAP_S = 900
 FAILING_AFTER_FAILURES = 3
 FAILING_AFTER_S = 15 * 60
 EXPIRING_SOON_S = 48 * 3600
-DISABLED_KEEPALIVE_S = 30 * 86400
 JITTER = 0.10
 
 
@@ -68,8 +67,3 @@ def expiring_soon(now: float, refresh_expires_at: float | None, notified_for: fl
     if refresh_expires_at is None or refresh_expires_at - now >= EXPIRING_SOON_S:
         return False
     return notified_for != refresh_expires_at
-
-
-def keepalive_allowed(now: float, owner_disabled_at: float | None) -> bool:
-    """Keep-alive continues for 30 days after the owner is disabled, then stops."""
-    return owner_disabled_at is None or now - owner_disabled_at < DISABLED_KEEPALIVE_S
