@@ -733,3 +733,10 @@ body:has(.mock-top) .modal-foot { position: sticky; bottom: 0; background: var(-
 [data-theme="dark"] .check[open] > .check-body { background: var(--surface); }
 /* Dark: the folded healthy group is already surface-2, so a hovered row steps up to surface-3. */
 [data-theme="dark"] .checks-ok .check > summary:hover { background: var(--surface-3); }
+/* Group accounts (task 9.10, approved mock): actions right-aligned in a fixed order, so Rename, Pause and Disconnect
+   sit at the same x in every row whether or not "Sign in again" is shown; Pause and Resume one width. */
+.select-sm { height: 2rem; font-size: var(--text-sm); }
+.ga-actions { justify-content: flex-end; }
+.ga-actions .ga-slot { visibility: hidden; }
+.ga-actions [data-action="ga-acct-pause"] { min-width: 5.5rem; justify-content: center; }
+@media (max-width: 640px) { .content .table td:last-child > .ga-actions .btn { min-height: 44px; } } /* touch size */

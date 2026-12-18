@@ -37,6 +37,7 @@ const routes = () => (ROUTES ??= {
   "/metrics/people": { ...metrics.page("people"), title: "People", section: "Metrics", live: true },
   // My group: group admins only (others get "Page not found")
   "/group/members": { view: group.membersView, load: group.loadMembers, title: "Members", section: "My group", groupAdmin: true },
+  "/group/accounts": { view: group.accountsView, load: group.loadAccounts, title: "Group accounts", section: "My group", groupAdmin: true },
   "/group/order": { view: group.orderView, load: group.loadOrder, title: "Spare order", section: "My group", groupAdmin: true },
   "/group/sharing": { view: group.sharingView, load: group.loadSharing, title: "Sharing", section: "My group", groupAdmin: true },
   "/group/audit": { view: group.auditView, load: group.loadAudit, title: "Audit", section: "My group", groupAdmin: true },
@@ -52,7 +53,7 @@ const NAV_USER = [
   ["/metrics/reliability", "Reliability", "shield-check"], ["/metrics/accounts", "Accounts", "gauge"], ["/metrics/people", "People", "users"],
 ];
 
-const NAV_GROUP = [["/group/members", "Members", "users-group"], ["/group/order", "Spare order", "arrows-exchange"], ["/group/sharing", "Sharing", "share"], ["/group/audit", "Audit", "history"]];
+const NAV_GROUP = [["/group/members", "Members", "users-group"], ["/group/accounts", "Group accounts", "plug"], ["/group/order", "Spare order", "arrows-exchange"], ["/group/sharing", "Sharing", "share"], ["/group/audit", "Audit", "history"]];
 
 export const path = () => location.pathname.replace(/\/+$/, "") || "/";
 const route = () => { const r = routes()[path()]; return r && (!r.groupAdmin || !state.me || state.me.is_group_admin) ? r : NOT_FOUND; };
