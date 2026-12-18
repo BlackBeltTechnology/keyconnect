@@ -160,9 +160,13 @@ function api(s: Story, method: string, path: string, body: any): { status?: numb
       providers: provs.map((pr) => { const as = s.accounts.filter((a) => a.provider === pr); return { id: pr, name: pname[pr], accounts: as.length, attention: as.filter((a) => a.admin_paused).length, paused: as.every((a) => a.admin_paused), requests_1h: 40, error_rate_1h: 0.002, slow_1h: 1 }; }) } };
   }
   if (path === "/accounts/shared" && method === "POST") { // D18: API keys only, checked with one call
+    const label = String(body.label ?? "").trim() || `${({ deepseek: "DeepSeek" } as Record<string, string>)[body.provider] ?? body.provider} (shared)`;
+    if (label.length > 40) return err(400, "Enter a name of 1 to 40 characters.");
+    const dup = s.accounts.find((a) => a.shared && a.label.toLowerCase() === label.toLowerCase());
+    if (dup) return err(409, `You already have an account named '${dup.label}'.`);
     if (!String(body.api_key).startsWith("sk-")) return err(400, "This doesn't look like a key for this provider.");
     const even = Math.round(10000 / live().length) / 100, cap = body.group_cap_pct ?? even;
-    s.accounts.push({ id: `a-shared-${s.accounts.length}`, label: "DeepSeek", provider: body.provider, plan: "metered", owner: null, group: null, shared: true, key_end: String(body.api_key).slice(-4), weekly_budget_usd: body.weekly_budget_usd, spent_7d_usd: 0, status: "active", admin_paused: false, limit_pct: null, windows: [],
+    s.accounts.push({ id: `a-shared-${s.accounts.length}`, label, provider: body.provider, plan: "metered", owner: null, group: null, shared: true, key_end: String(body.api_key).slice(-4), weekly_budget_usd: body.weekly_budget_usd, spent_7d_usd: 0, status: "active", admin_paused: false, limit_pct: null, windows: [],
       group_caps: Object.fromEntries(live().map((x) => [x.name, cap])), group_spent: {} });
     return { status: 201, body: { id: s.accounts.at(-1)!.id } };
   }

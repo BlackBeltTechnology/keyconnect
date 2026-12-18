@@ -295,6 +295,20 @@ and the spend this week. It SHALL show no credentials or provider emails.
 - **WHEN** a realm admin opens Accounts and providers and expands Claude, ChatGPT and DeepSeek
 - **THEN** each shows as a group with its accounts, a Claude Pro account showing "5-hour window 62% used" and a DeepSeek key showing "$0.27 / $1.10 per 1M tokens, $14 this week"
 
+### Requirement: Add shared provider dialog
+The "Add shared provider" dialog on Accounts and providers SHALL ask for Provider, an optional Name (e.g. "Company
+DeepSeek key", empty = "<Provider> (shared)", the rules and messages of other account names), API key, Weekly budget
+and "Each group may use" with the hint "An even split by default. Change it per group in the provider's caps later.".
+The list and the account's drawer SHALL show that name.
+
+#### Scenario: Add a shared provider without a name
+- **WHEN** a realm admin adds a DeepSeek key in "Add shared provider" and leaves Name empty
+- **THEN** the list and the account's drawer show it as "DeepSeek (shared)"
+
+#### Scenario: Duplicate shared provider name
+- **WHEN** a realm admin adds a key named "company deepseek key" while "Company DeepSeek key" is shared
+- **THEN** the dialog stays open with "You already have an account named 'Company DeepSeek key'." and nothing is added
+
 ### Requirement: Provider groups start collapsed
 Each provider group on Accounts and providers SHALL be collapsible and SHALL start collapsed, showing its name, summary
 line and pause action. A collapsed group SHALL say how many of its accounts need attention. "Expand all" and "Collapse

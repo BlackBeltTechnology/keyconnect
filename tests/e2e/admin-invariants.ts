@@ -1,6 +1,6 @@
 // Page-wide invariants of the admin pages (the same checks as admin-mock.spec.ts), shared by the built-plugin and
 // stack L3 specs: no horizontal overflow, aria booleans never empty, axe WCAG 2.2 AA, red destructive actions, drawer
-// edits without re-animation or notifications.
+// edits without re-animation or notifications, stacked panels and notes at least the gap tokens apart.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
@@ -16,6 +16,80 @@ export async function invariants(page: Page, frame?: string) {
   if (frame) axe = axe.include(frame);
   const res = await axe.analyze();
   expect(res.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`)).toEqual([]);
+}
+
+/** Bordered blocks that count as panels (ui-contract.md Invariants "Stacked panels"). */
+export const PANELS = ".panel, .settings, .callout, .checks, .checks-ok, .oe-aside, .stat-inline";
+
+/** Gaps on the current page below the tokens: a panel and the panel stacked after it (sibling, below, overlapping
+ *  horizontally) at least `--space-6`, a panel and the text after it at least `--space-4`. Side-by-side blocks don't
+ *  count. Returns one line per gap that is too small. */
+export function panelGaps(page: Page): Promise<string[]> {
+  return page.evaluate((sel) => {
+    const px = (v: string) => { const p = document.createElement("div"); p.style.cssText = `position:absolute;height:var(${v})`;
+      document.body.append(p); const h = p.getBoundingClientRect().height; p.remove(); return h; };
+    const need = { panel: px("--space-6"), text: px("--space-4") };
+    const shown = (e: Element) => { const s = getComputedStyle(e);
+      return e.getClientRects().length > 0 && s.visibility !== "hidden" && !["absolute", "fixed", "sticky"].includes(s.position); };
+    const name = (e: Element) => `${e.tagName.toLowerCase()}.${[...e.classList].join(".")} "${(e as HTMLElement).innerText.trim().slice(0, 30)}"`;
+    const out: string[] = [];
+    for (const a of (document.querySelector("main") ?? document.body).querySelectorAll(sel)) {
+      if (!shown(a)) continue;
+      let b = a.nextElementSibling; while (b && !shown(b)) b = b.nextElementSibling;
+      if (!b) continue;
+      const isPanel = b.matches(sel);
+      if (!isPanel && !(b as HTMLElement).innerText.trim()) continue;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      if (rb.left >= ra.right || rb.right <= ra.left || rb.top < ra.top + ra.height / 2) continue; // side by side
+      const gap = Math.round(rb.top - ra.bottom), min = isPanel ? need.panel : need.text;
+      if (gap < min - 0.5) out.push(`${name(a)} -> ${name(b)}: ${gap}px < ${min}px`);
+    }
+    return out;
+  }, PANELS);
+}
+
+/** `panelGaps` on every visit at 375, 768 and 1440 px, light and dark. Each visit loads its page (the theme follows
+ *  the system setting at load). All failures are reported together. */
+export async function expectPanelGaps(page: Page, visits: Array<[string, () => Promise<unknown>]>) {
+  const bad: string[] = [];
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      for (const [where, visit] of visits) {
+        await page.goto("about:blank");
+        await visit();
+        await page.waitForTimeout(150);
+        const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+        if (theme) expect(theme, `${where}: theme follows the system`).toBe(scheme);
+        for (const g of await panelGaps(page)) bad.push(`${scheme} ${width}px ${where}: ${g}`);
+      }
+    }
+  }
+  expect(bad, "stacked panels and notes keep the gap tokens (ui-contract.md)").toEqual([]);
+}
+
+/** Health rows breathe (user review of the Health page): every visible check row is at least 56px tall, like the
+ *  other tables, and its title, summary line and state sit at least `--space-4` apart when on one line. */
+export async function expectHealthRows(page: Page) {
+  const bad = await page.evaluate(() => {
+    const p = document.createElement("div"); p.style.cssText = "position:absolute;width:var(--space-4)"; document.body.append(p);
+    const min = p.getBoundingClientRect().width; p.remove();
+    const out: string[] = [];
+    for (const s of document.querySelectorAll<HTMLElement>(".check > summary, .checks-ok > summary")) {
+      if (!s.getClientRects().length) continue;
+      const r = s.getBoundingClientRect();
+      if (r.height < 56 - 0.5) out.push(`"${s.innerText.trim().slice(0, 30)}" row ${Math.round(r.height)}px < 56px`);
+      const parts = [...s.children].filter((c) => !c.matches(".check-chev") && c.getClientRects().length).map((c) => c.getBoundingClientRect());
+      for (let i = 1; i < parts.length; i++) {
+        const a = parts[i - 1], b = parts[i];
+        if (b.top < a.bottom && a.top < b.bottom && b.left - a.right < min - 0.5)
+          out.push(`"${s.innerText.trim().slice(0, 30)}" parts ${Math.round(b.left - a.right)}px apart < ${min}px`);
+      }
+    }
+    return out;
+  });
+  expect(bad, "Health rows: 56px tall, parts --space-4 apart").toEqual([]);
 }
 
 export async function expectDanger(page: Page, selector: string) {

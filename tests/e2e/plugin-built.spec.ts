@@ -3,7 +3,7 @@
 // invite link maximum, Groups writes and the quiet-page rules (admin-plugin; tasks 6.3, 6.15, 8.4, 8.7, 8.8, 8.10,
 // 8.12, 8.13). The stack L3 (plugin.spec.ts) drives the same pages through the real LiteLLM and keyconnect-api.
 import { expect, test, type Page } from "@playwright/test";
-import { expectDanger, expectQuietDrawerEdit, expectSavebarClear, invariants } from "./admin-invariants";
+import { expectDanger, expectHealthRows, expectPanelGaps, expectQuietDrawerEdit, expectSavebarClear, invariants } from "./admin-invariants";
 import { fakePlugin, openPlugin, ORIGIN, story } from "./plugin-fake";
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
@@ -230,6 +230,11 @@ test.describe("Accounts, Health, Models", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Subscription sign-ins (Claude, ChatGPT and the like) can't be shared with all groups");
     await expect(page.locator("#sp-prov option")).toHaveText(["DeepSeek", "OpenAI API", "Mistral", "Anthropic API"]);
+    const labels = await dialog.locator(".field > label").allTextContents();
+    expect(labels.slice(0, 2).map((l) => l.trim())).toEqual(["Provider", "Name (optional)"]);
+    await expect(page.locator("#sp-name")).toHaveAttribute("placeholder", "Company DeepSeek key");
+    await expect(page.locator("#sp-name")).toHaveAttribute("maxlength", "40");
+    await expect(dialog).toContainText("An even split by default. Change it per group in the provider's caps later.");
     await page.locator("#sp-key").fill("not-a-key");
     await page.getByRole("button", { name: "Check and add" }).click();
     await expect(dialog).toContainText("This doesn't look like a key for this provider.");
@@ -237,11 +242,13 @@ test.describe("Accounts, Health, Models", () => {
     await page.locator("#sp-cap").selectOption("50");
     await page.getByRole("button", { name: "Check and add" }).click();
     await expect(dialog).toHaveCount(0);
-    expect(s.calls.at(-1)).toEqual({ method: "POST", path: "/accounts/shared", body: { provider: "deepseek", api_key: "sk-company-91ab", weekly_budget_usd: 200, group_cap_pct: 50 } });
+    expect(s.calls.at(-1)).toEqual({ method: "POST", path: "/accounts/shared", body: { provider: "deepseek", label: null, api_key: "sk-company-91ab", weekly_budget_usd: 200, group_cap_pct: 50 } });
     expect(JSON.stringify(await page.evaluate(() => ({ ...localStorage, ...sessionStorage })))).not.toContain("sk-company");
     await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.locator('[data-action="poolDetail"][data-id="a-shared-5"]')).toContainText("DeepSeek (shared)");
     await page.locator('[data-action="poolDetail"][data-id="a-shared-5"]').click();
     const drawer = page.locator(".drawer");
+    await expect(drawer).toContainText("DeepSeek (shared)");
     await expect(drawer).toContainText("shared with all groups");
     await expect(drawer).toContainText("ends 91ab, stored encrypted");
     await expect(drawer.getByRole("table", { name: "Group caps" })).toContainText("50% · $100");
@@ -282,6 +289,26 @@ test.describe("Accounts, Health, Models", () => {
     await invariants(page);
   });
 
+  test("Add shared provider: a chosen Name is sent and listed; a duplicate is refused with the account-name message", async ({ page }) => {
+    const s = await fakePlugin(page);
+    await openPlugin(page, "pool");
+    await page.getByRole("button", { name: "Add shared provider" }).click();
+    const dialog = page.getByRole("dialog");
+    await page.locator("#sp-name").fill("company deepseek KEY");
+    await page.locator("#sp-key").fill("sk-company-91ab");
+    await page.getByRole("button", { name: "Check and add" }).click();
+    await expect(dialog).toContainText("You already have an account named 'Company DeepSeek key'.");
+    await expect(page.locator("#sp-name")).toHaveValue("company deepseek KEY");
+    await invariants(page);
+    await page.locator("#sp-name").fill("Research DeepSeek key");
+    await page.locator("#sp-key").fill("sk-company-91ab");
+    await page.getByRole("button", { name: "Check and add" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect((s.calls.at(-1)!.body as { label: string }).label).toBe("Research DeepSeek key");
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.locator("main")).toContainText("Research DeepSeek key");
+  });
+
   test("a shared provider's drawer shows each group's cap and spend this week", async ({ page }) => {
     await fakePlugin(page);
     await openPlugin(page, "pool");
@@ -303,7 +330,22 @@ test.describe("Accounts, Health, Models", () => {
     await expect(first).toContainText("unreachable");
     await expect(first).toContainText("c0ffee12");
     await expect(page.locator(".checks-ok")).not.toHaveAttribute("open", "");
+    await expectHealthRows(page);
+    await page.locator(".checks-ok > summary").click();
+    await expectHealthRows(page);
     await invariants(page);
+  });
+
+  test("stacked panels and notes keep the gap tokens on every page, 375/768/1440, light and dark", async ({ page }) => {
+    test.skip(test.info().project.name !== "desktop-light", "sweeps every width and theme itself");
+    test.setTimeout(240_000);
+    await fakePlugin(page);
+    const tabs = ["groups", "models", "pool", "people", "keys", "requests", "health", "audit"];
+    await expectPanelGaps(page, [
+      ...tabs.map((t) => [t, () => openPlugin(page, t)] as [string, () => Promise<unknown>]),
+      ["pool expanded", async () => { await openPlugin(page, "pool"); await page.getByRole("button", { name: "Expand all" }).click(); }],
+      ["health all open", async () => { await openPlugin(page, "health"); await page.locator(".checks-ok > summary").click(); }],
+    ]);
   });
 
   test("a short name cannot switch provider", async ({ page }) => {

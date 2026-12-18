@@ -364,6 +364,12 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
   `accounts/shared.py`: `connect` (realm admins only, 403; a login provider 422 "Subscription logins can't be shared
   with all groups"; dollar plans only, so the cap is a share of a weekly budget; then `logins.connect_api_key` with
   its one-call check, endpoint policy and duplicate 409), `set_caps` (audited `account.shared_caps`).
+- **Name (user sign-off, mock review):** the dialog's optional Name after Provider (`label` on
+  `POST /kc-plugin/api/accounts/shared`) follows `accounts/naming.py` like any account name: trimmed 1-40 characters,
+  unique regardless of case in the shared providers' name space (owner and group NULL), "You already have an account
+  named '…'." (409) on a duplicate. Empty or blank = "<Provider> (shared)", numbered when taken ("DeepSeek (shared)
+  2"). The list and the drawer show it. "Each group may use" stays, hint "An even split by default. Change it per
+  group in the provider's caps later."
 - **Explicit team allow-list, as built:** account deployments are one wildcard per provider prefix (`deepseek/*`),
   so a LiteLLM team `models` list cannot tell one DeepSeek account from another; group isolation is the routing
   strategy's job (gateway-runtime "One routing locus"). The explicit per-team list is therefore KeyConnect's per-group

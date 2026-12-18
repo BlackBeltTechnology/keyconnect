@@ -79,7 +79,7 @@ class Patch(StrictBody):
     group_id: str | None = None
 
 
-class LoginStart(StrictBody):
+class GroupLoginStart(StrictBody):
     provider_id: str = Field(max_length=100)
     label: str | None = Field(default=None, max_length=200)
     terms_confirmed: bool = False
@@ -96,7 +96,7 @@ class GroupLogin(BaseModel):
     expires_in_s: int | None
 
 
-class LoginStatus(BaseModel):
+class GroupLoginStatus(BaseModel):
     login_id: uuid.UUID
     status: Literal["pending", "done", "expired", "denied", "failed", "cancelled"]
     account_id: uuid.UUID | None
@@ -153,8 +153,8 @@ def _login(st: logins.Started) -> GroupLogin:
     )
 
 
-def _status(st: logins.Status) -> LoginStatus:
-    return LoginStatus.model_validate(st, from_attributes=True)
+def _status(st: logins.Status) -> GroupLoginStatus:
+    return GroupLoginStatus.model_validate(st, from_attributes=True)
 
 
 @router.get("/api/web/group/accounts")
@@ -234,7 +234,7 @@ async def relogin(account_id: uuid.UUID, who: WebUser, group_id: str | None = No
 
 
 @router.post("/api/web/group/logins", status_code=201, dependencies=[Depends(web_csrf)])
-async def start_login(body: LoginStart, who: WebUser) -> GroupLogin:
+async def start_login(body: GroupLoginStart, who: WebUser) -> GroupLogin:
     gid = await group_scope(who, "group.account.connect", body.group_id)
     d = await _definition(body.provider_id)
     if d.login == "api_key":
@@ -254,13 +254,13 @@ async def start_login(body: LoginStart, who: WebUser) -> GroupLogin:
 
 
 @router.get("/api/web/group/logins/{login_id}")
-async def login_status(login_id: uuid.UUID, who: WebUser, group_id: str | None = None) -> LoginStatus:
+async def login_status(login_id: uuid.UUID, who: WebUser, group_id: str | None = None) -> GroupLoginStatus:
     gid = await group_scope(who, "group.read", group_id)
     return _status(await groupaccounts.login_status(service.get(), _actor(who, gid), login_id))
 
 
 @router.post("/api/web/group/logins/{login_id}/redirect", dependencies=[Depends(web_csrf)])
-async def login_redirect(login_id: uuid.UUID, body: Redirect, who: WebUser) -> LoginStatus:
+async def login_redirect(login_id: uuid.UUID, body: Redirect, who: WebUser) -> GroupLoginStatus:
     """ "Paste the address you end up on": the full address the provider sent the browser to."""
     gid = await group_scope(who, "group.account.connect")
     return _status(await groupaccounts.login_redirect(service.get(), _actor(who, gid), login_id, body.redirect_url))
