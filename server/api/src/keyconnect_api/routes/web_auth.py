@@ -306,15 +306,18 @@ def _gate_host(request: Request) -> str:
 
 
 @router.get("/api/web/auth/gate/login", response_class=RedirectResponse)
-async def gate_login(request: Request, rd: str = "/") -> RedirectResponse:
-    """Admin hosts: `max_age` 12 h and second-factor `acr` requested from Keycloak."""
+async def gate_login(request: Request, rd: str = "/", fresh: int = 0) -> RedirectResponse:
+    """Admin hosts: `max_age` 12 h and second-factor `acr` requested from Keycloak. `fresh=1`: `max_age` 0, a new
+    sign-in now (the plugin's temporary-password actions need one younger than 15 minutes, admin-plugin)."""
     rt = runtime.get()
     host = _gate_host(request)
     await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
-    return await _gate_authorize(request, host, safe_return(rd, "/"))
+    return await _gate_authorize(request, host, safe_return(rd, "/"), max_age="0" if fresh else None)
 
 
-async def _gate_authorize(request: Request, host: str, return_to: str, step: str = "") -> RedirectResponse:
+async def _gate_authorize(
+    request: Request, host: str, return_to: str, step: str = "", max_age: str | None = None
+) -> RedirectResponse:
     s = runtime.get().settings
     redirect_uri = f"{gate.admin_origin(s, host)}/api/web/auth/gate/callback"
     return await start_login(
@@ -325,7 +328,7 @@ async def _gate_authorize(request: Request, host: str, return_to: str, step: str
         return_to,
         host=host,
         step=step,
-        max_age=str(gate.MAX_AUTH_AGE_S),
+        max_age=max_age or str(gate.MAX_AUTH_AGE_S),
         acr_values=gate.GATE_ACR,
     )
 

@@ -161,14 +161,21 @@ class GroupName(StrictBody):
     name: str
 
 
+class NewGroup(GroupName):
+    make_home: bool = False  # first run: the first group becomes the realm admin's home group
+
+
 class GroupRef(BaseModel):
     id: str
     name: str
 
 
 @router.post("/groups", response_model=GroupRef)
-async def create_group(body: GroupName, who: pauth.Writer) -> GroupRef:
-    gid = await identity_service.membership().create_group(actor(who), body.name)
+async def create_group(body: NewGroup, who: pauth.Writer) -> GroupRef:
+    svc = identity_service.membership()
+    gid = await svc.create_group(actor(who), body.name)
+    if body.make_home and who.principal.group_id is None:  # admin-plugin "First run creates the first group"
+        await svc.set_home(actor(who), who.user_id, gid)
     return GroupRef(id=gid, name=" ".join(body.name.split()))
 
 
