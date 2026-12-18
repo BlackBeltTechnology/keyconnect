@@ -31,6 +31,8 @@ class Window(BaseModel):
     used_pct: float | None  # None = usage unknown
     reset_at: str | None  # ISO 8601
     known: bool  # False: "Usage unknown, shared use paused"
+    last_used_pct: float | None = None  # the stored value, also when stale (a signed-out row shows it dimmed)
+    observed_at: str | None = None  # ISO 8601, when the snapshot was taken ("Last known 2 h ago")
 
 
 class Accepted(BaseModel):

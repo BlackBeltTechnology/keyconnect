@@ -5147,6 +5147,28 @@
             "title": "Known",
             "type": "boolean"
           },
+          "last_used_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used Pct"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
           "reset_at": {
             "anyOf": [
               {
