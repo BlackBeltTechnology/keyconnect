@@ -31,6 +31,12 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+def effective(row: Any) -> dict[str, Any]:
+    """A group's stored rules (a GroupSharingRules row or None) over the realm defaults: an invalid row counts as none,
+    and fields added after the row was saved (sortKeys, spareMovable on an upgraded install) take their defaults."""
+    return {**DEFAULTS, **(dict(row.rules) if row is not None and row.valid else {})}
+
+
 @dataclass(frozen=True)
 class Parsed:
     rules: dict[str, Any]

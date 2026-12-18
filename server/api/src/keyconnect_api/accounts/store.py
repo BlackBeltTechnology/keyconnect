@@ -109,7 +109,7 @@ NO_LIMIT_PLANS = ("rate_limited", "unlimited")
 async def group_rules(session: AsyncSession, group_id: str | None) -> dict[str, Any]:
     """The group's valid sharing rules over the realm defaults."""
     row = await session.get(GroupSharingRules, group_id) if group_id else None
-    return {**sharing_rules.DEFAULTS, **(row.rules if row and row.valid else {})}
+    return sharing_rules.effective(row)
 
 
 def provider_highest(rules: dict[str, Any], provider_id: str, family: str) -> int | None:

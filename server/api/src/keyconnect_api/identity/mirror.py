@@ -82,7 +82,10 @@ async def rehydrate(r: aioredis.Redis, session: AsyncSession) -> int:
             if fields["group_id"]:
                 p.sadd(keys.group_members(group_id=fields["group_id"]), u.id)
         for g in groups:
-            p.set(keys.group_rules(group_id=g.id), json.dumps(stored.get(g.id, sharing_rules.DEFAULTS), sort_keys=True))
+            p.set(
+                keys.group_rules(group_id=g.id),
+                json.dumps({**sharing_rules.DEFAULTS, **stored.get(g.id, {})}, sort_keys=True),
+            )
         p.incr(keys.mirror_version())
         p.set(keys.mirror_ready(), str(int(time.time() * 1000)))
         await p.execute()
