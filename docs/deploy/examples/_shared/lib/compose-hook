@@ -62,7 +62,11 @@ case "$KC_DEPLOY_HOOK" in
       (export COMPOSE_PROFILES='*'; dc config > "$export_dir/$KC_DEPLOY_MODULE.yaml")
     fi
     if [ -n "${KC_JOB:-}" ]; then
+      # a job's dependency containers (realm-sync's realm-cleanup) are left by `run --rm`: remove them before (a
+      # stale one can point at a network that no longer exists) and after
+      dc rm -f -s > /dev/null 2>&1 || true
       dc run --rm --quiet-pull $pull "$KC_JOB"
+      dc rm -f -s > /dev/null 2>&1 || true
     else
       # an unreadable compose file (a required variable missing) fails here, never as "no services"
       services=$(dc config --services)

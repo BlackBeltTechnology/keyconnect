@@ -214,7 +214,10 @@ on change people and groups only in the KeyConnect workspace; disabling a user i
 keys (suspend them in the plugin).
 
 Rollback: restore the backup the upgrade took (section 7: all three databases, so Keycloak's roles with their
-holders, `kc-sync` and the listener come back), then upgrade to 0.4 (section 4). Everything done after the upgrade
+holders, `kc-sync` and the listener come back; recreate the `keyconnect` database empty first, `drop database
+keyconnect with (force); create database keyconnect owner keyconnect; revoke all on database keyconnect from public`,
+and restore its dump without `--clean`: this release added tables a clean restore cannot drop), then upgrade to 0.4
+(section 4). Everything done after the upgrade
 is lost: changes to people and groups, and Keycloak accounts, passwords and sign-ups made since. Do not re-run 0.4's
 `realm-sync` instead of the restore: it would re-create the roles without their holders.
 
