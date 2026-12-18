@@ -438,6 +438,40 @@ class MembershipService:
         await self._group_effects(group_id)
         return parsed.rules
 
+    # ------------------------------------------------------------------ people added by a realm admin
+    async def add_person(
+        self, actor: Actor, user_id: str, *, email: str, name: str, home: str, group_admin: bool = False
+    ) -> store.Transition:
+        """Realm admin "Add people" (admin-plugin, D21): the Keycloak user already exists (created by the caller with
+        a temporary password); the KeyConnect user, its home membership and optionally the group admin role are
+        written in one transaction with one audit event "user.add" ("Person added"), then the effects run."""
+        async with self.sessions() as session:
+            await self._live_group(session, home)
+            if await session.get(User, user_id) is not None:
+                raise _conflict("Someone with this email is already in KeyConnect.")
+            session.add(User(id=user_id, username=email, email=email, display_name=name, synced_at=store.now()))
+            await session.flush()
+            before = store.State()
+            session.add(Membership(user_id=user_id, group_id=home, kind="home"))
+            if group_admin:
+                session.add(Role(user_id=user_id, role=GROUP_ADMIN, group_id=home, granted_by=actor.user_id))
+            await session.flush()
+            after = await store.snapshot(session, user_id)
+            audit.record(
+                session,
+                actor=actor.user_id,
+                action="user.add",
+                source=actor.source,
+                object_type="user",
+                object_id=user_id,
+                group_id=home,
+                after={**after.describe(), "name": name, "email": email},
+            )
+            await session.commit()
+        t = store.Transition(user_id, before, after, created=True)
+        await self.apply(t)
+        return t
+
     # ------------------------------------------------------------------ sign-in
     async def signed_in(
         self,

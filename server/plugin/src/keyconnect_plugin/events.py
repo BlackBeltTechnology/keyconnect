@@ -185,6 +185,7 @@ class AppEventType(StrEnum):
     QUEUE_OUT = "queue.out"  # same fields: nothing left before the spare tokens, once per window
     QUEUE_CHANGED = "queue.changed"  # {items}
     ACCOUNT_CHANGED = "account.changed"  # {account_id, status, paused_by?}
+    KEY_REVOKED = "key.revoked"  # {key_ids, text}: an admin revoked the user's keys (admin-plugin)
     ACCOUNTS_PAUSED = "accounts.paused"  # {account_ids, reason, text}: one owner notification per batch
     LOGIN_REFRESH_FAILING = "login.refresh_failing"  # {account_id}
     LOGIN_EXPIRING = "login.expiring"  # {account_id, expires_ms}

@@ -114,3 +114,12 @@ async def test_writes_need_the_csrf_token(ws, client, keycloak, db, pl):
     assert r.status_code == 403
     pc.csrf = "wrong"
     assert (await pc.send("POST", "/groups", {"name": "research"})).status_code == 403
+
+
+async def test_fresh_gate_sign_in_asks_keycloak_for_a_new_sign_in(client, pl):
+    """Temporary-password actions send the admin through `fresh=1`: Keycloak `max_age=0` (admin-plugin 8.10)."""
+    from urllib.parse import parse_qs, urlparse
+
+    r = await client.get("/api/web/auth/gate/login", params={"rd": "/ui/", "fresh": "1"}, headers={"host": pl.GW})
+    q = {k: v[0] for k, v in parse_qs(urlparse(r.headers["location"]).query).items()}
+    assert q["max_age"] == "0"

@@ -1408,6 +1408,20 @@
         "title": "Group",
         "type": "object"
       },
+      "GroupBody": {
+        "additionalProperties": false,
+        "properties": {
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id"
+        ],
+        "title": "GroupBody",
+        "type": "object"
+      },
       "GroupName": {
         "additionalProperties": false,
         "properties": {
@@ -1503,6 +1517,27 @@
           "status"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "HomeBody": {
+        "additionalProperties": false,
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          }
+        },
+        "required": [
+          "group_id"
+        ],
+        "title": "HomeBody",
         "type": "object"
       },
       "Impact": {
@@ -2504,6 +2539,25 @@
         "title": "ModelPerf",
         "type": "object"
       },
+      "NewGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "make_home": {
+            "default": false,
+            "title": "Make Home",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "NewGroup",
+        "type": "object"
+      },
       "NewLink": {
         "additionalProperties": false,
         "properties": {
@@ -2527,6 +2581,36 @@
           "lifetime"
         ],
         "title": "NewLink",
+        "type": "object"
+      },
+      "NewPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "group_admin": {
+            "default": false,
+            "title": "Group Admin",
+            "type": "boolean"
+          },
+          "home_group_id": {
+            "title": "Home Group Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "home_group_id"
+        ],
+        "title": "NewPerson",
         "type": "object"
       },
       "NotificationPrefs": {
@@ -3553,6 +3637,24 @@
           "sticky_over_time"
         ],
         "title": "Reliability",
+        "type": "object"
+      },
+      "RoleBody": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "admin",
+              "group-admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "RoleBody",
         "type": "object"
       },
       "Room": {
@@ -5602,7 +5704,7 @@
     },
     "/api/web/auth/gate/login": {
       "get": {
-        "description": "Admin hosts: `max_age` 12 h and second-factor `acr` requested from Keycloak.",
+        "description": "Admin hosts: `max_age` 12 h and second-factor `acr` requested from Keycloak. `fresh=1`: `max_age` 0, a new\nsign-in now (the plugin's temporary-password actions need one younger than 15 minutes, admin-plugin).",
         "operationId": "gate_login_api_web_auth_gate_login_get",
         "parameters": [
           {
@@ -5613,6 +5715,16 @@
               "default": "/",
               "title": "Rd",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fresh",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Fresh",
+              "type": "integer"
             }
           }
         ],
@@ -7124,7 +7236,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GroupName"
+                "$ref": "#/components/schemas/NewGroup"
               }
             }
           },
@@ -7961,6 +8073,818 @@
           }
         },
         "summary": "Me",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people": {
+      "get": {
+        "description": "Every KeyConnect member (a home or ask-only group); signed-up people without a group are not listed.",
+        "operationId": "list_people_kc_plugin_api_people_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List People Kc Plugin Api People Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "List People",
+        "tags": [
+          "plugin"
+        ]
+      },
+      "post": {
+        "description": "\"Add people\": one person with a temporary password shown once (admin-plugin \"Add people from the plugin\").",
+        "operationId": "add_person_kc_plugin_api_people_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPerson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Add Person Kc Plugin Api People Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Add Person",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}": {
+      "get": {
+        "operationId": "person_kc_plugin_api_people__user_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Person Kc Plugin Api People  User Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Person",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/ask": {
+      "post": {
+        "operationId": "add_ask_kc_plugin_api_people__user_id__ask_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Add Ask Kc Plugin Api People  User Id  Ask Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Add Ask",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/ask/{group_id}": {
+      "delete": {
+        "operationId": "remove_ask_kc_plugin_api_people__user_id__ask__group_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Remove Ask Kc Plugin Api People  User Id  Ask  Group Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Remove Ask",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/home": {
+      "put": {
+        "operationId": "set_home_kc_plugin_api_people__user_id__home_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Home Kc Plugin Api People  User Id  Home Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Set Home",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/impact": {
+      "get": {
+        "description": "What a home group change does, for the confirmation (scenario \"Move confirmed\").",
+        "operationId": "home_impact_kc_plugin_api_people__user_id__impact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "home",
+            "required": true,
+            "schema": {
+              "title": "Home",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Home Impact Kc Plugin Api People  User Id  Impact Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Home Impact",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/pause-accounts": {
+      "post": {
+        "description": "Admin pause of every account the person owns (same as pausing each, admin-plugin \"People page\").",
+        "operationId": "pause_accounts_kc_plugin_api_people__user_id__pause_accounts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Pause Accounts Kc Plugin Api People  User Id  Pause Accounts Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Pause Accounts",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/restore": {
+      "post": {
+        "operationId": "restore_kc_plugin_api_people__user_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Restore Kc Plugin Api People  User Id  Restore Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Restore",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/revoke-keys": {
+      "post": {
+        "description": "Scenario \"Stolen laptop\": identity's revoke path for every key (block + cache bust on every replica, delete in\nthe background), the owner notified, one audit row.",
+        "operationId": "revoke_keys_kc_plugin_api_people__user_id__revoke_keys_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Revoke Keys Kc Plugin Api People  User Id  Revoke Keys Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Revoke Keys",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/roles": {
+      "post": {
+        "operationId": "grant_role_kc_plugin_api_people__user_id__roles_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Grant Role Kc Plugin Api People  User Id  Roles Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Grant Role",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/roles/{role}": {
+      "delete": {
+        "operationId": "remove_role_kc_plugin_api_people__user_id__roles__role__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "enum": [
+                "admin",
+                "group-admin"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Remove Role Kc Plugin Api People  User Id  Roles  Role  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Remove Role",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/suspend": {
+      "post": {
+        "operationId": "suspend_kc_plugin_api_people__user_id__suspend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Suspend Kc Plugin Api People  User Id  Suspend Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Suspend",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/temporary-password": {
+      "post": {
+        "description": "Scenario \"Lost temporary password\": a new one shown once; never for a realm admin.",
+        "operationId": "temporary_password_kc_plugin_api_people__user_id__temporary_password_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Temporary Password Kc Plugin Api People  User Id  Temporary Password Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Temporary Password",
         "tags": [
           "plugin"
         ]
