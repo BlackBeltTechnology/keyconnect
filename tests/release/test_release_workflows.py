@@ -398,7 +398,7 @@ def test_only_ci_and_release_workflows():
     """simplify-ci-workflows: ci.yml (push / PR) and release.yml (tag, dry run) plus the two reusable workflows the
     release calls; no nightly, live, desktop-only, drill or deploy workflow."""
     names = sorted(p.name for p in WORKFLOWS.glob("*.y*ml"))
-    assert names == ["_desktop-build.yml", "_examples.yml", "ci.yml", "release.yml"]
+    assert names == ["_desktop-build.yml", "_examples.yml", "ci.yml", "codeql.yml", "release.yml"]
     for f in ("_desktop-build.yml", "_examples.yml"):
         assert set(triggers(load(f))) == {"workflow_call"}, f
 
@@ -426,3 +426,22 @@ def test_ci_is_fast_tests_only_and_the_release_runs_every_stack_test():
     for need in ("images", "publish"):
         assert "integration" in jobs[need]["needs"], need
     assert "examples" in jobs["publish"]["needs"]
+
+
+def test_codeql_runs_security_and_quality_for_python_and_javascript():
+    """group-admins-and-admin-plugin 8.5 (web-security "CodeQL runs in CI"): CodeQL with the security-and-quality
+    suites for Python and JavaScript/TypeScript on every pull request and on the work branch, results uploaded
+    (security-events: write) so a new high or critical alert blocks the pull request through code scanning merge
+    protection; vendored and built files are not scanned."""
+    wf = load("codeql.yml")
+    on = triggers(wf)
+    assert "pull_request" in on and "develop" in on["push"]["branches"]
+    assert wf["permissions"] == {"contents": "read"}
+    job = wf["jobs"]["analyze"]
+    assert job["permissions"] == {"contents": "read", "security-events": "write"}
+    assert sorted(job["strategy"]["matrix"]["language"]) == ["javascript-typescript", "python"]
+    init = next(s for s in job["steps"] if s.get("uses", "").startswith("github/codeql-action/init@"))
+    assert init["with"]["queries"] == "security-and-quality" and init["with"]["languages"] == "${{ matrix.language }}"
+    ignored = yaml.safe_load(init["with"]["config"])["paths-ignore"]
+    assert {"**/node_modules/**", "**/dist/**"} <= set(ignored)
+    assert any(s.get("uses", "").startswith("github/codeql-action/analyze@") for s in job["steps"])
