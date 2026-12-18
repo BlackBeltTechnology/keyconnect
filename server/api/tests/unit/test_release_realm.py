@@ -142,3 +142,12 @@ def test_desktop_offline_sessions_idle_90_days_without_max_lifespan():
         r = json.loads(path.read_text())
         assert r["offlineSessionIdleTimeout"] == 90 * 86400, path
         assert r["offlineSessionMaxLifespanEnabled"] is False, path
+
+
+def test_refresh_tokens_rotate_with_one_reuse():
+    """never-sign-users-out (user decision): rotation with reuse detection stays on, and one reuse lets the desktop app
+    retry a refresh whose answer it lost (network cut, sleep) or could not save; a second reuse ends the session."""
+    for path in (REALM, SYNC):
+        r = json.loads(path.read_text())
+        assert r["revokeRefreshToken"] is True, path
+        assert r["refreshTokenMaxReuse"] == 1, path

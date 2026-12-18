@@ -91,7 +91,8 @@ the new idle limit. Rollback: the previous release's realm file sets nothing, so
 
 ## Open Questions
 
-- **Refresh-token rotation (needs the user).** web-security requires "Revoke refresh token" with reuse detection. A
-  lost refresh answer, a keychain write that fails before quit, or a restore of a Keycloak backup leaves the app with a
-  token Keycloak refuses (`invalid_grant`), so that person must sign in again. Turning rotation off (realm-wide, also
-  for the web backend) removes this; keeping it accepts these rare sign-outs. Unchanged until the user decides.
+- **Refresh-token rotation: decided (user).** Rotation with reuse detection stays on, with `refreshTokenMaxReuse` 1:
+  a lost refresh answer (network cut, sleep mid-request) or a keychain write that fails before quit leaves the app
+  holding the old token, and one retry with it succeeds. A third use of that token gets `invalid_grant`, so a copied
+  token is still caught. Turning rotation off was rejected (a stolen refresh token would stay usable). Remaining: a
+  restore of a Keycloak backup can still sign people out; documented in the restore steps.

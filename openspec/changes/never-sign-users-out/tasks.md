@@ -37,4 +37,5 @@ TDD: every task writes its test first and sees it fail before the fix.
 
 ## 7. Waits for the user
 
-- [ ] 7.1 Decide refresh-token rotation (design, Open Questions): keep "Revoke refresh token" (rare sign-outs after a lost refresh answer, a failed keychain write or a Keycloak restore) or turn it off realm-wide.
+- [x] 7.1 Decide refresh-token rotation. User decision: keep rotation with `refreshTokenMaxReuse` 1, so a lost refresh answer or a failed keychain save is retried once with the old token; a further reuse gets `invalid_grant`. A Keycloak restore can still sign people out (documented). Evidence: realm JSON, `test_release_realm.py::test_refresh_tokens_rotate_with_one_reuse` (fails on 0), web-security delta "Refresh tokens rotate and refresh single-flight".
+- [ ] 7.2 L2 `test_websec_bff.py::test_refresh_token_reuse_allowed_once_then_the_session_ends` and `test_websec_stack.py::test_realm_session_values_are_fixed` on a stack (run at the gate).
