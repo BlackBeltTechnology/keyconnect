@@ -294,3 +294,14 @@ async def test_expired_links_deleted_thirty_days_after_expiry(client, ga, db, re
         assert await links.cleanup(s, now + timedelta(days=31, hours=1)) == 1
         await s.commit()
     await redis.set(OFFSET_KEY, 0)
+
+
+async def test_creating_a_link_deletes_links_thirty_days_past_expiry(client, ga, db):
+    await _create(client, ga, lifetime="1h")
+    async with db() as s:
+        old = (await s.execute(select(InviteLink))).scalar_one()
+        old.expires_at = datetime.now(UTC) - timedelta(days=31)
+        await s.commit()
+    await _create(client, ga, lifetime="1h")
+    async with db() as s:
+        assert len((await s.execute(select(InviteLink))).all()) == 1

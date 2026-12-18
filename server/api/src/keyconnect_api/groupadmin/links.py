@@ -143,6 +143,7 @@ async def create_link(
         )
     if max_uses is not None and max_uses not in USES:
         raise _unprocessable("Choose 1, 5, 10, 25 or 50 people, or no limit")
+    await cleanup(session, now)  # links 30 days past expiry go whenever a new one is made (an indexed delete)
     group = await session.get(Group, group_id, with_for_update=True)
     if group is None or group.deleted_at is not None:
         raise KeyConnectError(404, Code.NOT_FOUND, "Group not found")
