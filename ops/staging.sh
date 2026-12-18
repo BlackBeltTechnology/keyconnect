@@ -43,9 +43,8 @@ copy_example() {
   if [ ! -f "$dir/setup/staging/.env" ] && [ -f "$dir/.env" ]; then
     cp -p "$dir/.env" "$dir/setup/staging/.env"  # a staging from before deploy.sh: same secrets, same volumes
   fi
-  if [ ! -f "$dir/setup/staging/.env" ]; then
-    KC_ENV_FILE=$dir/setup/staging/.env KC_IDENTITY_FILE=$dir/backup-identity.txt "$ops/dev-env.sh"
-  fi
+  # new staging: writes the secrets; existing: appends keys added since (LITELLM_SALT_KEY keeps the master-key value)
+  KC_ENV_FILE=$dir/setup/staging/.env KC_IDENTITY_FILE=$dir/backup-identity.txt "$ops/dev-env.sh"
 }
 
 case ${1:-} in
