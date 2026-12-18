@@ -15,6 +15,15 @@ Accounts SHALL list the user's own accounts, each with name, how it is shared in
 #### Scenario: Usage unknown
 - **WHEN** an own shared account's usage snapshot is older than the freshness limit (quota)
 - **THEN** its row shows "Usage unknown, shared use paused"
+- **AND** the percent left and the bars keep the last known values (quota "Last known usage in the account views"), dimmed, with "Last known <time> ago"
+
+#### Scenario: Refresh failing keeps usage
+- **WHEN** an own account is in "refresh failing" and its weekly snapshot of 30% is 3 hours old
+- **THEN** its row shows "70% left" and the weekly bar, dimmed, with "Last known 3 h ago"
+
+#### Scenario: Reset passed since last seen
+- **WHEN** the last known 5-hour window's reset time has passed
+- **THEN** its line reads "5-hour · New tokens arrived" instead of a time
 
 #### Scenario: Shared and gifted
 - **WHEN** an own account is shared with the group up to 60% and gives Ana 10%
@@ -189,8 +198,8 @@ click SHALL open this sheet.
 ### Requirement: Sign in again outcomes
 A completed sign-in again SHALL close the sheet, return the row to normal and show the quiet note "Signed in again.
 Sharing and gifts are unchanged." A login as a different provider account SHALL show "Not signed in" with the server's
-message and "Try again", and the account keeps its old login. Closing the sheet SHALL cancel the pending login and change
-nothing.
+message and "Try again", and the account keeps its old login. Closing the sheet SHALL leave the account as it is (a
+pending device code login is cancelled).
 
 #### Scenario: Signed in again
 - **WHEN** the login completes as the same provider account
@@ -202,4 +211,4 @@ nothing.
 
 #### Scenario: Cancel
 - **WHEN** Ben closes the sheet before finishing in the browser
-- **THEN** the pending login is cancelled and the row still shows "Sign in again"
+- **THEN** the sheet closes, a pending device code login is cancelled, and the row still shows "Signed out" and "Sign in again"
