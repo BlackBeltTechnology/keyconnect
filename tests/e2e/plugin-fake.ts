@@ -1,0 +1,204 @@
+// L3 seam for the built KeyConnect plugin without a stack: serves server/web/dist/kc-plugin through page.route and
+// answers /kc-plugin/api/* from a stateful fake with the shapes of keyconnect-api's plugin routes (server/api
+// routes/plugin). People are the @northwind.dev fixture story of the approved mock. Build first: npm run build in
+// server/web. The stack L3 (plugin.spec.ts) drives the real API.
+import { readFileSync, existsSync } from "node:fs";
+import { dirname, extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Page, Route } from "@playwright/test";
+
+export const ORIGIN = "https://gateway.northwind.test";
+const DIST = join(dirname(fileURLToPath(import.meta.url)), "../../server/web/dist/kc-plugin");
+const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".ico": "image/x-icon" };
+
+type Json = Record<string, any>;
+const iso = (minsAgo = 0) => new Date(Date.now() - minsAgo * 60000).toISOString();
+const later = (mins: number) => new Date(Date.now() + mins * 60000).toISOString();
+const DEFAULT_ORDER = [{ key: "reset", dir: "asc" }, { key: "headroom", dir: "desc" }];
+const RULES = { highestLimit: 80, defaultLimit: 50, biggestGift: 50, leftoverMargin: 10, askExpiryDays: 7, providerHighestLimit: {}, sortKeys: ["reset", "headroom", "planType", "provider", "capacity", "owner"], spareOrder: DEFAULT_ORDER };
+
+export function story(opts: { empty?: boolean } = {}) {
+  const p = (id: string, name: string, home: string | null, extra: Json = {}) => ({ id, name, email: `${name.toLowerCase().replace(/ /g, ".").normalize("NFD").replace(/[\u0300-\u036f]/g, "")}@northwind.dev`, home, ask: [] as string[], roles: [] as string[], status: "active", ...extra });
+  const s = {
+    me: { user_id: "u-ben", name: "Ben Okafor", web_origin: "https://keyconnect.northwind.test" },
+    groups: [
+      { id: "g-platform", name: "platform", rules: structuredClone(RULES), deleted: false },
+      { id: "g-design", name: "design", rules: structuredClone(RULES), deleted: false },
+      { id: "g-data", name: "data", rules: { ...structuredClone(RULES), highestLimit: 70, sortKeys: ["reset", "headroom"] }, deleted: false },
+    ] as Json[],
+    people: [
+      p("u-ben", "Ben Okafor", "g-platform", { roles: ["admin"] }),
+      p("u-ana", "Ana Kovacs", "g-platform", { roles: ["group-admin"] }),
+      p("u-bob", "Bob Lindqvist", "g-platform"),
+      p("u-johnny", "Johnny Reyes", "g-platform"),
+      p("u-kenji", "Kenji Mori", "g-design", { ask: ["g-platform"], roles: ["group-admin"] }),
+      p("u-sofia", "Sofia Brandt", "g-design"),
+      p("u-tomas", "Tomás Silva", "g-data"),
+    ] as Json[],
+    accounts: [
+      { id: "a-johnny-max", label: "Claude Max", provider: "anthropic", plan: "subscription_window", owner: "u-johnny", group: "g-platform", status: "active", admin_paused: false, limit_pct: 70, windows: [{ window: "5h", used_pct: 62, reset_at: later(190), known: true }, { window: "7d", used_pct: 20, reset_at: later(3000), known: true }] },
+      { id: "a-bob-pro", label: "<img src=x onerror=alert(1)>", provider: "anthropic", plan: "subscription_window", owner: "u-bob", group: "g-platform", status: "active", admin_paused: false, limit_pct: 60, windows: [{ window: "5h", used_pct: 10, reset_at: later(60), known: true }] },
+      { id: "a-ana-gpt", label: "GPT Team", provider: "chatgpt", plan: "subscription_window", owner: "u-ana", group: "g-platform", status: "active", admin_paused: false, limit_pct: 60, windows: [{ window: "7d", used_pct: 30, reset_at: later(900), known: true }] },
+    ] as Json[],
+    gifts: [{ id: "gift-1", account: "a-johnny-max", giver: "u-johnny", receiver: "u-bob", group: "g-platform", amount: "20", unit: "pct" }] as Json[],
+    keys: [
+      { id: "k-1", name: "laptop", owner: "u-bob", group: "g-platform", status: "active" },
+      { id: "k-2", name: "laptop", owner: "u-sofia", group: "g-design", status: "active" },
+    ] as Json[],
+    links: [{ id: "il-1", group: "g-platform", made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false }, created_at: iso(600), expires_at: later(8000), max_uses: 10, uses: 3, status: "live" }] as Json[],
+    maxDays: 7,
+    shortNames: { claude: "anthropic/claude-sonnet-4-5" } as Record<string, string>,
+    audit: [{ id: 2, when: iso(5), who: "Ana Kovacs", actor: "u-ana", source: "web (group admin)", action: "invite_link.revoke.refused", object: { type: "invite_link", id: "il-9" }, group: { id: "g-design", name: "design" }, outcome: "refused", before: null, after: null },
+      { id: 1, when: iso(30), who: "Ana Kovacs", actor: "u-ana", source: "web (group admin)", action: "group.rules", object: { type: "group", id: "g-platform" }, group: { id: "g-platform", name: "platform" }, outcome: "done", before: { spareOrder: [{ key: "headroom", dir: "desc" }] }, after: { spareOrder: DEFAULT_ORDER } }] as Json[],
+    health: [
+      { id: "redis", name: "Redis", status: "issue", reason: "not reachable since 10:42", code: "unreachable", latency_ms: null, last_success: iso(20), last_failure: iso(0), correlation_id: "c0ffee12", details: [] },
+      { id: "litellm", name: "LiteLLM", status: "healthy", reason: "Ready, version 1.109.1", code: "ok", latency_ms: 38, last_success: iso(0), last_failure: null, correlation_id: null, details: [] },
+      { id: "postgres", name: "Postgres", status: "healthy", reason: "Answering", code: "ok", latency_ms: 3, last_success: iso(0), last_failure: null, correlation_id: null, details: [] },
+      { id: "refused-edits", name: "Edits refused on LiteLLM's pages", status: "issue", reason: "1 edit refused in the last 24 hours", code: "drift", details: [{ when: iso(60), who: "Sofia Brandt", method: "POST", path: "/key/update" }] },
+    ] as Json[],
+    calls: [] as { method: string; path: string; body: any }[],
+    authCalls: 0,
+  };
+  if (opts.empty) {
+    s.groups = []; s.accounts = []; s.gifts = []; s.keys = []; s.links = []; s.audit = [];
+    s.people = [p("u-ben", "Ben Okafor", null, { roles: ["admin"] })];
+  }
+  return s;
+}
+export type Story = ReturnType<typeof story>;
+
+const lifetimesFor = (max: number) => [["1h", 0], ["1d", 1], ["7d", 7], ["14d", 14], ["30d", 30]].filter(([, d]) => (d as number) <= max).map(([l]) => l);
+const err = (status: number, message: string, extra: Json = {}) => ({ status, body: { error: { type: "keyconnect_x", message, code: status, ...extra } } });
+
+function api(s: Story, method: string, path: string, body: any): { status?: number; body: any } {
+  const live = () => s.groups.filter((g) => !g.deleted);
+  const g = (id: string) => live().find((x) => x.id === id);
+  const name = (uid: string) => s.people.find((x) => x.id === uid)?.name || uid;
+  const gname = (id: string) => s.groups.find((x) => x.id === id)?.name || "";
+  const tokenOf = (x: Json) => JSON.stringify(x.rules).length + ":" + x.name;
+  const m = (rx: RegExp) => path.match(rx);
+  let r: RegExpMatchArray | null;
+  if (method !== "GET") s.calls.push({ method, path, body });
+  if (path === "/plugin-auth") { s.authCalls++; return { body: { ...s.me, csrf: "csrf-1" } }; }
+  if (path === "/me") return { body: s.me };
+  if (path === "/groups" && method === "GET") return { body: live().map((x) => ({ id: x.id, name: x.name, members: s.people.filter((q) => q.home === x.id).length, ask_only: s.people.filter((q) => q.ask.includes(x.id)).length, admins: s.people.filter((q) => q.home === x.id && q.roles.includes("group-admin")).map((q) => q.id), rules: x.rules, token: tokenOf(x), order_is_default: JSON.stringify(x.rules.spareOrder) === JSON.stringify(DEFAULT_ORDER) })) };
+  if (path === "/groups" && method === "POST") {
+    if (live().some((x) => x.name === body.name)) return err(409, `A group named ${body.name} already exists`);
+    const id = `g-${body.name}`; s.groups.push({ id, name: body.name, rules: structuredClone(RULES), deleted: false });
+    if (body.make_home) s.people.find((q) => q.id === s.me.user_id)!.home = id;
+    return { body: { id, name: body.name } };
+  }
+  if ((r = m(/^\/groups\/([^/]+)$/)) && method === "PATCH") { g(r[1])!.name = body.name; return { body: { id: r[1], name: body.name } }; }
+  if ((r = m(/^\/groups\/([^/]+)$/)) && method === "DELETE") { g(r[1])!.deleted = true; s.people.forEach((q) => { if (q.home === r![1]) q.home = null; }); return { body: { ok: true } }; }
+  if ((r = m(/^\/groups\/([^/]+)\/impact$/))) return { body: { members: s.people.filter((q) => q.home === r![1]).length, ask_only: 0, accounts: s.accounts.filter((a) => a.group === r![1]).length } };
+  if ((r = m(/^\/groups\/([^/]+)\/rules\/preview$/))) {
+    const clamps = s.accounts.filter((a) => a.group === r![1] && a.limit_pct > body.rules.highestLimit).map((a) => `${name(a.owner)}'s ${a.label} limit ${a.limit_pct}% to ${body.rules.highestLimit}%`);
+    return { body: { clamps } };
+  }
+  if ((r = m(/^\/groups\/([^/]+)\/rules$/))) {
+    const x = g(r[1])!;
+    if (body.token !== tokenOf(x)) return err(409, "Changed by someone else, reload");
+    if (body.rules.highestLimit % 5) return err(400, "Use a multiple of 5 between 10 and 100");
+    x.rules = body.rules; s.accounts.filter((a) => a.group === x.id).forEach((a) => { a.limit_pct = Math.min(a.limit_pct, body.rules.highestLimit); });
+    return { body: { rules: x.rules, token: tokenOf(x) } };
+  }
+  if ((r = m(/^\/groups\/([^/]+)\/order\/reset$/))) { const x = g(r[1])!; x.rules.spareOrder = DEFAULT_ORDER; return { body: { rules: x.rules, token: tokenOf(x) } }; }
+  if ((r = m(/^\/groups\/([^/]+)\/admins$/))) {
+    const q = s.people.find((x) => x.id === body.user_id)!;
+    if (q.home !== r[1]) return err(409, `${q.name}'s home group is ${gname(q.home)}`);
+    q.roles.push("group-admin"); return { body: { ok: true } };
+  }
+  if ((r = m(/^\/groups\/([^/]+)\/admins\/([^/]+)$/))) { const q = s.people.find((x) => x.id === r![2])!; q.roles = q.roles.filter((x: string) => x !== "group-admin"); return { body: { ok: true } }; }
+  if ((r = m(/^\/groups\/([^/]+)\/links$/)) && method === "GET") return { body: s.links.filter((l) => l.group === r![1]) };
+  if ((r = m(/^\/groups\/([^/]+)\/links$/)) && method === "POST") {
+    if (!lifetimesFor(s.maxDays).includes(body.lifetime)) return err(422, "Above the realm maximum");
+    const id = `il-${s.links.length + 2}`;
+    s.links.push({ id, group: r[1], made_by: { user_id: s.me.user_id, name: s.me.name, former: false }, created_at: iso(), expires_at: later(10000), max_uses: body.max_uses, uses: 0, status: "live" });
+    return { body: { id, url: "https://keyconnect.northwind.test/join/Hq4mZt8VnR0kXa7cL2wP5eJy" } };
+  }
+  if ((r = m(/^\/links\/([^/]+)$/))) { const l = s.links.find((x) => x.id === r![1]); if (!l) return err(404, "Invite link not found"); l.status = "revoked"; return { body: { ok: true } }; }
+  if (path === "/invite-link-max" && method === "GET") return { body: { days: s.maxDays, lifetimes: lifetimesFor(s.maxDays) } };
+  if (path === "/invite-link-max") { s.maxDays = body.days; return { body: { days: s.maxDays, lifetimes: lifetimesFor(s.maxDays) } }; }
+  const personOut = (q: Json) => ({ id: q.id, name: q.name, email: q.email, home: q.home ? { id: q.home, name: gname(q.home) } : null, ask_only: q.ask.map((a: string) => ({ id: a, name: gname(a) })), roles: q.roles, status: q.status });
+  if (path === "/people" && method === "GET") return { body: s.people.filter((q) => q.home || q.ask.length).map((q) => ({ ...personOut(q), keys: s.keys.filter((k) => k.owner === q.id && k.status !== "revoked").length, accounts: s.accounts.filter((a) => a.owner === q.id).length })) };
+  if (path === "/people" && method === "POST") {
+    if (s.people.some((q) => q.email === body.email)) return err(409, "Someone with this email is already in KeyConnect.");
+    const id = `u-new${s.people.length}`;
+    s.people.push({ id, name: body.name, email: body.email, home: body.home_group_id, ask: [], roles: body.group_admin ? ["group-admin"] : [], status: "active" });
+    return { body: { user_id: id, temporary_password: "Tq7mZr4KxPa2Wn9e", mailed: false } };
+  }
+  if ((r = m(/^\/people\/([^/]+)$/))) {
+    const q = s.people.find((x) => x.id === r![1])!;
+    return { body: { ...personOut(q), keys: s.keys.filter((k) => k.owner === q.id && k.status !== "revoked").map((k) => ({ id: k.id, name: k.name, prefix: "sk-kc-Ab", status: k.status, last_used_at: iso(2) })),
+      accounts: s.accounts.filter((a) => a.owner === q.id).map((a) => ({ id: a.id, label: a.label, provider: a.provider, status: a.admin_paused ? "paused" : a.status })), gifts: [] } };
+  }
+  if ((r = m(/^\/people\/([^/]+)\/impact$/))) return { body: { gifts: 0, keys: s.keys.filter((k) => k.owner === r![1]).length, accounts: s.accounts.filter((a) => a.owner === r![1]).map((a) => a.label), group: "x" } };
+  const who = (r = m(/^\/people\/([^/]+)\//)) ? s.people.find((x) => x.id === r![1])! : null;
+  if (who && path.endsWith("/home")) { who.home = body.group_id; who.ask = who.ask.filter((a: string) => a !== body.group_id); who.roles = who.roles.filter((x: string) => x !== "group-admin"); return { body: { ok: true } }; }
+  if (who && path.endsWith("/ask") && method === "POST") { who.ask.push(body.group_id); return { body: { ok: true } }; }
+  if (who && (r = m(/\/ask\/([^/]+)$/))) { who.ask = who.ask.filter((a: string) => a !== r![1]); return { body: { ok: true } }; }
+  if (who && path.endsWith("/roles") && method === "POST") { who.roles.push(body.role); return { body: { ok: true } }; }
+  if (who && (r = m(/\/roles\/([^/]+)$/))) { who.roles = who.roles.filter((x: string) => x !== r![1]); return { body: { ok: true } }; }
+  if (who && path.endsWith("/suspend")) { who.status = "suspended"; return { body: { ok: true } }; }
+  if (who && path.endsWith("/restore")) { who.status = "active"; return { body: { ok: true } }; }
+  if (who && path.endsWith("/revoke-keys")) { const ks = s.keys.filter((k) => k.owner === who.id && k.status !== "revoked"); ks.forEach((k) => { k.status = "revoked"; }); return { body: { revoked: ks.length } }; }
+  if (who && path.endsWith("/pause-accounts")) { const as = s.accounts.filter((a) => a.owner === who.id && !a.admin_paused); as.forEach((a) => { a.admin_paused = true; }); return { body: { paused: as.length } }; }
+  if (who && path.endsWith("/temporary-password")) {
+    if (who.roles.includes("admin")) return err(403, "Admins reset their own password with Forgot password?");
+    return { body: { temporary_password: "Hc3vNq8LmRt5Ys2k", mailed: false } };
+  }
+  if (path === "/accounts") {
+    const provs = [...new Set(s.accounts.map((a) => a.provider))];
+    const pname: Record<string, string> = { anthropic: "Claude", chatgpt: "ChatGPT", deepseek: "DeepSeek" };
+    return { body: { accounts: s.accounts.map((a) => ({ id: a.id, label: a.label, provider: a.provider, provider_name: pname[a.provider], family: a.provider, plan: a.plan, status: a.admin_paused ? "paused" : a.status, sharing_enabled: true, limit_pct: a.limit_pct, windows: a.windows,
+      tier: "", owner: a.owner ? { user_id: a.owner, name: name(a.owner) } : null, group: a.group ? { id: a.group, name: gname(a.group) } : null, shared: false, admin_paused: a.admin_paused, needs_attention: a.admin_paused, weekly_budget_usd: null, spent_7d_usd: 0, models: [] })),
+      providers: provs.map((pr) => { const as = s.accounts.filter((a) => a.provider === pr); return { id: pr, name: pname[pr], accounts: as.length, attention: as.filter((a) => a.admin_paused).length, paused: as.every((a) => a.admin_paused), requests_1h: 40, error_rate_1h: 0.002, slow_1h: 1 }; }) } };
+  }
+  if ((r = m(/^\/accounts\/([^/]+)\/(pause|resume)$/))) { s.accounts.find((a) => a.id === r![1])!.admin_paused = r[2] === "pause"; return { body: { ok: true } }; }
+  if ((r = m(/^\/providers\/([^/]+)\/(pause|resume)$/))) { const as = s.accounts.filter((a) => a.provider === r![1]); as.forEach((a) => { a.admin_paused = r![2] === "pause"; }); return { body: { paused: as.length, resumed: as.length } }; }
+  if (path === "/gifts") return { body: s.gifts.map((x) => ({ id: x.id, account: { id: x.account, label: s.accounts.find((a) => a.id === x.account)?.label, provider: "anthropic" }, giver: { user_id: x.giver, name: name(x.giver) }, receiver: { user_id: x.receiver, name: name(x.receiver) }, group: { id: x.group, name: gname(x.group) }, amount: x.amount, unit: x.unit, status: "active", approved_at: iso(3000), ends_at: null })) };
+  if ((r = m(/^\/gifts\/([^/]+)\/end$/))) { s.gifts = s.gifts.filter((x) => x.id !== r![1]); return { body: { ok: true } }; }
+  if (path === "/keys") return { body: s.keys.filter((k) => k.status !== "revoked").map((k) => ({ id: k.id, name: k.name, prefix: "sk-kc-Ab", status: k.status, last_used_at: iso(2), owner: { user_id: k.owner, name: name(k.owner) }, group: { id: k.group, name: gname(k.group) }, created_at: iso(9000) })) };
+  if ((r = m(/^\/keys\/([^/]+)\/revoke$/))) { s.keys.find((k) => k.id === r![1])!.status = "revoked"; return { body: { ok: true } }; }
+  if (path === "/models") return { body: { models: [{ id: "anthropic/claude-sonnet-4-5", context: 200000, groups: [{ id: "g-platform", name: "platform" }] }, { id: "anthropic/claude-opus-4-1", context: 200000, groups: [{ id: "g-platform", name: "platform" }] }, { id: "openai/gpt-5", context: 400000, groups: [] }],
+    short_names: Object.entries(s.shortNames).map(([n, t]) => ({ name: n, target: t })), source: { name: "models.dev", updated_at: iso(40) } } };
+  if ((r = m(/^\/short-names\/([^/]+)$/)) && method === "PUT") {
+    const old = s.shortNames[r[1]];
+    if (old && old.split("/")[0] !== body.target.split("/")[0]) return err(400, "A short name can't switch provider.");
+    s.shortNames[r[1]] = body.target; return { body: { name: r[1], target: body.target } };
+  }
+  if ((r = m(/^\/short-names\/([^/]+)$/))) { delete s.shortNames[decodeURIComponent(r[1])]; return { body: { ok: true } }; }
+  if (path === "/requests") return { body: { counts: { moved: 1, refused: 1, lost: 0 }, rows: [
+    { id: "r1", when: iso(50), user: { user_id: "u-bob", name: "Bob Lindqvist" }, group: { id: "g-platform", name: "platform" }, model: "anthropic/claude-sonnet-4-5", kind: "refused", what: "Refused: every Claude account at its limit for others", account: null, http_status: 429 },
+    { id: "r2", when: iso(90), user: { user_id: "u-sofia", name: "Sofia Brandt" }, group: { id: "g-design", name: "design" }, model: "anthropic/claude-sonnet-4-5", kind: "moved", what: "Moved to another account, thinking kept", account: "Claude Max", http_status: 200 }] } };
+  if (path === "/health") return { body: { checks: s.health } };
+  if (path.startsWith("/audit")) return { body: { rows: s.audit } };
+  return err(404, `fake: no route ${method} ${path}`);
+}
+
+/** Serve the built plugin and the fake API on ORIGIN. Returns the story for assertions. */
+export async function fakePlugin(page: Page, s: Story = story()) {
+  if (!existsSync(join(DIST, "plugin.html"))) throw new Error("build the plugin first: npm run build --prefix server/web");
+  await page.route(`${ORIGIN}/**`, async (route: Route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.startsWith("/kc-plugin/api/")) {
+      const req = route.request();
+      const body = req.postData() ? JSON.parse(req.postData()!) : undefined;
+      const out = api(s, req.method(), url.pathname.slice("/kc-plugin/api".length), body);
+      return route.fulfill({ status: out.status || 200, contentType: "application/json", body: JSON.stringify(out.body) });
+    }
+    if (url.pathname.startsWith("/kc-plugin")) {
+      const rel = normalize(url.pathname.replace(/^\/kc-plugin\/?/, "") || "plugin.html");
+      const file = join(DIST, rel);
+      if (!file.startsWith(DIST) || !existsSync(file)) return route.fulfill({ status: 404, body: "" });
+      return route.fulfill({ status: 200, contentType: TYPES[extname(file)] || "application/octet-stream", body: readFileSync(file) });
+    }
+    if (url.pathname === "/frame.html") { // a stand-in for LiteLLM: frames the plugin and posts the claim
+      return route.fulfill({ status: 200, contentType: "text/html", body: '<!doctype html><html><body><iframe id="f" src="/kc-plugin/" title="KeyConnect" style="width:1200px;height:800px"></iframe><script>document.getElementById("f").addEventListener("load", e => e.target.contentWindow.postMessage({type: "litellm-auth", session_claim: "claim-1"}, location.origin));</script></body></html>' });
+    }
+    return route.fulfill({ status: 404, body: "" });
+  });
+  return s;
+}
+
+export const openPlugin = (page: Page, tab = "groups") => page.goto(`${ORIGIN}/kc-plugin/?standalone#${tab}`);

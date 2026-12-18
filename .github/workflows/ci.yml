@@ -76,6 +76,17 @@ jobs:
       - run: npm ci --prefix tests/e2e && npx --prefix tests/e2e playwright install --with-deps chromium
       - run: npx --prefix tests/e2e playwright test -c tests/e2e/admin-mock.config.ts
 
+  # group-admins-and-admin-plugin: L3 on the BUILT KeyConnect plugin with a fake plugin API (no stack).
+  plugin-built:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24 }
+      - run: npm ci --prefix server/web && npm run build --prefix server/web
+      - run: npm ci --prefix tests/e2e && npx --prefix tests/e2e playwright install --with-deps chromium
+      - run: npx --prefix tests/e2e playwright test -c tests/e2e/plugin-built.config.ts
+
   # add-pi-provider-package: the pi provider package's L1 tests, and its tarball holds only the `files` of package.json.
   pi-provider:
     runs-on: ubuntu-24.04

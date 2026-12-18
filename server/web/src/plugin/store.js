@@ -1,0 +1,206 @@
+// Plugin data: everything the pages show, loaded from /kc-plugin/api and kept in the shapes the approved mock's
+// pages read (mockups/admin-surfaces/js/data.js, plugin-data.js), so the page code stays the reviewed code. Groups are
+// keyed by name in these shapes (as in the mock); `gid(name)` gives the id the API wants. `load()` refreshes it all.
+import { api } from "./api.js";
+
+export const ME = { id: null, name: "", web: "" };
+export const GROUPS = [];
+export const PEOPLE = [];
+export const ACCOUNTS = [];
+export const PROVIDERS = {};
+export const PROVIDER_STATE = {};
+export const PROVIDER_STATS = {};
+export const RULES = {};
+export const TOKENS = {};
+export const DEFAULT_ORDERED = {};
+export const AUDIT = [];
+export const KEYS = [];
+export const GIFTS = [];
+export const MODEL_CATALOG = [];
+export const ALIASES = [];
+export const COST_MAP = { source: "", version: "", models: 0 };
+export const CHECKS = [];
+export const REFUSED = [];
+export const VERSIONS = [];
+export const ROUTER_SETTINGS = [];
+export const REQUESTS = [];
+export const REQUEST_COUNTS = { moved: 0, refused: 0, lost: 0 };
+export const INVITE_LINKS = [];
+export const INVITE = { maxDays: 7, lifetimes: ["1h", "1d", "7d"] };
+export const REALM_DEFAULT_ORDER = [{ key: "reset", dir: "asc" }, { key: "headroom", dir: "desc" }];
+
+const SHARED = { id: null, name: "Shared with all groups", email: "", home: "all", askOnly: [], roles: [] };
+const UNKNOWN = (id) => ({ id, name: id || "Someone", email: "", home: null, askOnly: [], roles: [] });
+export const person = (id) => (id == null ? SHARED : PEOPLE.find((p) => p.id === id) || UNKNOWN(id));
+export const gid = (name) => GROUPS.find((g) => g.name === name)?.id;
+const gname = (id) => GROUPS.find((g) => g.id === id)?.name || "";
+
+const WINDOW_NAME = { "5h": "5-hour", "1d": "Daily", "7d": "Weekly", "1mo": "Monthly" };
+const LIFETIME = { "1h": ["1h", "1 hour"], "1d": ["1", "1 day"], "7d": ["7", "7 days"], "14d": ["14", "14 days"], "30d": ["30", "30 days"] };
+export const lifetimeOf = (v) => Object.entries(LIFETIME).find(([, [x]]) => x === v)?.[0] || "7d";
+export const inviteDays = () => INVITE.lifetimes.map((l) => LIFETIME[l]).filter(Boolean);
+export const INVITE_USES = [["1", "1 person"], ["5", "5 people"], ["10", "10 people"], ["25", "25 people"], ["50", "50 people"], ["", "No limit"]];
+
+const minsUntil = (iso) => (iso ? Math.max(0, (Date.parse(iso) - Date.now()) / 60000) : null);
+const replace = (arr, items) => { arr.splice(0, arr.length, ...items); };
+const assign = (obj, value) => { for (const k of Object.keys(obj)) delete obj[k]; Object.assign(obj, value); };
+
+/** "Today 09:58", "Mon 17:02" within a week, else "Nov 28". */
+export function when(iso) {
+  if (!iso) return "";
+  const d = new Date(iso), now = new Date();
+  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (d.toDateString() === now.toDateString()) return `Today ${hm}`;
+  if (now - d < 6 * 86400000) return `${d.toLocaleDateString("en", { weekday: "short" })} ${hm}`;
+  return d.toLocaleDateString("en", { month: "short", day: "numeric" });
+}
+
+/** In-a-sentence expiry of an invite link: "in 6 days", "expired Dec 5". */
+function expiry(iso, status) {
+  if (status === "revoked") return "revoked";
+  const m = minsUntil(iso);
+  if (!m) return `expired ${when(iso)}`;
+  if (m < 120) return `in ${Math.round(m)} minutes`;
+  if (m < 2880) return `in ${Math.round(m / 60)} hours`;
+  return `in ${Math.round(m / 1440)} days`;
+}
+
+// ---------------------------------------------------------------- audit rows in words
+const ACTION_WORDS = {
+  "group.create": "Group created", "group.rename": "Group renamed", "group.delete": "Group deleted",
+  "group.rules": "Sharing rules changed", "membership.home": "Home group changed",
+  "membership.ask_only.add": "Ask-only group added", "membership.ask_only.remove": "Ask-only group removed",
+  "membership.group_deleted": "Left with a deleted group", "role.grant": "Role granted", "role.remove": "Role removed",
+  "user.suspend": "Person suspended", "user.restore": "Person restored", "user.add": "Person added",
+  "user.temporary_password": "Temporary password set", "account.admin_disable": "Account paused",
+  "account.admin_enable": "Account resumed", "provider.pause": "Provider paused", "provider.resume": "Provider resumed",
+  "gift.end": "Gift ended", "key.revoke": "Key revoked", "keys.revoke_all": "All keys revoked",
+  "short_name.set": "Short name set", "short_name.remove": "Short name removed",
+  "gate.refused": "Edit refused on LiteLLM's pages", "sharing.clamp": "Limit lowered by new bounds",
+  "invite_link.create": "Invite link created", "invite_link.revoke": "Invite link revoked",
+  "invite_link.max_days": "Invite link maximum changed",
+};
+export const actionWords = (a) => ACTION_WORDS[a] || (a.charAt(0).toUpperCase() + a.slice(1)).replace(/[._]/g, " ").replace(/ refused$/, "");
+const KEY_WORDS = {
+  highestLimit: "highest share", defaultLimit: "default share", biggestGift: "biggest gift",
+  leftoverMargin: "leftover margin", askExpiryDays: "ask expiry", providerHighestLimit: "provider limits",
+  sortKeys: "allowed options", spareOrder: "order", home_group: "home group", status: "status", name: "name",
+  limit_pct: "limit", admin_disabled: "paused by an admin", role: "role", ask_groups: "can ask in",
+};
+const show = (k, v) => {
+  if (v == null) return "";
+  if (k === "home_group" || k === "group_admin_of") return gname(v) || String(v);
+  if (k === "ask_groups" && Array.isArray(v)) return v.map(gname).join(", ");
+  if (k === "spareOrder" && Array.isArray(v)) return v.map((e) => e.key).join(", then ");
+  if (typeof v === "object") return Array.isArray(v) ? v.join(", ") : Object.entries(v).map(([a, b]) => `${a} ${b}`).join(", ");
+  return String(v);
+};
+function change(before, after) {
+  if (!before && !after) return ["", ""];
+  const keys = [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])]
+    .filter((k) => JSON.stringify((before || {})[k]) !== JSON.stringify((after || {})[k]) && !["outcome", "email"].includes(k));
+  const side = (o) => keys.filter((k) => o && o[k] != null).map((k) => `${KEY_WORDS[k] || k} ${show(k, o[k])}`.trim()).join("; ");
+  return [side(before), side(after)];
+}
+function subject(r) {
+  const o = r.object || {};
+  if (o.type === "user") return person(o.id).name;
+  if (o.type === "group") return gname(o.id) || r.group?.name || "";
+  if (o.type === "account") return ACCOUNTS.find((a) => a.id === o.id)?.name || "an account";
+  if (o.type === "provider") return PROVIDERS[o.id]?.name || o.id;
+  if (o.type === "key") return "API key";
+  if (o.type === "short_name") return o.id;
+  if (o.type === "invite_link") return "Invite link";
+  if (r.action === "gate.refused") return `${r.after?.method || ""} ${r.after?.path || ""}`.trim();
+  return o.id || "";
+}
+const auditRow = (r) => {
+  const [b, a] = change(r.before, r.after);
+  return { id: r.id, t: when(r.when), actor: r.who, source: r.source, group: r.group?.name || "realm",
+    action: actionWords(r.action), subject: subject(r), before: b, after: a, outcome: r.outcome };
+};
+
+// ---------------------------------------------------------------- loaders
+async function loadGroups() {
+  const rows = await api.groups();
+  replace(GROUPS, rows.map((g) => ({ id: g.id, name: g.name, members: g.members, askOnly: g.ask_only, admins: g.admins })));
+  assign(RULES, Object.fromEntries(rows.map((g) => [g.name, { ...g.rules, spareOrder: g.order_is_default ? null : g.rules.spareOrder }])));
+  assign(TOKENS, Object.fromEntries(rows.map((g) => [g.name, g.token])));
+  const links = (await Promise.all(rows.map((g) => api.links(g.id).then((ls) => ls.map((l) => ({ ...l, group: g.name }))).catch(() => [])))).flat();
+  replace(INVITE_LINKS, links.map((l) => ({ id: l.id, group: l.group, by: l.made_by?.user_id, byName: l.made_by?.name || "",
+    created: when(l.created_at), expires: expiry(l.expires_at, l.status), uses: l.uses, max: l.max_uses, status: l.status === "live" ? "live" : l.status })));
+  try {
+    const m = await api.inviteMax();
+    Object.assign(INVITE, { maxDays: m.days, lifetimes: m.lifetimes });
+  } catch { /* stream A's links not deployed: keep the default */ }
+}
+
+async function loadPeople() {
+  const rows = await api.people();
+  replace(PEOPLE, rows.map((p) => ({ id: p.id, name: p.name, email: p.email, home: p.home?.name || null,
+    askOnly: p.ask_only.map((g) => g.name), roles: p.roles, suspended: p.status === "suspended", keys: p.keys, accounts: p.accounts })));
+}
+
+async function loadAccounts() {
+  const [res, gifts] = await Promise.all([api.accounts(), api.gifts()]);
+  assign(PROVIDERS, Object.fromEntries(res.providers.map((p) => [p.id, { name: p.name || p.id, short: (p.name || p.id).slice(0, 2) }])));
+  assign(PROVIDER_STATE, Object.fromEntries(res.providers.map((p) => [p.id, { paused: p.paused }])));
+  assign(PROVIDER_STATS, Object.fromEntries(res.providers.map((p) => [p.id, p])));
+  replace(GIFTS, gifts);
+  replace(ACCOUNTS, res.accounts.map((a) => ({
+    id: a.id, name: a.label, provider: a.provider, plan: a.plan, tier: a.tier || a.provider_name, owner: a.owner?.user_id ?? null,
+    group: a.shared ? "all" : a.group?.name || "", status: a.admin_paused ? "admin_disabled" : a.status, sharing: a.sharing_enabled,
+    limit: a.limit_pct, shared: a.shared, keyEnd: a.key_end || "", needsAttention: a.needs_attention,
+    windows: a.windows.map((w) => ({ name: WINDOW_NAME[w.window] || w.window, used: w.used_pct ?? 0, known: w.known, resetIn: minsUntil(w.reset_at) })),
+    gifts: gifts.filter((g) => g.account.id === a.id).map((g) => ({ id: g.id, to: g.receiver.user_id, toName: g.receiver.name, pct: Number(g.amount), unit: g.unit, used: 0, approved: when(g.approved_at), every: "week" })),
+    budget: a.weekly_budget_usd || 0, spent7d: a.spent_7d_usd || 0, price: a.price || null, models: a.models,
+    slots: a.slots || 0, inflight: 0, pins: 0, groupCap: a.group_caps || {}, groupSpent: a.group_spent || {},
+  })));
+}
+
+async function loadKeys() {
+  replace(KEYS, (await api.keys()).map((k) => ({ id: k.id, name: k.name, owner: k.owner.user_id, ownerName: k.owner.name,
+    group: k.group?.name || "", created: when(k.created_at), lastUsed: k.last_used_at ? when(k.last_used_at) : "never", status: k.status })));
+}
+
+async function loadModels() {
+  const m = await api.models();
+  replace(MODEL_CATALOG, m.models.map((x) => ({ id: x.id, ctx: x.context ? (x.context >= 1e6 ? `${x.context / 1e6}M` : `${Math.round(x.context / 1000)}k`) : "", groups: x.groups })));
+  replace(ALIASES, m.short_names.map((s) => ({ alias: s.name, target: s.target })));
+  Object.assign(COST_MAP, { source: m.source?.name || "not loaded yet", version: m.source ? when(m.source.updated_at) : "", models: m.models.length });
+}
+
+async function loadRequests() {
+  const r = await api.requests();
+  Object.assign(REQUEST_COUNTS, r.counts);
+  replace(REQUESTS, r.rows.map((x) => ({ t: when(x.when), who: x.user.name, group: x.group.name, kind: x.kind, what: x.what, model: x.model, account: x.account })));
+}
+
+async function loadHealth() {
+  const rows = (await api.health()).checks;
+  const diag = (c) => [["Code", c.code], ["Latency", c.latency_ms != null ? `${c.latency_ms} ms` : "n/a"], ["Last success", c.last_success ? when(c.last_success) : "never"],
+    ...(c.last_failure ? [["Last failure", when(c.last_failure)]] : []), ...(c.correlation_id ? [["Correlation id", c.correlation_id]] : [])];
+  replace(CHECKS, rows.map((c) => ({ id: c.id, name: c.name, ok: c.status === "healthy", line: c.reason, code: c.code,
+    refused: c.id === "refused-edits", versions: c.id === "versions", router: c.id === "router", diag: diag(c) })));
+  const refused = rows.find((c) => c.id === "refused-edits");
+  replace(REFUSED, (refused?.details || []).map((d) => ({ t: when(d.when), who: d.who, method: d.method, path: d.path, page: "LiteLLM admin site" })));
+  const router = rows.find((c) => c.id === "router");
+  replace(ROUTER_SETTINGS, (router?.details || []).map((d) => [d.name, String(d.value)]));
+  replace(VERSIONS, rows.filter((c) => ["versions", "litellm"].includes(c.id)).map((c) => ({ name: c.name, v: c.reason, note: "" })));
+}
+
+export async function loadAudit(params = {}) {
+  replace(AUDIT, (await api.audit(params)).rows.map(auditRow));
+}
+
+const PAGES = { groups: [loadGroups, loadPeople], people: [loadPeople, loadGroups, loadKeys, loadAccounts], keys: [loadKeys],
+  pool: [loadAccounts], models: [loadModels], requests: [loadRequests], health: [loadHealth], audit: [loadAudit] };
+
+/** Everything (first load), or the data of one page after a change. Failures of one part leave its last copy. */
+export async function load(tab = null) {
+  const parts = tab ? PAGES[tab] || [] : [loadGroups, loadPeople, loadAccounts, loadKeys, loadModels, loadRequests, loadHealth, loadAudit];
+  if (!tab) { await loadGroups(); await loadPeople(); }
+  const rest = tab ? parts : parts.slice(2);
+  const out = await Promise.allSettled(rest.map((f) => f()));
+  return out.filter((r) => r.status === "rejected").map((r) => r.reason);
+}

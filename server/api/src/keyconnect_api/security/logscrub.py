@@ -20,6 +20,7 @@ _PATTERNS = [
     (re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"), REDACTED),
     (re.compile(r"\bya29\.[\w.-]+"), REDACTED),
     (re.compile(r"\btid=[^\s\"',}]+"), "tid=" + REDACTED),
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@]+@"), r"\1" + REDACTED + "@"),  # URL user:password@
     (
         re.compile(
             r"(?i)\b((?:access_token|refresh_token|id_token|logout_token|client_secret|code_verifier|code|state|nonce"

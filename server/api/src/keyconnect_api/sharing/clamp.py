@@ -2,31 +2,35 @@
 a group's new valid rules: `apply_bounds(session, group_id)` clamps every account of the group in the
 caller's transaction. Each change is audited and notified; system clamps ignore the owner's minimum."""
 
+from dataclasses import dataclass
+from typing import Any
+
 from keyconnect_plugin.events import AppEventType
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
-from ..db.models import Account
+from ..db.models import Account, Gift
 from . import gifts, mirror, notify, queue, rules, service, store
 
 SOURCE = "sync:sharing_rules"
 
 
-async def apply_bounds(session: AsyncSession, group_id: str) -> int:
-    """Returns the number of changes (limits and gifts). `spareMovable` off also moves the spare tokens last in
-    every member's queue (`queue.spare_last`)."""
-    now = service.now_dt()
-    r = await store.group_rules(session, group_id)
-    if not r.get("spareMovable", True):
-        await queue.spare_last(session, group_id)
-    q = (
-        select(Account)
-        .where(Account.group_id == group_id, Account.status != "disconnected")
-        .order_by(Account.id)
-        .with_for_update()
-    )
-    n = 0
+@dataclass(frozen=True)
+class Planned:
+    """One account the clamp would change: its new limit and gift amounts (`rules.Clamp`), with the live gifts."""
+
+    account: Account
+    live: list[Gift]
+    result: rules.Clamp
+
+
+async def plan_clamps(session: AsyncSession, group_id: str, r: dict[str, Any] | None = None) -> list[Planned]:
+    """What `apply_bounds` would change under rules `r` (default: the group's stored rules); writes nothing
+    (design D10: the plugin's preview and the save use the same plan)."""
+    r = r if r is not None else await store.group_rules(session, group_id)
+    q = select(Account).where(Account.group_id == group_id, Account.status != "disconnected").order_by(Account.id)
+    out = []
     for a in list((await session.execute(q)).scalars()):
         if not rules.has_gifts(a.plan) or a.owner_id is None:  # bounds protect owners; a group account has none (D24)
             continue
@@ -39,6 +43,23 @@ async def apply_bounds(session: AsyncSession, group_id: str) -> int:
             store.provider_bound(r, a),
             int(r["biggestGift"]),
         )
+        if result.limit_pct is not None or result.gifts:
+            out.append(Planned(a, live, result))
+    return out
+
+
+async def apply_bounds(session: AsyncSession, group_id: str) -> int:
+    """Returns the number of changes (limits and gifts). `spareMovable` off also moves the spare tokens last in
+    every member's queue (`queue.spare_last`)."""
+    now = service.now_dt()
+    if not (await store.group_rules(session, group_id)).get("spareMovable", True):
+        await queue.spare_last(session, group_id)
+    await session.execute(
+        select(Account.id).where(Account.group_id == group_id, Account.status != "disconnected").with_for_update()
+    )
+    n = 0
+    for p in await plan_clamps(session, group_id):
+        a, live, result, budget = p.account, p.live, p.result, p.account.weekly_budget_usd
         if result.limit_pct is not None:
             before = a.limit_pct
             a.limit_pct = result.limit_pct

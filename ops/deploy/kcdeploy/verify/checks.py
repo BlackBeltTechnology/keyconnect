@@ -196,6 +196,25 @@ def admin_writes(ctx: Ctx) -> list[str]:
     return _run(items())
 
 
+# change group-admins-and-admin-plugin (web-security "Edge auth gate guards the admin hosts"): the KeyConnect plugin
+# UI exists only on the LiteLLM admin host, behind the gate; every other host answers 404 at the edge.
+PLUGIN_PATHS = ("/kc-plugin/", "/kc-plugin/api/plugin-manifest", "/kc-plugin/start")
+
+
+def plugin_paths(ctx: Ctx) -> list[str]:
+    t = ctx.target
+    forged = {"X-KeyConnect-User": "admin", "Cookie": "__Host-kc-gate=forged; kc-plugin=forged"}
+
+    def items() -> Iterator[str | None]:
+        for p in PLUGIN_PATHS:
+            yield expect(ctx, "GET", p, status=(404,), who=("edge",))
+            yield expect(
+                ctx, "GET", p, host=t.litellm_admin_host, headers=forged, status=(302, 401, 403), who=("api", "edge")
+            )
+
+    return _run(items())
+
+
 def path_cleaning(ctx: Ctx) -> list[str]:
     def items() -> Iterator[str | None]:
         yield expect(ctx, "GET", "/auth//admin/master/console/", status=(404,), who=("edge", "api"))
@@ -351,6 +370,7 @@ CHECKS: tuple[tuple[str, Callable[[Ctx], list[str]]], ...] = (
     ("internal-paths", internal_paths),
     ("admin-gate", admin_gate),
     ("admin-writes", admin_writes),
+    ("plugin-paths", plugin_paths),
     ("path-cleaning", path_cleaning),
     ("body-caps", body_caps),
     ("client-ip", client_ip),

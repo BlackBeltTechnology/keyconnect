@@ -155,6 +155,12 @@
 		respond 404
 	}
 
+	# The KeyConnect plugin UI exists only on the LiteLLM admin host (group-admins-and-admin-plugin).
+	@kc_plugin path /kc-plugin /kc-plugin/*
+	handle @kc_plugin {
+		respond 404
+	}
+
 	handle /auth/* {
 		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
 		reverse_proxy {$KEYCONNECT_KEYCLOAK_UPSTREAM}
@@ -173,18 +179,29 @@
 		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
 		import keyconnect_to_api
 	}
+	# The KeyConnect plugin UI and its API (served by keyconnect-api), behind the same gate as the LiteLLM admin site.
+	@kc_plugin path /kc-plugin /kc-plugin/*
+	handle @kc_plugin {
+		import keyconnect_gate
+		import keyconnect_to_api
+	}
 	handle {
-		request_header -X-KeyConnect-User
-		import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
-		forward_auth {$KEYCONNECT_API_UPSTREAM} {
-			uri /internal/authz
-			copy_headers X-KeyConnect-User
-			transport http {
-				dial_timeout {$KEYCONNECT_EDGE_AUTH_DIAL_TIMEOUT:5s}
-				response_header_timeout {$KEYCONNECT_EDGE_AUTH_TIMEOUT:10s}
-			}
-		}
+		import keyconnect_gate
 		reverse_proxy {args[0]}
+	}
+}
+
+# Admin gate: keyconnect-api /internal/authz decides every admin-host request (fail closed).
+(keyconnect_gate) {
+	request_header -X-KeyConnect-User
+	import keyconnect_max_body {$KEYCONNECT_BODY_CAP_DEFAULT:1MB}
+	forward_auth {$KEYCONNECT_API_UPSTREAM} {
+		uri /internal/authz
+		copy_headers X-KeyConnect-User
+		transport http {
+			dial_timeout {$KEYCONNECT_EDGE_AUTH_DIAL_TIMEOUT:5s}
+			response_header_timeout {$KEYCONNECT_EDGE_AUTH_TIMEOUT:10s}
+		}
 	}
 }
 

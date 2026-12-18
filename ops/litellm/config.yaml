@@ -36,3 +36,10 @@ general_settings:
   # group-admins-and-admin-plugin D10: LiteLLM's Chat workspace is off (config beats the UI-settings row, so the
   # Admin Settings page cannot turn it back on). Aria's KeyConnect-owned writes are refused by the admin gate (/internal/authz); Moyai is left unused.
   enable_chat_ui: false
+  # group-admins-and-admin-plugin D7: the KeyConnect plugin (an iframe workspace in LiteLLM's switcher), served by
+  # keyconnect-api on this admin host behind the gate. No plugin_key: /plugin-proxy is not used. The claim LiteLLM
+  # gives the frame is keyed with LITELLM_SALT_KEY; keyconnect-api holds only the derived KC_PLUGIN_AUTH_KEY.
+  plugins:
+    - name: keyconnect
+      display_name: KeyConnect
+      url: os.environ/KC_PLUGIN_URL

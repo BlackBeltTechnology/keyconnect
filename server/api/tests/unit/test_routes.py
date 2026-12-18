@@ -91,6 +91,7 @@ ROUTE_CLASSES = [  # (class, path regex); order = first match (web-security "Eve
     ("internal", r"^/internal/"),
     ("downloads", r"^/downloads/"),
     ("public", r"^(/healthz|/api/public/(config|stream-check)|/api/device/(start|poll)|/updates/.*)$"),
+    ("plugin", r"^/kc-plugin/api/"),  # LiteLLM admin host only: gate + plugin session (admin-plugin)
 ]
 
 OPEN = {("GET", "/healthz")}

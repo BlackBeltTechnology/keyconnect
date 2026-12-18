@@ -24,11 +24,12 @@ http:
     models: {rule: "Host(`{{ $main }}`) && Method(`GET`) && (Path(`/v1/models`) || PathPrefix(`/v1/models/`))", priority: 600, entryPoints: [websecure], middlewares: [cap-default], service: api, tls: {}}
     inference: {rule: "Host(`{{ $main }}`) && Method(`POST`) && (Path(`/v1/responses`) || Path(`/v1/chat/completions`) || Path(`/v1/messages`))", priority: 500, entryPoints: [websecure], middlewares: [cap-inference], service: litellm, tls: {}}
     v1other: {rule: "Host(`{{ $main }}`) && PathPrefix(`/v1/`)", priority: 400, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}
-    management: {rule: "Host(`{{ $main }}`) && (PathRegexp(`^/(key|model|team|user|reload|config|global|spend|sso|v3|fallback|onboarding)/`) || Path(`/ui`) || PathPrefix(`/ui/`) || Path(`/login`) || Path(`/v2/login`) || PathPrefix(`/auth/admin`))", priority: 300, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}
+    management: {rule: "Host(`{{ $main }}`) && (PathRegexp(`^/(key|model|team|user|reload|config|global|spend|sso|v3|fallback|onboarding)/`) || Path(`/ui`) || PathPrefix(`/ui/`) || Path(`/login`) || Path(`/v2/login`) || PathPrefix(`/auth/admin`) || Path(`/kc-plugin`) || PathPrefix(`/kc-plugin/`))", priority: 300, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}
     mcp: {rule: "Host(`{{ $main }}`) && PathRegexp(`^/(mcp|mcp-rest|[.]well-known/oauth-[^/]+)(/|$)|^/.+/mcp(/|$)|^/(authorize|token|register|revoke|introspect)(/|$)`)", priority: 300, entryPoints: [websecure], middlewares: [deny404], service: noop@internal, tls: {}}
     keycloak: {rule: "Host(`{{ $main }}`) && PathPrefix(`/auth/`)", priority: 200, entryPoints: [websecure], middlewares: [cap-default], service: keycloak, tls: {}}
     main: {rule: "Host(`{{ $main }}`)", priority: 1, entryPoints: [websecure], middlewares: [cap-default], service: api, tls: {}}
     gate-signin: {rule: "Host(`{{ $llm }}`) && PathPrefix(`/api/web/auth/gate/`)", priority: 100, entryPoints: [websecure], middlewares: [cap-default], service: api, tls: {}}
+    kc-plugin: {rule: "Host(`{{ $llm }}`) && (Path(`/kc-plugin`) || PathPrefix(`/kc-plugin/`))", priority: 50, entryPoints: [websecure], middlewares: [cap-default, strip-user, gate], service: api, tls: {}}
     litellm-admin: {rule: "Host(`{{ $llm }}`)", priority: 10, entryPoints: [websecure], middlewares: [cap-default, strip-user, gate], service: litellm-admin, tls: {}}
   services:
     api: {loadBalancer: {servers: [{url: "{{ env "KC_API_URL" }}"}]}}

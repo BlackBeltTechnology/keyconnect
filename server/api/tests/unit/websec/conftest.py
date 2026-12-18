@@ -7,6 +7,7 @@ The Postgres fixtures mirror `unit/sync/conftest.py` (importlib mode cannot shar
 import asyncio
 import base64
 import hashlib
+import hmac
 import json
 import secrets
 import time
@@ -42,7 +43,12 @@ ENV = {
     "KEYCLOAK_SESSIONS_CLIENT_SECRET": "sessions-secret",
     "KEYCONNECT_SESSION_SECRET": "session-secret",
     "KEYCONNECT_ENCRYPTION_KEY": "k1:" + base64.b64encode(b"\x01" * 32).decode(),
+    # derived plugin key for LITELLM_SALT_KEY "test-salt" (admin-plugin, design D8)
+    "KC_PLUGIN_AUTH_KEY": base64.urlsafe_b64encode(
+        hmac.new(b"test-salt", b"keyconnect", hashlib.sha256).digest()
+    ).decode(),
 }
+GW = "gateway.kc.test"
 
 
 @pytest.fixture
@@ -337,4 +343,174 @@ def ws():
 
     return types.SimpleNamespace(
         ISSUER=ISSUER, ORIGIN=ORIGIN, add_user=add_user, cookie_of=cookie_of, sign_in=sign_in, web=web
+    )
+
+
+# ---------------------------------------------------------------- KeyConnect plugin (admin-plugin)
+PLUGIN_COOKIE = "kc-plugin"
+
+
+def claim(user_id: str, plugin: str = "keyconnect", exp_in: float = 30, salt: bytes = b"test-salt") -> str:
+    """LiteLLM's identity claim (`plugin_routes._plugin_fernet`): Fernet keyed HMAC-SHA256(salt, plugin)."""
+    from cryptography.fernet import Fernet
+
+    key = base64.urlsafe_b64encode(hmac.new(salt, plugin.encode(), hashlib.sha256).digest())
+    body = {"plugin": plugin, "user_id": user_id, "user_role": "proxy_admin", "exp": time.time() + exp_in}
+    return Fernet(key).encrypt(json.dumps(body).encode()).decode()
+
+
+async def gate_session(client, keycloak, sub: str = "u-boss", host: str = GW, **claims: Any) -> str:
+    """A gate sign-in on the admin host; returns the gate cookie value."""
+    start = await client.get("/api/web/auth/gate/login", params={"rd": "/ui"}, headers={"host": host})
+    login = cookie_of(start, sessions.LOGIN_COOKIE)["value"]
+    claims.setdefault("acr", "mfa")
+    claims.setdefault("auth_time", int(time.time()) - 60)
+    code, state = keycloak.authorize(start.headers["location"], sub, **claims)
+    r = await client.get(
+        "/api/web/auth/gate/callback",
+        params={"code": code, "state": state},
+        headers={"host": host, "cookie": f"{sessions.LOGIN_COOKIE}={login}"},
+    )
+    c = cookie_of(r, sessions.GATE_COOKIE)
+    assert c, r.text
+    return c["value"]
+
+
+@dataclass
+class PluginClient:
+    """Requests as the plugin frame makes them on the admin host: gate cookie, plugin cookie, CSRF on writes."""
+
+    client: Any
+    gate: str
+    session: str | None = None
+    csrf: str | None = None
+
+    def headers(self, write: bool = False, csrf: bool = True) -> dict[str, str]:
+        cookie = f"{sessions.GATE_COOKIE}={self.gate}"
+        if self.session:
+            cookie += f"; {PLUGIN_COOKIE}={self.session}"
+        h = {"host": GW, "cookie": cookie}
+        if write and csrf and self.csrf:
+            h["X-CSRF-Token"] = self.csrf
+        return h
+
+    async def get(self, path: str, **kw: Any):
+        return await self.client.get(f"/kc-plugin/api{path}", headers=self.headers(), **kw)
+
+    async def send(self, method: str, path: str, json_body: Any = None, csrf: bool = True):
+        return await self.client.request(
+            method, f"/kc-plugin/api{path}", headers=self.headers(True, csrf), json=json_body
+        )
+
+
+async def plugin_login(client, keycloak, sub: str = "u-boss", **claims: Any) -> PluginClient:
+    pc = PluginClient(client, await gate_session(client, keycloak, sub, **claims))
+    r = await client.post("/kc-plugin/api/plugin-auth", json={"session_claim": claim(sub)}, headers=pc.headers())
+    assert r.status_code == 200, r.text
+    pc.session = cookie_of(r, PLUGIN_COOKIE)["value"]
+    pc.csrf = r.json()["csrf"]
+    return pc
+
+
+async def seed_group(db, gid: str, name: str | None = None) -> str:
+    async with db() as s:
+        if await s.get(models.Group, gid) is None:
+            s.add(models.Group(id=gid, name=name or gid.removeprefix("g-")))
+            await s.commit()
+    return gid
+
+
+async def seed_person(db, uid: str, home: str | None, name: str | None = None, **kw: Any) -> str:
+    if home:
+        await seed_group(db, home)
+    for g in kw.get("ask", ()):
+        await seed_group(db, g)
+    async with db() as s:
+        await person(s, uid, home, display_name=name or uid.title(), email=f"{uid}@example.com", **kw)
+        await s.commit()
+    return uid
+
+
+async def seed_account(
+    db,
+    owner: str | None,
+    group: str | None,
+    label: str,
+    *,
+    plan: str = "subscription_window",
+    provider: str = "anthropic",
+    family: str = "anthropic",
+    limit_pct: int | None = 70,
+    status: str = "active",
+    **kw: Any,
+):
+    import datetime as _dt
+    import uuid as _uuid
+
+    aid = kw.pop("id", None) or _uuid.uuid4()
+    async with db() as s:
+        s.add(
+            models.Account(
+                id=aid,
+                owner_id=owner,
+                group_id=group,
+                provider_id=provider,
+                provider_version=1,
+                family=family,
+                plan=plan,
+                label=label,
+                provider_account_id=f"{owner}-{aid.hex[:6]}",
+                status=status,
+                limit_pct=limit_pct,
+                sharing_enabled=True,
+                deployment_id=f"kc-{aid.hex[:12]}",
+                models=kw.pop("models", [f"{provider}/model-1"]),
+                connected_at=_dt.datetime.now(_dt.UTC),
+                **kw,
+            )
+        )
+        await s.commit()
+    return aid
+
+
+@pytest.fixture
+async def msvc(db, redis, rt):
+    """The membership service on a `Sync` with a fake LiteLLM and fakeredis (effects run, nothing external)."""
+    from fake_litellm import FakeLiteLLM
+    from keyconnect_api.identity import service as identity_service
+    from keyconnect_api.identity.sync import Sync
+    from keyconnect_api.litellm_admin.client import LiteLLM
+
+    class Deployed(dict):  # every seeded account has its deployment in the fake
+        def __contains__(self, k):
+            return True
+
+        def __missing__(self, k):
+            self[k] = {"model_info": {"id": k}, "litellm_params": {}}
+            return self[k]
+
+    fake = FakeLiteLLM()
+    fake.models = Deployed()
+    ll = LiteLLM(
+        "http://litellm:4000", "sk-master", http=httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
+    )
+    identity_service.set_sync(Sync(ll, redis, db), end_sessions=lambda uid: asyncio.sleep(0))
+    yield fake
+    identity_service.set_sync(None)
+
+
+@pytest.fixture
+def pl():
+    import types
+
+    return types.SimpleNamespace(
+        GW=GW,
+        COOKIE=PLUGIN_COOKIE,
+        claim=claim,
+        gate_session=gate_session,
+        login=plugin_login,
+        Client=PluginClient,
+        group=seed_group,
+        person=seed_person,
+        account=seed_account,
     )
