@@ -4,7 +4,7 @@
 # Usage: eval "$(ops/test-stack.sh env 2)"; ops/test-stack.sh 2 up --build
 #   N up [--build] [-d] [--wait]   build the images if asked or missing, then `deploy.sh up` (ends with verify)
 #   N up <flags> <service...>      compose `up` of single services of the running stack (e.g. api-b)
-#   N down [-v]                    `deploy.sh down`; -v also removes the slot's volumes
+#   N down [-v]                    compose down of the slot and its overlays, `deploy.sh down`; -v also the volumes
 #   N restore-check <dir> <identity>  ops/restore-check.sh with the slot's setup
 #   N deploy <command>             deploy.sh <command> on the slot's setup (upgrade, verify, status, ...)
 #   N <compose args...>            any other compose command on the running stack (logs, ps, exec, stop, ...)
@@ -124,7 +124,17 @@ case "${1:-}" in
     ;;
   down)
     shift
+    # the overlay's services (KC_OVERLAY, or the one remembered from `up`) are not in deploy.sh's files: compose down
+    # over the exported files plus the overlay, with --remove-orphans, so no container of the slot stays
+    if [ -d "$KC_STACK_COMPOSE_DIR" ]; then
+      # shellcheck disable=SC2046 # one word per file argument
+      docker compose -p "$COMPOSE_PROJECT_NAME" $(compose_files) down --remove-orphans || true
+    fi
     ops/deploy.sh down "$setup" || true
+    # anything the project still has (an overlay whose file is gone, a one-off `run` container)
+    left=$(docker ps -aq -f "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")
+    # shellcheck disable=SC2086 # one word per container id
+    if [ -n "$left" ]; then docker rm -f $left > /dev/null; fi
     if [ "${1:-}" = -v ]; then
       vols=$(docker volume ls -q -f "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")
       if [ -n "$vols" ]; then docker volume rm $vols > /dev/null; fi
