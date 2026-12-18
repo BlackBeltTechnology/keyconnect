@@ -21,3 +21,4 @@ Tasks: 6.1, 6.2, 6.9, 6.3, 6.4, 6.8, 6.15, 6.13, 6.5, 6.6, 8.2, 8.4, 8.7, 8.8, 8
 
 ## Log
 
+- pre-existing failure (not B): ops/deploy test_index_links_every_example (all-external missing in examples README)

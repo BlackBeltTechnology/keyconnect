@@ -33,6 +33,7 @@ async def test_claim_accepted_sets_a_strict_plugin_session(ws, client, keycloak,
     pc.session, pc.csrf = c["value"], body["csrf"]
     me = await pc.get("/me")
     assert me.status_code == 200 and me.json()["user_id"] == "u-boss" and me.json()["name"] == "Ben"
+    assert me.json()["web_origin"] == "https://kc.test"  # Usage opens the web client's metrics
 
 
 async def test_expired_claim_refused(ws, client, keycloak, db, pl):

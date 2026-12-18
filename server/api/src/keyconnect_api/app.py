@@ -23,7 +23,7 @@ from .security import logscrub, ratelimit
 from .security.headers import SecurityHeaders
 from .security.requestguard import RequestGuard
 
-_NOT_PAGES = re.compile(r"^/(api|v1|internal|updates|downloads|auth)(/|$)")
+_NOT_PAGES = re.compile(r"^/(api|v1|internal|updates|downloads|auth|kc-plugin)(/|$)")
 
 
 def is_page(path: str) -> bool:
@@ -49,6 +49,7 @@ def create_app(web_dist: str | None = None) -> FastAPI:
         app.include_router(router)
 
     dist = pathlib.Path(web_dist or os.environ.get("KEYCONNECT_WEB_DIST", "/web"))
+    app.state.plugin_dist = dist / "kc-plugin"
     if (dist / "index.html").is_file():
         app.mount("/", WebClient(directory=dist, html=True), name="web")
 
@@ -60,7 +61,12 @@ def create_app(web_dist: str | None = None) -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type", "X-CSRF-Token"],
     )
-    app.add_middleware(SecurityHeaders, hsts_preload=s.hsts_preload, api_version=API_VERSION)
+    app.add_middleware(
+        SecurityHeaders,
+        hsts_preload=s.hsts_preload,
+        api_version=API_VERSION,
+        plugin_frame_origin=s.origin_for(s.admin_hosts[0]),
+    )
     app.add_middleware(ratelimit.ClientIP)  # outermost: logs and limits see the client from Caddy
     return app
 
