@@ -7,7 +7,6 @@ and invites; `ga_write`: other writes), then the change as a membership-service 
 Source "web (group admin)". Never a Keycloak call.
 """
 
-import json
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -231,9 +230,9 @@ async def preview(body: PreviewBody, who: WebUser) -> dict[str, Any]:
     """The editor's live preview (D9): nothing is saved, reserved or pinned. The order is validated like a save."""
     gid = await scope(who, "group.read", body.group_id)
     rules = await service.membership().get_rules(gid)
-    parsed = sharing_rules.parse(json.dumps({**rules, "spareOrder": body.spareOrder}), None)
-    if parsed.error is not None:
-        raise KeyConnectError(400, Code.BAD_REQUEST, f"Invalid spare order: {parsed.error}")
+    error = sharing_rules.validate_order(rules.get("sortKeys"), body.spareOrder)
+    if error is not None:
+        raise KeyConnectError(400, Code.BAD_REQUEST, f"Invalid spare order: {error}")
     rt = runtime.get()
     async with rt.db() as db:
         return await views.preview(

@@ -63,6 +63,10 @@ def test_sentence_names_strategies_and_people_never_key_ids():
     assert spare_order.sentence(None) == "Expiring tokens first"
     room = [{"key": "headroom", "dir": "desc"}, {"key": "reset", "dir": "asc"}]
     assert spare_order.sentence(room) == "Most room left first"
+    # the rollback order of design D6 reads the same as the strategy (the web editor shows it as that strategy)
+    rollback = [{"key": "headroom", "dir": "desc"}]
+    assert spare_order.parts(rollback).strategy == "room" and spare_order.sentence(rollback) == "Most room left first"
+    assert spare_order.parts(rollback).rest == tuple(rollback)  # kept as stored, never rewritten
     pinned = [{"key": "owner", "rank": ["ben", "johnny"]}, *routing.DEFAULT_SPARE_ORDER]
     assert spare_order.sentence(pinned, names) == "Ben, Johnny first, then expiring tokens first"
     custom = [{"key": "planType", "rank": ["unlimited"]}, {"key": "reset", "dir": "asc"}]
