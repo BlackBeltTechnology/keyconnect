@@ -364,8 +364,7 @@ and `/health/readiness`.
 The Audit log page SHALL list every change and refused attempt newest first, with the event attributes of the OWASP
 Logging Cheat Sheet: when, who (and through which surface), what (action and object), outcome (done or refused) and
 the old and new value. It SHALL be filterable by group, source, outcome and time, searchable, and read-only. The same
-table SHALL be used for every list page in the plugin. Refused group-admin attempts SHALL be written at most 30 times
-per person per hour; later attempts are still refused, without a row, so nobody can flood the log.
+table SHALL be used for every list page in the plugin.
 
 #### Scenario: Who changed the order
 - **WHEN** an admin filters the audit log to "platform"
@@ -374,6 +373,10 @@ per person per hour; later attempts are still refused, without a row, so nobody 
 #### Scenario: Refused attempt listed
 - **WHEN** group admin Ana tries to revoke an invite link of "design"
 - **THEN** the audit log lists "Invite link revoke" by Ana with outcome "Refused"
+
+### Requirement: Refused attempts are capped in the audit log
+Refused group-admin attempts SHALL be written to the audit log at most 30 times per person per hour; later attempts
+SHALL still be refused, without a row.
 
 #### Scenario: Refused attempts do not flood the log
 - **WHEN** member Bob calls group-admin routes 35 times within an hour
