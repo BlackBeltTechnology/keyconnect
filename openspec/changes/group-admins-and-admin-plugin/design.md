@@ -452,6 +452,31 @@ reconcile like any key created outside KeyConnect. The entries stay visible (rem
 - **Difference to D18:** D18 = one company key for all groups with a per-group cap; D24 = one account for one group,
   up to 100% of it.
 
+### D26. Plugin implementation choices (stream B)
+- **Plugin session:** an opaque token in the `kc-plugin` cookie (host-only, `Path=/kc-plugin/`, HttpOnly,
+  SameSite=Strict), stored hashed in redis-kc, bound to the gate session id and living no longer than it; the CSRF token
+  is an HMAC of it, returned once in the `plugin-auth` body. Writes are limited to 60 per admin per minute (bucket
+  `plugin`).
+- **Rules compare token:** a hash of the stored rules (D6); a save or order reset over someone else's change gets 409.
+  The clamp preview and the save use `sharing.clamp.plan_clamps` (D10).
+- **Pause = admin disable:** the plugin writes the row state, the deployment's `kc_status` (in the same transaction; a
+  failed LiteLLM write changes nothing, else reconcile would read the live `active` as an admin re-enable) and the
+  redis-kc copy. A provider pause pauses each of its accounts (no provider flag: an account connected later is not
+  paused).
+- **Short names:** stored in the `settings` row `plugin.short_names`, mirrored to `kc:cfg:short_names`; the gateway's
+  pre-call hook maps them before bare-id resolution. A short name keeps its provider.
+- **Health:** one replica probes every 30 s under a redis lock and stores the results in redis-kc; the page reads them.
+- **Temporary passwords:** "Sign in again" is `/api/web/auth/gate/login?fresh=1` (Keycloak `max_age=0`); the gate
+  session's `auth_time` must be younger than 15 minutes.
+- **Salt key on upgrades:** LiteLLM encrypts stored credentials with `LITELLM_SALT_KEY`, falling back to its master
+  key; an existing install therefore sets the salt key to the master key's value (`deploy.sh migrate`,
+  `ops/dev-env.sh` do it). keyconnect-api gets only `KC_PLUGIN_AUTH_KEY` from `derive.py`.
+- **Edge:** `/kc-plugin` and `/kc-plugin/*` go to keyconnect-api behind the gate on the LiteLLM admin host and are 404
+  elsewhere in Caddy, Traefik and nginx; `deploy.sh verify` rule `plugin-paths` (12 rules).
+- **UI:** the approved mock's page code is kept; `store.js` loads the API into the mock's shapes. The built plugin also
+  runs against a fake plugin API in Playwright (`tests/e2e/plugin-fake.ts`), besides the stack L3 inside LiteLLM.
+- **Known gap:** request events carry no retry time, so the Requests page shows refusals without "Told to retry in".
+
 ## Open Questions
 - **Our own admin agent (later, separate change; admins only).** KeyConnect would expose its admin operations (route
   explainer, account pool, rules, audit) as MCP tools on keyconnect-api, and embed the pi-agent-dashboard chat
