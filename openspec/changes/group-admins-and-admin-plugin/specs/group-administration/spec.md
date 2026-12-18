@@ -298,3 +298,12 @@ change SHALL save on its own and be audited with source "web (group admin)".
 - **WHEN** "Team Claude" needs a new sign-in and Ana opens My group
 - **THEN** its row shows "Sign in again" first, and the group's other accounts keep routing meanwhile
 
+### Requirement: Group account browser routes
+Group accounts SHALL be managed from the web client through `/api/web/group/accounts` (list, connect an API key),
+`/api/web/group/accounts/{id}` (rename, limit, pause, disconnect), `/api/web/group/accounts/{id}/relogin` and
+`/api/web/group/logins` (start a login, read it, post the pasted address), each after the group admin scope check of
+"Group admin role scoped to the home group".
+
+#### Scenario: Group account of another group
+- **WHEN** group admin Ana calls `PATCH /api/web/group/accounts/{id}` for a group account of "data"
+- **THEN** the response is 403 and the account is unchanged

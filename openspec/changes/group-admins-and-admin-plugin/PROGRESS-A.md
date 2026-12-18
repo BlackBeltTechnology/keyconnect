@@ -1,14 +1,43 @@
 # Stream A progress (group admin role, group-admin API, web "My group", invites)
 
-Branch `work/ga-a-group`, test slot 2, migrations `0007a` (group_invites + invite_links), `0008a` (if needed).
+Branch `work/ga-a-group`, test slot 2, migration `0007a` (group_invites + invite_links; `0008a` unused so far).
+Delete at archive.
 
-## Plan
-1. 3.0 prerequisite check; 3.2 scope from `roles`; 3.3 writes via membership service.
-2. 4.1 migration; 4.2 `/api/web/group/*`; 4.3 accept/decline; 4.4 audit source + rate limits; 4.5 OpenAPI/AGENTS.
-3. 8.1 invite links backend + `/join/<token>`; edge log masking; 8.13 `inviteLinkMaxDays`; 8.15 rules effects.
-4. Web: 5.1 sidebar, 5.2 Members, 5.3 Spare order, 5.4 Sharing/Audit, 5.5 invitation card, 5.6 a11y; 9.10 group accounts.
+## Done in code (L1 + mock-API L3 green)
+- 3.0 ticked. 3.2/3.3: scope from `roles` (`routes/web/group.py` `scope()`), home change removes the role (existing
+  `set_home`), refusals audited (`after.outcome = "refused"`).
+- 4.1 `0007a`; 4.2 `/api/web/group/*`; 4.3 `MembershipService.join` + `groupadmin/join.py`; 4.4 rate limits
+  `ga_invite` / `ga_write`, source "web (group admin)"; 4.5 OpenAPI + `test_routes.py` + AGENTS rows.
+- 5.1-5.5, 6.14 web pages (`server/web/src/views/group.js`, `order-editor.js`, `join.js`, invitation card in `app.js`).
+- 8.1 links (`groupadmin/links.py`, `routes/web/invites.py`), logscrub + Caddy/nginx masking + verify probe.
+- 8.13 `invite_links.max_days` setting (`links.get_max_days/set_max_days`, `PUT /api/web/invite-links/settings`).
+- 8.15 `set_rules` mirrors rules to redis-kc directly (no LiteLLM), compare token (`rules_token`, `expected=`).
+- `mail.py` on `KEYCLOAK_SMTP_*` (one mail server), compose passes the settings to keyconnect-api.
 
-## Status
-(see tasks.md for ticks)
+## Open
+- L2 (slot 2): 4.3 scenarios, 8.1 race over two replicas, 8.15 next request routes with the new order.
+- Stack L3: 5.2 flow, 5.3 flow (preview vs routing), 5.5 invite -> accept -> ask-only visibility.
+- 5.6 rubric score + axe (axe done in group-admin.spec.ts; rubric score to record).
+- 9.10: mock page in mockups/admin-surfaces first, user approval, then the real page.
+- tests/examples conformance legs for the join-token masking (verify `log-redaction`).
 
-## Interfaces assumed from other streams
+## Interfaces for other streams
+- Stream B: `keyconnect_api.groupadmin.links` (`create_link`, `list_links`, `get_link`, `revoke_link`,
+  `get_max_days`, `set_max_days`, `lifetimes_allowed`; caller passes session + `Actor`, commits) and
+  `keyconnect_api.mail` (`configured`, `send`). `MembershipService.set_rules(..., expected=rules_token(rules))` for
+  the plugin's compare token; `MembershipService.join` for accepts.
+- Stream D (group accounts 9.9): seam `keyconnect_api.groupadmin.accounts` delegates to D's module
+  `keyconnect_api.accounts.group` with these functions (session first, caller commits; raise `KeyConnectError` 403 for
+  an account of another group, 404 unknown):
+  - `list_group_accounts(session, group_id) -> list[dict]` (id, label, provider_id, provider_name, plan, status,
+    limit_pct, windows, managed_by {user_id, name}, needs_sign_in)
+  - `connect_key(session, actor, group_id, provider_id, label, api_key, limit_pct) -> dict` (one account)
+  - `start_login(session, actor, group_id, provider_id, label, account_id=None) -> dict` (login_id, kind
+    "device_code"|"paste_url", verification_uri, user_code, authorize_url; `account_id` = sign in again)
+  - `login_status(session, actor, group_id, login_id) -> dict` (status pending|done|failed, account)
+  - `finish_login(session, actor, group_id, login_id, url) -> dict` (paste-the-address step)
+  - `update_account(session, actor, group_id, account_id, *, label=None, limit_pct=None, paused=None) -> dict`
+  - `disconnect(session, actor, group_id, account_id) -> None`
+  Routes (mine): `GET/POST /api/web/group/accounts`, `PATCH/DELETE /api/web/group/accounts/{id}`,
+  `POST /api/web/group/accounts/{id}/relogin`, `POST /api/web/group/logins`, `GET /api/web/group/logins/{id}`,
+  `POST /api/web/group/logins/{id}/redirect`.
