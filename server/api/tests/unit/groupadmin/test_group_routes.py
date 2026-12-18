@@ -5,6 +5,8 @@ group, a request naming another group and an ask-only group are refused (403, wr
 Writes are membership-service calls or audited row changes with source "web (group admin)"; rate limits 20 new
 users or invites and 60 other writes per hour."""
 
+from datetime import UTC, datetime
+
 import pytest
 from keyconnect_api.db.models import AuditEvent, GroupInvite, Membership, Role
 from keyconnect_api.errors import NEED_INVITE
@@ -221,8 +223,8 @@ async def test_invite_accept_keeps_the_home_group(client, ga, db, svc):
 async def test_user_in_no_group_gets_the_invite_group_as_home(client, ga, db):
     """ "User in no group": the invite's group becomes the home group."""
     async with db() as s:
-        s.add(GroupInvite(group_id="g-design", invitee_user_id="lone", inviter_id="kenji", status="pending",
-                          expires_at=__import__("datetime").datetime(2099, 1, 1, tzinfo=__import__("datetime").UTC)))  # fmt: skip
+        far = datetime(2099, 1, 1, tzinfo=UTC)
+        s.add(GroupInvite(group_id="g-design", invitee_user_id="lone", inviter_id="kenji", expires_at=far))
         await s.commit()
     card = (await client.get("/api/web/invites", headers=ga.as_user("lone"))).json()[0]
     r = await client.post(f"/api/web/invites/{card['id']}/accept", headers=ga.as_user("lone"))
@@ -345,9 +347,11 @@ async def test_audit_shows_own_group_in_words(client, ga, db):
     """ "Own group only" and "Spare order change" (strategy names, no sort-key ids)."""
     h = ga.as_user("ana")
     st = (await client.get("/api/web/group", headers=h)).json()
-    await client.put("/api/web/group/settings", json={"token": st["token"], "spareOrder": [{"key": "headroom", "dir": "desc"}]}, headers=h)  # fmt: skip
+    most_room = [{"key": "headroom", "dir": "desc"}]
+    await client.put("/api/web/group/settings", json={"token": st["token"], "spareOrder": most_room}, headers=h)
     st = (await client.get("/api/web/group", headers=h)).json()
-    await client.put("/api/web/group/settings", json={"token": st["token"], "spareOrder": st["default_order"]}, headers=h)  # fmt: skip
+    back = {"token": st["token"], "spareOrder": st["default_order"]}
+    await client.put("/api/web/group/settings", json=back, headers=h)
     await client.post("/api/web/group/invites", json={"email": "ana@example.com"}, headers=ga.as_user("kenji"))
     rows = (await client.get("/api/web/group/audit", headers=h)).json()
     assert rows[0]["action"] == "Spare order changed"

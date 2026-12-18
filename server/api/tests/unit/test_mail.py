@@ -23,8 +23,6 @@ async def test_send_without_configuration_returns_false():
 
 
 class FakeSMTP:
-    sent: list = []
-
     def __init__(self, host, port, timeout):
         self.calls = [("connect", host, port)]
         FakeSMTP.last = self
