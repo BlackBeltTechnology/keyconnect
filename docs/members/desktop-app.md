@@ -118,7 +118,10 @@ When the connection works, the app shows "Connected as '<name>' (<email>). Not s
 
 If the app shows "Not connected", read the message and click **Try again**. The same provider account can be connected only once. If a port is busy, the app shows "Port N is in use by another program" and may offer **Use a code instead**.
 
-To rename an account, click the rename button on its card. To remove it, expand the card and click **Disconnect**.
+To rename an account, click the rename button on its card, type the name and press Enter or click elsewhere. Escape cancels. To remove it, expand the card and click **Disconnect**.
+
+!!! note "The app saves as you go"
+    There is no Save button in the app. Switches and sliders save when you let go, text fields (account name, plan fee, device name) when you press Enter or leave the field, and the device name also one second after you stop typing. A quiet "Saved" shows next to the control. If a change cannot be saved, the control goes back to its stored value and the reason shows next to it. Closing the popover never loses a saved change.
 
 ## When an account shows "Refresh failing"
 
