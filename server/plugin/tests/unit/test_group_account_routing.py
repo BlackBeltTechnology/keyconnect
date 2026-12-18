@@ -42,6 +42,7 @@ def test_group_account_full_at_its_limit():
 
 
 def test_not_anybodys_own_account():
-    """An `own:` item naming it (a forged queue) never serves: nobody owns it."""
-    d, _ = _decide("bob", used=10.0, queue=("own:TEAM",))
-    assert d.choice is None
+    """An `own:` item naming it (a forged queue) never serves as own: nobody owns it; the spare tokens still do."""
+    d, trace = _decide("bob", used=10.0, queue=("own:TEAM",))
+    assert trace[0] == {"item": "own:TEAM", "account_id": "TEAM", "ok": False, "reason": "closed"}
+    assert d.choice is not None and d.choice.lane == "spare"
