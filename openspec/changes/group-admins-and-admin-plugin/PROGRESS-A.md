@@ -18,7 +18,13 @@ Delete at archive.
 - L2 (slot 2): 4.3 scenarios, 8.1 race over two replicas, 8.15 next request routes with the new order.
 - Stack L3: 5.2 flow, 5.3 flow (preview vs routing), 5.5 invite -> accept -> ask-only visibility.
 - 5.6 rubric score + axe (axe done in group-admin.spec.ts; rubric score to record).
-- 9.10: mock page in mockups/admin-surfaces first, user approval, then the real page.
+- 9.10: mock approved with two fixes (done in the mock). Next: real page + `/api/web/group/accounts*` routes through a
+  seam onto D's `keyconnect_api.accounts.groupaccounts` (list_for_group, add_api_key, start_login, relogin,
+  login_status, login_redirect, update, delete; actor `accounts.scope.Actor.of(principal, source="web (group admin)")`,
+  `deps` = the accounts service bundle of the app account routes). The function list below was my proposal; D's
+  names above win.
+- Use D's `keyconnect_plugin/spare_order.py` and `identity.rules.validate_order` after the merge (web keeps its own
+  `order-editor.js` for rendering).
 - tests/examples conformance legs for the join-token masking (verify `log-redaction`).
 
 ## Interfaces for other streams
