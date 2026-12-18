@@ -5270,6 +5270,49 @@
         "title": "Room",
         "type": "object"
       },
+      "RouteSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "headers": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "stream_timeout": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Timeout"
+          },
+          "timeout": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout"
+          }
+        },
+        "title": "RouteSettings",
+        "type": "object"
+      },
       "RulesPreview": {
         "additionalProperties": false,
         "properties": {
@@ -5644,6 +5687,35 @@
           "needs_sign_in"
         ],
         "title": "SpareAccount",
+        "type": "object"
+      },
+      "Timeouts": {
+        "additionalProperties": false,
+        "properties": {
+          "stream_timeout": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Timeout"
+          },
+          "timeout": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout"
+          }
+        },
+        "title": "Timeouts",
         "type": "object"
       },
       "TokenCount": {
@@ -12379,6 +12451,123 @@
         ]
       }
     },
+    "/kc-plugin/api/model-settings/{model_id}": {
+      "delete": {
+        "operationId": "clear_model_settings_kc_plugin_api_model_settings__model_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Clear Model Settings Kc Plugin Api Model Settings  Model Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Clear Model Settings",
+        "tags": [
+          "plugin"
+        ]
+      },
+      "put": {
+        "description": "Scenarios \"Slow reasoning model\", \"Out-of-range timeout refused\": the dated versions inherit at request time.",
+        "operationId": "set_model_settings_kc_plugin_api_model_settings__model_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Timeouts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Model Settings Kc Plugin Api Model Settings  Model Id  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Set Model Settings",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
     "/kc-plugin/api/models": {
       "get": {
         "operationId": "models_page_kc_plugin_api_models_get",
@@ -13504,6 +13693,123 @@
           }
         },
         "summary": "Requests Page",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/route-settings/{provider}": {
+      "delete": {
+        "operationId": "clear_route_settings_kc_plugin_api_route_settings__provider__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Clear Route Settings Kc Plugin Api Route Settings  Provider  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Clear Route Settings",
+        "tags": [
+          "plugin"
+        ]
+      },
+      "put": {
+        "description": "Scenarios \"Egress token kept secret\", \"Credential header refused\", \"Saved route settings reach every account\".",
+        "operationId": "set_route_settings_kc_plugin_api_route_settings__provider__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Route Settings Kc Plugin Api Route Settings  Provider  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Set Route Settings",
         "tags": [
           "plugin"
         ]
