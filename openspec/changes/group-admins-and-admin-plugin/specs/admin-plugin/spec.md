@@ -26,6 +26,10 @@ in "Plugin layout inside the LiteLLM frame".
 - **WHEN** an install from before the plugin is upgraded and LiteLLM gets `LITELLM_SALT_KEY` for the first time
 - **THEN** the salt key is set to the value of `LITELLM_MASTER_KEY` (LiteLLM's former encryption key), so LiteLLM still reads its stored deployments, and keyconnect-api receives only the derived key
 
+#### Scenario: Upgrade with a .env that lacks the salt key
+- **WHEN** an operator runs `deploy.sh plan` or `upgrade` on an existing install whose `.env` has no `LITELLM_SALT_KEY`
+- **THEN** it stops before changing anything and says to set `LITELLM_SALT_KEY` to the value of `LITELLM_MASTER_KEY` and why (LiteLLM encrypted its stored credentials with the master key), without printing the key, and that only a new install sets a random value
+
 ### Requirement: Admin site opens in KeyConnect the first time
 The LiteLLM admin host's root `/` SHALL open LiteLLM in the KeyConnect workspace when the browser has no saved
 workspace choice, and SHALL keep LiteLLM's saved choice otherwise. AI Gateway SHALL stay available in the switcher.

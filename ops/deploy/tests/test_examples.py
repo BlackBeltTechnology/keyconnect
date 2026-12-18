@@ -276,3 +276,27 @@ def test_first_admin_email_unset_warns_and_smtp_unset_refuses(tmp_path, capsys, 
     monkeypatch.setenv("KEYCLOAK_SMTP_HOST", "")
     assert cli.main(["plan", str(setup)]) != 0
     assert "KEYCLOAK_SMTP_HOST" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("example", SETUPS, ids=lambda p: p.name)
+def test_upgrade_from_an_env_without_the_salt_key_says_to_reuse_the_master_key(example, tmp_path, capsys, monkeypatch):
+    """An install from before the KeyConnect plugin has no LITELLM_SALT_KEY in its .env. LiteLLM encrypted its
+    stored credentials with the master key (its fallback salt), so `plan` refuses and says to set the salt key to
+    the LITELLM_MASTER_KEY value and why, never printing the secret; a new install is told to use a random value.
+    With the master key's value the plan resolves."""
+    monkeypatch.delenv("LITELLM_SALT_KEY", raising=False)
+    monkeypatch.delenv("LITELLM_MASTER_KEY", raising=False)
+    setup = copied(example, tmp_path)
+    env = setup.parent / ".env"
+    lines = env.read_text().splitlines()
+    if not any(ln.startswith("LITELLM_SALT_KEY=") for ln in lines):
+        pytest.skip("this example's .env has no LiteLLM salt key")
+    master = next(ln.split("=", 1)[1] for ln in lines if ln.startswith("LITELLM_MASTER_KEY="))
+    env.write_text("\n".join(ln for ln in lines if not ln.startswith("LITELLM_SALT_KEY=")) + "\n")
+    assert cli.main(["plan", str(setup)]) != 0
+    err = capsys.readouterr().err
+    assert "LITELLM_SALT_KEY" in err and "value of LITELLM_MASTER_KEY" in err
+    assert "encrypted" in err and "random" in err  # why, and what a new install sets
+    assert master not in err
+    env.write_text(env.read_text() + f"LITELLM_SALT_KEY={master}\n")
+    assert cli.main(["plan", str(setup)]) == 0, capsys.readouterr().err
