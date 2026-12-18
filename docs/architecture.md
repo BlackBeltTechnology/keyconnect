@@ -224,6 +224,17 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_RATELIMIT_KEY_IP_PER_MIN` | `1200` | Per IP: `/v1/models*` + count_tokens |
 | `KEYCONNECT_RATELIMIT_KEY_FAIL_PER_MIN` | `30` | Per IP: unknown API keys looked up |
 | `KEYCONNECT_RATELIMIT_LOGINS_PER_10MIN` | `10000` | All IPs: sign-in starts (bounds login records in redis-kc) |
+| `KEYCONNECT_RATELIMIT_GROUP_INVITES_PER_HOUR` | `20` | Per group admin: new users, invites and invite links |
+| `KEYCONNECT_RATELIMIT_GROUP_WRITES_PER_HOUR` | `60` | Per group admin: other group-admin writes |
+| `KEYCONNECT_RATELIMIT_JOIN_PER_MIN` | `30` | Join page link lookups and accepts, per client IP and per user |
+| `KEYCLOAK_SMTP_HOST` | empty | The install's one mail server, used by Keycloak (sign-up, password mails) and KeyConnect (invites); empty = KeyConnect sends no mail |
+| `KEYCLOAK_SMTP_PORT` | `587` | SMTP port |
+| `KEYCLOAK_SMTP_FROM` | empty | Sender address; empty = KeyConnect sends no mail |
+| `KEYCLOAK_SMTP_AUTH` | `false` | SMTP authentication with user and password |
+| `KEYCLOAK_SMTP_USER` | empty | SMTP user |
+| `KEYCLOAK_SMTP_PASSWORD` | secret | SMTP password (same secret as Keycloak's) |
+| `KEYCLOAK_SMTP_STARTTLS` | `true` | STARTTLS |
+| `KEYCLOAK_SMTP_SSL` | `false` | Implicit TLS (SMTPS) instead of STARTTLS |
 | `KEYCONNECT_ENCRYPTION_KEY` | secret | `<key_id>:<base64 32 bytes>` AES-256-GCM |
 | `KEYCONNECT_ENCRYPTION_KEYS_OLD` | secret | Retired keys, decrypt only |
 | `KEYCONNECT_TEST_OUTBOUND_PRIVATE_HOSTS` | empty | Tests only (needs `KEYCONNECT_TEST_CLOCK`): provider hosts (fake OAuth) allowed on private addresses |

@@ -12,6 +12,7 @@ scope) and rate limits run in the routes, before the call. Lockout guard: no cha
 `keyconnect-admin` ("Appoint another admin first").
 """
 
+import hashlib
 import json
 import logging
 import uuid
@@ -25,16 +26,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .. import audit
 from ..db.models import Group, GroupSharingRules, Membership, Role, User
-from ..errors import Code, KeyConnectError
+from ..errors import Code, KeyConnectError, suspended
 from ..litellm_admin import keys as api_keys
 from . import rules as sharing_rules
-from . import store, tenancy
+from . import mirror, store, tenancy
 from .sync import Sync, pending
 
 log = logging.getLogger("keyconnect.identity")
 
 ADMIN, GROUP_ADMIN = store.ADMIN, store.GROUP_ADMIN
 LAST_ADMIN = "Appoint another admin first"
+CHANGED = "Changed by someone else, reload"
 NAME_MAX = 64
 _GUARD_LOCK = 0x6B63_6164  # pg advisory lock: admin-count guard ("kcad")
 
@@ -51,6 +53,14 @@ def _bad(message: str) -> KeyConnectError:
 
 def _not_found(what: str) -> KeyConnectError:
     return KeyConnectError(404, Code.NOT_FOUND, f"{what} not found")
+
+
+def rules_token(rules: dict[str, Any]) -> str:
+    """Compare token of a group's stored rules (D6): a save names the rules it was based on."""
+    return hashlib.sha256(json.dumps(rules, sort_keys=True).encode()).hexdigest()[:24]
+
+
+Claim = Callable[[AsyncSession], Awaitable[None]]
 
 
 @dataclass(frozen=True)
@@ -121,8 +131,11 @@ class MembershipService:
         *,
         guard: bool = False,
         words: bool = False,
+        note: dict[str, Any] | None = None,
+        audit_group: str | None = None,
     ) -> store.Transition:
-        """One audited user change: rows + audit in one transaction, then the effects."""
+        """One audited user change: rows + audit in one transaction, then the effects. `note` is added to the
+        audit `after` (e.g. the invite or link id); `audit_group` files the row under that group (ask-only)."""
         async with self.sessions() as session:
             if guard:
                 await session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _GUARD_LOCK})
@@ -140,6 +153,8 @@ class MembershipService:
             b, a = before.describe(), after.describe()
             if words:
                 b["role"], a["role"] = await self._role_words(session, before), await self._role_words(session, after)
+            if note:
+                a.update(note)
             audit.record(
                 session,
                 actor=actor.user_id,
@@ -147,7 +162,7 @@ class MembershipService:
                 source=actor.source,
                 object_type="user",
                 object_id=user_id,
-                group_id=after.home or before.home,
+                group_id=audit_group or after.home or before.home,
                 before=b,
                 after=a,
             )
@@ -245,7 +260,7 @@ class MembershipService:
             if row is None:
                 session.add(Membership(user_id=user_id, group_id=group_id, kind="ask_only"))
 
-        return await self._change(actor, user_id, "membership.ask_only.add", mutate)
+        return await self._change(actor, user_id, "membership.ask_only.add", mutate, audit_group=group_id)
 
     async def remove_ask_only(self, actor: Actor, user_id: str, group_id: str) -> store.Transition:
         async def mutate(session: AsyncSession, u: User) -> None:
@@ -253,7 +268,28 @@ class MembershipService:
             if row is not None and row.kind == "ask_only":
                 await session.delete(row)
 
-        return await self._change(actor, user_id, "membership.ask_only.remove", mutate)
+        return await self._change(actor, user_id, "membership.ask_only.remove", mutate, audit_group=group_id)
+
+    async def join(
+        self, actor: Actor, user_id: str, group_id: str, claim: Claim | None = None, note: dict[str, Any] | None = None
+    ) -> store.Transition:
+        """Accept an invite or invite link (group-administration D4, D17): the group becomes the home group when the
+        user has none, else an ask-only membership. `claim` (the invite's status or the link's use count, one atomic
+        UPDATE that raises when the invite is gone) runs in the same transaction, after the membership checks, so a
+        member never uses a slot. Suspended: refused, nothing changes."""
+
+        async def mutate(session: AsyncSession, u: User) -> None:
+            if u.status != store.ACTIVE:
+                raise suspended()
+            g = await self._live_group(session, group_id)
+            if await session.get(Membership, (user_id, group_id)) is not None:
+                raise _conflict(f"You are already in {g.name}")
+            if claim is not None:
+                await claim(session)
+            kind = store.ASK_ONLY if await store.home_group(session, user_id) else store.HOME
+            session.add(Membership(user_id=user_id, group_id=group_id, kind=kind))
+
+        return await self._change(actor, user_id, "membership.join", mutate, note=note, audit_group=group_id)
 
     # ------------------------------------------------------------------ roles
     async def grant(self, actor: Actor, user_id: str, role: str) -> store.Transition:
@@ -400,17 +436,39 @@ class MembershipService:
         await self._group_effects(group_id)
         return user_ids
 
-    async def set_rules(self, actor: Actor, group_id: str, rules: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _stored_rules(row: GroupSharingRules | None) -> dict[str, Any]:
+        return dict(row.rules) if row is not None and row.valid else dict(sharing_rules.DEFAULTS)
+
+    async def get_rules(self, group_id: str) -> dict[str, Any]:
+        """A live group's effective rules (stored, else the realm defaults)."""
+        async with self.sessions() as session:
+            await self._live_group(session, group_id)
+            return self._stored_rules(await session.get(GroupSharingRules, group_id))
+
+    async def set_rules(
+        self,
+        actor: Actor,
+        group_id: str,
+        rules: dict[str, Any],
+        expected: str | None = None,
+        action: str = "group.rules",
+    ) -> dict[str, Any]:
         """A group's sharing rules (litellm-admin "Sharing rules stored per group by KeyConnect"): validated over the
-        realm defaults; an invalid value is refused (400, the stored rules stay). Lowered bounds clamp stored limits
-        and gifts in the same transaction (`sharing.apply_bounds`); redis-kc gets the effective rules."""
+        realm defaults; an invalid value is refused (400, the stored rules stay). `expected` = `rules_token` of the
+        rules the caller read: another save in between gets 409 `CHANGED` (D6). Lowered bounds clamp stored limits
+        and gifts in the same transaction (`sharing.apply_bounds`, D10); the effective rules (with the spare order)
+        are in redis-kc before the answer, LiteLLM or not (task 8.15)."""
         parsed = sharing_rules.parse(json.dumps(rules), None)
         if parsed.error is not None:
             raise _bad(f"Invalid sharing rules: {parsed.error}")
         async with self.sessions() as session:
             await self._live_group(session, group_id)
+            await session.execute(select(Group.id).where(Group.id == group_id).with_for_update())
             row = await session.get(GroupSharingRules, group_id)
-            before = dict(row.rules) if row is not None and row.valid else dict(sharing_rules.DEFAULTS)
+            before = self._stored_rules(row)
+            if expected is not None and rules_token(before) != expected:
+                raise _conflict(CHANGED)
             if before == parsed.rules:
                 return before
             if row is None:
@@ -422,7 +480,7 @@ class MembershipService:
             audit.record(
                 session,
                 actor=actor.user_id,
-                action="group.rules",
+                action=action,
                 source=actor.source,
                 object_type="group",
                 object_id=group_id,
@@ -435,7 +493,11 @@ class MembershipService:
                 await tenancy.remirror(session, self.sync.redis)
             except Exception as e:
                 log.error("account mirror after the rules of %s failed: %s", group_id, e)
-        await self._group_effects(group_id)
+        try:  # the rules only touch redis-kc (the team is unchanged): no LiteLLM call, no lock
+            await mirror.write_rules(self.sync.redis, group_id, parsed.rules)
+        except Exception as e:
+            log.error("redis-kc rules of %s failed after commit: %s", group_id, e)
+            await pending(self.sessions, "group", group_id, str(e))
         return parsed.rules
 
     # ------------------------------------------------------------------ sign-in
