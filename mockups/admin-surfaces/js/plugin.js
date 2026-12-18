@@ -198,6 +198,7 @@ function groupsPage() {
       ${row("Biggest gift", "The most one person can give another", sel("biggestGift", pct(5, d.highestLimit), "Biggest gift"))}
       ${row("Safety margin for leftovers", "Kept back when an owner gives away what they won't use", sel("leftoverMargin", pct(0, 50), "Safety margin for leftovers"))}
       ${row("Asks expire after", "An unanswered ask for tokens lapses", sel("askExpiryDays", Array.from({ length: 30 }, (_, i) => i + 1), "Asks expire after", (v) => `${v} ${v === 1 ? "day" : "days"}`))}
+      ${row("Members can move the group's spare tokens in their queue", "For example to use the group's leftovers before their own accounts. Off: the spare tokens are always tried last", html`<label class="switch" for="r-spareMovable"><input type="checkbox" role="switch" id="r-spareMovable" data-change="ruleMovable" ${d.spareMovable !== false ? "checked" : ""}><span class="sr-only">Members can move the group's spare tokens in their queue</span></label>`)}
     </section>
     <section aria-labelledby="h-order"><h2 id="h-order" class="set-title">Whose quota is used first</h2>
       <p class="muted text-sm">The group admin decides this for the group. Now: <b class="text-strong">${orderSentence(order)}</b>${d.spareOrder ? " (set by the group admin)" : " (the default)"}.</p>
@@ -293,6 +294,7 @@ mount(view, {
     for (const p of Object.keys(d.providerHighestLimit)) d.providerHighestLimit[p] = Math.min(d.providerHighestLimit[p], d.highestLimit);
     render();
   },
+  ruleMovable: (el) => { draft().spareMovable = el.checked; render(); },
   ruleProv: (el) => { const d = draft(); if (el.value) d.providerHighestLimit.anthropic = Number(el.value); else delete d.providerHighestLimit.anthropic; render(); },
   sortKey: (el) => { const d = draft(), k = el.dataset.key; d.sortKeys = el.checked ? [...d.sortKeys, k] : d.sortKeys.filter((x) => x !== k); render(); },
   discard: () => { S.grp.draft = null; render(); },
@@ -306,11 +308,13 @@ mount(view, {
       RULES[name] = structuredClone(d); S.grp.draft = null; closeOverlay();
       toast(`Rules for ${name} saved.${clamps.length ? ` ${clamps.length} clamp${clamps.length > 1 ? "s" : ""} applied and the people affected are notified.` : ""}`);
     };
-    if (!clamps.length) return commit();
+    const spareLast = RULES[name].spareMovable !== false && d.spareMovable === false; // admin-plugin "Spare tokens movable switch"
+    if (!clamps.length && !spareLast) return commit();
     S._commit = commit;
-    openOverlay(() => modal({ title: "Save and clamp?", body: html`<p>Lower bounds change stored values at the next sync. These people are notified and every clamp is audited.</p>
-      ${table({ caption: "Clamps", columns: [{ label: "What", key: "what" }, { label: "Change", render: (c) => html`<span class="diff"><span class="b">${c.b}</span><span class="a">${c.a}</span></span>` }], rows: clamps })}`,
-      foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Save and clamp", variant: "danger", action: "commitRules" })}` }));
+    const spareNote = spareLast ? html`<p>Every member of ${name} gets the group's spare tokens back at the end of their queue. Their other items keep their order.</p>` : "";
+    openOverlay(() => modal({ title: clamps.length ? "Save and clamp?" : "Save the sharing limits?", body: html`${spareNote}${clamps.length ? html`<p>Lower bounds change stored values at the next sync. These people are notified and every clamp is audited.</p>
+      ${table({ caption: "Clamps", columns: [{ label: "What", key: "what" }, { label: "Change", render: (c) => html`<span class="diff"><span class="b">${c.b}</span><span class="a">${c.a}</span></span>` }], rows: clamps })}` : ""}`,
+      foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: clamps.length ? "Save and clamp" : "Save", variant: clamps.length ? "danger" : "primary", action: "commitRules" })}` }));
   },
   commitRules: () => S._commit(),
   addAdmin: () => { const id = document.getElementById("new-admin")?.value; const p = person(id); if (!p) return; p.roles.push("group-admin"); audit("Group admin appointed", `${p.name} · ${S.grp.sel}`, "member", "group admin", S.grp.sel); render(); toast(`${p.name} is now group admin of ${S.grp.sel}. "My group" appears in their web client.`); },

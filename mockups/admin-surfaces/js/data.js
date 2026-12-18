@@ -112,14 +112,15 @@ export const RULES = {
     providerHighestLimit: { anthropic: 70 },
     sortKeys: ["reset", "headroom", "planType", "provider", "owner"],
     spareOrder: null, // null = realm default
+    spareMovable: true, // members may move the group's spare tokens in their queue
   },
   design: {
     highestLimit: 80, defaultLimit: 60, biggestGift: 50, leftoverMargin: 50, askExpiryDays: 7,
-    providerHighestLimit: {}, sortKeys: ["reset", "headroom", "planType", "provider", "capacity", "owner"], spareOrder: null,
+    providerHighestLimit: {}, sortKeys: ["reset", "headroom", "planType", "provider", "capacity", "owner"], spareOrder: null, spareMovable: true,
   },
   data: {
     highestLimit: 70, defaultLimit: 50, biggestGift: 30, leftoverMargin: 50, askExpiryDays: 14,
-    providerHighestLimit: {}, sortKeys: ["reset", "headroom"], spareOrder: null,
+    providerHighestLimit: {}, sortKeys: ["reset", "headroom"], spareOrder: null, spareMovable: true,
   },
 };
 

@@ -91,6 +91,26 @@ test.describe("Groups", () => {
     await invariants(page);
   });
 
+  test("spare tokens switch: on by default, turning it off confirms that queues end with them (9.2)", async ({ page }) => {
+    await plugin(page, "groups");
+    const sw = page.getByRole("switch", { name: "Members can move the group's spare tokens in their queue" });
+    await expect(sw).toBeChecked();
+    await sw.uncheck();
+    await expect(page.getByRole("region", { name: "Unsaved changes" })).toBeVisible();
+    await page.locator('[data-action="saveRules"]').click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Every member of platform gets the group's spare tokens back at the end of their queue.");
+    await invariants(page);
+    await dialog.locator('[data-action="commitRules"]').click();
+    await expect(page.getByRole("region", { name: "Unsaved changes" })).toHaveCount(0);
+    await expect(sw).not.toBeChecked();
+    // turning it on again needs no confirmation
+    await sw.check();
+    await page.locator('[data-action="saveRules"]').click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(sw).toBeChecked();
+  });
+
   test("rename keeps the group; delete confirms with its effects", async ({ page }) => {
     await plugin(page, "groups");
     await page.locator('[data-action="grpRename"]').click();
