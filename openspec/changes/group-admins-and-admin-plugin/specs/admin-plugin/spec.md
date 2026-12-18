@@ -366,6 +366,25 @@ accounts, or block access SHALL be confirmed with what they do.
 - **WHEN** a realm admin suspends Bob and confirms
 - **THEN** Bob's keys stop within 60 seconds, his accounts pause, he is signed out, and the drawer shows "Suspended" with "Restore"
 
+### Requirement: Roles and ask-only groups as tag rows
+The person drawer SHALL show "Can also ask in" and "Roles" as the same tag row: one tag per value with a remove button
+named "Remove <value>", and a "+" button ("Add group", "Add role") opening a menu of the values still available,
+usable by keyboard (arrow keys, Escape closes the menu first) with 44 px targets on phones. A realm admin SHALL hold and
+show only "Realm admin"; "Group admin of <home group>" needs a home group. The last realm admin SHALL stay.
+
+#### Scenario: Realm admin covers group admin
+- **WHEN** a realm admin opens Ana (group admin of platform), selects "Add role" and picks "Realm admin"
+- **THEN** Roles shows one tag "Realm admin" with "Remove Realm admin", "Group admin of platform" is neither shown nor
+  offered, and an audit row "Role granted" is written
+
+#### Scenario: Realm admin removed
+- **WHEN** the admin then selects "Remove Realm admin" while Ben is also a realm admin
+- **THEN** Roles shows "Member", and "Add role" offers "Realm admin" and "Group admin of platform"
+
+#### Scenario: Last realm admin kept
+- **WHEN** a realm admin selects "Remove Realm admin" on Ben, the only realm admin
+- **THEN** the drawer says "Appoint another realm admin first." and Ben keeps the role
+
 ### Requirement: Keys page
 The Keys page SHALL list every API key with owner, group, last use and status, searchable by person, key name or
 group, and SHALL let a realm admin revoke a key after confirming. Revoking SHALL take the same path as a user's own

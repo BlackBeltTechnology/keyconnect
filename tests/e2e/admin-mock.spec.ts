@@ -507,50 +507,94 @@ test.describe("People", () => {
     await expect(page.locator(".drawer h2, #drawer-title").first()).toHaveText("Bob Lindqvist");
   });
 
-  test("ask-in groups: '+' adds any number, chips remove; drawer stays put, no notifications", async ({ page }) => {
+  test("ask-in groups: '+' adds any number, tags remove; drawer stays put, no notifications", async ({ page }) => {
     await plugin(page, "people");
     await openPerson(page, "u-ana");
-    const chips = page.locator(".pd-ask .chip");
-    await expect(chips).toHaveCount(0);
+    const tags = page.locator('[data-tagset="ask"] .tag');
+    const plus = page.locator('[data-action="pdMenu"][data-menu="ask"]');
+    await expect(tags).toHaveCount(0);
 
-    await page.locator('[data-action="pdAskMenu"]').click();
+    await plus.click();
     await expect(page.getByRole("menu", { name: "Groups to ask in" })).toBeVisible();
     await page.getByRole("menuitem", { name: "design" }).click();
     await expectQuietDrawerEdit(page);
-    await expect(chips).toHaveText(["design"]);
-    await expect(page.locator('[data-action="pdAskMenu"]')).toBeFocused();
+    await expect(tags).toHaveText(["design"]);
+    await expect(plus).toBeFocused();
 
-    await page.locator('[data-action="pdAskMenu"]').click();
+    await plus.click();
     await page.getByRole("menuitem", { name: "data" }).click();
     await expectQuietDrawerEdit(page);
-    await expect(chips).toHaveText(["design", "data"]);
-    await expect(page.locator('[data-action="pdAskMenu"]')).toHaveCount(0); // every other group added
+    await expect(tags).toHaveText(["design", "data"]);
+    await expect(plus).toHaveCount(0); // every other group added
 
-    await page.locator('[data-action="pdAskRm"][data-g="design"]').click();
+    await page.getByRole("button", { name: "Remove design" }).click();
     await expectQuietDrawerEdit(page);
-    await expect(chips).toHaveText(["data"]);
+    await expect(tags).toHaveText(["data"]);
     await invariants(page);
   });
 
-  test("roles toggle in place; the last realm admin cannot be removed", async ({ page }) => {
+  // User review: no role checkboxes. Roles use the same tag row as "Can also ask in".
+  test("roles: tags with '-' and '+', realm admin covers group admin", async ({ page }) => {
     await plugin(page, "people");
     await openPerson(page, "u-ana");
-    const admin = page.locator('[data-change="pdRole"][data-role="admin"]');
-    await admin.check();
+    const tags = page.locator('[data-tagset="role"] .tag');
+    await expect(page.locator('.pd-rows input[type="checkbox"]')).toHaveCount(0);
+    await expect(tags).toHaveText(["Group admin of platform"]);
+    await page.getByRole("button", { name: "Add role" }).click();
+    const menu = page.getByRole("menu", { name: "Roles to give" });
+    await expect(menu.getByRole("menuitem")).toHaveText(["Realm admin"]);
+    await menu.getByRole("menuitem", { name: "Realm admin" }).click();
     await expectQuietDrawerEdit(page);
-    await expect(admin).toBeChecked();
-    await expect(admin).toBeFocused();
+    await expect(tags).toHaveText(["Realm admin"]); // group admin is covered, not shown
+    await expect(page.getByRole("button", { name: "Add role" })).toHaveCount(0); // nothing left to give
+    await expect(page.getByRole("button", { name: "Remove Realm admin" })).toBeFocused();
 
-    // Ben was the only realm admin; with Ana appointed he can step down, then Ana (now the last one) cannot
+    // Ben is still a realm admin, so Ana's can go; group admin of platform is offered again
+    await page.getByRole("button", { name: "Remove Realm admin" }).click();
+    await expectQuietDrawerEdit(page);
+    await expect(tags).toHaveCount(0);
+    await expect(page.locator('[data-tagset="role"]')).toContainText("Member");
+    await page.getByRole("button", { name: "Add role" }).click();
+    await expect(page.getByRole("menu", { name: "Roles to give" }).getByRole("menuitem")).toHaveText(["Realm admin", "Group admin of platform"]);
+    await page.getByRole("menuitem", { name: "Group admin of platform" }).click();
+    await expect(tags).toHaveText(["Group admin of platform"]);
+    await invariants(page);
     await page.keyboard.press("Escape");
+    await page.locator('.pl-nav [data-value="audit"]').click();
+    await expect(page.locator("tbody tr").nth(0)).toContainText("Role granted");
+    await expect(page.locator("tbody tr").nth(1)).toContainText("Role removed");
+  });
+
+  test("roles: keyboard menu, Escape closes it before the drawer, 44px targets on phones", async ({ page }) => {
+    await plugin(page, "people");
+    await openPerson(page, "u-bob");
+    const plus = page.getByRole("button", { name: "Add role" });
+    await plus.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Group admin of platform" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(page.locator(".drawer")).toBeVisible();
+    await expect(plus).toBeFocused();
+    await expect(plus).toHaveAttribute("aria-expanded", "false");
+    if (isPhone(page)) {
+      for (const b of await page.locator(".tagset button").all()) {
+        const box = (await b.boundingBox())!;
+        expect(Math.min(box.width, box.height), "tag buttons are 44px on phones").toBeGreaterThanOrEqual(44);
+      }
+    }
+  });
+
+  test("roles: the last realm admin cannot be removed", async ({ page }) => {
+    await plugin(page, "people");
     await openPerson(page, "u-ben");
-    await page.locator('[data-change="pdRole"][data-role="admin"]').uncheck();
-    await expect(page.locator('[data-change="pdRole"][data-role="admin"]')).not.toBeChecked();
-    await page.keyboard.press("Escape");
-    await openPerson(page, "u-ana");
-    await page.locator('[data-change="pdRole"][data-role="admin"]').click();
-    await expect(page.getByText("Appoint another realm admin first.")).toBeVisible();
-    await expect(page.locator('[data-change="pdRole"][data-role="admin"]')).toBeChecked();
+    await page.getByRole("button", { name: "Remove Realm admin" }).click();
+    await expect(page.locator(".drawer").getByText("Appoint another realm admin first.")).toBeVisible();
+    await expect(page.locator('[data-tagset="role"] .tag')).toHaveText(["Realm admin"]);
+    await expectQuietDrawerEdit(page); // said in the drawer, not as a notification
+    await invariants(page);
   });
 
   test("moving the home group confirms its effects and returns to the drawer", async ({ page }) => {
