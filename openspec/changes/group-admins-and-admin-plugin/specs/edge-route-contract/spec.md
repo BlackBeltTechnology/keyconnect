@@ -39,17 +39,30 @@ On the LiteLLM admin host the gate SHALL refuse with 403 every write (any method
 - **THEN** the request reaches LiteLLM and KeyConnect treats it as an admin disable
 
 ### Requirement: LiteLLM MCP only for admins
-LiteLLM's MCP endpoints (`/mcp*`, `/mcp-rest/*`, `/v1/mcp/*`, `/<server>/mcp`, MCP OAuth) SHALL be reachable only on
-the LiteLLM admin host behind the gate; on `<domain>` they answer 404. The KeyConnect plugin SHALL refuse with 400 an
-inference request with a `type: "mcp"` tool whose `server_url` is `litellm_proxy`.
+LiteLLM's MCP endpoints, including its MCP sign-in routes, SHALL be reachable only on the LiteLLM admin host behind
+the gate; on `<domain>` every shipped edge answers 404 for them. The KeyConnect plugin SHALL refuse with 400, in every
+dialect, an inference request with a `type: "mcp"` tool that LiteLLM would run itself; MCP tools run by the provider
+pass.
 
 #### Scenario: Member key on the main host
 - **WHEN** a member calls `POST https://<domain>/mcp` with their API key
 - **THEN** the edge answers 404 and LiteLLM receives nothing
 
+#### Scenario: MCP sign-in route on the main host
+- **WHEN** a client calls `POST https://<domain>/github/mcp`, `GET https://<domain>/mcp-rest/tools/list` or `POST https://<domain>/token`
+- **THEN** the edge answers 404 and the conformance check `management-paths` reports any edge that does not
+
 #### Scenario: MCP tool inside an inference request
 - **WHEN** a member sends `POST https://<domain>/v1/responses` with a tool `{"type": "mcp", "server_url": "litellm_proxy"}`
 - **THEN** the KeyConnect plugin answers 400 "MCP tools run by the gateway are for admins only" and no MCP tool is called
+
+#### Scenario: Gateway MCP server named by address
+- **WHEN** a member sends a tool `{"type": "mcp", "server_url": "litellm_proxy/mcp/github"}` or `{"type": "mcp", "server_url": "https://gateway.<domain>/mcp/github"}` in Chat Completions or Messages
+- **THEN** the plugin answers 400 "MCP tools run by the gateway are for admins only"
+
+#### Scenario: Provider-run MCP tool
+- **WHEN** a member sends a tool `{"type": "mcp", "server_url": "https://mcp.example.com/sse"}`
+- **THEN** the request is not refused by this rule
 
 #### Scenario: Admin on the admin host
 - **WHEN** a realm admin with a gate session opens LiteLLM's MCP page on `https://gateway.<domain>/`
