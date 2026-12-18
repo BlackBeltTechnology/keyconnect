@@ -160,6 +160,11 @@ async def models_page(who: pauth.Admin) -> dict:
                 "caps": {k: bool(entry.get(f)) for k, f in CAPS.items()},
                 "groups": group_list(accs),
                 "routes": sorted({a.provider_id for a in accs}),
+                "served": {  # per route: how many accounts serve it, for which groups
+                    pid: {"accounts": len(ra), "groups": [g["name"] for g in group_list(ra)]}
+                    for pid in sorted({a.provider_id for a in accs})
+                    for ra in [[a for a in accs if a.provider_id == pid]]
+                },
                 "short": short_on.get(mid, []),
             }
         )
@@ -173,6 +178,8 @@ async def models_page(who: pauth.Admin) -> dict:
             "kind": "api" if d.login == "api_key" else "subscription",
             "headers_allowed": route_settings.headers_allowed(d),
             "host": _host(d),
+            "litellm": f"{d.deployment.litellm_model}",
+            "own_headers": sorted(d.deployment.extra_headers, key=str.lower),
             "accounts": len(accs),
             "groups": [g["name"] for g in group_list(accs)],
             "settings": route_settings.public(route_set.get(pid)),

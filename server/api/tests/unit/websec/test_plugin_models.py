@@ -94,6 +94,7 @@ async def test_models_grouped_by_maker_with_litellm_data(boss):
     assert s["price"] == {"in": 3.0, "out": 15.0, "cache": 0.3}
     assert s["caps"] == {"vision": True, "tools": True, "reasoning": True, "prompt_caching": True, "pdf": True}
     assert [g["name"] for g in s["groups"]] == ["platform"] and s["routes"] == ["claude"]
+    assert s["served"] == {"claude": {"accounts": 1, "groups": ["platform"]}}
     assert by["anthropic/glm-4.6"]["maker"] == "zai"  # no litellm_provider: the serving account's family
     assert m["makers"]["anthropic"] == "Anthropic" and m["makers"]["zai"] == "Z.ai"
     rt = m["routes"]
@@ -101,6 +102,7 @@ async def test_models_grouped_by_maker_with_litellm_data(boss):
     assert (rt["deepseek"]["kind"], rt["deepseek"]["headers_allowed"]) == ("api", True)
     assert rt["deepseek"]["accounts"] == 2 and sorted(rt["deepseek"]["groups"]) == ["design", "platform"]
     assert rt["deepseek"]["settings"] == {"headers": []}
+    assert rt["claude"]["own_headers"] == [] and rt["claude"]["litellm"]
     assert m["gateway"] == {"timeout": 600, "stream_timeout": 120}
     for leaked in ("u-bob", "kc-", "@"):
         assert leaked not in json.dumps(rt)
