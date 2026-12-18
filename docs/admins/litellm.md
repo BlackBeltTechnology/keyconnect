@@ -39,6 +39,9 @@ One owner per thing, so two admin pages never fight over the same data.
 ![LiteLLM's AI Gateway home page](../assets/screens/ai-gateway.png){ loading=lazy }
 
 - **Pages for LiteLLM features** (Logs, Guardrails, MCP Servers, Playground, Policies and others) work as usual.
+  LiteLLM's MCP servers are for realm admins on this site only: on `https://<domain>` the MCP paths answer 404, and a
+  model request with an MCP tool the gateway would run (`"server_url": "litellm_proxy"`) is refused with "MCP tools
+  run by the gateway are for admins only".
 - **Pages for KeyConnect data** (Virtual Keys, Teams, Internal Users, Models, Access Groups, Budgets) still show the
   data, but saving is refused with:
 

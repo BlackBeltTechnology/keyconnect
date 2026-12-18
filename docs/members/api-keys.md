@@ -8,7 +8,7 @@ Create an API key in the web workspace, then point your coding tool at KeyConnec
 2. Sign in on the Keycloak page. You can use your email and password or a passkey.
 3. The workspace opens on **Overview** under **Metrics**.
 
-Every page needs a signed-in session. There is no separate sign-up form. To add a passkey, see [Signing in with a passkey](../passkeys.md).
+Every page needs a signed-in session. There is no separate sign-up form. To add a passkey, see [Signing in](../passkeys.md).
 
 ## Create an API key
 
@@ -29,6 +29,19 @@ Each key allows 120 requests per minute and 8 requests at the same time.
 
 The key list shows each key's name, prefix, models, last used and status (**Active** or **Suspended**).
 
+## Approve a tool sign-in
+
+Some tools (the pi package) sign in through your browser instead of a pasted key. The tool shows a short code such as
+`WDJB-MJHT` and the address `https://<domain>/device`.
+
+1. Open the address and sign in if asked. The page never fills in the code from a link: type the code your tool
+   shows.
+2. Check what is shown: the tool and computer ("pi on work-laptop"), when and from which address the sign-in started.
+   **Only approve if you started this sign-in yourself, in a tool on your own computer.**
+3. Click **Approve**. The tool receives a new API key once and finishes signing in. **Deny** ends the sign-in.
+
+Codes are valid 10 minutes and work once. After 10 wrong codes in a minute the page asks you to wait a minute.
+
 ## Set up a tool
 
 Use the base URL `https://<domain>/v1`. The **API access** page has a **Copy base URL** button. Your key is `sk-...`.
@@ -46,7 +59,11 @@ KeyConnect never edits files on your computer. You paste the snippet yourself.
     pi install npm:@blackbelt-technology/pi-keyconnect
     ```
 
-    Then run `/login keyconnect` in pi and enter your server address.
+    Then run `/login keyconnect` in pi, pick **KeyConnect** and enter your server address. Pick
+    **Sign in with the browser**: pi shows a code and the address `https://<domain>/device`. Open it, type the code,
+    check the tool, computer, time and address shown, and click **Approve**. pi gets its own key, named
+    "pi on &lt;your computer&gt;", which you can revoke on **API access** like any key. Or pick **Paste an API key**
+    and paste a key you created.
 
     As an alternative, set these environment variables:
 
