@@ -205,7 +205,7 @@ function orderPage() {
           <div class="row">${button({ label: "Discard", variant: "ghost", action: "discardOrder", disabled: !dirty() })}${button({ label: "Save order", variant: "primary", action: "saveOrder", disabled: !dirty() })}</div></div>` })}
     </div>
     <div class="stack">
-      ${panel({ title: "Preview", sub: "With the order on the left, right now. Nothing is sent.", body: orderPreview({ order: S.order, group: GROUP, prev: { user: S.orderUi.pv?.user || "u-bob", model: S.orderUi.pv?.model || MODELS[0].id }, prefix: "go" }) })}
+      ${panel({ title: "Preview", sub: "With the order you set, right now. Nothing is sent.", body: orderPreview({ order: S.order, group: GROUP, prev: { user: S.orderUi.pv?.user || "u-bob", model: S.orderUi.pv?.model || MODELS[0].id }, prefix: "go" }) })}
     </div>
   </div>`;
 }

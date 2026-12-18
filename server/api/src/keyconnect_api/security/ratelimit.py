@@ -6,7 +6,8 @@ user per hour; on the API-key routes (`keyauth`) `key` per key hash, `keyip` per
 keys looked up) per client IP, each per minute; `logins` (sign-in starts, subject `all`) per 10 minutes for the
 whole deployment, which bounds the 10-minute login records in redis-kc; `streamcheck` (the public edge stream
 check) per client IP per minute, fixed at 6; `ga_invite` (new users, invites, invite links) and `ga_write` (other
-group-admin writes) per group admin per hour; `join` (invite link lookups and accepts) per client IP and `joinuser`
+group-admin writes) per group admin per hour; `ga_refused` (audit rows of refused group-admin attempts, fixed 30) per
+user per hour; `join` (invite link lookups and accepts) per client IP and `joinuser`
 per user per minute; other limits from settings
 (operator-configurable). Over the limit: 429 with `Retry-After`, and the request has no effect (checked before
 the handler). Client IP: `X-Forwarded-For` only when the TCP peer is the edge (`KEYCONNECT_EDGE_PEERS`, hostnames
@@ -44,9 +45,11 @@ WINDOWS = {
     "plugin": 60,
     "ga_invite": 3600,
     "ga_write": 3600,
+    "ga_refused": 3600,  # refused group-admin attempts written to the audit log per user (routes/web/group.py)
     "join": 60,
     "joinuser": 60,
 }
+GA_REFUSED_PER_HOUR = 30  # audit rows of refused group-admin attempts per user; more are refused without a row
 STREAM_CHECK_PER_MIN = 6  # public edge stream check per client IP (fixed: it carries nothing)
 Net = ipaddress.IPv4Network | ipaddress.IPv6Network
 _trust: dict[str, object] = {"nets": (), "at": None}
@@ -142,6 +145,7 @@ def limit_for(s: Settings, bucket: str) -> int:
         "plugin": s.ratelimit_plugin_writes_per_min,
         "ga_invite": s.ratelimit_group_invites_per_hour,
         "ga_write": s.ratelimit_group_writes_per_hour,
+        "ga_refused": GA_REFUSED_PER_HOUR,
         "join": s.ratelimit_join_per_min,
         "joinuser": s.ratelimit_join_per_min,
     }[bucket]

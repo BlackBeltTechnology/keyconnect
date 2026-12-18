@@ -264,3 +264,11 @@ test("join page: already a member, and a personal link for another email", async
 });
 
 test("state is reset between tests", () => { expect(state.overlay).toBeNull(); });
+
+test("spare order: a save answered with sorted keys (as keyconnect-api does) reads as saved and keeps the strategy", async () => {
+  await open("/group/order", GA);
+  await click(document.getElementById("go-s-room"));
+  await click(byText("button", "Save order"));
+  expect(text()).toContain("Saved. Used for the next new conversation.");
+  expect((document.getElementById("go-s-room") as HTMLInputElement).checked).toBe(true);
+});

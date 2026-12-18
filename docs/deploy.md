@@ -127,6 +127,17 @@ home group and ask-only groups in the plugin. Changing a home group ends gifts a
 person's own accounts, after a confirmation that lists those effects. Removing someone from an ask-only group ends
 only the gifts and asks with that group's members.
 
+### Group accounts and provider terms
+
+Group admins can connect accounts that belong to their group (web workspace, **My group > Group accounts**): API keys
+and subscription logins (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi). Everyone in the group can then use them
+through the group's spare tokens, up to 100%.
+
+**Risk:** a subscription is a personal plan. One plan used by a whole group may break the provider's terms and get
+the plan blocked. KeyConnect shows this warning before every group subscription login and starts the login only after
+the admin confirms it. Allow it only when your company's agreement with the provider covers shared use. Subscription
+logins are never shared with all groups; only API keys are.
+
 ### Prompt caching
 
 Providers bill a cached prompt prefix at a fraction of the normal input price (Anthropic: a tenth). KeyConnect keeps

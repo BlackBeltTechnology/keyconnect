@@ -21,7 +21,7 @@ shared provider, the 429 carries `Retry-After` with the time the group's oldest 
 
 ### The group's spare tokens
 
-The group's spare tokens are the accounts that other members share with the group. Each person gets an equal split of what is available. Within the spare tokens, KeyConnect picks the account to use by the group's spare order.
+The group's spare tokens are the accounts that other members share with the group, plus the group's own group accounts (a team key or subscription that a group admin connected for everyone in the group). Each person gets an equal split of what is available. Within the spare tokens, KeyConnect picks the account to use by the group's spare order.
 
 The default spare order is: the account whose window resets first, then the account with the most room left.
 

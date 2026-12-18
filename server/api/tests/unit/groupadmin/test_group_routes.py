@@ -382,3 +382,32 @@ async def test_sixty_first_other_write_is_rate_limited(client, ga):
         ).status_code == 200
     r = await client.post("/api/web/group/lookup", json={"email": "x@example.com"}, headers=h)
     assert r.status_code == 429 and r.headers["retry-after"]
+
+
+async def test_audit_tried_first_reads_as_the_shared_sentence(client, ga):
+    """Audit words come from the shared `spare_order.sentence` (the plugin's Groups page says the same)."""
+    h = ga.as_user("ana")
+    st = (await client.get("/api/web/group", headers=h)).json()
+    pinned = [{"key": "owner", "rank": ["ben"]}, *st["default_order"]]
+    r = await client.put("/api/web/group/settings", json={"token": st["token"], "spareOrder": pinned}, headers=h)
+    assert r.status_code == 200, r.text
+    rows = (await client.get("/api/web/group/audit", headers=h)).json()
+    assert rows[0]["after"] == "Ben first, then expiring tokens first"
+
+
+async def test_preview_validates_with_the_shared_order_check(client, ga):
+    """The preview refuses an order the group may not use, with `identity.rules.validate_order`'s reason."""
+    h = ga.as_user("ana")
+    body = {"user_id": "ben", "model": "anthropic/claude-sonnet-4-5", "spareOrder": [{"key": "reset", "dir": "up"}]}
+    r = await client.post("/api/web/group/preview", json=body, headers=h)
+    assert r.status_code == 400 and "needs dir asc or desc" in r.json()["error"]["message"]
+
+
+async def test_refused_rows_are_capped_per_user(client, ga, db):
+    """Security review 3.3: a member hammering group-admin routes gets 403 every time, but at most 30 refused rows an
+    hour reach the audit log (no audit flooding)."""
+    h = ga.as_user("bob")
+    for _ in range(35):
+        assert (await client.get("/api/web/group/members", headers=h)).status_code == 403
+    refused = [a for a in await _audit(db) if (a.after or {}).get("outcome") == "refused" and a.actor == "bob"]
+    assert len(refused) == 30

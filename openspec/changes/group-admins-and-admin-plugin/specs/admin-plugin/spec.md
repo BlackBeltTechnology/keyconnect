@@ -374,6 +374,14 @@ table SHALL be used for every list page in the plugin.
 - **WHEN** group admin Ana tries to revoke an invite link of "design"
 - **THEN** the audit log lists "Invite link revoke" by Ana with outcome "Refused"
 
+### Requirement: Refused attempts are capped in the audit log
+Refused group-admin attempts SHALL be written to the audit log at most 30 times per person per hour; later attempts
+SHALL still be refused, without a row.
+
+#### Scenario: Refused attempts do not flood the log
+- **WHEN** member Bob calls group-admin routes 35 times within an hour
+- **THEN** every call answers 403 and the audit log lists 30 refused attempts by Bob
+
 ### Requirement: Plugin values are shown as text
 The plugin SHALL render every value from the server (names, error codes, audit values, request details) as text,
 never as HTML.
