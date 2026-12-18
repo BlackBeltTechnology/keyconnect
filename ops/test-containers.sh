@@ -3,6 +3,7 @@
 # Usage: ops/test-containers.sh            list (exit 1 if any exist)
 #        ops/test-containers.sh --clean    remove those whose owner is gone (a dead or aborted run)
 #        ops/test-containers.sh --clean --all   remove all of them, even of a run still going
+# --clean also runs ops/docker-clean.sh (unused slot images, build cache, dangling images, anonymous volumes).
 # Compose stacks (ops/test-stack.sh) are not labelled; they are listed for information only.
 set -eu
 clean=0 all=0
@@ -29,5 +30,5 @@ else
 fi
 stacks=$(docker compose ls -q 2>/dev/null | grep '^keyconnect' || true)
 [ -n "$stacks" ] && echo "compose stacks (not touched): $(echo $stacks)"
-[ "$clean" = 1 ] && exit 0
+[ "$clean" = 1 ] && { "$(dirname "$0")/docker-clean.sh"; exit 0; }
 [ -z "$ids" ]
