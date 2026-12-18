@@ -171,7 +171,7 @@ async def rename(deps: Deps, user_id: "str | scope.Actor", account_id: uuid.UUID
             session,
             actor=user_id,
             action="account.rename",
-            source="app",
+            source=who.source,
             object_type="account",
             object_id=str(a.id),
             group_id=a.group_id,

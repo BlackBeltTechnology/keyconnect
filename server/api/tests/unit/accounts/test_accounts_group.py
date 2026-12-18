@@ -8,10 +8,11 @@ import uuid
 import httpx
 import pytest
 from kc_people import person
-from keyconnect_api.accounts import refresh, service, store
+from keyconnect_api.accounts import groupaccounts, refresh, scope, service, store
 from keyconnect_api.app import create_app
 from keyconnect_api.auth import Principal, app_principal, web_csrf, web_principal
 from keyconnect_api.db.models import Account, AppEventRow, AuditEvent, Role
+from keyconnect_api.errors import KeyConnectError
 from keyconnect_plugin.events import AppEventType
 from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
@@ -158,3 +159,104 @@ async def test_expiry_ladder_goes_to_every_admin_of_the_group(deps):
             await s.execute(select(AppEventRow.user_id).where(AppEventRow.type == AppEventType.LOGIN_NEEDED))
         ).scalars()
         assert sorted(rows) == ["ben", "kenji"]
+
+
+# ------------------------------------------------------------------ groupaccounts: the service under the admin routes
+WEB_BEN = scope.Actor("ben", group_admin_of="g-platform", source="web (group admin)")
+WEB_KENJI = scope.Actor("kenji", group_admin_of="g-platform", source="web (group admin)")
+WEB_ANA = scope.Actor("ana", group_admin_of="g-data", source="web (group admin)")
+MEMBER = scope.Actor("priya")
+
+
+@pytest.fixture
+def wired(deps):
+    service.set_deps(deps)  # the read models use the service's clock
+    yield deps
+    service.set_deps(None)
+
+
+async def _roles(deps):
+    async with deps.sessions() as s, s.begin():
+        await person(s, "kenji", "g-platform", group_admin=True)
+        s.add(Role(user_id="ben", role="keyconnect-group-admin", group_id="g-platform", granted_by="test"))
+
+
+async def test_service_add_list_update_delete(wired, deps, fake_litellm):
+    await _roles(deps)
+    row = await groupaccounts.add_api_key(deps, WEB_BEN, "g-platform", "deepseek", {"api_key": "sk-t"}, 40, "Team key")
+    aid = row["id"]
+    assert (row["label"], row["limit_pct"], row["managed_by"]["user_id"]) == ("Team key", 100, "ben")
+    for who, code in ((MEMBER, 403), (WEB_ANA, 403)):
+        with pytest.raises(KeyConnectError) as e:
+            await groupaccounts.add_api_key(deps, who, "g-platform", "deepseek", {"api_key": "sk-x"}, 40)
+        assert e.value.status == code
+    async with deps.sessions() as s:
+        assert [r["id"] for r in await groupaccounts.list_for_group(s, WEB_KENJI, "g-platform")] == [aid]
+        with pytest.raises(KeyConnectError):
+            await groupaccounts.list_for_group(s, MEMBER, "g-platform")
+    row = await groupaccounts.update(deps, WEB_KENJI, aid, label="Shared", limit_pct=60, paused=True)
+    assert (row["label"], row["limit_pct"], row["status"]) == ("Shared", 60, "paused")
+    h = await deps.redis.hgetall(keys.account(account_id=str(aid)))
+    assert (h["status"], h["limit_pct"]) == ("paused", "60")
+    assert next(iter(fake_litellm.deployments.values()))["model_info"]["kc_status"] == "paused"
+    assert (await groupaccounts.update(deps, WEB_BEN, aid, paused=False))["status"] == "active"
+    with pytest.raises(KeyConnectError) as e:
+        await groupaccounts.update(deps, WEB_BEN, aid, limit_pct=73)
+    assert e.value.status == 400
+    with pytest.raises(KeyConnectError) as e:
+        await groupaccounts.update(deps, WEB_ANA, aid, paused=True)
+    assert e.value.status == 403
+    async with deps.sessions() as s:
+        rows = (await s.execute(select(AuditEvent).where(AuditEvent.object_id == str(aid)))).scalars().all()
+        acts = {(r.action, r.actor, r.source) for r in rows}
+    assert ("account.connect", "ben", "web (group admin)") in acts
+    assert {("account.limit", "kenji"), ("account.pause", "kenji"), ("account.resume", "ben")} <= {
+        (a, b) for a, b, _ in acts
+    }
+    await groupaccounts.delete(deps, WEB_BEN, aid)
+    async with deps.sessions() as s:
+        assert await groupaccounts.list_for_group(s, WEB_BEN, "g-platform") == []
+
+
+async def test_service_refuses_personal_accounts(wired, deps):
+    await _roles(deps)
+    r = await groupaccounts.add_api_key(deps, WEB_BEN, "g-platform", "deepseek", {"api_key": "sk-t"}, 40)
+    from keyconnect_api.accounts import logins
+
+    mine = await logins.connect_api_key(deps, "priya", "g-platform", "deepseek", {"api_key": "sk-p"}, 40, None)
+    for call in (
+        groupaccounts.update(deps, WEB_BEN, mine.id, label="x"),
+        groupaccounts.delete(deps, WEB_BEN, mine.id),
+        groupaccounts.relogin(deps, WEB_BEN, mine.id),
+    ):
+        with pytest.raises(KeyConnectError) as e:
+            await call
+        assert e.value.status == 404
+    assert r["managed_by"]["user_id"] == "ben"
+
+
+async def test_service_logins_new_and_again(wired, deps, fake_oauth):
+    """Browser login with the pasted address; status bound to the admin who started it; re-login by another admin of
+    the group clears "needs sign-in" for all."""
+    await _roles(deps)
+    st = await groupaccounts.start_login(deps, WEB_BEN, "g-platform", "claude", label="Team Claude")
+    assert st.kind == "browser" and st.authorize_url
+    with pytest.raises(KeyConnectError):
+        await groupaccounts.login_status(deps, WEB_KENJI, st.login_id)  # not Kenji's login: 404
+    url = fake_oauth.approve(st.authorize_url, "team-1")
+    done = await groupaccounts.login_redirect(deps, WEB_BEN, st.login_id, url)
+    assert done.status == "done"
+    aid = done.account_id
+    async with deps.sessions() as s, s.begin():
+        a = await s.get(Account, aid)
+        assert (a.owner_id, a.managed_by, a.label) == (None, "ben", "Team Claude")
+        a.status = "needs_login"
+    with pytest.raises(KeyConnectError) as e:
+        await groupaccounts.relogin(deps, WEB_ANA, aid)
+    assert e.value.status == 403
+    again = await groupaccounts.relogin(deps, WEB_KENJI, aid)
+    assert (await groupaccounts.login_status(deps, WEB_KENJI, again.login_id)).status == "pending"
+    url = fake_oauth.approve(again.authorize_url, "team-1")
+    assert (await groupaccounts.login_redirect(deps, WEB_KENJI, again.login_id, url)).status == "done"
+    async with deps.sessions() as s:
+        assert (await s.get(Account, aid)).status == "active"

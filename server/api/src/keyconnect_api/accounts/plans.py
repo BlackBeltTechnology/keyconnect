@@ -94,7 +94,7 @@ async def set_fee(deps: Deps, user_id: "str | scope.Actor", account_id: uuid.UUI
             session,
             actor=user_id,
             action="account.fee",
-            source="app",
+            source=who.source,
             object_type="account",
             object_id=str(a.id),
             group_id=a.group_id,

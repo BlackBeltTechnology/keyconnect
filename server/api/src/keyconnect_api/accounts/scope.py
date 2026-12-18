@@ -24,11 +24,12 @@ class Actor:
     user_id: str
     is_admin: bool = False  # realm admin (`keyconnect-admin`)
     group_admin_of: str | None = None  # `keyconnect-group-admin` of this (home) group
+    source: str = "app"  # audit source: "app", "web (group admin)", "plugin"
 
     @classmethod
-    def of(cls, who: Any) -> "Actor":
+    def of(cls, who: Any, source: str = "app") -> "Actor":
         """From an `auth.Principal` (roles resolved from KeyConnect's records on every request)."""
-        return cls(who.user_id, bool(who.is_admin), who.group_admin_of)
+        return cls(who.user_id, bool(who.is_admin), who.group_admin_of, source)
 
 
 def actor(who: "Actor | str") -> Actor:
