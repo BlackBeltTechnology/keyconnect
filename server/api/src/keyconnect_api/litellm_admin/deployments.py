@@ -5,9 +5,11 @@ foreign deployments). Desired state is the `accounts` row (+ credential expiry);
 - `kc_*` drift is put back (one `/model/update`, audited), except `kc_status` of an admin-disabled account.
 - Live `kc_status: paused` that KeyConnect did not write last = admin disable (`admin_disabled`, paused by
   admin); `active` again on an admin-disabled account = admin re-enable.
-- Missing deployment after KeyConnect's last successful write = admin delete (`removed`, `admin_removed`,
-  `sharing.account_gone`, owner notified); last write failed (creation 500) = recreated. More than 20 % of
-  KeyConnect's deployments missing at once = restore/crash: all recreated, operator alert, none removed.
+- Missing deployment after KeyConnect's last successful write = deleted outside KeyConnect: never a disconnect
+  (never-sign-users-out D7). Recreated and paused by an admin (`admin_disabled`, audited
+  `account.admin_delete_paused`, owner notified); the login stays alive. Last write failed (creation 500) =
+  recreated. More than 20 % of KeyConnect's deployments missing at once = restore/crash: all recreated unchanged,
+  operator alert.
 - Deployments without a KeyConnect account are foreign: `kc_status: disabled` once, audited, alerted (the
   strategy routes only to accounts in redis-kc, so they get no traffic).
 A `/model/info` failure raises before any change (caller logs it).
@@ -44,7 +46,7 @@ class DeploymentReport:
     restored: list[str] = field(default_factory=list)
     admin_disabled: list[str] = field(default_factory=list)
     admin_enabled: list[str] = field(default_factory=list)
-    removed: list[str] = field(default_factory=list)
+    paused: list[str] = field(default_factory=list)
     recreated: list[str] = field(default_factory=list)
     foreign: list[str] = field(default_factory=list)
 
@@ -140,21 +142,22 @@ async def _restore(session: AsyncSession, ll: LiteLLM, a: Account, live: dict[st
     return True
 
 
-async def _remove(session: AsyncSession, a: Account) -> None:
-    a.status, a.admin_removed, a.paused_by = "removed", True, None
+async def _pause_missing(session: AsyncSession, a: Account) -> None:
+    """Deleted outside KeyConnect (an admin in LiteLLM, or a partial LiteLLM restore): paused by an admin, never
+    removed, so the owner keeps the login; only the owner, a group admin or a realm admin disconnects."""
+    before = {"status": a.status, "admin_disabled": a.admin_disabled}
+    a.admin_disabled, a.status, a.paused_by = True, "paused", "admin"
     audit.record(
         session,
         actor="unknown admin (LiteLLM admin site)",
-        action="account.admin_remove",
+        action="account.admin_delete_paused",
         source="reconcile",
         object_type="account",
         object_id=str(a.id),
         group_id=a.group_id,
-        after={"status": "removed", "admin_removed": True},
+        before=before,
+        after={"status": a.status, "admin_disabled": True},
     )
-    gone = tenancy._frozen("sharing", "account_gone")
-    if gone is not None:
-        await gone(session, a.id, "account_removed")
     await _notify_status(session, a)
 
 
@@ -240,9 +243,11 @@ async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRin
         log.error("%d of %d KeyConnect deployments vanished: recreating", len(deleted), len(ours))
         retry, deleted = retry + deleted, []
     for a in deleted:
-        await _remove(session, a)
-        touched.append(a.id)
-        report.removed.append(str(a.id))
+        if not a.admin_disabled:  # an earlier pass paused it and could not recreate it: only retry the creation
+            await _pause_missing(session, a)
+            touched.append(a.id)
+            report.paused.append(str(a.id))
+        retry.append(a)
     if retry:
         ring = ring or _ring()
         for a in retry:

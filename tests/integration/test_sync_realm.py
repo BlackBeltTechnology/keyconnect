@@ -61,6 +61,8 @@ def test_realm_session_values(kc):
     assert realm["ssoSessionMaxLifespanRememberMe"] == 30 * 86400
     assert realm["revokeRefreshToken"] is True
     assert realm["rememberMe"] is True
+    assert realm["offlineSessionIdleTimeout"] == 90 * 86400  # never-sign-users-out D5
+    assert realm["offlineSessionMaxLifespanEnabled"] is False
 
 
 def test_realm_password_policy_is_enforced(kc):
