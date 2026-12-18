@@ -5,7 +5,7 @@ Project documentation, built as a site with MkDocs Material (`/mkdocs.yml`; `uv 
 | File | Purpose |
 |---|---|
 | `_hooks.py` | MkDocs hook: `on_page_markdown` rewrites `../server|ops|client|tests|openspec|mockups/...` links to GitHub blob URLs in the built site only. See change: group-admins-and-admin-plugin. |
-| `admins/` | Admin guide: `index.md` (open the LiteLLM admin site, switcher, common tasks), `plugin.md` (every plugin page with screenshots), `litellm.md` (who owns what, AI Gateway behaviour, reconcile, LiteLLM docs links). See change: group-admins-and-admin-plugin. |
+| `admins/` | Admin guide: `index.md` (open the LiteLLM admin site, switcher, common tasks), `plugin.md` (every plugin page with screenshots; Models: sections, search, drawer, connection settings, write-only headers), `litellm.md` (who owns what, AI Gateway behaviour, reconcile, LiteLLM docs links). See change: group-admins-and-admin-plugin. |
 | `architecture.md` | Components and data flow, work packages and file ownership, shared-file rules, frozen contracts (Postgres, redis-kc ledger, events, HTTP surface, settings), LiteLLM internal touchpoints, wave-0 decisions. |
 | `assets/screens/` | Docs screenshots (PNG, 1440 wide), taken from the approved mock in `mockups/admin-surfaces` inside LiteLLM 1.109.1; refresh from the built UI (task 6.11). `group-accounts.png` from the built web client (`tests/e2e/pages.visual.spec.ts` baseline, stream F). |
 | `build-log/` | Per-WP builder hand-off logs (done ids, next tasks, decisions, requests). |

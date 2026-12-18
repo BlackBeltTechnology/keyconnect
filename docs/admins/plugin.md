@@ -84,20 +84,59 @@ every group and for both admin types; it saves as soon as you pick it, and links
 
 ### Models
 
-The models people can call, with their context size and the groups that can use each. A group can use a model when one
+The models people can call, in one section per maker (Anthropic, OpenAI, Google and so on). Each section header shows
+how many models it holds, the groups that can use them and the routes that serve them. A group can use a model when one
 of its active accounts serves it. Connect or pause accounts to change that.
 
 ![Models](../assets/screens/plugin-models.png){ loading=lazy }
 
+A row shows the model, its short names, context size, maximum output, price per 1M tokens (in / out) and groups. Under
+the title, one line says where the price and limit data came from, when it was last updated and how many models it lists.
+
+**Many models.** With more than 30 models every section starts closed. Use **Search** (model id or short name), the
+**Provider** and **Group** filters, or **Expand all**. A search or filter opens the sections with matches and hides the
+others, and the count reads "Showing N of M models". A dated version such as `claude-haiku-4-5-20251001` folds under
+its alias as "1 dated version".
+
 **Short names** are alternative names for a model, for example `opus`. To add one:
 
-1. Enter the short name and choose the model it points to.
-2. Select **Add**.
+1. Select **Add short name** (or open a model and select it there, with the model already chosen).
+2. Enter the short name and choose the model it points to.
+3. Select **Add**.
 
-To remove a short name, select **Remove** next to it. A short name can only point to a model of the same provider. The
-page refuses a change that would switch provider.
+The **Short names** tab lists them all; select **Remove** to delete one. A short name can only point to a model of the
+same provider, and a word that is already a short name or a model name is refused.
 
-The page also shows where the price and limit data came from and when it was last updated.
+#### Model drawer
+
+Select a model to see its short names, context size, maximum output, price per 1M tokens (input, output and cache
+read), what it can do (vision, tools, reasoning, prompt caching, PDF input), its dated versions, and the routes that
+serve it with their account count, groups and address. It shows no key, owner email or internal id.
+
+#### Connection settings
+
+In the drawer, **Change for this model** sets two timeouts:
+
+- **Whole answer**: 30 to 600 seconds.
+- **First byte**: 10 to 600 seconds, at most the whole-answer timeout. It also limits the gap between two parts of a
+  streamed answer.
+
+Leave a field empty to use the route's value, then the gateway default (600 s and 120 s). The drawer shows where each
+value comes from. A model's dated versions use its values. A request's own timeout is ignored: only these settings
+count. Select **Route settings** on a route to set the same timeouts for every model served through it, and, on a route
+that uses an API key, up to 10 extra headers. A model's value wins over its route's.
+
+Extra header values are write-only. They are stored encrypted and never shown again: the drawer lists the name with
+"Set, hidden", **Replace** and **Remove**, and the audit log lists names only. KeyConnect refuses names that carry
+credentials (`Authorization`, `X-Api-Key`, cookies), transport headers, and headers KeyConnect or LiteLLM sets itself
+(`Anthropic-Beta`, `User-Agent`, `X-LiteLLM-*`). Subscription sign-ins (Claude, ChatGPT and the like) send only what the
+provider's own app sends, so their route has no header field.
+
+Saved route settings are written into each of the route's accounts in LiteLLM. If someone changes them on LiteLLM's own
+page, KeyConnect puts them back and records it in the audit log.
+
+**Set by KeyConnect, not editable here:** keys and endpoint, retries, message and thinking handling, rate limits and
+order, and prices. Each has one sentence in the drawer saying why. Every change on this page is audited.
 
 ---
 
