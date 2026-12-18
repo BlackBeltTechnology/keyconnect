@@ -66,7 +66,9 @@ async def test_send_with_starttls_and_auth(monkeypatch):
 async def test_send_plain_without_starttls(monkeypatch):
     monkeypatch.setattr(mail.smtplib, "SMTP", FakeSMTP)
     s = _s(
-        KEYCLOAK_SMTP_HOST="mailpit", KEYCLOAK_SMTP_PORT="1025", KEYCLOAK_SMTP_FROM="kc@example.com",
+        KEYCLOAK_SMTP_HOST="mailpit",
+        KEYCLOAK_SMTP_PORT="1025",
+        KEYCLOAK_SMTP_FROM="kc@example.com",
         KEYCLOAK_SMTP_STARTTLS="false",
     )
     assert await mail.send(s, "lea@example.com", "S", "B") is True
