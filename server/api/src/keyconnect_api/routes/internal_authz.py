@@ -17,7 +17,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from .. import audit, auth
-from ..db.models import GateAccessLog
+from ..db.models import GateAccessLog, User
 from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden, unavailable
 from ..litellm_admin import seats
 from ..security import gate, runtime, sessions
@@ -54,6 +54,11 @@ async def authz(request: Request) -> Response:
                 await sessions.revoke(rt, db, row)
                 await db.commit()
                 raise forbidden("Admin sites are for KeyConnect admins only")
+            if not gate.second_factor(row.acr):  # level-1 session: only while the recorded second check is in period
+                user = await db.get(User, who.user_id)
+                if not gate.within_period(s, user.second_check_at if user else None, await rt.now()):
+                    login = f"{gate.admin_origin(s, host)}/api/web/auth/gate/login?rd={quote(uri, safe='')}"
+                    return RedirectResponse(login, 302)
             if host == s.admin_hosts[0] and not await seats.seated(db, who.user_id):
                 log.warning("admin %s refused on %s: LiteLLM admin seats are full", who.user_id, host)
                 raise KeyConnectError(403, Code.ADMIN_SEATS_FULL, "LiteLLM admin seats are full")

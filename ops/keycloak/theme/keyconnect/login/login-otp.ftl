@@ -1,6 +1,6 @@
 <#-- Second step (mockups/web #/keycloak, OTP step): "Verification code", 6 digits (spaces allowed, login.js strips them).
      A malformed code never reaches Keycloak (login.js shows "Enter the 6-digit code."); Keycloak's own errors land in
-     the same field message. "Use a security key" is Keycloak's try-another-way. -->
+     the same field message. "Use a passkey" is Keycloak's try-another-way (passkey or security key). -->
 <#import "template.ftl" as layout>
 <#assign failed = messagesPerField.existsError('totp')>
 <@layout.registrationLayout displayMessage=!failed showUser=false anotherWayInline=true; section>

@@ -45,9 +45,11 @@ def authz_headers(host=GW, uri="/ui", method="GET", sid=None):
 
 
 async def test_gate_login_requests_second_factor_and_recent_sign_in(ws, client):
+    """A browser the gate does not know asks for one check (level 1); the callback steps up to level 2 when the
+    admin's recorded second check is due (8.3, test_websec_second_check.py)."""
     r = await client.get("/api/web/auth/gate/login", params={"rd": "/ui"}, headers={"host": GW})
     q = {k: v[0] for k, v in parse_qs(urlparse(r.headers["location"]).query).items()}
-    assert q["client_id"] == "kc-gate" and q["max_age"] == "43200" and q["acr_values"] == "mfa"
+    assert q["client_id"] == "kc-gate" and q["max_age"] == "43200" and q["acr_values"] == "pwd"
     assert q["redirect_uri"] == f"https://{GW}/api/web/auth/gate/callback"
     assert (await client.get("/api/web/auth/gate/login", headers={"host": "kc.test"})).status_code == 404
 
