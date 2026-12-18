@@ -4,20 +4,23 @@
 import { admin, type Api } from "./keycloak-admin";
 import { expect, signInAs, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
-import { place } from "./membership";
+import { forget, place } from "./membership";
 
 const PASSWORD = "people-e2e-password";
 
 async function member(api: Api, username: string, firstName: string): Promise<void> {
   const found = await (await api("GET", `/${REALM}/users?exact=true&username=${username}`)).json();
-  for (const u of found) await api("DELETE", `/${REALM}/users/${u.id}`);
+  for (const u of found) {
+    forget(u.id); // the earlier run's record leaves the group with the account
+    await api("DELETE", `/${REALM}/users/${u.id}`);
+  }
   const res = await api("POST", `/${REALM}/users`, {
     username, email: `${username}@example.com`, firstName, lastName: "People", enabled: true, emailVerified: true,
     credentials: [{ type: "password", value: PASSWORD, temporary: false }],
   });
   if (res.status !== 201) throw new Error(`create user ${username}: ${res.status} ${await res.text()}`);
   const [u] = await (await api("GET", `/${REALM}/users?exact=true&username=${username}`)).json();
-  place(u.id, GROUP);
+  place(u.id, GROUP, `${firstName} People`, `${username}@example.com`);
 }
 
 test.describe.configure({ mode: "serial" });

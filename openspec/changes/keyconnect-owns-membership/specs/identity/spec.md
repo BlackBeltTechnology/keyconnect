@@ -81,7 +81,7 @@ Each member SHALL have at most one home group, which is the member's tenant (mem
 - **THEN** their routes answer as for a member of "platform" only, and "data" is ask-only
 
 ### Requirement: A user without a home group loses shared state
-When a user's home group is removed or deleted, or the user is suspended, KeyConnect SHALL suspend the user's API keys, pause the user's own accounts and notify the user as their owner, end gifts the user gave and received, close the user's open asks and clear the user's queue and pins. This SHALL apply to members and admins alike. An admin without a home group SHALL still use KPI scope "all", while "me", "group" and other group-scoped routes SHALL answer 403. When a user only loses an ask-only group, only the gifts and asks between them and that group's members SHALL end.
+When a user's home group is removed or deleted, or the user is suspended, KeyConnect SHALL suspend the user's API keys, pause the user's own accounts and notify the user as their owner, end gifts the user gave and received, close the user's open asks and clear the user's queue and pins. This SHALL apply to members and admins alike. An admin without a home group SHALL still use KPI scope "all"; KPI scopes "me" and "group" SHALL return no data ("You have no group", usage-kpis "Admin without a group") and other group-scoped routes SHALL answer 403. When a user only loses an ask-only group, only the gifts and asks between them and that group's members SHALL end.
 
 #### Scenario: User removed from every group
 - **WHEN** a realm admin removes Ana's home group "platform"
@@ -95,7 +95,7 @@ When a user's home group is removed or deleted, or the user is suspended, KeyCon
 
 #### Scenario: Admin in two groups reads metrics
 - **WHEN** an admin without a home group requests usage with scope "group" and then with scope "all"
-- **THEN** scope "group" answers 403
+- **THEN** scope "group" returns no data ("You have no group") and creating an API key answers 403
 - **AND** scope "all" returns usage for every group
 
 #### Scenario: Ask-only group removed
