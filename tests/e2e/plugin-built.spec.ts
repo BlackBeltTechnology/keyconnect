@@ -3,7 +3,7 @@
 // invite link maximum, Groups writes and the quiet-page rules (admin-plugin; tasks 6.3, 6.15, 8.4, 8.7, 8.8, 8.10,
 // 8.12, 8.13). The stack L3 (plugin.spec.ts) drives the same pages through the real LiteLLM and keyconnect-api.
 import { expect, test, type Page } from "@playwright/test";
-import { expectDanger, expectQuietDrawerEdit, invariants } from "./admin-invariants";
+import { expectDanger, expectQuietDrawerEdit, expectSavebarClear, invariants } from "./admin-invariants";
 import { fakePlugin, openPlugin, ORIGIN, story } from "./plugin-fake";
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
@@ -146,6 +146,12 @@ test.describe("Groups", () => {
     await page.getByRole("button", { name: "Save and clamp" }).click();
     await expect(page.locator(".savebar")).toHaveCount(0);
     expect(s.calls.at(-1)!.path).toBe("/groups/g-platform/rules");
+  });
+
+  test("the Unsaved changes bar never hides the content under it (375/768/1440)", async ({ page }) => {
+    await fakePlugin(page);
+    await expectSavebarClear(page, () => openPlugin(page), () => page.locator(".chips .chip-toggle").last().click(),
+      ".chips", ".settings > section:last-child li");
   });
 
   test("spare tokens switch: on by default, turning it off confirms that queues end with them (9.2)", async ({ page }) => {

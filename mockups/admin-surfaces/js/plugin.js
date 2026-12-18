@@ -4,7 +4,7 @@
 import { html } from "./lib/html.js";
 import { duration } from "./lib/format.js";
 import { icon, button, badge, quiet, panel, table, field, select, input, modal, drawer, kv, avatar, alert, emptyState } from "./components/ui.js";
-import { mount, render, openOverlay, closeOverlay, toast } from "./kit.js";
+import { mount, render, openOverlay, refreshOverlay, closeOverlay, toast } from "./kit.js";
 import { ACCOUNTS, AUDIT, GROUPS, PEOPLE, PROVIDERS, RULES, REALM_DEFAULT_ORDER, person } from "./data.js";
 import { KEY_INFO, ALL_KEYS, binding } from "./rank.js";
 import { windowsCell, accountStatus } from "./views.js";
@@ -18,6 +18,7 @@ const S = {
   auth: { state: window.parent === window ? "standalone" : "waiting" },
   pool: { group: "all", provider: "all", status: "all" },
   grp: { sel: "platform", draft: null },
+  caps: {}, // per shared account: draft caps while unsaved (8.2a mock)
   audit: { group: "all", source: "all", q: "", when: "all", outcome: "all" },
 };
 // First run (mock: ?first): a fresh install, only the first realm admin, no group, no accounts yet.
@@ -116,12 +117,40 @@ function poolPage() {
 }
 
 const sharedBody = (a) => html`${kv([["Status", accountStatus(a)], ["Key", `ends ${a.keyEnd}, stored encrypted`], ["Price", `$${a.price.in.toFixed(2)} in, $${a.price.out.toFixed(2)} out per 1M tokens`], ["Weekly budget", `$${a.budget}, $${a.spent7d.toFixed(2)} spent`], ["Tried", "after own accounts and the group's spare tokens"]])}
-  <h3 class="text-sm">Each group's cap this week</h3>
-  ${table({ caption: "Group caps", columns: [
-    { label: "Group", render: (g) => g },
-    { label: "Cap", align: "right", render: (g) => html`<span class="tnum">${a.groupCap[g]}% · $${((a.budget * a.groupCap[g]) / 100).toFixed(0)}</span>` },
-    { label: "Spent", align: "right", render: (g) => html`<span class="tnum">$${a.groupSpent[g].toFixed(2)}</span>` },
-  ], rows: Object.keys(a.groupCap) })}`;
+  ${capEditor(a)}`;
+// Per-group cap editor (task 8.2a, design D18): mocked for the user's approval, built in a later change. A cap is a share
+// of the weekly budget; none saved = the even split. A cap can't go below what the group spent this week.
+const money = (v) => `$${Number.isInteger(+v.toFixed(2)) ? v.toFixed(0) : v.toFixed(2)}`;
+const evenCaps = () => Object.fromEntries(GROUPS.map((g) => [g.name, String(Math.floor(10000 / GROUPS.length) / 100)]));
+const savedCaps = (a) => (a.groupCap ? Object.fromEntries(Object.entries(a.groupCap).map(([g, v]) => [g, String(v)])) : evenCaps());
+const capDraft = (a) => S.caps[a.id] || savedCaps(a);
+const capMin = (a, g) => Math.ceil(((a.groupSpent[g] || 0) / a.budget) * 100);
+const capErr = (a, g, v) => {
+  const n = Number(v), min = capMin(a, g);
+  if (v === "" || !Number.isFinite(n) || n < 0 || n > 100) return "Enter a percent from 0 to 100.";
+  return n < min ? `${g} has spent ${money(a.groupSpent[g])} this week, so its cap can't go below ${min}% (${money((a.budget * min) / 100)}).` : "";
+};
+const sameCaps = (x, y) => Object.keys(x).every((g) => Number(x[g]) === Number(y[g]));
+function capEditor(a) {
+  const d = capDraft(a), even = evenCaps(), isEven = sameCaps(d, even), dirty = !sameCaps(d, savedCaps(a));
+  const errs = Object.fromEntries(Object.keys(d).map((g) => [g, capErr(a, g, d[g])]));
+  const capCell = (g) => html`<div class="cap-cell"><span class="row cap-in"><input class="input tnum cap-input" id="cap-${g}" type="text" inputmode="decimal" autocomplete="off" value="${d[g]}"
+      aria-label="${g}'s weekly cap, percent of the budget" data-input="capInput" data-id="${a.id}" data-g="${g}" ${errs[g] ? html`aria-invalid="true" aria-describedby="cap-${g}-err"` : ""}><span class="muted">%</span>
+      <span class="muted text-sm tnum">${errs[g] ? "" : `${money((a.budget * Number(d[g])) / 100)} a week`}</span></span>
+    ${errs[g] ? html`<span class="error-text" id="cap-${g}-err">${icon("alert-circle", "icon-sm")}${errs[g]}</span>` : ""}</div>`;
+  return html`<section class="stack" aria-labelledby="h-caps"><h3 id="h-caps" class="text-sm">Each group's cap this week</h3>
+    <div class="cap-head"><p class="muted text-sm">${isEven ? `Even split: each group may use ${even[GROUPS[0].name]}% (${money((a.budget * Number(even[GROUPS[0].name])) / 100)}) a week.` : "Custom caps. Each is a share of the weekly budget."}
+      Caps may add up to more than 100%; all groups together still stop at ${money(a.budget)} a week.</p>
+      ${isEven ? "" : button({ label: "Reset to even split", title: "Every group gets the same share again", size: "sm", variant: "ghost", action: "capEven", attrs: `data-id="${a.id}"` })}</div>
+    ${table({ caption: "Group caps", columns: [
+      { label: "Group", render: (g) => g },
+      { label: "Cap a week", render: capCell },
+      { label: "Spent this week", align: "right", render: (g) => html`<span class="tnum">${money(a.groupSpent[g] || 0)}</span>` },
+    ], rows: Object.keys(d) })}
+    ${dirty ? html`<div class="savebar" role="region" aria-label="Unsaved changes"><span class="dirty">${icon("alert-circle", "icon-sm")}Unsaved changes to the group caps</span>
+      <div class="row">${button({ label: "Discard", variant: "ghost", action: "capDiscard", attrs: `data-id="${a.id}"` })}${button({ label: "Save", variant: "primary", action: "capSave", disabled: Object.values(errs).some(Boolean), attrs: `data-id="${a.id}"` })}</div></div>` : ""}
+  </section>`;
+}
 const detailDrawer = (a) => () => drawer({ title: a.name, sub: a.shared ? `${PROVIDERS[a.provider].name} · ${a.tier} · shared with all groups` : `${PROVIDERS[a.provider].name} · ${a.tier} · ${person(a.owner).name} · ${a.group}`, body: a.shared ? sharedBody(a) : html`
   ${kv([["Status", accountStatus(a)], ["Plan", a.plan.replace("_", " ")], ["Sharing", a.sharing ? "Group may use it" : "Owner only"], ["Others stop at", a.limit == null ? "on / off" : `${a.limit}%`],
     ["Give away what I won't use", a.leftovers ? "On" : "Off"], ["Limit that runs out first", binding(a).resetIn == null ? "none" : `${binding(a).name}, resets in ${duration(binding(a).resetIn)}`], ["Ongoing conversations", a.pins], ["Requests running now", a.inflight]])}
@@ -257,7 +286,16 @@ mount(view, {
     const to = el.dataset.focus && document.getElementById(el.dataset.focus);
     if (to) { to.scrollIntoView({ block: "start" }); to.setAttribute("tabindex", "-1"); to.focus({ preventScroll: true }); } else document.getElementById("main")?.scrollTo(0, 0); },
   poolFilter: (el) => { S.pool[el.dataset.key] = el.value; render(); },
-  poolDetail: (el) => openOverlay(detailDrawer(acct(el))),
+  poolDetail: (el) => { delete S.caps[el.dataset.id]; openOverlay(detailDrawer(acct(el))); },
+  capInput: (el) => { const a = acct(el); S.caps[a.id] = { ...capDraft(a), [el.dataset.g]: el.value }; refreshOverlay(detailDrawer(a)); },
+  capEven: (el) => { const a = acct(el); S.caps[a.id] = evenCaps(); refreshOverlay(detailDrawer(a)); },
+  capDiscard: (el) => { delete S.caps[el.dataset.id]; refreshOverlay(detailDrawer(acct(el))); },
+  capSave: (el) => {
+    const a = acct(el), d = capDraft(a), even = sameCaps(d, evenCaps());
+    const words = (c) => (c ? Object.entries(c).map(([g, v]) => `${g} ${v}%`).join(", ") : "even split");
+    const after = even ? null : Object.fromEntries(Object.entries(d).map(([g, v]) => [g, Number(v)]));
+    audit("Shared caps changed", a.name, words(a.groupCap), words(after), "realm");
+    a.groupCap = after; delete S.caps[a.id]; refreshOverlay(detailDrawer(a)); },
   pause: (el) => { const a = acct(el); openOverlay(() => modal({ title: `Pause ${a.name}?`, body: html`<p>KeyConnect stops routing to ${person(a.owner).name}'s ${a.name} at once, for everyone including ${person(a.owner).name}. The owner sees "Paused by an admin". Active gifts on it are skipped, not ended.</p>`,
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Pause account", variant: "danger", action: "confirmPause", attrs: `data-id="${a.id}"` })}` })); },
   confirmPause: (el) => { const a = acct(el); a.status = "admin_disabled"; audit("Account paused", `${person(a.owner).name} · ${a.name}`, "active", "paused by an admin", a.group); closeOverlay(); toast(`${a.name} is paused. ${person(a.owner).name} sees "Paused by an admin".`); },
