@@ -1,5 +1,24 @@
 ## MODIFIED Requirements
 
+### Requirement: Your accounts
+Accounts SHALL list the user's own accounts, each with name, how it is shared in one line ("Only you", "Group 60%", "Ana 10%"), the percent left, a usage bar labelled You, Your gifts and Group with "Others stop at N%", and "New tokens in <time>". When the group can use it and gifts exist, the line joins both, for example "Group 60% · Ana 10%". An account whose login expired MUST show a "Signed out" badge and a "Sign in again" button (desktop-client "Sign in again from the account row").
+
+#### Scenario: Shared account row
+- **WHEN** the user owns a Claude account shared with the group up to 60% that is 35% used
+- **THEN** the row shows "Group 60%", "65% left" and a bar key with "Others stop at 60%"
+
+#### Scenario: Expired login
+- **WHEN** an own account's login can no longer be refreshed
+- **THEN** its row shows the "Signed out" badge instead of the sharing line and a "Sign in again" button
+
+#### Scenario: Usage unknown
+- **WHEN** an own shared account's usage snapshot is older than the freshness limit (quota)
+- **THEN** its row shows "Usage unknown, shared use paused"
+
+#### Scenario: Shared and gifted
+- **WHEN** an own account is shared with the group up to 60% and gives Ana 10%
+- **THEN** the row reads "Group 60% · Ana 10%"
+
 ### Requirement: Your queue
 "Your queue" SHALL show the order KeyConnect uses as numbered items: own accounts first, then gifts in approval order,
 then "Group's spare tokens". The user MUST be able to move any item up or down, including "Group's spare tokens" when the
@@ -139,3 +158,43 @@ change that was already saved.
 #### Scenario: Close right after a change
 - **WHEN** the user turns on "Give away what I won't use" and closes the popover at once
 - **THEN** opening the popover again shows the switch on
+
+### Requirement: Sign in again from the account row
+A `needs_login` own account SHALL show "Sign in again" on the row as its first action, visible without opening the row;
+Disconnect stays in the opened row. It SHALL start the login for that account (`POST /api/app/logins` with `account_id`)
+in the Connect login sheet titled "Sign in again to <name>" (browser or device code). The "needs login" notification
+click SHALL open this sheet.
+
+#### Scenario: Button on the row
+- **WHEN** Ben's account "Claude Max" needs sign-in and the Accounts tab shows it closed
+- **THEN** its row shows the "Signed out" badge and a "Sign in again" button, and Disconnect shows only after opening the row
+
+#### Scenario: Browser sign-in again
+- **WHEN** Ben clicks "Sign in again" on "Claude Max"
+- **THEN** the sheet "Sign in again to Claude Max" opens, the browser opens the Claude sign-in, and the app posts `account_id` with the login
+
+#### Scenario: Device code sign-in again
+- **WHEN** Ben clicks "Sign in again" on his GitHub Copilot account "Copilot"
+- **THEN** the sheet "Sign in again to Copilot" shows the device code with "Copy and open"
+
+#### Scenario: From the notification
+- **WHEN** Ben clicks the "needs login" notification for "Claude Max" ("A login is about to expire. Click to sign in again.")
+- **THEN** the popover opens with the sheet "Sign in again to Claude Max"
+
+### Requirement: Sign in again outcomes
+A completed sign-in again SHALL close the sheet, return the row to normal and show the quiet note "Signed in again.
+Sharing and gifts are unchanged." A login as a different provider account SHALL show "Not signed in" with the server's
+message and "Try again", and the account keeps its old login. Closing the sheet SHALL cancel the pending login and change
+nothing.
+
+#### Scenario: Signed in again
+- **WHEN** the login completes as the same provider account
+- **THEN** the sheet closes, the row shows its sharing line and usage again, and "Signed in again. Sharing and gifts are unchanged." shows
+
+#### Scenario: Different provider account
+- **WHEN** Ben signs in with another Claude account
+- **THEN** the sheet shows "Not signed in" and "This is a different account; connect it as a new account" with "Try again", and the row still shows "Signed out" and "Sign in again"
+
+#### Scenario: Cancel
+- **WHEN** Ben closes the sheet before finishing in the browser
+- **THEN** the pending login is cancelled and the row still shows "Sign in again"
