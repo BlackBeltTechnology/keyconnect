@@ -152,8 +152,9 @@ accounts and audit rows still match.
    existing users) and the one-time cleanup deletes the old roles and `kc-sync`.
 4. Edge drops the `kcadmin` host.
 
-Rollback (documented in the upgrade notes): restore the pre-upgrade backup with `deploy.sh restore` (it holds the
-KeyConnect, LiteLLM and Keycloak databases, so the realm, its roles with their holders, `kc-sync` and the event listener
+Rollback (documented in the upgrade notes): restore the pre-upgrade backup (docs/deploy.md section 7; it holds the
+KeyConnect, LiteLLM and Keycloak databases; the `keyconnect` database is recreated empty first because a `--clean`
+restore cannot drop the tables this release added, so the realm, its roles with their holders, `kc-sync` and the event listener
 come back as they were), then run the 0.4.0 images. Everything done after the upgrade is lost: people and group changes
 in KeyConnect, and Keycloak accounts, passwords and sign-ups made since. The upgrade notes say so. A realm-sync re-run
 is not part of the rollback (re-creating deleted roles would leave them without holders).
