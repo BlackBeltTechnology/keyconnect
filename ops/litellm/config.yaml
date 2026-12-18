@@ -33,6 +33,10 @@ general_settings:
   forward_client_headers_to_llm_api: true
   # WP-websec (spike 2.11): a master-key /team/new must not create `default_user_id`, a row the 5 admin seats count
   disable_auto_add_proxy_admin_to_teams: true
+  # The master key (UI_USERNAME/UI_PASSWORD fallback) never signs in to the admin UI; admins sign in through Keycloak
+  # SSO. A YAML boolean: LiteLLM checks `is True`. Break-glass: the image's /app/keyconnect-breakglass.yaml flips only
+  # this line, for a temporary loopback-only instance (docs/deploy.md section 8).
+  disable_env_credential_login: true
   # group-admins-and-admin-plugin D10: LiteLLM's Chat workspace is off (config beats the UI-settings row, so the
   # Admin Settings page cannot turn it back on). Aria's KeyConnect-owned writes are refused by the admin gate (/internal/authz); Moyai is left unused.
   enable_chat_ui: false

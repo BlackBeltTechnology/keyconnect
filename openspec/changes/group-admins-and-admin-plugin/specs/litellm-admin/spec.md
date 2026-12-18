@@ -110,6 +110,21 @@ admin with no second check set up SHALL get Keycloak's required action to set up
 - **WHEN** a `keyconnect-admin` user with no passkey and no authenticator app signs in at the gate
 - **THEN** Keycloak asks them to set up a passkey or an authenticator app before the gate issues a session
 
+### Requirement: Break-glass and bootstrap access
+The first Keycloak admin SHALL be created with `kc.sh bootstrap-admin`. The live LiteLLM SHALL refuse the master key (LiteLLM's environment-credential login) as a UI sign-in: its config sets `general_settings.disable_env_credential_login: true` as a YAML boolean, so LiteLLM's "Environment-credential login is enabled" warning does not appear. For break-glass, the LiteLLM UI SHALL NOT be published. The image SHALL ship a break-glass config identical to the live one except that this login is on; an operator starts a temporary second LiteLLM from it on the same database, published on the server's loopback only, and reaches it through an SSH tunnel. The live proxy is not restarted for it. Only the edge's entry points, as the setup publishes them, SHALL be reachable from outside. Both procedures SHALL be documented in `docs/deploy.md`.
+
+#### Scenario: Keycloak unavailable
+- **WHEN** Keycloak is down and an operator starts the break-glass instance and opens an SSH tunnel to its loopback port
+- **THEN** the operator can sign in to the LiteLLM UI with the master key through the tunnel
+
+#### Scenario: Master key refused by the live LiteLLM
+- **WHEN** anyone sends the master key to the live LiteLLM's UI login, even from inside the internal network
+- **THEN** LiteLLM refuses it, and LiteLLM's deployment health shows no environment-credential warning
+
+#### Scenario: Published ports
+- **WHEN** the published ports of the running stack are listed
+- **THEN** only the edge's ports are published and no LiteLLM port is
+
 ## ADDED Requirements
 
 ### Requirement: LiteLLM's built-in agents and chat are switched off
