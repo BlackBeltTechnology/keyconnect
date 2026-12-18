@@ -19,6 +19,12 @@ async function roomy(card: Locator) {
   const gap = await line.evaluate((el) => parseFloat(getComputedStyle(el).columnGap));
   expect(Math.round(btn!.x - (badge!.x + badge!.width))).toBe(Math.round(gap));
   expect(Math.abs(badge!.x - name!.x)).toBeLessThan(2); // aligned with the name
+  // last known usage stays: % left, the window bars with their reset lines, dimmed, and when it was seen
+  await expect(card.getByTestId("left")).toContainText("42%");
+  await expect(card.getByTestId("bars").locator(".bar")).toHaveCount(2);
+  await expect(card.getByTestId("bars").getByText(/New tokens in/)).toHaveCount(2);
+  await expect(card.getByTestId("last-known")).toHaveText("Last known 2 h ago");
+  expect(Number(await card.getByTestId("bars").locator(".bar").first().evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(1);
 }
 
 for (const theme of ["light", "dark"]) {

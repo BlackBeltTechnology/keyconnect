@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Your accounts
-Accounts SHALL list the user's own accounts, each with name, how it is shared in one line ("Only you", "Group 60%", "Ana 10%"), the percent left, a usage bar labelled You, Your gifts and Group with "Others stop at N%", and "New tokens in <time>". When the group can use it and gifts exist, the line joins both, for example "Group 60% · Ana 10%". An account whose login expired MUST show a "Signed out" badge and a "Sign in again" button (desktop-client "Sign in again from the account row").
+Accounts SHALL list the user's own accounts, each with name, how it is shared in one line ("Only you", "Group 60%", "Ana 10%"), the percent left, a usage bar labelled You, Your gifts and Group with "Others stop at N%", and "New tokens in <time>". When the group can use it and gifts exist, the line joins both, for example "Group 60% · Ana 10%". An account whose login expired MUST show a "Signed out" badge and a "Sign in again" button (desktop-client "Sign in again from the account row") and MUST keep its last known percent left and window bars with their reset lines, dimmed, with "Last known <time> ago".
 
 #### Scenario: Shared account row
 - **WHEN** the user owns a Claude account shared with the group up to 60% that is 35% used
@@ -10,6 +10,7 @@ Accounts SHALL list the user's own accounts, each with name, how it is shared in
 #### Scenario: Expired login
 - **WHEN** an own account's login can no longer be refreshed
 - **THEN** its row shows the "Signed out" badge instead of the sharing line and a "Sign in again" button
+- **AND** the percent left and the window bars keep their last known values, dimmed, with "Last known 2 h ago" when the last usage was seen 2 hours ago
 
 #### Scenario: Usage unknown
 - **WHEN** an own shared account's usage snapshot is older than the freshness limit (quota)
@@ -168,6 +169,10 @@ click SHALL open this sheet.
 #### Scenario: Button on the row
 - **WHEN** Ben's account "Claude Max" needs sign-in and the Accounts tab shows it closed
 - **THEN** the line under the name and provider shows the "Signed out" badge and a "Sign in again" button, the name and provider keep at most 2 lines, and Disconnect shows only after opening the row
+
+#### Scenario: Last known usage while signed out
+- **WHEN** "Claude Max" was last seen 2 hours ago at 42% left on its weekly window and now needs sign-in
+- **THEN** the closed row still shows "42% left" and the weekly bar with its reset line, dimmed, and "Last known 2 h ago"
 
 #### Scenario: Browser sign-in again
 - **WHEN** Ben clicks "Sign in again" on "Claude Max"
