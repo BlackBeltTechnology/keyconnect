@@ -1,0 +1,138 @@
+// L1: My group "Group accounts" (group-administration "Group accounts page for group admins"; subscription-accounts
+// "Group accounts managed by admins", "Subscription logins as group accounts carry the provider-terms risk", "Group
+// account login from the web client"; task 9.10). Approved mock: mockups/admin-surfaces/group.html "Group accounts".
+import { afterEach, expect, test, vi } from "vitest";
+import { open, text, click, byText, settle } from "./harness";
+
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); localStorage.clear(); });
+const GA = { me: { name: "Ana Kovacs", is_group_admin: true } };
+const overlay = () => document.querySelector("#overlay-root")?.textContent ?? "";
+const rows = () => [...document.querySelectorAll("tbody tr")];
+const row = (name: string) => rows().find((r) => r.textContent?.includes(name)) ?? null;
+const change = async (el: Element | null, value: string) => {
+  (el as HTMLSelectElement).value = value;
+  el!.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle(); await settle();
+};
+const type = (id: string, v: string) => { (document.getElementById(id) as HTMLInputElement).value = v; };
+
+test("sidebar: Group accounts sits between Members and Spare order", async () => {
+  await open("/metrics", GA);
+  const links = [...document.querySelectorAll("a.nav-link")].map((a) => a.textContent?.trim());
+  const i = links.indexOf("Members");
+  expect(links.slice(i, i + 3)).toEqual(["Members", "Group accounts", "Spare order"]);
+  expect(byText("a.nav-link", "Group accounts")?.getAttribute("href")).toBe("/group/accounts");
+});
+
+test("a member opening Group accounts sees Page not found", async () => {
+  await open("/group/accounts");
+  expect(text()).toContain("Page not found");
+});
+
+test("lists group accounts, the one needing a sign-in first, with status, limit and Managed by", async () => {
+  await open("/group/accounts", GA);
+  expect(document.querySelector("h1")?.textContent).toBe("Group accounts");
+  expect(rows()[0].textContent).toContain("Team Claude");
+  expect(rows()[0].textContent).toContain("Needs sign-in");
+  expect(row("Team Claude")?.querySelector('[data-action="ga-acct-relogin"]')).not.toBeNull();
+  expect(row("DeepSeek for builds")?.textContent).toContain("Paused");
+  expect(row("DeepSeek for builds")?.textContent).toContain("Ben Okafor");
+  expect((row("DeepSeek for builds")?.querySelector("select") as HTMLSelectElement).value).toBe("60");
+  // the Sign in again slot is kept (hidden) in rows that do not need it: actions line up
+  expect(row("Team OpenAI key")?.querySelector(".ga-slot")).not.toBeNull();
+  expect(row("Team OpenAI key")?.querySelector(".ga-slot")?.getAttribute("aria-hidden")).toBe("true");
+  expect(text()).toContain("The first one to sign in again fixes it for everyone");
+});
+
+test("connect an API key: name and key, saved at 100%, Managed by Ana", async () => {
+  await open("/group/accounts", GA);
+  await click(byText("button", /Connect account/));
+  expect(overlay()).toContain("Connect an account for platform");
+  await click(byText("#overlay-root button", "Connect"));
+  expect(overlay()).toContain("Paste the API key");
+  type("ga-name", "Team Mistral");
+  type("ga-f-api_key", "sk-test-123");
+  await click(byText("#overlay-root button", "Connect"));
+  expect(overlay()).toContain("Team Mistral is connected");
+  expect(row("Team Mistral")?.textContent).toContain("Ana Kovacs");
+  expect((row("Team Mistral")?.querySelector("select") as HTMLSelectElement).value).toBe("100");
+});
+
+test("subscription login: provider-terms warning first, then paste the address", async () => {
+  await open("/group/accounts", GA);
+  await click(byText("button", /Connect account/));
+  await change(document.getElementById("ga-provider"), "claude");
+  expect(document.getElementById("ga-f-api_key")).toBeNull();
+  type("ga-name", "Team Claude 2");
+  await click(byText("#overlay-root button", "Continue"));
+  expect(overlay()).toContain("A personal plan used by a whole group may break Claude's terms and get the plan blocked.");
+  await click(byText("#overlay-root button", "Continue"));
+  expect(overlay()).toContain("Paste the address you end up on");
+  const link = document.querySelector("#overlay-root a.btn") as HTMLAnchorElement;
+  expect(link.getAttribute("href")).toMatch(/^https:\/\//);
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel")).toContain("noopener");
+  await click(byText("#overlay-root button", "Connect"));
+  expect(overlay()).toContain("Paste the whole address from the address bar");
+  type("ga-url", "http://localhost:54545/callback?code=abc&state=xyz");
+  await click(byText("#overlay-root button", "Connect"));
+  expect(overlay()).toContain("Team Claude 2 is connected");
+});
+
+test("cancel on the terms warning starts no login", async () => {
+  const mock = await open("/group/accounts", GA);
+  await click(byText("button", /Connect account/));
+  await change(document.getElementById("ga-provider"), "claude");
+  await click(byText("#overlay-root button", "Continue"));
+  await click(byText("#overlay-root button", "Cancel"));
+  expect(mock.state.calls.filter((c: string) => c.includes("/api/web/group/logins"))).toEqual([]);
+});
+
+test("device code login shows the code and finishes on its own", async () => {
+  await open("/group/accounts", GA);
+  await click(byText("button", /Connect account/));
+  await change(document.getElementById("ga-provider"), "copilot");
+  await click(byText("#overlay-root button", "Continue"));
+  await click(byText("#overlay-root button", "Continue"));
+  expect(overlay()).toContain("KQ7M-4TZP");
+  expect((document.querySelector("#overlay-root a.btn") as HTMLAnchorElement).getAttribute("href")).toBe("https://github.com/login/device");
+  await vi.waitFor(() => expect(overlay()).toContain("is connected"), { timeout: 4000, interval: 100 });
+});
+
+test("sign in again: the account routes again and its row shows Active", async () => {
+  await open("/group/accounts", GA);
+  await click(row("Team Claude")!.querySelector('[data-action="ga-acct-relogin"]'));
+  expect(overlay()).toContain("Paste the address you end up on");
+  type("ga-url", "http://localhost:54545/callback?code=abc&state=xyz");
+  await click(byText("#overlay-root button", "Connect"));
+  expect(overlay()).toContain("Team Claude is signed in again");
+  await click(byText("#overlay-root button", "Done"));
+  expect(row("Team Claude")?.textContent).toContain("Active");
+});
+
+test("rename, limit, pause and resume save on their own; disconnect asks first", async () => {
+  await open("/group/accounts", GA);
+  await change(row("Team OpenAI key")!.querySelector("select"), "70");
+  expect((row("Team OpenAI key")?.querySelector("select") as HTMLSelectElement).value).toBe("70");
+  await click(row("Team OpenAI key")!.querySelector('[data-action="ga-acct-pause"]'));
+  expect(row("Team OpenAI key")?.textContent).toContain("Paused");
+  expect(row("Team OpenAI key")?.textContent).toContain("Resume");
+  await click(row("Team OpenAI key")!.querySelector('[data-action="ga-acct-pause"]'));
+  expect(row("Team OpenAI key")?.textContent).toContain("Pause");
+  await click(row("Team OpenAI key")!.querySelector('[data-action="ga-acct-rename"]'));
+  type("ga-rename", "Team GPT");
+  await click(byText("#overlay-root button", "Save name"));
+  expect(row("Team GPT")).not.toBeNull();
+  await click(row("Team GPT")!.querySelector('[data-action="ga-acct-disconnect"]'));
+  expect(overlay()).toContain("Disconnect Team GPT?");
+  await click(byText("#overlay-root button", "Disconnect"));
+  expect(row("Team GPT")).toBeNull();
+  expect(document.querySelector("#toast-root .toast")).toBeNull();
+});
+
+test("a failed change keeps the row and says why", async () => {
+  await open("/group/accounts", { ...GA, groupAccountFail: 409 });
+  await click(row("DeepSeek for builds")!.querySelector('[data-action="ga-acct-pause"]'));
+  expect(text()).toContain("A realm admin paused this account.");
+  expect(row("DeepSeek for builds")?.textContent).toContain("Paused");
+});

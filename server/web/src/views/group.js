@@ -110,6 +110,171 @@ const linkDialog = () => {
 
 const reloadMembers = async () => { try { state.page.data = { ...g(), ...(await loadMembers()) }; } catch { /* keep what is shown */ } render(); };
 
+// ------------------------------------------------------------------ group accounts (D24, task 9.10)
+// Owned by the group, used only through its spare tokens up to the limit; every group admin keeps them signed in.
+// Each change saves on its own. Subscription logins: provider-terms warning, then a device code where the provider
+// has one, else the sign-in link and "Paste the address you end up on" (the browser cannot catch the loopback).
+
+export async function loadAccounts(signal) {
+  const [settings, accounts, providers] = await Promise.all([api.group(signal), api.groupAccounts(signal), api.groupProviders(signal)]);
+  return { settings, accounts, providers };
+}
+
+const NEEDS_SIGN_IN = new Set(["needs_login", "refresh_failing"]);
+const LIMITS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+const planLine = (a) => `${a.provider_name} · ${a.plan === "metered" || a.plan === "prepaid" ? "API key" : a.plan_name || "Subscription"}`;
+const gaStatus = (a) => (NEEDS_SIGN_IN.has(a.status) ? badge("Needs sign-in", "warn", "alert-triangle")
+  : a.status === "admin_disabled" || a.paused_by === "admin" ? badge("Paused by an admin", "", "player-pause")
+  : a.status === "paused" ? badge("Paused", "", "player-pause") : quiet("Active"));
+const limitCell = (a) => (a.limit_pct == null ? html`<span class="muted">on / off</span>`
+  : html`<label class="sr-only" for="ga-limit-${a.id}">Limit for ${a.label}</label><select class="select select-sm" id="ga-limit-${a.id}" data-change="ga-acct-limit" data-id="${a.id}">${
+    [...new Set([...LIMITS, a.limit_pct])].sort((x, y) => x - y).map((v) => html`<option value="${v}" ${v === a.limit_pct ? "selected" : ""}>${v}%</option>`)}</select>`);
+
+export const accountsView = page(() => {
+  const group = groupName();
+  return html`<div class="page-head"><div><h1>Group accounts</h1><p>Accounts that belong to ${group}, not to one person. Only ${group}'s spare tokens use them, so anyone in ${group} can use them up to the limit. Every group admin of ${group} keeps them signed in.</p></div>
+    <div class="row">${button({ label: "Connect account", icon: "plus", variant: "primary", action: "ga-acct-connect" })}</div></div>
+  ${panel({ flush: true, body: table({ caption: "Group accounts", columns: [
+    { label: "Account", render: (a) => html`<div class="cell-main"><span>${a.label}</span><small>${planLine(a)}</small></div>` },
+    { label: "Status", render: gaStatus },
+    { label: "Others stop at", align: "right", render: limitCell },
+    { label: "Managed by", render: (a) => html`<span class="text-sm">${a.managed_by?.name || ""}</span>` },
+    { label: "Action", align: "right", render: (a) => html`<div class="row gap-1 wrap ga-actions">
+      ${NEEDS_SIGN_IN.has(a.status) ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "ga-acct-relogin", attrs: `data-id="${a.id}"` }) : html`<span class="btn btn-sm ga-slot" aria-hidden="true">Sign in again</span>`}
+      ${button({ label: "Rename", size: "sm", variant: "ghost", action: "ga-acct-rename", attrs: `data-id="${a.id}"` })}
+      ${button({ label: a.status === "paused" ? "Resume" : "Pause", size: "sm", variant: "ghost", action: "ga-acct-pause", attrs: `data-id="${a.id}"` })}
+      ${button({ label: "Disconnect", size: "sm", variant: "ghost-danger", action: "ga-acct-disconnect", attrs: `data-id="${a.id}"` })}</div>` },
+  ], rows: g().accounts, empty: emptyState({ icon: "plug", title: "No group accounts", body: `Connect an API key or a subscription login that all of ${group} can use.` }) }) })}
+  ${state.ui.gaError ? html`<p class="field-error mt-2" role="alert">${state.ui.gaError}</p>` : ""}
+  <p class="faint text-sm mt-4">A group account needing a new sign-in tells every group admin of ${group}. The first one to sign in again fixes it for everyone; the group's other accounts keep working meanwhile.</p>`;
+});
+
+const prov = (id) => g().providers.find((p) => p.id === id);
+const newTab = (href, label, size = "") => html`<a class="btn ${size ? `btn-${size}` : ""}" href="${href}" target="_blank" rel="noopener noreferrer">${icon("external-link", size === "sm" ? "icon-sm" : "")}<span>${label}</span></a>`;
+const gaDialog = () => {
+  const c = state.ui.ga, group = groupName(), p = prov(c.provider) || { name: c.providerName, fields: [] };
+  const err = c.error ? html`<p class="field-error" role="alert">${c.error}</p>` : "";
+  if (c.step === "pick") return modal({ title: `Connect an account for ${group}`, body: html`<div class="stack">
+    ${field({ id: "ga-provider", label: "Provider", control: html`<select class="select" id="ga-provider" data-change="ga-acct-provider">${g().providers.map((x) => html`<option value="${x.id}" ${x.id === c.provider ? "selected" : ""}>${x.name} (${x.subscription ? "subscription login" : "API key"})</option>`)}</select>` })}
+    ${field({ id: "ga-name", label: "Name", hint: "What members see, for example Team OpenAI key.", control: input({ id: "ga-name", value: c.name || "" }) })}
+    ${p.subscription ? "" : p.fields.map((f) => field({ id: `ga-f-${f.name}`, label: f.label, hint: f.hint || "", error: f.name === "api_key" ? c.error : null,
+      control: input({ id: `ga-f-${f.name}`, type: f.kind === "secret" ? "password" : "text", invalid: f.name === "api_key" && !!c.error, attrs: 'autocomplete="off"' }) }))}
+    ${!p.subscription && p.needs_weekly_budget ? field({ id: "ga-budget", label: "Weekly budget in dollars", control: input({ id: "ga-budget", type: "number", attrs: 'min="1" max="100000"' }) }) : ""}
+    ${p.subscription ? err : ""}</div>`,
+    foot: foot(button({ label: p.subscription ? "Continue" : "Connect", variant: "primary", action: "ga-acct-next", disabled: c.busy })) });
+  if (c.step === "start") return modal({ title: `Sign in to ${p.name}`, body: html`<p class="text-sm">${c.error ? "" : "Starting the sign-in…"}</p>${err}`,
+    foot: button({ label: "Cancel", variant: "ghost", action: "close-overlay" }) });
+  if (c.step === "terms") return modal({ title: `Use ${p.name} for all of ${group}?`, body: html`
+    ${alert({ tone: "warn", body: `A personal plan used by a whole group may break ${p.name}'s terms and get the plan blocked.` })}
+    <p class="text-sm mt-2">Only continue if your company's agreement with ${p.name} allows it.</p>${err}`,
+    foot: foot(button({ label: "Continue", variant: "primary", action: "ga-acct-terms-ok", disabled: c.busy })) });
+  if (c.step === "device") return modal({ title: `Sign in to ${p.name}`, body: html`
+    <p class="text-sm">Open the sign-in page in a new tab and enter this code. This page updates when you are done.</p>
+    <div class="copyable copy-wrap mt-2"><code tabindex="0" class="secret">${c.login.user_code}</code>${copyButton({ text: c.login.user_code, label: "Copy", title: "Copy the code" })}</div>
+    <p class="mt-2">${newTab(c.login.verification_uri, "Open the sign-in page")}</p>${err}`,
+    foot: button({ label: "Cancel", variant: "ghost", action: "close-overlay" }) });
+  if (c.step === "paste") return modal({ title: `Sign in to ${p.name}`, body: html`
+    <ol class="stack text-sm"><li>${newTab(c.login.authorize_url, "Open the sign-in page", "sm")} It opens in a new tab.</li>
+      <li>After you sign in, the browser shows an address that does not load. Copy it from the address bar.</li></ol>
+    ${field({ id: "ga-url", label: "Paste the address you end up on", error: c.error, control: input({ id: "ga-url", invalid: !!c.error, attrs: 'autocomplete="off" placeholder="http://localhost/callback?code=…"' }) })}`,
+    foot: foot(button({ label: "Connect", variant: "primary", action: "ga-acct-paste", disabled: c.busy })) });
+  if (c.step === "done") return modal({ title: c.relogin ? `${c.name} is signed in again` : `${c.name} is connected`, body: html`<p>${group}'s spare tokens can use it now, up to ${c.relogin ? "its limit" : "100%"}.</p>`,
+    foot: button({ label: "Done", variant: "primary", action: "close-overlay" }) });
+  return "";
+};
+
+const reloadAccounts = async () => { try { g().accounts = await api.groupAccounts(); } catch { /* keep what is shown */ } render(); };
+const openGa = (c) => { state.ui.ga = c; openOverlay(gaDialog, () => { c.closed = true; if (c.changed) reloadAccounts(); }); };
+const loginDone = (c, st) => { c.step = "done"; c.name = st.account_label || c.name; c.changed = true; refreshOverlay(gaDialog); reloadAccounts(); };
+const loginFailed = (c, st) => { c.error = st.message || "The sign-in did not finish. Start again."; refreshOverlay(gaDialog); };
+
+async function startLogin(c, call) {
+  c.busy = true; c.error = null; refreshOverlay(gaDialog);
+  try { c.login = await call(); } catch (e) { c.busy = false; c.error = msg(e); refreshOverlay(gaDialog); return; }
+  c.busy = false; c.step = c.login.kind === "device" ? "device" : "paste"; refreshOverlay(gaDialog);
+  if (c.step === "device") pollLogin(c);
+}
+
+function pollLogin(c) {
+  setTimeout(async () => {
+    if (c.closed || state.ui.ga !== c || c.step !== "device") return;
+    let st;
+    try { st = await api.groupLoginStatus(c.login.login_id); } catch { pollLogin(c); return; }
+    if (c.closed || state.ui.ga !== c) return;
+    if (st.status === "done") loginDone(c, st);
+    else if (st.status === "pending") pollLogin(c);
+    else loginFailed(c, st);
+  }, Math.max(1, c.login.interval_s || 5) * 1000);
+}
+
+const account = (id) => g().accounts.find((a) => a.id === id);
+async function patchAccount(id, body) {
+  try {
+    const row = await api.groupAccountPatch(id, body);
+    g().accounts = g().accounts.map((a) => (a.id === id ? row : a)); state.ui.gaError = null;
+  } catch (e) { state.ui.gaError = msg(e, "Not saved. Try again."); }
+  render();
+}
+
+const accountActions = {
+  "ga-acct-connect": () => openGa({ step: "pick", provider: g().providers.find((p) => !p.subscription)?.id || g().providers[0]?.id }),
+  "ga-acct-provider": (el) => { const c = state.ui.ga; c.provider = el.value; c.name = document.getElementById("ga-name").value; c.error = null; refreshOverlay(gaDialog); },
+  "ga-acct-next": async () => {
+    const c = state.ui.ga, p = prov(c.provider);
+    c.name = document.getElementById("ga-name").value.trim() || (p.subscription ? `Team ${p.name}` : `Team ${p.name} key`);
+    if (p.subscription) { c.step = "terms"; c.error = null; refreshOverlay(gaDialog); return; }
+    const fields = Object.fromEntries(p.fields.map((f) => [f.name, document.getElementById(`ga-f-${f.name}`).value.trim()]));
+    if (!fields.api_key) { c.error = "Paste the API key"; refreshOverlay(gaDialog); return; }
+    const { api_key, ...rest } = fields;
+    const budget = document.getElementById("ga-budget")?.value;
+    c.busy = true; c.error = null; refreshOverlay(gaDialog);
+    try {
+      const a = await api.groupConnectKey({ provider_id: p.id, label: c.name, api_key, fields: rest, ...(budget ? { weekly_budget_usd: Number(budget) } : {}) });
+      c.name = a.label; c.step = "done"; c.changed = true;
+    } catch (e) { c.error = msg(e); }
+    c.busy = false; refreshOverlay(gaDialog);
+    if (c.changed) reloadAccounts();
+  },
+  "ga-acct-terms-ok": () => { const c = state.ui.ga; startLogin(c, () => api.groupLoginStart({ provider_id: c.provider, label: c.name, terms_confirmed: true })); },
+  "ga-acct-paste": async () => {
+    const c = state.ui.ga, url = document.getElementById("ga-url").value.trim();
+    if (!url) { c.error = "Paste the whole address from the address bar"; refreshOverlay(gaDialog); return; }
+    c.busy = true; c.error = null; refreshOverlay(gaDialog);
+    let st;
+    try { st = await api.groupLoginRedirect(c.login.login_id, url); } catch (e) { c.busy = false; c.error = msg(e); refreshOverlay(gaDialog); return; }
+    c.busy = false;
+    if (st.status === "done") loginDone(c, st); else loginFailed(c, st);
+  },
+  "ga-acct-relogin": (el) => {
+    const a = account(el.dataset.id), c = { step: "start", provider: a.provider, providerName: a.provider_name, name: a.label, relogin: a.id };
+    openGa(c);
+    startLogin(c, () => api.groupRelogin(a.id));
+  },
+  "ga-acct-limit": (el) => patchAccount(el.dataset.id, { limit_pct: Number(el.value) }),
+  "ga-acct-pause": (el) => patchAccount(el.dataset.id, { paused: account(el.dataset.id).status !== "paused" }),
+  "ga-acct-rename": (el) => {
+    const a = account(el.dataset.id);
+    openOverlay(() => modal({ title: `Rename ${a.label}`, body: field({ id: "ga-rename", label: "Name", control: input({ id: "ga-rename", value: a.label }) }),
+      foot: foot(button({ label: "Save name", variant: "primary", action: "ga-acct-rename-ok", attrs: `data-id="${a.id}"` })) }));
+  },
+  "ga-acct-rename-ok": async (el) => {
+    const a = account(el.dataset.id), v = document.getElementById("ga-rename").value.trim();
+    closeOverlay();
+    if (v && v !== a.label) await patchAccount(a.id, { label: v });
+  },
+  "ga-acct-disconnect": (el) => {
+    const a = account(el.dataset.id), group = groupName();
+    openOverlay(() => modal({ title: `Disconnect ${a.label}?`, body: html`<p>${group}'s spare tokens stop using it now. Conversations on it move to another account.</p>`,
+      foot: foot(button({ label: "Disconnect", variant: "danger", action: "ga-acct-disconnect-ok", attrs: `data-id="${a.id}"` })) }));
+  },
+  "ga-acct-disconnect-ok": async (el) => {
+    const id = el.dataset.id;
+    closeOverlay();
+    try { await api.groupAccountDelete(id); g().accounts = g().accounts.filter((a) => a.id !== id); state.ui.gaError = null; } catch (e) { state.ui.gaError = msg(e, "Not disconnected. Try again."); }
+    render();
+  },
+};
+
 // ------------------------------------------------------------------ spare order
 
 export async function loadOrder(signal) {
@@ -221,6 +386,7 @@ const msg = (e, fallback = "That did not work. Try again.") => (e?.status && e.s
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export const actions = {
+  ...accountActions,
   "ga-add": () => { state.ui.add = { step: "email", email: "" }; openOverlay(addDialog); },
   "ga-lookup": async () => {
     const a = state.ui.add;

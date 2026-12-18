@@ -34,11 +34,11 @@ async function expectDanger(page: Page, selector: string) {
 const noToast = (page: Page) => expect(page.locator("#toast-root .toast")).toHaveCount(0);
 
 test.describe("sidebar (5.1)", () => {
-  test("group admin: My group · platform with four pages and the role Group admin", async ({ page }) => {
+  test("group admin: My group · platform with five pages and the role Group admin", async ({ page }) => {
     await go(page, "/metrics");
     if (isPhone(page)) await page.locator('[data-action="toggle-nav"]').click();
     await expect(page.locator(".nav-section", { hasText: "My group · platform" })).toBeVisible();
-    for (const l of ["Members", "Spare order", "Sharing", "Audit"]) await expect(page.locator("a.nav-link", { hasText: l })).toBeVisible();
+    for (const l of ["Members", "Group accounts", "Spare order", "Sharing", "Audit"]) await expect(page.locator("a.nav-link", { hasText: l })).toBeVisible();
     await expect(page.locator(".sidebar-foot")).toContainText("Group admin");
   });
   test("member: no My group", async ({ page }) => {
@@ -229,5 +229,111 @@ test.describe("join page (8.1)", () => {
     await go(page, "/join/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", { join: JOIN });
     await expect(page.getByText("This invite link is invalid or has expired")).toBeVisible();
     await invariants(page);
+  });
+});
+
+// ------------------------------------------------------------------ group accounts (9.10, the approved mock's page)
+test.describe("group accounts (9.10)", () => {
+  const open = async (page: Page) => { await go(page, "/group/members"); await nav(page, "Group accounts"); await expect(page.locator("h1")).toHaveText("Group accounts"); };
+  const dialog = (page: Page) => page.locator("#overlay-root .modal");
+
+  test("list: needs sign-in first with Sign in again, Managed by, Disconnect red; invariants", async ({ page }) => {
+    await open(page);
+    const first = page.locator("tbody tr").first();
+    await expect(first).toContainText("Team Claude");
+    await expect(first.locator('[data-action="ga-acct-relogin"]')).toHaveText("Sign in again");
+    await expect(page.locator("main")).toContainText("Managed by");
+    await expectDanger(page, '[data-action="ga-acct-disconnect"]');
+    await invariants(page);
+  });
+
+  test("actions line up across rows; Pause and Resume one width (review fix)", async ({ page }) => {
+    await open(page);
+    for (const a of ["ga-acct-rename", "ga-acct-pause", "ga-acct-disconnect"]) {
+      const xs = await page.locator(`[data-action="${a}"]`).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().x)));
+      expect(xs.length).toBeGreaterThan(1);
+      expect(new Set(xs).size, `${a} x per row: ${xs}`).toBe(1);
+    }
+    const widths = await page.locator('[data-action="ga-acct-pause"]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
+    expect(new Set(widths).size, `Pause/Resume widths: ${widths}`).toBe(1);
+  });
+
+  test("the note under the table keeps the --space-4 spacing (review fix)", async ({ page }) => {
+    await open(page);
+    const gap = await page.locator("main p.faint").last().evaluate((p) => p.getBoundingClientRect().top - p.previousElementSibling!.getBoundingClientRect().bottom);
+    const token = await page.evaluate(() => { const d = document.createElement("div"); d.style.height = "var(--space-4)"; document.body.append(d); const h = d.getBoundingClientRect().height; d.remove(); return h; });
+    expect(Math.round(gap)).toBeGreaterThanOrEqual(Math.round(token));
+  });
+
+  test("connect an API key: saved at 100%, no notification", async ({ page }) => {
+    await open(page);
+    await page.locator('[data-action="ga-acct-connect"]').click();
+    await page.locator("#ga-name").fill("Team Mistral key");
+    await page.locator('[data-action="ga-acct-next"]').click();
+    await expect(dialog(page)).toContainText("Paste the API key");
+    await page.locator("#ga-f-api_key").fill("sk-test-not-a-real-key");
+    await page.locator('[data-action="ga-acct-next"]').click();
+    await expect(dialog(page)).toContainText("Team Mistral key is connected");
+    await invariants(page);
+    await dialog(page).getByRole("button", { name: "Done" }).click();
+    await expect(page.locator("tbody tr", { hasText: "Team Mistral key" }).locator("select")).toHaveValue("100");
+    await noToast(page);
+  });
+
+  test("Claude: terms warning with Continue and Cancel, then paste the address", async ({ page }) => {
+    await open(page);
+    await page.locator('[data-action="ga-acct-connect"]').click();
+    await page.locator("#ga-provider").selectOption("claude");
+    await page.locator('[data-action="ga-acct-next"]').click();
+    await expect(dialog(page)).toContainText("A personal plan used by a whole group may break Claude's terms and get the plan blocked.");
+    await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeVisible();
+    await invariants(page);
+    await page.locator('[data-action="ga-acct-terms-ok"]').click();
+    await expect(dialog(page)).toContainText("Paste the address you end up on");
+    await expect(dialog(page).locator('a[target="_blank"]')).toHaveAttribute("rel", /noopener/);
+    await invariants(page);
+    await page.locator("#ga-url").fill("http://localhost:54545/callback?code=abc&state=xyz");
+    await page.locator('[data-action="ga-acct-paste"]').click();
+    await expect(dialog(page)).toContainText("is connected");
+  });
+
+  test("Copilot: device code, finishes on its own", async ({ page }) => {
+    await open(page);
+    await page.locator('[data-action="ga-acct-connect"]').click();
+    await page.locator("#ga-provider").selectOption("copilot");
+    await page.locator('[data-action="ga-acct-next"]').click();
+    await page.locator('[data-action="ga-acct-terms-ok"]').click();
+    await expect(dialog(page)).toContainText("KQ7M-4TZP");
+    await invariants(page);
+    await expect(dialog(page)).toContainText("is connected", { timeout: 5000 });
+  });
+
+  test("phone: row actions keep the touch size", async ({ page }) => {
+    test.skip(!isPhone(page), "phone only");
+    await open(page);
+    for (const sel of ["ga-acct-relogin", "ga-acct-rename", "ga-acct-pause", "ga-acct-disconnect"]) {
+      expect((await page.locator(`[data-action="${sel}"]`).first().boundingBox())!.height, sel).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  test("sign in again, pause, rename and disconnect save on their own", async ({ page }) => {
+    await open(page);
+    await page.locator('[data-action="ga-acct-relogin"]').click();
+    await page.locator("#ga-url").fill("http://localhost:54545/callback?code=abc&state=xyz");
+    await page.locator('[data-action="ga-acct-paste"]').click();
+    await expect(dialog(page)).toContainText("Team Claude is signed in again");
+    await dialog(page).getByRole("button", { name: "Done" }).click();
+    const row = page.locator("tbody tr", { hasText: "Team OpenAI key" });
+    await row.locator('[data-action="ga-acct-pause"]').click();
+    await expect(row).toContainText("Paused");
+    await row.locator('[data-action="ga-acct-rename"]').click();
+    await page.locator("#ga-rename").fill("Team GPT");
+    await page.locator('[data-action="ga-acct-rename-ok"]').click();
+    const renamed = page.locator("tbody tr", { hasText: "Team GPT" });
+    await renamed.locator('[data-action="ga-acct-disconnect"]').click();
+    await expect(dialog(page)).toContainText("Disconnect Team GPT?");
+    await page.locator('[data-action="ga-acct-disconnect-ok"]').click();
+    await expect(page.locator("tbody tr", { hasText: "Team GPT" })).toHaveCount(0);
+    await noToast(page);
   });
 });
