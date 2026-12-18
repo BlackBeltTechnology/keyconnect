@@ -7,6 +7,7 @@ The Postgres fixtures mirror `unit/sync/conftest.py` (importlib mode cannot shar
 import asyncio
 import base64
 import hashlib
+import hmac
 import json
 import secrets
 import time
@@ -42,7 +43,12 @@ ENV = {
     "KEYCLOAK_SESSIONS_CLIENT_SECRET": "sessions-secret",
     "KEYCONNECT_SESSION_SECRET": "session-secret",
     "KEYCONNECT_ENCRYPTION_KEY": "k1:" + base64.b64encode(b"\x01" * 32).decode(),
+    # derived plugin key for LITELLM_SALT_KEY "test-salt" (admin-plugin, design D8)
+    "KC_PLUGIN_AUTH_KEY": base64.urlsafe_b64encode(
+        hmac.new(b"test-salt", b"keyconnect", hashlib.sha256).digest()
+    ).decode(),
 }
+GW = "gateway.kc.test"
 
 
 @pytest.fixture
@@ -329,4 +335,79 @@ def ws():
 
     return types.SimpleNamespace(
         ISSUER=ISSUER, ORIGIN=ORIGIN, add_user=add_user, cookie_of=cookie_of, sign_in=sign_in, web=web
+    )
+
+
+# ---------------------------------------------------------------- KeyConnect plugin (admin-plugin)
+PLUGIN_COOKIE = "kc-plugin"
+
+
+def claim(user_id: str, plugin: str = "keyconnect", exp_in: float = 30, salt: bytes = b"test-salt") -> str:
+    """LiteLLM's identity claim (`plugin_routes._plugin_fernet`): Fernet keyed HMAC-SHA256(salt, plugin)."""
+    from cryptography.fernet import Fernet
+
+    key = base64.urlsafe_b64encode(hmac.new(salt, plugin.encode(), hashlib.sha256).digest())
+    body = {"plugin": plugin, "user_id": user_id, "user_role": "proxy_admin", "exp": time.time() + exp_in}
+    return Fernet(key).encrypt(json.dumps(body).encode()).decode()
+
+
+async def gate_session(client, keycloak, sub: str = "u-boss", host: str = GW, **claims: Any) -> str:
+    """A gate sign-in on the admin host; returns the gate cookie value."""
+    start = await client.get("/api/web/auth/gate/login", params={"rd": "/ui"}, headers={"host": host})
+    login = cookie_of(start, sessions.LOGIN_COOKIE)["value"]
+    claims.setdefault("acr", "mfa")
+    claims.setdefault("auth_time", int(time.time()) - 60)
+    code, state = keycloak.authorize(start.headers["location"], sub, **claims)
+    r = await client.get(
+        "/api/web/auth/gate/callback",
+        params={"code": code, "state": state},
+        headers={"host": host, "cookie": f"{sessions.LOGIN_COOKIE}={login}"},
+    )
+    c = cookie_of(r, sessions.GATE_COOKIE)
+    assert c, r.text
+    return c["value"]
+
+
+@dataclass
+class PluginClient:
+    """Requests as the plugin frame makes them on the admin host: gate cookie, plugin cookie, CSRF on writes."""
+
+    client: Any
+    gate: str
+    session: str | None = None
+    csrf: str | None = None
+
+    def headers(self, write: bool = False, csrf: bool = True) -> dict[str, str]:
+        cookie = f"{sessions.GATE_COOKIE}={self.gate}"
+        if self.session:
+            cookie += f"; {PLUGIN_COOKIE}={self.session}"
+        h = {"host": GW, "cookie": cookie}
+        if write and csrf and self.csrf:
+            h["X-CSRF-Token"] = self.csrf
+        return h
+
+    async def get(self, path: str, **kw: Any):
+        return await self.client.get(f"/kc-plugin/api{path}", headers=self.headers(), **kw)
+
+    async def send(self, method: str, path: str, json_body: Any = None, csrf: bool = True):
+        return await self.client.request(
+            method, f"/kc-plugin/api{path}", headers=self.headers(True, csrf), json=json_body
+        )
+
+
+async def plugin_login(client, keycloak, sub: str = "u-boss", **claims: Any) -> PluginClient:
+    pc = PluginClient(client, await gate_session(client, keycloak, sub, **claims))
+    r = await client.post("/kc-plugin/api/plugin-auth", json={"session_claim": claim(sub)}, headers=pc.headers())
+    assert r.status_code == 200, r.text
+    pc.session = cookie_of(r, PLUGIN_COOKIE)["value"]
+    pc.csrf = r.json()["csrf"]
+    return pc
+
+
+@pytest.fixture
+def pl():
+    import types
+
+    return types.SimpleNamespace(
+        GW=GW, COOKIE=PLUGIN_COOKIE, claim=claim, gate_session=gate_session, login=plugin_login, Client=PluginClient
     )
