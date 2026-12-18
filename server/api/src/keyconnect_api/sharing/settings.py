@@ -20,11 +20,19 @@ class Saved:
 
 
 async def save(
-    session: AsyncSession, owner: str, account_id: uuid.UUID, enabled: bool, limit_pct: int | None, leftovers: bool
+    session: AsyncSession,
+    owner: str,
+    account_id: uuid.UUID,
+    enabled: bool | None,
+    limit_pct: int | None,
+    leftovers: bool | None,
 ) -> Saved:
+    """Partial update: None keeps the stored value (each app control saves on its own)."""
     a = await store.lock_account(session, account_id)
     if a is None or a.owner_id != owner or a.status == "disconnected":
         raise Refused(404, "No such account")
+    enabled = a.sharing_enabled if enabled is None else enabled
+    leftovers = a.leftovers_enabled if leftovers is None else leftovers
     try:
         rules.check_features(a.plan, limit_pct, leftovers)
         if limit_pct is not None:
