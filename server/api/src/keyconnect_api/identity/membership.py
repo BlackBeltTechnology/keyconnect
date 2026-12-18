@@ -438,7 +438,7 @@ class MembershipService:
 
     @staticmethod
     def _stored_rules(row: GroupSharingRules | None) -> dict[str, Any]:
-        return dict(row.rules) if row is not None and row.valid else dict(sharing_rules.DEFAULTS)
+        return sharing_rules.effective(row)
 
     async def get_rules(self, group_id: str) -> dict[str, Any]:
         """A live group's effective rules (stored, else the realm defaults)."""

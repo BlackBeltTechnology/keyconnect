@@ -85,7 +85,7 @@ async def _live_group(session: AsyncSession, group_id: str) -> Group:
 
 async def stored_rules(session: AsyncSession, group_id: str) -> dict[str, Any]:
     row = await session.get(GroupSharingRules, group_id, populate_existing=True)
-    return dict(row.rules) if row is not None and row.valid else dict(sharing_rules.DEFAULTS)
+    return sharing_rules.effective(row)
 
 
 def friendly(error: str) -> str:

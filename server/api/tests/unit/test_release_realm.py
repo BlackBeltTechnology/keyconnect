@@ -133,3 +133,21 @@ def test_sign_in_clients_ask_for_one_check_by_default():
     clients = {c["clientId"]: c for c in realm["clients"]}
     for cid in ("kc-web", "kc-desktop", "kc-gate", "litellm-admin"):
         assert clients[cid]["attributes"]["default.acr.values"] == "pwd", cid
+
+
+def test_desktop_offline_sessions_idle_90_days_without_max_lifespan():
+    """never-sign-users-out D5 (web-security "Keycloak realm session values are fixed"): the app refreshes daily, so
+    only 90 days without the app running end its offline session; no max lifespan."""
+    for path in (REALM, SYNC):
+        r = json.loads(path.read_text())
+        assert r["offlineSessionIdleTimeout"] == 90 * 86400, path
+        assert r["offlineSessionMaxLifespanEnabled"] is False, path
+
+
+def test_refresh_tokens_rotate_with_one_reuse():
+    """never-sign-users-out (user decision): rotation with reuse detection stays on, and one reuse lets the desktop app
+    retry a refresh whose answer it lost (network cut, sleep) or could not save; a second reuse ends the session."""
+    for path in (REALM, SYNC):
+        r = json.loads(path.read_text())
+        assert r["revokeRefreshToken"] is True, path
+        assert r["refreshTokenMaxReuse"] == 1, path
