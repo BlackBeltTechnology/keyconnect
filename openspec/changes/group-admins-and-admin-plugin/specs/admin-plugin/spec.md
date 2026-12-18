@@ -210,8 +210,8 @@ SHALL fold under its alias as "N dated versions". The page SHALL NOT page or loa
 
 #### Scenario: Search finds a model
 - **WHEN** the admin types "haiku"
-- **THEN** only the Anthropic section is open, it lists `claude-haiku-4-5` and `claude-3-5-haiku`, and the count reads
-  "Showing 2 of 120"
+- **THEN** only the Anthropic section shows, open, listing `claude-haiku-4-5` and `claude-3-5-haiku`, each with "1 dated
+  version", and the count reads "Showing 4 of 120 models"
 
 #### Scenario: Dated versions folded
 - **WHEN** `anthropic/claude-haiku-4-5` and `anthropic/claude-haiku-4-5-20251001` are both served
@@ -270,14 +270,14 @@ default; the drawer SHALL show each value's origin. Changes SHALL be audited wit
 
 ### Requirement: Extra headers are write-only and checked
 Extra header values SHALL be stored encrypted and never returned by the plugin API or shown; the drawer shows the name,
-"Set", Replace and Remove, and audit rows hold names only. A name SHALL be refused when it carries credentials, is a
+"Set, hidden", Replace and Remove, and audit rows hold names only. A name SHALL be refused when it carries credentials, is a
 transport header or is set by KeyConnect or LiteLLM. A name SHALL be a header token up to 64 characters, a value 1 to
 1024 visible characters without line breaks.
 
 #### Scenario: Egress token kept secret
 - **WHEN** a realm admin adds header `X-Egress-Token` with a value to the DeepSeek route and reopens the drawer
-- **THEN** the drawer shows `X-Egress-Token` "Set" with Replace and Remove, the page and the API answer hold no value,
-  and the audit row lists the name only
+- **THEN** the drawer shows `X-Egress-Token` "Set, hidden" with Replace and Remove, the page and the API answer hold no
+  value, and the audit row lists the name only
 
 #### Scenario: Credential header refused
 - **WHEN** a realm admin adds header `authorization` to the OpenAI API route

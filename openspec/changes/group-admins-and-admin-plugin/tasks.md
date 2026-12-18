@@ -152,6 +152,9 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
   Models, Sharing had the same gaps); rule in ui-contract.md Invariants, checked by `expectPanelGaps` and
   `expectHealthRows` (tests/e2e/admin-invariants.ts) in the admin-mock, plugin-built and group-admin suites.
 
+- Models page at scale (D28, 10.1): mocked with the second note (short names and prices above the list), awaiting the
+  user's approval.
+
 ## Workflow follow-up
 
 - Archive order: `keyconnect-owns-membership` first, then this change. Eight requirements are modified by both
