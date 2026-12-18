@@ -1,121 +1,112 @@
-"""L1: the group's spare order ranks accounts inside the spare tokens (change group-admins-and-admin-plugin,
-share-requests "Spare order sort keys", "The queue picks the first item that serves the model")."""
+"""L1: `spare_order` (change group-admins-and-admin-plugin D15, group-administration "Group admin sets the group's spare
+order", "Spare order preview shows people tried first", "Group audit reads in words"): the stored order split into "Try
+first" and a strategy, its sentence, and the preview of one routing decision with the people tried first who were
+skipped and why. Pure over `routing.explain`, so the preview and the next routing decision agree."""
 
 import dataclasses
 
-from keyconnect_plugin import routing
-from keyconnect_plugin.quota import Account, Window
+from keyconnect_plugin import quota as q
+from keyconnect_plugin import routing, spare_order
 
-NOW = 10**13
+CLAUDE = "anthropic/claude-sonnet-4-5"
+NOW = 1_000_000_000_000
 H = 3600_000
-DEFAULT = routing.DEFAULT_SPARE_ORDER
 
 
-def _w(name, used, reset_h, rate=None):
-    return Window(name, used, NOW + int(reset_h * H), NOW, 18000 if name == "5h" else 604800, rate=rate)
-
-
-def _acct(aid, owner="ben", plan="subscription_window", windows=(), **kw):
-    base = dict(sharing=True, limit_pct=70.0, family="anthropic", windows=tuple(windows))
-    base.update(kw)
-    return Account(aid, owner, "platform", plan, **base)
-
-
-def _rank(accounts, order=DEFAULT):
-    return [a.account_id for a in sorted(accounts, key=lambda a: routing.spare_rank(a, order, NOW))]
-
-
-JOHNNY = _acct("johnny", "johnny", windows=(_w("5h", 8, 3), _w("weekly", 20, 52)))  # binds weekly: 50% in 2d 4h
-DEREK = _acct("derek", "derek", windows=(_w("5h", 0, 4), _w("weekly", 45, 6)))  # binds weekly: 25% in 6h
-COPILOT = _acct("copilot", "johnny", plan="rate_limited", limit_pct=None, parallel_limit=10, family="github")
-
-
-def test_default_order_takes_the_earliest_reset_first():
-    """Scenario: Earliest reset first in the spare tokens (Derek resets in 6 h, Johnny in 2 days)."""
-    assert _rank([JOHNNY, DEREK]) == ["derek", "johnny"]
-
-
-def test_binding_window_decides_the_reset():
-    """Scenario: Binding window decides the reset: 5-hour has 30% room (2 h), weekly 10% (4 days) -> 4 days."""
-    a = _acct("a", windows=(_w("5h", 40, 2), _w("weekly", 60, 96)))
-    assert routing.binding_reset_ms(a, NOW) == NOW + 96 * H
-
-
-def test_most_headroom_breaks_a_reset_tie():
-    """Scenario: Most headroom in the spare tokens: same reset minute -> 38% before 35%."""
-    a = _acct("a", windows=(_w("weekly", 32, 10),))
-    b = _acct("b", windows=(_w("weekly", 35, 10),))
-    assert _rank([b, a]) == ["a", "b"]
-
-
-def test_plan_without_a_reset_ranks_after_a_window_plan():
-    """Scenario: Plan without a reset: rate-limited / dollar plans count as resetting never."""
-    assert _rank([COPILOT, JOHNNY]) == ["johnny", "copilot"]
-    assert routing.binding_reset_ms(COPILOT, NOW) == float("inf")
-
-
-def test_group_order_puts_plan_type_first():
-    """Scenario: Group order puts plan type first."""
-    order = ({"key": "planType", "rank": ["rate_limited", "subscription_window"]}, {"key": "reset", "dir": "asc"})
-    assert _rank([DEREK, COPILOT, JOHNNY], order) == ["copilot", "derek", "johnny"]
-
-
-def test_unlisted_provider_goes_last():
-    """Scenario: Unlisted provider."""
-    gemini = dataclasses.replace(DEREK, account_id="gemini", family="google")
-    glm = dataclasses.replace(JOHNNY, account_id="glm", family="zai")
-    order = ({"key": "provider", "rank": ["zai", "anthropic"]},)
-    assert _rank([gemini, DEREK, glm], order) == ["glm", "derek", "gemini"]
-
-
-def test_capacity_unknown_last_both_ways():
-    big = _acct("big", windows=(_w("5h", 0, 1, rate=400000),))
-    small = _acct("small", windows=(_w("5h", 0, 1, rate=10000),))
-    unknown = _acct("unknown", windows=(_w("5h", 0, 1),))
-    assert _rank([unknown, small, big], ({"key": "capacity", "dir": "desc"},)) == ["big", "small", "unknown"]
-    assert _rank([unknown, big, small], ({"key": "capacity", "dir": "asc"},)) == ["small", "big", "unknown"]
-
-
-def test_owner_rank_and_final_tiebreak_pins_then_id():
-    order = ({"key": "owner", "rank": ["derek"]},)
-    assert _rank([JOHNNY, DEREK], order) == ["derek", "johnny"]
-    p1 = dataclasses.replace(JOHNNY, account_id="b", pins=1)
-    p0 = dataclasses.replace(JOHNNY, account_id="c", pins=0)
-    same = dataclasses.replace(JOHNNY, account_id="a", pins=1)
-    assert _rank([p1, same, p0]) == ["c", "a", "b"]
-
-
-def test_latest_reset_first_when_asked():
-    assert _rank([DEREK, JOHNNY], ({"key": "reset", "dir": "desc"},)) == ["johnny", "derek"]
-
-
-def test_unparseable_order_falls_back_to_the_default():
-    assert routing.spare_order_of('{"spareOrder": [{"key": "reset", "dir": "desc"}]}') == (
-        {"key": "reset", "dir": "desc"},
+def _acct(aid, owner, *, used=10.0, reset_h=24, sharing=True, limit=70, status="active"):
+    return q.Account(
+        account_id=aid,
+        owner=owner,
+        group_id="platform",
+        plan="subscription_window",
+        family="anthropic",
+        status=status,
+        deployment_id=f"dep-{aid}",
+        models=frozenset({CLAUDE}),
+        sharing=sharing,
+        limit_pct=limit,
+        windows=(q.Window("weekly", used_pct=used, reset_ms=NOW + reset_h * H, length_s=7 * 86400, observed_ms=NOW),),
     )
-    assert routing.spare_order_of(None) == DEFAULT
-    assert routing.spare_order_of("{not json") == DEFAULT
-    assert routing.spare_order_of('{"highestLimit": 70}') == DEFAULT
 
 
-def test_ranking_cost_fits_the_cpu_budget():
-    """gateway-runtime "Routing latency budget": the plugin may cost at most 3 ms of CPU per request. Ranking a
-    50-account group with a 4-key order must take a small fraction of that (the view stays one round trip)."""
-    import time
-
-    accounts = [
-        _acct(f"a{i}", windows=(_w("5h", i % 60, 1 + i % 5, rate=1000 * i), _w("weekly", i % 40, 10 + i)))
-        for i in range(50)
-    ]
-    order = (
-        {"key": "planType", "rank": ["unlimited", "subscription_window"]},
-        {"key": "reset", "dir": "asc"},
-        {"key": "headroom", "dir": "desc"},
-        {"key": "capacity", "dir": "desc"},
+def _world(order, **over):
+    accounts = {
+        "BEN": _acct("BEN", "ben", used=70.0),  # at its limit for others
+        "JOHNNY": _acct("JOHNNY", "johnny", reset_h=52),
+        "DEREK": _acct("DEREK", "derek", reset_h=6),
+        "MEI": _acct("MEI", "mei", sharing=False),
+        **over,
+    }
+    snap = routing.Snapshot(
+        user_id="bob", group_id="platform", accounts=accounts, queue=("spare",), model=CLAUDE, spare_order=tuple(order)
     )
-    runs = 200
-    t = time.process_time()
-    for _ in range(runs):
-        sorted(accounts, key=lambda a: routing.spare_rank(a, order, NOW))
-    per_decision_ms = (time.process_time() - t) / runs * 1000
-    assert per_decision_ms < 1.0, per_decision_ms
+    deps = {a.deployment_id for a in accounts.values()}
+    decision, trace = routing.explain(snap, CLAUDE, deps, NOW)
+    return snap, decision, trace, deps
+
+
+def test_parts_and_join_round_trip():
+    order = [{"key": "owner", "rank": ["ben", "johnny"]}, *routing.DEFAULT_SPARE_ORDER]
+    p = spare_order.parts(order)
+    assert (p.pinned, p.strategy) == (("ben", "johnny"), "expiring")
+    assert spare_order.join(p.pinned, p.rest) == order
+    assert spare_order.parts(list(routing.DEFAULT_SPARE_ORDER)).strategy == "expiring"
+    room = [{"key": "headroom", "dir": "desc"}, {"key": "reset", "dir": "asc"}]
+    assert spare_order.parts(room).strategy == "room"
+    custom = [{"key": "planType", "rank": ["unlimited"]}, {"key": "reset", "dir": "asc"}]
+    assert spare_order.parts(custom).strategy == "custom"
+    assert spare_order.join((), spare_order.STRATEGIES["room"]) == [dict(e) for e in spare_order.STRATEGIES["room"]]
+
+
+def test_sentence_names_strategies_and_people_never_key_ids():
+    names = {"ben": "Ben Miller", "johnny": "Johnny Lee"}
+    assert spare_order.sentence(None) == "Expiring tokens first"
+    room = [{"key": "headroom", "dir": "desc"}, {"key": "reset", "dir": "asc"}]
+    assert spare_order.sentence(room) == "Most room left first"
+    pinned = [{"key": "owner", "rank": ["ben", "johnny"]}, *routing.DEFAULT_SPARE_ORDER]
+    assert spare_order.sentence(pinned, names) == "Ben, Johnny first, then expiring tokens first"
+    custom = [{"key": "planType", "rank": ["unlimited"]}, {"key": "reset", "dir": "asc"}]
+    text = spare_order.sentence(custom)
+    assert text == "Plan type, then resets first"
+    assert "planType" not in text and "reset," not in text
+
+
+def test_preview_agrees_with_routing_and_names_skipped_people():
+    """Person tried first who cannot answer: Ben is at his limit for others; the preview answers with the next
+    account and says Ben's account was skipped, with the reason. Mei shares no account."""
+    order = [{"key": "owner", "rank": ["ben", "mei"]}, *routing.DEFAULT_SPARE_ORDER]
+    snap, decision, trace, deps = _world(order)
+    p = spare_order.preview(decision, trace, order, snap)
+    assert p["answer"] == {"account_id": "DEREK", "owner": "derek", "lane": "spare", "tried_first": False}
+    assert routing.decide(snap, CLAUDE, deps, NOW).choice.account.account_id == p["answer"]["account_id"]
+    assert p["skipped"] == [{"owner": "ben", "account_id": "BEN", "reason": "no_room"}]
+    assert p["shares_nothing"] == ["mei"]
+    assert p["then"] == ["JOHNNY"]
+
+
+def test_preview_follows_the_edit():
+    """Spare order preview: moving `headroom` above `reset` without saving re-ranks."""
+    by_reset = list(routing.DEFAULT_SPARE_ORDER)
+    by_room = [{"key": "headroom", "dir": "desc"}, {"key": "reset", "dir": "asc"}]
+    over = {"DEREK": _acct("DEREK", "derek", used=40.0, reset_h=6)}
+    snap, decision, trace, _ = _world(by_reset, **over)
+    assert spare_order.preview(decision, trace, by_reset, snap)["answer"]["account_id"] == "DEREK"
+    snap2 = dataclasses.replace(snap, spare_order=tuple(by_room))
+    decision2, trace2 = routing.explain(snap2, CLAUDE, {a.deployment_id for a in snap2.accounts.values()}, NOW)
+    assert spare_order.preview(decision2, trace2, by_room, snap2)["answer"]["account_id"] == "JOHNNY"
+
+
+def test_preview_person_tried_first_answers():
+    order = [{"key": "owner", "rank": ["johnny"]}, *routing.DEFAULT_SPARE_ORDER]
+    snap, decision, trace, _ = _world(order)
+    p = spare_order.preview(decision, trace, order, snap)
+    assert p["answer"]["account_id"] == "JOHNNY" and p["answer"]["tried_first"] is True
+    assert p["skipped"] == [] and p["then"] == ["DEREK"]
+
+
+def test_preview_with_no_account():
+    order = list(routing.DEFAULT_SPARE_ORDER)
+    full = {k: _acct(k, o, used=70.0) for k, o in (("BEN", "ben"), ("JOHNNY", "johnny"), ("DEREK", "derek"))}
+    snap, decision, trace, _ = _world(order, **full)
+    p = spare_order.preview(decision, trace, order, snap)
+    assert p["answer"] is None and p["refusal"] == "keyconnect_no_room" and p["then"] == []

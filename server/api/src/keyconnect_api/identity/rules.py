@@ -2,9 +2,9 @@
 
 Percents are integers in steps of 5: 10 <= highestLimit <= 100, defaultLimit <= highestLimit,
 5 <= biggestGift <= highestLimit, providerHighestLimit values 10..highestLimit; askExpiryDays 1..30;
-leftoverMargin 0..50; spareMovable a bool; sortKeys a non-empty subset of SORT_KEYS; spareOrder 1..6 distinct keys from sortKeys, each
-with a direction (`reset`, `headroom`, `capacity`) or a rank list (`planType`, `provider`, `owner`). Missing fields
-take the realm defaults. Any invalid value rejects the whole value:
+leftoverMargin 0..50; spareMovable a bool; sortKeys a non-empty subset of SORT_KEYS; spareOrder 1..6 distinct keys
+from sortKeys, each with a direction (`reset`, `headroom`, `capacity`) or a rank list (`planType`, `provider`,
+`owner`). Missing fields take the realm defaults. Any invalid value rejects the whole value:
 the last valid rules (or the defaults when none exist) stay in force and `error` says why (the caller
 logs it and raises an operator alert).
 """
@@ -92,6 +92,11 @@ def _validate_order(keys: Any, order: Any) -> str | None:
         elif key == "planType" and not set(e["rank"]) <= set(PLAN_TYPES):
             return "spareOrder planType ranks unknown plan types"
     return None
+
+
+def validate_order(keys: Any, order: Any) -> str | None:
+    """A spare order alone against a group's allowed `sortKeys` (the group admin's settings route); None when valid."""
+    return _validate_order(keys, order)
 
 
 def parse(raw: str | None, last_valid: dict[str, Any] | None, defaults: dict[str, Any] | None = None) -> Parsed:
