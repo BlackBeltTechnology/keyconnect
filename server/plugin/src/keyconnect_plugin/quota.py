@@ -319,7 +319,8 @@ def _spare_window_ok(a: Account, w: Window, mine: float, resv: float, now_ms: in
 
 # ------------------------------------------------------------------ gates (caller in the account's group)
 def owner_may(a: Account, caller: str, now_ms: int) -> bool:
-    return caller == a.owner and unroutable_reason(a, now_ms) is None
+    """A group account (owner "", D24) is nobody's own: spare tokens only."""
+    return bool(a.owner) and caller == a.owner and unroutable_reason(a, now_ms) is None
 
 
 def gift_may(a: Account, g: Gift, caller: str, resv: float, now_ms: int) -> bool:

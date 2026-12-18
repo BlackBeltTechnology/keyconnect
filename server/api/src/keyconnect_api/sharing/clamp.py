@@ -28,7 +28,7 @@ async def apply_bounds(session: AsyncSession, group_id: str) -> int:
     )
     n = 0
     for a in list((await session.execute(q)).scalars()):
-        if not rules.has_gifts(a.plan):
+        if not rules.has_gifts(a.plan) or a.owner_id is None:  # bounds protect owners; a group account has none (D24)
             continue
         live = await store.live_gifts(session, a.id)
         budget = a.weekly_budget_usd

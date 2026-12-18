@@ -89,8 +89,12 @@ def _base(a: Account, windows: list[dict[str, Any]], names: dict[str, str]) -> d
     }
 
 
-async def own(session: AsyncSession, user_id: str) -> list[dict[str, Any]]:
-    accounts = await _listed(session, Account.owner_id == user_id)
+async def own(session: AsyncSession, user_id: str, account_ids: list[uuid.UUID] | None = None) -> list[dict[str, Any]]:
+    """The owner's accounts; with `account_ids`, those accounts (group accounts for their admins, D24: no owner,
+    `managed_by` set, limit 10..100 since the owners' bounds protect owners)."""
+    accounts = await _listed(
+        session, Account.owner_id == user_id if account_ids is None else Account.id.in_(account_ids)
+    )
     ids = [a.id for a in accounts]
     wins = await _windows(session, ids)
     gifts: dict[uuid.UUID, list[Gift]] = defaultdict(list)
@@ -98,7 +102,9 @@ async def own(session: AsyncSession, user_id: str) -> list[dict[str, Any]]:
         q = select(Gift).where(Gift.account_id.in_(ids), Gift.status != "ended").order_by(Gift.approved_at)
         for g in (await session.execute(q)).scalars():
             gifts[g.account_id].append(g)
-    people = await _people(session, {g.receiver_id for gs in gifts.values() for g in gs})
+    people = await _people(
+        session, {g.receiver_id for gs in gifts.values() for g in gs} | {a.managed_by for a in accounts if a.managed_by}
+    )
     names = await provider_names(session, {a.provider_id for a in accounts})
     rules: dict[str | None, dict[str, Any]] = {}
     out = []
@@ -108,7 +114,9 @@ async def own(session: AsyncSession, user_id: str) -> list[dict[str, Any]]:
         ws = wins.get(a.id, [])
         known = [w["used_pct"] for w in ws if w["used_pct"] is not None]
         lo = hi = None
-        if a.plan not in store.NO_LIMIT_PLANS:
+        if a.plan not in store.NO_LIMIT_PLANS and a.owner_id is None:
+            lo, hi = 10, 100
+        elif a.plan not in store.NO_LIMIT_PLANS:
             given = sum((g.amount for g in gifts[a.id] if g.unit == "pct"), Decimal(0))
             lo = max(10, 5 * math.ceil(given / 5))
             r = rules[a.group_id]
@@ -128,6 +136,7 @@ async def own(session: AsyncSession, user_id: str) -> list[dict[str, Any]]:
                 "fee_usd": a.subscription_fee_usd,
                 "fee_by_owner": a.fee_by_owner,
                 "provider_email": a.provider_email,
+                "managed_by": people.get(a.managed_by) if a.owner_id is None and a.managed_by else None,
                 "gifts_given": [
                     {
                         "gift_id": g.id,
@@ -150,6 +159,13 @@ async def group(session: AsyncSession, group_id: str, account_id: uuid.UUID | No
         where.append(Account.id == account_id)
     accounts = await _listed(session, *where)
     wins = await _windows(session, [a.id for a in accounts])
-    people = await _people(session, {a.owner_id for a in accounts})
+    people = await _people(session, {u for a in accounts for u in (a.owner_id, a.managed_by) if u})
     names = await provider_names(session, {a.provider_id for a in accounts})
-    return [{**_base(a, wins.get(a.id, []), names), "owner": people[a.owner_id]} for a in accounts]
+    return [
+        {
+            **_base(a, wins.get(a.id, []), names),
+            "owner": people[a.owner_id] if a.owner_id else None,  # None: a group account (D24)
+            "managed_by": people.get(a.managed_by) if a.owner_id is None and a.managed_by else None,
+        }
+        for a in accounts
+    ]

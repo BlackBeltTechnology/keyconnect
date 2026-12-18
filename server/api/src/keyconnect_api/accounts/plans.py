@@ -19,7 +19,7 @@ from sqlalchemy import select
 from .. import audit
 from ..db.models import Account
 from ..errors import Code, KeyConnectError
-from . import credentials, definitions, store
+from . import credentials, definitions, scope, store
 from .definitions import Definition
 from .service import Deps
 
@@ -77,13 +77,13 @@ def check_fee(fee: Decimal | None) -> Decimal | None:
     return fee
 
 
-async def set_fee(deps: Deps, user_id: str, account_id: uuid.UUID, fee: Decimal | None) -> Account:
-    """Owner only. A number is the owner's fee; None returns to the detected plan's price (or unknown)."""
+async def set_fee(deps: Deps, user_id: "str | scope.Actor", account_id: uuid.UUID, fee: Decimal | None) -> Account:
+    """Owner (or a group account's admins). A number is the owner's fee; None returns to the detected plan's price."""
     fee = check_fee(fee)
+    who = scope.actor(user_id)
+    user_id = who.user_id
     async with deps.sessions() as session, session.begin():
-        a = await store.load(session, account_id, lock=True)
-        if a is None or a.owner_id != user_id or a.status == "disconnected":
-            raise KeyConnectError(404, Code.NOT_FOUND, "Account not found")
+        a = scope.check_account(who, await store.load(session, account_id, lock=True))
         before = a.subscription_fee_usd
         if fee is None:
             a.fee_by_owner = False
