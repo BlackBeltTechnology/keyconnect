@@ -46,6 +46,165 @@ const openPerson = async (page: Page, id: string) => {
   await page.waitForTimeout(350); // let the one open animation finish
 };
 
+// ------------------------------------------------------------------------------------- plugin: Models (design D28)
+// User review on staging: one flat table of 120 models, short names and prices below it where nobody scrolls.
+test.describe("plugin Models (D28)", () => {
+  const findModel = async (page: Page, q: string, id: string) => {
+    await page.locator("#m-q").fill(q);
+    await page.locator(`[data-action="modelOpen"][data-id="${id}"]`).first().click();
+    await expect(page.locator(".drawer")).toBeVisible();
+    await page.waitForTimeout(350); // the one open animation
+  };
+  const aboveFold = async (page: Page, sel: string) => {
+    const box = await page.locator(sel).first().boundingBox();
+    expect(box, `${sel} is rendered`).not.toBeNull();
+    expect(box!.y + box!.height, `${sel} sits above the fold`).toBeLessThanOrEqual(page.viewportSize()!.height);
+  };
+
+  test("short names and prices sit above the fold with 120 models", async ({ page }) => {
+    for (const [width, height] of [[1440, 900], [375, 812]]) {
+      await page.setViewportSize({ width, height });
+      await plugin(page, "models");
+      await expect(page.locator("[data-kc-count]")).toHaveText("Showing 120 of 120 models");
+      await aboveFold(page, '.page-head [data-action="aliasOpen"]');
+      await aboveFold(page, '[role="tab"][data-value="short"]');
+      await aboveFold(page, "[data-kc-prices]");
+      await expect(page.locator("[data-kc-prices]")).toContainText("models.dev");
+    }
+  });
+
+  test("sections start collapsed, search opens matches, dated versions fold", async ({ page }) => {
+    test.slow(); // axe over 90 open rows
+    await plugin(page, "models");
+    const toggles = page.locator('[data-action="mToggle"]');
+    await expect(toggles).toHaveCount(6);
+    for (const t of await toggles.all()) await expect(t).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator(".models-stack tbody tr")).toHaveCount(0);
+    await page.locator('[data-action="mAll"][data-open="1"]').click();
+    for (const t of await toggles.all()) await expect(t).toHaveAttribute("aria-expanded", "true");
+    await invariants(page);
+    await page.locator("#m-q").fill("haiku");
+    await expect(page.locator("[data-kc-count]")).toHaveText("Showing 4 of 120 models");
+    await expect(toggles).toHaveCount(1);
+    await expect(toggles.first()).toHaveText("Anthropic");
+    const rows = page.locator(".models-stack tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("claude-haiku-4-5");
+    await expect(rows.nth(0)).toContainText("1 dated version");
+    await expect(rows.nth(1)).toContainText("claude-3-5-haiku");
+    await expect(page.locator(".models-stack")).not.toContainText("20251001"); // folded under its alias
+    await page.locator("#m-maker").selectOption("openai");
+    await expect(page.getByText("No model matches")).toBeVisible();
+    await invariants(page);
+  });
+
+  test("model drawer shows LiteLLM's data and the routes", async ({ page }) => {
+    await plugin(page, "models");
+    await findModel(page, "sonnet-4-5", "anthropic/claude-sonnet-4-5");
+    const d = page.locator(".drawer");
+    await expect(d).toContainText("200,000 tokens");
+    await expect(d).toContainText("64,000 tokens");
+    await expect(d).toContainText("$3.00 in, $15.00 out, $0.30 cache read");
+    await expect(d.locator(".kv dt", { hasText: "Reasoning" }).locator("xpath=following-sibling::dd[1]")).toHaveText("Yes");
+    await expect(d).toContainText("anthropic/claude-sonnet-4-5-20250929");
+    await expect(d.locator(".route-list")).toContainText("Claude");
+    await expect(d.locator(".route-list")).toContainText("GitHub Copilot");
+    await expect(d).toContainText("600 s gateway default");
+    await d.locator(".not-editable summary").click();
+    for (const t of ["Keys and endpoint", "Retries", "Message and thinking handling", "Rate limits and order", "Prices"]) await expect(d.locator(".not-editable")).toContainText(t);
+    await invariants(page);
+  });
+
+  test("short name from the model drawer shows on the row", async ({ page }) => {
+    await plugin(page, "models");
+    await findModel(page, "opus-4-1", "anthropic/claude-opus-4-1");
+    await page.locator('.drawer [data-action="aliasOpen"]').click();
+    await expect(page.locator("#al-target")).toHaveValue("anthropic/claude-opus-4-1");
+    await page.locator("#al-name").fill("opus");
+    await page.locator('[data-action="aliasAdd"]').click();
+    await expect(page.locator(".drawer")).toContainText("opus");
+    await expect(page.locator("#toast-root .toast")).toHaveCount(0); // the drawer shows it
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-id="anthropic/claude-opus-4-1"] .alias-chip')).toHaveText("opus");
+    await expect(page.locator('[role="tab"][data-value="short"]')).toContainText("4");
+    // the same word again is refused
+    await page.locator('.page-head [data-action="aliasOpen"]').click();
+    await page.locator("#al-name").fill("opus");
+    await page.locator('[data-action="aliasAdd"]').click();
+    await expect(page.locator(".modal")).toContainText('"opus" is already used.');
+    await page.locator('[data-action="aliasCancel"]').click();
+    await page.locator('[role="tab"][data-value="short"]').click();
+    await expectDanger(page, '[data-action="aliasRm"]');
+    await page.locator('[data-action="aliasRm"][data-alias="opus"]').click();
+    await expect(page.locator("tbody")).not.toContainText("opus");
+    await invariants(page);
+  });
+
+  test("model timeouts: bounds checked, saved quietly, audited", async ({ page }) => {
+    await plugin(page, "models");
+    await findModel(page, "o3-pro", "openai/o3-pro");
+    const d = page.locator(".drawer");
+    await expect(d).toContainText("300 s this model");
+    await d.locator('[data-action="modelEdit"]').click();
+    await page.locator("#st-stream").fill("700");
+    await expect(d).toContainText("At most 600 s.");
+    await expect(page.locator('[data-action="editSave"]')).toBeDisabled();
+    await page.locator("#st-timeout").fill("60");
+    await page.locator("#st-stream").fill("90");
+    await expect(d).toContainText("At most the whole-answer timeout.");
+    await page.locator("#st-stream").fill("45");
+    await page.locator('[data-action="editSave"]').click();
+    await expect(d).toContainText("Saved. The next request uses it.");
+    await expect(d).toContainText("60 s this model");
+    await expectQuietDrawerEdit(page);
+    await invariants(page);
+    await page.keyboard.press("Escape");
+    await page.locator('.pl-nav [data-value="audit"]').click();
+    await expect(page.locator("tbody tr").first()).toContainText("Model settings changed");
+  });
+
+  test("route headers are write-only and checked", async ({ page }) => {
+    test.slow(); // five refused names, one drawer render each
+    await plugin(page, "models");
+    await findModel(page, "deepseek-chat", "deepseek/deepseek-chat");
+    await page.locator('.drawer [data-action="routeOpen"]').click();
+    const d = page.locator(".drawer");
+    await expect(d.locator('[data-header="X-Egress-Token"]')).toContainText("Set, hidden");
+    for (const [name, why] of [["authorization", "KeyConnect sets the key."], ["Anthropic-Beta", "KeyConnect or LiteLLM sets this header."],
+      ["X-LiteLLM-Tags", "KeyConnect or LiteLLM sets this header."], ["Content-Type", "KeyConnect or LiteLLM sets this header."], ["bad name", "Use letters, digits and dashes"]]) {
+      await page.locator("#hd-name").fill(name);
+      await page.locator("#hd-value").fill("v1");
+      await d.locator('[data-action="hdrAdd"]').click();
+      await expect(d).toContainText(why);
+    }
+    const secret = "egress-7f2c-91aa-0b3d";
+    await page.locator("#hd-name").fill("X-Cost-Center");
+    await page.locator("#hd-value").fill(secret);
+    await d.locator('[data-action="hdrAdd"]').click();
+    await page.locator('[data-action="editSave"]').click();
+    await expect(d).toContainText("Saved. Accounts pick it up within a minute.");
+    await expect(d.locator('[data-header="X-Cost-Center"]')).toContainText("Set, hidden");
+    expect(await page.evaluate((v) => document.documentElement.outerHTML.includes(v), secret), "a header value never reaches the page").toBe(false);
+    await expectQuietDrawerEdit(page);
+    await invariants(page);
+    await page.keyboard.press("Escape");
+    await page.locator('.pl-nav [data-value="audit"]').click();
+    const row = page.locator("tbody tr").first();
+    await expect(row).toContainText("Route settings changed");
+    await expect(row).toContainText("X-Cost-Center");
+    await expect(row).not.toContainText(secret);
+  });
+
+  test("subscription route has no header field", async ({ page }) => {
+    await plugin(page, "models");
+    await findModel(page, "sonnet-4-5", "anthropic/claude-sonnet-4-5");
+    await page.locator('.drawer [data-action="routeOpen"][data-route="anthropic"]').click();
+    await expect(page.locator(".drawer")).toContainText("Subscription sign-ins send only what the provider's own app sends.");
+    await expect(page.locator("#hd-name")).toHaveCount(0);
+    await invariants(page);
+  });
+});
+
 // ------------------------------------------------------------------------------------------------- plugin: shell
 test.describe("plugin shell", () => {
   test("every page opens from the nav and passes the invariants", async ({ page }) => {
@@ -495,15 +654,6 @@ test.describe("Keys, Models, Requests, Health, Audit", () => {
     await page.locator('[data-action="keyRevoke"]').first().click();
     await page.locator('[data-action="keyRevokeOk"]').click();
     await expect(page.locator("tbody tr")).toHaveCount(before - 1);
-    await invariants(page);
-  });
-
-  test("Models: add and remove a short name", async ({ page }) => {
-    await plugin(page, "models");
-    await page.locator('[data-input="aliasName"]').fill("fast");
-    await page.locator('[data-action="aliasAdd"]').click();
-    await expect(page.getByText('"fast"', { exact: false }).first()).toBeVisible();
-    await expectDanger(page, '[data-action="aliasRm"]');
     await invariants(page);
   });
 

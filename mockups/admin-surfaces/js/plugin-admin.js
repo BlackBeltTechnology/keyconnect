@@ -1,44 +1,18 @@
-// Realm-admin pages from spike S3 (docs/research/spikes/s3-admin-scope) and design D20: Models, the provider header
+// Realm-admin pages from spike S3 (docs/research/spikes/s3-admin-scope) and design D20: the provider header
 // of Accounts and providers, People (person drawer), Requests (refusals and failovers, searchable), Health (one list
 // of checks with safe diagnostics). Plain render functions on fixtures; actions merged by plugin.js.
 import { html } from "./lib/html.js";
 import { icon, button, badge, quiet, panel, table, field, input, modal, drawer, alert, emptyState, avatar, kv } from "./components/ui.js";
 import { openOverlay, refreshOverlay, closeOverlay, render, toast } from "./kit.js";
 import { ACCOUNTS, GROUPS, PEOPLE, PROVIDERS, RULES, AUDIT, person } from "./data.js";
-import { INVITE_DAYS, INVITE_USES, REALM_INVITE_MAX_DAYS, KEYS, MODEL_CATALOG, HEALTH, FAILOVERS, REFUSED, ALIASES, COST_MAP, PROVIDER_STATE, VERSIONS, ROUTER_SETTINGS, CHECKS } from "./plugin-data.js";
+import { INVITE_DAYS, INVITE_USES, REALM_INVITE_MAX_DAYS, KEYS, HEALTH, FAILOVERS, REFUSED, PROVIDER_STATE, VERSIONS, ROUTER_SETTINGS, CHECKS } from "./plugin-data.js";
 import { accountStatus } from "./views.js";
 
-export const A = { add: null, people: { q: "" }, pd: null, askMenu: null, req: { q: "", kind: "all" }, alias: { name: "", target: MODEL_CATALOG[0].id, error: "" } };
+export const A = { add: null, people: { q: "" }, pd: null, askMenu: null, req: { q: "", kind: "all" } };
 
 const head = (title, desc, actions = "") => html`<div class="page-head"><div><h1>${title}</h1><p>${desc}</p></div>${actions}</div>`;
-const family = (id) => id.split("/")[0];
 const log = (action, subject, before, after, group = "realm") => AUDIT.unshift({ t: "Just now", actor: "Ben Okafor", source: "LiteLLM plugin", group, action, subject, before, after });
 const stateBadge = (s) => ({ ok: quiet("Healthy"), failing: badge("Refresh failing", "warn", "refresh-alert"), warn: badge("Degraded", "warn", "alert-triangle") })[s];
-const serving = (m) => ACCOUNTS.filter((a) => a.models.includes(m) && a.status === "active" && !PROVIDER_STATE[a.provider]?.paused);
-const groupsFor = (m) => [...new Set(serving(m).map((a) => a.group))];
-
-// ---------------------------------------------------------------- Setup: Models
-export function modelsPage() {
-  const f = A.alias;
-  return html`${head("Models", "Models people can call, and the short names that point to them. A group can use a model when one of its accounts serves it.")}
-  ${panel({ flush: true, body: table({ caption: "Models", columns: [
-    { label: "Model", render: (m) => html`<span class="mono-id">${m.id}</span>` },
-    { label: "Context", align: "right", render: (m) => html`<span class="tnum">${m.ctx}</span>` },
-    { label: "Groups that can use it", render: (m) => (groupsFor(m.id).length ? html`<span class="row gap-1">${groupsFor(m.id).map((g) => badge(g, "accent"))}</span>` : html`<span class="muted text-sm" title="Nobody has an account that serves this model yet">No group yet</span>`) },
-  ], rows: MODEL_CATALOG }) })}
-  <div class="grid grid-2 mt-4 eq">
-    ${panel({ title: "Short names", sub: "A short name people can call instead of the full model id. It always points to the same provider, so a conversation never switches provider.", body: html`
-      ${ALIASES.length ? html`<ul class="plain-list">${ALIASES.map((a) => html`<li><span class="alias"><b>${a.alias}</b>${icon("arrow-right", "icon-sm")}<span>${a.target}</span></span>
-        ${button({ label: "Remove", size: "sm", variant: "ghost-danger", action: "aliasRm", attrs: `data-alias="${a.alias}"` })}</li>`)}</ul>` : html`<p class="muted text-sm">No short names.</p>`}
-      <div class="form-row mt-4">
-        ${field({ id: "al-name", label: "Short name", error: f.error, control: input({ id: "al-name", value: f.name, placeholder: "e.g. opus", invalid: !!f.error, attrs: 'data-input="aliasName"' }) })}
-        ${field({ id: "al-target", label: "Points to", control: html`<select class="select" id="al-target" data-change="aliasTarget">${MODEL_CATALOG.map((m) => html`<option value="${m.id}" ${m.id === f.target ? "selected" : ""}>${m.id}</option>`)}</select>` })}
-        <div class="form-row-btn">${button({ label: "Add", icon: "plus", variant: "primary", action: "aliasAdd" })}</div>
-      </div>` })}
-    ${panel({ title: "Prices and limits", sub: "Refreshed every hour by KeyConnect.", body: kv([["Source", COST_MAP.source], ["Last update", COST_MAP.version], ["Models listed", COST_MAP.models]]) })}
-  </div>`;
-}
-
 // ---------------------------------------------------------------- Accounts and providers: one panel per provider
 /** Title, state line and pause action of one provider group on the Accounts and providers page. */
 export function providerHead(id) {
@@ -204,19 +178,6 @@ export function healthPage() {
 
 // ---------------------------------------------------------------- actions
 export const adminActions = {
-  aliasName: (el) => { A.alias.name = el.value.trim(); },
-  aliasTarget: (el) => { A.alias.target = el.value; },
-  aliasAdd: () => {
-    const f = A.alias, name = (document.getElementById("al-name")?.value || "").trim().toLowerCase();
-    f.name = name;
-    if (!/^[a-z0-9][a-z0-9.-]{1,30}$/.test(name)) { f.error = "Use 2 to 31 letters, digits, dots or dashes."; return render(); }
-    if (ALIASES.some((a) => a.alias === name) || MODEL_CATALOG.some((m) => m.id.split("/")[1] === name)) { f.error = `"${name}" is already used.`; return render(); }
-    const same = ALIASES.find((a) => a.alias === name);
-    if (same && family(same.target) !== family(f.target)) { f.error = "A short name can't switch provider."; return render(); }
-    ALIASES.push({ alias: name, target: f.target }); log("Short name added", name, "", f.target);
-    A.alias = { name: "", target: f.target, error: "" }; render(); toast(`"${name}" now points to ${f.target}.`);
-  },
-  aliasRm: (el) => { const i = ALIASES.findIndex((a) => a.alias === el.dataset.alias); const [a] = ALIASES.splice(i, 1); log("Short name removed", a.alias, a.target, ""); render(); toast(`"${a.alias}" removed.`); },
   provPause: (el) => { const id = el.dataset.id, n = ACCOUNTS.filter((a) => a.provider === id).length; openOverlay(() => modal({ title: `Pause ${PROVIDERS[id].name} for everyone?`,
     body: html`<p>KeyConnect stops sending requests to all ${n} ${PROVIDERS[id].name} ${n === 1 ? "account" : "accounts"} at once and uses other providers. Ongoing conversations on them move and keep their thinking. Owners see "Provider paused by an admin".</p>`,
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: `Pause ${PROVIDERS[id].name}`, variant: "danger", action: "provPauseOk", attrs: `data-id="${id}"` })}` })); },

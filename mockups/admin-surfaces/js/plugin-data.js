@@ -11,14 +11,6 @@ export const KEYS = [
   { id: "k-7", name: "desktop app", owner: "u-kenji", group: "design", created: "Oct 08", lastUsed: "40 min ago", status: "active" },
 ];
 
-export const MODEL_CATALOG = [
-  { id: "anthropic/claude-sonnet-4-5", ctx: "200k" },
-  { id: "anthropic/claude-opus-4-1", ctx: "200k" },
-  { id: "openai/gpt-5", ctx: "400k" },
-  { id: "glm/glm-4.6", ctx: "200k" },
-  { id: "gemini/gemini-2.5-pro", ctx: "1M" },
-  { id: "copilot/gpt-4.1", ctx: "128k" },
-];
 
 export const HEALTH = {
   components: [
@@ -64,12 +56,6 @@ export const REFUSED = [
   { t: "Nov 29", who: "Ben Okafor", method: "POST", path: "/team/member_add", page: "Teams" },
 ];
 
-// Models page: KeyConnect-managed aliases (same family only) and the cost map it serves to LiteLLM.
-export const ALIASES = [
-  { alias: "claude", target: "anthropic/claude-sonnet-4-5" },
-  { alias: "gpt", target: "openai/gpt-5" },
-];
-export const COST_MAP = { version: "2026-12-16 09:00", source: "models.dev", models: 214 };
 
 // Providers page: provider-wide settings and state (per-provider sharing limit is per group, on Groups).
 export const PROVIDER_STATE = {

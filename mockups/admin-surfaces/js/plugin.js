@@ -11,7 +11,8 @@ import { windowsCell, accountStatus } from "./views.js";
 import { orderSentence } from "./order-editor.js";
 import { keysPage, pageActions } from "./plugin-pages.js";
 import { INVITE_LINKS, REALM_INVITE_MAX_DAYS } from "./plugin-data.js";
-import { modelsPage, peoplePage, requestsPage, healthPage, adminActions, providerHead } from "./plugin-admin.js";
+import { modelsPage, modelActions } from "./plugin-models.js";
+import { peoplePage, requestsPage, healthPage, adminActions, providerHead } from "./plugin-admin.js";
 
 const S = {
   tab: "groups", provClosed: new Set(Object.keys(PROVIDERS)),
@@ -361,6 +362,7 @@ mount(view, {
   auditQ: (el) => { S.audit.q = el.value; render(); },
   ...pageActions,
   ...adminActions,
+  ...modelActions,
 });
 
 // Deep link: plugin.html#keys opens Keys (docs screenshots use this). LiteLLM itself loads the frame without a hash.

@@ -271,3 +271,35 @@ body:has(.mock-top) .modal-foot { position: sticky; bottom: 0; background: var(-
 .checks + .checks-ok { margin-top: var(--space-6); }
 .panel-note { margin-top: var(--space-4); }
 .grid:has(> .panel) { row-gap: var(--space-6); } /* rows of panels stack too */
+
+/* Models page (design D28): the price status line and tabs sit above the list, maker sections reuse the provider
+   panels, model rows carry short names, dated versions and own settings on a quiet second line. */
+.models-status { display: flex; align-items: flex-start; gap: var(--space-2); margin: calc(-1 * var(--space-2)) 0 var(--space-4); }
+.models-status .icon { flex: none; margin-top: 2px; }
+.models-status b { color: var(--text); font-weight: var(--weight-medium); }
+.models-stack { gap: var(--space-6); }
+.models-stack table { table-layout: fixed; width: 100%; }
+.models-stack th:nth-child(1) { width: 34%; } .models-stack th:nth-child(2), .models-stack th:nth-child(3) { width: 11%; }
+.models-stack th:nth-child(4) { width: 18%; } .models-stack th:nth-child(5) { width: 26%; }
+.link-cell .model-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); white-space: normal; }
+.link-cell .model-meta span { color: var(--text-muted); font-weight: var(--weight-regular, 400); text-decoration: none; }
+.link-cell .model-meta .alias-chip, .alias-chip { font-family: var(--font-mono); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-md); padding: 0 var(--space-1); }
+.mk-routes { color: inherit; }
+.cando { display: inline-flex; align-items: center; gap: var(--space-1); }
+.cando.yes .icon { color: var(--ok); } .cando.no { color: var(--text-muted); }
+.route-list, .header-list { list-style: none; margin: 0; padding: 0; }
+.route-list li, .header-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.route-list li:first-child, .header-list li:first-child { border-top: 0; }
+.route-list .cell-main { min-width: 0; flex: 1 1 16rem; } .route-list .cell-main small { white-space: normal; overflow-wrap: anywhere; }
+.header-list li > .mono-id { flex: 1 1 10rem; font-size: var(--text-sm); }
+.header-list .field { flex: 1 1 14rem; margin: 0; }
+.secret-set { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-muted); font-size: var(--text-sm); }
+.saved-note { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--text); font-size: var(--text-sm); }
+.saved-note .icon { color: var(--ok); }
+.form-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-3); }
+.not-editable { margin-top: var(--space-3); font-size: var(--text-sm); }
+.not-editable summary { cursor: pointer; min-height: 24px; color: var(--text); font-weight: var(--weight-medium); }
+.not-editable .kv { margin-top: var(--space-3); }
+.drawer-body section > h3, .drawer-body .row-between h3 { margin: 0 0 var(--space-2); }
+.drawer-body > .btn { align-self: flex-start; flex: none; }
+.models-stack .link-cell { min-height: 24px; justify-content: center; }
