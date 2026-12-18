@@ -4,7 +4,7 @@
 // it is accepted only from the parent window on our own origin and exchanged for a plugin session.
 import { html } from "../lib/html.js";
 import { duration } from "../lib/format.js";
-import { icon, button, badge, panel, table, field, input, modal, drawer, kv, avatar, alert, emptyState, select, setSprite } from "../components/ui.js";
+import { icon, button, badge, quiet, panel, table, field, input, modal, drawer, kv, avatar, alert, emptyState, select, setSprite } from "../components/ui.js";
 import { mount, render, openOverlay, closeOverlay, toast } from "./kit.js";
 import { api, onSessionLost } from "./api.js";
 import * as store from "./store.js";
@@ -112,7 +112,7 @@ function poolPage() {
     { label: "From", render: (g) => html`<div class="cell-main"><span>${g.giver.name}</span><small>${g.account.label} · ${g.group.name}</small></div>` },
     { label: "To", render: (g) => g.receiver.name },
     { label: "Amount", render: (g) => html`<span class="tnum">${g.unit === "usd" ? `$${g.amount}` : `${g.amount}%`}</span> <span class="muted text-sm">${g.unit === "usd" ? "per 7 days" : "of every window"}</span>` },
-    { label: "Action", align: "right", render: (g) => button({ label: "End gift", size: "sm", icon: "x", action: "endGiftAsk", attrs: `data-id="${g.id}"` }) },
+    { label: "Action", align: "right", render: (g) => button({ label: "End gift", size: "sm", variant: "ghost-danger", action: "endGiftAsk", attrs: `data-id="${g.id}"` }) },
   ], rows: gifts }) : emptyState({ icon: "share", title: "No gifts", body: "Nobody is giving tokens right now." }) })}</div>`;
 }
 
@@ -212,7 +212,7 @@ function groupsPage() {
         ${l.status === "live" ? button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "linkRevokeAdmin", attrs: `data-id="${l.id}"` }) : badge(l.status === "revoked" ? "Revoked" : "Expired")}</li>`)}</ul>` : html`<p class="muted text-sm mt-2">No invite links.</p>`}
     </section>
     <section aria-labelledby="h-members"><h2 id="h-members" class="set-title">Members</h2><p class="muted text-sm">${members.length} in ${name}${askOnly.length ? `, ${askOnly.length} from other groups who can ask for tokens` : ""}.</p>
-      <ul class="plain-list members mt-2">${members.map((p) => html`<li><span class="row">${avatar(p.name, true)}<span class="cell-main"><span>${p.name}</span><small>${p.email}</small></span></span>${p.roles.includes("group-admin") ? badge("Group admin", "outline") : p.roles.includes("admin") ? badge("Realm admin", "accent") : badge("Member")}</li>`)}
+      <ul class="plain-list members mt-2">${members.map((p) => html`<li><span class="row">${avatar(p.name, true)}<span class="cell-main"><span>${p.name}</span><small>${p.email}</small></span></span>${p.roles.includes("group-admin") ? badge("Group admin", "outline") : p.roles.includes("admin") ? badge("Realm admin", "accent") : quiet("Member", false)}</li>`)}
         ${askOnly.map((p) => html`<li><span class="row">${avatar(p.name, true)}<span class="cell-main"><span>${p.name}</span><small>member of ${p.home}, can ask for tokens here</small></span></span>${badge("Can ask", "outline")}</li>`)}</ul>
     </section>
   </div>
