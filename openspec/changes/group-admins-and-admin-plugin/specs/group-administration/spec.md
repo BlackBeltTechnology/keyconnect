@@ -302,14 +302,20 @@ change SHALL save on its own and be audited with source "web (group admin)".
 Group accounts SHALL be managed from the web client through `/api/web/group/accounts` (list, connect an API key),
 `/api/web/group/accounts/{id}` (rename, limit, pause, disconnect), `/api/web/group/accounts/{id}/relogin` and
 `/api/web/group/logins` (start a login, read it, post the pasted address) and `/api/web/group/providers` (what the
-Connect dialog offers), each after the group admin scope check of "Group admin role scoped to the home group". A new
-subscription login SHALL be refused (400) unless the provider-terms warning was confirmed, and the routes SHALL pass
-sign-in addresses to the page only when they are `https://`.
+Connect dialog offers), each after the group admin scope check of "Group admin role scoped to the home group".
 
 #### Scenario: Group account of another group
 - **WHEN** group admin Ana calls `PATCH /api/web/group/accounts/{id}` for a group account of "data"
 - **THEN** the response is 403 and the account is unchanged
 
+### Requirement: Group account sign-in safeguards
+A new subscription login for a group account SHALL be refused (400) unless the provider-terms warning was confirmed,
+and the group login routes SHALL pass a provider's sign-in address to the page only when it is `https://`.
+
 #### Scenario: Terms not confirmed
 - **WHEN** a client starts a "Claude Max" group login without confirming the provider-terms warning
 - **THEN** the response is 400 and no login starts
+
+#### Scenario: Sign-in address that is not https
+- **WHEN** a provider answers a device-code start with a `javascript:` verification address
+- **THEN** the page gets no address and shows "The provider sent no safe sign-in page" instead of a link
