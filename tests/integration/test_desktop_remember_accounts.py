@@ -128,7 +128,8 @@ def test_two_servers_switch_back_and_offline_sign_out(keycloak):
 
 
 def test_realm_offline_session_idle_timeout(keycloak):
-    """Task 5.4: the bound dormant accounts rely on (design.md Risks): the realm's effective offline session idle
-    timeout, Keycloak's default 30 days since the realm file sets none."""
+    """Task 5.4: the bound dormant accounts rely on (design.md Risks): the realm's offline session idle timeout, set
+    to 90 days with no max lifespan by never-sign-users-out D5 (the app refreshes every account at least daily)."""
     realm = keycloak.admin.get("").json()
-    assert realm["offlineSessionIdleTimeout"] == 30 * 24 * 3600
+    assert realm["offlineSessionIdleTimeout"] == 90 * 24 * 3600
+    assert realm["offlineSessionMaxLifespanEnabled"] is False
