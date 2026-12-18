@@ -412,7 +412,7 @@ def _capacity(a: q.Account) -> float | None:
 
 def _key_value(a: q.Account, entry: dict[str, Any], now_ms: int) -> tuple[int, Any]:
     """(missing, comparable) so unknown values sort last whatever the direction."""
-    key = entry.get("key")
+    key = str(entry.get("key"))
     if "rank" in entry:
         value = {"planType": a.plan, "provider": a.family, "owner": a.owner}.get(key, "")
         rank = entry["rank"]

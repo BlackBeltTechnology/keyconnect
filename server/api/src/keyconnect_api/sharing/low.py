@@ -92,17 +92,22 @@ async def spare(
             .order_by(Account.connected_at, Account.id)
         )
     ).scalars()
-    accounts = [a for a in rows if await store.group_of(session, a.owner_id) == group_id]
-    people = await store.people(session, {a.owner_id for a in accounts})
+    # personal accounts only (`owner_id != user_id` is never true for a group account's NULL owner)
+    accounts = [
+        (a, a.owner_id)
+        for a in rows
+        if a.owner_id is not None and await store.group_of(session, a.owner_id) == group_id
+    ]
+    people = await store.people(session, {owner for _, owner in accounts})
     out: list[dict[str, Any]] = []
-    for a in accounts:
+    for a, owner in accounts:
         signed_out = a.status == "needs_login"
         out.append(
             {
                 "account_id": a.id,
                 "label": a.label,
                 "provider_name": await store.provider_name(session, a),
-                "owner": people[a.owner_id],
+                "owner": people[owner],
                 "left_pct": None if signed_out else spare_left(snap.accounts.get(str(a.id)), now_ms),
                 "needs_sign_in": signed_out,
             }
