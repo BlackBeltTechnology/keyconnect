@@ -1162,9 +1162,13 @@ fn raise_notification(app: &AppHandle, account: &str, ev: &crate::api::EventOut)
             }
         }
         "ask.answered" => b.body(format!("{} said no.", name("owner"))),
-        "login.expiring" | "login.needed" => {
-            b.body("A login is about to expire. Click to sign in again.")
-        }
+        // The click opens the "Sign in again to <name>" sheet for this provider account (desktop-client 9.11).
+        "login.expiring" | "login.needed" => b
+            .body("A login is about to expire. Click to sign in again.")
+            .extra(
+                "relogin",
+                d.get("account_id").cloned().unwrap_or(Value::Null),
+            ),
         "gift.almost_gone" => b.body("Tokens someone gives you are almost gone."),
         "queue.low" | "queue.out" => {
             let Some((title, body)) =
@@ -2204,6 +2208,15 @@ pub fn run() {
         .expect("error while running KeyConnect");
 }
 
+/// A "needs login" notification's click: the view's `kc://go` target "relogin:<provider account id>".
+fn relogin_screen(extra: &std::collections::HashMap<String, Value>) -> Option<String> {
+    extra
+        .get("relogin")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(|id| format!("relogin:{id}"))
+}
+
 /// Notification buttons: "Yes, give" answers on the server (which re-checks the room); Open shows the Asks tab.
 async fn on_notification_action(
     app: &AppHandle,
@@ -2252,6 +2265,29 @@ async fn on_notification_action(
         }
         "later" => {}
         "ask-pick" => show(app, Some("ask")),
-        _ => show(app, Some("requests")),
+        _ => match relogin_screen(&extra) {
+            Some(screen) => show(app, Some(&screen)),
+            None => show(app, Some("requests")),
+        },
+    }
+}
+
+#[cfg(test)]
+mod relogin_tests {
+    use super::relogin_screen;
+    use serde_json::{json, Value};
+    use std::collections::HashMap;
+
+    #[test]
+    fn needs_login_click_opens_the_relogin_sheet() {
+        let extra: HashMap<String, Value> = [("relogin".to_string(), json!("a1"))].into();
+        assert_eq!(relogin_screen(&extra).as_deref(), Some("relogin:a1"));
+    }
+
+    #[test]
+    fn other_notifications_keep_their_screen() {
+        assert_eq!(relogin_screen(&HashMap::new()), None);
+        let empty: HashMap<String, Value> = [("relogin".to_string(), Value::Null)].into();
+        assert_eq!(relogin_screen(&empty), None);
     }
 }
