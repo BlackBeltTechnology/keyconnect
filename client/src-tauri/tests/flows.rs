@@ -274,7 +274,10 @@ async fn stream_then_poll_then_resume_processes_each_event_once() {
         .await;
 
     let tokens = std::sync::Arc::new(keyconnect_desktop::tokens::Tokens::new(
-        keyconnect_desktop::oidc::Oidc::new("https://unused/auth/realms/k", "kc-desktop"),
+        keyconnect_desktop::oidc::Oidc::new(
+            &format!("{}/auth/realms/k", server.uri()),
+            "kc-desktop",
+        ),
         std::sync::Arc::new(keyconnect_desktop::tokens::MemoryStore::default()),
         "k",
     ));
@@ -318,7 +321,10 @@ async fn run_against(
     tokio::sync::mpsc::UnboundedReceiver<Out>,
 ) {
     let tokens = std::sync::Arc::new(keyconnect_desktop::tokens::Tokens::new(
-        keyconnect_desktop::oidc::Oidc::new("https://unused/auth/realms/k", "kc-desktop"),
+        keyconnect_desktop::oidc::Oidc::new(
+            &format!("{}/auth/realms/k", server.uri()),
+            "kc-desktop",
+        ),
         std::sync::Arc::new(keyconnect_desktop::tokens::MemoryStore::default()),
         "k",
     ));
@@ -370,8 +376,17 @@ async fn stream_closed_by_the_server_signs_out_only_when_the_session_is_gone() {
     use wiremock::{Mock, MockServer, ResponseTemplate};
     // Keyed on Last-Event-ID, not on call order: a stream attempt that times out on a slow runner retries with
     // id 7 and still gets the revoke.
+    // never-sign-users-out D2: a 401 signs out only when Keycloak refuses the refresh with `invalid_grant`.
     for (me, want) in [(200, ["Resync", "Event"]), (401, ["SignedOut", ""])] {
         let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/auth/realms/k/protocol/openid-connect/token"))
+            .respond_with(
+                ResponseTemplate::new(400)
+                    .set_body_json(serde_json::json!({"error": "invalid_grant"})),
+            )
+            .mount(&server)
+            .await;
         let sse = |body: &str| {
             ResponseTemplate::new(200)
                 .insert_header("content-type", "text/event-stream")
@@ -403,6 +418,41 @@ async fn stream_closed_by_the_server_signs_out_only_when_the_session_is_gone() {
         assert_eq!(next_kinds(&mut rx, want.len()).await, want, "me {me}");
         task.abort();
     }
+}
+
+// never-sign-users-out D2: a 401 on the stream (expired token after a sleep) renews the token and reconnects; it is
+// not a sign-out while Keycloak still accepts the session.
+#[tokio::test]
+async fn stream_401_renews_the_token_and_reconnects() {
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/auth/realms/k/protocol/openid-connect/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({"access_token": "at2", "expires_in": 300, "refresh_token": "rt2"}),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/app/events"))
+        .and(header("authorization", "Bearer at"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/app/events"))
+        .and(header("authorization", "Bearer at2"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string("id: 8\nevent: ask.received\ndata: {}\n\n"),
+        )
+        .mount(&server)
+        .await;
+    let (task, mut rx) = run_against(&server, 7).await;
+    assert_eq!(next_kinds(&mut rx, 1).await, ["Event"]);
+    task.abort();
 }
 
 // 12.74 (#X446) client half: `resync` carries the server's latest id, which may equal the app's last id; the app

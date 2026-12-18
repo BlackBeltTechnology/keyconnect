@@ -6,7 +6,9 @@ use crate::events::{self, Footer, Out};
 use crate::session::{self, ConnectError, SignInError};
 use crate::settings::{refresh_key, revoke_key, PendingRevoke, Settings, SETTINGS_UNREADABLE};
 use crate::tokens::{self, Keychain, MemoryStore, SecretStore};
-use crate::{address, config, deeplink, device, login, notify, placement, tray, updates};
+use crate::{
+    address, config, deeplink, device, keepalive, login, notify, placement, tray, updates,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -69,6 +71,9 @@ struct Shared {
     signin_revokes: std::collections::HashSet<String>,
     /// Revokes that could not be put in the keychain (Linux without a secret service): retried while the app runs.
     mem_revokes: Vec<(PendingRevoke, String)>,
+    /// The active account could not resume yet (keychain unreadable, server unreachable without remembered values):
+    /// a background retry runs and the footer shows "Reconnecting…" (never-sign-users-out D6).
+    retrying: Option<String>,
 }
 
 type Shell = Arc<Mutex<Shared>>;
@@ -158,7 +163,9 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
         .as_deref()
         .map(address::host)
         .unwrap_or_default();
-    let footer = if s.conn.is_none() {
+    let footer = if s.conn.is_none() && s.retrying.is_some() {
+        Footer::Reconnecting
+    } else if s.conn.is_none() {
         Footer::SignedOut
     } else {
         s.footer.unwrap_or(Footer::Reconnecting)
@@ -670,11 +677,117 @@ async fn resume(app: &AppHandle) {
     let active = shell.lock().await.settings.active.clone();
     if let Some(id) = active {
         if let Err(e) = connect_account(app, &id).await {
-            if e != "signin" {
+            let retry = e == "signin";
+            if !retry {
                 shell.lock().await.notices.push(e);
             }
             push_status(app).await;
+            if retry {
+                start_retry(app, id);
+            }
         }
+    }
+    start_keepalive(app);
+}
+
+/// The active account did not resume at start although its row does not show "Sign in" (its token is kept: the
+/// keychain was unreadable or the server unreachable without remembered values). Retry 5 s doubling to 5 min until it
+/// resumes, the row shows "Sign in" (definitive), or someone signs in or switches meanwhile (never-sign-users-out D6).
+fn start_retry(app: &AppHandle, id: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let shell = app.state::<Shell>().inner().clone();
+        let mut n = 0;
+        loop {
+            {
+                let mut s = shell.lock().await;
+                let ended = s.settings.accounts.get(&id).is_none_or(|a| a.ended);
+                if ended || s.conn.is_some() || s.settings.active.as_deref() != Some(&id) {
+                    s.retrying = None;
+                    break;
+                }
+                s.retrying = Some(id.clone());
+            }
+            push_status(&app).await;
+            tokio::time::sleep(keepalive::retry_delay(n)).await;
+            n += 1;
+            if connect_account(&app, &id).await.is_ok() {
+                let mut s = shell.lock().await;
+                s.retrying = None;
+                s.notices.retain(|m| m != tokens::KEYCHAIN_UNREADABLE);
+                drop(s);
+                push_status(&app).await;
+                break;
+            }
+        }
+    });
+}
+
+/// Refresh every remembered account's session at start and whenever `keepalive::EVERY` has passed, so a running app
+/// never reaches Keycloak's offline idle timeout (never-sign-users-out D4). `invalid_grant` marks the row "Sign in";
+/// other failures wait for the next check.
+fn start_keepalive(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut last: HashMap<String, std::time::SystemTime> = HashMap::new();
+        loop {
+            keepalive_pass(&app, &mut last).await;
+            tokio::time::sleep(keepalive::CHECK).await;
+        }
+    });
+}
+
+async fn keepalive_pass(app: &AppHandle, last: &mut HashMap<String, std::time::SystemTime>) {
+    let shell = app.state::<Shell>().inner().clone();
+    let ids: Vec<String> = {
+        let s = shell.lock().await;
+        s.settings
+            .accounts
+            .iter()
+            .filter(|(_, a)| !a.ended)
+            .map(|(id, _)| id.clone())
+            .collect()
+    };
+    for id in ids {
+        if !keepalive::due(last.get(&id).copied(), std::time::SystemTime::now()) {
+            continue;
+        }
+        let conn = {
+            let _one = ACCOUNTS.lock().await;
+            account_conn(app, &id).await
+        };
+        let Some(tokens) = conn.ok().and_then(|c| c.api.tokens().cloned()) else {
+            continue;
+        };
+        match tokens.refresh_now().await {
+            Ok(()) => {
+                last.insert(id, std::time::SystemTime::now());
+            }
+            Err(ApiError::SignedOut) => session_gone(app, &id).await,
+            Err(_) => {}
+        }
+    }
+}
+
+/// Keycloak refused account `id`'s refresh (`invalid_grant`): the active one goes to the signed-out screen, another
+/// one only shows "Sign in".
+async fn session_gone(app: &AppHandle, id: &str) {
+    let shell = app.state::<Shell>().inner().clone();
+    let gen = {
+        let mut s = shell.lock().await;
+        match s.conn.as_ref().filter(|c| c.account == id).map(|c| c.gen) {
+            Some(gen) => Some(gen),
+            None => {
+                s.pool.remove(id);
+                s.settings.mark_ended(id);
+                save(&s);
+                None
+            }
+        }
+    };
+    match gen {
+        Some(gen) => forget_session(app, gen).await,
+        None => push_status(app).await,
     }
 }
 
@@ -960,7 +1073,8 @@ async fn forget_session(app: &AppHandle, gen: u64) {
             .cloned()
             .map(|a| (c.account, a))
     };
-    // A 401 may come from the server while the Keycloak session lives on: revoke it rather than drop it.
+    // `SignedOut` only follows Keycloak's `invalid_grant` (never-sign-users-out D2), so the session is already gone;
+    // the queued revoke is cleanup and never ends a live session.
     if let Some((id, acc)) = tokens {
         let queued = retire(app, &id, &acc).await;
         {
