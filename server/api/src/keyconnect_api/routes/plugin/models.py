@@ -370,7 +370,7 @@ async def _push(
     )
     ll = identity_service.get().ll
     try:
-        for dep_id in sorted((await session.execute(q)).scalars()):
+        for dep_id in sorted(d for d in (await session.execute(q)).scalars() if d):
             await acc_dep.update(session, ll, dep_id, acc_dep.params_body(dep_id, body))
     except LiteLLMError:
         await session.rollback()

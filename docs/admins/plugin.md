@@ -221,7 +221,8 @@ provider's name to open it, or use **Expand all** and **Collapse all**.
 
 ![Accounts and providers](../assets/screens/plugin-pool.png){ loading=lazy }
 
-Each account shows its owner (or **Shared with all groups**), its group and its status. The last column depends on the
+Each account shows its owner and group, its status, and for a group account "Group account · \<group\> · managed by
+\<name\>" instead of an owner. Only a provider shared with all groups says **Shared with all groups**. The last column depends on the
 kind of account:
 
 - **Subscription accounts** show the limit that runs out first, for example "5-hour window 62% used".
@@ -262,7 +263,10 @@ plan used by a whole company breaks the provider's terms. The dialog does not of
 
 **Group accounts** belong to a group, not a person. Group admins connect them for their own group in the web
 workspace (**My group > Group accounts**, see [For group admins](../group-admins/index.md#group-accounts)); every
-group admin of that group gets their sign-in reminders. You pause them here like any other account.
+group admin of that group gets their sign-in reminders. Here they show as "Group account · \<group\> · managed by
+\<name\>". Select one to pause it for everyone (its group admins can't resume it until you do), to resume it, or to
+**Disconnect** it after confirming: the group's spare tokens stop using it at once and its sign-in or key is deleted.
+This page has no button to add a group account; a group admin connects it again in the web workspace.
 
 **Gifts** are listed below the accounts: a share of someone's account given to one person, renewed every period.
 **Used** shows how much has gone. To end a gift given by mistake, select **End gift** and confirm. Both people are

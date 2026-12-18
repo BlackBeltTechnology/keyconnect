@@ -39,6 +39,7 @@ doc = "LiteLLM master key"
 required = true
 secret = true
 doc = "LiteLLM's salt key; deploy derives KC_PLUGIN_AUTH_KEY from it, the keyconnect-api container gets only that"
+missing_hint = "Upgrading an existing install: set LITELLM_SALT_KEY in .env to the value of LITELLM_MASTER_KEY (copy that line's value). Until now LiteLLM encrypted the credentials it stores with the master key, because no salt key was set; any other value leaves them unreadable. A new install: a random value (openssl rand -hex 32), never changed later."
 
 [settings.KEYCLOAK_WEB_CLIENT_SECRET]
 required = true

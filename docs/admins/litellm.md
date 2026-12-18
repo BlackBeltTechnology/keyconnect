@@ -70,7 +70,7 @@ LiteLLM admin site within 2 minutes before the change, the audit row names them;
 | A KeyConnect key's limits or team edited | Restored |
 | A key deleted | Marked revoked; not recreated |
 | A key or team created outside KeyConnect | Blocked, audited, alert raised |
-| An account deployment deleted | Account marked "removed by admin"; its owner must reconnect it |
+| An account deployment deleted | Recreated and paused by an admin ("Paused by an admin"); its login stays, gifts pause. Set `kc_status` back to `active` to resume it; the owner can disconnect it. KeyConnect never disconnects an account by itself |
 | An account deployment's timeouts or extra headers edited | Restored to the route's settings from the plugin's [Models](plugin.md#models) page |
 
 ## LiteLLM documentation

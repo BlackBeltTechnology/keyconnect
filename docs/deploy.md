@@ -225,7 +225,11 @@ has no admin updates page.
 **Upgrading to the release with the KeyConnect plugin:** the LiteLLM module needs `LITELLM_SALT_KEY`, the key LiteLLM
 encrypts its stored deployments with and signs the KeyConnect plugin's sign-in with. On an existing install LiteLLM
 has used its master key for this so far: set `LITELLM_SALT_KEY` in `.env` to the value of `LITELLM_MASTER_KEY`, or
-LiteLLM can no longer read the stored accounts. `deploy.sh migrate` does this for you. `deploy.sh` gives
+LiteLLM can no longer read the stored accounts. Do not use a new random value here: LiteLLM encrypted the credentials
+it stores with the master key while no salt key was set, so any other value leaves them unreadable. Until you set it,
+`deploy.sh plan` and `upgrade` stop before changing anything with "setting LITELLM_SALT_KEY is required … and not set"
+and say the same. Only a new install sets a random value (`openssl rand -hex 32`), and never changes it later. Coming
+from 0.x, `deploy.sh migrate` adds the line for you. `deploy.sh` gives
 keyconnect-api only `KC_PLUGIN_AUTH_KEY`, derived as `urlsafe_base64(HMAC-SHA256(LITELLM_SALT_KEY, "keyconnect"))`;
 keyconnect-api never receives the salt key itself. The edge then serves the plugin at
 `https://gateway.<domain>/kc-plugin/` behind the admin gate, and answers `/kc-plugin/` with 404 on every other host
@@ -261,6 +265,15 @@ and restore its dump without `--clean`: this release added tables a clean restor
 (section 4). Everything done after the upgrade
 is lost: changes to people and groups, and Keycloak accounts, passwords and sign-ups made since. Do not re-run 0.4's
 `realm-sync` instead of the restore: it would re-create the roles without their holders.
+
+**Desktop sessions across upgrades.** The desktop app's session is a Keycloak offline session stored in Keycloak's
+database. The realm sets its idle timeout to 90 days with no maximum lifetime, and the app refreshes it at least
+twice a day while it runs, so people stay signed in until they sign out, a device is revoked, you suspend them, or
+the app has not run for 90 days. `deploy.sh upgrade`, realm-sync and Keycloak restarts or image upgrades keep these
+sessions (the L2 suite checks it). Changing the public URL ends them (the token issuer changes), and so does
+deleting realm keys in the Keycloak console. A LiteLLM deployment of an account that disappears (deleted in the
+LiteLLM admin site, or lost in a LiteLLM restore) is recreated and paused by an admin; KeyConnect never disconnects
+an account by itself.
 
 Keycloak imports the shipped realm only on first start. Realm settings added in later versions (flows,
 policies, clients, roles, required actions; for example the password policy and brute force detection of the
@@ -394,7 +407,10 @@ project `keyconnect-restorecheck`, own volumes, no network egress, no edge, no b
 service is healthy, checks keyconnect-api, prints `PASS` or `FAIL` (exit 1) and removes the throwaway copy. The
 running deployment is not touched.
 
-Restore for real (after a failed upgrade that needs it):
+Restore for real (after a failed upgrade that needs it). A restore of the Keycloak database signs out every desktop
+app that refreshed its session after the backup was taken (Keycloak rotates refresh tokens, so the restored database
+does not know the app's newest token); those people sign in once again. An upgrade, a realm-sync run and a Keycloak
+restart keep every desktop session.
 
 ```bash
 P=keyconnect                                  # your KEYCONNECT_COMPOSE_PROJECT
@@ -418,14 +434,19 @@ unavailable, use the master key from inside the Docker network:
 # Management API from inside the litellm container:
 docker compose -p keyconnect exec litellm sh -c 'curl -s -H "Authorization: Bearer $LITELLM_MASTER_KEY" http://127.0.0.1:4000/model/info'
 
-# LiteLLM UI through an SSH tunnel (on the server: a loopback-only relay into the Docker network)
-docker run --rm -d --name litellm-breakglass --network keyconnect_default -p 127.0.0.1:14000:4000 \
-  alpine/socat tcp-listen:4000,fork,reuseaddr tcp:litellm:4000
+# LiteLLM UI through an SSH tunnel. The live LiteLLM never accepts the master key as a UI login
+# (disable_env_credential_login), so start a temporary second LiteLLM on the same database from the image's
+# break-glass config, published on the server's loopback only:
+docker compose -p keyconnect run --rm -d --no-deps --name litellm-breakglass -p 127.0.0.1:14000:4000 \
+  litellm --port 4000 --num_workers 1 --config /app/keyconnect-breakglass.yaml
 # on your workstation:
 ssh -L 4000:127.0.0.1:14000 <server>     # then open http://localhost:4000/fallback/login, user admin + master key
                                           # (/ui goes straight to Keycloak SSO: AUTO_REDIRECT_UI_LOGIN_TO_SSO)
 docker stop litellm-breakglass            # on the server, when done
 ```
+
+The live proxy is never restarted for this, and LiteLLM's "Environment-credential login is enabled" warning does
+not appear on it.
 
 Changes made this way to KeyConnect-managed teams, keys or deployments are reverted by the reconcile job; use
 break-glass for diagnosis and emergency blocking only.
@@ -734,6 +755,7 @@ doc = "Password of the keyconnect database user (in .env)"
 default = "hello"
 doc = "What the up hook prints"
 warn_empty = "the greeting is empty"  # optional: check/plan warn while the setting is empty (never fails)
+# missing_hint = "..."           # optional, with required: added to the "required ... and not set" error (what to set)
 
 [provides]                       # slots this module fills; values are templates
 "db.keyconnect.url" = "postgresql://keyconnect:${PG_PASSWORD_KEYCONNECT}@db.corp.internal:5432/keyconnect"

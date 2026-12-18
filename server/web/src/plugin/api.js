@@ -78,6 +78,7 @@ export const api = {
   accounts: () => get("/accounts"),
   pause: (id) => send("POST", `/accounts/${enc(id)}/pause`),
   resume: (id) => send("POST", `/accounts/${enc(id)}/resume`),
+  disconnect: (id) => send("DELETE", `/accounts/${enc(id)}`),
   pauseProvider: (id) => send("POST", `/providers/${enc(id)}/pause`),
   resumeProvider: (id) => send("POST", `/providers/${enc(id)}/resume`),
   gifts: () => get("/gifts"),

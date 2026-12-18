@@ -173,14 +173,14 @@ async def resolve(user_id: str, session: AsyncSession | None = None) -> Resolved
     u = await session.get(User, user_id)
     if u is None:
         return None
-    s = await snapshot(session, user_id)
+    snap = await snapshot(session, user_id)
     return Resolved(
         u.id,
-        s.home,
-        "one" if s.home else "none",
-        s.admin,
-        s.active,
-        s.group_admin_of,
+        snap.home,
+        "one" if snap.home else "none",
+        snap.admin,
+        snap.active,
+        snap.group_admin_of,
         u.status,
     )
 

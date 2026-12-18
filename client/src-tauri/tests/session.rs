@@ -212,7 +212,9 @@ async fn pending_revoke_of_a_gone_session_is_done() {
     store.set("revoke@r", "rt").unwrap();
     Mock::given(method("POST"))
         .and(path(format!("{ISSUER_PATH}/protocol/openid-connect/token")))
-        .respond_with(ResponseTemplate::new(400))
+        .respond_with(
+            ResponseTemplate::new(400).set_body_json(serde_json::json!({"error": "invalid_grant"})),
+        )
         .mount(&server)
         .await;
     let p = PendingRevoke {

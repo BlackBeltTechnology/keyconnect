@@ -137,7 +137,8 @@ async def list_groups(who: pauth.Admin) -> list[GroupRow]:
         for uid, gid in (
             await session.execute(select(Role.user_id, Role.group_id).where(Role.role == store.GROUP_ADMIN))
         ).all():
-            admins.setdefault(gid, []).append(uid)
+            if gid is not None:  # a group admin role always has its group (DB check)
+                admins.setdefault(gid, []).append(uid)
         out = []
         for g in list(groups):
             r = await stored_rules(session, g.id)
