@@ -30,9 +30,11 @@ router = APIRouter()
 
 
 class SharingSettings(StrictBody):
-    sharing_enabled: bool  # "Let my group use it"
+    """Partial update: a field left out (None) keeps its stored value; the answer holds every field."""
+
+    sharing_enabled: bool | None = None  # "Let my group use it"
     limit_pct: int | None = Field(default=None, ge=10, le=100, multiple_of=5)  # "Don't let others go over"
-    leftovers_enabled: bool = False  # "Give away what I won't use" (percent plans only)
+    leftovers_enabled: bool | None = None  # "Give away what I won't use" (percent plans only)
 
 
 class GiftOut(BaseModel):
@@ -82,13 +84,14 @@ class RunningLow(BaseModel):
 
 
 class Queue(BaseModel):
-    items: list[QueueItem]  # `spare` always last
+    items: list[QueueItem]  # `spare` last unless `spare_movable`
+    spare_movable: bool = False  # the group lets members move the spare tokens (sharing rule `spareMovable`)
     spare: list[SpareAccount] = []  # what the spare tokens hold: other members' shared accounts, most room first
     low: RunningLow | None = None  # running low before the spare tokens
 
 
 class QueueOrder(StrictBody):
-    items: list[QueueItem]  # exact permutation of the current queue, spare last; else 400
+    items: list[QueueItem]  # exact permutation of the current queue, spare last unless movable; else 400
 
 
 class AskableAccount(BaseModel):
@@ -104,6 +107,7 @@ class AskableAccount(BaseModel):
     left_pct: float  # room left to ask for: the owner's limit minus gifts given, percent of the account (sorting)
     group_name: str | None = None  # the owner's group when it is an ask-only link ("design · ask only")
     ask_only: bool = False
+    last_asked_at: str | None = None  # the caller's latest ask on this account (sorting: newest first)
 
 
 class AskCreate(StrictBody):
@@ -211,6 +215,7 @@ async def _queue(s: AsyncSession, user_id: str, group_id: str, items: list[str])
     extras = await low.queue_extras(s, d.redis, user_id, group_id, int(d.now() * 1000))
     return Queue(
         items=[QueueItem.model_validate(views.queue_item(i, new)) for i in items],
+        spare_movable=await queue_mod.spare_movable(s, user_id),
         spare=[SpareAccount.model_validate(x) for x in extras["spare"]],
         low=RunningLow.model_validate(extras["low"]) if extras["low"] else None,
     )

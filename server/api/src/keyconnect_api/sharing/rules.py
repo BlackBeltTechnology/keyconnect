@@ -239,27 +239,36 @@ def clamp(
 SPARE = "spare"
 
 
-def normalize_queue(stored: Sequence[str], own: Sequence[str], gifts: Sequence[str]) -> list[str]:
+def normalize_queue(
+    stored: Sequence[str], own: Sequence[str], gifts: Sequence[str], spare_movable: bool = False
+) -> list[str]:
     """Stored order kept; gone items dropped; a new own account right after the last own item (first when
-    there is none); new gifts (in approval order) just before `spare`; `spare` always last."""
+    there is none); new gifts (in approval order) just before `spare` when it is last, else at the end. `spare`
+    keeps its stored place while the group lets members move it (`spareMovable`), else it goes last."""
     own_items = [f"own:{a}" for a in own]
     gift_items = [f"gift:{g}" for g in gifts]
     valid = set(own_items) | set(gift_items)
+    if spare_movable:
+        valid.add(SPARE)
     out = [i for i in dict.fromkeys(stored) if i in valid]
     for item in own_items:
         if item not in out:
             last_own = max((n for n, i in enumerate(out) if i.startswith("own:")), default=-1)
             out.insert(last_own + 1, item)
-    out += [i for i in gift_items if i not in out]
-    return [*out, SPARE]
+    if SPARE not in out:
+        out.append(SPARE)
+    for item in gift_items:
+        if item not in out:
+            out.insert(len(out) - 1 if out[-1] == SPARE else len(out), item)
+    return out
 
 
-def check_order(current: Sequence[str], submitted: Sequence[str]) -> None:
-    """A reorder must be an exact permutation of the current queue with `spare` last."""
-    if not submitted or submitted[-1] != SPARE or len(submitted) != len(current):
-        raise Invalid("The group's spare tokens stay last and every item appears once")
-    if sorted(submitted) != sorted(current) or len(set(submitted)) != len(submitted):
+def check_order(current: Sequence[str], submitted: Sequence[str], spare_movable: bool = False) -> None:
+    """A reorder must be an exact permutation of the current queue, with `spare` last unless it is movable."""
+    if len(submitted) != len(current) or sorted(submitted) != sorted(current) or len(set(submitted)) != len(submitted):
         raise Invalid("The order must hold exactly the items of your queue")
+    if not spare_movable and submitted[-1] != SPARE:
+        raise Invalid("The group's spare tokens stay last")
 
 
 # ------------------------------------------------------------------------------------------- running low

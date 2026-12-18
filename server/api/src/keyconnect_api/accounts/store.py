@@ -41,7 +41,7 @@ async def mirror(r: redis.asyncio.Redis, a: Account, cred: AccountCredential | N
         await p.execute()
         return
     fields = {
-        "owner": a.owner_id,
+        "owner": a.owner_id or "",  # "" = a group account (D24): spare tokens only
         "group": a.group_id or "",
         "provider": a.provider_id,
         "family": a.family,

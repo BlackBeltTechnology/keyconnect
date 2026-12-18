@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
-from ..accounts import definitions
+from ..accounts import definitions, scope
 from ..accounts import deployments as acc_dep
 from ..accounts import store as acc_store
 from ..accounts.crypto import KeyRing
@@ -81,7 +81,8 @@ async def _notify_status(session: AsyncSession, a: Account) -> None:
     payload = {"account_id": str(a.id), "status": a.status}
     if a.paused_by:
         payload["paused_by"] = a.paused_by
-    await tenancy.notify(session, a.owner_id, AppEventType.ACCOUNT_CHANGED, payload)
+    for uid in [a.owner_id] if a.owner_id else await scope.admins(session, a.group_id):  # group account: its admins
+        await tenancy.notify(session, uid, AppEventType.ACCOUNT_CHANGED, payload)
 
 
 async def _admin_state(session: AsyncSession, a: Account, live_status: Any, dep: dict[str, Any]) -> str | None:

@@ -5,8 +5,8 @@
 then "Group's spare tokens". The user MUST be able to move any item up or down, including "Group's spare tokens" when the
 group allows it (share-requests "Members may move the spare tokens"); when it does not, "Group's spare tokens" stays last
 with no move buttons. Every move SHALL be saved at once, with no Save button. A newly connected own account MUST be
-placed right after the last own account in the current order; a newly approved gift right after the last gift, marked
-New.
+placed right after the last own account in the current order; a newly approved gift just before "Group's spare tokens"
+when they are last, else at the end (share-requests "Your queue"), marked New.
 
 #### Scenario: Reorder
 - **WHEN** the user moves item 3 up

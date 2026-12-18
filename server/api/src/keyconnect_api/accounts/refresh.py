@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.models import Account, AccountCredential, Membership, PendingRefresh, User
 from ..identity import tenancy
 from ..litellm_admin.client import LiteLLMError
-from . import definitions, deployments, oauth, schedule, store
+from . import definitions, deployments, oauth, schedule, scope, store
 from .definitions import Definition
 from .service import Deps
 
@@ -59,8 +59,14 @@ async def _wants_notice(session: AsyncSession, user_id: str) -> bool:
 
 
 async def _notice(session: AsyncSession, a: Account, type_: AppEventType, payload: dict[str, Any], dedupe: str) -> None:
-    if await _wants_notice(session, a.owner_id):
-        await tenancy.notify(session, a.owner_id, type_, {"account_id": str(a.id), **payload}, dedupe)
+    """The login expiry ladder goes to the owner; a group account's to every admin of its group (D24), each once."""
+    if a.owner_id is not None:
+        if await _wants_notice(session, a.owner_id):
+            await tenancy.notify(session, a.owner_id, type_, {"account_id": str(a.id), **payload}, dedupe)
+        return
+    for uid in await scope.admins(session, a.group_id):
+        if await _wants_notice(session, uid):
+            await tenancy.notify(session, uid, type_, {"account_id": str(a.id), **payload}, f"{dedupe}:{uid}")
 
 
 async def _call_provider(deps: Deps, d: Definition, secret: dict[str, Any]) -> NewToken:
@@ -129,14 +135,12 @@ async def notify_status(session: AsyncSession, a: Account, **extra: Any) -> None
     """`account.changed` to the owner and every member of the account's group (their "Ask <owner>" rows follow it,
     subscription-accounts "Sign in again only on a revoked grant"); `extra` joins the payload."""
     payload = {"account_id": str(a.id), "status": a.status, **extra}
-    members = [a.owner_id]
+    members = [a.owner_id] if a.owner_id else []  # a group account has no owner (D24)
     if a.group_id:
-        q = (
-            select(Membership.user_id)
-            .where(Membership.group_id == a.group_id, Membership.kind == "home", Membership.user_id != a.owner_id)
-            .order_by(Membership.user_id)
-        )
-        members += list((await session.execute(q)).scalars())
+        q = select(Membership.user_id).where(Membership.group_id == a.group_id, Membership.kind == "home")
+        if a.owner_id:
+            q = q.where(Membership.user_id != a.owner_id)
+        members += list((await session.execute(q.order_by(Membership.user_id))).scalars())
     for uid in members:
         await tenancy.notify(session, uid, AppEventType.ACCOUNT_CHANGED, payload)
 

@@ -47,7 +47,7 @@ async def _due(deps: Deps) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
     q = (
         select(Account.id, Account.status, AccountCredential, User.status, User.suspended_at)
         .join(AccountCredential, AccountCredential.account_id == Account.id)
-        .join(User, User.id == Account.owner_id)
+        .outerjoin(User, User.id == Account.owner_id)  # a group account (D24) has no owner: always kept alive
         .where(Account.status.notin_(refresh.NOT_REFRESHED), AccountCredential.deployment_synced.is_(True))
     )
     async with deps.sessions() as s:
@@ -64,7 +64,7 @@ async def _due(deps: Deps) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
             continue
         issued = cred.issued_at.timestamp() if cred.issued_at else None
         last_use = max(await _last_use_ms(deps, aid) / 1000, cred.last_used_at.timestamp() if cred.last_used_at else 0)
-        off_since = None if owner_status == "active" else (suspended_at.timestamp() if suspended_at else now)
+        off_since = None if owner_status in ("active", None) else (suspended_at.timestamp() if suspended_at else now)
         keepalive = nxt if schedule.keepalive_allowed(now, off_since) else None
         used = issued is not None and last_use > issued
         if schedule.is_due(now, issued_at=issued, expires_at=exp, used_since_refresh=used, keepalive_at=keepalive):

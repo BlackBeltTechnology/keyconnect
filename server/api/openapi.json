@@ -189,8 +189,25 @@
             ],
             "title": "Limit Pct"
           },
+          "managed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "owner": {
-            "$ref": "#/components/schemas/Person"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "plan": {
             "enum": [
@@ -308,6 +325,18 @@
             "maxProperties": 20,
             "title": "Fields",
             "type": "object"
+          },
+          "for_group": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Group"
           },
           "label": {
             "anyOf": [
@@ -650,6 +679,17 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "last_asked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Asked At"
           },
           "left_pct": {
             "title": "Left Pct",
@@ -1714,6 +1754,18 @@
             ],
             "title": "Fee Usd"
           },
+          "for_group": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Group"
+          },
           "label": {
             "anyOf": [
               {
@@ -2594,6 +2646,16 @@
             ],
             "title": "Limit Pct"
           },
+          "managed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "paused_by": {
             "anyOf": [
               {
@@ -3158,6 +3220,11 @@
             },
             "title": "Spare",
             "type": "array"
+          },
+          "spare_movable": {
+            "default": false,
+            "title": "Spare Movable",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3503,11 +3570,18 @@
       },
       "SharingSettings": {
         "additionalProperties": false,
+        "description": "Partial update: a field left out (None) keeps its stored value; the answer holds every field.",
         "properties": {
           "leftovers_enabled": {
-            "default": false,
-            "title": "Leftovers Enabled",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leftovers Enabled"
           },
           "limit_pct": {
             "anyOf": [
@@ -3524,13 +3598,17 @@
             "title": "Limit Pct"
           },
           "sharing_enabled": {
-            "title": "Sharing Enabled",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharing Enabled"
           }
         },
-        "required": [
-          "sharing_enabled"
-        ],
         "title": "SharingSettings",
         "type": "object"
       },

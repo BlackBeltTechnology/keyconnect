@@ -12,6 +12,7 @@ const FIVE_ASKS = "You have 5 open asks. Wait for an answer first.";
 const state = {
   status: null, screen: "accounts", step: 0, signin: "idle", setupError: "", open: {}, sheet: null, toast: null, draft: {}, rename: null,
   me: null, accounts: [], gifts: { received: [], given: [] }, queue: [], spare: [], low: null, askable: [], asks: { incoming: [], outgoing: [] },
+  spareMovable: false, queueNote: "", saved: {}, fail: {},
   providers: [], theme: localStorage.getItem("kc-app-theme-pref") || "system",
   prefs: { asks: true, answers: true, login_expiry: true, gift_almost_gone: false, running_low: true },
 };
@@ -54,8 +55,28 @@ function serverChoice(f, id) {
 const signedIn = () => !!state.status?.signed_in || !state.status?.setup;
 const inTeam = () => !["many", "none"].includes(state.me?.group_state);
 // Askable accounts, most room first, the ones that cannot be asked last (desktop-client "Big teams show the top three").
-const byRoom = (list) => [...list].sort((a, b) => Number(b.can_ask) - Number(a.can_ask) || (num(b.left_pct) ?? -1) - (num(a.left_pct) ?? -1));
+// desktop-client "Ask someone for tokens": the caller's latest ask first (newest first), then never-asked accounts by most
+// room left (askable first among them).
+const askedAt = (x) => (x.last_asked_at ? Date.parse(x.last_asked_at) : -Infinity);
+const byAsk = (list) => [...list].sort((a, b) => askedAt(b) - askedAt(a) || Number(b.can_ask) - Number(a.can_ask) || (num(b.left_pct) ?? -1) - (num(a.left_pct) ?? -1));
 const TOP = 3;
+// desktop-client "Settings save as you change them": a quiet "Saved" next to the control for 2 s, or the reason a save failed.
+// Painted into its `data-mark` slot without a re-render, so a field being typed in keeps its focus.
+const MARK_MS = 2000;
+const mark = (key) => {
+  const f = state.fail[key];
+  return html`<span class="mark" data-mark="${key}">${f ? html`<span class="hint error" role="alert">${f}</span>`
+    : state.saved[key] ? html`<span class="hint saved" role="status" data-testid="saved-${key}">${icon("check")}Saved</span>` : ""}</span>`;
+};
+const paintMark = (key) => document.querySelectorAll(`[data-mark="${key}"]`).forEach((n) => { n.outerHTML = toString(mark(key)); });
+const marks = {};
+function flash(key, error) {
+  delete state.fail[key]; delete state.saved[key]; clearTimeout(marks[key]);
+  if (error) state.fail[key] = error;
+  else { state.saved[key] = true; marks[key] = setTimeout(() => { delete state.saved[key]; paintMark(key); }, MARK_MS); }
+  paintMark(key);
+}
+const saveErr = (e) => (!e?.status ? "Couldn't save. Check your connection." : e.message || "Couldn't save. Try again.");
 const shareable = (a) => !["rate_limited", "unlimited"].includes(a.plan);
 const giftSum = (a) => (a.gifts_given || []).reduce((s, g) => s + (num(g.amount) || 0), 0);
 const usageUnknown = (a) => a.sharing_enabled && (a.windows || []).some((w) => !w.known);
@@ -248,29 +269,28 @@ function ownRow(a) {
   const r = state.rename?.id === a.id ? state.rename : null;
   const top = r ? html`<div class="row">${logo}<span class="grow">
       <input class="input rename" id="rename-${a.id}" aria-label="Account name" maxlength="40" autocomplete="off" spellcheck="false" value="${r.value}" data-bind="rename">
-      ${r.error ? html`<p class="hint error" role="alert">${r.error}</p>` : ""}</span>
-      ${btn({ label: "Save", kind: "primary sm", action: "rename-save", arg: a.id, title: "Save name" })}${btn({ ic: "x", kind: "ghost sm", action: "rename-cancel", title: "Cancel rename" })}</div>`
+      ${r.error ? html`<p class="hint error" role="alert">${r.error}</p>` : ""}</span></div>`
     : html`<div class="row-head"><button class="row row-btn" data-action="toggle" data-arg="${a.id}" aria-expanded="${!!open}">
       ${logo}<span class="grow"><span class="title u-block">${a.label}</span><span class="sub u-block">${meta(a)}</span>${sub}</span>
       ${a.left_pct == null && (a.windows || []).length ? "" : freeLine(a.left_pct, "left")}
-    </button>${btn({ ic: "pencil", kind: "ghost sm", action: "rename", arg: a.id, title: `Rename ${a.label}` })}</div>`;
+    </button>${mark(`name-${a.id}`)}${btn({ ic: "pencil", kind: "ghost sm", action: "rename", arg: a.id, title: `Rename ${a.label}` })}</div>`;
   const fee = DOLLAR_PLANS.includes(a.plan) ? "" : html`<div class="field"><label class="label" for="fee-${a.id}">Plan fee per month (optional)</label>
       <input class="input" id="fee-${a.id}" inputmode="decimal" autocomplete="off" placeholder="${a.fee_by_owner ? "" : a.fee_usd ?? ""}" value="${d.fee}" data-bind="fee" data-arg="${a.id}" aria-describedby="fee-h-${a.id}">
-      <p class="hint" id="fee-h-${a.id}">${feeHint(a)}</p></div>`;
+      <p class="hint" id="fee-h-${a.id}">${feeHint(a)}</p>${mark(`fee-${a.id}`)}</div>`;
   return html`<div class="card">
     ${top}
     <div class="u-pad-bar">${(a.windows || []).map((x, i) => windowRow(a, x, i))}</div>
     ${open ? html`<div class="expand">
-      <label class="kv u-center"><span class="u-text">Let my group use it</span><input type="checkbox" class="switch" ${d.open ? "checked" : ""} data-bind="open" data-arg="${a.id}"></label>
+      <label class="kv u-center"><span class="u-text">Let my group use it</span><input type="checkbox" class="switch" ${d.open ? "checked" : ""} data-bind="open" data-arg="${a.id}"></label>${mark(`open-${a.id}`)}
       ${!shareable(a) ? "" : d.open || gives.length ? html`<div class="field">
         <div class="kv"><label for="lim-${a.id}">Don't let others go over</label><span class="mid-pct" data-out="lim-${a.id}">${d.limit}%</span></div>
         <input type="range" id="lim-${a.id}" min="${b.min}" max="${b.max}" step="5" value="${d.limit}" data-bind="limit" data-arg="${a.id}">
-        <p class="say" data-out="say-${a.id}">${say(d.limit, d.spare)}</p></div>
-      <label class="kv u-start u-gap3"><span><span class="u-text u-block">Give away what I won't use</span><span class="hint">Just before new tokens arrive, others can use what's left over. You couldn't use it anyway.</span></span><input type="checkbox" class="switch" ${d.spare ? "checked" : ""} data-bind="spare" data-arg="${a.id}"></label>` : html`<p class="hint">Only you can use it. Turn this on to let people in ${group()} use some of your tokens.</p>`}
+        <p class="say" data-out="say-${a.id}">${say(d.limit, d.spare)}</p>${mark(`limit-${a.id}`)}</div>
+      <label class="kv u-start u-gap3"><span><span class="u-text u-block">Give away what I won't use</span><span class="hint">Just before new tokens arrive, others can use what's left over. You couldn't use it anyway.</span></span><input type="checkbox" class="switch" ${d.spare ? "checked" : ""} data-bind="spare" data-arg="${a.id}"></label>${mark(`spare-${a.id}`)}` : html`<p class="hint">Only you can use it. Turn this on to let people in ${group()} use some of your tokens.</p>`}
       ${shareable(a) && gives.length ? html`<div class="field"><span class="label">You give</span>
         ${gives.map((g) => html`<div class="kv u-center"><span class="u-text">${g.receiver.name} · ${amt(g.amount, g.unit)} ${every(g.window_label)}</span>${btn({ label: "Stop", kind: "ghost sm", action: "revoke", arg: `${a.id}:${g.gift_id}` })}</div>`)}</div>` : ""}
       ${fee}
-      <div class="actions">${btn({ label: "Disconnect", kind: "ghost sm danger-text", action: "disconnect", arg: a.id })}${btn({ label: "Save", kind: "primary sm", action: "save-share", arg: a.id })}</div>
+      <div class="actions">${btn({ label: "Disconnect", kind: "ghost sm danger-text", action: "disconnect", arg: a.id })}</div>
     </div>` : ""}
   </div>`;
 }
@@ -305,21 +325,30 @@ function poolList() {
   const more = state.spare.length - TOP;
   return html`<ul class="pool" aria-label="In the group's spare tokens">${state.spare.slice(0, TOP).map(row)}${more > 0 ? html`<li class="more">${btn({ label: `${more} more`, kind: "ghost sm", action: "spare-all" })}</li>` : ""}</ul>`;
 }
+// desktop-client "Your queue": every item in the stored order; "Group's spare tokens" moves like the others when the
+// group allows it (`spare_movable`), else it stays last with no move buttons. Every move is saved at once.
+const queueShown = () => (state.spareMovable ? state.queue : [...state.queue.filter((q) => q.kind !== "spare"), ...state.queue.filter((q) => q.kind === "spare")]);
 function chainCard() {
-  const items = state.queue.filter((q) => q.kind !== "spare"); const n = items.length;
+  const items = queueShown(); const n = items.length;
+  const moves = (i, name) => html`${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${name} up`, disabled: i === 0 })}${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${name} down`, disabled: i === n - 1 })}`;
+  const k = state.spare.length; const opened = !!state.open.spare || (n === 1 && k > 0);
   const row = (q, i) => {
+    if (q.kind === "spare") {
+      return html`<li class="spare${i === n - 1 ? " last" : ""}${opened ? " open" : ""}"><span class="n">${i + 1}</span><span class="logo" aria-hidden="true">${icon("users")}</span><button type="button" class="grow row-btn u-p0" data-action="toggle-spare" aria-expanded="${opened}"><span class="title u-block">Group's spare tokens</span><span class="sub">${k} ${k === 1 ? "account" : "accounts"}</span></button>${k ? icon(opened ? "chevron-up" : "chevron-down") : ""}
+        ${state.spareMovable ? moves(i, "Group's spare tokens") : ""}</li>`;
+    }
     const own = q.kind === "own"; const a = own ? state.accounts.find((x) => x.id === q.account_id) : null;
     const g = own ? null : state.gifts.received.find((x) => x.gift_id === q.gift_id);
     const name = own ? a?.label : g?.account_label; const provider = own ? a?.provider_name : g?.provider_name;
     const sub = own ? "Your account" : g ? `Gift from ${first(g.giver.name)}${g.ends_at ? ` · until ${untilDay(g.ends_at)}` : ""}` : "";
+    const fixed = !state.spareMovable; // the spare tokens stay last: the item before them cannot move down
     return html`<li class="${q.new ? "fresh" : ""}"><span class="n">${i + 1}</span><span class="logo" aria-hidden="true">${short(provider || name)}</span><span class="grow"><span class="title u-block">${name}${q.new ? html` <span class="badge accent">New</span>` : ""}</span><span class="sub">${sub}</span></span>
-      ${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${name} up`, disabled: i === 0 })}${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${name} down`, disabled: i === n - 1 })}</li>`;
+      ${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${name} up`, disabled: i === 0 })}${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${name} down`, disabled: i >= n - (fixed ? 2 : 1) })}</li>`;
   };
-  const k = state.spare.length; const opened = !!state.open.spare || (!n && k > 0);
   return html`<div class="section"><div class="section-head"><h2>Your queue</h2></div>
     <div class="card chain" title="When one runs out, KeyConnect moves to the next. New gifts join the end; ended gifts leave by themselves.">
-      <ol aria-label="Your queue">${items.map(row)}
-        <li class="last${opened ? " open" : ""}"><span class="n">${n + 1}</span><span class="logo" aria-hidden="true">${icon("users")}</span><button type="button" class="grow row-btn u-p0" data-action="toggle-spare" aria-expanded="${opened}"><span class="title u-block">Group's spare tokens</span><span class="sub">${k} ${k === 1 ? "account" : "accounts"}</span></button>${k ? icon(opened ? "chevron-up" : "chevron-down") : ""}</li></ol>
+      <ol aria-label="Your queue">${items.map(row)}</ol>
+      ${state.queueNote ? html`<p class="hint u-pad-row" role="status">${state.queueNote}</p>` : ""}
       ${opened && k ? poolList() : ""}</div></div>`;
 }
 
@@ -374,7 +403,7 @@ function requestsScreen() {
   const st = { open: ["accent", "hourglass", "Waiting"], yes: ["ok", "circle-check", "Said yes"], no: ["", "circle-x", "Said no"], expired: ["", "circle-x", "Expired"], closed: ["", "circle-x", "Closed"] };
   if (!inTeam()) return html`${notices()}${noTeam()}`;
   const incoming = state.asks.incoming.filter((r) => r.status === "open");
-  const all = byRoom(state.askable); const full = openAsks().length >= 5;
+  const all = byAsk(state.askable); const full = openAsks().length >= 5;
   return html`${notices()}
     <div class="section"><div class="section-head"><h2>Ask someone in ${group()}</h2>${all.length ? btn({ label: "Ask", ic: "plus", kind: "ghost sm", action: "ask-pick", title: "Ask for tokens", disabled: full }) : ""}</div>
       ${full ? html`<p class="hint">${FIVE_ASKS}</p>` : ""}
@@ -403,7 +432,7 @@ function settingsScreen() {
     <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
       <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" ${s.autostart ? "checked" : ""} data-action="autostart"></label>
       <div class="u-px3">${PREFS.map(([k, l, sub]) => sw(k, l, sub, "pref-save"))}</div>
-      <label class="field u-pad-row"><span class="title">Device name</span><span class="sub">Shown in your devices list on the website from the next sign-in</span><input class="input" id="device-label" maxlength="64" placeholder="${s.os_name || ""}" value="${s.device_label || ""}" aria-label="Device name"></label>
+      <label class="field u-pad-row"><span class="title">Device name</span><span class="sub">Shown in your devices list on the website from the next sign-in</span><input class="input" id="device-label" data-bind="device" maxlength="64" value="${s.device_label || s.os_name || ""}" aria-label="Device name">${mark("device")}</label>
       <button class="row row-btn" data-action="rerun"><span class="grow"><span class="title u-block">Run setup again</span><span class="sub">Server, sign-in, notifications, open at login</span></span>${icon("chevron-right")}</button>
       <div class="row"><span class="grow" id="theme-l">Theme</span><div class="seg u-w260" role="group" aria-labelledby="theme-l">${theme("system", "System")}${theme("light", "Light")}${theme("dark", "Dark")}${theme("contrast", "High contrast")}</div></div>
     </div></div>
@@ -434,7 +463,7 @@ const hits = (q, ...texts) => !q || texts.some((t) => String(t || "").toLowerCas
 // Ask for tokens (desktop-client "Ask picker"): home group first, then one section per ask-only group.
 function askList(s) {
   const q = (s.q || "").trim().toLowerCase(); const full = openAsks().length >= 5;
-  const all = byRoom(state.askable).filter((x) => hits(q, x.label, x.owner.name, x.provider_name));
+  const all = byAsk(state.askable).filter((x) => hits(q, x.label, x.owner.name, x.provider_name));
   const sub = (x) => (x.can_ask ? `${first(x.owner.name)} · ${Math.round(num(x.left_pct) ?? 0)}%`
     : `${first(x.owner.name)} · ${x.reason === "Needs sign-in" ? "signed out" : String(x.reason || "").toLowerCase()}`);
   const pick = (x) => html`<button type="button" data-action="ask-go" data-arg="${x.account_id}" data-pick ${!x.can_ask || full ? "disabled" : ""}><span class="logo" aria-hidden="true">${short(x.label)}</span><span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${sub(x)}</span></span></button>`;
@@ -562,6 +591,7 @@ const toast = (msg) => { state.toast = msg; render(); clearTimeout(toastTimer); 
 const errMsg = (e) => (e?.type === "keyconnect_no_room" ? NO_ROOM : e?.message || "That did not work. Try again.");
 
 /* ---------- data ---------- */
+const takeQueue = (q) => { state.spare = q.spare || []; state.low = q.low || null; state.spareMovable = !!q.spare_movable; return q.items || []; };
 let loadedAt = 0;
 async function load() {
   loadedAt = Date.now();
@@ -571,7 +601,7 @@ async function load() {
   if (inTeam()) {
     await Promise.all([
       get("/api/app/accounts", "accounts"), get("/api/app/gifts", "gifts"),
-      get("/api/app/queue", "queue", (q) => { state.spare = q.spare || []; state.low = q.low || null; return q.items; }),
+      get("/api/app/queue", "queue", takeQueue),
       get("/api/app/group/accounts", "askable"), get("/api/app/asks", "asks"),
     ]);
   } else Object.assign(state, { accounts: [], gifts: { received: [], given: [] }, queue: [], spare: [], low: null, askable: [], asks: { incoming: [], outgoing: [] } });
@@ -591,11 +621,17 @@ async function applyStatus(s) {
 
 /* ---------- events ---------- */
 const moveQueue = async (i, j) => {
-  const items = state.queue.filter((q) => q.kind !== "spare"); const spare = state.queue.filter((q) => q.kind === "spare");
-  if (j < 0 || j >= items.length) return;
+  const items = queueShown(); const last = state.spareMovable ? items.length : items.length - 1; // spare fixed last
+  if (j < 0 || j >= last || i >= last) return;
   [items[i], items[j]] = [items[j], items[i]];
-  const prev = state.queue; state.queue = [...items, ...spare]; render();
-  try { state.queue = (await api("PUT", "/api/app/queue", { items: state.queue })).items; } catch (e) { state.queue = prev; return errMsg(e); }
+  const prev = state.queue; state.queue = items; state.queueNote = ""; render();
+  try { state.queue = takeQueue(await api("PUT", "/api/app/queue", { items })); } catch (e) {
+    state.queue = prev;
+    if (![400, 409].includes(e?.status)) return errMsg(e);
+    // desktop-client "Move refused": the server's order again, with a note
+    try { state.queue = takeQueue(await api("GET", "/api/app/queue")); } catch { /* keep the old order */ }
+    state.queueNote = "Your queue changed elsewhere. This is the current order.";
+  }
 };
 const dollars = (v, { whole } = {}) => {
   const t = String(v ?? "").trim().replace(/^\$/, "").replace(/,/g, "");
@@ -763,17 +799,6 @@ const actions = {
   "login-open": () => { call("open_page", { page: "login", url: state.sheet.authUrl }); },
   "device-open": () => { navigator.clipboard?.writeText(state.sheet.device.user_code).catch(() => {}); call("open_page", { page: "device", url: state.sheet.device.verification_uri }); return "Code copied"; },
   close: () => { if (state.sheet?.type === "finish" && !state.sheet.error) call("sign_in_cancel"); if (state.sheet?.loginId) api("DELETE", `/api/app/logins/${state.sheet.loginId}`).catch(() => {}); state.sheet = null; },
-  "save-share": async (id) => {
-    const a = state.accounts.find((x) => x.id === id); const d = state.draft[id];
-    const fee = dollars(d.fee); const was = a.fee_by_owner ? num(a.fee_usd) : null;
-    if (Number.isNaN(fee) || fee > 100000) return "Enter a plan fee in dollars, like 20 or 19.99, or leave it empty";
-    try {
-      await api("PUT", `/api/app/accounts/${id}/sharing`, { sharing_enabled: d.open, limit_pct: shareable(a) ? d.limit : null, leftovers_enabled: !!d.spare });
-      if (!DOLLAR_PLANS.includes(a.plan) && fee !== was) await api("PATCH", `/api/app/accounts/${id}`, { fee_usd: fee });
-    } catch (e) { return errMsg(e); }
-    state.open[id] = false; delete state.draft[id]; await load();
-    return d.open ? `Saved. Others stop at ${d.limit}% of ${a.label}.` : `Saved. Only you use ${a.label}.`;
-  },
   revoke: async (arg) => {
     const [id, giftId] = arg.split(":"); const a = state.accounts.find((x) => x.id === id); const g = a.gifts_given.find((x) => x.gift_id === giftId);
     try { await api("DELETE", `/api/app/gifts/${giftId}`); } catch (e) { return errMsg(e); }
@@ -785,13 +810,12 @@ const actions = {
     await load(); return `${a.label} disconnected`;
   },
   rename: (id) => { const a = state.accounts.find((x) => x.id === id); state.rename = { id, value: a.label, error: "" }; focusRename(); },
-  "rename-cancel": () => { state.rename = null; },
   "rename-save": async (id) => {
     const r = state.rename; const a = state.accounts.find((x) => x.id === id); const name = (r?.value || "").trim();
     if (!r || name === a.label) { state.rename = null; return; }
     if (!name) { r.error = "Enter a name of 1 to 40 characters."; focusRename(); return; }
     try { await api("PATCH", `/api/app/accounts/${id}`, { label: name }); } catch (e) { r.error = errMsg(e); focusRename(); return; }
-    state.rename = null; await load(); return `Renamed to ${name}`;
+    state.rename = null; a.label = name; state.saved[`name-${id}`] = true; render(); flash(`name-${id}`); load();
   },
   "chain-up": (i) => moveQueue(+i, +i - 1),
   "chain-down": (i) => moveQueue(+i, +i + 1),
@@ -823,7 +847,56 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("change", async (e) => {
   const el = e.target;
   if (el.tagName === "INPUT" && el.type === "checkbox" && el.dataset.action) { const msg = await actions[el.dataset.action](el.dataset.arg); msg ? toast(msg) : render(); }
-  if (el.id === "device-label") { try { await call("set_device_label", { label: el.value }); toast("Saved. Used from the next sign-in."); } catch (err) { toast(String(err?.message || err)); } }
+  if (el.id === "device-label") saveDevice(el);
+  const b = el.dataset?.bind; const id = el.dataset?.arg;
+  if (b === "open") saveShare(id, "open", { sharing_enabled: el.checked });
+  if (b === "spare") saveShare(id, "spare", { leftovers_enabled: el.checked });
+  if (b === "limit") saveShare(id, "limit", { limit_pct: +el.value });
+  if (b === "fee") saveFee(id, el);
+});
+// desktop-client "Settings save as you change them": each control saves on its own (switches and the slider on release,
+// text fields on Enter or leaving them, the device name also 1 s after typing stops). The card shows the change at once;
+// a refused or failed save puts the stored value back and says why next to the control.
+const SHARE_FIELD = { open: "sharing_enabled", spare: "leftovers_enabled", limit: "limit_pct" };
+const DRAFT_OF = { sharing_enabled: "open", leftovers_enabled: "spare", limit_pct: "limit" };
+async function saveShare(id, key, body) {
+  const a = state.accounts.find((x) => x.id === id); const field = SHARE_FIELD[key]; const was = a[field];
+  a[field] = body[field]; // closing the popover right away keeps the change
+  try { await api("PUT", `/api/app/accounts/${id}/sharing`, body); } catch (e) {
+    a[field] = was; const d = state.draft[id]; if (d) d[DRAFT_OF[field]] = field === "limit_pct" ? was ?? d.limit : was;
+    state.fail[`${key}-${id}`] = saveErr(e); render(); return;
+  }
+  flash(`${key}-${id}`);
+  if (key === "open") render(); // the slider and leftovers switch show or hide
+}
+async function saveFee(id, el) {
+  const a = state.accounts.find((x) => x.id === id); const d = state.draft[id];
+  const stored = a.fee_by_owner ? a.fee_usd ?? "" : ""; const fee = dollars(el.value); const was = a.fee_by_owner ? num(a.fee_usd) : null;
+  const back = (msg) => { el.value = stored; if (d) d.fee = stored; flash(`fee-${id}`, msg); };
+  if (Number.isNaN(fee) || fee > 100000) return back("Enter a plan fee in dollars, like 20 or 19.99, or leave it empty");
+  if (fee === was) return;
+  try { await api("PATCH", `/api/app/accounts/${id}`, { fee_usd: fee }); } catch (e) { return back(saveErr(e)); }
+  Object.assign(a, { fee_by_owner: fee !== null, fee_usd: fee === null ? a.fee_usd : fee.toFixed(2) });
+  flash(`fee-${id}`);
+}
+let deviceTimer;
+async function saveDevice(el) {
+  clearTimeout(deviceTimer);
+  const s = state.status; const shown = s.device_label || s.os_name || ""; const v = el.value;
+  if (v === shown) return;
+  try { await call("set_device_label", { label: v }); } catch (err) { el.value = shown; return flash("device", String(err?.message || err)); }
+  state.status = { ...s, device_label: v.trim() ? v : "" };
+  flash("device");
+}
+// Text fields: Enter saves (leaves the field), leaving the rename box saves it.
+document.addEventListener("keydown", (e) => {
+  const el = e.target;
+  if (e.key === "Enter" && (el.dataset?.bind === "fee" || el.id === "device-label")) { e.preventDefault(); el.blur(); }
+});
+document.addEventListener("focusout", async (e) => {
+  const r = state.rename;
+  if (!r || e.target.id !== `rename-${r.id}`) return;
+  const msg = await actions["rename-save"](r.id); msg ? toast(msg) : render();
 });
 document.addEventListener("input", (e) => {
   const el = e.target; const b = el.dataset.bind; if (!b) return;
@@ -831,12 +904,13 @@ document.addEventListener("input", (e) => {
   const out = (k, t) => document.querySelectorAll(`[data-out="${k}"]`).forEach((n) => { n.textContent = t; });
   const fmt = (x) => (el.dataset.unit === "$" ? `$${x}` : `${x}%`);
   if (b === "limit") { state.draft[el.dataset.arg].limit = v; out(`lim-${el.dataset.arg}`, `${v}%`); out(`say-${el.dataset.arg}`, say(v, state.draft[el.dataset.arg].spare)); }
-  if (b === "open" || b === "spare") { const d = state.draft[el.dataset.arg]; d[b] = el.checked; if (b === "open") render(); else out(`say-${el.dataset.arg}`, say(d.limit, d.spare)); }
+  if (b === "open" || b === "spare") { const d = state.draft[el.dataset.arg]; d[b] = el.checked; if (b === "spare") out(`say-${el.dataset.arg}`, say(d.limit, d.spare)); }
   if (b === "grant") { state.draft[el.dataset.arg].amount = v; out(`g-${el.dataset.arg}`, fmt(v)); out(`gb-${el.dataset.arg}`, `Yes, give ${fmt(v)}`); }
   if (b === "req") { state.sheet.amount = v; out("rq-pct", fmt(v)); }
   if (b === "note") { state.sheet.note = v; }
   if (b === "rename" && state.rename) { state.rename.value = v; }
   if (b === "fee") { state.draft[el.dataset.arg].fee = v; }
+  if (b === "device") { clearTimeout(deviceTimer); deviceTimer = setTimeout(() => saveDevice(el), 1000); }
   if (b === "addr") state.addr = v;
   if (b === "add-addr" || b === "signin-addr") {
     const f = b === "add-addr" ? state.add : state.other; if (f) f.value = v;
@@ -887,7 +961,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (state.sheet) { actions.close(); render(); } else if (doc.dataset.look && doc.dataset.look !== "plain") call("hide");
 });
-// Closing the popover drops unsaved sharing edits (changes apply only on Save).
+// Closing the popover resets the view; every change was already saved as it was made.
 document.addEventListener("visibilitychange", () => { if (document.hidden) { state.draft = {}; state.open = {}; state.sheet = null; state.rename = null; render(); } else autoRefresh(); });
 // Live numbers (like the web client): while the popover is shown its data reloads every 60 s, and at once when it is
 // shown again after that. Not during setup, nor while a sheet, an expanded account, a rename or a focused field is open
