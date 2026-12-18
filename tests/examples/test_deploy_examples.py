@@ -280,7 +280,7 @@ def deployed(leg: Leg) -> None:
         leg.run("up", setup=leg.infra)
     leg.run("check")
     up = leg.run("up")
-    assert "verify: all 11 rules passed" in up.stdout, up.stdout[-3000:]
+    assert "verify: all 12 rules passed" in up.stdout, up.stdout[-3000:]
     failed = leg.verify_with_gate_down()
     assert not failed, failed
 

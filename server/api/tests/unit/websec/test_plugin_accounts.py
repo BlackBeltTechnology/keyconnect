@@ -1,0 +1,121 @@
+"""Plugin Accounts and providers page APIs (admin-plugin "Accounts and providers page", "Pausing accounts and
+providers"; tasks 6.2, 6.9, 6.15): account list without secrets, admin pause/resume (= litellm-admin admin disable),
+provider pause, gifts with "End gift"."""
+
+import datetime as dt
+from decimal import Decimal
+
+import pytest
+from keyconnect_api.db import models
+from sqlalchemy import select
+
+
+@pytest.fixture
+async def boss(ws, db, client, keycloak, msvc, pl):
+    await pl.person(db, "u-boss", "g-platform", "Ben Okafor", admin=True)
+    await pl.person(db, "u-derek", "g-platform", "Derek Hale")
+    await pl.person(db, "u-priya", "g-platform", "Priya Nair")
+    return await pl.login(client, keycloak)
+
+
+async def audit_rows(db, action):
+    async with db() as s:
+        q = select(models.AuditEvent).where(models.AuditEvent.action == action)
+        return list((await s.execute(q)).scalars())
+
+
+async def events_for(db, uid):
+    async with db() as s:
+        q = select(models.AppEventRow).where(models.AppEventRow.user_id == uid)
+        return [e.type for e in (await s.execute(q)).scalars()]
+
+
+async def test_accounts_listed_by_provider_without_secrets(db, boss, pl):
+    """Scenario "Grouped by provider": owner, group, status, limit; no credential or provider email."""
+    await pl.account(db, "u-derek", "g-platform", "<img src=x onerror=alert(1)>", provider_email="derek@example.com")
+    r = await boss.get("/accounts")
+    assert r.status_code == 200
+    (a,) = r.json()["accounts"]
+    assert a["label"] == "<img src=x onerror=alert(1)>" and a["provider"] == "anthropic"
+    assert a["owner"] == {"user_id": "u-derek", "name": "Derek Hale"} and a["group"]["name"] == "platform"
+    assert a["status"] == "active" and a["limit_pct"] == 70 and a["shared"] is False
+    assert "derek@example.com" not in r.text and "provider_email" not in r.text
+    (p,) = r.json()["providers"]
+    assert p["id"] == "anthropic" and p["accounts"] == 1 and p["paused"] is False
+
+
+async def test_pause_one_account_matches_admin_disable(db, boss, pl, msvc, redis):
+    """Scenario "Pause one account": no request goes to it (redis-kc), Derek sees "Paused", audit row."""
+    aid = await pl.account(db, "u-derek", "g-platform", "Claude Pro")
+    r = await boss.send("POST", f"/accounts/{aid}/pause")
+    assert r.status_code == 200, r.text
+    async with db() as s:
+        a = await s.get(models.Account, aid)
+    assert (a.admin_disabled, a.status, a.paused_by) == (True, "paused", "admin")
+    writes = [b for m, p, b in msvc.calls if p == "/model/update"]
+    assert writes and writes[-1]["model_info"]["kc_status"] == "paused"
+    assert await redis.hget(f"kc:acct:{aid}", "status") == "paused"
+    (row,) = await audit_rows(db, "account.admin_disable")
+    assert row.source == "LiteLLM plugin" and row.actor == "u-boss"
+    assert "account.changed" in await events_for(db, "u-derek")
+    r = await boss.send("POST", f"/accounts/{aid}/resume")
+    assert r.status_code == 200
+    async with db() as s:
+        a = await s.get(models.Account, aid)
+    assert (a.admin_disabled, a.status, a.paused_by) == (False, "active", None)
+    assert await redis.hget(f"kc:acct:{aid}", "status") == "active"
+
+
+async def test_pause_refused_while_litellm_is_down(db, boss, pl, msvc):
+    """The deployment must say paused, or reconcile would read the row as an admin re-enable: nothing changes."""
+    aid = await pl.account(db, "u-derek", "g-platform", "Claude Pro")
+    msvc.fail["/model/update"] = 503
+    assert (await boss.send("POST", f"/accounts/{aid}/pause")).status_code == 503
+    async with db() as s:
+        assert (await s.get(models.Account, aid)).status == "active"
+
+
+async def test_provider_pause_pauses_every_account(db, boss, pl, redis):
+    """Scenario "Provider outage": no request goes to any Claude account, owners see "Paused", audited."""
+    a1 = await pl.account(db, "u-derek", "g-platform", "Claude Pro")
+    a2 = await pl.account(db, "u-boss", "g-platform", "Claude Max")
+    other = await pl.account(db, "u-boss", "g-platform", "GPT", provider="chatgpt", family="openai")
+    r = await boss.send("POST", "/providers/anthropic/pause")
+    assert r.status_code == 200 and r.json()["paused"] == 2
+    for aid in (a1, a2):
+        assert await redis.hget(f"kc:acct:{aid}", "status") == "paused"
+    async with db() as s:
+        assert (await s.get(models.Account, other)).status == "active"
+    assert len(await audit_rows(db, "provider.pause")) == 1
+    prov = {p["id"]: p for p in (await boss.get("/accounts")).json()["providers"]}
+    assert prov["anthropic"]["paused"] is True and prov["chatgpt"]["paused"] is False
+    assert (await boss.send("POST", "/providers/anthropic/resume")).json()["resumed"] == 2
+
+
+async def test_end_gift_notifies_both(db, boss, pl):
+    """Scenario "Gift given by mistake"."""
+    aid = await pl.account(db, "u-boss", "g-platform", "Claude Max")
+    async with db() as s:
+        g = models.Gift(
+            group_id="g-platform",
+            account_id=aid,
+            giver_id="u-boss",
+            receiver_id="u-priya",
+            amount=Decimal(20),
+            unit="pct",
+            status="active",
+            approved_at=dt.datetime.now(dt.UTC),
+        )
+        s.add(g)
+        await s.commit()
+        gid = g.id
+    listed = (await boss.get("/gifts")).json()
+    assert [x["id"] for x in listed] == [str(gid)]
+    assert listed[0]["giver"]["name"] == "Ben Okafor" and listed[0]["receiver"]["name"] == "Priya Nair"
+    assert (await boss.send("POST", f"/gifts/{gid}/end")).status_code == 200
+    async with db() as s:
+        assert (await s.get(models.Gift, gid)).status == "ended"
+    assert "gift.ended" in await events_for(db, "u-priya") and "gift.ended" in await events_for(db, "u-boss")
+    (row,) = await audit_rows(db, "gift.end")
+    assert row.source == "LiteLLM plugin"
+    assert (await boss.get("/gifts")).json() == []

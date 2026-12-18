@@ -119,6 +119,13 @@ class Settings:
     ratelimit_key_fail_per_min: int = _v(
         "KEYCONNECT_RATELIMIT_KEY_FAIL_PER_MIN", 30, "Unknown API keys looked up per minute per client IP."
     )
+    ratelimit_plugin_writes_per_min: int = _v(
+        "KEYCONNECT_RATELIMIT_PLUGIN_WRITES_PER_MIN", 60, "KeyConnect plugin writes per minute per realm admin."
+    )
+    plugin_auth_key: str | None = _s(
+        "KC_PLUGIN_AUTH_KEY",
+        "Fernet key urlsafe_b64(HMAC-SHA256(LITELLM_SALT_KEY, 'keyconnect')) that decrypts LiteLLM's plugin claim.",
+    )
     ratelimit_logins_per_10min: int = _v(
         "KEYCONNECT_RATELIMIT_LOGINS_PER_10MIN", 10000, "Sign-in starts (10-minute login records) per 10 min, all IPs."
     )

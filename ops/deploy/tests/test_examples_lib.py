@@ -88,3 +88,16 @@ def test_status_healthy_running_and_unhealthy():
     assert s["healthy"] is False and "a: starting" in s["detail"] and "b: not created" in s["detail"]
     s = status("a", '[{"Service":"a","State":"exited","Status":"Exited (1)"}]')
     assert s["healthy"] is False and "exited" in s["detail"]
+
+
+def test_plugin_claim_key_is_derived_from_the_salt_key():
+    """group-admins-and-admin-plugin 6.4/D8: deploy derives KC_PLUGIN_AUTH_KEY = urlsafe_b64(HMAC-SHA256(salt,
+    "keyconnect")), LiteLLM's plugin claim key; keyconnect-api gets only that value."""
+    import base64
+    import hashlib
+    import hmac
+
+    d = derive(KEYCONNECT_PUBLIC_URL="https://kc.example.com", LITELLM_SALT_KEY="salt-1")
+    want = base64.urlsafe_b64encode(hmac.new(b"salt-1", b"keyconnect", hashlib.sha256).digest()).decode()
+    assert d["KC_PLUGIN_AUTH_KEY"] == want
+    assert "KC_PLUGIN_AUTH_KEY" not in derive(KEYCONNECT_PUBLIC_URL="https://kc.example.com")

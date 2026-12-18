@@ -4,10 +4,14 @@ assignments for `eval` (compose-hook). Standard library only.
 
 KEYCONNECT_PUBLIC_URL (required)      scheme://host[:port] users open
 KEYCONNECT_LITELLM_ADMIN_HOST         LiteLLM admin host, default gateway.<host>
+LITELLM_SALT_KEY                      LiteLLM's salt key; gives KC_PLUGIN_AUTH_KEY (the KeyConnect plugin's claim key)
 KEYCONNECT_TLS                        auto (ACME, default) | internal (Caddy's local CA) | files (your certificate
                                       and key: KEYCONNECT_TLS_CERT/KEY) | off (a front proxy ends TLS)
 """
 
+import base64
+import hashlib
+import hmac
 import os
 import re
 import shlex
@@ -57,6 +61,11 @@ def main() -> None:
         # per site (Caddy has no global certificate-file option); the edge module mounts the files there
         "KC_CADDY_SITE_TLS": "tls /certs/cert.pem /certs/key.pem" if tls == "files" else "",
     }
+    salt = os.environ.get("LITELLM_SALT_KEY")
+    if salt:  # LiteLLM's plugin claim key, HMAC-SHA256(salt, plugin name) (group-admins-and-admin-plugin D8)
+        values["KC_PLUGIN_AUTH_KEY"] = base64.urlsafe_b64encode(
+            hmac.new(salt.encode(), b"keyconnect", hashlib.sha256).digest()
+        ).decode()
     for k, v in values.items():
         print(f"export {k}={shlex.quote(v)}")
 

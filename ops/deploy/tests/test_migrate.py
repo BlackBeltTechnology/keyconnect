@@ -67,6 +67,8 @@ def test_production_env_becomes_a_single_host_setup(tmp_path, capsys):
     assert s["KEYCLOAK_SMTP_HOST"] == "smtp.example.org"
     new_env = resolve.read_env_file(target / "single-host/.env")
     assert all(new_env[k] == v for k, v in SECRETS.items()) and new_env["BACKUP_AGE_RECIPIENT"] == "age1pub"
+    # LiteLLM's stored models were encrypted with the master key: the salt key keeps that value
+    assert new_env["LITELLM_SALT_KEY"] == SECRETS["LITELLM_MASTER_KEY"]
     toml = (target / "single-host/setup.toml").read_text()
     assert not any(v in toml for v in SECRETS.values())
     assert (target / "_shared/modules/postgres/module.toml").exists()

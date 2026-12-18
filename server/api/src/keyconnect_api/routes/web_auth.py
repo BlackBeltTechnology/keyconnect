@@ -310,9 +310,11 @@ def _gate_host(request: Request) -> str:
 
 
 @router.get("/api/web/auth/gate/login", response_class=RedirectResponse)
-async def gate_login(request: Request, rd: str = "/") -> RedirectResponse:
+async def gate_login(request: Request, rd: str = "/", fresh: int = 0) -> RedirectResponse:
     """Admin hosts: `max_age` 12 h; level 2 (`acr_values=mfa`) only when the admin this browser last signed in as
-    (signed hint cookie) has a recorded second check older than the period, else level 1 (one check)."""
+    (signed hint cookie) has a recorded second check older than the period, else level 1 (one check). `fresh=1`:
+    `max_age` 0, a new sign-in now (the plugin's temporary-password actions need one younger than 15 minutes,
+    admin-plugin)."""
     rt = runtime.get()
     host = _gate_host(request)
     await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
@@ -323,11 +325,16 @@ async def gate_login(request: Request, rd: str = "/") -> RedirectResponse:
             user = await db.get(User, hinted)
         if user is not None and not gate.within_period(rt.settings, user.second_check_at, await rt.now()):
             acr = gate.GATE_ACR
-    return await _gate_authorize(request, host, safe_return(rd, "/"), acr=acr)
+    return await _gate_authorize(request, host, safe_return(rd, "/"), acr=acr, max_age="0" if fresh else None)
 
 
 async def _gate_authorize(
-    request: Request, host: str, return_to: str, step: str = "", acr: str = gate.GATE_ACR
+    request: Request,
+    host: str,
+    return_to: str,
+    step: str = "",
+    acr: str = gate.GATE_ACR,
+    max_age: str | None = None,
 ) -> RedirectResponse:
     s = runtime.get().settings
     redirect_uri = f"{gate.admin_origin(s, host)}/api/web/auth/gate/callback"
@@ -339,7 +346,7 @@ async def _gate_authorize(
         return_to,
         host=host,
         step=step,
-        max_age=str(gate.MAX_AUTH_AGE_S),
+        max_age=max_age or str(gate.MAX_AUTH_AGE_S),
         acr_values=acr,
     )
 

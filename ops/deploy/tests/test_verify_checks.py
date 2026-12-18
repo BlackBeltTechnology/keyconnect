@@ -50,6 +50,8 @@ def test_correct_edge_passes_every_rule():
         ("forward-mcp", "management-paths", "POST /mcp"),
         ("forward-mcp", "management-paths", "POST /github/mcp"),
         ("forward-mcp", "management-paths", "GET /mcp-rest/tools/list"),
+        ("plugin-on-main", "plugin-paths", "GET /kc-plugin/ (Host kc.test)"),
+        ("skip-gate", "plugin-paths", "GET /kc-plugin/ (Host gateway.kc.test)"),
     ],
 )
 def test_each_break_is_reported_as_its_rule(broken, rule, needle):

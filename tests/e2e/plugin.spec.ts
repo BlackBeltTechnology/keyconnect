@@ -1,0 +1,156 @@
+// Stack L3 of the KeyConnect plugin inside the real LiteLLM admin site (admin-plugin; tasks 6.3, 6.13, 6.15, 8.10,
+// 8.12). Config: plugin-stack.config.ts (serial, its own slot run; it resets the install to "no group" first, so it
+// must not share a stack run with other suites). Run on slot N:
+//   eval "$(ops/test-stack.sh env N)"; KC_STACK_UP=1 npx --prefix tests/e2e playwright test -c tests/e2e/plugin-stack.config.ts
+import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { expect, test, type Frame, type Page } from "@playwright/test";
+import { invariants } from "./admin-invariants";
+import { resetSigninLimit } from "./fixtures";
+import { membership } from "./membership";
+
+const BASE = process.env.KC_BASE_URL ?? `http://localhost:${process.env.KEYCONNECT_HTTP_PORT ?? 8480}`;
+const GW = (() => { const u = new URL(BASE); return `${u.protocol}//gateway.${u.host}`; })(); // Chromium resolves *.localhost
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const SLOT = (process.env.COMPOSE_PROJECT_NAME ?? "keyconnect-s0").split("-s").pop() ?? "0";
+type User = { username: string; password: string };
+
+function psql(sql: string): string {
+  return execFileSync(`${ROOT}/ops/test-stack.sh`, [SLOT, "exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "keyconnect", "-At", "-c", sql], { cwd: ROOT, encoding: "utf8" });
+}
+/** A fresh install as far as the plugin can tell: no live group (each deleted through the membership service). */
+function noGroups(): void {
+  for (const id of psql("select id from groups where deleted_at is null").split("\n").filter(Boolean)) membership("group-delete", id);
+}
+/** Clears every admin, grants one new, seated admin (tests/integration/websec_seats.py). */
+function oneAdmin(): User {
+  const out = execFileSync("uv", ["run", "python", "tests/integration/websec_seats.py", "1"], { cwd: ROOT, encoding: "utf8" });
+  return JSON.parse(out.trim().split("\n").pop()!);
+}
+function totp(secret: string): string {
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const mac = createHmac("sha1", secret).update(msg).digest();
+  const o = mac[mac.length - 1] & 0x0f;
+  return String((mac.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+/** The admin opens the LiteLLM admin host's root and signs in at the gate (password, then the second check). */
+async function openAdminSite(page: Page, user: User): Promise<Frame> {
+  await resetSigninLimit();
+  await page.goto(`${GW}/`);
+  await page.locator("#username").fill(user.username);
+  await page.locator("#password").fill(user.password);
+  await page.locator("#kc-login").click();
+  const secret = await page.locator("input[name=totpSecret]").inputValue();
+  await page.locator("#totp").fill(totp(secret));
+  await page.locator("#userLabel").fill("phone");
+  await page.locator("#saveTOTPBtn").click();
+  return pluginFrame(page);
+}
+async function pluginFrame(page: Page): Promise<Frame> {
+  // LiteLLM's UI loads, goes through its own SSO and comes back: the frame is re-created on the way
+  await expect(page.frameLocator('iframe[src*="/kc-plugin"]').locator(".pl-ident")).toContainText("Signed in through LiteLLM as", { timeout: 90_000 });
+  return page.frames().find((x) => x.url().includes("/kc-plugin/"))!;
+}
+
+test.describe.configure({ mode: "serial" });
+
+test("setup in a few clicks: first admin, Welcome to KeyConnect, a group and a person in at most 4 clicks; the person signs in with the temporary password", async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  noGroups();
+  const admin = oneAdmin();
+  const visited: string[] = [];
+  page.on("framenavigated", (f) => visited.push(f.url()));
+  const f = await openAdminSite(page, admin); // D14: a first visit to "/" opens the KeyConnect workspace
+  await expect(f.locator("h1")).toHaveText("Welcome to KeyConnect");
+  let clicks = 0;
+  const click = async (loc: ReturnType<Frame["locator"]>) => { clicks++; await loc.click(); };
+  await f.locator("#fr-name").fill("team");
+  await click(f.getByRole("button", { name: "Create group" }));
+  await expect(f.locator("h1")).toHaveText("People");
+  await expect(f.locator('[data-action="addOpen"]')).toBeFocused();
+  await expect(f.locator("#toast-root .toast")).toHaveCount(0);
+  await click(f.locator('[data-action="addOpen"]'));
+  const email = `nina.berg.${Date.now()}@northwind.dev`;
+  await f.locator("#ad-name").fill("Nina Berg");
+  await f.locator("#ad-email").fill(email);
+  await click(f.getByRole("button", { name: "Add person" }));
+  await expect(f.getByRole("dialog")).toContainText("Nina Berg was added to team");
+  await expect(f.getByRole("dialog").getByRole("button", { name: "Copy" })).toBeVisible();
+  const temp = (await f.locator(".secret").innerText()).trim();
+  expect(temp.length).toBeGreaterThanOrEqual(14);
+  expect(clicks).toBeLessThanOrEqual(4);
+  // no Keycloak console and no LiteLLM page (LiteLLM's own SSO round trip through /ui/login is the sign-in, not a page)
+  expect(visited.filter((u) => /\/auth\/admin|[?&]page=/.test(u))).toEqual([]);
+  // the admin's home group is "team" (first run), Nina's too
+  expect(psql(`select g.name from memberships m join groups g on g.id = m.group_id join users u on u.id = m.user_id where u.email = '${email}' and m.kind = 'home'`).trim()).toBe("team");
+  // Nina signs in to the web client with the temporary password and must choose her own
+  const ctx = await browser.newContext();
+  const nina = await ctx.newPage();
+  await resetSigninLimit();
+  await nina.goto(`${BASE}/metrics`);
+  await nina.locator("#username").fill(email);
+  await nina.locator("#password").fill(temp);
+  await nina.locator("#kc-login").click();
+  await expect(nina.locator("#password-new")).toBeVisible();
+  await nina.locator("#password-new").fill("Nina-own-password-2026!");
+  await nina.locator("#password-confirm").fill("Nina-own-password-2026!");
+  await nina.locator("#password-confirm").press("Enter");
+  if (await nina.locator("#cancelWebAuthnAIA").isVisible({ timeout: 5_000 }).catch(() => false)) await nina.locator("#cancelWebAuthnAIA").click();
+  await nina.waitForURL((u) => u.pathname === "/metrics");
+  await expect(nina.locator("main h1")).toBeVisible();
+  await ctx.close();
+});
+
+test("every plugin page inside LiteLLM, Usage link, banner scroll, and AI Gateway remembered at '/'", async ({ page }) => {
+  test.setTimeout(300_000);
+  const admin = oneAdmin();
+  const f = await openAdminSite(page, admin);
+  for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts and providers"], ["people", "People"], ["keys", "Keys"],
+    ["requests", "Requests"], ["health", "Health"], ["audit", "Audit log"]]) {
+    await f.locator(`.pl-nav [data-action="tab"][data-value="${tab}"]`).click();
+    await expect(f.locator("h1")).toHaveText(h1);
+    await invariants(page, "iframe");
+  }
+  await expect(f.locator("a[data-usage]")).toHaveAttribute("href", `${BASE}/metrics?scope=all`);
+  // LiteLLM's "Environment-credential login is enabled" banner sits above the frame: the page still reaches its end
+  await f.locator('.pl-nav [data-value="groups"]').click();
+  const last = f.locator(".settings section").last();
+  await last.scrollIntoViewIfNeeded();
+  const box = await page.locator("iframe").boundingBox();
+  const lastBox = await last.boundingBox();
+  expect(lastBox!.y + Math.min(lastBox!.height, 40)).toBeLessThanOrEqual(page.viewportSize()!.height);
+  expect(lastBox!.y).toBeGreaterThanOrEqual(box!.y);
+  // the realm admin's audit lists the plugin's own writes
+  await f.locator('.pl-nav [data-value="audit"]').click();
+  await expect(f.locator("table")).toContainText("Person added");
+  // D14: after choosing AI Gateway in LiteLLM's switcher, "/" stays in AI Gateway
+  await page.evaluate(() => localStorage.setItem("litellm_plugin_mode", "ai-gateway"));
+  await page.goto(`${GW}/`);
+  await page.waitForURL((u) => u.pathname.startsWith("/ui"));
+  await page.waitForTimeout(3_000);
+  expect(page.frames().some((x) => x.url().includes("/kc-plugin/"))).toBe(false);
+  expect(await page.evaluate(() => localStorage.getItem("litellm_plugin_mode"))).toBe("ai-gateway");
+});
+
+test("people drawer: suspend and restore the new person, a temporary password for them, Health and Models", async ({ page }) => {
+  test.setTimeout(300_000);
+  const admin = oneAdmin();
+  const f = await openAdminSite(page, admin);
+  await f.locator('.pl-nav [data-value="people"]').click();
+  await f.locator("tr", { hasText: "Nina Berg" }).first().locator("td").nth(1).click();
+  await expect(f.locator(".drawer")).toBeVisible();
+  await f.getByRole("button", { name: "Suspend" }).click();
+  await f.getByRole("dialog").last().getByRole("button", { name: "Suspend" }).click();
+  await expect(f.getByRole("button", { name: "Restore access" })).toBeVisible();
+  await f.getByRole("button", { name: "Restore access" }).click();
+  await expect(f.getByRole("button", { name: "Suspend" })).toBeVisible();
+  await f.getByRole("button", { name: "Set a temporary password" }).click();
+  await expect(f.locator(".drawer .secret")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await f.locator('.pl-nav [data-value="health"]').click();
+  await expect(f.locator(".check-name").first()).toBeVisible({ timeout: 60_000 });
+  await expect(f.locator("main")).toContainText("Postgres");
+  await expect(f.locator("main")).not.toContainText("postgresql://");
+});

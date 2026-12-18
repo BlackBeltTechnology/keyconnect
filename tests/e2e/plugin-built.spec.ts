@@ -1,0 +1,224 @@
+// L3 on the built KeyConnect plugin (realm admins) with the fake plugin API (plugin-fake.ts), in desktop light/dark
+// and phone: every page, the claim origin check, text-only rendering, first run in at most 4 clicks, Add people, the
+// invite link maximum, Groups writes and the quiet-page rules (admin-plugin; tasks 6.3, 6.15, 8.4, 8.7, 8.8, 8.10,
+// 8.12, 8.13). The stack L3 (plugin.spec.ts) drives the same pages through the real LiteLLM and keyconnect-api.
+import { expect, test, type Page } from "@playwright/test";
+import { expectDanger, expectQuietDrawerEdit, invariants } from "./admin-invariants";
+import { fakePlugin, openPlugin, ORIGIN, story } from "./plugin-fake";
+
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
+const nav = async (page: Page, tab: string) => {
+  await page.locator(`.pl-nav [data-action="tab"][data-value="${tab}"]`).click();
+};
+
+test.describe("plugin shell", () => {
+  test("every page opens from the nav and passes the invariants", async ({ page }) => {
+    test.slow();
+    await fakePlugin(page);
+    await openPlugin(page);
+    for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts and providers"], ["people", "People"], ["keys", "Keys"],
+      ["requests", "Requests"], ["health", "Health"], ["audit", "Audit log"]]) {
+      await nav(page, tab);
+      await expect(page.locator("h1")).toHaveText(h1);
+      await expect(page.locator(`.pl-nav [data-value="${tab}"]`)).toHaveAttribute("aria-current", "page");
+      await invariants(page);
+    }
+    const usage = page.locator("a[data-usage]");
+    await expect(usage).toHaveAttribute("href", "https://keyconnect.northwind.test/metrics?scope=all");
+    await expect(usage).toHaveAttribute("target", "_blank");
+  });
+
+  test("values from the server render as text, never as markup", async ({ page }) => {
+    let dialog = false;
+    page.on("dialog", (d) => { dialog = true; void d.dismiss(); });
+    await fakePlugin(page);
+    await openPlugin(page, "pool");
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.getByText("<img src=x onerror=alert(1)>").first()).toBeVisible();
+    expect(await page.locator("img[src='x']").count()).toBe(0);
+    expect(dialog).toBe(false);
+  });
+});
+
+test.describe("claim from LiteLLM", () => {
+  test("accepted from the parent on the same origin, signed-in admin at the sidebar foot", async ({ page }) => {
+    const s = await fakePlugin(page);
+    await page.goto(`${ORIGIN}/frame.html`);
+    const frame = page.frameLocator("#f");
+    await expect(frame.locator(".pl-ident")).toContainText("Signed in through LiteLLM as Ben Okafor");
+    expect(s.authCalls).toBe(1);
+  });
+
+  test("ignored from a page on another origin", async ({ page, context }) => {
+    const s = await fakePlugin(page);
+    const EVIL = "https://elsewhere.example.com";
+    await context.route(`${EVIL}/**`, (r) => r.fulfill({ status: 200, contentType: "text/html", body: `<!doctype html><iframe id="f" src="${ORIGIN}/kc-plugin/" title="x"></iframe><script>document.getElementById("f").addEventListener("load", e => e.target.contentWindow.postMessage({type: "litellm-auth", session_claim: "stolen"}, "*"));</script>` }));
+    await page.goto(`${EVIL}/x.html`);
+    await expect(page.frameLocator("#f").locator(".pl-ident")).toContainText("waiting for LiteLLM");
+    await page.waitForTimeout(500);
+    expect(s.authCalls).toBe(0);
+  });
+});
+
+test.describe("first run and adding people", () => {
+  test("a fresh install: group and first person in at most 4 clicks, password shown once with Copy", async ({ page }) => {
+    const s = await fakePlugin(page, story({ empty: true }));
+    await openPlugin(page);
+    await expect(page.locator("h1")).toHaveText("Welcome to KeyConnect");
+    let clicks = 0;
+    const click = async (loc: ReturnType<Page["locator"]>) => { clicks++; await loc.click(); };
+    await page.locator("#fr-name").fill("team");
+    await click(page.getByRole("button", { name: "Create group" }));
+    await expect(page.locator("h1")).toHaveText("People");
+    await expect(page.locator('[data-action="addOpen"]')).toBeFocused();
+    await expect(page.locator("#toast-root .toast")).toHaveCount(0);
+    await click(page.locator('[data-action="addOpen"]'));
+    await page.locator("#ad-name").fill("Nina Berg");
+    await page.locator("#ad-email").fill("nina.berg@northwind.dev");
+    await click(page.getByRole("button", { name: "Add person" }));
+    await expect(page.getByRole("dialog")).toContainText("Nina Berg was added to team");
+    await expect(page.locator(".secret")).toHaveText("Tq7mZr4KxPa2Wn9e");
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Copy" })).toBeVisible();
+    expect(clicks).toBeLessThanOrEqual(4);
+    expect(s.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /groups", "POST /people"]);
+    expect(s.calls[0].body).toEqual({ name: "team", make_home: true });
+    await invariants(page);
+  });
+
+  test("invite link instead, its lifetime cut at the realm maximum", async ({ page }) => {
+    const s = await fakePlugin(page);
+    await openPlugin(page, "people");
+    await page.locator('[data-action="addOpen"]').click();
+    await page.getByText("Invite link", { exact: true }).click();
+    await expect(page.locator("#ad-days option")).toHaveText(["1 hour", "1 day", "7 days"]);
+    await page.locator("#ad-uses").selectOption("50");
+    await page.getByRole("button", { name: "Create link" }).click();
+    await expect(page.locator(".secret")).toContainText("/join/");
+    expect(s.calls.at(-1)).toEqual({ method: "POST", path: "/groups/g-platform/links", body: { lifetime: "7d", max_uses: 50 } });
+  });
+
+  test("an email already in KeyConnect is refused in the dialog", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page, "people");
+    await page.locator('[data-action="addOpen"]').click();
+    await page.locator("#ad-name").fill("Bob");
+    await page.locator("#ad-email").fill("bob.lindqvist@northwind.dev");
+    await page.getByRole("button", { name: "Add person" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Someone with this email is already in KeyConnect.");
+  });
+});
+
+test.describe("Groups", () => {
+  test("invite link maximum saves at once and changes the Expires after choices", async ({ page }) => {
+    const s = await fakePlugin(page);
+    await openPlugin(page);
+    await page.locator("#r-linkmax").selectOption("1");
+    await expect.poll(() => s.maxDays).toBe(1);
+    await expect(page.locator(".savebar")).toHaveCount(0);
+    await nav(page, "people");
+    await page.locator('[data-action="addOpen"]').click();
+    await page.getByText("Invite link", { exact: true }).click();
+    await expect(page.locator("#ad-days option")).toHaveText(["1 hour", "1 day"]);
+  });
+
+  test("tabs, '+' creates a group, duplicates are refused", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page);
+    const tabs = page.getByRole("tablist", { name: "Groups" }).getByRole("tab");
+    await expect(tabs).toHaveText(["platform", "design", "data"]);
+    await page.locator("[data-grp-add]").click();
+    await page.locator("#grp-name").fill("data");
+    await page.getByRole("button", { name: "Create group" }).click();
+    await expect(page.getByRole("dialog")).toContainText("A group named data already exists.");
+    await page.locator("#grp-name").fill("research");
+    await page.getByRole("button", { name: "Create group" }).click();
+    await expect(tabs).toHaveText(["platform", "design", "data", "research"]);
+    await expect(tabs.nth(3)).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("lowering the highest share lists the clamp before saving", async ({ page }) => {
+    const s = await fakePlugin(page);
+    await openPlugin(page);
+    await page.locator("#r-highestLimit").selectOption("60");
+    await expect(page.locator(".savebar")).toBeVisible();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("dialog")).toContainText("Johnny Reyes's Claude Max limit 70% to 60%");
+    await page.getByRole("button", { name: "Save and clamp" }).click();
+    await expect(page.locator(".savebar")).toHaveCount(0);
+    expect(s.calls.at(-1)!.path).toBe("/groups/g-platform/rules");
+  });
+
+  test("Delete group is a red, borderless row action", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page);
+    await page.getByRole("tab", { name: "design" }).click();
+    await expectDanger(page, '[data-action="grpDelete"]');
+  });
+});
+
+test.describe("People drawer", () => {
+  test("adding an ask-only group edits in place: no re-animation, no notification", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page, "people");
+    await page.locator('tr:has([data-id="u-ana"]) td').nth(1).click(); // a click anywhere on the row opens it
+    await expect(page.locator(".drawer")).toBeVisible();
+    await page.waitForTimeout(350);
+    await page.locator('[data-action="pdAskMenu"]').click();
+    await page.locator('[data-action="pdAskAdd"][data-g="design"]').click();
+    await expect(page.locator(".drawer .chip")).toContainText("design");
+    await expectQuietDrawerEdit(page);
+    await expectDanger(page, '.drawer [data-action="pdSuspend"]');
+    await invariants(page);
+  });
+
+  test("a temporary password for a realm admin is refused", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page, "people");
+    await page.locator('[data-action="personOpen"][data-id="u-ben"]').click();
+    await page.getByRole("button", { name: "Set a temporary password" }).click();
+    await expect(page.locator(".drawer")).toContainText("Admins reset their own password with Forgot password?");
+  });
+});
+
+test.describe("Accounts, Health, Models", () => {
+  test("provider panels start collapsed, Expand all opens them, pausing a provider confirms first", async ({ page }) => {
+    const s = await fakePlugin(page);
+    await openPlugin(page, "pool");
+    await expect(page.locator(".prov-toggle[aria-expanded='true']")).toHaveCount(0);
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.locator(".prov-toggle[aria-expanded='false']")).toHaveCount(0);
+    await page.getByRole("button", { name: "Pause Claude" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Pause Claude" }).click();
+    await expect(page.getByRole("button", { name: "Resume Claude" })).toBeVisible();
+    expect(s.calls.at(-1)!.path).toBe("/providers/anthropic/pause");
+  });
+
+  test("Health shows issues first and open, codes and correlation ids only", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page, "health");
+    const first = page.locator(".checks").first().locator("details.check").first();
+    await expect(first).toHaveAttribute("open", "");
+    await expect(first).toContainText("Redis");
+    await expect(first).toContainText("unreachable");
+    await expect(first).toContainText("c0ffee12");
+    await expect(page.locator(".checks-ok")).not.toHaveAttribute("open", "");
+    await invariants(page);
+  });
+
+  test("a short name cannot switch provider", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page, "models");
+    await page.locator("#al-name").fill("claude");
+    await page.locator("#al-target").selectOption("openai/gpt-5");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByText("A short name can't switch provider.")).toBeVisible();
+  });
+
+  test("the audit log lists refused attempts", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page, "audit");
+    await expect(page.locator("table")).toContainText("Refused");
+    await expect(page.locator("table")).toContainText("Sharing rules changed");
+    if (!isPhone(page)) await expect(page.locator("table")).toContainText("via web (group admin)");
+  });
+});
