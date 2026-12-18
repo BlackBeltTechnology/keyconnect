@@ -17,6 +17,7 @@ from ..errors import Code, KeyConnectError
 from ..identity import store as identity_store
 
 NOT_ADMIN = "Only an admin of this group can change its group accounts."
+NOT_REALM_ADMIN = "Only a realm admin can change a provider shared with all groups."
 
 
 @dataclass(frozen=True)
@@ -47,10 +48,19 @@ def check_group(who: "Actor | str", group_id: str | None) -> None:
         raise KeyConnectError(403, Code.FORBIDDEN, NOT_ADMIN)
 
 
+def check_realm_admin(who: "Actor | str") -> None:
+    """A provider shared with all groups (D18): only a realm admin creates, edits, pauses or disconnects it."""
+    if not actor(who).is_admin:
+        raise KeyConnectError(403, Code.FORBIDDEN, NOT_REALM_ADMIN)
+
+
 def check_account(who: "Actor | str", a: Account | None, *, gone: tuple[str, ...] = ("disconnected",)) -> Account:
     """The account `who` may change: its owner, or for a group account the group's admins (403); else 404."""
     if a is None or a.status in gone:
         raise KeyConnectError(404, Code.NOT_FOUND, "Account not found")
+    if a.shared_all:  # D18: realm admins only
+        check_realm_admin(who)
+        return a
     if a.owner_id is None:
         check_group(who, a.group_id)
         return a

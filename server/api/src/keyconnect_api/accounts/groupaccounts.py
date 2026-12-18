@@ -43,6 +43,8 @@ async def _group_account(
     a = await store.load(session, account_id, lock=lock)
     if a is None or a.owner_id is not None or a.status in store.GONE:
         raise _not_found()
+    if a.shared_all:  # D18: not a group account; realm admins change it in the plugin
+        raise KeyConnectError(403, Code.FORBIDDEN, scope.NOT_REALM_ADMIN)
     scope.check_group(actor, a.group_id)
     return a
 

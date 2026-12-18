@@ -156,10 +156,19 @@ async def own(session: AsyncSession, user_id: str, account_ids: list[uuid.UUID] 
 
 
 async def group(session: AsyncSession, group_id: str, account_id: uuid.UUID | None = None) -> list[dict[str, Any]]:
-    where = [Account.group_id == group_id]
+    where = [(Account.group_id == group_id) | Account.shared_all.is_(True)]
     if account_id is not None:
         where.append(Account.id == account_id)
     accounts = await _listed(session, *where)
+    if any(a.shared_all for a in accounts):  # D18: only while the group has a cap on it
+        from . import shared
+
+        groups = await shared.live_groups(session)
+        accounts = [
+            a
+            for a in accounts
+            if not a.shared_all or shared.effective(a.shared_caps or {}, groups).get(group_id, 0) > 0
+        ]
     wins = await _windows(session, [a.id for a in accounts])
     people = await _people(session, {u for a in accounts for u in (a.owner_id, a.managed_by) if u})
     names = await provider_names(session, {a.provider_id for a in accounts})
@@ -167,7 +176,10 @@ async def group(session: AsyncSession, group_id: str, account_id: uuid.UUID | No
         {
             **_base(a, wins.get(a.id, []), names),
             "owner": people[a.owner_id] if a.owner_id else None,  # None: a group account (D24)
-            "managed_by": people.get(a.managed_by) if a.owner_id is None and a.managed_by else None,
+            "managed_by": people.get(a.managed_by)
+            if a.owner_id is None and a.managed_by and not a.shared_all
+            else None,
+            "shared_all": a.shared_all,  # "Shared with all groups" (D18)
         }
         for a in accounts
     ]
