@@ -221,17 +221,24 @@ def _tree(kc: httpx.Client) -> list[tuple]:
 
 def test_passkeys_on_with_the_step_up_flow(kc):
     """Passkeys are Keycloak's own (passwordless policy, passkeys on, autofill on the sign-in form): user verification
-    and a discoverable key required, RP ID = the configured domain. A passkey skips both second-factor steps (level 2
-    on its own); after a password, OTP if configured, and level 2 needs OTP or a passkey."""
+    and a discoverable key required, RP ID = the configured domain. Level 1 is one check (passkey or password, never a
+    code); level 2 is a passkey on its own, or a password plus a code (asked by the gate once per period)."""
     realm = kc.get("").json()
     assert realm["webAuthnPolicyPasswordlessPasskeysEnabled"] is True
     assert realm["webAuthnPolicyPasswordlessUserVerificationRequirement"] == "required"
     assert realm["webAuthnPolicyPasswordlessResidentKey"] == "required"
     assert realm["webAuthnPolicyPasswordlessRpId"] == urlsplit(PROXY).hostname
     assert kc.get("/authentication/required-actions/webauthn-register-passwordless").json()["enabled"] is True
-    no_passkey = {"credentials": "webauthn-passwordless", "included": "false"}
     tree = _tree(kc)
-    assert (3, "conditional-credential", "REQUIRED", no_passkey) in tree  # level 1: OTP only after a password
+    # level 1 is one check, a passkey or a password, never a code (group-admins-and-admin-plugin 8.3)
+    i = tree.index((1, "keyconnect level 1", "CONDITIONAL", None))
+    assert [t[1] for t in tree[i + 1 : i + 3]] == ["conditional-level-of-authentication", "auth-username-password-form"]
+    assert tree[i + 3][:2] == (1, "keyconnect level 2")
+    assert not [t for t in tree if t[1] == "keyconnect level 1 otp"]
+    assert realm["displayName"] == f"KeyConnect ({urlsplit(PROXY).hostname})"  # the TOTP issuer names the install
+    for cid in ("kc-web", "kc-desktop", "kc-gate", "litellm-admin"):  # no acr_values: one check (level 1)
+        client = kc.get("/clients", params={"clientId": cid}).json()[0]
+        assert client["attributes"]["default.acr.values"] == "pwd", cid
     either = {"credentials": "webauthn-passwordless##otp", "included": "false"}
     i = tree.index((2, "keyconnect level 2 done", "CONDITIONAL", None))
     assert tree[i + 1 : i + 11] == [
@@ -291,6 +298,8 @@ def test_realm_sync_updates_an_existing_realm_and_keeps_its_users(stack):
     flow = kc.get("/authentication/flows/keyconnect%20browser/executions").json()
     step = next(e for e in flow if e["displayName"] == "keyconnect level 2 factor")
     kc.delete(f"/authentication/executions/{step['id']}").raise_for_status()
+    old_otp = {"alias": "keyconnect level 1 otp", "type": "basic-flow", "provider": "registration-page-form"}
+    kc.post("/authentication/flows/keyconnect%20level%201/executions/flow", json=old_otp).raise_for_status()
     before = _snapshot(kc, uid)
     assert before["realm"]["webAuthnPolicyPasswordlessPasskeysEnabled"] is False
 
@@ -299,6 +308,7 @@ def test_realm_sync_updates_an_existing_realm_and_keeps_its_users(stack):
     after = _snapshot(kc, uid)
     assert after["realm"]["webAuthnPolicyPasswordlessPasskeysEnabled"] is True
     assert (2, "keyconnect level 2 factor", "CONDITIONAL", None) in _tree(kc)
+    assert not [t for t in _tree(kc) if t[1] == "keyconnect level 1 otp"]  # a realm from before 8.3 loses the code
     assert after["user"] == before["user"] and after["credentials"] == before["credentials"]
     assert [g["id"] for g in after["groups"]] == [gid]
     assert kc.get(f"/groups/{gid}").status_code == 200

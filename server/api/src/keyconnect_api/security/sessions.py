@@ -60,6 +60,21 @@ def csrf_ok(rt: Runtime, sid: str, token: str | None) -> bool:
     return bool(token) and hmac.compare_digest(csrf_token(rt, sid), token or "")
 
 
+GATE_HINT_S = 180 * 86400
+
+
+def gate_hint(rt: Runtime, user_id: str) -> str:
+    """Value of the gate's hint cookie: which admin last signed in to the gate in this browser, signed, so the next
+    gate sign-in can ask Keycloak for the level that admin's record needs. Names no secret; a forged one is ignored."""
+    mac = base64.urlsafe_b64encode(_mac(rt.settings.require("session_secret"), "gatehint", user_id)).rstrip(b"=")
+    return f"{user_id}.{mac.decode()}"
+
+
+def gate_hint_user(rt: Runtime, value: str | None) -> str | None:
+    user_id, _, _ = (value or "").rpartition(".")
+    return user_id if user_id and hmac.compare_digest(gate_hint(rt, user_id), value or "") else None
+
+
 def dt(epoch: float) -> datetime:
     return datetime.fromtimestamp(epoch, UTC)
 

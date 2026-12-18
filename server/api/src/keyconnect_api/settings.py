@@ -42,6 +42,12 @@ class Settings:
         "",
         "While no active realm admin exists, the first verified sign-in with this email becomes realm admin.",
     )
+    admin_check_days: int = _v(
+        "KEYCONNECT_ADMIN_CHECK_DAYS",
+        30,
+        "Realm admins confirm a second check (passkey or authenticator code) on the LiteLLM admin host at most once"
+        " per this many days (1..90).",
+    )
     http_port: int | None = _v("KEYCONNECT_HTTP_PORT", None, "Dev only: plain HTTP on this port. Unset = HTTPS 443.")
     https_port: int = _v("KEYCONNECT_HTTPS_PORT", 443, "Public HTTPS port; not 443 only for local staging.")
     version: str = _v("KEYCONNECT_VERSION", "dev", "Release version; installers and updates live under it.")

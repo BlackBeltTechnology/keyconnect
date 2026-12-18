@@ -1,6 +1,6 @@
 {
   "realm": "keyconnect",
-  "displayName": "KeyConnect",
+  "displayName": "KeyConnect (${KC_REALM_DOMAIN})",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": true,
@@ -78,7 +78,8 @@
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "${KC_REALM_PUBLIC_URL}/*",
         "backchannel.logout.url": "http://keyconnect-api:8000/api/keycloak/backchannel-logout",
-        "backchannel.logout.session.required": "true"
+        "backchannel.logout.session.required": "true",
+        "default.acr.values": "pwd"
       }
     },
     {
@@ -109,7 +110,8 @@
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://127.0.0.1/*"
+        "post.logout.redirect.uris": "http://127.0.0.1/*",
+        "default.acr.values": "pwd"
       }
     },
     {
@@ -138,7 +140,8 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "backchannel.logout.url": "http://keyconnect-api:8000/api/keycloak/backchannel-logout",
-        "backchannel.logout.session.required": "true"
+        "backchannel.logout.session.required": "true",
+        "default.acr.values": "pwd"
       }
     },
     {
@@ -154,7 +157,10 @@
       "redirectUris": [
         "${KC_REALM_SCHEME}://gateway.${KC_REALM_HOST}/sso/callback"
       ],
-      "webOrigins": []
+      "webOrigins": [],
+      "attributes": {
+        "default.acr.values": "pwd"
+      }
     },
     {
       "clientId": "kc-sessions",
@@ -258,44 +264,6 @@
           "userSetupAllowed": false,
           "autheticatorFlow": false,
           "authenticator": "auth-username-password-form"
-        },
-        {
-          "requirement": "CONDITIONAL",
-          "priority": 30,
-          "userSetupAllowed": false,
-          "autheticatorFlow": true,
-          "flowAlias": "keyconnect level 1 otp"
-        }
-      ]
-    },
-    {
-      "alias": "keyconnect level 1 otp",
-      "description": "",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "userSetupAllowed": false,
-          "autheticatorFlow": false,
-          "authenticator": "conditional-user-configured"
-        },
-        {
-          "requirement": "REQUIRED",
-          "priority": 15,
-          "userSetupAllowed": false,
-          "autheticatorFlow": false,
-          "authenticator": "conditional-credential",
-          "authenticatorConfig": "keyconnect-no-passkey"
-        },
-        {
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "userSetupAllowed": false,
-          "autheticatorFlow": false,
-          "authenticator": "auth-otp-form"
         }
       ]
     },
@@ -437,13 +405,6 @@
       "config": {
         "loa-condition-level": "2",
         "loa-max-age": "0"
-      }
-    },
-    {
-      "alias": "keyconnect-no-passkey",
-      "config": {
-        "credentials": "webauthn-passwordless",
-        "included": "false"
       }
     },
     {

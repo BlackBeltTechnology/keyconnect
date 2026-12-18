@@ -87,6 +87,7 @@ class User(Base):
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")  # active|suspended
     suspended_at: Mapped[datetime | None]
     litellm_user_id: Mapped[str | None] = mapped_column(String(255))  # admins with a seat only
+    second_check_at: Mapped[datetime | None]  # realm admins: last level-2 gate sign-in (KeyConnect clock)
     notification_prefs: Mapped[Json] = mapped_column(default=dict)  # ask, answer, login_expiry, gift_almost_gone
     synced_at: Mapped[datetime] = _now()
     created_at: Mapped[datetime] = _now()
