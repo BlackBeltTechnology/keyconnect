@@ -100,7 +100,10 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 
 - Group accounts page (9.10) approved with both fixes (aligned row actions, note spacing); verified in the mock.
 - Plugin Groups spare-token switch (9.2) approved; fix: the floating "Unsaved changes" bar must not cover the content
-  under it (bottom space while it shows), mock and built plugin, with an e2e check.
+  under it (bottom space while it shows), mock and built plugin, with an e2e check. Done (stream G): while the bar shows,
+  `.pl-body` gets scroll-padding-bottom = bar height (`--savebar-h`, set by `render()`) + its offset + the normal gap, so
+  the changed control and the last content stay above it; `expectSavebarClear` at 375/768/1440 in admin-mock and
+  plugin-built (the Groups page is the only page with the bar).
 - Stream E mock changes approved: "Anthropic API" instead of "Together AI" in Add shared provider, quiet "Member" on
   Groups, red "End gift".
 - Shared providers (D18): groups are allowed by being listed in KeyConnect with a weekly cap each; no LiteLLM team

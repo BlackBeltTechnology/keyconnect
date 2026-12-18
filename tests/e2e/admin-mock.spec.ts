@@ -5,6 +5,7 @@
 // the drawer already shows, aria booleans rendered empty, grey "danger" actions, horizontal overflow, axe AA.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { expectSavebarClear } from "./admin-invariants";
 
 const plugin = (page: Page, tab: string) => page.goto(`plugin.html?standalone#${tab}`);
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
@@ -89,6 +90,11 @@ test.describe("Groups", () => {
     await expect(tabs).toHaveText(["platform", "design", "data", "research"]);
     await expect(page.locator(".grp-head h2")).toHaveText("research");
     await invariants(page);
+  });
+
+  test("the Unsaved changes bar never hides the content under it (375/768/1440)", async ({ page }) => {
+    await expectSavebarClear(page, () => plugin(page, "groups"), () => page.locator(".chips .chip-toggle").last().click(),
+      ".chips", ".settings > section:last-child li");
   });
 
   test("spare tokens switch: on by default, turning it off confirms that queues end with them (9.2)", async ({ page }) => {
