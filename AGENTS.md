@@ -68,6 +68,7 @@ KC_STACK_UP=1 uv run pytest tests/integration tests/conformance  # L2 + conforma
 uv run pytest tests/examples -m examples -k single_host  # one deployment example leg (CI runs them all)
 ops/staging.sh up                                        # local staging, https://kc.localhost:8443
 ops/test-containers.sh [--clean]                          # leftover test containers
+ops/docker-clean.sh [--dry-run|--schedule]               # free Docker disk (unused slot images, cache, anon volumes)
 npx --prefix tests/e2e playwright test -c tests/e2e      # L3
 npx --prefix tests/e2e playwright test -c tests/e2e/admin-mock.config.ts  # L3 on the admin mock (no stack)
 ```
