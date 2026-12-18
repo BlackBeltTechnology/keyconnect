@@ -111,6 +111,10 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - Per-group cap editor (8.2a): this release keeps caps read-only (even split); a cap editor is mocked for approval
   and built in a later change.
   Mocked (stream G), awaiting the user's approval.
+- Per-group cap editor mock (8.2a) approved, including the line "Caps may add up to more than 100%; all groups
+  together still stop at $<budget> a week." Built in a later change; this release keeps caps read-only.
+- Add shared provider dialog: add a Name field ("Company DeepSeek key"; default "<Provider> (shared)"), keep "Each
+  group may use" with the hint "An even split by default. Change it per group in the provider's caps later."
 
 ## Workflow follow-up
 
