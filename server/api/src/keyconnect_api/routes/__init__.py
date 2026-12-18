@@ -2,7 +2,8 @@
 
 Route classes (web-security): oidc login `/api/web/auth/*`, browser `/api/web/*`, desktop `/api/app/*`,
 model `/v1/*`, logout token `/api/keycloak/backchannel-logout`, internal `/internal/*`, downloads
-`/downloads/*`, public `/healthz`, `/api/public/config`, `/api/public/stream-check`, `/updates/*` and static assets; plugin `/kc-plugin/api/*` (LiteLLM admin host only).
+`/downloads/*`, public `/healthz`, `/api/public/config`, `/api/public/stream-check`, `/updates/*` and static assets;
+plugin `/kc-plugin/api/*` (LiteLLM admin host only).
 """
 
 from . import app, count_tokens, internal_authz, kpi, models_v1, plugin, public, releases, web, web_auth
