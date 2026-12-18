@@ -27,7 +27,9 @@ export const STRATEGIES = [
     keys: [{ key: "headroom", dir: "desc" }, { key: "reset", dir: "asc" }],
     also: [[{ key: "headroom", dir: "desc" }]] }, // the rollback order of design D6 reads the same
 ];
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// key order does not matter: keyconnect-api answers objects with sorted keys ({"dir", "key"})
+const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
+export const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
 /** Split a stored spareOrder into its parts. */
 export function parts(order, ui = {}) {

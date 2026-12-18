@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 
 import redis.asyncio as aioredis
-from keyconnect_plugin import routing, state
+from keyconnect_plugin import routing, spare_order, state
 from keyconnect_plugin.ledger import keys
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -113,24 +113,11 @@ async def sharing(session: AsyncSession, group_id: str) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ spare order in words
 
-STRATEGIES = {  # the web editor's named strategies (server/web/src/views/order-editor.js)
-    "Expiring tokens first": [[{"key": "reset", "dir": "asc"}, {"key": "headroom", "dir": "desc"}]],
-    "Most room left first": [
-        [{"key": "headroom", "dir": "desc"}, {"key": "reset", "dir": "asc"}],
-        [{"key": "headroom", "dir": "desc"}],  # the rollback order of design D6
-    ],
-}
-
 
 def order_words(order: list[dict[str, Any]] | None, people: dict[str, str]) -> str:
-    """ "Try first: Ben Okafor · Expiring tokens first" (strategy names, never sort-key ids)."""
-    order = list(order or STRATEGIES["Expiring tokens first"][0])
-    first: list[str] = []
-    if order and order[0].get("key") == "owner":
-        first = [people.get(u, "someone") for u in order[0].get("rank", [])]
-        order = order[1:]
-    strategy = next((n for n, os in STRATEGIES.items() if order in os), "Custom order")
-    return f"Try first: {', '.join(first)} · {strategy}" if first else strategy
+    """ "Ben first, then expiring tokens first": the shared sentence (`spare_order.sentence`, strategy names, never
+    sort-key ids)."""
+    return spare_order.sentence(order, people)
 
 
 # ------------------------------------------------------------------ audit in words
@@ -332,17 +319,20 @@ async def preview(
                 "values": t.get("values"),
             }
         )
+    shown = spare_order.preview(decision, trace, order, snap)  # the shared reading of the explain result
+    skipped: dict[str, list[dict[str, Any]]] = {}
+    for x in shown["skipped"]:
+        skipped.setdefault(x["owner"], []).append(
+            {"label": label(x["account_id"])["label"], "reason": REASONS.get(x["reason"], "Not available right now")}
+        )
     tried_first = []
-    if order and order[0].get("key") == "owner":
-        for uid in order[0].get("rank", []):
-            shared = [a for a in accts.values() if a.owner_id == uid and a.sharing_enabled]
-            row: dict[str, Any] = {"user_id": uid, "name": people.get(uid, ""), "accounts": [a.label for a in shared]}
-            if not shared:
-                row["note"] = "Shares no account, so this changes nothing"
-            row["skipped"] = [
-                {"label": x["label"], "reason": x["reason"]} for x in ranked if x["owner_id"] == uid and not x["ok"]
-            ]
-            tried_first.append(row)
+    for uid in spare_order.parts(order).pinned:
+        shared = sorted(a.label for a in accts.values() if a.owner_id == uid and a.sharing_enabled)
+        row: dict[str, Any] = {"user_id": uid, "name": people.get(uid, ""), "accounts": shared}
+        if uid in shown["shares_nothing"]:
+            row["note"] = "Shares no account, so this changes nothing"
+        row["skipped"] = skipped.get(uid, [])
+        tried_first.append(row)
     choice = decision.choice
     return {
         "choice": label(choice.account.account_id) if choice else None,

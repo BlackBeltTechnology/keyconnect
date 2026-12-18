@@ -218,6 +218,10 @@ A subscription login (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) cannot be s
 plan used by a whole company breaks the provider's terms. The dialog does not offer them and the API answers 422
 "Subscription logins can't be shared with all groups".
 
+**Group accounts** belong to a group, not a person. Group admins connect them for their own group in the web
+workspace (**My group > Group accounts**, see [For group admins](../group-admins/index.md#group-accounts)); every
+group admin of that group gets their sign-in reminders. You pause them here like any other account.
+
 **Gifts** are listed below the accounts: a share of someone's account given to one person, renewed every period.
 **Used** shows how much has gone. To end a gift given by mistake, select **End gift** and confirm. Both people are
 notified.
