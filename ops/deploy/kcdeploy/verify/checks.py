@@ -29,6 +29,22 @@ MANAGEMENT = (
     "/fallback/login",
     "/onboarding/x",
 )
+# LiteLLM's MCP gateway and its OAuth routes: admins only, on the LiteLLM admin host (edge-route-contract "LiteLLM MCP
+# only for admins"); on the main host the edge answers 404 (group-admins-and-admin-plugin 8.14).
+MCP = (
+    ("POST", "/mcp"),
+    ("POST", "/mcp/"),
+    ("POST", "/github/mcp"),
+    ("POST", "/toolset/x/mcp"),
+    ("GET", "/mcp-rest/tools/list"),
+    ("POST", "/mcp-rest/tools/call"),
+    ("POST", "/v1/mcp/oauth/token"),
+    ("GET", "/.well-known/oauth-protected-resource/mcp"),
+    ("GET", "/.well-known/oauth-authorization-server"),
+    ("GET", "/authorize"),
+    ("POST", "/token"),
+    ("POST", "/register"),
+)
 INTERNAL_PORTS = (4000, 8000, 8080, 9000, 5432, 6379)
 STREAM_PATH = "/api/public/stream-check"  # comments every 2 s for 20 s, like the heartbeats of /api/app/events
 STREAM_WAIT_S = 5.0
@@ -106,6 +122,8 @@ def management_paths(ctx: Ctx) -> list[str]:
         bearer = {"Authorization": f"Bearer sk-{ctx.canary}", "Content-Type": "application/json"}
         for p in MANAGEMENT:
             yield expect(ctx, "POST", p, headers=bearer, body=b"{}", status=(404,), who=("edge", "api"))
+        for m, p in MCP:
+            yield expect(ctx, m, p, headers=bearer, body=b"{}" if m == "POST" else None, status=(404,), who=("edge", "api"))
         for p in ("/auth/admin", "/auth/admin/master/console/", "/auth/admin/realms/keyconnect/users"):
             yield expect(ctx, "GET", p, status=(404,), who=("edge", "api"))
 
