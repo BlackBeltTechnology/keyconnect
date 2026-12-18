@@ -699,6 +699,56 @@ async def test_admin_short_name_routes_to_its_model(gw, catalog, seed, monkeypat
     assert out["model"] == "anthropic/claude-opus-4-1"
 
 
+async def test_model_timeouts_win_over_the_route_and_drop_the_clients(gw, monkeypatch):
+    """gateway-runtime "Admin timeouts applied per request": model settings become request values (they beat the
+    deployment's and router_settings in LiteLLM); a client-sent timeout is dropped first (D28)."""
+    monkeypatch.setattr(hooks, "COMPAT_TTL_S", 0)
+    await gw.r.set(keys.cfg_model_settings(), json.dumps({"openai/o3-pro": {"stream_timeout": 300}}))
+    data = {**request(), "model": "openai/o3-pro", "stream": True, "timeout": 5000, "request_timeout": 9}
+    out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert out["stream_timeout"] == 300 and "timeout" not in out and "request_timeout" not in out
+
+
+async def test_client_timeout_dropped_without_model_settings(gw, monkeypatch):
+    """Scenario "Client timeout dropped": the route's deployment value, then router_settings, apply."""
+    monkeypatch.setattr(hooks, "COMPAT_TTL_S", 0)
+    data = {**request(), "timeout": 5000, "stream_timeout": 4000}
+    out = await gw.h.async_pre_call_hook(key(), None, data, "aresponses")
+    assert not {"timeout", "stream_timeout", "request_timeout"} & set(out)
+
+
+async def test_dated_version_takes_its_alias_settings(gw, monkeypatch):
+    """Scenario "Dated version inherits": `-YYYYMMDD` and `-YYYY-MM-DD` snapshots use the alias's settings."""
+    monkeypatch.setattr(hooks, "COMPAT_TTL_S", 0)
+    await gw.r.set(
+        keys.cfg_model_settings(),
+        json.dumps({"anthropic/claude-haiku-4-5": {"timeout": 120}, "openai/gpt-4o-2024-08-06": {"timeout": 90}}),
+    )
+    for model, want in (
+        ("anthropic/claude-haiku-4-5-20251001", 120),
+        ("openai/gpt-4o-2024-08-06", 90),  # its own settings win
+        ("openai/gpt-4o-2024-11-20", None),  # no alias settings
+    ):
+        out = await gw.h.async_pre_call_hook(key(), None, {**request(), "model": model}, "aresponses")
+        assert out.get("timeout") == want, model
+
+
+async def test_model_settings_keep_the_last_good_value(gw, monkeypatch):
+    """redis-kc down or a bad value keeps the last settings and never blocks a request."""
+    monkeypatch.setattr(hooks, "COMPAT_TTL_S", 0)
+    await gw.r.set(keys.cfg_model_settings(), json.dumps({"openai/o3": {"timeout": 200}}))
+    m = {**request(), "model": "openai/o3"}
+    assert (await gw.h.async_pre_call_hook(key(), None, dict(m), "aresponses"))["timeout"] == 200
+    await gw.r.set(keys.cfg_model_settings(), "{not json")
+    assert (await gw.h.async_pre_call_hook(key(), None, dict(m), "aresponses"))["timeout"] == 200
+
+    async def down(*a, **k):
+        raise ConnectionError("redis-kc down")
+
+    monkeypatch.setattr(gw.r, "get", down)
+    assert (await gw.h.async_pre_call_hook(key(), None, dict(m), "aresponses"))["timeout"] == 200
+
+
 async def test_ambiguous_bare_id_is_404_naming_the_candidates(gw, catalog):
     gw.router.deployments_.append(dep("dep-CP", "github-copilot/*"))
     data = {**request(), "model": "claude-sonnet-4"}
