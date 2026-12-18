@@ -250,7 +250,7 @@ def client_ip(ctx: Ctx) -> list[str]:
     return _run(items())
 
 
-PROBES = 4  # requests log_redaction sends
+PROBES = 4  # log lines that show the probes were logged (log_redaction sends 6 requests)
 
 
 def log_redaction(ctx: Ctx) -> list[str]:
@@ -269,6 +269,10 @@ def log_redaction(ctx: Ctx) -> list[str]:
     request(t, "GET", f"/api/web/auth/callback?code={c}&state={c}")
     request(t, "GET", f"/ui/?token={c}", host=t.litellm_admin_host, headers=secret_headers)
     request(t, "POST", f"/v1/messages?key={c}", headers=secret_headers, body=b"{}")
+    # join tokens live in the path (group-administration "Invite link tokens are secrets"): the edge masks them
+    token = (c.replace("kc-canary-", "kc_canary_") * 4)[:43]
+    request(t, "GET", f"/join/{token}")
+    request(t, "GET", f"/api/web/invite-links/{token}")
     text = ctx.logs()
     if not text.strip():
         return ["the edge's logs since the probes are empty: redaction cannot be proven"]
@@ -276,7 +280,9 @@ def log_redaction(ctx: Ctx) -> list[str]:
     if "/api/web/auth/callback" not in text and len(text.strip().splitlines()) < PROBES:
         return ["the edge's logs since the probes do not show the probe requests: redaction cannot be proven"]
     hits = [line for line in text.splitlines() if c in line]
-    return [f"edge log line contains a query string or credential: …{_around(line, c)}…" for line in hits[:5]]
+    out = [f"edge log line contains a query string or credential: …{_around(line, c)}…" for line in hits[:5]]
+    joins = [line for line in text.splitlines() if token in line]
+    return out + [f"edge log line contains a join token: …{_around(line, token)}…" for line in joins[:5]]
 
 
 def _around(line: str, needle: str, width: int = 100) -> str:
