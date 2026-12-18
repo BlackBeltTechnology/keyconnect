@@ -251,3 +251,25 @@ async def test_invite_link_maximum_read_and_saved(db, boss, links):
     assert r.status_code == 200 and r.json() == {"days": 1, "lifetimes": ["1h", "1d"]}
     assert links.calls[-1] == ("max", "LiteLLM plugin", 1)
     assert (await boss.send("PUT", "/invite-link-max", {"days": 3})).status_code == 422
+
+
+async def test_rules_saved_before_newer_fields_get_the_defaults(db, boss, pl):
+    """An upgraded install: rules stored before sortKeys/spareMovable existed. The plugin's Groups page reads
+    rules["sortKeys"]; missing fields take the realm defaults (litellm-admin "Sharing rules validation")."""
+    await pl.person(db, "u-ana", "g-platform", "Ana Kovacs")
+    old = {
+        "highestLimit": 70,
+        "defaultLimit": 50,
+        "biggestGift": 50,
+        "leftoverMargin": 10,
+        "askExpiryDays": 7,
+        "providerHighestLimit": {},
+        "spareOrder": [{"key": "reset", "dir": "asc"}],
+    }
+    async with db() as s:
+        await s.merge(models.GroupSharingRules(group_id="g-platform", rules=old, valid=True))
+        await s.commit()
+    r = await boss.get("/groups")
+    rules = {g["name"]: g for g in r.json()}["platform"]["rules"]
+    assert rules["highestLimit"] == 70
+    assert rules["sortKeys"] == list(groups_mod.sharing_rules.DEFAULTS["sortKeys"]) and rules["spareMovable"] is True

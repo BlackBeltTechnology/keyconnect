@@ -133,7 +133,7 @@ class Sync:
             return
         await ensure_team(session, self.ll, group, await self.ll.list_teams())
         row = await session.get(GroupSharingRules, group_id)
-        await mirror.write_rules(self.redis, group_id, row.rules if row and row.valid else sharing_rules.DEFAULTS)
+        await mirror.write_rules(self.redis, group_id, sharing_rules.effective(row))
         await shared.mirror_caps(session, self.redis)
 
     async def mirror_user(self, session: AsyncSession, user_id: str, old_group: str | None) -> None:
