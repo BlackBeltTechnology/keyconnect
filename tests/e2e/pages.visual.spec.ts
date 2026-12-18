@@ -19,6 +19,7 @@ async function settle(page: Page) {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(400); // finite open animations
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
 }
 
 async function shot(page: Page, name: string, path: string, o: Overrides, then?: (page: Page) => Promise<void>) {
