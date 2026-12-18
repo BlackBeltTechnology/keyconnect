@@ -1,10 +1,11 @@
--- KEYS: spend, gift_spend
+-- KEYS: spend, gift_spend, shared_spend
 -- ARGV: request_id, usd
 -- 1 replaced | 0 unchanged (no settled spend for the request, or already this cost). The provider's actual cost replaces the list price of a settled
--- request in the rolling 7-day spend (and the gift's spend), keeping the settle time (member `<request_id>|<usd>`).
+-- request in the rolling 7-day spend (and the gift's or the group's shared-provider spend), keeping the settle time
+-- (member `<request_id>|<usd>`).
 local prefix = ARGV[1] .. "|"
 local done = 0
-for i = 1, 2 do
+for i = 1, 3 do
   local cursor = "0"
   repeat
     local res = redis.call("ZSCAN", KEYS[i], cursor, "MATCH", prefix .. "*", "COUNT", 1000)

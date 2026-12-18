@@ -90,6 +90,19 @@ def _cooldowns(cool: dict[str, str], coolm: dict[str, str], model: str, now_ms: 
     return {"cooldown_until_ms": max(until, int(refusal["until_ms"])), "model_refusal": refusal}
 
 
+def _shared(row: list | None) -> dict[str, Any]:
+    """A provider shared with all groups (D18): the caller's group cap, spend and oldest spend of the week."""
+    if not row:
+        return {}
+    cap, spend, oldest = [*row, None, None, None][:3]
+    return {
+        "shared_all": True,
+        "group_cap_pct": float(cap) if cap else 0.0,
+        "group_spend_7d": float(spend or 0),
+        "group_spend_oldest_ms": int(float(oldest)) if oldest else 0,
+    }
+
+
 def parse_holds(h: dict[str, str], now_ms: int) -> tuple[q.Hold, ...]:
     out = []
     for raw in h.values():
@@ -139,10 +152,10 @@ async def _load(
         keys.cost_history(user_id=uid, model=model),
         keys.group_rules(group_id=gid),
     ]
-    args = [now_ms, q.ACTIVE_MS, q.WEEK_MS, ",".join(sorted(q.DOLLAR_PLANS)), *sorted(deployments)]
+    args = [now_ms, q.ACTIVE_MS, q.WEEK_MS, ",".join(sorted(q.DOLLAR_PLANS)), gid, *sorted(deployments)]
     queue, pin_account, hist, rows, rules = await _view_script(r)(keys=ks, args=args, client=r)
     accounts: dict[str, q.Account] = {}
-    for a, head, models, cool, resv, infl, act, pins, spend, wins, gifts, coolm in rows:
+    for a, head, models, cool, resv, infl, act, pins, spend, wins, gifts, coolm, shared in rows:
         windows = []
         attrs: dict[str, dict[str, str]] = {}
         for name, wh, rate, attr in wins:
@@ -185,6 +198,7 @@ async def _load(
             active={u: int(float(s)) for u, s in zip(act[::2], act[1::2], strict=True)},
             inflight={u: int(n) for u, n in _hash(infl).items()},
             pins=int(pins),
+            **_shared(shared),
         )
     weighted, usd = [], []
     for entry in hist:
