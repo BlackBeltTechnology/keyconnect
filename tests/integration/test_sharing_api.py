@@ -261,6 +261,7 @@ def test_gifts_are_audited(team, kc):
         rows = [e for e in state(acct)["audit"] if e["id"] > start]
     finally:
         members.rules(gid, {})
+    rows = [e for e in rows if e["action"] != "group.rules"]  # the rules change itself (membership service)
     assert [(e["action"], e["object_type"]) for e in rows] == [("ask.answer", "ask"), ("gift.change", "gift")]
     no_row, clamp_row = rows
     assert no_row["actor"] == ana.id and no_row["object_id"] == no and no_row["source"] == "app"
