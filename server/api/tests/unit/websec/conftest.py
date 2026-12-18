@@ -404,10 +404,96 @@ async def plugin_login(client, keycloak, sub: str = "u-boss", **claims: Any) -> 
     return pc
 
 
+async def seed_group(db, gid: str, name: str | None = None) -> str:
+    async with db() as s:
+        if await s.get(models.Group, gid) is None:
+            s.add(models.Group(id=gid, name=name or gid.removeprefix("g-")))
+            await s.commit()
+    return gid
+
+
+async def seed_person(db, uid: str, home: str | None, name: str | None = None, **kw: Any) -> str:
+    if home:
+        await seed_group(db, home)
+    for g in kw.get("ask", ()):
+        await seed_group(db, g)
+    async with db() as s:
+        await person(s, uid, home, display_name=name or uid.title(), email=f"{uid}@example.com", **kw)
+        await s.commit()
+    return uid
+
+
+async def seed_account(
+    db,
+    owner: str | None,
+    group: str | None,
+    label: str,
+    *,
+    plan: str = "subscription_window",
+    provider: str = "anthropic",
+    family: str = "anthropic",
+    limit_pct: int | None = 70,
+    status: str = "active",
+    **kw: Any,
+):
+    import datetime as _dt
+    import uuid as _uuid
+
+    aid = kw.pop("id", None) or _uuid.uuid4()
+    async with db() as s:
+        s.add(
+            models.Account(
+                id=aid,
+                owner_id=owner,
+                group_id=group,
+                provider_id=provider,
+                provider_version=1,
+                family=family,
+                plan=plan,
+                label=label,
+                provider_account_id=f"{owner}-{aid.hex[:6]}",
+                status=status,
+                limit_pct=limit_pct,
+                sharing_enabled=True,
+                deployment_id=f"kc-{aid.hex[:12]}",
+                models=kw.pop("models", [f"{provider}/model-1"]),
+                connected_at=_dt.datetime.now(_dt.UTC),
+                **kw,
+            )
+        )
+        await s.commit()
+    return aid
+
+
+@pytest.fixture
+async def msvc(db, redis, rt):
+    """The membership service on a `Sync` with a fake LiteLLM and fakeredis (effects run, nothing external)."""
+    from fake_litellm import FakeLiteLLM
+    from keyconnect_api.identity import service as identity_service
+    from keyconnect_api.identity.sync import Sync
+    from keyconnect_api.litellm_admin.client import LiteLLM
+
+    fake = FakeLiteLLM()
+    ll = LiteLLM(
+        "http://litellm:4000", "sk-master", http=httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
+    )
+    identity_service.set_sync(Sync(ll, redis, db), end_sessions=lambda uid: asyncio.sleep(0))
+    yield fake
+    identity_service.set_sync(None)
+
+
 @pytest.fixture
 def pl():
     import types
 
     return types.SimpleNamespace(
-        GW=GW, COOKIE=PLUGIN_COOKIE, claim=claim, gate_session=gate_session, login=plugin_login, Client=PluginClient
+        GW=GW,
+        COOKIE=PLUGIN_COOKIE,
+        claim=claim,
+        gate_session=gate_session,
+        login=plugin_login,
+        Client=PluginClient,
+        group=seed_group,
+        person=seed_person,
+        account=seed_account,
     )

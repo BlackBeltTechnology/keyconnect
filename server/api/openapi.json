@@ -396,6 +396,20 @@
         "title": "AppMe",
         "type": "object"
       },
+      "Appoint": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "Appoint",
+        "type": "object"
+      },
       "AskAnswer": {
         "additionalProperties": false,
         "properties": {
@@ -1394,6 +1408,20 @@
         "title": "Group",
         "type": "object"
       },
+      "GroupName": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GroupName",
+        "type": "object"
+      },
       "GroupRef": {
         "properties": {
           "id": {
@@ -1412,6 +1440,58 @@
         "title": "GroupRef",
         "type": "object"
       },
+      "GroupRow": {
+        "properties": {
+          "admins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Admins",
+            "type": "array"
+          },
+          "ask_only": {
+            "title": "Ask Only",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "order_is_default": {
+            "title": "Order Is Default",
+            "type": "boolean"
+          },
+          "rules": {
+            "additionalProperties": true,
+            "title": "Rules",
+            "type": "object"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "members",
+          "ask_only",
+          "admins",
+          "rules",
+          "token",
+          "order_is_default"
+        ],
+        "title": "GroupRow",
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "status": {
@@ -1423,6 +1503,29 @@
           "status"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "Impact": {
+        "properties": {
+          "accounts": {
+            "title": "Accounts",
+            "type": "integer"
+          },
+          "ask_only": {
+            "title": "Ask Only",
+            "type": "integer"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "members",
+          "ask_only",
+          "accounts"
+        ],
+        "title": "Impact",
         "type": "object"
       },
       "Insight": {
@@ -1956,6 +2059,20 @@
         "title": "LogoutResult",
         "type": "object"
       },
+      "MaxDays": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "MaxDays",
+        "type": "object"
+      },
       "Me": {
         "properties": {
           "csrf_token": {
@@ -2387,18 +2504,29 @@
         "title": "ModelPerf",
         "type": "object"
       },
-      "NewGroup": {
+      "NewLink": {
         "additionalProperties": false,
         "properties": {
-          "name": {
-            "title": "Name",
+          "lifetime": {
+            "title": "Lifetime",
             "type": "string"
+          },
+          "max_uses": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Uses"
           }
         },
         "required": [
-          "name"
+          "lifetime"
         ],
-        "title": "NewGroup",
+        "title": "NewLink",
         "type": "object"
       },
       "NotificationPrefs": {
@@ -2431,6 +2559,20 @@
           }
         },
         "title": "NotificationPrefs",
+        "type": "object"
+      },
+      "OrderReset": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "OrderReset",
         "type": "object"
       },
       "Overview": {
@@ -3052,6 +3194,22 @@
         "title": "Point",
         "type": "object"
       },
+      "Preview": {
+        "properties": {
+          "clamps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Clamps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "clamps"
+        ],
+        "title": "Preview",
+        "type": "object"
+      },
       "Provider": {
         "properties": {
           "device_code_fallback": {
@@ -3424,6 +3582,41 @@
           "unit"
         ],
         "title": "Room",
+        "type": "object"
+      },
+      "RulesPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "rules": {
+            "additionalProperties": true,
+            "title": "Rules",
+            "type": "object"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "RulesPreview",
+        "type": "object"
+      },
+      "RulesWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "rules": {
+            "additionalProperties": true,
+            "title": "Rules",
+            "type": "object"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rules",
+          "token"
+        ],
+        "title": "RulesWrite",
         "type": "object"
       },
       "RunningLow": {
@@ -6627,13 +6820,56 @@
       }
     },
     "/kc-plugin/api/groups": {
+      "get": {
+        "operationId": "list_groups_kc_plugin_api_groups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GroupRow"
+                  },
+                  "title": "Response List Groups Kc Plugin Api Groups Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "List Groups",
+        "tags": [
+          "plugin"
+        ]
+      },
       "post": {
         "operationId": "create_group_kc_plugin_api_groups_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewGroup"
+                "$ref": "#/components/schemas/GroupName"
               }
             }
           },
@@ -6672,6 +6908,763 @@
           }
         },
         "summary": "Create Group",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/groups/{group_id}": {
+      "delete": {
+        "operationId": "delete_group_kc_plugin_api_groups__group_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Group Kc Plugin Api Groups  Group Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Delete Group",
+        "tags": [
+          "plugin"
+        ]
+      },
+      "patch": {
+        "operationId": "rename_group_kc_plugin_api_groups__group_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupRef"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Rename Group",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/groups/{group_id}/admins": {
+      "post": {
+        "operationId": "appoint_kc_plugin_api_groups__group_id__admins_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Appoint"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Appoint Kc Plugin Api Groups  Group Id  Admins Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Appoint",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/groups/{group_id}/admins/{user_id}": {
+      "delete": {
+        "operationId": "remove_admin_kc_plugin_api_groups__group_id__admins__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Remove Admin Kc Plugin Api Groups  Group Id  Admins  User Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Remove Admin",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/groups/{group_id}/impact": {
+      "get": {
+        "description": "What deleting the group touches, for the confirmation (scenario \"Group deleted\").",
+        "operationId": "group_impact_kc_plugin_api_groups__group_id__impact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Impact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Group Impact",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/groups/{group_id}/links": {
+      "get": {
+        "operationId": "list_links_kc_plugin_api_groups__group_id__links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Links Kc Plugin Api Groups  Group Id  Links Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "List Links",
+        "tags": [
+          "plugin"
+        ]
+      },
+      "post": {
+        "description": "An invite link for any group, shown once (admin-plugin \"Invite link from People\").",
+        "operationId": "create_link_kc_plugin_api_groups__group_id__links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Link Kc Plugin Api Groups  Group Id  Links Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Create Link",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/groups/{group_id}/order/reset": {
+      "post": {
+        "description": "\"Reset the group's order to the default\" (the realm admin never edits the order itself, D16).",
+        "operationId": "reset_order_kc_plugin_api_groups__group_id__order_reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderReset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reset Order Kc Plugin Api Groups  Group Id  Order Reset Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Reset Order",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/groups/{group_id}/rules": {
+      "put": {
+        "operationId": "save_rules_kc_plugin_api_groups__group_id__rules_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulesWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Save Rules Kc Plugin Api Groups  Group Id  Rules Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Save Rules",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/groups/{group_id}/rules/preview": {
+      "post": {
+        "description": "The clamp the save would apply (D10: the same plan as `apply_bounds`).",
+        "operationId": "preview_rules_kc_plugin_api_groups__group_id__rules_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulesPreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Preview Rules",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/invite-link-max": {
+      "get": {
+        "operationId": "get_invite_link_max_kc_plugin_api_invite_link_max_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Invite Link Max Kc Plugin Api Invite Link Max Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Get Invite Link Max",
+        "tags": [
+          "plugin"
+        ]
+      },
+      "put": {
+        "description": "Realm-wide invite link maximum, saved at once (admin-plugin \"Invite link maximum\"); live links unchanged.",
+        "operationId": "set_invite_link_max_kc_plugin_api_invite_link_max_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaxDays"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Invite Link Max Kc Plugin Api Invite Link Max Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Set Invite Link Max",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/links/{link_id}": {
+      "delete": {
+        "description": "Realm admins revoke links of every group.",
+        "operationId": "revoke_link_kc_plugin_api_links__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Revoke Link Kc Plugin Api Links  Link Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Revoke Link",
         "tags": [
           "plugin"
         ]
