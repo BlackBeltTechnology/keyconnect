@@ -145,3 +145,9 @@ def test_spare_movable_is_a_bool(value, ok):
     result = _apply(spareMovable=value)
     assert (result.error is None) is ok
     assert result.rules["spareMovable"] == (value if ok else True)
+
+
+def test_validate_order_alone_for_the_group_admin_route():
+    """group-administration "Key not allowed": the order alone against the group's allowed keys (shared helper)."""
+    assert rules.validate_order(["reset", "headroom"], [{"key": "reset", "dir": "asc"}]) is None
+    assert "not allowed" in rules.validate_order(["reset", "headroom"], [{"key": "owner", "rank": ["ben"]}])
