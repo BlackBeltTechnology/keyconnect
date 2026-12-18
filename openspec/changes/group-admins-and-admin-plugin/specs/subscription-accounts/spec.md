@@ -5,8 +5,9 @@
 ### Requirement: Realm admin connects a provider shared with all groups
 A realm admin SHALL be able to connect a pay-per-token provider account (API key) in the plugin's Accounts and
 providers page and mark it "Shared with all groups". It SHALL be one LiteLLM deployment with no owner and SHALL use the
-same connect checks as any account ("Credential checked with one call", "User-entered provider endpoints"). Only a
-realm admin SHALL create, edit, pause or disconnect it.
+same connect checks as any account ("Credential checked with one call", "User-entered provider endpoints"). Its name
+SHALL follow "Account names" among shared providers, defaulting to "<Provider> (shared)". Only a realm admin SHALL
+create, edit, pause or disconnect it.
 
 #### Scenario: Company DeepSeek key for everyone
 - **WHEN** a realm admin connects a DeepSeek key with "Shared with all groups" and a weekly budget of $200
