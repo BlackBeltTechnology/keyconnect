@@ -312,3 +312,4 @@ body:has(.mock-top) .modal-foot { position: sticky; bottom: 0; background: var(-
 @media (max-width: 640px) { .tagset .tag .btn, .tagset .ask-add > .btn, .tagset .ask-item { min-width: 44px; min-height: 44px; } }
 .tagset .ask-menu { left: auto; right: 0; }
 .pd-err { margin: 0; padding-left: calc(7.5rem + var(--space-3)); } @media (max-width: 720px) { .pd-err { padding-left: 0; } }
+.pd-err { display: flex; align-items: center; gap: var(--space-1); color: var(--danger); font-size: var(--text-sm); }
