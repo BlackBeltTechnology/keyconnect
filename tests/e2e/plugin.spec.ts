@@ -81,7 +81,8 @@ test("setup in a few clicks: first admin, Welcome to KeyConnect, a group and a p
   const temp = (await f.locator(".secret").innerText()).trim();
   expect(temp.length).toBeGreaterThanOrEqual(14);
   expect(clicks).toBeLessThanOrEqual(4);
-  expect(visited.filter((u) => /\/auth\/admin|\/ui\/(?!\?login)[a-z]/.test(u))).toEqual([]); // no Keycloak console, no LiteLLM page
+  // no Keycloak console and no LiteLLM page (LiteLLM's own SSO round trip through /ui/login is the sign-in, not a page)
+  expect(visited.filter((u) => /\/auth\/admin|[?&]page=/.test(u))).toEqual([]);
   // the admin's home group is "team" (first run), Nina's too
   expect(psql(`select g.name from memberships m join groups g on g.id = m.group_id join users u on u.id = m.user_id where u.email = '${email}' and m.kind = 'home'`).trim()).toBe("team");
   // Nina signs in to the web client with the temporary password and must choose her own
