@@ -216,7 +216,7 @@ test("12.56 cancel on Finish in your browser, then Run setup again", async ({ pa
   await expect(page.locator('.steps [aria-current="step"]')).toContainText("Server");
 });
 
-test("12.58 unsaved sharing edits are dropped when the popover closes", async ({ page }, info) => {
+test("12.58 sharing edits are saved as made and stay after the popover closes (9.4)", async ({ page }, info) => {
   onlyDark(info.project.name);
   const fx = fixtures(); await open(page, fx);
   await page.getByRole("button", { name: /^Claude Max/ }).click();
@@ -228,9 +228,9 @@ test("12.58 unsaved sharing edits are dropped when the popover closes", async ({
   await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
   await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: false, configurable: true }); });
   await page.getByRole("button", { name: /^Claude Max/ }).click();
-  await expect(page.getByRole("slider", { name: "Don't let others go over" })).toHaveValue("60");
-  await expect(page.locator('[data-bind="spare"]')).not.toBeChecked();
-  expect(fx.writes).toEqual([]);
+  await expect(page.getByRole("slider", { name: "Don't let others go over" })).toHaveValue("70");
+  await expect(page.locator('[data-bind="spare"]')).toBeChecked();
+  expect(fx.writes).toEqual(["PUT /api/app/accounts/a2/sharing", "PUT /api/app/accounts/a2/sharing"]);
 });
 
 test("12.60 answer from the notification updates the open popover", async ({ page }, info) => {
@@ -256,9 +256,8 @@ test("12.69 failed save shows no saved message", async ({ page }, info) => {
   await open(page, fx);
   await page.getByRole("button", { name: /^Claude Max/ }).click();
   await page.getByRole("slider", { name: "Don't let others go over" }).fill("70");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Something went wrong" })).toBeVisible();
-  await expect(page.getByText(/Saved\. Others stop at/)).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: "Something went wrong" })).toBeVisible(); // next to the slider (9.4)
+  await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
 });
 
 test("12.63 every screen passes axe and has no em dash", async ({ page }) => {
@@ -577,7 +576,7 @@ test("accounts: the name is the title, provider and plan under it, email for the
   await box.press("Enter");
   const req = await patch;
   expect([new URL(req.url()).pathname, JSON.parse(req.postData() || "{}")]).toEqual(["/api/app/accounts/a1", { label: "Home" }]);
-  await expect(page.getByRole("status").filter({ hasText: "Renamed to Home" })).toBeVisible();
+  await expect(page.getByTestId("saved-name-a1")).toHaveText("Saved"); // next to the name, no notification (9.4)
 });
 
 test("accounts: a refused rename keeps the box open with the server's message", async ({ page }, info) => {
@@ -587,7 +586,7 @@ test("accounts: a refused rename keeps the box open with the server's message", 
   await open(page, fx);
   await page.getByRole("button", { name: "Rename Work" }).click();
   await page.getByRole("textbox", { name: "Account name" }).fill("Home");
-  await page.getByRole("button", { name: "Save name" }).click();
+  await page.getByRole("textbox", { name: "Account name" }).press("Enter");
   await expect(page.getByRole("alert")).toHaveText("Something went wrong");
   await expect(page.getByRole("textbox", { name: "Account name" })).toHaveValue("Home");
 });
@@ -713,14 +712,14 @@ test("accounts: plan fee in the account settings, from the plan or the owner's",
   await expect(page.getByText("From your Max plan. Enter what you pay if it differs.", { exact: true })).toBeVisible();
   await fee.fill("80");
   const patch = page.waitForRequest((r) => r.method() === "PATCH");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await fee.press("Enter"); // saves itself (9.4)
   expect(JSON.parse((await patch).postData() || "{}")).toEqual({ fee_usd: 80 });
   await page.getByRole("button", { name: /^Work/ }).first().click();
-  const fee2 = page.getByRole("textbox", { name: "Plan fee per month (optional)" });
+  const fee2 = page.locator("#fee-a2"); // both cards stay open: nothing closes on save
   await expect(fee2).toHaveValue("90.00");
   await fee2.fill("");
   const clear = page.waitForRequest((r) => r.method() === "PATCH");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await fee2.blur();
   expect(JSON.parse((await clear).postData() || "{}")).toEqual({ fee_usd: null });
 });
 
