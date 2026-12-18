@@ -690,6 +690,15 @@ async def test_e163_bare_id_listed_by_one_provider_routes_prefixed(gw, catalog, 
     assert gw.h.ctx["req-1"].model == "openai/gpt-4.1"
 
 
+async def test_admin_short_name_routes_to_its_model(gw, catalog, seed, monkeypatch):
+    """admin-plugin "Short name added": requests for "opus" route to the model the realm admin chose."""
+    monkeypatch.setattr(hooks, "COMPAT_TTL_S", 0)
+    gw.router.deployments_.append(dep("dep-A", "anthropic/*"))
+    await gw.r.set(keys.cfg_short_names(), json.dumps({"opus": "anthropic/claude-opus-4-1"}))
+    out = await gw.h.async_pre_call_hook(key(), None, {**request(), "model": "opus"}, "aresponses")
+    assert out["model"] == "anthropic/claude-opus-4-1"
+
+
 async def test_ambiguous_bare_id_is_404_naming_the_candidates(gw, catalog):
     gw.router.deployments_.append(dep("dep-CP", "github-copilot/*"))
     data = {**request(), "model": "claude-sonnet-4"}

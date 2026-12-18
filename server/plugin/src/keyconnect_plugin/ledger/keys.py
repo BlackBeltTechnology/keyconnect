@@ -518,6 +518,16 @@ cfg_compat = _spec(
     True,
     "JSON of the validated `compat.claudeCode` (enabled, identity, version, headers); missing = defaults (on).",
 )
+cfg_short_names = _spec(
+    "cfg_short_names",
+    "kc:cfg:short_names",
+    KeyType.STRING,
+    None,
+    "api (plugin Models page)",
+    "hooks (pre-call)",
+    True,
+    'JSON {short name: provider-prefixed model id} set by realm admins (admin-plugin "Models page").',
+)
 test_clock = _spec(
     "test_clock",
     "kc:test:clock_offset_ms",

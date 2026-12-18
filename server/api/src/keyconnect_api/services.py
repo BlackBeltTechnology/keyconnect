@@ -58,6 +58,9 @@ def _register_all() -> None:
     from .gateway import compat  # Claude Code compat settings: config file -> redis-kc `kc:cfg:compat`
 
     register("compat-mirror", compat.start, compat.stop)
+    from .plugin import health as plugin_health  # admin plugin Health page: background checks every 30 s
+
+    register("plugin-health", plugin_health.start, plugin_health.stop)
 
 
 @asynccontextmanager
