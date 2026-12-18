@@ -119,11 +119,14 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - [ ] 10.5 Plugin UI from the approved mock (`server/web/src/plugin/`). Verify: built-plugin L3 (`plugin-built.spec.ts`
   with `plugin-fake.ts` holding 120 models) runs the same checks as 10.1; `score-plugin.mjs` gains the Models states
   (sections, drawer, route settings) at full score.
-- [ ] 10.7 Person drawer roles as tag rows (admin-plugin "Roles and ask-only groups as tag rows", user review): "Roles"
+- [x] 10.7 Person drawer roles as tag rows (admin-plugin "Roles and ask-only groups as tag rows", user review): "Roles"
   uses the "Can also ask in" tag + / - component; realm admin replaces group admin; last realm admin kept; mock first
   (`js/plugin-admin.js` `tagSet`). Verify: admin-mock "roles:" tests (add, remove, realm admin hides group admin,
   keyboard, 44 px on phones, last admin) and `score-models.cjs` person drawer states; then the built plugin
   (`server/web/src/plugin/admin.js`, grant/revoke API unchanged) with the same tests in `plugin-built.spec.ts`.
+  Done: admin-mock `roles:` 9/9; `score-models.cjs` 1188/1188 (tag-rows check); built plugin `admin.js` `tagSet` + polish.css,
+  `plugin-built.spec.ts` `roles:` tests, full file 151 passed/5 skipped; `npm test --prefix server/web` 118 passed;
+  `docs/admins/plugin.md` updated. Granting realm admin also revokes a held group admin (API unchanged).
 - [ ] 10.6 Docs: `docs/admins/plugin.md` Models (sections, search, drawer, connection settings, what is not editable),
   AGENTS.md rows. Verify: `ops/docs-impact.py` exits 0, `tests/release/test_docs_site.py` passes.
 

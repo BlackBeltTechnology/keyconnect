@@ -193,11 +193,75 @@ test.describe("People drawer", () => {
     await page.locator('tr:has([data-id="u-ana"]) td').nth(1).click(); // a click anywhere on the row opens it
     await expect(page.locator(".drawer")).toBeVisible();
     await page.waitForTimeout(350);
-    await page.locator('[data-action="pdAskMenu"]').click();
-    await page.locator('[data-action="pdAskAdd"][data-g="design"]').click();
-    await expect(page.locator(".drawer .chip")).toContainText("design");
+    await page.getByRole("button", { name: "Add group" }).click();
+    await page.getByRole("menuitem", { name: "design" }).click();
+    await expect(page.locator('.drawer [data-tagset="ask"] .tag')).toContainText("design");
     await expectQuietDrawerEdit(page);
     await expectDanger(page, '.drawer [data-action="pdSuspend"]');
+    await invariants(page);
+  });
+
+  // Roles use the same tag row as "Can also ask in" (admin-plugin "Roles and ask-only groups as tag rows").
+  const openAna = async (page: Page, id = "u-ana") => {
+    await fakePlugin(page);
+    await openPlugin(page, "people");
+    await page.locator(`tr:has([data-id="${id}"]) td`).nth(1).click();
+    await expect(page.locator(".drawer")).toBeVisible();
+    await page.waitForTimeout(350);
+  };
+
+  test("roles: tags with '-' and '+', realm admin covers group admin", async ({ page }) => {
+    await openAna(page);
+    const tags = page.locator('[data-tagset="role"] .tag');
+    await expect(page.locator('.drawer .pd-rows input[type="checkbox"]')).toHaveCount(0);
+    await expect(tags).toHaveText(["Group admin of platform"]);
+    await page.getByRole("button", { name: "Add role" }).click();
+    const menu = page.getByRole("menu", { name: "Roles to give" });
+    await expect(menu.getByRole("menuitem")).toHaveText(["Realm admin"]);
+    await menu.getByRole("menuitem", { name: "Realm admin" }).click();
+    await expectQuietDrawerEdit(page);
+    await expect(tags).toHaveText(["Realm admin"]);
+    await expect(page.getByRole("button", { name: "Add role" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Remove Realm admin" })).toBeFocused();
+
+    await page.getByRole("button", { name: "Remove Realm admin" }).click();
+    await expectQuietDrawerEdit(page);
+    await expect(tags).toHaveCount(0);
+    await expect(page.locator('[data-tagset="role"]')).toContainText("Member");
+    await page.getByRole("button", { name: "Add role" }).click();
+    await expect(page.getByRole("menu", { name: "Roles to give" }).getByRole("menuitem")).toHaveText(["Realm admin", "Group admin of platform"]);
+    await page.getByRole("menuitem", { name: "Group admin of platform" }).click();
+    await expect(tags).toHaveText(["Group admin of platform"]);
+    await invariants(page);
+  });
+
+  test("roles: keyboard menu, Escape closes it before the drawer, 44px targets on phones", async ({ page }) => {
+    await openAna(page, "u-bob");
+    const plus = page.getByRole("button", { name: "Add role" });
+    await plus.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Group admin of platform" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(page.locator(".drawer")).toBeVisible();
+    await expect(plus).toBeFocused();
+    await expect(plus).toHaveAttribute("aria-expanded", "false");
+    if (isPhone(page)) {
+      for (const b of await page.locator(".tagset button").all()) {
+        const box = (await b.boundingBox())!;
+        expect(Math.min(box.width, box.height), "tag buttons are 44px on phones").toBeGreaterThanOrEqual(44);
+      }
+    }
+  });
+
+  test("roles: the last realm admin cannot be removed", async ({ page }) => {
+    await openAna(page, "u-ben");
+    await page.getByRole("button", { name: "Remove Realm admin" }).click();
+    await expect(page.locator(".drawer").getByText("Appoint another realm admin first.")).toBeVisible();
+    await expect(page.locator('[data-tagset="role"] .tag')).toHaveText(["Realm admin"]);
+    await expectQuietDrawerEdit(page);
     await invariants(page);
   });
 
