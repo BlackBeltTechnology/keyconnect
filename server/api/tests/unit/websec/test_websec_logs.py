@@ -24,6 +24,8 @@ JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1In0.c2lnbmF0dXJl"
         "gemini AIzaSyABCDEFabcdef0123456789abcdef01234 rejected",
         "google ya29.a0ABCDEF-abcdef_0123456789 expired",
         '{"detail": "bad api_key tid=abcdef0123456789;exp=1700000000;sku=x:deadbeefcafe"}',
+        # admin plugin Health: a connection string in a driver error (admin-plugin "Health diagnostics are safe")
+        "could not connect: postgresql://kc:hunter2@db.internal:5432/kc",
     ],
 )
 def test_secrets_are_redacted(line):

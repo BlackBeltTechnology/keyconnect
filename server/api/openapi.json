@@ -3904,6 +3904,20 @@
         "title": "SharingSettings",
         "type": "object"
       },
+      "ShortName": {
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "title": "ShortName",
+        "type": "object"
+      },
       "SpareAccount": {
         "properties": {
           "account_id": {
@@ -7084,6 +7098,117 @@
         ]
       }
     },
+    "/kc-plugin/api/audit": {
+      "get": {
+        "description": "Newest first, OWASP attributes: when, who (and surface), action and object, outcome, old and new value.",
+        "operationId": "audit_page_kc_plugin_api_audit_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Group",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "default": "",
+              "enum": [
+                "",
+                "done",
+                "refused"
+              ],
+              "title": "Outcome",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Since",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Audit Page Kc Plugin Api Audit Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Audit Page",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
     "/kc-plugin/api/gifts": {
       "get": {
         "operationId": "list_gifts_kc_plugin_api_gifts_get",
@@ -7886,6 +8011,50 @@
         ]
       }
     },
+    "/kc-plugin/api/health": {
+      "get": {
+        "description": "The last background result (no probe per request).",
+        "operationId": "health_page_kc_plugin_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Health Page Kc Plugin Api Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Health Page",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
     "/kc-plugin/api/invite-link-max": {
       "get": {
         "operationId": "get_invite_link_max_kc_plugin_api_invite_link_max_get",
@@ -7976,6 +8145,108 @@
           }
         },
         "summary": "Set Invite Link Max",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/keys": {
+      "get": {
+        "operationId": "list_keys_kc_plugin_api_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Keys Kc Plugin Api Keys Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "List Keys",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/keys/{key_id}/revoke": {
+      "post": {
+        "description": "Scenario \"Leaked key\": the same path as a user's own revoke (block, cache bust on every replica, background\ndelete), the owner notified, audited.",
+        "operationId": "revoke_key_kc_plugin_api_keys__key_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Revoke Key Kc Plugin Api Keys  Key Id  Revoke Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Revoke Key",
         "tags": [
           "plugin"
         ]
@@ -8073,6 +8344,49 @@
           }
         },
         "summary": "Me",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/models": {
+      "get": {
+        "operationId": "models_page_kc_plugin_api_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Models Page Kc Plugin Api Models Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Models Page",
         "tags": [
           "plugin"
         ]
@@ -9090,6 +9404,193 @@
           }
         },
         "summary": "Resume Provider",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/requests": {
+      "get": {
+        "operationId": "requests_page_kc_plugin_api_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "",
+              "enum": [
+                "",
+                "moved",
+                "refused"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Requests Page Kc Plugin Api Requests Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Requests Page",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/short-names/{name}": {
+      "delete": {
+        "operationId": "delete_short_name_kc_plugin_api_short_names__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Short Name Kc Plugin Api Short Names  Name  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Delete Short Name",
+        "tags": [
+          "plugin"
+        ]
+      },
+      "put": {
+        "description": "Scenarios \"Short name added\", \"Short name across providers refused\".",
+        "operationId": "set_short_name_kc_plugin_api_short_names__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShortName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Short Name Kc Plugin Api Short Names  Name  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Set Short Name",
         "tags": [
           "plugin"
         ]

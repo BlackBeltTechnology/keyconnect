@@ -178,6 +178,8 @@ class KeyConnectHandler(CustomLogger):
         self.base_hosts: list[str] = []  # last `kc:cfg:base_hosts` read (redis-kc down: the last one)
         self.compat = claude_code.Settings()  # last good `kc:cfg:compat` (none mirrored yet: the defaults, on)
         self.compat_read = 0.0
+        self.short_names: dict[str, str] = {}  # last good `kc:cfg:short_names` (realm admins' short names)
+        self.short_read = 0.0
 
     # ------------------------------------------------------------------ plumbing
     @property
@@ -249,7 +251,8 @@ class KeyConnectHandler(CustomLogger):
         if not user_id:
             raise failure.refusal(403, "keyconnect_forbidden", "This key does not belong to a KeyConnect user")
         if data.get("model") and "/" not in str(data["model"]):
-            data["model"] = bare_to_prefixed(str(data["model"]), _families())
+            short = (await self._short_names()).get(str(data["model"]))
+            data["model"] = short or bare_to_prefixed(str(data["model"]), _families())
         key_hash = str(getattr(user_api_key_dict, "api_key", None) or getattr(user_api_key_dict, "token", ""))
         await self._check_moved(data, str(user_id))
         conv = await self._conversation(data, key_hash)
@@ -632,6 +635,21 @@ class KeyConnectHandler(CustomLogger):
         except Exception:
             log.warning("keyconnect: prompt caching skipped", exc_info=True)
             return out
+
+    async def _short_names(self) -> dict[str, str]:
+        """Short names set in the plugin's Models page (admin-plugin), re-read every `COMPAT_TTL_S`."""
+        if time.monotonic() - self.short_read >= COMPAT_TTL_S:
+            self.short_read = time.monotonic()
+            try:
+                raw = await self.r.get(keys.cfg_short_names())
+                value = json.loads(raw) if raw else {}
+                if isinstance(value, dict):
+                    self.short_names = {str(k): str(v) for k, v in value.items() if "/" in str(v)}
+            except ValueError as e:
+                log.error("keyconnect: kc:cfg:short_names invalid, keeping the last names: %s", e)
+            except Exception as e:  # redis-kc down: the last names
+                log.warning("keyconnect: kc:cfg:short_names unreadable (%s)", type(e).__name__)
+        return self.short_names
 
     async def _compat_settings(self) -> claude_code.Settings:
         if time.monotonic() - self.compat_read >= COMPAT_TTL_S:
