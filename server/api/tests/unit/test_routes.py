@@ -17,6 +17,8 @@ EXPECTED = {
     ("GET", "/api/public/stream-check"),
     ("GET", "/updates/latest.json"),
     ("GET", "/updates/{version}/{filename}"),
+    ("POST", "/api/device/start"),  # device sign-in for tools (group-admins-and-admin-plugin 9.6)
+    ("POST", "/api/device/poll"),
     # signed-URL downloads
     ("GET", "/downloads/{version}/{filename}"),
     # OIDC login + logout token
@@ -44,6 +46,9 @@ EXPECTED = {
     ("GET", "/api/web/kpi/accounts"),
     ("GET", "/api/web/kpi/people"),
     ("GET", "/api/web/kpi/model-insight"),
+    ("POST", "/api/web/device/lookup"),
+    ("POST", "/api/web/device/approve"),
+    ("POST", "/api/web/device/deny"),
     # desktop
     ("GET", "/api/app/me"),
     ("PUT", "/api/app/me/notifications"),
@@ -85,7 +90,7 @@ ROUTE_CLASSES = [  # (class, path regex); order = first match (web-security "Eve
     ("logout_token", r"^/api/keycloak/backchannel-logout$"),
     ("internal", r"^/internal/"),
     ("downloads", r"^/downloads/"),
-    ("public", r"^(/healthz|/api/public/(config|stream-check)|/updates/.*)$"),
+    ("public", r"^(/healthz|/api/public/(config|stream-check)|/api/device/(start|poll)|/updates/.*)$"),
 ]
 
 OPEN = {("GET", "/healthz")}
@@ -96,6 +101,7 @@ OPEN |= {("GET", "/v1/models"), ("GET", "/v1/models/{model_id}"), ("POST", "/v1/
 OPEN |= {("GET", "/internal/model-cost-map.json")}  # WP-gateway: internal network only (Caddy 404s it)
 OPEN |= {("GET", "/updates/latest.json"), ("GET", "/updates/{version}/{filename}")}  # WP-release: public
 OPEN |= {("GET", "/api/public/stream-check")}  # edge stream check (fix-desktop-reconnecting)
+OPEN |= {("POST", "/api/device/start"), ("POST", "/api/device/poll")}  # device sign-in (test_websec_device.py)
 
 
 def _routes(app):

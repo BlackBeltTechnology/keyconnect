@@ -37,6 +37,8 @@ WINDOWS = {
     "keyfail": 60,
     "logins": 600,
     "streamcheck": 60,
+    "device": 60,  # device sign-in start + poll per address (routes/device.py)
+    "devicecode": 60,  # wrong device user codes per address
 }
 STREAM_CHECK_PER_MIN = 6  # public edge stream check per client IP (fixed: it carries nothing)
 Net = ipaddress.IPv4Network | ipaddress.IPv6Network

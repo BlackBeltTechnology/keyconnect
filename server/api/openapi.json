@@ -1037,6 +1037,74 @@
         "title": "DeviceOut",
         "type": "object"
       },
+      "DevicePoll": {
+        "additionalProperties": false,
+        "properties": {
+          "device_code": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Device Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code"
+        ],
+        "title": "DevicePoll",
+        "type": "object"
+      },
+      "DevicePolled": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "server": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "denied",
+              "expired",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "DevicePolled",
+        "type": "object"
+      },
       "DeviceRegistered": {
         "properties": {
           "device_id": {
@@ -1049,6 +1117,95 @@
           "device_id"
         ],
         "title": "DeviceRegistered",
+        "type": "object"
+      },
+      "DeviceRequest": {
+        "properties": {
+          "client": {
+            "title": "Client",
+            "type": "string"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "ip": {
+            "title": "Ip",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client",
+          "device",
+          "name",
+          "started_at",
+          "ip"
+        ],
+        "title": "DeviceRequest",
+        "type": "object"
+      },
+      "DeviceStart": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Client",
+            "type": "string"
+          },
+          "device": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Device",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client",
+          "device"
+        ],
+        "title": "DeviceStart",
+        "type": "object"
+      },
+      "DeviceStarted": {
+        "properties": {
+          "device_code": {
+            "title": "Device Code",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "interval": {
+            "title": "Interval",
+            "type": "integer"
+          },
+          "user_code": {
+            "title": "User Code",
+            "type": "string"
+          },
+          "verification_uri": {
+            "title": "Verification Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code",
+          "user_code",
+          "verification_uri",
+          "expires_in",
+          "interval"
+        ],
+        "title": "DeviceStarted",
         "type": "object"
       },
       "Downloads": {
@@ -3642,6 +3799,22 @@
         "title": "UpdatePlatform",
         "type": "object"
       },
+      "UserCode": {
+        "additionalProperties": false,
+        "properties": {
+          "user_code": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "User Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_code"
+        ],
+        "title": "UserCode",
+        "type": "object"
+      },
       "Window": {
         "properties": {
           "known": {
@@ -4906,6 +5079,108 @@
         ]
       }
     },
+    "/api/device/poll": {
+      "post": {
+        "operationId": "poll_api_device_poll_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevicePoll"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevicePolled"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Poll",
+        "tags": [
+          "device"
+        ]
+      }
+    },
+    "/api/device/start": {
+      "post": {
+        "operationId": "start_api_device_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "device"
+        ]
+      }
+    },
     "/api/keycloak/backchannel-logout": {
       "post": {
         "description": "Accepts only a realm-signed, fresh (`iat` within 2 minutes) logout token (iss, aud, alg) whose `jti` was not\nseen before (`kc:api:logoutjti:{jti}`, SET NX EX 300; replay -> 400) and ends the matching session.",
@@ -5256,7 +5531,7 @@
     },
     "/api/web/auth/gate/callback": {
       "get": {
-        "description": "Issues the host-scoped gate session to an admin with a second factor and a sign-in within 12 h.",
+        "description": "Issues the host-scoped gate session to a realm admin with a sign-in within 12 h and a second check within the\nperiod: `acr` 2 now (recorded in `users.second_check_at`), or a level-1 sign-in while the record is younger than\n`KEYCONNECT_ADMIN_CHECK_DAYS`. Otherwise one step-up round to Keycloak for level 2, then 403.",
         "operationId": "gate_callback_api_web_auth_gate_callback_get",
         "parameters": [
           {
@@ -5334,7 +5609,7 @@
     },
     "/api/web/auth/gate/login": {
       "get": {
-        "description": "Admin hosts: `max_age` 12 h and second-factor `acr` requested from Keycloak.",
+        "description": "Admin hosts: `max_age` 12 h; level 2 (`acr_values=mfa`) only when the admin this browser last signed in as\n(signed hint cookie) has a recorded second check older than the period, else level 1 (one check).",
         "operationId": "gate_login_api_web_auth_gate_login_get",
         "parameters": [
           {
@@ -5512,6 +5787,147 @@
         "summary": "Add Passkey",
         "tags": [
           "web-auth"
+        ]
+      }
+    },
+    "/api/web/device/approve": {
+      "post": {
+        "description": "403 `keyconnect_group_required` without a home group; 404 for a wrong, used or expired code.",
+        "operationId": "approve_api_web_device_approve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Approve",
+        "tags": [
+          "device"
+        ]
+      }
+    },
+    "/api/web/device/deny": {
+      "post": {
+        "operationId": "deny_api_web_device_deny_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Deny",
+        "tags": [
+          "device"
+        ]
+      }
+    },
+    "/api/web/device/lookup": {
+      "post": {
+        "description": "What the person is about to approve: tool, device, when and from which address the sign-in started.",
+        "operationId": "lookup_api_web_device_lookup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Lookup",
+        "tags": [
+          "device"
         ]
       }
     },
