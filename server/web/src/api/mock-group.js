@@ -153,6 +153,8 @@ const token = (g) => `t${g.rev}`;
 const settings = (g) => ({ group: { id: "g-platform", name: "platform" }, rules: g.rules, token: token(g), default_order: DEFAULT_ORDER,
   invite_link_max_days: g.maxDays, invite_link_lifetimes: lifetimes(g.maxDays), mail: g.mail });
 const audit = (g, action, before, after, subject = "") => g.audit.unshift({ at: at(0), actor: ME_GA.name, source: "web (group admin)", action, subject, before, after, link: null, outcome: "done" });
+// keyconnect-api answers JSON objects with sorted keys ({"dir", "key"}), like the real server
+const sortedKeys = (v) => (Array.isArray(v) ? v.map(sortedKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortedKeys(v[k])])) : v);
 const words = (order) => (JSON.stringify(order) === JSON.stringify(DEFAULT_ORDER) ? "Expiring tokens first"
   : JSON.stringify(order) === JSON.stringify([{ key: "headroom", dir: "desc" }]) ? "Most room left first" : "Custom order");
 
@@ -217,7 +219,7 @@ export function handleGroup(g, me, method, p, body) {
     if (body.token !== token(g)) return err(409, "keyconnect_conflict", "Changed by someone else, reload");
     if (body.defaultLimit != null && body.defaultLimit > g.rules.highestLimit) return err(400, "keyconnect_bad_request", "Invalid sharing rules");
     if (body.defaultLimit != null && body.defaultLimit !== g.rules.defaultLimit) { audit(g, "Default limit changed", `${g.rules.defaultLimit}%`, `${body.defaultLimit}%`); g.rules.defaultLimit = body.defaultLimit; g.rev++; }
-    if (body.spareOrder && JSON.stringify(body.spareOrder) !== JSON.stringify(g.rules.spareOrder)) { audit(g, "Spare order changed", words(g.rules.spareOrder), words(body.spareOrder)); g.rules.spareOrder = body.spareOrder; g.rev++; }
+    if (body.spareOrder && JSON.stringify(body.spareOrder) !== JSON.stringify(g.rules.spareOrder)) { audit(g, "Spare order changed", words(g.rules.spareOrder), words(body.spareOrder)); g.rules.spareOrder = sortedKeys(body.spareOrder); g.rev++; }
     return json(200, settings(g));
   }
   if (method === "GET" && p === "/api/web/group/members") return json(200, { members: g.members, invites: g.invites });

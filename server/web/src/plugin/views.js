@@ -19,7 +19,9 @@ export const STRATEGIES = [
   { id: "expiring", label: "Expiring tokens first", keys: [{ key: "reset", dir: "asc" }, { key: "headroom", dir: "desc" }] },
   { id: "room", label: "Most room left first", keys: [{ key: "headroom", dir: "desc" }, { key: "reset", dir: "asc" }] },
 ];
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// key order does not matter: keyconnect-api answers objects with sorted keys ({"dir", "key"})
+const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
+const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
 export function parts(order) {
   const pinned = order[0]?.key === "owner" ? order[0].rank || [] : [];
