@@ -72,7 +72,8 @@ If the group's order uses an option, you cannot untick it. Reset the order first
 **Members.** Lists the people whose home group this is. To move people, use the **People** page.
 
 **Invite links.** The links that group admins create for their group are listed here too. Select **Revoke** to end a
-link at once. The revoke is audited.
+link at once. The revoke is audited. **Longest lifetime of a link** (1, 7, 14 or 30 days; 7 by default) holds for
+every group and for both admin types; it saves as soon as you pick it, and links made earlier keep their expiry.
 
 **To save:** after any change, a bar appears at the bottom with **Discard** and **Save**.
 
@@ -114,6 +115,11 @@ Everyone in KeyConnect, with their home group and any groups they can ask in. Se
 
 If someone loses their password, open them and select **Set a temporary password**. After the first sign-in, names,
 emails and passwords are the person's own, in Keycloak's account pages.
+
+Temporary passwords are guarded: you cannot set one for another realm admin (they use **Forgot password?**), nor add
+someone whose email already has an account (send them an invite link instead). Both need a sign-in from the last 15
+minutes: if yours is older, the dialog offers **Sign in again**. When mail is set up, the person also gets an email that
+an admin set a new password.
 
 ![People](../assets/screens/plugin-people.png){ loading=lazy }
 

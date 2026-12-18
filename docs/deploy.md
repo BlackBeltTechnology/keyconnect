@@ -54,6 +54,7 @@ Your setup lives outside the bundle (`/etc/keyconnect` here), so a newer bundle 
 | `setup.toml` `KEYCONNECT_VERSION` | `<version>` (the bundle's `release.env` names it). |
 | `setup.toml` `KEYCONNECT_FIRST_ADMIN_EMAIL` | The email you will sign in with. The first verified sign-in with it becomes the realm admin (section 2). |
 | `.env` every `CHANGE-ME` | `openssl rand -hex 32` each; `KEYCONNECT_ENCRYPTION_KEY=k1:$(openssl rand -base64 32)`. |
+| `.env` `LITELLM_SALT_KEY` | `openssl rand -hex 32` on a new install. LiteLLM encrypts its stored deployments with it, so it can never change later (see "Upgrading to the release with the KeyConnect plugin" below for an existing install). |
 | `.env` `BACKUP_AGE_RECIPIENT` | The public key printed by `age-keygen -o keyconnect-backup.key` **on your workstation**. Keep `keyconnect-backup.key` off the server. |
 | `setup.toml` optional | `KEYCONNECT_ALERT_WEBHOOK_URL` (section 6), `KEYCONNECT_BACKUP_PATH` (dumps to a host directory), `KEYCONNECT_MIN_APP_VERSION` (desktop apps below it must update), `KEYCONNECT_CONFIG_DIR` (`config.yaml`). |
 
@@ -109,7 +110,9 @@ access groups, UI and SSO settings) with "Managed by KeyConnect: change this in 
 account through `/model/update` still works. LiteLLM's Chat is off (`enable_chat_ui: false`); Moyai is left unused, and reconcile blocks any key it creates.
 The policy is in keyconnect-api's gate, so it holds under any edge (bundled Caddy, your Traefik or nginx, a local
 install) that calls `/internal/authz` and passes `X-Forwarded-Method` and `X-Forwarded-Uri`; `deploy.sh verify` checks
-it (`admin-writes`).
+it (`admin-writes`). The KeyConnect workspace itself is served by keyconnect-api at `https://gateway.<domain>/kc-plugin/`
+behind the same gate; LiteLLM's `ROOT_REDIRECT_URL=/kc-plugin/start` makes a browser's first visit open it, and
+`DOCS_URL=/docs` keeps LiteLLM's API docs off `/`.
 
 ### Joining a group
 
@@ -208,6 +211,17 @@ module's `backup` hook (the backup module dumps the three databases: the rollbac
 before anything changes. A setup without a backup module needs `--no-backup`, after your own backup. KeyConnect
 has no admin updates page.
 
+**Upgrading to the release with the KeyConnect plugin:** the LiteLLM module needs `LITELLM_SALT_KEY`, the key LiteLLM
+encrypts its stored deployments with and signs the KeyConnect plugin's sign-in with. On an existing install LiteLLM
+has used its master key for this so far: set `LITELLM_SALT_KEY` in `.env` to the value of `LITELLM_MASTER_KEY`, or
+LiteLLM can no longer read the stored accounts. `deploy.sh migrate` does this for you. `deploy.sh` gives
+keyconnect-api only `KC_PLUGIN_AUTH_KEY`, derived as `urlsafe_base64(HMAC-SHA256(LITELLM_SALT_KEY, "keyconnect"))`;
+keyconnect-api never receives the salt key itself. The edge then serves the plugin at
+`https://gateway.<domain>/kc-plugin/` behind the admin gate, and answers `/kc-plugin/` with 404 on every other host
+(`deploy.sh verify` checks it: `plugin-paths`). The conformance suite checks on every LiteLLM update that LiteLLM still
+lists the plugin and that its sign-in decrypts with the derived key (`tests/conformance/test_plugin_registration.py`),
+and that every new LiteLLM write route is classified for the admin gate (`test_litellm_write_routes.py`).
+
 **Upgrading to the release that makes KeyConnect the owner of people and groups (from 0.4):** KeyConnect's
 database already holds a copy of every group, membership, home group, admin and sharing rule (0.4 kept it current
 from Keycloak). The upgrade turns that copy into KeyConnect's own records with one database migration (the `migrate`
@@ -264,7 +278,7 @@ only print these steps. Once, with the old stack still running:
 
 `migrate` copies the `single-host` example, writes your domain (as `KEYCONNECT_PUBLIC_URL`, including
 `KEYCONNECT_HTTPS_PORT`), backup path, config directory, trusted proxies and the new release's version into
-`setup.toml`, keeps every secret in the new `.env`, turns each service of a `compose.replicas.yaml` into a LiteLLM
+`setup.toml`, keeps every secret in the new `.env` (adding `LITELLM_SALT_KEY` with the master key's value), turns each service of a `compose.replicas.yaml` into a LiteLLM
 replica module, and keeps the compose project name, so the existing volumes (`keyconnect_pgdata`, ...) are used.
 It refuses a target that already holds a setup. The old `.env` is not changed.
 
