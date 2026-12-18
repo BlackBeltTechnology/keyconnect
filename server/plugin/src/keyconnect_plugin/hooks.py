@@ -71,6 +71,7 @@ thinking_guard.install()  # D2: no stripped-thinking retry inside LiteLLM's /v1/
 signature_guard.install()  # D2: a /v1/messages thinking block opens unsigned, its signature sent once (GEM-6)
 logscrub.install()  # WP-websec: provider error text (may echo the prompt) out of every log line (E165)
 CTX_MAX_AGE_S = 3600
+DATED = re.compile(r"^(.+)-(\d{8}|\d{4}-\d{2}-\d{2})$")  # a dated snapshot of an alias (`claude-haiku-4-5-20251001`)
 COMPAT_TTL_S = 5.0  # `kc:cfg:compat` re-read interval: a config change applies without reconnecting accounts
 STREAM_TOTAL_S = 600  # cooldown rules: a stream longer than this is a provider timeout (first byte: stream_timeout)
 REFRESH_ASK_TTL_S = 60
@@ -181,6 +182,8 @@ class KeyConnectHandler(CustomLogger):
         self.compat_read = 0.0
         self.short_names: dict[str, str] = {}  # last good `kc:cfg:short_names` (realm admins' short names)
         self.short_read = 0.0
+        self.model_settings: dict[str, dict] = {}  # last good `kc:cfg:model_settings` (realm admins' timeouts, D28)
+        self.model_settings_read = 0.0
 
     # ------------------------------------------------------------------ plumbing
     @property
@@ -254,6 +257,7 @@ class KeyConnectHandler(CustomLogger):
         if data.get("model") and "/" not in str(data["model"]):
             short = (await self._short_names()).get(str(data["model"]))
             data["model"] = short or bare_to_prefixed(str(data["model"]), _families())
+        await self._apply_timeouts(data)
         key_hash = str(getattr(user_api_key_dict, "api_key", None) or getattr(user_api_key_dict, "token", ""))
         await self._check_moved(data, str(user_id))
         conv = await self._conversation(data, key_hash)
@@ -657,6 +661,36 @@ class KeyConnectHandler(CustomLogger):
             except Exception as e:  # redis-kc down: the last names
                 log.warning("keyconnect: kc:cfg:short_names unreadable (%s)", type(e).__name__)
         return self.short_names
+
+    async def _apply_timeouts(self, data: dict) -> None:
+        """gateway-runtime "Admin timeouts applied per request" (design D28): a client's own timeouts are dropped, then
+        the model's settings (a dated snapshot takes its alias's) become request values, which LiteLLM ranks above the
+        route's deployment values and `router_settings`. The stream total cap (`STREAM_TOTAL_S`) stays in force."""
+        for k in ("timeout", "stream_timeout", "request_timeout"):
+            data.pop(k, None)
+        model = str(data.get("model") or "")
+        settings = await self._model_settings()
+        dated = DATED.match(model)
+        own = settings.get(model) or (settings.get(dated.group(1)) if dated else None) or {}
+        for k in ("timeout", "stream_timeout"):
+            if isinstance(own.get(k), int):
+                data[k] = own[k]
+
+    async def _model_settings(self) -> dict[str, dict]:
+        """`kc:cfg:model_settings`, re-read every `COMPAT_TTL_S`; redis-kc down or a bad value keeps the last."""
+        if time.monotonic() - self.model_settings_read >= COMPAT_TTL_S:
+            self.model_settings_read = time.monotonic()
+            try:
+                raw = await self.r.get(keys.cfg_model_settings())
+                value = json.loads(raw) if raw else {}
+                if not isinstance(value, dict):
+                    raise ValueError("not an object")
+                self.model_settings = {str(k): v for k, v in value.items() if isinstance(v, dict)}
+            except ValueError as e:
+                log.error("keyconnect: kc:cfg:model_settings invalid, keeping the last settings: %s", e)
+            except Exception as e:  # redis-kc down: the last settings
+                log.warning("keyconnect: kc:cfg:model_settings unreadable (%s)", type(e).__name__)
+        return self.model_settings
 
     async def _compat_settings(self) -> claude_code.Settings:
         if time.monotonic() - self.compat_read >= COMPAT_TTL_S:

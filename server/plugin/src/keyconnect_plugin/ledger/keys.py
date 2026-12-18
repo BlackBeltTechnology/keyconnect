@@ -551,6 +551,17 @@ cfg_short_names = _spec(
     True,
     'JSON {short name: provider-prefixed model id} set by realm admins (admin-plugin "Models page").',
 )
+cfg_model_settings = _spec(
+    "cfg_model_settings",
+    "kc:cfg:model_settings",
+    KeyType.STRING,
+    None,
+    "api (plugin Models page)",
+    "hooks (pre-call)",
+    True,
+    'JSON {model id: {timeout, stream_timeout}} in seconds, set by realm admins (admin-plugin "Connection settings per '
+    'model and per route"); no secrets.',
+)
 test_clock = _spec(
     "test_clock",
     "kc:test:clock_offset_ms",
