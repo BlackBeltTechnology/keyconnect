@@ -308,6 +308,13 @@ test.describe("group accounts (9.10)", () => {
     await expect(dialog(page)).toContainText("is connected", { timeout: 5000 });
   });
 
+  test("a sign-in page that is not https is never a link (security review 3.3)", async ({ page }) => {
+    await go(page, "/group/accounts", { ...GA, groupLoginNoLink: true });
+    await page.locator('[data-action="ga-acct-relogin"]').click();
+    await expect(dialog(page)).toContainText("The provider sent no safe sign-in page");
+    await expect(dialog(page).locator("a")).toHaveCount(0);
+  });
+
   test("phone: row actions keep the touch size", async ({ page }) => {
     test.skip(!isPhone(page), "phone only");
     await open(page);

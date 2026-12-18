@@ -41,7 +41,13 @@ async def _now() -> datetime:
 
 
 async def _refused(who: Principal, action: str, group_id: str | None, reason: str) -> None:
-    """A refused group-admin attempt is an audit row (admin-plugin "Refused attempt listed")."""
+    """A refused group-admin attempt is an audit row (admin-plugin "Refused attempt listed"), at most
+    `GA_REFUSED_PER_HOUR` per user: more attempts are still refused, without a row (no audit flooding)."""
+    try:
+        await ratelimit.hit(runtime.get(), "ga_refused", who.user_id)
+    except KeyConnectError:
+        log.warning("refused-attempt audit rows capped for %s", who.user_id)
+        return
     try:
         async with runtime.get().db() as db:
             audit.record(

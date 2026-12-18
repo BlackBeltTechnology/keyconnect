@@ -54,6 +54,7 @@ export function groupState(overrides = {}) {
     },
     accounts: overrides.groupAccounts || structuredClone(GROUP_ACCOUNTS),
     accountFail: overrides.groupAccountFail || null, // status every account change answers (tests)
+    noLink: overrides.groupLoginNoLink || false, // the server dropped a non-https sign-in link (tests)
     logins: {},
     cards: overrides.invitationCards || [],
     join: overrides.join || null, // { token, info, accept }
@@ -86,6 +87,7 @@ function groupAccounts(g, method, p, body) {
     const prov = GROUP_PROVIDERS.find((x) => x.id === provider);
     const id = `gl-${Object.keys(g.logins).length + 1}`;
     g.logins[id] = { provider, label, accountId, polls: 0 };
+    if (g.noLink) return json(201, { login_id: id, kind: prov.sign_in === "device" ? "device" : "paste", authorize_url: null, verification_uri: null, user_code: "KQ7M-4TZP", interval_s: 1, expires_in_s: 900 });
     return prov.sign_in === "device"
       ? json(201, { login_id: id, kind: "device", authorize_url: null, verification_uri: DEVICE_URI[provider], user_code: "KQ7M-4TZP", interval_s: 1, expires_in_s: 900 })
       : json(201, { login_id: id, kind: "paste", authorize_url: `https://claude.ai/oauth/authorize?state=${id}`, verification_uri: null, user_code: null, interval_s: null, expires_in_s: null });

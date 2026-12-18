@@ -151,6 +151,7 @@ export const accountsView = page(() => {
 
 const prov = (id) => g().providers.find((p) => p.id === id);
 const newTab = (href, label, size = "") => html`<a class="btn ${size ? `btn-${size}` : ""}" href="${href}" target="_blank" rel="noopener noreferrer">${icon("external-link", size === "sm" ? "icon-sm" : "")}<span>${label}</span></a>`;
+const NO_LINK = html`<span class="field-error" role="alert">The provider sent no safe sign-in page. Cancel and try again later.</span>`;
 const gaDialog = () => {
   const c = state.ui.ga, group = groupName(), p = prov(c.provider) || { name: c.providerName, fields: [] };
   const err = c.error ? html`<p class="field-error" role="alert">${c.error}</p>` : "";
@@ -171,10 +172,10 @@ const gaDialog = () => {
   if (c.step === "device") return modal({ title: `Sign in to ${p.name}`, body: html`
     <p class="text-sm">Open the sign-in page in a new tab and enter this code. This page updates when you are done.</p>
     <div class="copyable copy-wrap mt-2"><code tabindex="0" class="secret">${c.login.user_code}</code>${copyButton({ text: c.login.user_code, label: "Copy", title: "Copy the code" })}</div>
-    <p class="mt-2">${newTab(c.login.verification_uri, "Open the sign-in page")}</p>${err}`,
+    <p class="mt-2">${c.login.verification_uri ? newTab(c.login.verification_uri, "Open the sign-in page") : NO_LINK}</p>${err}`,
     foot: button({ label: "Cancel", variant: "ghost", action: "close-overlay" }) });
   if (c.step === "paste") return modal({ title: `Sign in to ${p.name}`, body: html`
-    <ol class="stack text-sm"><li>${newTab(c.login.authorize_url, "Open the sign-in page", "sm")} It opens in a new tab.</li>
+    <ol class="stack text-sm"><li>${c.login.authorize_url ? html`${newTab(c.login.authorize_url, "Open the sign-in page", "sm")} It opens in a new tab.` : NO_LINK}</li>
       <li>After you sign in, the browser shows an address that does not load. Copy it from the address bar.</li></ol>
     ${field({ id: "ga-url", label: "Paste the address you end up on", error: c.error, control: input({ id: "ga-url", invalid: !!c.error, attrs: 'autocomplete="off" placeholder="http://localhost/callback?code=…"' }) })}`,
     foot: foot(button({ label: "Connect", variant: "primary", action: "ga-acct-paste", disabled: c.busy })) });

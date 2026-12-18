@@ -532,6 +532,35 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
   runs against a fake plugin API in Playwright (`tests/e2e/plugin-fake.ts`), besides the stack L3 inside LiteLLM.
 - **Known gap:** request events carry no retry time, so the Requests page shows refusals without "Told to retry in".
 
+### D27. Security review of the group-admin scope checks (task 3.3, stream F)
+Reviewed every `/api/web/group*`, `/api/web/invite-links*` and `/api/web/invites*` route against the
+security-hardening checklist (authorization per object, input bounds, abuse limits, output safety, audit).
+- **Who:** `scope()` resolves the role from KeyConnect's records on every request (`auth.resolve`), never from a token
+  claim; no home group, a member, a role removed or a home change all answer 403 at once. A realm admin acts here only
+  as the group admin of their own home group: the group account routes build the actor with `is_admin=False`
+  (`Actor(uid, False, gid, source)`), so the realm-wide reach of `scope.Actor.of` stays in the plugin. Sound.
+- **Which object:** every id-bearing route checks the object's group, not only the caller's: invite withdraw
+  (`GroupInvite.group_id`), remove member (`Membership` keyed by `(user, group)`, home member 403), invite-link revoke
+  (link group), preview (`user_id` must be a home member, else 404), group accounts (`_account_scope`: another group's
+  group account 403 with a refused row naming that group, before any change; a personal or gone account 404 in
+  `accounts.groupaccounts`), logins (bound to the admin who started them: another admin's login 404). A body or query
+  `group_id` naming another group is 403. Sound; an other group's account id answers 403 rather than 404 (ids are
+  random UUIDs, the same choice as D24).
+- **Abuse:** writes count against `ga_invite`/`ga_write`, lookups against `ga_write`, logins also against the 3
+  pending logins per user. **Finding, fixed:** every refused attempt wrote an audit row before any limit, so a member
+  could grow the audit table without bound. Now at most 30 refused rows per user per hour (`ga_refused`); later
+  attempts are still 403, without a row (`test_refused_rows_are_capped_per_user`).
+- **Output:** the page renders the provider's sign-in addresses as links. **Finding, fixed:** a device-code
+  `verification_uri` came from the provider's answer unchecked, so a `javascript:` or plain http address could become a
+  link. The group login routes now pass only `https://` addresses (`_https`), and the page shows "The provider sent no
+  safe sign-in page" instead of a link (`test_login_links_are_https_only`, L3 "never a link"). Names, emails and
+  labels are text only (`html` escapes them); no credential, provider email or link token reaches a group admin.
+- **Input:** request bodies refuse unknown fields (`StrictBody`), lengths are bounded, `limit_pct` 10..100 in steps
+  of 5, spare orders go through `identity.rules.validate_order`; the pasted address is parsed for `code`/`state` only
+  (the state hash must match; the server never fetches it). CSRF on every state change (`web_csrf`).
+- **Left as is:** the `api` per-user limit bounds reads; the device-code `verification_uri` of the desktop app's own
+  login is not filtered on the server (the app opens it in the system browser; out of this review's scope).
+
 ## Open Questions
 - **Our own admin agent (later, separate change; admins only).** KeyConnect would expose its admin operations (route
   explainer, account pool, rules, audit) as MCP tools on keyconnect-api, and embed the pi-agent-dashboard chat
