@@ -103,10 +103,10 @@ def test_twenty_streams_close_after_their_change(admin, group):  # noqa: F811
     try:
         for i, (u, h) in enumerate(zip(users, heads, strict=True)):
             if i < 8:
-                members.leave(u['id'], group[0])
-                members.join(u['id'], other)
+                members.leave(u["id"], group[0])
+                members.join(u["id"], other)
             elif i < 12:
-                members.grant(u['id'])
+                members.grant(u["id"])
             else:
                 assert httpx.post(f"{PROXY}/api/app/signout", headers=h).status_code == 204
             changed.append(time.monotonic())
@@ -117,4 +117,4 @@ def test_twenty_streams_close_after_their_change(admin, group):  # noqa: F811
         assert late == []
     finally:
         for u in users[8:12]:
-            members.drop_admin(u['id'])
+            members.drop_admin(u["id"])

@@ -171,8 +171,9 @@ def test_every_tracked_file_with_the_current_version_is_covered(tmp_path: Path):
     holders = set()
     for rel in tracked.decode().split("\0"):
         p = ROOT / rel
-        # .pi/ and archived openspec changes are history (they name versions they ran against), not locations
-        if rel.startswith((".pi/", "openspec/changes/archive/")) or not p.is_file():
+        # .pi/, openspec changes (open or archived) and mockups are history or sample data (they name versions they
+        # ran against or show), not locations
+        if rel.startswith((".pi/", "openspec/changes/", "mockups/")) or not p.is_file():
             continue
         try:
             text = p.read_text(encoding="utf-8")

@@ -22,8 +22,6 @@ def kca(stack) -> httpx.Client:
     return admin_client(stack)
 
 
-
-
 def set_rules(kca, gid: str, rules: dict) -> None:
     """KeyConnect stores the rules (membership service, source cli)."""
     members.rules(gid, rules)
