@@ -180,9 +180,10 @@ The Groups page SHALL list each group's group admins and let a realm admin grant
 - **THEN** the plugin refuses with "Kenji's home group is design"
 
 ### Requirement: Models page
-The Models page SHALL list the models people can call with their context size and the groups that can use each (a
-group can use a model when one of its active accounts serves it), the short names (aliases) with add and remove, and
-the price and limit data's source and last update. A short name SHALL point to a model of the same provider.
+The Models page SHALL list the models people can call in one collapsible section per model maker (Anthropic, OpenAI,
+Google, ...); each header SHALL name the maker, its model count, the groups that can use its models (a group can use a
+model when one of its active accounts serves it) and its routes. A row SHALL show the model id, short names, context,
+max output, price per 1M tokens and groups. A short name SHALL point to a model of the same provider.
 
 #### Scenario: Short name added
 - **WHEN** an admin adds short name "opus" pointing to `anthropic/claude-opus-4-1`
@@ -191,6 +192,101 @@ the price and limit data's source and last update. A short name SHALL point to a
 #### Scenario: Short name across providers refused
 - **WHEN** an admin changes short name "claude" to point to `openai/gpt-5`
 - **THEN** the page refuses it with "A short name can't switch provider."
+
+#### Scenario: Grouped by provider
+- **WHEN** a realm admin opens Models with 20 Anthropic and 34 OpenAI models served
+- **THEN** the page shows an Anthropic and an OpenAI section, each header with its model count, the groups that can use
+  its models and its routes, and no model row outside a section
+
+### Requirement: Models page holds hundreds of models
+The Models page SHALL offer Search (model id or short name), a Provider and a Group filter and a "Showing N of M"
+count. When more than 30 models are listed every section SHALL start collapsed; a search or filter SHALL open the
+sections with matches and hide the others. A dated snapshot (`<id>-YYYYMMDD` or `<id>-YYYY-MM-DD` while `<id>` is listed)
+SHALL fold under its alias as "N dated versions". The page SHALL NOT page or load more on scroll.
+
+#### Scenario: Many models collapsed
+- **WHEN** a realm admin opens Models with 120 models from 6 providers
+- **THEN** 6 collapsed sections show, each with its count, and "Expand all" opens every section
+
+#### Scenario: Search finds a model
+- **WHEN** the admin types "haiku"
+- **THEN** only the Anthropic section is open, it lists `claude-haiku-4-5` and `claude-3-5-haiku`, and the count reads
+  "Showing 2 of 120"
+
+#### Scenario: Dated versions folded
+- **WHEN** `anthropic/claude-haiku-4-5` and `anthropic/claude-haiku-4-5-20251001` are both served
+- **THEN** one row shows `claude-haiku-4-5` with "1 dated version", and opening it lists `claude-haiku-4-5-20251001`
+
+### Requirement: Short names and prices above the model list
+The Models page SHALL show "Add short name" as its primary header action (a dialog with Short name and Points to), a
+"Models (N)" / "Short names (N)" tab pair above the list, and the price and limit data's source, last update and model
+count as one status line under the title. A short name SHALL also show on its model's row and in its drawer, which
+offers "Add short name" with the model chosen. These entry points SHALL sit above the fold at 1440x900 and 375x812 with
+120 models listed.
+
+#### Scenario: Entry points with many models
+- **WHEN** a realm admin opens Models with 120 models at 375x812
+- **THEN** "Add short name", the "Short names" tab and the prices status line are visible without scrolling
+
+#### Scenario: Short name from the model drawer
+- **WHEN** the admin opens `anthropic/claude-opus-4-1` and selects "Add short name" in its drawer
+- **THEN** the dialog opens with Points to set to `anthropic/claude-opus-4-1`, and after Add the model's row shows the
+  new short name
+
+### Requirement: Model drawer shows LiteLLM's model data
+Selecting a model row SHALL open a drawer with its short names, context, max output, input, output and cache read
+price per 1M tokens, what it can do (vision, tools, reasoning, prompt caching, PDF input, each as Yes or No in text),
+its dated versions, the routes that serve it with their account count, groups and endpoint host, and its connection
+settings. The drawer SHALL show no key, owner email or internal id.
+
+#### Scenario: Model details
+- **WHEN** a realm admin opens `anthropic/claude-sonnet-4-5`
+- **THEN** the drawer shows "200,000 tokens" context, "64,000 tokens" max output, "$3.00 in, $15.00 out, $0.30 cache
+  read per 1M tokens", Reasoning "Yes", and the routes Claude subscription and GitHub Copilot with their accounts
+
+### Requirement: Connection settings per model and per route
+A realm admin SHALL be able to set a whole-answer timeout (30 to 600 s) and a first-byte timeout (10 to 600 s, at most
+the whole-answer one) for a model (its dated versions inherit) or for a route (a provider such as "Anthropic API"), and
+up to 10 extra headers on an API-key route. A model's value SHALL win over its route's, a route's over the gateway
+default; the drawer SHALL show each value's origin. Changes SHALL be audited with source "LiteLLM plugin".
+
+#### Scenario: Slow reasoning model
+- **WHEN** a realm admin sets the first-byte timeout of `openai/o3-pro` to 300 s
+- **THEN** the drawer shows "300 s, this model", the next `o3-pro` request waits up to 300 s for its first byte, and an
+  audit row "Model settings changed" is written
+
+#### Scenario: Header on a subscription route refused
+- **WHEN** a realm admin opens the Claude subscription route's settings
+- **THEN** there is no header field, with "Subscription sign-ins send only what the provider's own app sends."
+
+#### Scenario: Out-of-range timeout refused
+- **WHEN** a realm admin enters a first-byte timeout of 700 s, or one longer than the whole-answer timeout
+- **THEN** the field says why ("At most 600 s." or "At most the whole-answer timeout.") and Save stays disabled
+
+#### Scenario: What KeyConnect sets is shown, not editable
+- **WHEN** a realm admin opens a model's connection settings
+- **THEN** "Set by KeyConnect" lists keys and endpoint, retries, message and thinking handling, rate limits and order,
+  and prices, each with one sentence why, and none of them has a control
+
+### Requirement: Extra headers are write-only and checked
+Extra header values SHALL be stored encrypted and never returned by the plugin API or shown; the drawer shows the name,
+"Set", Replace and Remove, and audit rows hold names only. A name SHALL be refused when it carries credentials, is a
+transport header or is set by KeyConnect or LiteLLM. A name SHALL be a header token up to 64 characters, a value 1 to
+1024 visible characters without line breaks.
+
+#### Scenario: Egress token kept secret
+- **WHEN** a realm admin adds header `X-Egress-Token` with a value to the DeepSeek route and reopens the drawer
+- **THEN** the drawer shows `X-Egress-Token` "Set" with Replace and Remove, the page and the API answer hold no value,
+  and the audit row lists the name only
+
+#### Scenario: Credential header refused
+- **WHEN** a realm admin adds header `authorization` to the OpenAI API route
+- **THEN** the dialog says "KeyConnect sets the key. This header can't be added." and nothing is saved
+
+#### Scenario: Header KeyConnect sets refused
+- **WHEN** a realm admin adds `Anthropic-Beta`, `User-Agent`, `X-LiteLLM-Tags` or `Content-Type` to the Anthropic API
+  route
+- **THEN** each is refused with "KeyConnect or LiteLLM sets this header." and nothing is saved
 
 ### Requirement: People page
 The People page SHALL list every KeyConnect member with name, email, home group, groups they can ask in, role, status,

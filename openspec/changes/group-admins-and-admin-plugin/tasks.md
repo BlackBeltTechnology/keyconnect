@@ -92,6 +92,35 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - [x] 9.11 Desktop app: "Sign in again" on a needs-login account row (first action, visible closed; Disconnect stays in the opened row), login sheet "Sign in again to <name>" through `POST /api/app/logins` with `account_id` (browser or device code), quiet note on success, server message + "Try again" on a different account, cancel changes nothing, the "needs login" notification click opens the same sheet. Mock first in `mockups/desktop-relogin/` and get user approval. Verify (test first): client UI tests (`npm run test:ui --prefix client`) for every desktop-client "Sign in again from the account row" scenario, a desktop L3/e2e on the fake world, docs `docs/members/desktop-app.md` "Sign in again". Mock: `mockups/desktop-relogin/index.html` (states A–E, light/dark; check `tests/e2e/desktop-relogin-mock.config.ts`); approved with one fix: badge and button on the line under the name, not next to the pencil (mock check: name 1 line, provider at most 2, badge and button on one line with the normal gap). Done: `client/ui/js/app.js` row line "Signed out" + "Sign in again" under the name (`.relogin`), `actions.relogin` reuses the Connect sheet with `{provider_id, account_id}` ("Sign in again to <name>", "Not signed in", Cancel/Close, note "Signed in again. Sharing and gifts are unchanged."), `kc://go` "relogin:<id>"; Rust `shell.rs` login notifications carry `relogin` and the click opens that sheet (`relogin_screen`, unit tests). User correction: usage is never dropped: server windows gain `last_used_pct` + `observed_at` (quota "Last known usage in the account views", L1 `test_snapshot_older_than_2_h_reads_unknown`, openapi.json regenerated), the app shows last known values dimmed with "Last known <time> ago" on signed-out and stale rows, a passed reset reads "New tokens arrived". Verified: client UI tests `e2e/relogin.spec.ts` (every outcome: row, browser, device code, success, different account, cancel, notification, refresh failing) and the fake world `e2e/model` (needs_login rows: badge "Signed out", button, usage kept); `npm run test:ui --prefix client` 295 passed; `cargo test` green (fixed the stale `api_client.rs` `SharingSettings` literal), clippy `-D warnings` and fmt clean; L1 accounts 264 passed + sharing/kpi/groupadmin/routes 99 passed; mock check 13 passed; docs `docs/members/desktop-app.md` "Sign in again", `ops/docs-impact.py` 0, `test_docs_site.py` 4 passed.
 - [x] 9.8 Docs: members (queue, asks, device name, app saves itself), pi package README and `docs/members/api-keys.md` (browser sign-in), admins (spare tokens switch, group accounts), group admins (group accounts, re-login), deploy guide (provider-terms risk of group subscription logins). Verify: `ops/docs-impact.py` and `tests/release/test_docs_site.py`. Done (stream F): group admins "Group accounts" (connect, terms warning, code or paste-the-address, sign in again, limit/pause/rename/disconnect) with a screenshot of the built page; admins: group accounts note on Accounts and providers, the spare-tokens switch (already in `plugin.md`); members: group accounts in the spare tokens (`sharing.md`), queue/asks/device name/saves itself and browser sign-in (already in `sharing.md`, `desktop-app.md`, `api-keys.md`, pi README; re-read); deploy guide "Group accounts and provider terms". Gates: `ops/docs-impact.py` exit 0, `test_docs_site.py` passed.
 
+## 10. Models page at scale, model details, connection settings (D28)
+
+- [ ] 10.1 Mock first (`mockups/admin-surfaces`, Models): provider sections with counts, groups and routes; Search,
+  Provider and Group filters, "Showing N of M", collapsed past 30 models, dated versions folded; "Add short name" in the
+  header, Models / Short names tabs, prices status line, short names on rows and in the drawer; model drawer (limits,
+  prices, can do, served by, connection settings with "Set by KeyConnect"); route settings with write-only headers.
+  Fixture: about 120 models across 6 providers, snapshots, one model and one route with settings. Verify: admin-mock
+  e2e (entry points above the fold at 1440x900 and 375x812, search, folding, drawer, settings validation, header
+  masking) in light, dark and phone; `score/score-models.cjs` gate + rubric at 375/768/1440 light and dark; the user's
+  approval recorded under "User sign-off".
+- [ ] 10.2 API (test first): `GET /kc-plugin/api/models` returns makers, routes, model data from the served map, folded
+  snapshots, short names, model and route settings (header names only); `PUT|DELETE /kc-plugin/api/model-settings/{id}`
+  and `PUT|DELETE /kc-plugin/api/route-settings/{provider}` with the D28 bounds and header rules, values encrypted with
+  the `KeyRing`, audit `model_settings.*` / `route_settings.*` (names only), redis-kc mirror `kc:cfg:model_settings`.
+  Verify: L1 per admin-plugin scenario (bounds, forbidden names, subscription route has no headers, no value in any
+  answer or audit row, CSRF, rate limit).
+- [ ] 10.3 Deployments and reconcile (test first): `accounts/deployments.litellm_params` merges route settings (create,
+  recreate, save pushes `/model/update` to the route's deployments); reconcile restores `litellm_params` drift
+  (`deployment.restore_params`). Verify: L1 `test_sync_deployments.py` cases for every litellm-admin "Route settings
+  written into account deployments" scenario; L2 on slot 3: a hand `/model/update` of `timeout` is set back.
+- [ ] 10.4 Gateway hook (test first): pre-call drops client timeouts and applies `kc:cfg:model_settings` (snapshot
+  inherits, last settings kept on redis-kc errors). Verify: L1 `test_hooks.py` per gateway-runtime "Admin timeouts
+  applied per request" scenario; L2 against the fake provider: a 300 s first-byte setting lets a slow first byte through.
+- [ ] 10.5 Plugin UI from the approved mock (`server/web/src/plugin/`). Verify: built-plugin L3 (`plugin-built.spec.ts`
+  with `plugin-fake.ts` holding 120 models) runs the same checks as 10.1; `score-plugin.mjs` gains the Models states
+  (sections, drawer, route settings) at full score.
+- [ ] 10.6 Docs: `docs/admins/plugin.md` Models (sections, search, drawer, connection settings, what is not editable),
+  AGENTS.md rows. Verify: `ops/docs-impact.py` exits 0, `tests/release/test_docs_site.py` passes.
+
 ## 7. Integration
 
 - [ ] 7.1 Full L2 and conformance suites on slot 1, plus L3 for both UIs, the admin-mock suite against the built pages (8.11) and the few-click setup (8.12). Verify: green run, and slot 1 down with leftover containers cleaned (`ops/test-containers.sh --clean`).
