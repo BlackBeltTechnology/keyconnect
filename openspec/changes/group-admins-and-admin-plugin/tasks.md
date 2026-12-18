@@ -96,6 +96,18 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - [ ] 7.1 Full L2 and conformance suites on slot 1, plus L3 for both UIs, the admin-mock suite against the built pages (8.11) and the few-click setup (8.12). Verify: green run, and slot 1 down with leftover containers cleaned (`ops/test-containers.sh --clean`).
 - [ ] 7.2 Release notes: default spare order is now reset time, and the rollback config is given. Verify: CHANGELOG entry.
 
+## User sign-off (mock review)
+
+- Group accounts page (9.10) approved with both fixes (aligned row actions, note spacing); verified in the mock.
+- Plugin Groups spare-token switch (9.2) approved; fix: the floating "Unsaved changes" bar must not cover the content
+  under it (bottom space while it shows), mock and built plugin, with an e2e check.
+- Stream E mock changes approved: "Anthropic API" instead of "Together AI" in Add shared provider, quiet "Member" on
+  Groups, red "End gift".
+- Shared providers (D18): groups are allowed by being listed in KeyConnect with a weekly cap each; no LiteLLM team
+  model lists. Approved.
+- Per-group cap editor (8.2a): this release keeps caps read-only (even split); a cap editor is mocked for approval
+  and built in a later change.
+
 ## Workflow follow-up
 
 - Archive order: `keyconnect-owns-membership` first, then this change. Eight requirements are modified by both
