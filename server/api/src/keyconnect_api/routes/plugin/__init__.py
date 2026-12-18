@@ -10,7 +10,7 @@ from ... import __version__
 from ...errors import ERROR_RESPONSES
 from ...plugin import auth as pauth
 from ..common import StrictBody
-from . import accounts, groups, ops, people, ui
+from . import accounts, groups, models, ops, people, ui
 
 PREFIX = "/kc-plugin/api"
 router = APIRouter(prefix=PREFIX, tags=["plugin"], responses=ERROR_RESPONSES)
@@ -60,6 +60,6 @@ async def me(who: pauth.Admin) -> PluginMe:
     return PluginMe(user_id=who.user_id, name=who.name, web_origin=runtime.get().settings.origin)
 
 
-for module in (groups, people, accounts, ops):
+for module in (groups, people, accounts, models, ops):
     router.include_router(module.router)
 ui_router = ui.router  # mounted after `router` (its catch-all must not shadow the API)

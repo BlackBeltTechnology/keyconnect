@@ -103,12 +103,13 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
   masking) in light, dark and phone; `score/score-models.cjs` gate + rubric at 375/768/1440 light and dark; the user's
   approval recorded under "User sign-off". Done: approved 2026-12-18; admin-mock D28 21 passed, `score-models.cjs`
   1188/1188 with the gate passing.
-- [ ] 10.2 API (test first): `GET /kc-plugin/api/models` returns makers, routes, model data from the served map, folded
+- [x] 10.2 API (test first): `GET /kc-plugin/api/models` returns makers, routes, model data from the served map, folded
   snapshots, short names, model and route settings (header names only); `PUT|DELETE /kc-plugin/api/model-settings/{id}`
   and `PUT|DELETE /kc-plugin/api/route-settings/{provider}` with the D28 bounds and header rules, values encrypted with
   the `KeyRing`, audit `model_settings.*` / `route_settings.*` (names only), redis-kc mirror `kc:cfg:model_settings`.
   Verify: L1 per admin-plugin scenario (bounds, forbidden names, subscription route has no headers, no value in any
   answer or audit row, CSRF, rate limit).
+  Done: `test_plugin_models.py` 6 passed (`routes/plugin/models.py`); server suite green.
 - [x] 10.3 Deployments and reconcile (test first): `accounts/deployments.litellm_params` merges route settings (create,
   recreate, save pushes `/model/update` to the route's deployments); reconcile restores `litellm_params` drift
   (`deployment.restore_params`). Verify: L1 `test_sync_deployments.py` cases for every litellm-admin "Route settings

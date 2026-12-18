@@ -1,8 +1,7 @@
-"""Plugin Operations and access pages (admin-plugin "Requests page", "Keys page", "Models page", "Health page",
-"Audit log viewer"; tasks 6.9, 8.4). Reads only, except key revoke and short names (audited, source "LiteLLM plugin").
+"""Plugin Operations and access pages (admin-plugin "Requests page", "Keys page", "Health page", "Audit log viewer";
+tasks 6.9, 8.4). Reads only, except key revoke (audited, source "LiteLLM plugin"). Models: `models.py`.
 """
 
-import json
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -11,12 +10,10 @@ from typing import Any, Literal
 import httpx
 from fastapi import APIRouter
 from keyconnect_plugin.events import AppEventType
-from keyconnect_plugin.ledger import keys as ledger_keys
 from sqlalchemy import String, cast, func, or_, select
 
 from ... import audit
-from ...catalog import served
-from ...db.models import Account, ApiKey, AuditEvent, CatalogVersion, Group, RequestEventRow, Setting, User
+from ...db.models import Account, ApiKey, AuditEvent, Group, RequestEventRow, User
 from ...errors import Code, KeyConnectError, unavailable
 from ...identity import service as identity_service
 from ...identity import tenancy
@@ -25,14 +22,12 @@ from ...litellm_admin.client import LiteLLMError
 from ...plugin import auth as pauth
 from ...plugin import health
 from ...security import runtime
-from ..common import StrictBody
 from .groups import SOURCE
 
 router = APIRouter()
 log = logging.getLogger("keyconnect.plugin")
 REFUSED = ("keyconnect_no_room", "gateway_refusal")
 FAMILY = {"anthropic": "Claude", "openai": "OpenAI", "chatgpt": "ChatGPT", "gemini": "Gemini", "deepseek": "DeepSeek"}
-SHORT_NAMES = "plugin.short_names"
 
 
 async def _now() -> datetime:
@@ -162,120 +157,6 @@ async def revoke_key(key_id: uuid.UUID, who: pauth.Writer) -> dict:
     except (LiteLLMError, httpx.HTTPError) as e:
         log.warning("admin key revoke failed: %s", e)
         raise unavailable("LiteLLM did not take the change. Try again.") from None
-    return {"ok": True}
-
-
-# ---------------------------------------------------------------- models and short names
-async def _short_names(session) -> dict[str, str]:  # type: ignore[no-untyped-def]
-    row = await session.get(Setting, SHORT_NAMES, populate_existing=True)
-    return dict(row.value) if row is not None and isinstance(row.value, dict) else {}
-
-
-async def _served(session) -> dict[str, set[str]]:  # type: ignore[no-untyped-def]
-    """Model id -> groups that can use it (a group can use a model when one of its active accounts serves it)."""
-    out: dict[str, set[str]] = {}
-    q = select(Account.models, Account.group_id).where(
-        Account.status.in_(("active", "refresh_failing")), ~Account.admin_disabled
-    )
-    for models, gid in (await session.execute(q)).all():
-        for m in models or []:
-            out.setdefault(m, set()).add(gid or "*")
-    return out
-
-
-@router.get("/models")
-async def models_page(who: pauth.Admin) -> dict:
-    async with runtime.get().db() as session:
-        served_by = await _served(session)
-        gnames = dict((await session.execute(select(Group.id, Group.name).where(Group.deleted_at.is_(None)))).all())
-        short = await _short_names(session)
-        cat = (
-            await session.execute(
-                select(CatalogVersion.source, CatalogVersion.fetched_at)
-                .where(CatalogVersion.accepted.is_(True))
-                .order_by(CatalogVersion.fetched_at.desc())
-                .limit(1)
-            )
-        ).first()
-    rows = []
-    for mid in sorted(served_by):
-        entry = served.lookup(mid) or {}
-        gids = served_by[mid]
-        groups = (
-            [{"id": "*", "name": "All groups"}]
-            if "*" in gids
-            else [{"id": g, "name": gnames[g]} for g in sorted(gids, key=lambda g: gnames.get(g, "")) if g in gnames]
-        )
-        rows.append({"id": mid, "context": entry.get("max_input_tokens") or entry.get("max_tokens"), "groups": groups})
-    return {
-        "models": rows,
-        "short_names": [{"name": k, "target": v} for k, v in sorted(short.items())],
-        "source": {"name": cat[0], "updated_at": cat[1].isoformat()} if cat else None,
-    }
-
-
-class ShortName(StrictBody):
-    target: str
-
-
-async def _mirror_short(names: dict[str, str]) -> None:
-    await identity_service.get().redis.set(ledger_keys.cfg_short_names(), json.dumps(names, sort_keys=True))
-
-
-@router.put("/short-names/{name}")
-async def set_short_name(name: str, body: ShortName, who: pauth.Writer) -> dict:
-    """Scenarios "Short name added", "Short name across providers refused"."""
-    name, target = name.strip(), body.target.strip()
-    if not name or "/" in name or len(name) > 64:
-        raise _bad("A short name is one word without a slash.")
-    async with runtime.get().db() as session:
-        names = await _short_names(session)
-        old = names.get(name)
-        if old and old.split("/", 1)[0] != target.split("/", 1)[0]:
-            raise _bad("A short name can't switch provider.")
-        if target not in await _served(session) and served.lookup(target) is None:
-            raise _bad(f"No account serves {target}.")
-        names[name] = target
-        row = await session.get(Setting, SHORT_NAMES)
-        if row is None:
-            session.add(Setting(key=SHORT_NAMES, value=names))
-        else:
-            row.value = dict(names)
-        audit.record(
-            session,
-            actor=who.user_id,
-            action="short_name.set",
-            source=SOURCE,
-            object_type="short_name",
-            object_id=name,
-            before={"target": old} if old else None,
-            after={"target": target},
-        )
-        await session.commit()
-    await _mirror_short(names)
-    return {"name": name, "target": target}
-
-
-@router.delete("/short-names/{name}")
-async def delete_short_name(name: str, who: pauth.Writer) -> dict:
-    async with runtime.get().db() as session:
-        names = await _short_names(session)
-        old = names.pop(name, None)
-        if old is None:
-            raise KeyConnectError(404, Code.NOT_FOUND, "Short name not found")
-        row = await session.get(Setting, SHORT_NAMES)
-        row.value = dict(names)
-        audit.record(
-            session,
-            actor=who.user_id,
-            action="short_name.remove",
-            source=SOURCE,
-            object_type="short_name",
-            object_id=name,
-            before={"target": old},
-        )
-        await session.commit()
-    await _mirror_short(names)
     return {"ok": True}
 
 
