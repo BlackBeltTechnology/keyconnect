@@ -204,9 +204,19 @@ are skipped, not ended. Select **Resume** to undo.
 confirm. No new request goes to any account of that provider. Its owners see "Paused". Conversations already running on
 it move to other accounts and keep their thinking signatures. Select **Resume** to undo.
 
-**Shared providers.** Select **Add shared provider** to offer an API key to all groups. Each group can use it after its
-own accounts and its group's spare tokens, up to a per-group cap. Only API keys can be shared. A subscription login
-cannot be shared.
+**Shared providers.** Select **Add shared provider** to offer a pay-per-token API key (DeepSeek, OpenAI API, Mistral or
+Anthropic API) to all groups. Enter the key, the weekly budget and how much each group may use: an even share (the
+weekly budget divided by the number of groups, recomputed when you add or delete a group), up to half each, or no cap.
+KeyConnect checks the key with one call, stores it encrypted and shows only its last 4 characters afterwards.
+
+Members use it after their own accounts, their gifts and their group's spare tokens. A group at its cap gets "no room"
+with the time it may try again; the other groups are still served. Select the provider's row to see each group's cap
+and its spend this week. Only realm admins pause or remove it: group admins and members get "Only a realm admin can
+change a provider shared with all groups."
+
+A subscription login (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) cannot be shared with all groups: one personal
+plan used by a whole company breaks the provider's terms. The dialog does not offer them and the API answers 422
+"Subscription logins can't be shared with all groups".
 
 **Gifts** are listed below the accounts: a share of someone's account given to one person, renewed every period.
 **Used** shows how much has gone. To end a gift given by mistake, select **End gift** and confirm. Both people are

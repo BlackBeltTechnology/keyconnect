@@ -122,14 +122,19 @@ class Sync:
             await api_keys.suspend_user(session, self.ll, self.redis, user_id)
 
     async def converge_group(self, session: AsyncSession, group_id: str) -> None:
-        """A live group has its team (alias = name) and its rules in redis-kc; a deleted one is dropped."""
+        """A live group has its team (alias = name) and its rules in redis-kc; a deleted one is dropped. Providers
+        shared with all groups follow (D18: listed in each live group with its cap)."""
+        from ..accounts import shared
+
         group = await session.get(Group, group_id)
         if group is None or group.deleted_at is not None:
             await mirror.drop_group(self.redis, group_id)
+            await shared.mirror_caps(session, self.redis)
             return
         await ensure_team(session, self.ll, group, await self.ll.list_teams())
         row = await session.get(GroupSharingRules, group_id)
         await mirror.write_rules(self.redis, group_id, row.rules if row and row.valid else sharing_rules.DEFAULTS)
+        await shared.mirror_caps(session, self.redis)
 
     async def mirror_user(self, session: AsyncSession, user_id: str, old_group: str | None) -> None:
         u = await session.get(User, user_id)

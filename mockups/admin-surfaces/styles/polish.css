@@ -261,3 +261,6 @@ body:has(.mock-top) .modal-foot { position: sticky; bottom: 0; background: var(-
 .first-run h1 { font-size: var(--text-xl); margin-bottom: var(--space-1); }
 /* phone dialogs in the plugin too: label/value pairs stack, values never break mid-word */
 @media (max-width: 480px) { .modal .kv { grid-template-columns: minmax(0, 1fr); gap: 0; } .modal .kv dd { margin-bottom: var(--space-3); overflow-wrap: anywhere; } .modal .kv dd:last-child { margin-bottom: 0; } }
+
+/* WCAG 2.5.8: a person's name opens their drawer; at least 24px tall (built-plugin score, task 8.4) */
+.link-name { display: inline-flex; align-items: center; min-height: 24px; }

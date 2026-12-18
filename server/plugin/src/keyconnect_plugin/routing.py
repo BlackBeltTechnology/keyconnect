@@ -4,7 +4,8 @@ Order: accounts of the caller's group that serve the model (LiteLLM candidate de
 accounts of other groups behind a live gift the caller received (ask-only groups: only on that gift's lane, never
 own/spare); 404 when none. A pinned conversation keeps its account while `quota.pinned_may`; otherwise the pin is
 dropped and the move stays inside the pinned account's provider family. New conversations walk the queue
-(own accounts, gifts, the group's spare tokens last): the first item that serves the model and has room.
+(own accounts, gifts, the group's spare tokens): the first item that serves the model and has room. A provider
+shared with all groups (D18) comes after the whole queue, on lane `shared:<group>` within the group's cap.
 Nothing with room: 429 `keyconnect_no_room` with Retry-After = the earliest reset. Degraded mode (redis-kc
 unavailable) serves only the caller's own accounts.
 """
@@ -19,6 +20,7 @@ from keyconnect_plugin import quota as q
 from keyconnect_plugin.events import Source
 
 SPARE = "spare"
+SHARED = "shared"  # trace item of the shared-provider step (lane `shared:<group>`)
 RACE_HOLDER = "\x00race"  # stands for holds other requests write between the read and the reserve
 DEFAULT_RETRY_AFTER_S = 60
 # The realm default spare order (litellm-admin `keyconnect.sharing.spareOrder`, mirrored to `kc:group:*:rules`):
@@ -42,7 +44,7 @@ class Snapshot:
 @dataclass(frozen=True)
 class Choice:
     account: q.Account
-    lane: str  # own | spare | gift:<id>
+    lane: str  # own | spare | gift:<id> | shared:<group>
     amount: float
     sticky: bool = False
 
@@ -55,7 +57,13 @@ class Choice:
         return self.lane[5:] if self.lane.startswith("gift:") else None
 
     @property
+    def shared_group(self) -> str | None:
+        return self.lane[7:] if self.lane.startswith("shared:") else None
+
+    @property
     def source(self) -> Source:
+        if self.shared_group is not None:
+            return Source.SHARED
         return Source.OWN if self.lane == "own" else Source.GIFT if self.gift_id else Source.SPARE
 
 
@@ -93,6 +101,8 @@ def _still_ok(c: Choice, caller: str, extra: float, now_ms: int) -> bool:
         a = dataclasses.replace(a, holds=(*a.holds, q.Hold(RACE_HOLDER, c.lane, extra)))
     if c.sticky:
         return q.pinned_may(a, caller, c.amount, now_ms)
+    if c.shared_group is not None:
+        return q.shared_may(a, c.shared_group, c.amount, now_ms)
     if c.gift_id:
         g = next(g for g in a.gifts if g.gift_id == c.gift_id)
         return q.gift_may(a, g, caller, c.amount, now_ms)
@@ -139,10 +149,14 @@ def _foreign_gift(a: q.Account, snap: Snapshot, now_ms: int) -> q.Gift | None:
 
 
 def _may_serve(a: q.Account, snap: Snapshot, now_ms: int) -> bool:
+    if a.shared_all:  # listed for the caller's group with a cap above 0 (never a wildcard)
+        return a.group_cap_pct > 0
     return a.group_id == snap.group_id or _foreign_gift(a, snap, now_ms) is not None
 
 
 def _lane_for_pinned(a: q.Account, snap: Snapshot, now_ms: int) -> str:
+    if a.shared_all:
+        return q.shared_lane(snap.group_id)
     if a.owner == snap.user_id:
         return "own"
     g = next((g for g in a.gifts if g.receiver == snap.user_id and g.live(now_ms)), None)
@@ -192,17 +206,20 @@ def decide(
     pinned = serving.get(snap.pin_account or "")
     if pinned is not None:
         resv = estimate(pinned, snap)
-        gift = _foreign_gift(pinned, snap, now_ms) if pinned.group_id != snap.group_id else None
-        may = (
-            q.gift_may(pinned, gift, snap.user_id, resv, now_ms)  # another group's account: only within the gift
-            if gift is not None
-            else q.pinned_may(pinned, snap.user_id, resv, now_ms)
-        )
+        shared = pinned.shared_all
+        gift = _foreign_gift(pinned, snap, now_ms) if pinned.group_id != snap.group_id and not shared else None
+        if shared:  # a shared provider stays only within the group's cap (re-checked by the reserve, not sticky)
+            may = q.shared_may(pinned, snap.group_id, resv, now_ms)
+        elif gift is not None:  # another group's account: only within the gift
+            may = q.gift_may(pinned, gift, snap.user_id, resv, now_ms)
+        else:
+            may = q.pinned_may(pinned, snap.user_id, resv, now_ms)
         if trace is not None:
             trace.append({"item": "pin", "account_id": pinned.account_id, "ok": bool(may), "reason": "pinned"})
         if pinned.deployment_id not in excluded and may:
             # a foreign gift pin is not sticky: the reserve re-checks it as a gift (`_still_ok`)
-            d.choice = Choice(pinned, _lane_for_pinned(pinned, snap, now_ms), resv, sticky=gift is None)
+            sticky = gift is None and not shared
+            d.choice = Choice(pinned, _lane_for_pinned(pinned, snap, now_ms), resv, sticky=sticky)
             return d
         family = pinned.family
     if snap.pin_account:
@@ -214,6 +231,11 @@ def decide(
     queue = snap.queue or default_queue(snap)
     for item in queue if SPARE in queue else (*queue, SPARE):
         choice = _try_item(item, pool, snap, now_ms, degraded, trace)
+        if choice is not None:
+            d.choice = choice
+            return d
+    if not degraded:
+        choice = _try_shared(pool, snap, now_ms, trace)
         if choice is not None:
             d.choice = choice
             return d
@@ -317,6 +339,33 @@ def _try_item(
                 trace.append(t)
         return pick
     return None
+
+
+def _try_shared(
+    pool: dict[str, q.Account], snap: Snapshot, now_ms: int, trace: list[dict[str, Any]] | None
+) -> Choice | None:
+    """Providers shared with all groups, last (D18): the one with the most room left under the group's cap."""
+    best: tuple[float, str] | None = None
+    pick = None
+    seen: list[dict[str, Any]] = []
+    for a in pool.values():
+        if not a.shared_all:
+            continue
+        resv = estimate(a, snap)
+        ok = q.shared_may(a, snap.group_id, resv, now_ms)
+        if ok:
+            left = a.weekly_budget_usd * a.group_cap_pct / 100 - a.group_spend_7d
+            rank = (-left, a.account_id)
+            if best is None or rank < best:
+                best, pick = rank, Choice(a, q.shared_lane(snap.group_id), resv)
+        reason = "shared" if ok else (q.unroutable_reason(a, now_ms) or "group_cap")
+        seen.append({"item": SHARED, "account_id": a.account_id, "ok": ok, "reason": reason})
+    if trace is not None:
+        for t in seen:
+            if t["ok"]:
+                t["picked"] = pick is not None and t["account_id"] == pick.account.account_id
+            trace.append(t)
+    return pick
 
 
 def _spare_reason(a: q.Account, caller: str, now_ms: int) -> str:

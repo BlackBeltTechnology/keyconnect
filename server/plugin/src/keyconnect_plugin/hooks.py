@@ -528,13 +528,19 @@ class KeyConnectHandler(CustomLogger):
         return True
 
     async def actual_cost(
-        self, account_id: str, request_id: str, usd: float, gift_id: str | None = None, now: int | None = None
+        self,
+        account_id: str,
+        request_id: str,
+        usd: float,
+        gift_id: str | None = None,
+        now: int | None = None,
+        shared_group: str | None = None,
     ) -> bool:
         """The provider reported a settled request's actual cost: it replaces the list price in the rolling spend
         (quota "Dollar gating uses list price in flight"); an `actual_cost` signal lets keyconnect-api update the
         request's `request_events` row. False when nothing changed (no settled spend, or
         already this cost)."""
-        if not await self.ledger.actual_cost(request_id, account_id, gift_id, usd):
+        if not await self.ledger.actual_cost(request_id, account_id, gift_id, usd, shared_group):
             return False
         ts = now if now is not None else await self.now_ms()
         await self._signal(Signal(SignalKind.ACTUAL_COST, account_id, ts, request_id=request_id, cost_actual_usd=usd))
@@ -929,7 +935,17 @@ class KeyConnectHandler(CustomLogger):
             return ev
         spent = cost if actual is None else actual  # list price until the provider reports the actual cost
         await self.ledger.settle(
-            ctx.call_id, a.account_id, ctx.user_id, ctx.model, choice.gift_id, now, pct or 0.0, spent, weighted, cost
+            ctx.call_id,
+            a.account_id,
+            ctx.user_id,
+            ctx.model,
+            choice.gift_id,
+            now,
+            pct or 0.0,
+            spent,
+            weighted,
+            cost,
+            shared_group=choice.shared_group,
         )
         if pct:
             field_name = "own" if choice.lane == "own" else choice.lane if choice.gift_id else f"spare:{ctx.user_id}"

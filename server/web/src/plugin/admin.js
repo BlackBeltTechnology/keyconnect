@@ -50,7 +50,8 @@ export function providerHead(id) {
   };
 }
 
-const SHARED_PROVIDERS = [["deepseek", "DeepSeek"], ["openai", "OpenAI API"], ["mistral", "Mistral"], ["together", "Together AI"]];
+// pay-per-token API-key providers (D18; ids of the shipped definitions, server/api accounts/providers)
+const SHARED_PROVIDERS = [["deepseek", "DeepSeek"], ["openai_api", "OpenAI API"], ["mistral", "Mistral"], ["anthropic_api", "Anthropic API"]];
 const sharedForm = () => modal({ title: "Add a provider shared with all groups", body: html`
   <p class="text-sm">A pay-per-token key the company pays for. Every group can use it after their own accounts and their group's spare tokens, each group up to its cap. Subscription sign-ins (Claude, ChatGPT and the like) can't be shared with all groups: their terms are for one person.</p>
   ${A.sharedErr ? alert({ tone: "danger", body: A.sharedErr }) : ""}

@@ -32,6 +32,7 @@ def model_info(
     token_expires_ms: int | None,
     paused_by: str | None = None,
     label: str | None = None,
+    shared_all: bool = False,
 ) -> dict[str, Any]:
     info: dict[str, Any] = {
         "id": dep_id,
@@ -45,7 +46,9 @@ def model_info(
     }
     if paused_by == "keyconnect":
         info["kc_paused_by"] = "keyconnect"
-    if owner is None:
+    if shared_all:
+        info["kc_shared_all"] = True  # a provider shared with all groups (D18): no owner, no group
+    elif owner is None:
         info["kc_managed"] = True  # a group account (D24), kept alive by the group's admins
     if label is not None:
         info["kc_label"] = label  # the owner's account name, for admins in the LiteLLM UI

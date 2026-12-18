@@ -266,3 +266,6 @@ body:has(.mock-top) .modal-foot { position: sticky; bottom: 0; background: var(-
 [data-theme="dark"] .check[open] > .check-body { background: var(--surface); }
 /* Dark: the folded healthy group is already surface-2, so a hovered row steps up to surface-3. */
 [data-theme="dark"] .checks-ok .check > summary:hover { background: var(--surface-3); }
+
+/* WCAG 2.5.8: a person's name opens their drawer; at least 24px tall (built-plugin score, task 8.4) */
+.link-name { display: inline-flex; align-items: center; min-height: 24px; }

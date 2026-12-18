@@ -19,6 +19,7 @@ RESERVATION_TTL_MS = 600_000  # 10 min after the last heartbeat
 HEARTBEAT_EVERY_S = 120
 PIN_TTL_MS = 3_600_000
 NO_GIFT = "-"  # gift id placeholder for the gift_spend key when the hold is not on a gift lane
+NO_GROUP = "-"  # group id placeholder for the shared_spend key when the hold is not on a `shared:` lane
 
 
 class RoomTaken(Exception):
@@ -100,19 +101,28 @@ class Ledger:
         cost_usd: float,
         weighted_tokens: float,
         list_usd: float,
+        shared_group: str | None = None,
     ) -> bool:
+        """`shared_group`: the hold was on lane `shared:<group>` of a provider shared with all groups (D18)."""
         ks = [
             *self._resv_keys(request_id, account_id),
             keys.inflight(account_id=account_id),
             keys.spend(account_id=account_id),
             keys.gift_spend(gift_id=gift_id or NO_GIFT),
             keys.cost_history(user_id=user_id, model=model),
+            keys.shared_spend(account_id=account_id, group_id=shared_group or NO_GROUP),
         ]
         args = [request_id, now_ms, _num(cost_pct), _num(cost_usd), _num(weighted_tokens), _num(list_usd)]
         return bool(await self._run("kc_settle", ks, args))
 
-    async def actual_cost(self, request_id: str, account_id: str, gift_id: str | None, usd: float) -> bool:
-        ks = [keys.spend(account_id=account_id), keys.gift_spend(gift_id=gift_id or NO_GIFT)]
+    async def actual_cost(
+        self, request_id: str, account_id: str, gift_id: str | None, usd: float, shared_group: str | None = None
+    ) -> bool:
+        ks = [
+            keys.spend(account_id=account_id),
+            keys.gift_spend(gift_id=gift_id or NO_GIFT),
+            keys.shared_spend(account_id=account_id, group_id=shared_group or NO_GROUP),
+        ]
         return bool(await self._run("kc_actual_cost", ks, [request_id, _num(usd)]))
 
     async def reap(self, now_ms: int, limit: int = 500) -> int:
