@@ -99,6 +99,17 @@ impl Api {
         }
     }
 
+    /// The server refused `rejected` with 401: a renewed token, or `SignedOut` when Keycloak says the session is gone.
+    pub async fn renew(&self, rejected: &str) -> Result<String, ApiError> {
+        if self.must_update() {
+            return Err(ApiError::MustUpdate);
+        }
+        match &self.tokens {
+            Some(t) => t.renew(rejected).await,
+            None => Err(ApiError::SignedOut),
+        }
+    }
+
     /// Generic `/api/app/*` call for the bundled view (same headers and errors as the generated methods).
     pub async fn proxy(
         &self,
@@ -127,34 +138,54 @@ impl Api {
         body: Option<&B>,
         auth: bool,
     ) -> Result<T, ApiError> {
-        let mut req = self
-            .http
-            .request(method, format!("{}{path}", self.base))
-            .header(APP_HEADER, crate::app_version());
-        if auth {
-            req = req.bearer_auth(self.bearer().await?);
-        }
-        if !query.is_empty() {
-            req = req.query(query);
-        }
-        if let Some(b) = body {
-            req = req.json(b);
-        }
-        let resp = req
-            .send()
-            .await
-            .map_err(|e| ApiError::Network(e.to_string()))?;
-        let status = resp.status().as_u16();
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| ApiError::Network(e.to_string()))?;
+        let mut token = if auth {
+            Some(self.bearer().await?)
+        } else {
+            None
+        };
+        let mut renewed = false;
+        let (status, bytes) = loop {
+            let mut req = self
+                .http
+                .request(method.clone(), format!("{}{path}", self.base))
+                .header(APP_HEADER, crate::app_version());
+            if let Some(t) = &token {
+                req = req.bearer_auth(t);
+            }
+            if !query.is_empty() {
+                req = req.query(query);
+            }
+            if let Some(b) = body {
+                req = req.json(b);
+            }
+            let resp = req
+                .send()
+                .await
+                .map_err(|e| ApiError::Network(e.to_string()))?;
+            let status = resp.status().as_u16();
+            let bytes = resp
+                .bytes()
+                .await
+                .map_err(|e| ApiError::Network(e.to_string()))?;
+            match (status, &token) {
+                (401, Some(t)) if !renewed => {
+                    // A 401 is not a sign-out: Keycloak decides (`SignedOut` only on `invalid_grant`), then the
+                    // request is repeated once with the new token (never-sign-users-out D2).
+                    token = Some(self.renew(t).await?);
+                    renewed = true;
+                }
+                _ => break (status, bytes),
+            }
+        };
         match status {
             426 if auth => {
                 self.set_must_update();
                 Err(ApiError::MustUpdate)
             }
-            401 if auth => Err(ApiError::SignedOut),
+            // Still 401 with a token Keycloak just renewed: transient (clock gap, new signing key), not a sign-out.
+            401 if auth => Err(ApiError::Network(
+                "server refused a freshly renewed session token".into(),
+            )),
             200..=299 => {
                 let bytes: &[u8] = if bytes.is_empty() { b"null" } else { &bytes };
                 serde_json::from_slice(bytes).map_err(|e| ApiError::Decode(e.to_string()))
