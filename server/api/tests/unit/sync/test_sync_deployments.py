@@ -208,29 +208,35 @@ async def test_pause_batch_is_one_owner_notification_and_per_account_state_event
     assert set(note.payload["account_ids"]) == {str(i) for i in ids} and note.payload["text"]
 
 
-async def test_two_of_ten_vanish_are_admin_deletes_and_failed_creation_is_retried(
+async def test_two_of_ten_vanish_are_recreated_paused_by_an_admin_and_failed_creation_is_retried(
     sync, sessions, ring, world, fake_litellm, redis, gone
 ):
-    """X137 L1 half (5.79): (a) 2 of 10 (20 %) -> removed by admin, no alert; (b) /model/new 500 -> recreated."""
+    """X137 L1 half (5.79), never-sign-users-out D7: (a) 2 of 10 (20 %) missing after an ok write -> recreated and
+    paused by an admin, never removed: login kept, gifts not ended, no alert; (b) /model/new 500 -> recreated."""
     ids = [await world(n=i) for i in range(10)]
     failed = await world(n=10, fail=True)
     for aid in ids[:2]:
         del fake_litellm.models[acc_dep.deployment_id(str(aid))]
     report = await _run(sync, sessions, ring)
-    assert sorted(report.removed) == sorted(str(a) for a in ids[:2])
-    assert report.recreated == [str(failed)]
+    assert sorted(report.paused) == sorted(str(a) for a in ids[:2])
+    assert sorted(report.recreated) == sorted([str(failed), *(str(a) for a in ids[:2])])
     assert acc_dep.deployment_id(str(failed)) in fake_litellm.models
     for aid in ids[:2]:
         a = await _acc(sessions, aid)
-        assert (a.status, a.admin_removed) == ("removed", True)
-        assert await redis.hget(keys.account(account_id=str(aid)), "status") == "removed"
-    assert sorted(g[0] for g in gone) == sorted(ids[:2])
+        assert (a.status, a.admin_disabled, a.paused_by, a.admin_removed) == ("paused", True, "admin", False)
+        assert await redis.hget(keys.account(account_id=str(aid)), "status") == "paused"
+        assert _info(fake_litellm, aid)["kc_status"] == "paused"
+        async with sessions() as s:
+            assert await s.get(AccountCredential, aid) is not None  # the login stays
+    assert gone == []
+    assert len(await _audits(sessions, "account.admin_delete_paused")) == 2
     assert await _alerts(sessions) == []
-    assert not (await _acc(sessions, failed)).admin_removed
-    # X135 (5.77): a removed account is never recreated
+    # later passes keep them paused (never re-enabled, never removed)
     await _run(sync, sessions, ring)
-    await _run(sync, sessions, ring)
-    assert all(acc_dep.deployment_id(str(a)) not in fake_litellm.models for a in ids[:2])
+    for aid in ids[:2]:
+        a = await _acc(sessions, aid)
+        assert (a.status, a.admin_disabled) == ("paused", True)
+        assert _info(fake_litellm, aid)["kc_status"] == "paused"
 
 
 async def test_three_of_ten_vanish_are_recreated_with_an_alert(sync, sessions, ring, world, fake_litellm, gone):
@@ -238,7 +244,7 @@ async def test_three_of_ten_vanish_are_recreated_with_an_alert(sync, sessions, r
     for aid in ids[:3]:
         del fake_litellm.models[acc_dep.deployment_id(str(aid))]
     report = await _run(sync, sessions, ring)
-    assert report.removed == [] and gone == []
+    assert report.paused == [] and gone == []
     assert sorted(report.recreated) == sorted(str(a) for a in ids[:3])
     assert await _alerts(sessions) == ["deployments_vanished"]
     body = fake_litellm.models[acc_dep.deployment_id(str(ids[0]))]
@@ -286,7 +292,7 @@ async def test_reconcile_skips_an_account_another_transaction_holds(sync, sessio
         await lock.execute(select(Account).where(Account.id == held).with_for_update())
         report = await asyncio.wait_for(_run(sync, sessions, ring), timeout=10)
     assert report.restored == [str(other)]
-    assert report.removed == [] and report.recreated == [] and report.foreign == []
+    assert report.paused == [] and report.recreated == [] and report.foreign == []
     assert (await _acc(sessions, held)).status == "active"
 
 
@@ -310,6 +316,6 @@ async def test_account_committed_while_the_list_is_fetched_is_not_removed(sync, 
 
     sync.ll.list_models = listed_before_the_deployment_existed
     report = await _run(sync, sessions, ring)
-    assert report.removed == [] and report.recreated == []
+    assert report.paused == [] and report.recreated == []
     a = await _acc(sessions, aid)
     assert a.status == "active" and a.admin_removed is False
