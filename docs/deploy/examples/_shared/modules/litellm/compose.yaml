@@ -4,6 +4,11 @@ services:
     image: ${KEYCONNECT_REGISTRY:?}/keyconnect-litellm:${KEYCONNECT_IMAGE_TAG:-${KEYCONNECT_VERSION:?}}
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?}
+      # KeyConnect plugin (group-admins-and-admin-plugin D7, D8, D14): claim key, plugin URL, first visit opens it
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?}
+      KC_PLUGIN_URL: ${KC_LITELLM_ADMIN_ORIGIN:?}/kc-plugin
+      ROOT_REDIRECT_URL: /kc-plugin/start
+      DOCS_URL: /docs
       LITELLM_DATABASE_URL: ${LITELLM_DATABASE_URL:?}
       DATABASE_URL: ${LITELLM_DATABASE_URL:?}
       REDIS_HOST: ${REDIS_HOST:?}

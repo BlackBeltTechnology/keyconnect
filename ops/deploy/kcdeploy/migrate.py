@@ -216,6 +216,10 @@ def migrate(old_env: pathlib.Path | str, target: pathlib.Path | str) -> pathlib.
     setup.write_text(head + "\n[settings]\n" + note + lines)
     env = target / "single-host/.env"
     kept = [f"{k}={_env_quote(k, v)}\n" for k, v in old.items() if k not in TRANSLATED and k not in KEPT_AS_SETTINGS]
+    if not old.get("LITELLM_SALT_KEY") and old.get("LITELLM_MASTER_KEY"):
+        # LiteLLM encrypted the stored deployments with its master key (its fallback without a salt key): the salt
+        # key must stay that value, or the stored models can no longer be read (group-admins-and-admin-plugin)
+        kept.append(f"LITELLM_SALT_KEY={_env_quote('LITELLM_SALT_KEY', old['LITELLM_MASTER_KEY'])}\n")
     # created owner-only (never briefly readable), then filled
     fd = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
