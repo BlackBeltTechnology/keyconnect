@@ -19,6 +19,8 @@ STRATEGIES: dict[str, tuple[dict[str, Any], ...]] = {
     "expiring": routing.DEFAULT_SPARE_ORDER,
     "room": ({"key": "headroom", "dir": "desc"}, {"key": "reset", "dir": "asc"}),
 }
+# other stored orders that read as a strategy: the rollback order of design D6 is "Most room left first"
+ALIASES: dict[str, tuple[tuple[dict[str, Any], ...], ...]] = {"room": (({"key": "headroom", "dir": "desc"},),)}
 STRATEGY_LABELS = {"expiring": "Expiring tokens first", "room": "Most room left first"}
 KEY_LABELS = {
     "reset": "Resets first",
@@ -45,7 +47,14 @@ def parts(order: Sequence[dict[str, Any]] | None) -> Parts:
     if order and order[0].get("key") == "owner":
         pinned, order = tuple(order[0].get("rank") or ()), order[1:]
     rest = tuple(order)
-    strategy = next((sid for sid, keys in STRATEGIES.items() if list(keys) == list(rest)), "custom")
+    strategy = next(
+        (
+            sid
+            for sid, keys in STRATEGIES.items()
+            if list(keys) == list(rest) or any(list(a) == list(rest) for a in ALIASES.get(sid, ()))
+        ),
+        "custom",
+    )
     return Parts(pinned, rest, strategy)
 
 
