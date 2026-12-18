@@ -86,7 +86,7 @@ user = _spec(
     "api (WP-sync)",
     "strategy, hooks, api",
     True,
-    "group_id ('' unless exactly one group), group_state one|none|many, enabled 0|1, is_admin 0|1.",
+    "group_id (home group, '' without one), group_state one|none, enabled 0|1 (0 = suspended), is_admin 0|1.",
 )
 group_members = _spec(
     "group_members",

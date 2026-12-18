@@ -46,6 +46,7 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Account, Device, RequestEventRow, RequestRollup, RequestRollupHist, User, WebSession
+from ..identity import store as identity_store
 from .buckets import Window, iso
 
 T = RequestEventRow.__table__.c
@@ -570,11 +571,12 @@ async def reliability(
 
 
 def _members(scope: Scope) -> list[ColumnElement[bool]]:
-    """Current members of the scope's group(s): enabled users whose one group (identity store) is in scope."""
+    """Current members of the scope's group(s): active users whose home group (membership records) is in scope."""
     if scope.empty:
         return [false()]
-    group = User.group_id == scope.group_id if scope.group_id else User.group_id.is_not(None)
-    return [User.enabled.is_(True), User.group_state == "one", group]
+    home = identity_store.home_of()
+    group = home == scope.group_id if scope.group_id else home.is_not(None)
+    return [User.status == "active", group]
 
 
 async def people(s: AsyncSession, scope: Scope, w: Window) -> dict[str, Any]:

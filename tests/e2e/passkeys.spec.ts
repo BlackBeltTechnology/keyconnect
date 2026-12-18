@@ -10,6 +10,7 @@ import type { CDPSession, Page } from "@playwright/test";
 import { expect, expectAccessible, resetSigninLimit, skipPasskeyOffer, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
 import { admin, type Api, totp } from "./keycloak-admin";
+import { place } from "./membership";
 
 const BASE = process.env.KC_BASE_URL ?? `http://localhost:${process.env.KEYCONNECT_HTTP_PORT ?? 8480}`;
 const ISSUER = `${BASE}/auth/realms/${REALM}`;
@@ -47,8 +48,7 @@ async function newMember(api: Api): Promise<User> {
     credentials: [{ type: "password", value: user.password, temporary: false }],
   });
   expect(made.status).toBe(201);
-  const [g] = await (await api("GET", `/${REALM}/groups?exact=true&search=${GROUP}`)).json();
-  expect((await api("PUT", `/${REALM}/users/${made.headers.get("location")!.split("/").pop()}/groups/${g.id}`)).status).toBe(204);
+  place(made.headers.get("location")!.split("/").pop()!, GROUP);
   return user;
 }
 

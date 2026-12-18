@@ -10,6 +10,7 @@ import time
 import uuid
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from kcfixtures import KcWorld
@@ -125,8 +126,8 @@ def test_queue_picks_first_serving_item(kc, fake):
 
 
 def move(keycloak: httpx.Client, person, to_group: str) -> None:
-    keycloak.delete(f"/users/{person.id}/groups/{person.group}").raise_for_status()
-    keycloak.put(f"/users/{person.id}/groups/{to_group}").raise_for_status()
+    members.leave(person.id, person.group)
+    members.join(person.id, to_group)
 
 
 def ask_status(account_id: str) -> list[str]:

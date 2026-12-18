@@ -8,6 +8,7 @@ their user row (history) stays. People is read with `kpi.queries.people` inside 
 import json
 
 import httpx
+import kcmembership as members
 import pytest
 from kcstack import wait_until
 from test_sync_events import admin_client, full_sync, new_group, new_user
@@ -36,7 +37,8 @@ async def main():
             "people": {
                 p["person"]["user_id"]: [p["person"]["name"], p["requests"], p["signed_in"]] for p in body["people"]
             },
-            "user": None if u is None else [u.email, u.group_id], "memberships": groups, "keys": keys,
+            "user": None if u is None else [u.email, await store.home_group(s, uid)], "memberships": groups,
+            "keys": keys,
         }))
 asyncio.run(main())
 """
@@ -53,25 +55,25 @@ def read(gid: str, uid: str, op: str = "read") -> dict:
 
 def test_never_signed_in_member_listed_and_removed(kcadm):
     gid, uid = new_group(kcadm, "team"), new_user(kcadm, "bob")
-    kcadm.put(f"/users/{uid}/groups/{gid}").raise_for_status()
+    members.join(uid, gid)
     assert wait_until(lambda: uid in read(gid, uid)["people"], timeout=15)
     facts = read(gid, uid)
     name = kcadm.get(f"/users/{uid}").json()["username"]
     assert facts["people"][uid] == ["bob Test", 0, False]
-    assert facts["user"] == [f"{name}@sync.invalid", gid] and facts["memberships"] == [gid]
+    assert facts["user"] == [f"{name}@example.com", gid] and facts["memberships"] == [gid]
     assert facts["keys"] == 0  # mirrored only: no key, nothing in LiteLLM
 
-    kcadm.delete(f"/users/{uid}/groups/{gid}").raise_for_status()
+    members.leave(uid, gid)
     assert wait_until(lambda: uid not in read(gid, uid)["people"], timeout=15)
     facts = read(gid, uid)
-    assert facts["user"] == [f"{name}@sync.invalid", None] and facts["memberships"] == []
+    assert facts["user"] == [f"{name}@example.com", None] and facts["memberships"] == []
 
 
-def test_backstop_sync_mirrors_member_the_events_missed(kcadm):
+def test_member_record_survives_without_any_sync(kcadm):
+    """People lists every member from KeyConnect's records (no Keycloak sync exists to miss anything): the member
+    is listed right after the change and after a reconcile pass."""
     gid, uid = new_group(kcadm, "team"), new_user(kcadm, "cy")
-    kcadm.put(f"/users/{uid}/groups/{gid}").raise_for_status()
-    assert wait_until(lambda: uid in read(gid, uid)["people"], timeout=15)
-    read(gid, uid, "forget")
-    assert uid not in read(gid, uid)["people"]
+    members.join(uid, gid)
+    assert read(gid, uid)["people"][uid] == ["cy Test", 0, False]
     full_sync()
     assert read(gid, uid)["people"][uid] == ["cy Test", 0, False]

@@ -23,8 +23,8 @@ class Me(BaseModel):
     user_id: str
     name: str
     email: str | None
-    group: Group | None  # None: no group, or 2+ groups (`group_state`)
-    group_state: str  # one|none|many
+    group: Group | None  # the home group; None without one ("You need an invite")
+    group_state: str  # one (home group) | none
     is_admin: bool  # adds the "All groups" metrics scope; nothing else
     csrf_token: str  # send as `X-CSRF-Token` on POST/PUT/PATCH/DELETE
     open_asks: int  # "Answer in the desktop app"

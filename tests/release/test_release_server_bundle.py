@@ -147,7 +147,8 @@ def test_migrate_from_the_bundle_plans_this_release(extracted, tmp_path):
     old.mkdir()
     secrets = (ROOT / "docs/deploy/examples/single-host/.env.example").read_text().replace("CHANGE-ME", "x")
     (old / ".env").write_text("COMPOSE_FILE=compose.yaml:compose.prod.yaml\nKEYCONNECT_VERSION=0.8.0\n"
-                              "KEYCONNECT_DOMAIN=kc.example.org\n" + secrets)  # fmt: skip
+                              "KEYCONNECT_DOMAIN=kc.example.org\nKEYCLOAK_SMTP_HOST=smtp.example.org\n"
+                              "KEYCLOAK_SMTP_FROM=keyconnect@example.org\n" + secrets)  # fmt: skip
     env = {**os.environ, "KEYCONNECT_PYTHON": python()}
     r = subprocess.run([str(extracted / "deploy.sh"), "migrate", str(old / ".env"), str(tmp_path / "setup")],
                        capture_output=True, text=True, check=False, env=env)  # fmt: skip

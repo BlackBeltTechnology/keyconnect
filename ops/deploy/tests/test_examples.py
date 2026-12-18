@@ -98,10 +98,11 @@ def test_shared_modules_load_and_hooks_are_executable():
 
 
 def test_engine_reads_late_slots_of_the_examples():
-    """keyconnect-api <-> litellm and keycloak -> keyconnect-api are late references, not cycles."""
+    """keyconnect-api <-> litellm is a late reference, not a cycle (keycloak no longer calls keyconnect-api:
+    keyconnect-owns-membership removed the event listener)."""
     text = (EXAMPLES / "_shared/modules/keyconnect-api/module.toml").read_text()
     assert "${late:litellm.url}" in text
-    assert "${late:api.url}" in (EXAMPLES / "_shared/modules/keycloak/module.toml").read_text()
+    assert "${late:api.url}" not in (EXAMPLES / "_shared/modules/keycloak/module.toml").read_text()
     assert resolve.TEMPLATE.pattern.count("late:") == 1
 
 
@@ -262,3 +263,15 @@ def test_compose_exports_are_private(tmp_path):
     assert r.returncode == 0, r.stderr
     assert stat.S_IMODE(out.stat().st_mode) == 0o700
     assert stat.S_IMODE((out / "m.json").stat().st_mode) == 0o600
+
+
+def test_first_admin_email_unset_warns_and_smtp_unset_refuses(tmp_path, capsys, monkeypatch):
+    """keyconnect-owns-membership 2.2 (D3, D4): `check`/`plan` warn without KEYCONNECT_FIRST_ADMIN_EMAIL (nobody can
+    become the first realm admin) and refuse without an SMTP server (sign-up needs email verification), naming it."""
+    setup = copied(EXAMPLES / "single-host", tmp_path)
+    monkeypatch.setenv("KEYCONNECT_FIRST_ADMIN_EMAIL", "")  # set but empty overrides the setup
+    assert cli.main(["plan", str(setup)]) == 0
+    assert "warning: KEYCONNECT_FIRST_ADMIN_EMAIL is not set" in capsys.readouterr().out
+    monkeypatch.setenv("KEYCLOAK_SMTP_HOST", "")
+    assert cli.main(["plan", str(setup)]) != 0
+    assert "KEYCLOAK_SMTP_HOST" in capsys.readouterr().err

@@ -50,13 +50,13 @@ test("5.59 F103 admin without a group: me -> All groups -> group -> me; final st
   expect(await text()).toBe(first);
 });
 
-test("5.67 F316 admin in two groups: All groups renders data, My group says needs exactly one group", async ({ page }) => {
-  await mockApi(page, { me: { is_admin: true, group: null, group_state: "many" } });
+test("5.67 F316 admin without a home group: All groups renders data, My group shows the invite notice", async ({ page }) => {
+  await mockApi(page, { me: { is_admin: true, group: null, group_state: "none" } });
   await page.goto("/metrics");
   await scopes(page).filter({ hasText: "All groups" }).click();
   await expect(page.locator("main")).toContainText("1,906");
   await scopes(page).filter({ hasText: "My group" }).click();
-  await expect(page.getByText("Your account needs exactly one group")).toBeVisible();
+  await expect(page.getByText("You need an invite to join KeyConnect")).toBeVisible();
   await expect(page.locator("main")).not.toContainText("1,906");
 });
 

@@ -127,3 +127,18 @@ test("Add a passkey: account menu link starts Keycloak's passkey registration an
   expect(link.getAttribute("href")).toBe("/api/web/auth/passkey?return_to=%2Fapi-access");
   expect(link.className).toContain("btn");
 });
+
+// keyconnect-owns-membership: membership "No group, no data" and "Suspension"
+test("signed in without a home group: the invite notice and no data", async () => {
+  await open("/metrics", { me: { is_admin: false, group: null, group_state: "none" } });
+  expect(text()).toContain("You need an invite to join KeyConnect");
+  expect(text()).toContain("Ask a group admin for an invite link.");
+  expect(text()).not.toContain("1,906");
+});
+
+test("suspended: Your access is suspended and no data", async () => {
+  const suspended = () => ({ status: 403, body: { error: { type: "keyconnect_suspended", message: "Your access is suspended", code: 403 } } });
+  await open("/metrics", { me: suspended, overview: suspended });
+  expect(text()).toContain("Your access is suspended");
+  expect(text()).not.toContain("1,906");
+});

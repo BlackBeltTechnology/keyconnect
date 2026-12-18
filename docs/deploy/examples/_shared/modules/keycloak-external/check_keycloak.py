@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check of an external Keycloak (modular-server-deployment 8.1), run by hooks/preflight in a container on the
-setup's network: it must serve under /auth, have the `keyconnect-events` event listener (KeyConnect's SPI jar)
-and the `keyconnect` login theme. Each failure names what to install. Reads the server info with a master-realm
+setup's network: it must serve under /auth and have the `keyconnect` login theme (no event listener since
+keyconnect-owns-membership: KeyConnect reads nothing but sign-in from Keycloak). Each failure names what to install. Reads the server info with a master-realm
 admin. Standard library only."""
 
 import json
@@ -43,15 +43,9 @@ try:
     info = get(f"{base}/admin/serverinfo", {"Authorization": f"Bearer {token}"})
 except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
     sys.exit(f"cannot read Keycloak's server info as KC_BOOTSTRAP_ADMIN_USERNAME (a master-realm admin): {e}")
-listeners = info.get("providers", {}).get("eventsListener", {}).get("providers", {})
-if "keyconnect-events" not in listeners:
-    problems.append(
-        "event listener keyconnect-events missing: install keyconnect-events.jar in providers/"
-        " (from the keyconnect-keycloak image)"
-    )
 themes = {t.get("name") for t in info.get("themes", {}).get("login", [])}
 if "keyconnect" not in themes:
     problems.append("login theme keyconnect missing: install it in themes/ (from the keyconnect-keycloak image)")
 if problems:
     sys.exit("external Keycloak: " + "; ".join(problems))
-print(f"external Keycloak at {base}: listener and theme present")
+print(f"external Keycloak at {base}: theme present")

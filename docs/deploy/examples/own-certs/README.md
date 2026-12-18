@@ -10,8 +10,8 @@ flowchart LR
   edge --> api[keyconnect-api] & litellm[litellm] & keycloak[keycloak]
 ```
 
-1. Put your certificate and key in `certs/` (see `certs/README.md`): the certificate names the main host,
-   `gateway.<host>` and `kcadmin.<host>`.
+1. Put your certificate and key in `certs/` (see `certs/README.md`): the certificate names the main host and
+   `gateway.<host>`.
 2. Fill `.env` from `.env.example`, set `KEYCONNECT_PUBLIC_URL`.
 3. `deploy.sh up setup.toml`. Renewing: replace the files, then `deploy.sh up setup.toml` again.
 

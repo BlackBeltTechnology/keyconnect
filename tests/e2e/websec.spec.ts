@@ -8,6 +8,7 @@ import type { Browser, Page } from "@playwright/test";
 import { expect, resetSigninLimit, signInAs, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
 import { PAGES } from "./web-api";
+import { place } from "./membership";
 
 const BASE = process.env.KC_BASE_URL ?? `http://localhost:${process.env.KEYCONNECT_HTTP_PORT ?? 8480}`;
 const KC = process.env.KC_KEYCLOAK_ADMIN_URL ?? "http://127.0.0.1:18081/auth";
@@ -40,8 +41,7 @@ async function newUser(): Promise<User> {
   });
   expect(made.status).toBe(201);
   const uid = made.headers.get("location")!.split("/").pop();
-  const [g] = await (await fetch(`${base}/groups?exact=true&search=${GROUP}`, { headers: h })).json();
-  expect((await fetch(`${base}/users/${uid}/groups/${g.id}`, { method: "PUT", headers: h })).status).toBe(204);
+  place(uid!, GROUP);
   return user;
 }
 

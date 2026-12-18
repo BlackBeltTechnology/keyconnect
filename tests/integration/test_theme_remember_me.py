@@ -7,6 +7,7 @@ import re
 import uuid
 from urllib.parse import urlencode
 
+import kcmembership as members
 import pytest
 from kcstack import PROXY
 from test_web_session import reset_signin_limit
@@ -32,7 +33,7 @@ def ana(admin, group) -> dict:  # noqa: F811
     )
     r.raise_for_status()
     uid = r.headers["Location"].rsplit("/", 1)[1]
-    admin.put(f"/users/{uid}/groups/{group[0]}").raise_for_status()
+    members.join(uid, group[0])
     return {"username": name, "password": password}
 
 

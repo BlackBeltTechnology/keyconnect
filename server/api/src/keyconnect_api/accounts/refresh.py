@@ -21,7 +21,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db.models import Account, AccountCredential, PendingRefresh, User
+from ..db.models import Account, AccountCredential, Membership, PendingRefresh, User
 from ..identity import tenancy
 from ..litellm_admin.client import LiteLLMError
 from . import definitions, deployments, oauth, schedule, store
@@ -131,7 +131,11 @@ async def notify_status(session: AsyncSession, a: Account, **extra: Any) -> None
     payload = {"account_id": str(a.id), "status": a.status, **extra}
     members = [a.owner_id]
     if a.group_id:
-        q = select(User.id).where(User.group_id == a.group_id, User.id != a.owner_id).order_by(User.id)
+        q = (
+            select(Membership.user_id)
+            .where(Membership.group_id == a.group_id, Membership.kind == "home", Membership.user_id != a.owner_id)
+            .order_by(Membership.user_id)
+        )
         members += list((await session.execute(q)).scalars())
     for uid in members:
         await tenancy.notify(session, uid, AppEventType.ACCOUNT_CHANGED, payload)

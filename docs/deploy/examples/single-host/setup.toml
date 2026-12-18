@@ -19,6 +19,9 @@ modules = [
 ]
 
 [settings]
-KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"   # your domain; gateway.<it> and kcadmin.<it> resolve here too
+KEYCONNECT_FIRST_ADMIN_EMAIL = "admin@example.com"         # first verified sign-in with it becomes realm admin
+KEYCLOAK_SMTP_HOST = "smtp.example.com"                     # mail for sign-up email verification (required)
+KEYCLOAK_SMTP_FROM = "keyconnect@example.com"
+KEYCONNECT_PUBLIC_URL = "https://keyconnect.example.com"   # your domain; gateway.<it> resolves here too
 KEYCONNECT_COMPOSE_PROJECT = "keyconnect"                   # volume names: keyconnect_pgdata, ... (as the 0.x stack)
 KEYCONNECT_VERSION = "0.4.0"                                # the release you run (set-version.py stamps it)
