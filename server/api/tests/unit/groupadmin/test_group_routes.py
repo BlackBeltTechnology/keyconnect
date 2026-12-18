@@ -401,3 +401,13 @@ async def test_preview_validates_with_the_shared_order_check(client, ga):
     body = {"user_id": "ben", "model": "anthropic/claude-sonnet-4-5", "spareOrder": [{"key": "reset", "dir": "up"}]}
     r = await client.post("/api/web/group/preview", json=body, headers=h)
     assert r.status_code == 400 and "needs dir asc or desc" in r.json()["error"]["message"]
+
+
+async def test_refused_rows_are_capped_per_user(client, ga, db):
+    """Security review 3.3: a member hammering group-admin routes gets 403 every time, but at most 30 refused rows an
+    hour reach the audit log (no audit flooding)."""
+    h = ga.as_user("bob")
+    for _ in range(35):
+        assert (await client.get("/api/web/group/members", headers=h)).status_code == 403
+    refused = [a for a in await _audit(db) if (a.after or {}).get("outcome") == "refused" and a.actor == "bob"]
+    assert len(refused) == 30

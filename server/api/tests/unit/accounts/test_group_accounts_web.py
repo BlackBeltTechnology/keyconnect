@@ -243,3 +243,16 @@ async def test_write_rate_limit(api, monkeypatch):
     await api.patch(f"/api/web/group/accounts/{aid}", json={"label": "B"})
     await api.delete(f"/api/web/group/accounts/{aid}")
     assert seen == ["ga_write", "ga_write", "ga_write"]
+
+
+def test_login_links_are_https_only():
+    """Security review 3.3: the page renders these as links, so only https addresses leave the server."""
+    from keyconnect_api.routes.web import groupaccounts as routes
+
+    lid = uuid.uuid4()
+    bad = logins.Started(lid, "device", None, None, None, "javascript:alert(1)", "ABCD-EFGH", 5, 900)
+    assert routes._login(bad).verification_uri is None and routes._login(bad).user_code == "ABCD-EFGH"
+    bad = logins.Started(lid, "browser", "http://claude.ai/oauth/authorize?x=1")
+    assert routes._login(bad).authorize_url is None
+    ok = logins.Started(lid, "browser", "https://claude.ai/oauth/authorize?x=1")
+    assert routes._login(ok).authorize_url == "https://claude.ai/oauth/authorize?x=1"

@@ -136,12 +136,17 @@ async def _definition(provider_id: str) -> Definition:
     return d
 
 
+def _https(url: str | None) -> str | None:
+    """The page renders these as links: only https addresses (never `javascript:` or plain http) leave the server."""
+    return url if url and url.lower().startswith("https://") else None
+
+
 def _login(st: logins.Started) -> GroupLogin:
     return GroupLogin(
         login_id=st.login_id,
         kind="device" if st.kind == "device" else "paste",
-        authorize_url=st.authorize_url,
-        verification_uri=st.verification_uri,
+        authorize_url=_https(st.authorize_url),
+        verification_uri=_https(st.verification_uri),
         user_code=st.user_code,
         interval_s=st.interval_s,
         expires_in_s=st.expires_in_s,
