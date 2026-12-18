@@ -539,6 +539,9 @@ test.describe("People", () => {
     await openPerson(page, "u-ana");
     const tags = page.locator('[data-tagset="role"] .tag');
     await expect(page.locator('.pd-rows input[type="checkbox"]')).toHaveCount(0);
+    // both + buttons carry their text (sign-off fix): "Add group" and "Add role", also next to existing tags
+    await expect(page.locator('[data-action="pdMenu"][data-menu="ask"]')).toHaveText("Add group");
+    await expect(page.locator('[data-action="pdMenu"][data-menu="role"]')).toHaveText("Add role");
     await expect(tags).toHaveText(["Group admin of platform"]);
     await page.getByRole("button", { name: "Add role" }).click();
     const menu = page.getByRole("menu", { name: "Roles to give" });

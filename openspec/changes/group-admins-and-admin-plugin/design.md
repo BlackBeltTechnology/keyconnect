@@ -706,6 +706,11 @@ settings. A second note: "Short names" and "Prices and limits" sat under the tab
   `route_settings.set|clear`, source "LiteLLM plugin", before/after with timeouts and header names only. Plugin
   writes keep the 60 per minute limit (D26).
 
+**Sign-off (2026-12-18):** the user approved the mock, including headers per route only, reconcile putting the
+KeyConnect-written `litellm_params` back, and store-then-write with reconcile retrying. The same review replaced the
+person drawer's role checkboxes with the "Can also ask in" tag row ("Add group" / "Add role" with text, realm admin
+covers group admin; admin-plugin "Roles and ask-only groups as tag rows").
+
 **Alternatives rejected:** per-model deployments (breaks the wildcard and multiplies writes); all settings in the
 pre-call hook (headers would need plaintext secrets in redis-kc and could reach the wrong host); free-form
 `litellm_params` JSON (no way to keep the guarantees above); paging the table (hides the item a search finds).

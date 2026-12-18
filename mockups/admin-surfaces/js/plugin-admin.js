@@ -97,7 +97,7 @@ function tagSet({ id, pid, label, noun, menuLabel, rm, add, items, options, none
   const open = A.menu === `${pid}:${id}`, data = `data-id="${pid}"`;
   return html`<span class="tagset" role="group" aria-labelledby="${label}" data-tagset="${id}">${!items.length && empty ? html`<span class="text-sm">${empty}</span>` : ""}
     ${items.map((t) => html`<span class="tag">${t.label}${button({ icon: "minus", size: "sm", variant: "ghost", title: `Remove ${t.label}`, action: rm, attrs: `${data} data-v="${t.value}"` })}</span>`)}
-    ${options.length ? html`<span class="ask-add">${button({ icon: "plus", size: "sm", label: items.length ? "" : `Add ${noun}`, title: `Add ${noun}`, action: "pdMenu", attrs: `${data} data-menu="${id}" aria-expanded="${String(open)}" aria-haspopup="menu"` })}
+    ${options.length ? html`<span class="ask-add">${button({ icon: "plus", size: "sm", label: `Add ${noun}`, action: "pdMenu", attrs: `${data} data-menu="${id}" aria-expanded="${String(open)}" aria-haspopup="menu"` })}
       ${open ? html`<span class="ask-menu" role="menu" aria-label="${menuLabel}">${options.map((o) => html`<button type="button" role="menuitem" class="ask-item" data-action="${add}" ${html([data])} data-v="${o.value}">${icon("plus", "icon-sm")}${o.label}</button>`)}</span>` : ""}</span>`
       : items.length ? "" : html`<span class="muted text-sm">${none}</span>`}</span>`;
 }
