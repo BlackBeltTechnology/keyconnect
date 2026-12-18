@@ -22,3 +22,10 @@ Tasks: 6.1, 6.2, 6.9, 6.3, 6.4, 6.8, 6.15, 6.13, 6.5, 6.6, 8.2, 8.4, 8.7, 8.8, 8
 ## Log
 
 - pre-existing failure (not B): ops/deploy test_index_links_every_example (all-external missing in examples README)
+- 6.1, 6.2, 6.9, 6.3, 6.4, 6.8, 6.15, 6.13, 6.5, 6.6, 8.7, 8.8, 8.10, 8.12 done (see tasks.md notes); 8.13 plugin UI
+  part done; 8.4 open only for the visual loop; 8.2 not started (needs migration 0009b and gateway lane work).
+- Plugin backend: `keyconnect_api/plugin/` + `routes/plugin/`; UI: `server/web/src/plugin/` (entry `plugin.html`).
+- Tests: L1 websec `test_plugin_*.py`; L2 `tests/integration/test_plugin_l2.py`; conformance
+  `test_plugin_registration.py`, `test_litellm_write_routes.py`; L3 `plugin-built.config.ts` (no stack) and
+  `plugin-stack.config.ts` (own run; resets to "no group").
+- Flaky under xdist, passes alone (not B): `server/plugin/tests/unit/test_gemini_code_assist.py::test_raw_events_reach_log_post_api_call`.

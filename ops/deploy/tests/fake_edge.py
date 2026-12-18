@@ -1,8 +1,9 @@
 """An in-process fake KeyConnect edge + upstreams for L1 verify tests. Correct by default; `broken` names rules to
 break: forward-management, log-query, skip-gate, open-internal, no-dot-check, no-cap, loose-v1 (`/v1x/responses`
 to LiteLLM), fail-open (admin hosts open while `api_down`, the auth service stopped), error-log-leak (the
-error line of a failed upstream carries the query), plugin-on-main (`/kc-plugin/` served on the main host), gate-gets-only-get (admin writes reach LiteLLM because the gate
-is asked about GET / instead of the real method and path); the event stream check `/api/public/stream-check`
+error line of a failed upstream carries the query), plugin-on-main (`/kc-plugin/` served on the main host),
+gate-gets-only-get (admin writes reach LiteLLM because the gate is asked about GET / instead of the real method and
+path); the event stream check `/api/public/stream-check`
 (a comment every 0.1 s, 4 in all): buffer-stream (all at the end, after 0.8 s), compress-stream (gzip),
 stall-stream (0.8 s pause after 2 comments), no-stream-check (the old API without the route)."""
 
