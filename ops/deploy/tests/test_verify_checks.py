@@ -41,6 +41,7 @@ def test_correct_edge_passes_every_rule():
     [
         ("forward-management", "management-paths", "POST /key/generate"),
         ("log-query", "log-redaction", "kc-canary-"),
+        ("log-join-token", "log-redaction", "/join/"),
         ("skip-gate", "admin-gate", "GET /ui/ (Host gateway.kc.test)"),
         ("open-internal", "internal-paths", "GET /internal/authz"),
         ("no-dot-check", "path-cleaning", "/api/web/./me"),

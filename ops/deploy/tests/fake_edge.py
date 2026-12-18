@@ -1,5 +1,6 @@
 """An in-process fake KeyConnect edge + upstreams for L1 verify tests. Correct by default; `broken` names rules to
-break: forward-management, log-query, skip-gate, open-internal, no-dot-check, no-cap, loose-v1 (`/v1x/responses`
+break: forward-management, log-query, log-join-token (join tokens after `/join/` and `/api/web/invite-links/` kept
+in the access log), skip-gate, open-internal, no-dot-check, no-cap, loose-v1 (`/v1x/responses`
 to LiteLLM), fail-open (admin hosts open while `api_down`, the auth service stopped), error-log-leak (the
 error line of a failed upstream carries the query), gate-gets-only-get (admin writes reach LiteLLM because the gate
 is asked about GET / instead of the real method and path); the event stream check `/api/public/stream-check`
@@ -15,6 +16,7 @@ import time
 MGMT = re.compile(
     r"^/(key|model|team|user|reload|config|global|spend|sso|v3|fallback|onboarding)/|^/(ui|login|v2/login)(/|$)"
 )
+JOIN_TOKEN = re.compile(r"^(/join/|/api/web/invite-links/)[A-Za-z0-9_-]{40,}")
 INFERENCE = {"/v1/responses", "/v1/chat/completions", "/v1/messages"}
 CAP_DEFAULT, CAP_INFERENCE = 1_000_000, 32_000_000
 
@@ -47,6 +49,8 @@ class Edge:
                 self.end_headers()
                 self.wfile.write(body)
                 raw = self.path if "log-query" in edge.broken else self.path.split("?")[0]
+                if "log-join-token" not in edge.broken:
+                    raw = JOIN_TOKEN.sub(r"\1[redacted]", raw)
                 line = f"{self.command} {raw} {status}"
                 if "log-query" in edge.broken:
                     line += " " + str(self.headers.get("Authorization", ""))
