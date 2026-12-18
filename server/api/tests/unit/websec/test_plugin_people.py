@@ -239,3 +239,12 @@ async def test_mail_off_still_adds(db, boss, kc, monkeypatch):
     monkeypatch.setattr(people_mod, "_mail", lambda: off)
     r = await boss.send("POST", "/people", {"name": "Nina", "email": "nina@example.com", "home_group_id": "g-data"})
     assert r.status_code == 200 and r.json()["mailed"] is False
+
+
+async def test_without_the_mail_module_the_person_is_still_added(db, boss, kc, monkeypatch):
+    def missing():
+        raise ModuleNotFoundError("keyconnect_api.mail")
+
+    monkeypatch.setattr(people_mod, "_mail", missing)
+    r = await boss.send("POST", "/people", {"name": "Nina", "email": "nina2@example.com", "home_group_id": "g-data"})
+    assert r.status_code == 200 and r.json()["mailed"] is False
