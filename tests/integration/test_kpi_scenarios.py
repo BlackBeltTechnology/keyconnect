@@ -60,14 +60,18 @@ def new_group(stack):
 
 
 def pg_user(uid: str, gid: str | None, name: str) -> None:
+    """A membership record straight in the tables (no effects): user, and the home group when given."""
     if gid:
-        sql(f"insert into groups (id, name, path) values ('{gid}', '{gid}', '/{gid}') on conflict (id) do nothing")
-    g = f"'{gid}'" if gid else "null"
+        sql(f"insert into groups (id, name) values ('{gid}', '{gid}') on conflict (id) do nothing")
     sql(
-        "insert into users (id, username, display_name, enabled, group_state, group_id, is_admin,"
-        f" notification_prefs) values ('{uid}', '{uid}', '{name}', true, '{'one' if gid else 'none'}', {g}, false,"
-        " '{}') on conflict (id) do nothing"
+        "insert into users (id, username, display_name, status, notification_prefs)"
+        f" values ('{uid}', '{uid}', '{name}', 'active', '{{}}') on conflict (id) do nothing"
     )
+    if gid:
+        sql(
+            f"insert into memberships (user_id, group_id, kind) values ('{uid}', '{gid}', 'home')"
+            " on conflict (user_id, group_id) do nothing"
+        )
 
 
 def pg_account(owner: str, gid: str, label: str, aid: str | None = None, models: list[str] | None = None) -> str:

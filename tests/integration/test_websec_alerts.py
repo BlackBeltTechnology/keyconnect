@@ -127,8 +127,8 @@ def accounts(clean):
     if sql("select count(*) from accounts where status <> 'disconnected'") != ["0"]:
         pytest.skip("stack already has connected accounts")
     sql(
-        "insert into users (id, username, display_name, enabled, group_state, is_admin, notification_prefs)"
-        " values ('u-websec-alert', 'u-websec-alert', 'Alert', true, 'none', false, '{}') on conflict do nothing"
+        "insert into users (id, username, display_name, status, notification_prefs)"
+        " values ('u-websec-alert', 'u-websec-alert', 'Alert', 'active', '{}') on conflict do nothing"
     )
     ids = [str(uuid.uuid4()) for _ in range(10)]
     values = ",".join(

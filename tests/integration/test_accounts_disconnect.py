@@ -23,7 +23,7 @@ from test_websec_bff import user  # noqa: F401  (fixture)
 SEED = """
 import asyncio, sys, uuid, json
 from datetime import UTC, datetime, timedelta
-from keyconnect_api.db.models import Account, Ask, Gift, QueueItem, User
+from keyconnect_api.db.models import Account, Ask, Gift, Membership, QueueItem, User
 from keyconnect_api.identity import store
 async def main():
     aid = uuid.UUID(sys.argv[1])
@@ -32,10 +32,12 @@ async def main():
         tag = uuid.uuid4().hex[:6]
         users = {}
         for n in ("tomas", "priya"):
-            u = User(id=f"l2-{n}-{tag}", username=f"{n}-{tag}", display_name=n.title(), group_state="one",
-                     group_id=a.group_id)
+            u = User(id=f"l2-{n}-{tag}", username=f"{n}-{tag}", display_name=n.title(), notification_prefs={})
             s.add(u)
             users[n] = u.id
+        await s.flush()
+        for uid in users.values():
+            s.add(Membership(user_id=uid, group_id=a.group_id, kind="home"))
         await s.flush()
         g = Gift(group_id=a.group_id, account_id=aid, giver_id=a.owner_id, receiver_id=users["tomas"],
                  amount=15, unit="pct")
