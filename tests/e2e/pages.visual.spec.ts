@@ -31,7 +31,9 @@ async function shot(page: Page, name: string, path: string, o: Overrides, then?:
     await expect(page.locator("main h1, h1").first()).toBeVisible();
     if (then) await then(page);
     await settle(page);
-    await expect(page).toHaveScreenshot(`${name}-${s.name}.png`, { fullPage: true });
+    // dialogs: the dialog itself (a full-page shot of a fixed overlay depends on the scroll position)
+    if (name.startsWith("dialog-")) await expect(page.locator("#overlay-root .modal")).toHaveScreenshot(`${name}-${s.name}.png`);
+    else await expect(page).toHaveScreenshot(`${name}-${s.name}.png`, { fullPage: true });
     await page.unrouteAll({ behavior: "ignoreErrors" });
   }
 }

@@ -6,7 +6,7 @@ import { html } from "../lib/html.js";
 import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, kv, emptyState, errorState, skeletonPanels, copyButton } from "../components/ui.js";
 import { api } from "../api/client.js";
 import { state, render, openOverlay, closeOverlay, refreshOverlay, toast } from "../app.js";
-import { orderEditor, orderActions, orderPreview, orderSentence, parts, KEY_INFO } from "./order-editor.js";
+import { orderEditor, orderActions, orderPreview, orderSentence, parts, same, KEY_INFO } from "./order-editor.js";
 
 const LIFETIME_LABEL = { "1h": "1 hour", "1d": "1 day", "7d": "7 days", "14d": "14 days", "30d": "30 days" };
 const usesLabel = (n) => (n == null ? "No limit" : n === 1 ? "1 person" : `${n} people`);
@@ -299,11 +299,11 @@ async function runPreview() {
   if (my === previewSeq) render();
 }
 
-const dirty = () => JSON.stringify(state.ui.order.order) !== JSON.stringify(state.ui.order.saved);
+const dirty = () => !same(state.ui.order.order, state.ui.order.saved);
 export const orderView = page(() => {
   const o = state.ui.order, { settings, options } = g(), group = groupName();
   if (o.result === null && options.models.length) queueMicrotask(runPreview);
-  const isDefault = JSON.stringify(o.order) === JSON.stringify(settings.default_order);
+  const isDefault = same(o.order, settings.default_order);
   const sub = o.error ? html`<span class="dirty">${icon("alert-circle", "icon-sm")}${o.error}</span>`
     : dirty() ? html`<span class="dirty">${icon("alert-circle", "icon-sm")}Not saved yet. The preview already uses it.</span>`
     : isDefault ? "The default order. Used for the next new conversation." : "Saved. Used for the next new conversation.";

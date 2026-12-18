@@ -186,6 +186,7 @@ test.describe("group admin pages (5.2-5.4)", () => {
     await page.locator("#add-email").fill("new.person@northwind.dev");
     await page.locator('[data-action="ga-lookup"]').click();
     await page.locator('[data-action="ga-send-email"]').click();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Done" })).toBeVisible();
     const done = (await page.getByRole("dialog").getByRole("button", { name: "Done" }).boundingBox())!;
     expect(done.y + done.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   });
