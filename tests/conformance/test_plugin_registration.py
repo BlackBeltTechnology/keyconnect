@@ -19,6 +19,7 @@ def api_env(name: str) -> str:
     slot = PROJECT.rsplit("-s", 1)[-1]
     out = subprocess.run(
         [str(ROOT / "ops/test-stack.sh"), slot, "exec", "-T", "keyconnect-api", "printenv", name],
+        check=False,  # printenv exits 1 for an unset name (asserted below)
         capture_output=True,
         text=True,
         cwd=ROOT,
