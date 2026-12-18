@@ -506,6 +506,12 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
   by"). A group admin's pause sets `paused` with `paused_by: keyconnect` (the reconcile keeps it; a realm admin's
   disable in LiteLLM wins). The admin routes (stream A) call `accounts/groupaccounts.py`; the audit source travels on
   `scope.Actor.source` ("web (group admin)").
+- **Web routes (stream F):** `routes/web/groupaccounts.py` (`/api/web/group/accounts*`, `/api/web/group/providers`,
+  `/api/web/group/logins*`) builds the actor for the home group only (`is_admin=False`); the browser signs in with a
+  device code where the provider has one (`login: device`, or a browser login with a device-code fallback), else the
+  authorize link and the pasted address. A new subscription login needs `terms_confirmed`. The plugin's "group
+  account" option for any group is not built yet, and the plugin lists an account without owner as "Shared with all
+  groups" (to fix with it).
 
 ### D26. Plugin implementation choices (stream B)
 - **Plugin session:** an opaque token in the `kc-plugin` cookie (host-only, `Path=/kc-plugin/`, HttpOnly,
