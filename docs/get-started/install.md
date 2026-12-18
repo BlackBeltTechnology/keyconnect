@@ -70,6 +70,9 @@ cp .env.example .env && chmod 600 .env
     echo "KEYCONNECT_ENCRYPTION_KEY=k1:$(openssl rand -base64 32)"
     ```
 
+    This is for a new install. Upgrading an install that already runs? Keep its `.env`, and set `LITELLM_SALT_KEY` to
+    the value of `LITELLM_MASTER_KEY`, not a random one (see [Upgrade](../deploy.md#3-upgrade)).
+
 === "Backup key (your computer)"
 
     ```bash
