@@ -9,7 +9,7 @@ import { ACCOUNTS, GROUPS, PEOPLE, PROVIDERS, PROVIDER_STATE, PROVIDER_STATS, CH
   VERSIONS, ROUTER_SETTINGS, REQUESTS, REQUEST_COUNTS, INVITE, INVITE_USES, ME, person, gid, inviteDays, lifetimeOf } from "./store.js";
 import { accountStatus } from "./views.js";
 
-export const A = { add: null, people: { q: "" }, pd: null, askMenu: null, req: { q: "", kind: "all" }, pw: null, detail: null };
+export const A = { add: null, people: { q: "" }, pd: null, menu: null, roleErr: null, req: { q: "", kind: "all" }, pw: null, detail: null };
 
 const head = (title, desc, actions = "") => html`<div class="page-head"><div><h1>${title}</h1><p>${desc}</p></div>${actions}</div>`;
 
@@ -94,12 +94,34 @@ const addDialog = () => {
     foot: foot(button({ label: a.how === "user" ? "Add person" : "Create link", variant: "primary", action: "addSave", disabled: !!a.busy })) });
 };
 
+// One tag row for "Can also ask in" and "Roles": each value is a tag with a "-" button named "Remove <value>", and "+"
+// opens a menu of the values still available. Arrow keys move in the menu, Escape closes it and returns to "+".
+function tagSet({ id, pid, label, noun, menuLabel, rm, add, items, options, none, empty }) {
+  const open = A.menu === `${pid}:${id}`, data = `data-id="${pid}"`;
+  return html`<span class="tagset" role="group" aria-labelledby="${label}" data-tagset="${id}">${!items.length && empty ? html`<span class="text-sm">${empty}</span>` : ""}
+    ${items.map((t) => html`<span class="tag">${t.label}${button({ icon: "minus", size: "sm", variant: "ghost", title: `Remove ${t.label}`, action: rm, attrs: `${data} data-v="${t.value}"` })}</span>`)}
+    ${options.length ? html`<span class="ask-add">${button({ icon: "plus", size: "sm", label: `Add ${noun}`, action: "pdMenu", attrs: `${data} data-menu="${id}" aria-expanded="${String(open)}" aria-haspopup="menu"` })}
+      ${open ? html`<span class="ask-menu" role="menu" aria-label="${menuLabel}">${options.map((o) => html`<button type="button" role="menuitem" class="ask-item" data-action="${add}" ${html([data])} data-v="${o.value}">${icon("plus", "icon-sm")}${o.label}</button>`)}</span>` : ""}</span>`
+      : items.length ? "" : html`<span class="muted text-sm">${none}</span>`}</span>`;
+}
+// Realm admin covers group admin: a realm admin shows (and holds) only that role.
+const roleLabel = (p, r) => (r === "admin" ? "Realm admin" : `Group admin of ${p.home}`);
+const roleTags = (p) => (p.roles.includes("admin") ? ["admin"] : p.roles.filter((r) => r === "group-admin")).map((r) => ({ value: r, label: roleLabel(p, r) }));
+const roleOptions = (p) => (p.roles.includes("admin") ? [] : ["admin", ...(p.home && !p.roles.includes("group-admin") ? ["group-admin"] : [])]).map((r) => ({ value: r, label: roleLabel(p, r) }));
+const focusIn = (sel) => (document.querySelector(`#overlay-root ${sel}`) || document.querySelector("#overlay-root [role=dialog]"))?.focus();
+// Escape closes an open tag menu before the drawer; Up/Down move between its items.
+addEventListener("keydown", (e) => {
+  if (!A.menu || !document.querySelector("#overlay-root .ask-menu")) return;
+  const items = [...document.querySelectorAll("#overlay-root .ask-menu .ask-item")], i = items.indexOf(document.activeElement);
+  if (e.key === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); const [pid, id] = A.menu.split(":"); A.menu = null; refreshOverlay(personDrawer(pid)); focusIn(`[data-action="pdMenu"][data-menu="${id}"]`); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus(); }
+}, true);
+
 // The person drawer reads the person's details from the server (keys, accounts, gifts) once it opens.
 const personDrawer = (id) => () => {
   const p = person(id), d = A.detail?.id === id ? A.detail : null;
   const keys = d ? d.keys : [], accts = d ? d.accounts : [], gifts = d ? d.gifts : [];
   const activeAccts = accts.filter((a) => !["paused", "admin_disabled"].includes(a.status));
-  const isAdmin = p.roles.includes("admin"), isGA = p.roles.includes("group-admin");
   const homeSel = html`<select class="select" id="pd-home" data-change="pdHome" data-id="${id}" aria-label="Home group">${p.home ? "" : html`<option value="" selected disabled>Choose a group</option>`}${GROUPS.map((g) => html`<option value="${g.name}" ${g.name === p.home ? "selected" : ""}>${g.name}</option>`)}</select>`;
   const rest = GROUPS.filter((g) => g.name !== p.home && !p.askOnly.includes(g.name));
   return drawer({ title: p.name, sub: `${p.email}${p.home ? ` · ${p.home}` : ""}${p.suspended ? " · suspended" : ""}`, body: html`
@@ -107,12 +129,11 @@ const personDrawer = (id) => () => {
     <h3 class="text-sm">Membership</h3>
     <div class="pd-rows">
       <div class="pd-row"><span>Home group</span>${homeSel}</div>
-      <div class="pd-row"><span>Can also ask in</span><span class="pd-ask">${p.askOnly.map((g) => html`<span class="chip">${g}${button({ icon: "x", size: "sm", variant: "ghost", title: `Remove ${g}`, action: "pdAskRm", attrs: `data-id="${id}" data-g="${g}"` })}</span>`)}
-        ${rest.length ? html`<span class="ask-add">${button({ icon: "plus", size: "sm", label: p.askOnly.length ? "" : "Add group", title: "Add a group to ask in", action: "pdAskMenu", attrs: `data-id="${id}" aria-expanded="${String(A.askMenu === id)}" aria-haspopup="true"` })}
-          ${A.askMenu === id ? html`<span class="ask-menu" role="menu" aria-label="Groups to ask in">${rest.map((g) => html`<button type="button" role="menuitem" class="ask-item" data-action="pdAskAdd" data-id="${id}" data-g="${g.name}">${icon("plus", "icon-sm")}${g.name}</button>`)}</span>` : ""}</span>` : p.askOnly.length ? "" : html`<span class="muted text-sm">No other groups</span>`}</span></div>
-      <div class="pd-row"><span>Roles</span><span class="pd-roles">
-        <label class="check-inline"><input type="checkbox" data-change="pdRole" data-id="${id}" data-role="admin" ${isAdmin ? "checked" : ""}> Realm admin</label>
-        <label class="check-inline"><input type="checkbox" data-change="pdRole" data-id="${id}" data-role="group-admin" ${isGA ? "checked" : ""} ${p.home ? "" : "disabled"}> Group admin of ${p.home || "their home group"}</label></span></div>
+      <div class="pd-row"><span id="pd-ask-l">Can also ask in</span>${tagSet({ id: "ask", pid: id, label: "pd-ask-l", noun: "group", menuLabel: "Groups to ask in", rm: "pdAskRm", add: "pdAskAdd",
+        items: p.askOnly.map((g) => ({ value: g, label: g })), options: rest.map((g) => ({ value: g.name, label: g.name })), none: "No other groups" })}</div>
+      <div class="pd-row"><span id="pd-role-l">Roles</span>${tagSet({ id: "role", pid: id, label: "pd-role-l", noun: "role", menuLabel: "Roles to give", rm: "pdRoleRm", add: "pdRoleAdd",
+        items: roleTags(p), options: roleOptions(p), empty: "Member" })}</div>
+      ${A.roleErr === id ? html`<p class="error-text pd-err" role="alert">${icon("alert-circle", "icon-sm")}Appoint another realm admin first.</p>` : ""}
     </div>
     <h3 class="text-sm">Keys</h3>${keys.length ? html`<ul class="plain-list">${keys.map((k) => html`<li><span class="cell-main"><span>${k.name}</span><small>last used ${k.last_used_at ? new Date(k.last_used_at).toLocaleString() : "never"}</small></span>${k.status === "active" ? quiet("Active") : badge("Suspended", "warn")}</li>`)}</ul>` : html`<p class="muted text-sm">${d ? "No keys." : "Loading…"}</p>`}
     <h3 class="text-sm">Accounts</h3>${accts.length ? html`<ul class="plain-list">${accts.map((a) => html`<li><span class="cell-main"><span>${a.label}</span><small>${PROVIDERS[a.provider]?.name || a.provider}</small></span>${accountStatus(a)}</li>`)}</ul>` : html`<p class="muted text-sm">${d ? "No accounts." : "Loading…"}</p>`}
@@ -212,15 +233,22 @@ export const adminActions = {
     confirmChange(p.home ? `Move ${p.name} to ${to}?` : `Add ${p.name} to ${to}?`, HOME_EFFECTS(p, to, imp), p.home ? "Move" : "Add", "pdHomeOk", `data-id="${p.id}"`, false); },
   pdHomeOk: async (el) => { const id = el.dataset.id, to = A.pd.to; A.pd = null; await drawerEdit(id, () => api.setHome(id, gid(to))); },
   pdCancel: (el) => { A.pd = null; refreshOverlay(personDrawer(el.dataset.id)); },
-  pdAskMenu: (el) => { A.askMenu = A.askMenu === el.dataset.id ? null : el.dataset.id; refreshOverlay(personDrawer(el.dataset.id)); },
-  pdAskAdd: async (el) => { const id = el.dataset.id, g = el.dataset.g; A.askMenu = null;
+  pdMenu: (el) => { A.roleErr = null; const key = `${el.dataset.id}:${el.dataset.menu}`; A.menu = A.menu === key ? null : key; refreshOverlay(personDrawer(el.dataset.id));
+    if (A.menu) document.querySelector("#overlay-root .ask-menu .ask-item")?.focus(); },
+  pdAskAdd: async (el) => { const id = el.dataset.id, g = el.dataset.v; A.menu = null;
     await drawerEdit(id, () => api.addAsk(id, gid(g)));
-    (document.querySelector('#overlay-root [data-action="pdAskMenu"]') || document.querySelector("#overlay-root [role=dialog]"))?.focus(); },
-  pdAskRm: async (el) => { const id = el.dataset.id, g = el.dataset.g;
+    focusIn('[data-action="pdMenu"][data-menu="ask"]'); },
+  pdAskRm: async (el) => { const id = el.dataset.id, g = el.dataset.v;
     await drawerEdit(id, () => api.removeAsk(id, gid(g)));
-    (document.querySelector('#overlay-root [data-action="pdAskMenu"]') || document.querySelector("#overlay-root [role=dialog]"))?.focus(); },
-  pdRole: async (el) => { const id = el.dataset.id, role = el.dataset.role, on = el.checked;
-    await drawerEdit(id, () => (on ? api.grant(id, role) : api.revokeRole(id, role))); },
+    focusIn('[data-action="pdMenu"][data-menu="ask"]'); },
+  // A realm admin covers group admin: granting it drops the group-admin role the person held.
+  pdRoleAdd: async (el) => { const id = el.dataset.id, role = el.dataset.v, p = person(id); A.menu = null; A.roleErr = null;
+    await drawerEdit(id, async () => { const r = await api.grant(id, role); if (role === "admin" && p.roles.includes("group-admin")) await api.revokeRole(id, "group-admin"); return r; });
+    focusIn('[data-action="pdRoleRm"]'); },
+  pdRoleRm: async (el) => { const id = el.dataset.id, role = el.dataset.v;
+    if (role === "admin" && PEOPLE.filter((x) => x.roles.includes("admin")).length === 1) { A.roleErr = id; refreshOverlay(personDrawer(id)); return focusIn('[data-action="pdRoleRm"]'); }
+    await drawerEdit(id, () => api.revokeRole(id, role));
+    focusIn('[data-action="pdMenu"][data-menu="role"]'); },
   pdSuspend: (el) => { const p = person(el.dataset.id), d = A.detail?.id === p.id ? A.detail : { keys: [], accounts: [] };
     confirmChange(`Suspend ${p.name}?`, [`${n(d.keys.length, "key")} ${v(d.keys.length, "stops", "stop")} working within a minute`, `${n(d.accounts.length, "account")} ${v(d.accounts.length, "pauses", "pause")} and gifts end`, "web and desktop sessions are signed out", "they can still sign in and see \"Your access is suspended\""], "Suspend", "pdSuspendOk", `data-id="${p.id}"`, true); },
   pdSuspendOk: async (el) => { const id = el.dataset.id; await drawerEdit(id, () => api.suspend(id)); },
@@ -251,7 +279,7 @@ export const adminActions = {
     a.done = a.how; refreshOverlay(addDialog); render(); },
   addCopy: async (el) => { try { await navigator.clipboard.writeText(el.dataset.copy || ""); toast("Copied."); } catch { toast("Could not copy.", "warn"); } },
   signInAgain: (el) => { window.top.location.href = el.dataset.url; },
-  personOpen: async (el) => { const id = el.dataset.id; A.askMenu = null; A.pw = null; A.pwSignIn = null; A.pdErr = ""; A.detail = null;
+  personOpen: async (el) => { const id = el.dataset.id; A.menu = null; A.roleErr = null; A.pw = null; A.pwSignIn = null; A.pdErr = ""; A.detail = null;
     openOverlay(personDrawer(id)); await loadDetail(id); refreshOverlay(personDrawer(id)); },
   pdTempPw: async (el) => { const id = el.dataset.id; A.pdErr = "";
     const r = await act(() => api.tempPassword(id), null);
