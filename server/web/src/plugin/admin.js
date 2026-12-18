@@ -57,9 +57,10 @@ const sharedForm = () => modal({ title: "Add a provider shared with all groups",
   ${A.sharedErr ? alert({ tone: "danger", body: A.sharedErr }) : ""}
   <div class="stack mt-4">
     ${field({ id: "sp-prov", label: "Provider", control: html`<select class="select" id="sp-prov">${SHARED_PROVIDERS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select>` })}
+    ${field({ id: "sp-name", label: "Name", optional: true, hint: "Shown in the list and to every group. Empty: the provider with \"(shared)\", e.g. \"DeepSeek (shared)\".", control: input({ id: "sp-name", value: A.sharedName || "", placeholder: "Company DeepSeek key", attrs: 'maxlength="40" autocomplete="off"' }) })}
     ${field({ id: "sp-key", label: "API key", hint: "Checked with one call, stored encrypted, never shown again.", control: html`<input class="input" id="sp-key" type="password" autocomplete="off" placeholder="sk-...">` })}
     ${field({ id: "sp-budget", label: "Weekly budget", control: input({ id: "sp-budget", value: "200", attrs: 'inputmode="decimal"' }) })}
-    ${field({ id: "sp-cap", label: "Each group may use", hint: "An even split by default. Change it per group later.", control: html`<select class="select" id="sp-cap"><option value="even">An even share</option><option value="50">Up to half each</option><option value="100">No cap</option></select>` })}
+    ${field({ id: "sp-cap", label: "Each group may use", hint: "An even split by default. Change it per group in the provider's caps later.", control: html`<select class="select" id="sp-cap"><option value="even">An even share</option><option value="50">Up to half each</option><option value="100">No cap</option></select>` })}
   </div>`,
   foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Check and add", variant: "primary", action: "sharedAddOk" })}` });
 
@@ -78,7 +79,7 @@ export function peoplePage() {
     { label: "Keys", align: "right", render: (p) => html`<span class="tnum">${p.keys}</span>` },
     { label: "Accounts", align: "right", render: (p) => html`<span class="tnum">${p.accounts}</span>` },
   ], rows, empty: emptyState({ icon: "users", title: PEOPLE.length ? "Nobody matches" : "Nobody here yet", body: PEOPLE.length ? "Try another name or group." : "Add people to start." }) }) })}
-  <p class="muted text-sm mt-3">After their first sign-in, names, emails and passwords are their own, in their account settings.</p>`;
+  <p class="muted text-sm panel-note">After their first sign-in, names, emails and passwords are their own, in their account settings.</p>`;
 }
 
 // Add people: one person with a temporary password, or an invite link for many. Both pick the home group.
@@ -201,10 +202,10 @@ export function healthPage() {
     <div class="check-body">${details(c)}</div></details></li>`;
   const bad = list.filter((c) => !c.ok), good = list.filter((c) => c.ok);
   return html`${head("Health", `${issues ? `${issues} ${issues === 1 ? "check needs" : "checks need"} attention.` : "Everything is working."} Checks run every 30 seconds; open one for its details.`)}
-  ${bad.length ? html`<ul class="checks mb-4" aria-label="Checks that need attention">${bad.map(item)}</ul>` : ""}
+  ${bad.length ? html`<ul class="checks" aria-label="Checks that need attention">${bad.map(item)}</ul>` : ""}
   <details class="checks-ok" ${bad.length ? "" : "open"}><summary>${quiet(`${good.length} checks healthy`)}${icon("chevron-down", "icon-sm check-chev")}</summary>
     <ul class="checks" aria-label="Healthy checks">${good.map(item)}</ul></details>
-  <p class="muted text-sm mt-2">Details show status codes and times only. Error texts stay in the server log under the correlation id.</p>`;
+  <p class="muted text-sm panel-note">Details show status codes and times only. Error texts stay in the server log under the correlation id.</p>`;
 }
 
 // ---------------------------------------------------------------- actions
@@ -230,11 +231,12 @@ export const adminActions = {
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: `Pause ${name}`, variant: "danger", action: "provPauseOk", attrs: `data-id="${id}"` })}` })); },
   provPauseOk: async (el) => { const r = await act(() => api.pauseProvider(el.dataset.id), "pool"); if (r?.error) toast(r.error, "warn"); closeOverlay(); },
   provResume: async (el) => { const r = await act(() => api.resumeProvider(el.dataset.id), "pool"); if (r?.error) toast(r.error, "warn"); render(); },
-  sharedAdd: () => { A.sharedErr = ""; openOverlay(sharedForm); },
+  sharedAdd: () => { A.sharedErr = ""; A.sharedName = ""; openOverlay(sharedForm); },
   sharedAddOk: async () => {
     const val = (id) => document.getElementById(id)?.value || "";
     const cap = val("sp-cap"), budget = Number(val("sp-budget"));
-    const r = await act(() => api.addShared({ provider: val("sp-prov"), api_key: val("sp-key"), weekly_budget_usd: budget, group_cap_pct: cap === "even" ? null : Number(cap) }), "pool");
+    A.sharedName = val("sp-name"); // kept when the dialog shows an error; empty: "<Provider> (shared)" (server)
+    const r = await act(() => api.addShared({ provider: val("sp-prov"), label: A.sharedName.trim() || null, api_key: val("sp-key"), weekly_budget_usd: budget, group_cap_pct: cap === "even" ? null : Number(cap) }), "pool");
     if (r?.error) { A.sharedErr = r.error; return refreshOverlay(sharedForm); }
     closeOverlay(); toast("The provider is shared with all groups.");
   },

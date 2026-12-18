@@ -5,7 +5,7 @@
 // the drawer already shows, aria booleans rendered empty, grey "danger" actions, horizontal overflow, axe AA.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { expectSavebarClear } from "./admin-invariants";
+import { expectHealthRows, expectPanelGaps, expectSavebarClear } from "./admin-invariants";
 
 const plugin = (page: Page, tab: string) => page.goto(`plugin.html?standalone#${tab}`);
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
@@ -200,6 +200,66 @@ test.describe("Accounts and providers", () => {
     await plugin(page, "pool");
     await page.getByRole("button", { name: "Expand all" }).click();
     await expect(page.getByText("over the share").first()).toBeVisible();
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- spacing
+// ui-contract.md Invariants "Stacked panels" (user review of the Health page): every page, 375/768/1440, light and dark.
+test.describe("spacing between stacked panels and notes", () => {
+  test("every plugin page and every My group page keeps the gap tokens", async ({ page }) => {
+    test.skip(test.info().project.name !== "desktop-light", "sweeps every width and theme itself");
+    test.setTimeout(240_000);
+    const tabs = ["groups", "models", "pool", "people", "keys", "requests", "health", "audit"];
+    const groupPage = (id: string) => async () => {
+      await page.goto("group.html");
+      await page.locator(`[data-action="page"][data-value="${id}"]`).dispatchEvent("click");
+    };
+    await expectPanelGaps(page, [
+      ...tabs.map((t) => [t, () => plugin(page, t)] as [string, () => Promise<unknown>]),
+      ["pool expanded", async () => { await plugin(page, "pool"); await page.getByRole("button", { name: "Expand all" }).click(); }],
+      ["health all open", async () => { await plugin(page, "health"); await page.locator(".checks-ok > summary").click(); }],
+      ...["members", "accounts", "order", "sharing", "audit"].map((id) => [`My group ${id}`, groupPage(id)] as [string, () => Promise<unknown>]),
+    ]);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------- plugin: add shared provider
+test.describe("add shared provider (mock, design D18)", () => {
+  const open = async (page: Page) => {
+    await plugin(page, "pool");
+    await page.getByRole("button", { name: "Add shared provider" }).click();
+    return page.getByRole("dialog");
+  };
+
+  test("a Name after Provider, empty = '<Provider> (shared)', shown in the list", async ({ page }) => {
+    const dialog = await open(page);
+    const labels = await dialog.locator(".field > label").allTextContents();
+    expect(labels.slice(0, 2).map((l) => l.trim())).toEqual(["Provider", "Name (optional)"]);
+    await expect(page.locator("#sp-name")).toHaveAttribute("placeholder", "Company DeepSeek key");
+    await expect(page.locator("#sp-name")).toHaveAttribute("maxlength", "40");
+    await expect(dialog).toContainText("An even split by default. Change it per group in the provider's caps later.");
+    await invariants(page);
+    await page.locator("#sp-key").fill("sk-company-91ab");
+    await page.getByRole("button", { name: "Check and add" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.locator("main")).toContainText("DeepSeek (shared)");
+  });
+
+  test("a duplicate name is refused with the account-name message", async ({ page }) => {
+    const dialog = await open(page);
+    await page.locator("#sp-name").fill("company deepseek KEY");
+    await page.locator("#sp-key").fill("sk-company-91ab");
+    await page.getByRole("button", { name: "Check and add" }).click();
+    await expect(dialog).toContainText("You already have an account named 'Company DeepSeek key'.");
+    await expect(page.locator("#sp-name")).toHaveValue("company deepseek KEY");
+    await invariants(page);
+    await page.locator("#sp-name").fill("Research DeepSeek key");
+    await page.locator("#sp-key").fill("sk-company-91ab");
+    await page.getByRole("button", { name: "Check and add" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.locator("main")).toContainText("Research DeepSeek key");
   });
 });
 
@@ -460,8 +520,10 @@ test.describe("Keys, Models, Requests, Health, Audit", () => {
     await expect(page.locator('[aria-label="Checks that need attention"] .check')).toHaveCount(2);
     const ok = page.locator(".checks-ok");
     await expect(ok).not.toHaveAttribute("open", "");
+    await expectHealthRows(page);
     await ok.locator(":scope > summary").click();
     await expect(ok.locator(".check").first()).toBeVisible();
+    await expectHealthRows(page);
     await invariants(page);
   });
 
