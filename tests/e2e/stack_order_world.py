@@ -34,9 +34,16 @@ def main() -> None:
     owners = {}
     for first in ("Ben", "Carol"):
         p = _person(admin, gid, first)
-        with httpx.Client(base_url=PROXY, headers={**APP, "Authorization": f"Bearer {desktop_token(p)}"}, timeout=40) as app:
+        with httpx.Client(
+            base_url=PROXY, headers={**APP, "Authorization": f"Bearer {desktop_token(p)}"}, timeout=40
+        ) as app:
             secret = f"sk-{first.lower()}-{uuid.uuid4().hex[:8]}"
-            body = {"provider_id": "deepseek", "api_key": secret, "weekly_budget_usd": 50, "label": f"{first}'s DeepSeek"}
+            body = {
+                "provider_id": "deepseek",
+                "api_key": secret,
+                "weekly_budget_usd": 50,
+                "label": f"{first}'s DeepSeek",
+            }
             r = app.post("/api/app/accounts", json=body)
             assert r.status_code == 201, r.text
             s = app.put(f"/api/app/accounts/{r.json()['id']}/sharing", json={"sharing_enabled": True, "limit_pct": 50})

@@ -78,6 +78,9 @@ ROWS.forEach((w: World, i) => {
     const low = page.locator(".notice.low");
     if (want.low) await expect(low).toContainText(want.low); else await expect(low).toHaveCount(0);
     if (want.ownBadge) await expect(page.locator(".card").first().getByText(want.ownBadge, { exact: true })).toBeVisible();
+    const firstCard = page.locator(".card").first();
+    await expect(firstCard.getByRole("button", { name: "Sign in again" })).toHaveCount(want.relogin ? 1 : 0);
+    if (want.relogin) await expect(firstCard.locator(".u-pad-bar.stale")).toHaveCount(1); // usage kept, dimmed
     await expect(page.locator(".bar .danger")).toHaveCount(want.receivedDanger ? 1 : 0);
     await invariants(page, "accounts");
 

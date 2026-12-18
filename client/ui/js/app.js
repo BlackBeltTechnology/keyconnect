@@ -81,10 +81,10 @@ const shareable = (a) => !["rate_limited", "unlimited"].includes(a.plan);
 const giftSum = (a) => (a.gifts_given || []).reduce((s, g) => s + (num(g.amount) || 0), 0);
 const usageUnknown = (a) => a.sharing_enabled && (a.windows || []).some((w) => !w.known);
 // Right-hand quota figure; before the first reading (no request yet, account not shared) say so in words.
-function freeLine(pct, label) {
+function freeLine(pct, label, stale = false) {
   return pct == null
     ? html`<span class="free"><span class="sub">Not measured yet</span></span>`
-    : html`<span class="free"><b>${Math.round(pct)}%</b><span class="sub">${label}</span></span>`;
+    : html`<span class="free${stale ? " stale" : ""}"><b>${Math.round(pct)}%</b><span class="sub">${label}</span></span>`;
 }
 
 function inTime(iso) {
@@ -253,16 +253,33 @@ const WINDOW_NAME = { "5h": "5-hour", "1d": "Daily", "7d": "Weekly", week: "Week
  *  empty track and no percentage; "Usage unknown" is said once, in the header when it already says so, else on the window. */
 const windowRow = (a, w, i) => {
   const name = WINDOW_NAME[w.window] || w.window; const gap = i ? "u-mt1" : "u-mt2px";
-  if (w.used_pct == null) return html`<p class="hint ${gap}">${name}${usageUnknown(a) ? "" : " · Usage unknown"}</p><div class="bar bar-unknown" aria-hidden="true"></div>`;
-  const reset = w.reset_at && Date.parse(w.reset_at) > Date.now() ? ` · New tokens in ${inTime(w.reset_at)}` : "";
-  return html`<p class="hint ${gap}">${name}${reset}</p>${split(a, w)}`;
+  const v = lastOf(w);
+  if (v == null) return html`<p class="hint ${gap}">${name}${usageUnknown(a) ? "" : " · Usage unknown"}</p><div class="bar bar-unknown" aria-hidden="true"></div>`;
+  const at = w.reset_at ? Date.parse(w.reset_at) : NaN;
+  const reset = at > Date.now() ? ` · New tokens in ${inTime(w.reset_at)}` : at ? " · New tokens arrived" : "";
+  return html`<p class="hint ${gap}">${name}${reset}</p>${split(a, { ...w, used_pct: v })}`;
 };
+// Last known usage (9.11): a signed-out row, or a window whose snapshot is stale, keeps the stored value, dimmed, with
+// "Last known <time> ago"; the app never drops usage it once had.
+const lastOf = (w) => w.used_pct ?? w.last_used_pct ?? null;
+const staleUsage = (a) => a.status === "needs_login" || (a.windows || []).some((w) => w.used_pct == null && w.last_used_pct != null);
+function lastKnown(a) {
+  const seen = (a.windows || []).filter((w) => a.status === "needs_login" || w.used_pct == null).map((w) => w.observed_at).filter(Boolean).sort();
+  return seen.length ? html`<p class="hint u-mt2px" data-testid="last-known-${a.id}">Last known ${ago(seen[0]).toLowerCase()}</p>` : "";
+}
+function leftOf(a) {
+  if (!staleUsage(a)) return a.left_pct;
+  const v = (a.windows || []).map(lastOf).filter((x) => x != null);
+  return v.length ? 100 - Math.max(...v) : null;
+}
 
 function ownRow(a) {
   const open = state.open[a.id]; const b = limitBounds(a);
   const d = state.draft[a.id] || (state.draft[a.id] = { open: a.sharing_enabled, limit: a.limit_pct ?? b.max, spare: a.leftovers_enabled, fee: a.fee_by_owner ? a.fee_usd ?? "" : "" });
   const gives = a.gifts_given || [];
-  const sub = a.status === "needs_login" ? html`<span class="badge danger">${icon("alert-triangle")}Sign in again</span>`
+  const out = a.status === "needs_login"; // desktop-client "Sign in again from the account row" (9.11)
+  const stale = staleUsage(a); const left = leftOf(a);
+  const sub = out ? ""
     : a.paused_by === "admin" ? html`<span class="badge danger">${icon("alert-triangle")}Paused by an admin</span>`
     : usageUnknown(a) ? html`<span class="sub">Usage unknown, shared use paused</span>` : html`<span class="sub">${sharingLine(a)}</span>`;
   const logo = html`<span class="logo" aria-hidden="true">${short(a.provider_name || a.label)}</span>`;
@@ -272,16 +289,18 @@ function ownRow(a) {
       ${r.error ? html`<p class="hint error" role="alert">${r.error}</p>` : ""}</span></div>`
     : html`<div class="row-head"><button class="row row-btn" data-action="toggle" data-arg="${a.id}" aria-expanded="${!!open}">
       ${logo}<span class="grow"><span class="title u-block">${a.label}</span><span class="sub u-block">${meta(a)}</span>${sub}</span>
-      ${a.left_pct == null && (a.windows || []).length ? "" : freeLine(a.left_pct, "left")}
+      ${left == null && (a.windows || []).length ? "" : freeLine(left, "left", stale)}
     </button>${mark(`name-${a.id}`)}${btn({ ic: "pencil", kind: "ghost sm", action: "rename", arg: a.id, title: `Rename ${a.label}` })}</div>`;
   const fee = DOLLAR_PLANS.includes(a.plan) ? "" : html`<div class="field"><label class="label" for="fee-${a.id}">Plan fee per month (optional)</label>
       <input class="input" id="fee-${a.id}" inputmode="decimal" autocomplete="off" placeholder="${a.fee_by_owner ? "" : a.fee_usd ?? ""}" value="${d.fee}" data-bind="fee" data-arg="${a.id}" aria-describedby="fee-h-${a.id}">
       <p class="hint" id="fee-h-${a.id}">${feeHint(a)}</p>${mark(`fee-${a.id}`)}</div>`;
   return html`<div class="card">
     ${top}
-    <div class="u-pad-bar">${(a.windows || []).map((x, i) => windowRow(a, x, i))}</div>
+    ${out ? html`<div class="relogin"><span class="badge danger">${icon("alert-triangle")}Signed out</span>${btn({ label: "Sign in again", ic: "login", kind: "primary sm", action: "relogin", arg: a.id })}</div>` : ""}
+    <div class="u-pad-bar${stale ? " stale" : ""}">${stale ? lastKnown(a) : ""}${(a.windows || []).map((x, i) => windowRow(a, x, stale ? i + 1 : i))}</div>
     ${open ? html`<div class="expand">
       <label class="kv u-center"><span class="u-text">Let my group use it</span><input type="checkbox" class="switch" ${d.open ? "checked" : ""} data-bind="open" data-arg="${a.id}"></label>${mark(`open-${a.id}`)}
+      ${out ? html`<p class="hint">Others can't use it until you sign in again. Your settings and gifts stay as they are.</p>` : ""}
       ${!shareable(a) ? "" : d.open || gives.length ? html`<div class="field">
         <div class="kv"><label for="lim-${a.id}">Don't let others go over</label><span class="mid-pct" data-out="lim-${a.id}">${d.limit}%</span></div>
         <input type="range" id="lim-${a.id}" min="${b.min}" max="${b.max}" step="5" value="${d.limit}" data-bind="limit" data-arg="${a.id}">
@@ -532,21 +551,22 @@ function sheet() {
       <div id="ask-list" class="field u-gap3 scroll">${ask ? askList(s) : spareList(s)}</div>`;
   } else if (s.type === "connect") {
     const p = state.providers.find((x) => x.id === s.provider);
-    const back = btn({ label: "Back", kind: "ghost", action: "pick", arg: "" });
+    const re = s.relogin ? state.accounts.find((a) => a.id === s.relogin) : null; // sign in again: no picker to go back to
+    const back = re ? btn({ label: s.phase === "failed" ? "Close" : "Cancel", kind: "ghost", action: "close" }) : btn({ label: "Back", kind: "ghost", action: "pick", arg: "" });
     // No fee at connect: it comes from the detected plan (owner may correct it later as "Plan fee").
     const again = p && p.sign_in_site && state.accounts.some((a) => a.provider === p.id);
-    const money = p ? html`<label class="field"><span class="label">Name (optional)</span><input class="input" id="acct-name" maxlength="40" autocomplete="off" placeholder="${nextName(p)}" value="${s.name ?? ""}"></label>
+    const money = p && !re ? html`<label class="field"><span class="label">Name (optional)</span><input class="input" id="acct-name" maxlength="40" autocomplete="off" placeholder="${nextName(p)}" value="${s.name ?? ""}"></label>
       ${again ? html`<p class="hint">To add another ${p.name} account, sign out of ${p.sign_in_site} in your browser first, or use another browser profile.</p>` : ""}
       ${p.needs_weekly_budget ? html`<label class="field"><span class="label">Weekly budget in dollars</span><input class="input" id="budget" inputmode="numeric" placeholder="100" value="${s.budget ?? ""}"></label>` : ""}` : "";
     const err = s.error ? html`<p class="hint error" role="alert">${s.error}</p>` : "";
-    body = html`<div class="sheet-head"><h2 id="sheet-t">${p ? `Connect ${p.name}` : "Connect an account"}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
+    body = html`<div class="sheet-head"><h2 id="sheet-t">${re ? `Sign in again to ${re.label}` : p ? `Connect ${p.name}` : "Connect an account"}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
       ${!p ? html`<p class="hint">Pick the subscription or API you own. You decide later how much others may use.</p>
           <label class="field"><span class="label">Search providers</span><input class="input" id="provider-q" type="search" placeholder="Search providers" autocomplete="off" value="${s.q || ""}" data-bind="provider-q" aria-controls="provider-list"></label>
           <div id="provider-list" class="field u-gap3">${providerList(s)}</div>`
-        : s.phase === "browser" ? html`<div class="empty u-p3"><div class="spinner" role="status" aria-label="Waiting"></div><p>Sign in to ${p.name} in the browser window that just opened. KeyConnect stores the login on the server, never on this computer.</p></div>
+        : s.phase === "browser" ? html`<div class="empty u-p3"><div class="spinner" role="status" aria-label="Waiting"></div><p>Sign in to ${p.name} in the browser window that just opened${re?.provider_email ? `, with ${re.provider_email}` : ""}. KeyConnect stores the login on the server, never on this computer.</p></div>
           ${s.authUrl ? html`<p class="hint">Signed in to ${p.sign_in_site || p.name} with another account? Open this link in a private window.</p>` : ""}${err}
           <div class="actions">${back}${s.authUrl ? html`${btn({ label: "Copy sign-in link", ic: "copy", action: "login-copy" })}${btn({ label: "Open browser", ic: "external-link", action: "login-open" })}` : ""}</div>`
-        : s.phase === "failed" ? html`<div class="empty u-p3"><h3>Not connected</h3><p class="error" role="alert">${s.error}</p></div>
+        : s.phase === "failed" ? html`<div class="empty u-p3"><h3>${re ? "Not signed in" : "Not connected"}</h3><p class="error" role="alert">${s.error}</p></div>
           <div class="actions">${back}${btn({ label: "Try again", ic: "refresh", kind: "primary", action: "connect-go" })}</div>`
         : s.phase === "device" ? html`<p class="hint">Open ${s.device.verification_uri} and enter this code:</p><div class="code" aria-label="Device code">${s.device.user_code}</div>${err}
           <div class="actions">${back}${btn({ label: "Copy and open", ic: "copy", action: "device-open" })}</div>`
@@ -641,6 +661,7 @@ const dollars = (v, { whole } = {}) => {
 };
 // The real outcome of a provider login (desktop-client "Sign-in outcome in the app"): success names the account and
 // the email the provider returned; a failure stays in the sheet until dismissed, with "Try again".
+const SIGNED_IN_AGAIN = "Signed in again. Sharing and gifts are unchanged.";
 const connected = (p, r) => `Connected as '${r?.account_label || p.name}'${r?.account_email ? ` (${r.account_email})` : ""}. Not shared until you choose.`;
 const notConnected = (st, expired = "This sign-in expired. Start again.") =>
   st.message || (st.status === "expired" ? expired : st.status === "denied" ? "Sign-in was denied" : "Sign-in did not finish");
@@ -650,7 +671,7 @@ async function pollDevice(loginId, interval) {
     if (state.sheet?.loginId !== loginId) return;
     let st; try { st = await api("GET", `/api/app/logins/${loginId}`); } catch { continue; }
     if (st.status === "pending") continue;
-    if (st.status === "done") { const p = state.providers.find((x) => x.id === state.sheet.provider); state.sheet = null; await load(); return toast(connected(p, st)); }
+    if (st.status === "done") { const s = state.sheet; const p = state.providers.find((x) => x.id === s.provider); state.sheet = null; await load(); return toast(s.relogin ? SIGNED_IN_AGAIN : connected(p, st)); }
     Object.assign(state.sheet, { phase: "failed", error: notConnected(st, "The code expired, start again") });
     return render();
   }
@@ -688,7 +709,7 @@ async function linkAnswer(yes, account) {
 
 const actions = {
   // gate-tray-menu-before-setup: app screens wait for setup and sign-in; only "signin" may move the wizard.
-  go: (s) => { if (state.status?.setup && s !== "signin") return; if (s === "connect") return actions.connect(); if (s === "ask") { state.screen = "requests"; return actions["ask-pick"](); } if (s === "signin") { state.screen = "setup"; state.step = 1; return; } state.screen = s; state.sheet = null; },
+  go: (s) => { if (state.status?.setup && s !== "signin") return; if (s === "connect") return actions.connect(); if (s === "ask") { state.screen = "requests"; return actions["ask-pick"](); } if (s === "signin") { state.screen = "setup"; state.step = 1; return; } if (s.startsWith("relogin:")) return actions.relogin(s.slice(8)).then((m) => (m ? toast(m) : render())); state.screen = s; state.sheet = null; },
   toggle: (id) => { state.open[id] = !state.open[id]; delete state.draft[id]; },
   link: async (yes) => linkAnswer(yes === "yes"),
   step: async (n) => {
@@ -766,16 +787,24 @@ const actions = {
     state.sheet = null; await load(); return `Sent. ${first(x.owner.name)} gets a notification.`;
   },
   connect: () => { state.sheet = { type: "connect", provider: "", q: "" }; focusSearch(); },
+  // Sign in again (row button, "needs login" notification): the Connect login for this account, same provider account.
+  relogin: async (id) => {
+    state.screen = "accounts"; state.sheet = null;
+    const a = state.accounts.find((x) => x.id === id);
+    if (!a || !state.providers.some((p) => p.id === a.provider)) return;
+    state.sheet = { type: "connect", provider: a.provider, relogin: id, phase: "" };
+    return actions["connect-go"]();
+  },
   pick: (id) => { const s = state.sheet || {}; state.sheet = { type: "connect", provider: id, q: s.q || "", more: s.more }; if (!id) focusSearch(); },
   "more-providers": () => { state.sheet.more = true; focusSearch(); },
   "connect-go": async (how) => {
     const s = state.sheet; const p = state.providers.find((x) => x.id === s.provider);
     const budget = dollars(document.getElementById("budget")?.value, { whole: true });
     s.budget = document.getElementById("budget")?.value; s.name = document.getElementById("acct-name")?.value ?? s.name;
-    if (p.needs_weekly_budget && !(Number.isInteger(budget) && budget >= 1 && budget <= 100000)) { s.error = "Enter a weekly budget in whole dollars from $1 to $100,000"; return; }
+    if (!s.relogin && p.needs_weekly_budget && !(Number.isInteger(budget) && budget >= 1 && budget <= 100000)) { s.error = "Enter a weekly budget in whole dollars from $1 to $100,000"; return; }
     s.error = "";
     const label = (s.name || "").trim();
-    const money = { ...(label ? { label } : {}), ...(p.needs_weekly_budget ? { weekly_budget_usd: budget } : {}) };
+    const money = s.relogin ? { account_id: s.relogin } : { ...(label ? { label } : {}), ...(p.needs_weekly_budget ? { weekly_budget_usd: budget } : {}) };
     try {
       if (p.login === "api_key") {
         const fields = Object.fromEntries([...document.querySelectorAll("[data-field]")].map((el) => [el.dataset.field, el.value]).filter(([, v]) => v.trim() !== ""));
@@ -786,7 +815,7 @@ const actions = {
         if (state.sheet !== s) return; // closed meanwhile
         if (r?.kind === "device") { Object.assign(s, { phase: "device", device: r.device, loginId: r.login_id }); pollDevice(r.login_id, r.device.interval_s); return; }
         if (r?.status && r.status !== "done") { Object.assign(s, { phase: "failed", error: notConnected(r) }); return; }
-        state.sheet = null; await load(); return connected(p, r);
+        state.sheet = null; await load(); return s.relogin ? SIGNED_IN_AGAIN : connected(p, r);
       }
     } catch (e) {
       if (state.sheet !== s) return;
