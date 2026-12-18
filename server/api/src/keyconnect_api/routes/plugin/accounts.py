@@ -79,7 +79,7 @@ async def _spent_7d(session: AsyncSession, since: datetime) -> dict[uuid.UUID, f
         .where(RequestEventRow.ts >= since, RequestEventRow.account_id.is_not(None))
         .group_by(RequestEventRow.account_id)
     )
-    return {aid: float(v or 0) for aid, v in (await session.execute(q)).all()}
+    return {aid: float(v or 0) for aid, v in (await session.execute(q)).all() if aid is not None}
 
 
 def _needs_attention(a: Account) -> bool:
@@ -100,7 +100,8 @@ async def list_accounts(who: pauth.Admin) -> dict[str, Any]:
         spent = await _spent_7d(session, now - timedelta(days=7))
         live = await shared.live_groups(session)
         by_group = await shared.group_spend(session, [a.id for a in accounts if a.shared_all], now - timedelta(days=7))
-    rows, providers = [], {}
+    rows: list[dict[str, Any]] = []
+    providers: dict[str, dict[str, Any]] = {}
     for a in accounts:
         extra = {}
         if a.shared_all:  # D18: the key's last 4 only; each group's cap and spend this week, by group name

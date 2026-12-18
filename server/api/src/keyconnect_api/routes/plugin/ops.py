@@ -261,9 +261,9 @@ async def delete_short_name(name: str, who: pauth.Writer) -> dict:
     async with runtime.get().db() as session:
         names = await _short_names(session)
         old = names.pop(name, None)
-        if old is None:
-            raise KeyConnectError(404, Code.NOT_FOUND, "Short name not found")
         row = await session.get(Setting, SHORT_NAMES)
+        if old is None or row is None:
+            raise KeyConnectError(404, Code.NOT_FOUND, "Short name not found")
         row.value = dict(names)
         audit.record(
             session,
