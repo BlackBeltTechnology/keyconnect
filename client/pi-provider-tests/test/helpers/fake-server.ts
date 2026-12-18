@@ -31,6 +31,9 @@ export type Fake = {
   validKey?: string;
   /** requests whose connection the client closed before the answer ended */
   aborted: number;
+  /** device sign-in (`/api/device/start|poll`): the poll answers `pending` until `polls` reaches `answerAfter`, then
+   * `answer` (approved hands out `key` once, then "expired"); `startStatus` other than 200 refuses the start */
+  device: { answer: "approved" | "denied" | "expired"; answerAfter: number; key: string; polls: number; interval: number; startStatus: number; verificationUri?: string };
   close(): Promise<void>;
 };
 
@@ -134,6 +137,7 @@ export async function startFake(opts: { models?: unknown } = {}): Promise<Fake> 
     models: opts.models ?? { object: "list", data: [] },
     modelsStatus: 200,
     aborted: 0,
+    device: { answer: "approved", answerAfter: 1, key: "kc-from-device", polls: 0, interval: 1, startStatus: 200 },
     close: async () => {},
   };
   const server: Server = createServer(async (req, res) => {
@@ -147,6 +151,27 @@ export async function startFake(opts: { models?: unknown } = {}): Promise<Fake> 
       const status = refused ? 401 : fake.modelsStatus;
       res.writeHead(status, { "content-type": "application/json", "x-keyconnect-origin": "gateway" });
       res.end(JSON.stringify(status === 200 ? fake.models : { error: { message: "refused", code: "keyconnect_refused" } }));
+      return;
+    }
+    if (req.method === "POST" && path === "/api/device/start") {
+      const d = fake.device;
+      res.writeHead(d.startStatus, { "content-type": "application/json" });
+      res.end(JSON.stringify(d.startStatus !== 200 ? { error: { message: "nope" } } : {
+        device_code: "dev-code-0123456789", user_code: "WDJB-MJHT", verification_uri: d.verificationUri ?? `${fake.url}/device`,
+        expires_in: 600, interval: d.interval,
+      }));
+      return;
+    }
+    if (req.method === "POST" && path === "/api/device/poll") {
+      const d = fake.device;
+      d.polls++;
+      let out: Record<string, unknown> = { status: "pending" };
+      if (body?.device_code !== "dev-code-0123456789" || d.polls > d.answerAfter + 1) out = { status: "expired" };
+      else if (d.polls === d.answerAfter + 1) {
+        out = d.answer === "approved" ? { status: "approved", api_key: d.key, name: `pi on ${body?.device ?? "x"}`, server: fake.url } : { status: d.answer };
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(out));
       return;
     }
     if (req.method === "POST" && (path === "/v1/responses" || path === "/v1/chat/completions")) {

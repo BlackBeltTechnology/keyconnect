@@ -10,7 +10,7 @@ export function toolSnippets(server) {
   const base = `${server}/v1`;
   return {
     pi: { name: "pi", where: "Your shell: install the KeyConnect pi package", code: "pi install npm:@blackbelt-technology/pi-keyconnect",
-      login: `Then sign in with /login keyconnect → "KeyConnect": enter the server address ${base} and a key from this page.`,
+      login: `Then sign in with /login keyconnect → "KeyConnect": enter the server address ${base}, then pick "Sign in with the browser" (approve it on the page pi shows; pi gets its own key) or "Paste an API key" from this page.`,
       env: { where: "Or set KEYCONNECT_BASE_URL and KEYCONNECT_API_KEY instead.", code: `export KEYCONNECT_BASE_URL=${base}
 export KEYCONNECT_API_KEY=<your key>` },
       manual: { where: "~/.pi/agent/models.json. Fill in `models` with the ids you want from GET /v1/models; the two below are examples", code: `{

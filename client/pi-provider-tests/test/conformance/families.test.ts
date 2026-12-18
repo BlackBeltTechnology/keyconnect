@@ -44,7 +44,8 @@ async function pi(key: string) {
   const rt = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: join(dir, "models.json"), refreshOnCreate: false });
   (factory as any)({ registerProvider: (n: string, c: any) => rt.registerProvider(n, c) });
   const answers = [proxy, key];
-  await rt.login("keyconnect", "oauth", { prompt: async () => answers.shift(), notify: () => {} } as any); // "KeyConnect": checks the key on /v1/models
+  // "KeyConnect", "Paste an API key": checks the key on /v1/models
+  await rt.login("keyconnect", "oauth", { prompt: async (q: any) => (q.type === "select" ? "key" : answers.shift()), notify: () => {} } as any);
   await new Promise((r) => setTimeout(r, 150)); // let the background offline refreshes settle
   const refreshed = await rt.refresh({ allowNetwork: true });
   assert.equal(refreshed.errors.size, 0, String(refreshed.errors.get("keyconnect")?.message));

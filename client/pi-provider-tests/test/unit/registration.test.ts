@@ -79,7 +79,7 @@ async function signIn(rt: any, server: string, key: string) {
   const answers = [server, key];
   const seen: { prompts: any[]; notes: any[] } = { prompts: [], notes: [] };
   const credential = await rt.login("keyconnect", "oauth", {
-    prompt: async (q: any) => { seen.prompts.push(q); return answers.shift(); },
+    prompt: async (q: any) => { seen.prompts.push(q); return q.type === "select" ? "key" : answers.shift(); },
     notify: (n: any) => seen.notes.push(n),
   } as any);
   return { credential, ...seen };
@@ -111,7 +111,7 @@ describe("real pi model registry", () => {
     fake.validKey = "kc-signed-in";
     const rt = await runtime(dir);
     const { credential, prompts, notes } = await signIn(rt, fake.url, "kc-signed-in");
-    assert.deepEqual(prompts.map((p) => [p.type, p.placeholder, p.allowEmpty]), [["text", "KEYCONNECT_BASE_URL", true], ["text", undefined, undefined]]);
+    assert.deepEqual(prompts.map((p) => [p.type, p.placeholder, p.allowEmpty]), [["text", "KEYCONNECT_BASE_URL", true], ["select", undefined, undefined], ["text", undefined, undefined]]);
     assert.deepEqual(notes, [{ type: "progress", message: `Signed in to KeyConnect at ${fake.url}` }]);
     assert.equal(credential.server, fake.url);
     const stored = JSON.parse(readFileSync(join(dir, "auth.json"), "utf8")).keyconnect;
@@ -129,6 +129,47 @@ describe("real pi model registry", () => {
     assert.equal(post.headers.authorization, "Bearer kc-signed-in");
     await drain(rt.streamSimple(rt.getModel("keyconnect", "moonshotai/kimi-k2")!, userContext(), {} as any));
     assert.equal(fake.requests.filter((q) => q.method === "POST").at(-1)!.path, "/v1/chat/completions");
+  }));
+
+  it("browser sign-in: select -> device_code -> one stored credential, models listed (pi's host steps only)", () => withEnv({}, async (dir) => {
+    fake.validKey = "kc-from-device";
+    const rt = await runtime(dir);
+    const seen: { prompts: any[]; notes: any[] } = { prompts: [], notes: [] };
+    const credential = await rt.login("keyconnect", "oauth", {
+      prompt: async (q: any) => { seen.prompts.push(q); return q.type === "select" ? q.options[0].id : fake.url; },
+      notify: (n: any) => seen.notes.push(n),
+    } as any);
+    assert.deepEqual(seen.prompts.map((p) => p.type), ["text", "select"]);
+    assert.equal(seen.prompts[1].options[0].label, "Sign in with the browser");
+    assert.deepEqual(seen.notes.map((n) => n.type), ["device_code", "progress"]);
+    assert.equal(seen.notes[0].userCode, "WDJB-MJHT");
+    assert.equal(seen.notes[0].verificationUri, `${fake.url}/device`);
+    assert.equal(credential.access, "kc-from-device");
+    const stored = JSON.parse(readFileSync(join(dir, "auth.json"), "utf8")).keyconnect;
+    assert.deepEqual({ ...stored, expires: undefined }, { type: "oauth", access: "kc-from-device", refresh: "", server: fake.url, expires: undefined });
+    const r = await rt.refresh({ allowNetwork: true });
+    assert.equal(r.errors.size, 0, String(r.errors.get("keyconnect")?.message));
+    assert.equal(rt.getModels("keyconnect").length, 4);
+  }));
+
+  it("browser sign-in denied, expired or cancelled stores nothing", () => withEnv({}, async (dir) => {
+    const rt = await runtime(dir);
+    const stored = () => { try { return JSON.parse(readFileSync(join(dir, "auth.json"), "utf8")).keyconnect; } catch { return undefined; } };
+    const host = (signal?: AbortSignal, onCode?: () => void) => ({
+      prompt: async (q: any) => (q.type === "select" ? "browser" : fake.url),
+      notify: (n: any) => { if (n.type === "device_code") onCode?.(); },
+      signal,
+    } as any);
+    for (const answer of ["denied", "expired"] as const) {
+      fake.device.answer = answer;
+      fake.device.polls = 0;
+      await assert.rejects(rt.login("keyconnect", "oauth", host()), answer === "denied" ? /not approved/ : /code expired/);
+    }
+    fake.device.answerAfter = 1000;
+    fake.device.polls = 0;
+    const ac = new AbortController();
+    await assert.rejects(rt.login("keyconnect", "oauth", host(ac.signal, () => setTimeout(() => ac.abort(), 20))));
+    assert.equal(stored(), undefined);
   }));
 
   it("the sign-in's key is resolved to <server>|<key> for streamSimple and never needs KEYCONNECT_BASE_URL", () => withEnv({ KEYCONNECT_BASE_URL: "https://never.example.com" }, async (dir) => {
