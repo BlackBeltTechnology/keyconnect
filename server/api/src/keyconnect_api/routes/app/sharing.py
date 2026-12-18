@@ -30,9 +30,11 @@ router = APIRouter()
 
 
 class SharingSettings(StrictBody):
-    sharing_enabled: bool  # "Let my group use it"
+    """Partial update: a field left out (None) keeps its stored value; the answer holds every field."""
+
+    sharing_enabled: bool | None = None  # "Let my group use it"
     limit_pct: int | None = Field(default=None, ge=10, le=100, multiple_of=5)  # "Don't let others go over"
-    leftovers_enabled: bool = False  # "Give away what I won't use" (percent plans only)
+    leftovers_enabled: bool | None = None  # "Give away what I won't use" (percent plans only)
 
 
 class GiftOut(BaseModel):
@@ -105,6 +107,7 @@ class AskableAccount(BaseModel):
     left_pct: float  # room left to ask for: the owner's limit minus gifts given, percent of the account (sorting)
     group_name: str | None = None  # the owner's group when it is an ask-only link ("design · ask only")
     ask_only: bool = False
+    last_asked_at: str | None = None  # the caller's latest ask on this account (sorting: newest first)
 
 
 class AskCreate(StrictBody):

@@ -651,6 +651,17 @@
             "title": "Label",
             "type": "string"
           },
+          "last_asked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Asked At"
+          },
           "left_pct": {
             "title": "Left Pct",
             "type": "number"
@@ -3508,11 +3519,18 @@
       },
       "SharingSettings": {
         "additionalProperties": false,
+        "description": "Partial update: a field left out (None) keeps its stored value; the answer holds every field.",
         "properties": {
           "leftovers_enabled": {
-            "default": false,
-            "title": "Leftovers Enabled",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leftovers Enabled"
           },
           "limit_pct": {
             "anyOf": [
@@ -3529,13 +3547,17 @@
             "title": "Limit Pct"
           },
           "sharing_enabled": {
-            "title": "Sharing Enabled",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharing Enabled"
           }
         },
-        "required": [
-          "sharing_enabled"
-        ],
         "title": "SharingSettings",
         "type": "object"
       },
