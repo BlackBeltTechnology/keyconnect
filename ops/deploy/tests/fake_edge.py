@@ -2,7 +2,8 @@
 break: forward-management, log-query, skip-gate, open-internal, no-dot-check, no-cap, loose-v1 (`/v1x/responses`
 to LiteLLM), fail-open (admin hosts open while `api_down`, the auth service stopped), error-log-leak (the
 error line of a failed upstream carries the query), gate-gets-only-get (admin writes reach LiteLLM because the gate
-is asked about GET / instead of the real method and path); the event stream check `/api/public/stream-check`
+is asked about GET / instead of the real method and path), forward-mcp (LiteLLM's MCP paths reach LiteLLM on the
+main host); the event stream check `/api/public/stream-check`
 (a comment every 0.1 s, 4 in all): buffer-stream (all at the end, after 0.8 s), compress-stream (gzip),
 stall-stream (0.8 s pause after 2 comments), no-stream-check (the old API without the route)."""
 
@@ -14,6 +15,9 @@ import time
 
 MGMT = re.compile(
     r"^/(key|model|team|user|reload|config|global|spend|sso|v3|fallback|onboarding)/|^/(ui|login|v2/login)(/|$)"
+)
+MCP = re.compile(
+    r"^/(mcp|mcp-rest|\.well-known/oauth-[^/]+)(/|$)|^/.+/mcp(/|$)|^/(authorize|token|register|revoke|introspect)(/|$)"
 )
 INFERENCE = {"/v1/responses", "/v1/chat/completions", "/v1/messages"}
 CAP_DEFAULT, CAP_INFERENCE = 1_000_000, 32_000_000
@@ -121,6 +125,10 @@ class Edge:
                 if path == "/v1/models" or path.startswith("/v1/models/"):
                     return self.send(401, "api")
                 if path.startswith("/v1/"):
+                    return self.send(404, "edge")
+                if MCP.search(path):
+                    if "forward-mcp" in edge.broken:
+                        return self.send(200, "litellm", b'{"jsonrpc":"2.0"}')
                     return self.send(404, "edge")
                 if MGMT.search(path):
                     if "forward-management" in edge.broken:

@@ -20,6 +20,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import sys
 import time
 from collections.abc import AsyncGenerator
@@ -1074,9 +1075,23 @@ def _allow_code_assist_params(data: dict[str, Any]) -> None:
             return
 
 
+# LiteLLM runs these MCP tools itself (`litellm_proxy[/mcp/<server>]`, or a `.../mcp/<server>` URL it serves) with
+# the caller's key: its MCP servers are for realm admins on the admin host only (edge-route-contract).
+GATEWAY_MCP_URL = re.compile(r"^litellm_proxy(/|$)|^https?://.+/mcp/[^/]+/?$")
+GATEWAY_MCP_REFUSED = "MCP tools run by the gateway are for admins only"
+
+
+def _check_gateway_mcp(data: dict[str, Any]) -> None:
+    for tool in data.get("tools") or []:
+        if isinstance(tool, dict) and tool.get("type") == "mcp":
+            if GATEWAY_MCP_URL.match(str(tool.get("server_url") or "").strip()):
+                raise failure.refusal(400, "keyconnect_bad_request", GATEWAY_MCP_REFUSED)
+
+
 def _check_input(data: dict[str, Any]) -> None:
     """No silent drops: input types against the capability table (400 naming the type), then the ignorable-fields
-    allowlist (after the conversation key read `prompt_cache_key`)."""
+    allowlist (after the conversation key read `prompt_cache_key`). MCP tools LiteLLM would run are refused first."""
+    _check_gateway_mcp(data)
     family, dialect = _family_of(str(data.get("model") or "")), dialect_of(data)
     if family is None:
         return
