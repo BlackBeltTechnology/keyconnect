@@ -54,6 +54,7 @@ confirm.
 | **Biggest gift** | The largest gift one person can give another. |
 | **Safety margin for leftovers** | Safety added to the owner's pace before leftovers are given away. |
 | **Asks expire after** | Days before an unanswered ask lapses. |
+| **Members can move the group's spare tokens in their queue** | On by default. Turning it off asks you to confirm, then puts the group's spare tokens back at the end of every member's queue. |
 
 **Whose quota is used first.** The page states the group's current order as one sentence, for example "Now: Expiring
 tokens first (the default)". It does not show an order editor: the group admin sets the order. You can:
