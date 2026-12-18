@@ -5,7 +5,9 @@ Buckets: `signin` per client IP per minute, `api` per signed-in user per minute,
 user per hour; on the API-key routes (`keyauth`) `key` per key hash, `keyip` per client IP and `keyfail` (unknown
 keys looked up) per client IP, each per minute; `logins` (sign-in starts, subject `all`) per 10 minutes for the
 whole deployment, which bounds the 10-minute login records in redis-kc; `streamcheck` (the public edge stream
-check) per client IP per minute, fixed at 6; other limits from settings
+check) per client IP per minute, fixed at 6; `ga_invite` (new users, invites, invite links) and `ga_write` (other
+group-admin writes) per group admin per hour; `join` (invite link lookups and accepts) per client IP and `joinuser`
+per user per minute; other limits from settings
 (operator-configurable). Over the limit: 429 with `Retry-After`, and the request has no effect (checked before
 the handler). Client IP: `X-Forwarded-For` only when the TCP peer is the edge (`KEYCONNECT_EDGE_PEERS`, hostnames
 re-resolved every 60 s, or CIDRs) or a trusted proxy (`KEYCONNECT_TRUSTED_PROXIES`); the client is the right-most
@@ -37,6 +39,10 @@ WINDOWS = {
     "keyfail": 60,
     "logins": 600,
     "streamcheck": 60,
+    "ga_invite": 3600,
+    "ga_write": 3600,
+    "join": 60,
+    "joinuser": 60,
 }
 STREAM_CHECK_PER_MIN = 6  # public edge stream check per client IP (fixed: it carries nothing)
 Net = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -130,6 +136,10 @@ def limit_for(s: Settings, bucket: str) -> int:
         "keyfail": s.ratelimit_key_fail_per_min,
         "logins": s.ratelimit_logins_per_10min,
         "streamcheck": STREAM_CHECK_PER_MIN,
+        "ga_invite": s.ratelimit_group_invites_per_hour,
+        "ga_write": s.ratelimit_group_writes_per_hour,
+        "join": s.ratelimit_join_per_min,
+        "joinuser": s.ratelimit_join_per_min,
     }[bucket]
 
 
