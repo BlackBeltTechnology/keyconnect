@@ -134,6 +134,12 @@ test.describe("group admin pages (5.2-5.4)", () => {
     await invariants(page);
   });
 
+  test("spare order: the preview's note names no side (it sits below the order on a phone; 5.6)", async ({ page }) => {
+    await go(page, "/group/order");
+    await expect(page.locator("main")).toContainText("With the order you set, right now. Nothing is sent.");
+    await expect(page.locator("main")).not.toContainText("on the left");
+  });
+
   test("spare order: a 409 asks to reload", async ({ page }) => {
     await go(page, "/group/order", { ...GA, "PUT /api/web/group/settings": () => ({ status: 409, body: { error: { type: "keyconnect_conflict", message: "Changed by someone else, reload", code: 409 } } }) });
     await page.locator("#go-s-expiring").evaluate((e: HTMLElement) => e.click());
