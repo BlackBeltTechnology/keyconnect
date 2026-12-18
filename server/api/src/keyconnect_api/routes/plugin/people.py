@@ -8,6 +8,7 @@ password" are the only Keycloak admin writes (`plugin.kc_users`, kc-sessions); b
 
 import importlib
 import logging
+import re
 from datetime import UTC, datetime
 from types import ModuleType
 from typing import Literal
@@ -15,7 +16,7 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter
 from keyconnect_plugin.events import AppEventType
-from pydantic import EmailStr
+from pydantic import Field
 from sqlalchemy import func, select
 
 from ... import audit
@@ -313,9 +314,12 @@ async def pause_accounts(user_id: str, who: pauth.Writer) -> dict:
 
 
 # ---------------------------------------------------------------- add people, temporary passwords (D21)
+EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]+$")
+
+
 class NewPerson(StrictBody):
-    name: str
-    email: EmailStr
+    name: str = Field(max_length=255)
+    email: str = Field(max_length=320)
     home_group_id: str
     group_admin: bool = False
 
@@ -337,9 +341,11 @@ async def add_person(body: NewPerson, who: pauth.Writer) -> dict:
     """ "Add people": one person with a temporary password shown once (admin-plugin "Add people from the plugin")."""
     await _fresh(who)
     rt = runtime.get()
-    email, name = body.email.strip(), " ".join(body.name.split())[:255]
+    email, name = body.email.strip(), " ".join(body.name.split())
     if not name:
         raise KeyConnectError(422, Code.BAD_REQUEST, "Enter a name")
+    if not EMAIL.match(email):
+        raise KeyConnectError(422, Code.BAD_REQUEST, "Enter an email like name@company.com")
     async with rt.db() as session:
         g = await session.get(Group, body.home_group_id)
         if g is None or g.deleted_at is not None:
