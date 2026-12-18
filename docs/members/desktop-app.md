@@ -129,9 +129,21 @@ KeyConnect keeps each login alive by refreshing its token on the server. An acco
 
 The account leaves this state on the next successful refresh.
 
-If the provider has revoked the login, the account row shows **Sign in again**. Other members see "<owner> needs to sign in again". Sign in again with the same provider account. Your sharing settings and gifts stay as they were.
+While refreshes fail, the row keeps the last known usage: the percent left and the bars stay, dimmed, with "Last known 2 h ago". A reset that has passed since then reads "New tokens arrived".
 
 You get a notification for "refresh failing", "expiring soon" and "needs login" when **A login is about to expire** is on.
+
+## Sign in again
+
+If the provider has revoked the login, the account row shows **Signed out** and a **Sign in again** button under the account name. You don't need to open the row. Other members see "<owner> needs to sign in again". The last known usage stays on the row, dimmed, with "Last known <time> ago".
+
+1. Click **Sign in again**. The sheet "Sign in again to <account name>" opens, the same one as for Connect.
+2. Sign in with the same provider account in the browser that opens. If you use another browser account, **Copy sign-in link** opens the sign-in in a private window. Providers that use a code, such as GitHub Copilot, show a code with **Copy and open** instead.
+3. When it is done, the sheet closes and "Signed in again. Sharing and gifts are unchanged." shows. Your sharing settings and gifts stay as they were.
+
+If you sign in with a different provider account, the sheet shows "Not signed in" and "This is a different account; connect it as a new account". The account keeps its old login. Click **Try again** to sign in with the right account, or use **Connect** to add the other one as a new account. **Cancel** closes the sheet and changes nothing.
+
+Clicking the "needs login" notification opens the same sheet. **Disconnect** is still inside the opened row.
 
 ## Switch server or account
 
