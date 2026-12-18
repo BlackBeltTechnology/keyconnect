@@ -11,10 +11,13 @@ Each person has one ordered queue. KeyConnect serves a new conversation from the
 1. Your own accounts.
 2. Gifts you receive, in the order they were approved.
 3. The group's spare tokens. This item is last unless you move it (see [Your queue](#your-queue)).
+4. Providers shared with all groups, if your realm admin added one. They always come after your whole queue, and your
+   group can use each of them up to its weekly cap.
 
 You always get your own accounts first. You are never stopped on an account you own.
 
-When no item has room, the request fails with HTTP 429 `keyconnect_no_room`.
+When no item has room, the request fails with HTTP 429 `keyconnect_no_room`. When your group reached its cap on a
+shared provider, the 429 carries `Retry-After` with the time the group's oldest spend of the week drops out.
 
 ### The group's spare tokens
 
