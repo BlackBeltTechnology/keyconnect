@@ -50,6 +50,7 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - Toolbars: Search first and flexible, selects fixed width, count beside them; on phones the fields pair in a two-column grid.
 - Inputs, selects and toggle-chip off states use `--border-strong` (3:1). In dark, cards and panels sit on `--surface-2` above the page. One radius scale: chips use `--radius-md`.
 - Data pages cap at 1120px, settings pages at 760px, so actions stay near their rows.
+- Stacked panels: `--space-6` between a panel and the panel stacked under it (also rows of a panel grid), `--space-4` between a panel and the text under it (a note, never a utility class that is not defined). Health rows are at least 56px tall like other table rows, their parts `--space-4` apart. Checked at 375/768/1440 px, light and dark, on every admin and My group page (`tests/e2e/admin-invariants.ts` `expectPanelGaps`, `expectHealthRows`).
 - Groups are isolated tenants. Member-facing screens show only the viewer's group and name it ("Everyone in platform may use", "Other accounts in platform"). The quota segment `public` is labelled "Group". No visibility controls and no group grants anywhere; only admins' "All groups" metrics scope spans groups.
 - Gifts fit inside the owner's limit: the answer slider's max is min(biggest gift, limit minus gifts already given) and the hint states it; under 5% room the Yes button is disabled with "Not enough room left to give". The owner's limit slider runs from max(10, sum of gifts) to the group's highest limit.
 
