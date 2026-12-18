@@ -21,11 +21,14 @@ from test_websec_bff import user  # noqa: F401  (fixture)
 
 ADD = """
 import asyncio, json, sys, types
+from keyconnect_api.catalog import runtime
 from keyconnect_api.errors import KeyConnectError
 from keyconnect_api.routes.plugin import accounts
 provider, key, admin = sys.argv[1:4]
 who = types.SimpleNamespace(user_id=admin)
 async def main():
+    sessions, cfg = runtime._deps()
+    await runtime.ensure_live(sessions, cfg.model_map_dir)  # the served catalog the server process holds
     try:
         r = await accounts.add_shared(accounts.SharedIn(provider=provider, api_key=key, weekly_budget_usd=200), who)
         print(json.dumps({"status": 201, **r}))
