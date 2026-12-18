@@ -356,3 +356,23 @@ async def test_named_account_in_asks_gifts_and_lists(api, world):
     await _ask(api, n, 10)
     ev2 = (await _events(world.deps, "ben", "ask.received"))[-1]
     assert ev2.payload["text"] == "Priya asks: can I get 10% of your Claude 2 every week?"
+
+
+async def test_askable_last_asked_first_then_room(api, world, clock):
+    """desktop-client "Last asked first" (9.5): newest ask first, then never-asked accounts by most room left;
+    each row carries the caller's `last_asked_at`."""
+    anthropic = await world.account("kenji", label="Anthropic")
+    ceges = await world.account("tomas", label="Rob Claude Ceges")
+    await world.account("ana", label="Rob Claude Private", limit_pct=80)
+    await world.account("cara", label="Small", limit_pct=30)
+    api.as_("priya")
+    assert (await api.post("/api/app/asks", json={"account_id": str(anthropic), "amount": 20})).status_code == 201
+    clock.advance(23 * 3600)
+    assert (await api.post("/api/app/asks", json={"account_id": str(ceges), "amount": 20})).status_code == 201
+    clock.advance(3600)
+    rows = (await api.get("/api/app/group/accounts")).json()
+    assert [r["label"] for r in rows] == ["Rob Claude Ceges", "Anthropic", "Rob Claude Private", "Small"]
+    assert rows[0]["last_asked_at"] > rows[1]["last_asked_at"]
+    assert rows[2]["last_asked_at"] is None and rows[3]["last_asked_at"] is None
+    api.as_("ben")  # another caller never asked anyone
+    assert all(r["last_asked_at"] is None for r in (await api.get("/api/app/group/accounts")).json())

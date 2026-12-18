@@ -18,27 +18,27 @@ from sqlalchemy import select
 
 from .. import audit, sharing
 from ..db.models import Account, AccountCredential
-from ..errors import Code, KeyConnectError
 from ..litellm_admin.client import LiteLLMError
-from . import deployments, schedule, store
+from . import deployments, schedule, scope, store
 from .service import Deps
 
 log = logging.getLogger(__name__)
 
 
-async def disconnect(deps: Deps, user_id: str, account_id: uuid.UUID) -> None:
+async def disconnect(deps: Deps, user_id: "str | scope.Actor", account_id: uuid.UUID) -> None:
+    """The owner, or for a group account the group's admins and realm admins (`scope.check_account`)."""
     now = deps.now_dt()
+    who = scope.actor(user_id)
+    user_id = who.user_id
     async with deps.sessions() as s, s.begin():
-        a = await store.load(s, account_id, lock=True)
-        if a is None or a.owner_id != user_id or a.status in store.GONE:
-            raise KeyConnectError(404, Code.NOT_FOUND, "Account not found")
+        a = scope.check_account(who, await store.load(s, account_id, lock=True), gone=store.GONE)
         a.status, a.updated_at = "disconnected", now
         await sharing.account_gone(s, account_id)
         audit.record(
             s,
             actor=user_id,
             action="account.disconnect",
-            source="app",
+            source=who.source,
             object_type="account",
             object_id=str(account_id),
             group_id=a.group_id,

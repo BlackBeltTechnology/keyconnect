@@ -11,16 +11,17 @@ writes are serialized on the user row.
 import logging
 import unicodedata
 import uuid
+from typing import Any
 from urllib.parse import urlsplit
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
-from ..db.models import Account, User
+from ..db.models import Account, Group, User
 from ..errors import Code, KeyConnectError
 from ..litellm_admin.client import LiteLLMError
-from . import deployments, refresh, store
+from . import deployments, refresh, scope, store
 from .definitions import Definition
 from .service import Deps
 
@@ -88,31 +89,50 @@ def same_identity(d: Definition, label: str, who: str | None = None) -> str:
     )
 
 
-async def lock_owner(session: AsyncSession, owner_id: str) -> None:
+async def lock_owner(session: AsyncSession, owner_id: str | None, group_id: str | None = None) -> None:
+    """Serialize naming per owner, or per group for its group accounts (owner None)."""
+    if owner_id is None:
+        await session.execute(select(Group.id).where(Group.id == group_id).with_for_update())
+        return
     await session.execute(select(User.id).where(User.id == owner_id).with_for_update())
 
 
-async def _labels(session: AsyncSession, owner_id: str, exclude: uuid.UUID | None = None) -> list[str]:
-    q = select(Account.label).where(Account.owner_id == owner_id, Account.status != "disconnected")
+def _named_by(owner_id: str | None, group_id: str | None) -> Any:
+    """Names are unique per owner; a group's group accounts (owner None) share one name space."""
+    if owner_id is None:
+        return Account.owner_id.is_(None) & (Account.group_id == group_id)
+    return Account.owner_id == owner_id
+
+
+async def _labels(
+    session: AsyncSession, owner_id: str | None, exclude: uuid.UUID | None = None, group_id: str | None = None
+) -> list[str]:
+    q = select(Account.label).where(_named_by(owner_id, group_id), Account.status != "disconnected")
     if exclude is not None:
         q = q.where(Account.id != exclude)
     return list((await session.execute(q)).scalars())
 
 
-async def taken(session: AsyncSession, owner_id: str, name: str, exclude: uuid.UUID | None = None) -> str | None:
-    """The owner's existing label equal to `name` without regard to case, if any."""
+async def taken(
+    session: AsyncSession,
+    owner_id: str | None,
+    name: str,
+    exclude: uuid.UUID | None = None,
+    group_id: str | None = None,
+) -> str | None:
+    """The owner's (or the group's, for group accounts) existing label equal to `name` regardless of case, if any."""
     q = select(Account.label).where(
-        Account.owner_id == owner_id, Account.status != "disconnected", func.lower(Account.label) == name.lower()
+        _named_by(owner_id, group_id), Account.status != "disconnected", func.lower(Account.label) == name.lower()
     )
     if exclude is not None:
         q = q.where(Account.id != exclude)
     return (await session.execute(q.limit(1))).scalar_one_or_none()
 
 
-async def free(session: AsyncSession, owner_id: str, base: str) -> str:
+async def free(session: AsyncSession, owner_id: str | None, base: str, group_id: str | None = None) -> str:
     """`base` when free, else `base 2`, `base 3`, ... (the first free number)."""
     base = base.strip()[:MAX_LEN].rstrip()
-    have = {x.lower() for x in await _labels(session, owner_id)}
+    have = {x.lower() for x in await _labels(session, owner_id, group_id=group_id)}
     if base.lower() not in have:
         return base
     n = 2
@@ -121,21 +141,29 @@ async def free(session: AsyncSession, owner_id: str, base: str) -> str:
     return numbered(base, n)
 
 
-async def check_free(session: AsyncSession, owner_id: str, name: str, exclude: uuid.UUID | None = None) -> None:
-    if (other := await taken(session, owner_id, name, exclude)) is not None:
+async def check_free(
+    session: AsyncSession,
+    owner_id: str | None,
+    name: str,
+    exclude: uuid.UUID | None = None,
+    group_id: str | None = None,
+) -> None:
+    if (other := await taken(session, owner_id, name, exclude, group_id)) is not None:
         raise _bad(f"You already have an account named '{other}'.", 409, Code.CONFLICT)
 
 
-async def rename(deps: Deps, user_id: str, account_id: uuid.UUID, raw: str) -> Account:
-    """Owner only (404 otherwise); `kc_label` follows on the deployment (a failed write is display only, the next
-    rename or connect writes it again); `account.changed` to the owner and the group."""
+async def rename(deps: Deps, user_id: "str | scope.Actor", account_id: uuid.UUID, raw: str) -> Account:
+    """Owner only (404 otherwise), or a group account's admins (403 otherwise, `scope.check_account`); `kc_label`
+    follows on the deployment (a failed write is display only, the next rename or connect writes it again);
+    `account.changed` to the owner and the group."""
     name = clean(raw)
+    who = scope.actor(user_id)
+    user_id = who.user_id
     async with deps.sessions() as session, session.begin():
-        await lock_owner(session, user_id)
-        a = await store.load(session, account_id, lock=True)
-        if a is None or a.owner_id != user_id or a.status == "disconnected":
-            raise _bad("Account not found", 404, Code.NOT_FOUND)
-        await check_free(session, user_id, name, exclude=a.id)
+        peek = scope.check_account(who, await store.load(session, account_id))
+        await lock_owner(session, peek.owner_id, peek.group_id)
+        a = scope.check_account(who, await store.load(session, account_id, lock=True))
+        await check_free(session, a.owner_id, name, exclude=a.id, group_id=a.group_id)
         if a.label == name:
             return a
         before, a.label = a.label, name
@@ -143,7 +171,7 @@ async def rename(deps: Deps, user_id: str, account_id: uuid.UUID, raw: str) -> A
             session,
             actor=user_id,
             action="account.rename",
-            source="app",
+            source=who.source,
             object_type="account",
             object_id=str(a.id),
             group_id=a.group_id,

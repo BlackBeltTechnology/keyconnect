@@ -202,8 +202,10 @@ class Account(Base):
 
     __tablename__ = "accounts"
     id: Mapped[uuid.UUID] = _uuid_pk()
-    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    # None: a group account (D24), owned by `group_id`, used only through the group's spare tokens
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), index=True)
     group_id: Mapped[str | None] = mapped_column(ForeignKey("groups.id"), index=True)
+    managed_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))  # who connected it
     provider_id: Mapped[str] = mapped_column(String(64))
     provider_version: Mapped[int]
     family: Mapped[str] = mapped_column(String(32))
@@ -231,6 +233,7 @@ class Account(Base):
     connected_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
     __table_args__ = (
+        CheckConstraint("owner_id IS NOT NULL OR group_id IS NOT NULL", name="owner_or_group"),
         # one provider account once per deployment (disconnected rows keep history)
         Index(
             "uq_accounts_provider_identity",

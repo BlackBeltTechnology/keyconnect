@@ -10,7 +10,7 @@ Each person has one ordered queue. KeyConnect serves a new conversation from the
 
 1. Your own accounts.
 2. Gifts you receive, in the order they were approved.
-3. The group's spare tokens. This item is always last.
+3. The group's spare tokens. This item is last unless you move it (see [Your queue](#your-queue)).
 
 You always get your own accounts first. You are never stopped on an account you own.
 
@@ -33,9 +33,8 @@ The spare order only ranks accounts you may already use. It never gives you acce
 2. Turn on **Let my group use it**.
 3. Move the **Don't let others go over** slider. It moves in 5% steps.
 4. Optional: turn on **Give away what I won't use**.
-5. Click **Save**.
 
-The app shows "Saved. Others stop at 60% of <account>." Saving takes effect on the next request. Changes apply only after **Save**.
+There is no Save button. Each switch saves when you flip it and the slider when you let go. A quiet "Saved" shows next to the control. If a change cannot be saved, the control goes back to its stored value and the reason shows next to it. A saved change applies to the next request.
 
 A new account starts with sharing off.
 
@@ -63,7 +62,7 @@ When this is on, others may also use tokens you are unlikely to need before the 
 
 ### Turn sharing off
 
-Turn off **Let my group use it** and click **Save**. The app shows "Saved. Only you use <account>." People with an active gift still use it.
+Turn off **Let my group use it**. It saves at once. People with an active gift still use it.
 
 ## Worked example
 
@@ -98,6 +97,8 @@ You create a gift by answering an ask. To stop a gift, expand the account and cl
 The app shows "Sent. <name> gets a notification." Your ask appears under **You asked** as **Waiting**.
 
 You can ask members of your own group. You cannot ask for unlimited or rate-limited accounts.
+
+The accounts you asked for most recently come first, newest ask first. Accounts you never asked follow, the one with the most room left first. The picker uses the same order.
 
 An account can show a reason instead of **Ask**:
 
@@ -135,12 +136,12 @@ You can also answer from the system notification with **Yes, give N%**, **Open**
 The queue shows the order in numbered items. The app uses the first item that can serve the model and has room.
 
 - Your own accounts come first. A new account joins right after your last own account.
-- A new gift joins just before the group's spare tokens.
+- A new gift joins just before the group's spare tokens when they are last, else at the end.
 - An ended gift leaves by itself. The app shows "<name>'s gift on <account> ended. It left your queue."
 - A gift on an account that is not active stays in the queue and is skipped.
-- **Group's spare tokens** is always last. You cannot move it.
+- **Group's spare tokens** can move like any other item, for example to use the group's leftovers before your own subscription. When your realm admin turns this off for your group, it is always last and has no move buttons.
 
-To change the order, move any other item up or down. You can mix your own accounts and gifts. The new order applies to the next new conversation.
+To change the order, move an item up or down. Each move is saved at once and applies to the next new conversation. If the queue changed on another device, the app shows "Your queue changed elsewhere. This is the current order."
 
 Open **Group's spare tokens** to see the accounts in it, with the owner and how much is left for your group.
 

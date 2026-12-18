@@ -2,6 +2,33 @@
 
 ## MODIFIED Requirements
 
+### Requirement: Your queue
+Each person SHALL have one ordered queue: their own accounts, then gifts in the order they were approved, then the group's spare tokens, last unless the person moved them while their group allows it ("Members may move the spare tokens"). A newly connected own account SHALL join right after the last own account in the current order; a new gift SHALL join just before the group's spare tokens when they are last, else at the end of the queue; an ended gift SHALL leave by itself. A gift on an account that is not active (see `subscription-accounts`) SHALL stay in the queue and be skipped.
+
+#### Scenario: New gift joins the end
+- **WHEN** Kenji says yes to Ben's ask and Ben's queue has 4 items before the group's spare tokens
+- **THEN** Kenji's gift is number 5 and the group's spare tokens become number 6
+
+#### Scenario: New own account
+- **WHEN** Ben's queue is "GLM Coding Plan", "Claude Max 20x", "Copilot Business" (a gift), then the group's spare tokens, and Ben connects "Gemini Pro"
+- **THEN** his queue becomes "GLM Coding Plan", "Claude Max 20x", "Gemini Pro", "Copilot Business", then the group's spare tokens
+
+#### Scenario: New own account after a reorder
+- **WHEN** Ben's queue is "Copilot Business" (a gift), "GLM Coding Plan", then the group's spare tokens, and Ben connects "Gemini Pro"
+- **THEN** his queue becomes "Copilot Business", "GLM Coding Plan", "Gemini Pro", then the group's spare tokens
+
+#### Scenario: Gift ends
+- **WHEN** Tomás's gift to Ben ends
+- **THEN** it leaves Ben's queue and the app shows "Tomás's gift on Copilot Business ended. It left your queue."
+
+#### Scenario: Paused gift skipped
+- **WHEN** Ben's queue is "GLM Coding Plan", "Copilot Business" (a gift), then the group's spare tokens, and Copilot Business is disabled by an admin
+- **THEN** "Copilot Business" stays number 2 and Ben's requests that GLM Coding Plan cannot serve go to the group's spare tokens
+
+#### Scenario: New gift after spare tokens moved first
+- **WHEN** Ben's queue is "Group's spare tokens", "Claude Max 20x", "Copilot Business" (a gift) and Kenji says yes to his ask
+- **THEN** his queue becomes "Group's spare tokens", "Claude Max 20x", "Copilot Business", then Kenji's gift
+
 ### Requirement: The queue picks the first item that serves the model
 For a new conversation KeyConnect SHALL use the first queue item that can serve the requested model and has room for the caller (see `quota`). Within the group's spare tokens it SHALL rank the accounts that may serve the caller by the group's spare order (see "Spare order sort keys"; default: binding window reset earliest first, then most spare headroom), then the fewest pinned conversations, then account id, and pick the first. The errors when nothing serves or has room are defined in `gateway-runtime`.
 

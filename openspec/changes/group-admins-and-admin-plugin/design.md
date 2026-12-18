@@ -304,6 +304,11 @@ reconcile like any key created outside KeyConnect. The entries stay visible (rem
   plus a 19-item rubric citing Nielsen heuristics, Hick's law and progressive disclosure) at 375/768/1440 in light and
   dark: 228/228, gate pass.
 
+- **Built (stream D):** the order logic is `keyconnect_plugin/spare_order.py` (pure): `parts`/`join` (Try first +
+  strategy), `sentence` (words, never key ids: audit rows and the Groups page), `preview` (who answers, people tried
+  first who were skipped with the routing reason, people tried first who share nothing, the next accounts) over
+  `routing.explain` with the edited order; validation `identity/rules.validate_order`. Stream A builds the page.
+
 ### D16. Realm admin plugin: nine settings and action pages (spike S3)
 - **What:** Setup (Groups, Models, Providers), People and access (People, Keys), Operations (Accounts, Requests,
   Health, Audit log), plus a Usage link. Supersedes the page list in D12. Removed: "Who answers?" (users found it
@@ -417,6 +422,12 @@ reconcile like any key created outside KeyConnect. The entries stay visible (rem
   first), then the rest by most room left. The server's askable list carries `last_asked_at` for the caller.
 - **Device name field** shows the current label as text on the normal field background; a greyed placeholder read as
   disabled.
+- **Built (stream D):** a new gift joins just before the spare tokens when they are last, else at the end of the queue
+  (share-requests "Your queue" modified). Turning `spareMovable` off runs inside the rules write's clamp step
+  (`sharing.apply_bounds` -> `queue.spare_last`), so it commits with the rules; one `queue.spare_last` audit row. The
+  queue answer carries `spare_movable`; a refused move (400/409) reloads the server's order. The saved-state mark is
+  painted without a re-render, so a field being typed in keeps its focus. The askable list is sorted by the server too
+  (latest ask, then room) so every client agrees.
 
 ### D23. pi package: browser sign-in through a device code that creates a named API key
 - **What:** `/login keyconnect` offers "Sign in with the browser" (default) or "Paste an API key". The browser way is
@@ -451,6 +462,14 @@ reconcile like any key created outside KeyConnect. The entries stay visible (rem
   stays API-key only (D18).
 - **Difference to D18:** D18 = one company key for all groups with a per-group cap; D24 = one account for one group,
   up to 100% of it.
+- **Built (stream D):** storage `accounts.owner_id` NULL + `group_id` (check) + `managed_by` (migration 0013d); the
+  deployment gets `kc_owner: ""` and `kc_managed: true`, redis-kc `owner: ""`. `accounts/scope.py` decides: a personal
+  account stays its owner's (404 to others), a group account its group admins' and realm admins' (403 to others).
+  Group accounts are never clamped by the owners' bounds (limit 10..100), never askable, never an own queue item, and
+  not listed in the desktop app's spare-tokens contents (they have no owner to show; the web lists them with "Managed
+  by"). A group admin's pause sets `paused` with `paused_by: keyconnect` (the reconcile keeps it; a realm admin's
+  disable in LiteLLM wins). The admin routes (stream A) call `accounts/groupaccounts.py`; the audit source travels on
+  `scope.Actor.source` ("web (group admin)").
 
 ## Open Questions
 - **Our own admin agent (later, separate change; admins only).** KeyConnect would expose its admin operations (route
