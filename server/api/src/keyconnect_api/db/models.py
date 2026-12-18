@@ -148,6 +148,58 @@ class GroupSharingRules(Base):
     updated_at: Mapped[datetime] = _now()
 
 
+class GroupInvite(Base):
+    """Group invite (group-administration, D4): ask-only invite of a user, or an email invite with a personal join
+    link (`token_hash` = SHA-256 hex; the token is never stored). Status pending|accepted|declined|withdrawn;
+    expired = pending past `expires_at`."""
+
+    __tablename__ = "group_invites"
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    group_id: Mapped[str] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), index=True)
+    invitee_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    invitee_email: Mapped[str | None] = mapped_column(String(320))  # lower case
+    inviter_id: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
+    token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime]
+    answered_at: Mapped[datetime | None]
+    __table_args__ = (
+        CheckConstraint("invitee_user_id IS NOT NULL OR invitee_email IS NOT NULL", name="invitee"),
+        Index(
+            "uq_group_invites_pending_user",
+            "group_id",
+            "invitee_user_id",
+            unique=True,
+            postgresql_where=text("status = 'pending' AND invitee_user_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_group_invites_pending_email",
+            "group_id",
+            func.lower(invitee_email),
+            unique=True,
+            postgresql_where=text("status = 'pending' AND invitee_email IS NOT NULL"),
+        ),
+    )
+
+
+class InviteLink(Base):
+    """Shareable join link of a group (D17): token hash only; `max_uses` NULL = no limit; `uses` counted atomically
+    on accept. Deleted 30 days after expiry."""
+
+    __tablename__ = "invite_links"
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    group_id: Mapped[str] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    max_uses: Mapped[int | None] = mapped_column(Integer)
+    uses: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    revoked_at: Mapped[datetime | None]
+    revoked_by: Mapped[str | None] = mapped_column(String(64))
+
+
 class ApiKey(Base):
     """A LiteLLM team key bound to one user (`kc_user`). Secret shown once; only the hash is kept."""
 
