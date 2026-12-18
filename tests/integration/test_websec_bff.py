@@ -282,6 +282,10 @@ def test_forged_logout_token_is_rejected(user):
 
 
 def desktop_token(user) -> str:
+    return desktop_tokens(user)["access_token"]
+
+
+def desktop_tokens(user) -> dict:
     """kc-desktop Authorization Code + PKCE with a loopback redirect (no listener needed: read the 302)."""
     b = Browser()
     verifier = secrets.token_urlsafe(48)
@@ -314,7 +318,27 @@ def desktop_token(user) -> str:
     payload = access.split(".")[1]
     if '"sub"' not in base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)).decode():
         pytest.skip("kc-desktop access tokens carry no `sub` until the realm gives kc-desktop the `basic` scope")
-    return access
+    return tok.json()
+
+
+def _refresh(refresh_token: str) -> httpx.Response:
+    return httpx.post(
+        f"{ISSUER}/protocol/openid-connect/token",
+        data={"grant_type": "refresh_token", "client_id": "kc-desktop", "refresh_token": refresh_token},
+    )
+
+
+def test_refresh_token_reuse_allowed_once_then_the_session_ends(user):
+    """never-sign-users-out (user decision): rotation stays on with refreshTokenMaxReuse 1. A refresh answer lost on
+    the way (network cut, sleep) or a failed keychain save leaves the app with the old token: one retry with it
+    works. A further use of that old token (a copy someone else holds) is refused (`invalid_grant`)."""
+    old = desktop_tokens(user)["refresh_token"]
+    first = _refresh(old)
+    assert first.status_code == 200, first.text  # the answer the app never received
+    retry = _refresh(old)
+    assert retry.status_code == 200, retry.text  # the app's retry with the token it still holds
+    again = _refresh(old)
+    assert again.status_code == 400 and again.json()["error"] == "invalid_grant", again.text
 
 
 def test_desktop_bearer_and_app_version(user):

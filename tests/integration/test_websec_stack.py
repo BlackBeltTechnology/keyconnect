@@ -100,6 +100,6 @@ def test_realm_session_values_are_fixed(realm):
     assert realm["ssoSessionIdleTimeoutRememberMe"] == 2592000
     assert realm["ssoSessionMaxLifespanRememberMe"] == 2592000
     assert realm["revokeRefreshToken"] is True
-    assert realm["refreshTokenMaxReuse"] == 0
+    assert realm["refreshTokenMaxReuse"] == 1  # never-sign-users-out: one retry of a lost refresh answer
     assert realm["offlineSessionIdleTimeout"] == 90 * 86400  # never-sign-users-out D5
     assert realm["offlineSessionMaxLifespanEnabled"] is False

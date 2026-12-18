@@ -23,7 +23,7 @@
   "offlineSessionIdleTimeout": 7776000,
   "offlineSessionMaxLifespanEnabled": false,
   "revokeRefreshToken": true,
-  "refreshTokenMaxReuse": 0,
+  "refreshTokenMaxReuse": 1,
   "eventsEnabled": true,
   "eventsExpiration": 2592000,
   "enabledEventTypes": [
