@@ -34,6 +34,8 @@ For every new conversation, KeyConnect tries in this order and stops at the firs
 1. **Your own accounts.**
 2. **Gifts**: a share of someone else's account reserved for you, for example 20% every week.
 3. **Your group's spare tokens**: other members' accounts, up to their limits, ranked by the group's **spare order**.
+4. **Providers shared with all groups**: an API key the company pays for, added by a realm admin. Each group may use
+   it up to its weekly cap.
 
 The default spare order is **resets first** (use tokens that would expire soonest), **then most room left**, then
 fewest pinned conversations.
