@@ -101,6 +101,9 @@ class Leg:
             "KEYCONNECT_IMAGE_TAG": os.environ.get("KC_EXAMPLE_TAG", "s1"),
             "KEYCONNECT_VERSION": "dev",
             "KEYCONNECT_INSTALLERS": "none",
+            # sign-up mail (keyconnect-owns-membership): required by the Keycloak modules; nothing is sent in a leg
+            "KEYCLOAK_SMTP_HOST": "smtp.example.com",
+            "KEYCLOAK_SMTP_FROM": "keyconnect@example.com",
             "KEYCONNECT_PUBLIC_URL": f"https://kc.localhost:{self.port}",
             "KEYCONNECT_VERIFY_CONNECT": f"127.0.0.1:{self.port}",
             "KEYCONNECT_VERIFY_CA": str(ca / "ca.pem"),
@@ -466,7 +469,7 @@ def test_external_keycloak_without_the_theme_fails_check(leg):
         " --health-enabled=true --http-relative-path=/auth"
         " && exec /opt/keycloak/bin/kc.sh start --optimized --import-realm"
     )
-    entry = f'    entrypoint: ["sh", "-c", "{no_theme}"]\n'
+    entry = f'    entrypoint: ["sh", "-c", "{no_theme}"]\n    user: root\n'  # the theme files belong to root
     compose.write_text(compose.read_text().replace(alias, alias + entry, 1))
     lg.edge_published("internal")
     lg._write_setup()
