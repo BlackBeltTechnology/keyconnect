@@ -389,6 +389,17 @@ network, for example through an SSH tunnel to the Keycloak container, with the b
 Use it only when Keycloak itself is broken. Do not use it to manage people, groups or roles: KeyConnect ignores what is
 changed there.
 
+Keycloak creates a temporary master-realm admin `bootstrap-admin` (password `KC_BOOTSTRAP_ADMIN_PASSWORD`) on its
+first start. If it is gone (or you rotated it), create a new temporary one with `kc.sh bootstrap-admin` inside the
+deployment's project (nothing is exposed):
+
+```bash
+docker compose -p keyconnect run --rm -e PW='<new password>' keycloak bootstrap-admin user \
+  --username temp-admin --password:env PW --optimized --no-prompt
+docker compose -p keyconnect exec keycloak /opt/keycloak/bin/kcadm.sh config credentials \
+  --server http://localhost:8080/auth --realm master --user temp-admin
+```
+
 ## 9. Local staging
 
 To try the production setup on your own machine (macOS or Linux with Docker), `ops/staging.sh` deploys the

@@ -12,7 +12,7 @@ import kcmembership as members
 import pytest
 import redis
 from kcstack import REDIS_KC_PORT, wait_until
-from test_sync_events import admin_client, full_sync, mirror_group, new_group
+from test_sync_events import admin_client, full_sync, mirror_group, new_group, new_user
 from test_sync_keys import _member, _py, models_status, route
 
 RECONCILE = """
@@ -95,7 +95,8 @@ def test_admin_grant_and_removal_create_and_delete_the_litellm_user(kc, rkc, lit
     full_sync()
     u = _litellm_user(litellm_admin, uid)
     assert u is not None and u["user_role"] == "proxy_admin"
-    members.drop_admin(uid)
+    members.grant(new_user(kc, "keeper"))  # the last active admin cannot lose the role ("Appoint another admin first")
+    members.revoke(uid)
     assert wait_until(lambda: rkc.hget(f"kc:user:{uid}", "is_admin") == "0", timeout=10)
     full_sync()
     assert _litellm_user(litellm_admin, uid) is None
