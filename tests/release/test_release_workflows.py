@@ -404,12 +404,22 @@ def test_only_ci_and_release_workflows():
 
 
 def test_ci_is_fast_tests_only_and_the_release_runs_every_stack_test():
-    """Push and PR run lint, types, L1, the pi package, release scripts and the secret scan: no stack, no schedule.
+    """Push and PR run lint, types, L1, the pi package, release scripts, the secret scan and the no-stack L3 suites
+    (admin mock, built plugin against a fake API): no stack, no schedule.
     The release `integration` job runs every L2 shard, the overlays and `checks` (image scans, recorded
     conformance, previous api, L3) on the tagged code; images and publish need it; examples gate publish."""
     ci = load("ci.yml")
     assert set(triggers(ci)) == {"pull_request", "push", "workflow_dispatch"}
-    assert set(ci["jobs"]) == {"lint", "types", "unit", "pi-provider", "release", "secrets"}
+    assert set(ci["jobs"]) == {
+        "lint",
+        "types",
+        "unit",
+        "pi-provider",
+        "release",
+        "secrets",
+        "admin-mock",
+        "plugin-built",
+    }
     assert "KC_STACK_UP" not in (WORKFLOWS / "ci.yml").read_text()
     unit = " ".join(s.get("run", "") for s in ci["jobs"]["unit"]["steps"])
     assert "cargo build --release" not in unit and "scan-binary" not in unit

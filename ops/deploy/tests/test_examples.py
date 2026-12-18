@@ -112,7 +112,8 @@ def test_index_links_every_example_and_the_spec_lists_them():
     spec = EXAMPLES.parents[2] / "openspec/specs/deployment-examples/spec.md"
     spec_text = spec.read_text() if spec.exists() else ""
     for example in SETUPS:
-        assert f"]({example.name}/)" in index, f"{example.name} missing from docs/deploy/examples/README.md"
+        linked = f"]({example.name}/)" in index or f"]({example.name}/README.md)" in index
+        assert linked, f"{example.name} missing from docs/deploy/examples/README.md"
         assert f"`{example.name}`" in spec_text, f"{example.name} missing from the deployment-examples spec"
     assert "```mermaid" in index
 

@@ -3,6 +3,7 @@ the edge"): the slot's edge passes `/api/public/stream-check` on as it is writte
 about every 2 s); the same check through a buffering proxy in front of it fails with the operator hint."""
 
 import http.server
+import itertools
 import threading
 import urllib.request
 
@@ -19,7 +20,7 @@ def test_stream_check_passes_through_the_edge(stack):
     r, times, stop = comment_times(_target(PROXY), checks.STREAM_PATH, checks.STREAM_WAIT_S)
     assert r.status == 200 and not stop, (r.status, r.error, stop)
     assert times[0] <= checks.STREAM_WAIT_S, times
-    gaps = [b - a for a, b in zip(times, times[1:], strict=False)]
+    gaps = [b - a for a, b in itertools.pairwise(times)]
     assert len(times) == 10 and all(1.0 <= g <= 3.5 for g in gaps), times  # one about every 2 s
 
 
