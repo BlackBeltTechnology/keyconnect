@@ -206,9 +206,11 @@ confirm. No new request goes to any account of that provider. Its owners see "Pa
 it move to other accounts and keep their thinking signatures. Select **Resume** to undo.
 
 **Shared providers.** Select **Add shared provider** to offer a pay-per-token API key (DeepSeek, OpenAI API, Mistral or
-Anthropic API) to all groups. Enter the key, the weekly budget and how much each group may use: an even share (the
-weekly budget divided by the number of groups, recomputed when you add or delete a group), up to half each, or no cap.
-KeyConnect checks the key with one call, stores it encrypted and shows only its last 4 characters afterwards.
+Anthropic API) to all groups. Give it a name, for example "Company DeepSeek key" (up to 40 characters, not used by
+another shared provider; left empty it is called "DeepSeek (shared)"); the list and the provider's details show it.
+Enter the key, the weekly budget and how much each group may use: an even share (the weekly budget divided by the
+number of groups, recomputed when you add or delete a group), up to half each, or no cap. KeyConnect checks the key
+with one call, stores it encrypted and shows only its last 4 characters afterwards.
 
 Members use it after their own accounts, their gifts and their group's spare tokens. A group at its cap gets "no room"
 with the time it may try again; the other groups are still served. Select the provider's row to see each group's cap

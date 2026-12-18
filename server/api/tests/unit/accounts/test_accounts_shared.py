@@ -30,8 +30,8 @@ async def root(deps):
         await person(s, "root", "g-data", admin=True)
 
 
-async def _connect(deps, who=ROOT, provider="deepseek", key=KEY, budget=200, cap=None):
-    return await shared.connect(deps, who, provider, {"api_key": key}, budget, cap)
+async def _connect(deps, who=ROOT, provider="deepseek", key=KEY, budget=200, cap=None, label=None):
+    return await shared.connect(deps, who, provider, {"api_key": key}, budget, cap, label)
 
 
 async def _caps(deps, aid) -> dict[str, str]:
@@ -149,6 +149,23 @@ async def test_same_key_twice_is_refused(deps):
     with pytest.raises(KeyConnectError) as e:
         await _connect(deps)
     assert e.value.status == 409
+
+
+async def test_shared_provider_name(deps):
+    """The dialog's Name: empty = "<Provider> (shared)" (numbered when taken), else the chosen name; the same rules
+    as other account names (1-40 characters, unique regardless of case, the same message)."""
+    a = await _connect(deps, label=None)
+    b = await _connect(deps, key="sk-company-2", label="  ")
+    c = await _connect(deps, key="sk-company-3", label=" Company DeepSeek key ")
+    assert (a.label, b.label, c.label) == ("DeepSeek (shared)", "DeepSeek (shared) 2", "Company DeepSeek key")
+    with pytest.raises(KeyConnectError) as e:
+        await _connect(deps, key="sk-company-4", label="company deepseek KEY")
+    assert (e.value.status, e.value.message) == (409, "You already have an account named 'Company DeepSeek key'.")
+    with pytest.raises(KeyConnectError) as e:
+        await _connect(deps, key="sk-company-5", label="x" * 41)
+    assert (e.value.status, e.value.message) == (400, "Enter a name of 1 to 40 characters.")
+    async with deps.sessions() as s:
+        assert len((await s.execute(select(Account))).scalars().all()) == 3
 
 
 async def test_shared_key_needs_a_weekly_budget(deps):

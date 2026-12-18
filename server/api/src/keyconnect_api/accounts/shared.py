@@ -85,8 +85,10 @@ async def connect(
     label: str | None = None,
 ) -> Account:
     """Realm admins only (403); a subscription login 422; the same checks as any API key (one call, endpoint
-    policy, duplicate 409). `group_cap_pct` None = an even split, else the cap of every group."""
+    policy, duplicate 409). `group_cap_pct` None = an even split, else the cap of every group. `label`: the account
+    name (rules of `naming`); empty = "<Provider> (shared)"."""
     scope.check_realm_admin(actor)
+    label = label if label and label.strip() else None
     cap = None if group_cap_pct is None else _check_pct(group_cap_pct)
     a = await logins.connect_api_key(
         deps, actor, "", provider_id, values, weekly_budget_usd, None, label=label, shared_all=True
