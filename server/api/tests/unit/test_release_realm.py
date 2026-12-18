@@ -73,23 +73,20 @@ def _steps(flow: dict) -> list[tuple[str, str, str | None]]:
     return [(e.get("authenticator") or e["flowAlias"], e["requirement"], e.get("authenticatorConfig")) for e in ex]
 
 
-def test_passkey_sign_in_is_level_2_and_password_keeps_its_second_factor():
-    """Step-up flow (`acr.loa.map` pwd=1, mfa=2): a passkey on the sign-in form skips both second-factor steps, so
-    it reaches level 2 on its own; a password sign-in asks OTP if configured (level 1, then not again at level 2) and
-    OTP or a passkey at level 2 (max age 0: a remembered device needs a fresh second factor). Built-in only."""
+def test_one_check_signs_in_and_level_2_is_a_passkey_or_a_code():
+    """Step-up flow (`acr.loa.map` pwd=1, mfa=2), group-admins-and-admin-plugin 8.3: level 1 is one check, a passkey
+    (form autofill / "Use a passkey") or a password, never a code, for everyone. Level 2 (requested by the gate only
+    when a realm admin's recorded second check is older than KEYCONNECT_ADMIN_CHECK_DAYS) is a passkey sign-in on its
+    own, or a password plus an authenticator code; max age 0: Keycloak's level age lives only in one SSO session,
+    so KeyConnect keeps the period. Built-in only."""
     realm = json.loads(REALM.read_text())
     assert json.loads(realm["attributes"]["acr.loa.map"]) == {"pwd": 1, "mfa": 2}
     flows, conf = _flows(realm), {c["alias"]: c["config"] for c in realm["authenticatorConfig"]}
     assert _steps(flows["keyconnect level 1"]) == [
         ("conditional-level-of-authentication", "REQUIRED", "keyconnect-loa1"),
         ("auth-username-password-form", "REQUIRED", None),
-        ("keyconnect level 1 otp", "CONDITIONAL", None),
     ]
-    assert _steps(flows["keyconnect level 1 otp"]) == [
-        ("conditional-user-configured", "REQUIRED", None),
-        ("conditional-credential", "REQUIRED", "keyconnect-no-passkey"),
-        ("auth-otp-form", "REQUIRED", None),
-    ]
+    assert "keyconnect level 1 otp" not in flows and "keyconnect-no-passkey" not in conf
     assert _steps(flows["keyconnect level 2"]) == [
         ("conditional-level-of-authentication", "REQUIRED", "keyconnect-loa2"),
         ("keyconnect level 2 done", "CONDITIONAL", None),
@@ -97,7 +94,7 @@ def test_passkey_sign_in_is_level_2_and_password_keeps_its_second_factor():
         ("keyconnect level 2 enrol", "CONDITIONAL", None),
     ]
     # a level whose conditional sub-flows all evaluate false fails in Keycloak: "done" lets level 2 succeed when this
-    # sign-in already used a passkey (form) or the level 1 OTP code
+    # sign-in already used a passkey (sign-in form)
     assert _steps(flows["keyconnect level 2 done"]) == [
         ("conditional-credential", "REQUIRED", "keyconnect-second-factor-used"),
         ("allow-access-authenticator", "REQUIRED", None),
@@ -113,10 +110,26 @@ def test_passkey_sign_in_is_level_2_and_password_keeps_its_second_factor():
         ("conditional-credential", "REQUIRED", "keyconnect-no-second-factor-enrol"),
         ("auth-otp-form", "REQUIRED", None),
     ]
-    # conditions are true when this sign-in used none of the credentials (`included` false): no OTP after a passkey;
-    # level 2 asks nothing more after a passkey or the level 1 OTP code (a cookie sign-in used neither)
-    assert conf["keyconnect-no-passkey"] == {"credentials": "webauthn-passwordless", "included": "false"}
+    # conditions are true when this sign-in used none of the credentials (`included` false): no code after a passkey
+    # (a cookie sign-in used neither, so a step-up asks for one)
     assert conf["keyconnect-second-factor-used"] == {"credentials": "webauthn-passwordless##otp", "included": "true"}
     for alias in ("keyconnect-no-second-factor", "keyconnect-no-second-factor-enrol"):
         assert conf[alias] == {"credentials": "webauthn-passwordless##otp", "included": "false"}
     assert conf["keyconnect-loa2"] == {"loa-condition-level": "2", "loa-max-age": "0"}
+
+
+def test_authenticator_entry_names_the_install():
+    """The TOTP issuer is the realm display name: "KeyConnect (<domain>)", so one authenticator app holds several
+    installs side by side (web-security "Two installs in one authenticator")."""
+    realm = json.loads(REALM.read_text())
+    assert realm["displayName"] == "KeyConnect (${KC_REALM_DOMAIN})"
+
+
+def test_sign_in_clients_ask_for_one_check_by_default():
+    """Without `acr_values` Keycloak would run every level the user has credentials for (a member with an
+    authenticator app was asked for a code): the sign-in clients default to level 1 (`pwd`); only the gate asks for
+    level 2, and only when the admin's recorded second check is due (8.3)."""
+    realm = json.loads(REALM.read_text())
+    clients = {c["clientId"]: c for c in realm["clients"]}
+    for cid in ("kc-web", "kc-desktop", "kc-gate", "litellm-admin"):
+        assert clients[cid]["attributes"]["default.acr.values"] == "pwd", cid

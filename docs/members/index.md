@@ -20,6 +20,7 @@ After that, decide how much of each account others may use. See [Share and ask f
 |---|---|
 | Create or revoke an API key | Web workspace, **API access** |
 | Copy a tool snippet or the base URL | Web workspace, **API access** |
+| Approve a tool's sign-in (pi's browser sign-in) | `https://<domain>/device`, see [Approve a tool sign-in](api-keys.md#approve-a-tool-sign-in) |
 | Download the desktop app | Web workspace, **Desktop app** |
 | See your usage, cost and group | Web workspace, **Metrics** |
 | See your signed-in devices | Account menu in the web workspace |

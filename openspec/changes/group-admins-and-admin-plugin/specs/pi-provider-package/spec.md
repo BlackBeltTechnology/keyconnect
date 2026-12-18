@@ -49,12 +49,24 @@ headless terminals all work the same way.
 ### Requirement: Device sign-in creates a named API key
 The server SHALL offer a device sign-in for tools: `POST /api/device/start` returns a user code, the verification
 address `<server>/device` and a 10-minute expiry; `POST /api/device/poll` answers "pending", "denied", "expired" or,
-once, the new key. Approving SHALL create one API key named "<client> on <device>" for the user in their group, the
-same key the API access page creates, audited.
+once, the new key. After the approval the next poll SHALL receive one API key named "<client> on <device>" for the user
+in their home group, created then through the API access page's key path and audited.
 
 #### Scenario: Approve
 - **WHEN** Ana opens `https://kc.example.com/device`, signs in, types code "WDJB-MJHT" from pi, sees "pi on work-laptop" and clicks Approve
 - **THEN** the next poll returns a new key named "pi on work-laptop", a second poll answers "expired", and the audit log has "API key created (device sign-in)"
+
+#### Scenario: Abandoned approval
+- **WHEN** Ana approves a code and the tool never polls again
+- **THEN** no key is created, and the code expires after 10 minutes
+
+#### Scenario: Name already taken
+- **WHEN** Ana already has a key "pi on work-laptop" and approves another sign-in from that computer
+- **THEN** the new key is named "pi on work-laptop (2)"
+
+#### Scenario: Verification address on another host
+- **WHEN** a server's start answer names a verification address on another host
+- **THEN** pi shows `<server>/device` instead
 
 #### Scenario: Member without a group
 - **WHEN** a signed-in user without a home group opens the verification page

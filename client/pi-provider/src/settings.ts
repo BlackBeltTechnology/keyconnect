@@ -4,6 +4,8 @@ export const NO_SERVER = "KeyConnect: no server address. Run /login keyconnect o
 export const KEY_REFUSED = "KeyConnect: the key was refused. Run /login keyconnect with a new key from the API access page.";
 export const LOGIN_REFUSED = "KeyConnect refused the key. Create a new key on the API access page.";
 export const noServerAt = (address: string) => `No KeyConnect server at ${address}`;
+export const DEVICE_DENIED = "KeyConnect sign-in was not approved.";
+export const DEVICE_EXPIRED = "The KeyConnect code expired. Run /login keyconnect again.";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 

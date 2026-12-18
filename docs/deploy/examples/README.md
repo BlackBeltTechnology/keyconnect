@@ -56,7 +56,10 @@ admin hosts it only has to call keyconnect-api `/internal/authz` before forwardi
 `forwardAuth`, nginx `auth_request`) and pass `X-Forwarded-Host`, `X-Forwarded-Method` and `X-Forwarded-Uri` (set by
 the proxy, never taken from the client), stripping any client `X-KeyConnect-User`. Which LiteLLM writes are refused
 (keys, teams, users, budgets, deployments, access groups, settings) is decided by the gate, not the proxy, so
-there is no path list to copy. A gate check without method or URI is refused. Event streams (`/api/app/events`)
+there is no path list to copy. A gate check without method or URI is refused. On the main host, LiteLLM's MCP and
+MCP sign-in paths (`/mcp`, `/mcp-rest/…`, `/<server>/mcp`, `/.well-known/oauth-…`, `/authorize`, `/token`,
+`/register`) must answer 404 like its management paths (rule `management-paths`); MCP is for admins on the LiteLLM
+admin host only. Event streams (`/api/app/events`)
 must pass unbuffered and uncompressed, with an idle timeout above 30 seconds (rule `event-stream`).
 
 ## Data and identity: what runs elsewhere

@@ -41,6 +41,7 @@ server {
   location /auth/admin { return 404; }
   location ~ ^/(key|model|team|user|reload|config|global|spend|sso|v3|fallback|onboarding)/ { return 404; }
   location ~ ^/(ui|login|v2/login)(/|$) { return 404; }
+  location ~ "^/(mcp|mcp-rest|[.]well-known/oauth-[^/]+)(/|$)|^/.+/mcp(/|$)|^/(authorize|token|register|revoke|introspect)(/|$)" { return 404; }
   location = /v1/models { limit_except GET { deny all; } proxy_pass ${KC_API_URL}; }
   location /v1/models/ { limit_except GET { deny all; } proxy_pass ${KC_API_URL}; }
   location = /v1/messages/count_tokens { client_max_body_size ${KC_CAP_INFERENCE}; if ($request_method != POST) { return 404; } proxy_pass ${KC_API_URL}; }

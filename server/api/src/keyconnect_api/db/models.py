@@ -87,6 +87,7 @@ class User(Base):
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")  # active|suspended
     suspended_at: Mapped[datetime | None]
     litellm_user_id: Mapped[str | None] = mapped_column(String(255))  # admins with a seat only
+    second_check_at: Mapped[datetime | None]  # realm admins: last level-2 gate sign-in (KeyConnect clock)
     notification_prefs: Mapped[Json] = mapped_column(default=dict)  # ask, answer, login_expiry, gift_almost_gone
     synced_at: Mapped[datetime] = _now()
     created_at: Mapped[datetime] = _now()
@@ -167,6 +168,24 @@ class ApiKey(Base):
         # one listed key per name and user (case-insensitive in the route; exact here, the double-submit race backstop)
         Index("uq_api_keys_user_name", "user_id", "name", unique=True, postgresql_where=text("status <> 'revoked'")),
     )
+
+
+class DeviceGrant(Base):
+    """Device sign-in for tools (pi `/login keyconnect`, group-admins-and-admin-plugin D23): one pending approval.
+    Only HMACs of the device code (the tool's secret) and the user code (typed on `/device`) are kept; 10 minutes,
+    single use (`pending` -> `approved`|`denied` -> `used` when the key is handed to the tool)."""
+
+    __tablename__ = "device_grants"
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    device_code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    client: Mapped[str] = mapped_column(String(32))  # "pi"
+    device_name: Mapped[str] = mapped_column(String(64))  # "work-laptop"
+    ip: Mapped[str] = mapped_column(String(64))  # where the sign-in started, shown on the approval page
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|approved|denied|used
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))  # who approved
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
 
 
 class LitellmWriteLog(Base):

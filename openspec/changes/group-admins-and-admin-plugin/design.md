@@ -214,6 +214,13 @@ greyed out. Aria: its writes hit the D11 gate policy like any other admin write.
 would only make an admin's click land on a bare 403); it stays visible and unused, and a key it creates is blocked by
 reconcile like any key created outside KeyConnect. The entries stay visible (removing them needs a forked UI).
 
+LiteLLM's MCP gateway (task 8.14) is for realm admins on the admin host only. The main host never proxied it (only
+three inference routes reach LiteLLM there); every shipped edge now answers its paths with an explicit 404 and the
+conformance check probes them. A member key could still make LiteLLM run an MCP server from inside an inference
+request (`type: "mcp"` tools naming `litellm_proxy` or a `…/mcp/<server>` address), so the plugin's pre-call hook
+refuses those with 400. The address form is refused even when LiteLLM serves no such server: telling them apart would
+need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
+
 ### D11. Admin-host write policy in the gate, not in each edge
 - **What:** on the LiteLLM admin host, keyconnect-api `/internal/authz` refuses (403 "Managed by KeyConnect: change
   this in the KeyConnect workspace", logged with admin, method, path) every non-GET/HEAD/OPTIONS request to:
@@ -376,6 +383,26 @@ reconcile like any key created outside KeyConnect. The entries stay visible (rem
   sets up a new second check, and it is audited. The TOTP issuer names the install so one authenticator
   app holds several KeyConnect installs.
 
+- **Implementation (task 8.3):**
+  - The gate cannot know the user before Keycloak answers. A signed hint cookie on the admin host
+    (`__Host-kc-gate-who`, HMAC of the admin id, 180 days, names no secret) lets the gate's OIDC start send
+    `acr_values=mfa` when that admin's record is due and `pwd` otherwise. A browser without the hint asks for `pwd`;
+    the callback then steps up once with `mfa` when the record is due (inside the same Keycloak session, so only the
+    code or the passkey is asked), and a second miss is 403. `/internal/authz` re-checks a level-1 gate session
+    against the record on every request.
+  - Keycloak runs every level a user has credentials for when no `acr` is requested (a member with an authenticator
+    app got a code): all sign-in clients carry `default.acr.values` = `pwd`, and level 1 has no code sub-flow.
+  - Keycloak asks for the code before registering a credential for a user who has an authenticator app, so the
+    automatic "Add a passkey" offer is skipped for such users (kc-sessions credential read); the menu entry stays.
+  - A passkey admin in a browser without the hint may be asked to touch the passkey once more (Keycloak's level-2
+    "done" condition sees only the current authentication). Accepted: no password and no code; with the hint (any
+    browser used before) one touch.
+  - Recovery notice: after each level-2 gate sign-in KeyConnect reads the admin's Keycloak credentials (kc-sessions,
+    view-users); an OTP or passkey created after the previous record (or within 12 h when none) is emailed to every
+    other active realm admin and audited `second_check.set_up`. Mail goes through `keyconnect_api/mail.py` (one
+    interface with the group-admin invites, D5); without a mail server it is audited and logged. Keycloak or mail
+    failures never block the sign-in.
+
 ### D25. Every reported issue gets an end-to-end test first
 - **Why:** the UI bugs found in review (rows that only opened on the name, drawers re-animating and re-opening on
   every update, notifications for visible edits, a highlighted row melding with its card, scroll bars in the tab strip)
@@ -448,6 +475,15 @@ reconcile like any key created outside KeyConnect. The entries stay visible (rem
 - **Security:** user codes are short-lived (10 min), single-use, rate-limited per address and stored hashed; the
   approval page needs the normal web session and shows tool and device name; the key is returned once; every grant is
   audited (security-hardening).
+
+- **Implementation (tasks 9.6, 9.7):** `device_grants` keeps HMACs of the device code and the user code (8 letters
+  without vowels, `XXXX-XXXX`), the tool and device name, the start address and the status. Public routes
+  `/api/device/start|poll` are limited per address; the approval routes (`/api/web/device/lookup|approve|deny`) are
+  browser-class writes with CSRF, the code only in the body, 10 wrong codes per minute per address. The key is issued
+  on the first poll after the approval through the API access page's key path (`issue_key`, audited `key.create`
+  source `device`): no secret is kept between approval and poll, the row turns `used` before the key exists, and an
+  abandoned approval creates nothing. The pi package shows only `<server>/device` addresses, polls at the server's
+  interval (at least 1 s, doubling on 429) and stops at once on abort.
 
 ### D24. Group accounts managed by admins
 - **What:** an account owned by a group, not a person (`owner = null`, `kc_group`, `kc_managed: true`), connected by

@@ -1,5 +1,6 @@
 <#-- Set up two-step verification (required action CONFIGURE_TOTP): scan the QR code (or type the key), then confirm
-     with a code. Device name is required once the user already has an authenticator. -->
+     with one code. Device name is required once the user already has an authenticator. The entry name is the TOTP
+     issuer, the realm display name "KeyConnect (<domain>)", so several installs sit side by side in one app. -->
 <#import "template.ftl" as layout>
 <@layout.registrationLayout displayMessage=!messagesPerField.existsError('totp','userLabel'); section>
   <#if section = "header">${msg("loginTotpTitle")}
@@ -12,6 +13,7 @@
       <li><span>${msg("loginTotpManualStep2")}</span>
         <code class="code kc-secret" id="kc-totp-secret-key">${totp.totpSecretEncoded}</code>
         <dl class="kv">
+          <dt>${msg("keyconnectTotpEntry")}</dt><dd id="kc-totp-issuer">${realm.displayName!realm.name}</dd>
           <dt>${msg("loginTotpType")}</dt><dd id="kc-totp-type">${msg("loginTotp." + totp.policy.type)}</dd>
           <dt>${msg("loginTotpAlgorithm")}</dt><dd id="kc-totp-algorithm">${totp.policy.getAlgorithmKey()}</dd>
           <dt>${msg("loginTotpDigits")}</dt><dd id="kc-totp-digits">${totp.policy.digits}</dd>
