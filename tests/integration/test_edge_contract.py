@@ -60,7 +60,7 @@ def gate_down(stack):
 
 def test_every_contract_rule_passes_against_the_stack(stack, gate_down):
     host = PROXY.split("://", 1)[1].split(":")[0]
-    t = Target(PROXY, f"gateway.{host}", f"kcadmin.{host}")
+    t = Target(PROXY, f"gateway.{host}")
     since = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     results: list[Result] = run(Ctx(t, _logs_since(since), gate_down))
     assert {r.rule for r in results} == {name for name, _ in CHECKS}
@@ -77,7 +77,7 @@ BROKEN_CADDYFILE = """{
 \t\toutput stdout
 \t\tformat console
 \t}
-\t@admin host gateway.localhost kcadmin.localhost
+\t@admin host gateway.localhost
 \treverse_proxy @admin litellm:4000
 \treverse_proxy /key/* litellm:4000
 \treverse_proxy keyconnect-api:8000
@@ -129,7 +129,7 @@ def test_broken_edge_fails_each_rule_it_breaks(broken_edge):
         out = subprocess.run(["docker", "logs", "--since", since, name], check=False, capture_output=True, text=True)
         return out.stdout + out.stderr
 
-    t = Target(url, "gateway.localhost", "kcadmin.localhost")
+    t = Target(url, "gateway.localhost")
     failed = {r.rule: r.failures for r in run(Ctx(t, logs)) if not r.ok}
     want = {
         "management-paths": "POST /key/generate",
@@ -179,7 +179,7 @@ def test_up_with_a_broken_edge_fails_and_leaves_the_edge_stopped(stack, tmp_path
     (tmp_path / "setup.toml").write_text(
         '[setup]\nname = "broken-edge"\nmodules = ["modules/broken-edge"]\n\n[settings]\n'
         f'KEYCONNECT_PUBLIC_URL = "http://localhost:{port}"\n'
-        'KEYCONNECT_LITELLM_ADMIN_HOST = "gateway.localhost"\nKEYCONNECT_KC_ADMIN_HOST = "kcadmin.localhost"\n'
+        'KEYCONNECT_LITELLM_ADMIN_HOST = "gateway.localhost"\n'
     )
     name = f"{project}-broken-edge"
     env = {

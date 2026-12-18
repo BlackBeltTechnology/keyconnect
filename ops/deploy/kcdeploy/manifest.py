@@ -20,6 +20,7 @@ class Setting:
     required: bool = False
     secret: bool = False
     doc: str = ""
+    warn_empty: str = ""  # `check`/`plan` warn with this text when the setting is empty (never fails)
 
 
 @dataclass(frozen=True)

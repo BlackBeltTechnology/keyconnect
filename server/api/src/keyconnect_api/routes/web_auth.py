@@ -30,6 +30,7 @@ from redis.exceptions import RedisError
 from .. import auth
 from ..auth import web_csrf
 from ..errors import ERROR_RESPONSES, Code, KeyConnectError, forbidden, unauthenticated, unavailable
+from ..identity import service as identity_service
 from ..security import gate, ratelimit, runtime, sessions
 from ..security.oidc import GrantRejected, KeycloakUnavailable, TokenInvalid, Tokens
 
@@ -231,7 +232,16 @@ async def callback(request: Request, state: str, code: str | None = None, error:
         await ratelimit.hit(rt, "signin", ratelimit.client_ip(request))
         return await start_login(request, "web", s.web_client_id, redirect_uri, "/metrics", prompt="login")
     claims = done.claims
-    await auth.resolve(str(claims["sub"]), "web", None)  # known (or synced now) and enabled, else 401
+    # D3: the user record is created or updated from `sub`, the verified email and the name; the first admin (D4).
+    # No group needed to sign in: the web client then shows "You need an invite" or "Your access is suspended".
+    await identity_service.membership().signed_in(
+        str(claims["sub"]),
+        email=claims.get("email"),
+        email_verified=bool(claims.get("email_verified")),
+        name=claims.get("name"),
+        username=claims.get("preferred_username"),
+        first_admin_email=s.first_admin_email,
+    )
     if (
         done.txn.get("step") != "passkey"
         and request.headers.get("sec-fetch-mode") == "navigate"  # only a browser can register a passkey
@@ -350,6 +360,14 @@ async def gate_callback(
         return await _gate_authorize(request, host, safe_return(txn.get("return_to"), "/"), step="1")
     if time.time() - float(claims.get("auth_time") or 0) > gate.MAX_AUTH_AGE_S:
         raise unauthenticated("Please sign in again")
+    await identity_service.membership().signed_in(  # an OIDC sign-in like the web one (D3, D4)
+        str(claims["sub"]),
+        email=claims.get("email"),
+        email_verified=bool(claims.get("email_verified")),
+        name=claims.get("name"),
+        username=claims.get("preferred_username"),
+        first_admin_email=s.first_admin_email,
+    )
     who = await auth.resolve(str(claims["sub"]), "gate", None)
     if not who.is_admin:
         raise forbidden("Admin sites are for KeyConnect admins only")

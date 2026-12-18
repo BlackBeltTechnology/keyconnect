@@ -9,8 +9,9 @@ import httpx
 import pytest
 import redis.asyncio as aioredis
 import sqlalchemy as sa
+from kc_people import person
 from keyconnect_api.db import async_url
-from keyconnect_api.db.models import Group, RequestEventRow, User
+from keyconnect_api.db.models import Group, RequestEventRow
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 PEOPLE = {"ana": "g-platform", "ben": "g-platform", "cara": "g-platform", "olga": "g-data", "dan": "g-data"}
@@ -21,12 +22,10 @@ async def sessions(pg_url):
     engine = create_async_engine(async_url(pg_url))
     made = async_sessionmaker(engine, expire_on_commit=False)
     async with made() as s, s.begin():
-        s.add_all(
-            [Group(id="g-platform", name="platform", path="/platform"), Group(id="g-data", name="data", path="/data")]
-        )
+        s.add_all([Group(id="g-platform", name="platform"), Group(id="g-data", name="data")])
         await s.flush()
         for uid, g in PEOPLE.items():
-            s.add(User(id=uid, username=uid, display_name=uid.title(), group_state="one", group_id=g))
+            await person(s, uid, g)
     yield made
     await engine.dispose()
 

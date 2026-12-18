@@ -283,7 +283,6 @@ def keycloak(d: pathlib.Path, shared: pathlib.Path) -> None:
         """[env]
 KC_DB_URL = "jdbc:postgresql://corp-idp-db:5432/keycloak"
 KC_DB_USERNAME = "keycloak"
-KEYCONNECT_EVENTS_URL = "http://keyconnect-api:8000/internal/keycloak-events"
 
 [hooks]""",
         1,

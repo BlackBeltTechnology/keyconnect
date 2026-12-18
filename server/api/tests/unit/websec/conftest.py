@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from joserfc import jwt as jose_jwt
 from joserfc.jwk import OctKey, RSAKey
+from kc_people import person
 from keyconnect_api import settings as settings_mod
 from keyconnect_api.app import create_app
 from keyconnect_api.db import async_url, models
@@ -92,11 +93,20 @@ class FakeKeycloak:
         return {"keys": [{**jwk, "kid": self.kid, "use": "sig", "alg": "RS256"}]}
 
     def access_token(
-        self, sub: str, azp: str, *, exp: float | None = None, iss: str = ISSUER, sid: str = "s", typ: str = "Bearer"
+        self,
+        sub: str,
+        azp: str,
+        *,
+        exp: float | None = None,
+        iss: str = ISSUER,
+        sid: str = "s",
+        typ: str = "Bearer",
+        **extra: Any,
     ) -> str:
         now = time.time()
         return self.sign(
             {
+                **extra,
                 "iss": iss,
                 "sub": sub,
                 "azp": azp,
@@ -257,19 +267,16 @@ async def add_user(
 ) -> str:
     async with db() as s:
         if group and await s.get(models.Group, group) is None:
-            s.add(models.Group(id=group, name=group.removeprefix("g-"), path=f"/{group}"))
+            s.add(models.Group(id=group, name=group.removeprefix("g-")))
             await s.flush()
-        s.add(
-            models.User(
-                id=user_id,
-                username=user_id,
-                email=f"{user_id}@kc.test",
-                display_name=name,
-                enabled=enabled,
-                group_state="one" if group else "none",
-                group_id=group,
-                is_admin=admin,
-            )
+        await person(
+            s,
+            user_id,
+            group,
+            admin=admin,
+            status="active" if enabled else "suspended",
+            email=f"{user_id}@example.com",
+            display_name=name,
         )
         await s.commit()
     return user_id

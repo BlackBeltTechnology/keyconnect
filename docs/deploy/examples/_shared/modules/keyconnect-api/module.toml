@@ -45,20 +45,10 @@ required = true
 secret = true
 doc = "Client secret kc-gate"
 
-[settings.KEYCLOAK_SYNC_CLIENT_SECRET]
-required = true
-secret = true
-doc = "Client secret kc-sync"
-
 [settings.KEYCLOAK_SESSIONS_CLIENT_SECRET]
 required = true
 secret = true
 doc = "Client secret kc-sessions"
-
-[settings.KEYCONNECT_EVENTS_HMAC_SECRET]
-required = true
-secret = true
-doc = "Signs Keycloak events sent to keyconnect-api"
 
 [settings.KEYCONNECT_SESSION_SECRET]
 required = true
@@ -112,13 +102,14 @@ doc = "URL users open: scheme://host[:port]"
 default = "auto"
 doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
 
+[settings.KEYCONNECT_FIRST_ADMIN_EMAIL]
+default = ""
+doc = "While no active realm admin exists, the first verified sign-in with this email becomes realm admin"
+warn_empty = "nobody can become the first realm admin of a fresh install (or after every admin is gone)"
+
 [settings.KEYCONNECT_LITELLM_ADMIN_HOST]
 default = ""
 doc = "LiteLLM admin host; empty = gateway.<public host>"
-
-[settings.KEYCONNECT_KC_ADMIN_HOST]
-default = ""
-doc = "Keycloak admin host; empty = kcadmin.<public host>"
 
 [hooks]
 preflight = "hooks/preflight"

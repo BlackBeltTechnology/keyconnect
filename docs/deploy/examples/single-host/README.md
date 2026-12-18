@@ -1,7 +1,7 @@
 # single-host
 
 Everything on one Docker host. The bundled Caddy is the edge: it gets certificates from Let's Encrypt (ACME) for
-your domain and its `gateway.` and `kcadmin.` hosts, and publishes ports 80 and 443. Nothing else is published.
+your domain and its `gateway.` host, and publishes ports 80 and 443. Nothing else is published.
 
 ```mermaid
 flowchart LR
@@ -25,8 +25,9 @@ flowchart LR
 ## Use it
 
 1. Copy `single-host/` and `_shared/` (keep them side by side) to the server.
-2. `cp .env.example .env && chmod 600 .env`, replace every `CHANGE-ME`.
-3. In `setup.toml` set `KEYCONNECT_PUBLIC_URL` to your domain; DNS for it, `gateway.<it>` and `kcadmin.<it>`
+2. `cp .env.example .env && chmod 600 .env`, replace every `CHANGE-ME`; set the SMTP server
+   (`KEYCLOAK_SMTP_HOST`, `KEYCLOAK_SMTP_FROM`) and `KEYCONNECT_FIRST_ADMIN_EMAIL` in `setup.toml`.
+3. In `setup.toml` set `KEYCONNECT_PUBLIC_URL` to your domain; DNS for it and `gateway.<it>`
    must point at this host, and ports 80 and 443 must be free.
 4. `deploy.sh check setup.toml`, then `deploy.sh up setup.toml`. `up` ends with `verify`, the edge route contract.
 

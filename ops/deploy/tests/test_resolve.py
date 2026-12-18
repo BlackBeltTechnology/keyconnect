@@ -173,6 +173,15 @@ def test_required_setting_missing(make_setup):
         resolve.plan(p)
 
 
+def test_empty_setting_with_warn_empty_is_a_warning(make_setup, monkeypatch):
+    """keyconnect-owns-membership 2.2: a setting may warn when left empty (first admin email) without failing."""
+    extra = '[settings.FIRST]\ndefault = ""\nwarn_empty = "nobody becomes the first admin"\n'
+    p = make_setup({"m": module_toml("m", extra=extra)})
+    assert "FIRST is not set: nobody becomes the first admin" in resolve.plan(p).warnings
+    monkeypatch.setenv("FIRST", "alice@example.com")
+    assert not [w for w in resolve.plan(p).warnings if "FIRST" in w]
+
+
 def test_conflicting_module_defaults(make_setup):
     p = make_setup(
         {

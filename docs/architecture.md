@@ -183,6 +183,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_DOMAIN` | `keyconnect.example.com` | Main host when `KEYCONNECT_PUBLIC_URL` is unset |
 | `KEYCONNECT_PUBLIC_URL` | derived | Public URL (scheme, host, port) of the main host; issuer, cookies, links, admin origins. Unset: from domain + deprecated `KEYCONNECT_HTTP_PORT`/`KEYCONNECT_HTTPS_PORT` |
 | `KEYCONNECT_LITELLM_ADMIN_HOST` | `gateway.<host>` | LiteLLM admin hostname |
+| `KEYCONNECT_FIRST_ADMIN_EMAIL` | empty | While no active realm admin exists, the first verified sign-in with this email becomes realm admin |
 | `KEYCONNECT_KC_ADMIN_HOST` | `kcadmin.<host>` | Keycloak admin hostname |
 | `KEYCONNECT_HTTP_PORT` | unset | Dev only: plain HTTP port |
 | `KEYCONNECT_HTTPS_PORT` | 443 | Public HTTPS port; not 443 only for local staging (`ops/staging.sh`) |
@@ -209,11 +210,8 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCLOAK_DESKTOP_CLIENT_ID` | `kc-desktop` | Desktop public client |
 | `KEYCLOAK_GATE_CLIENT_ID` | `kc-gate` | Admin gate client |
 | `KEYCLOAK_GATE_CLIENT_SECRET` | secret | |
-| `KEYCLOAK_SYNC_CLIENT_ID` | `kc-sync` | Service account for the admin API |
-| `KEYCLOAK_SYNC_CLIENT_SECRET` | secret | |
 | `KEYCLOAK_SESSIONS_CLIENT_ID` | `kc-sessions` | Service account deleting revoked desktop offline sessions (WP-websec) |
 | `KEYCLOAK_SESSIONS_CLIENT_SECRET` | secret | |
-| `KEYCONNECT_EVENTS_HMAC_SECRET` | secret | HMAC of the keyconnect-events SPI |
 | `KEYCONNECT_SESSION_SECRET` | secret | Session id and CSRF HMAC |
 | `KEYCONNECT_DOWNLOAD_URL_SECRET` | secret | Signed installer URLs |
 | `KEYCONNECT_HSTS_PRELOAD` | `false` | HSTS preload (operator choice) |
@@ -235,7 +233,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 
 The `litellm` service additionally gets `KEYCONNECT_REDIS_URL` (plugin ledger),
 `LITELLM_MODEL_COST_MAP_URL=http://keyconnect-api:8000/internal/model-cost-map.json` and, in tests,
-`KEYCONNECT_TEST_CLOCK=1`; the Keycloak SPI gets `KEYCONNECT_EVENTS_HMAC_SECRET`. Wiring them into compose is
+`KEYCONNECT_TEST_CLOCK=1`. Wiring them into compose is
 WP-gateway's and WP-sync's (append-only rule).
 
 ## 5. LiteLLM internal touchpoints

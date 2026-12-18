@@ -31,11 +31,13 @@ group, membership, home group, admin flag and rule; authorization reads it today
 migration, so the upgrade needs no Keycloak read (see D8). Ids are kept, so LiteLLM teams (`litellm_team_id`), keys,
 accounts and audit rows still match.
 - `users` (id = Keycloak `sub`, kept): add `status active|suspended` (from `enabled`: false -> `suspended`, so 0.4.0
-  leavers stay blocked); `email` stored only when verified; `group_state`/`group_id` replaced by the home membership;
+  leavers stay blocked; `disabled_at` is kept as `suspended_at`, the accounts keep-alive window reads it); `email` stored
+  only when verified; `group_state`/`group_id` replaced by the home membership;
   `is_admin`/`admin_granted_at` move to `roles`; `enabled`/`disabled_at` dropped after the copy.
 - `groups` (id kept, `String(64)`: Keycloak ids for imported groups, a new uuid string for groups made in KeyConnect):
   `path`/`parent_id` dropped; `name` unique among live groups only (partial unique index `WHERE deleted_at IS NULL`, so a
-  deleted group's name can be reused). 0.4.0 subgroups (`/platform/infra`) are already flat rows with their own id and
+  deleted group's name can be reused; case-insensitive). 0.4.0 live groups with the same name (two subgroups named
+  `infra`) get " (2)", " (3)" in creation order at the migration and are named in the report. 0.4.0 subgroups (`/platform/infra`) are already flat rows with their own id and
   name; they stay separate groups named by their last path segment, `parent_id` is not used.
 - `memberships`: add `kind home|ask_only`; at most one `home` per user (partial unique index). Filled from
   `users.group_id` (home) and the other rows (ask-only).
@@ -61,6 +63,10 @@ accounts and audit rows still match.
   admin's role, suspending the last admin, deleting the last admin's only group does not touch roles). Recovery when
   every admin is gone or suspended: `KEYCONNECT_FIRST_ADMIN_EMAIL` applies when no *active* admin exists (D4).
 - Rate limits and authorization (admin for realm writes, group admin for own-group writes) run before the call.
+- Operator and stack-test seam: `python -m keyconnect_api.jobs membership <op>` inside a keyconnect-api container
+  runs the same service calls (actor and source `cli`, audited). It needs shell access to the container, which
+  already holds the database and LiteLLM credentials, so it opens no new door; the L2 suites set up people and
+  groups through it.
 
 ### D3. First sign-in and joining
 - At the OIDC callback, keyconnect-api upserts `users`. A user with no home group gets a session with no group:
@@ -69,7 +75,9 @@ accounts and audit rows still match.
   new person is added by a realm admin or joins through a group's invite, so there is no waiting list to manage.
 - Keycloak registration is on with `verifyEmail`, which needs mail: `deploy.sh` preflight refuses the upgrade before
   anything changes when no SMTP server is configured (`KEYCLOAK_SMTP_*` settings, applied by realm-sync), naming the
-  setting. Users who exist at upgrade keep working: the cleanup step sets `emailVerified=true` once on users who exist
+  setting (realm-sync settings `KEYCLOAK_SMTP_HOST` and `KEYCLOAK_SMTP_FROM` are required; registration is always on, so
+  `check` refuses without them). `KEYCONNECT_FIRST_ADMIN_EMAIL` left empty is a `check` warning (module setting
+  `warn_empty`). Users who exist at upgrade keep working: the cleanup step sets `emailVerified=true` once on users who exist
   before registration is turned on (they were vetted by the 0.4.0 admins), so no new verify-email action locks them
   out; registration is switched on after that step, so no sign-up is marked verified by it. Unverified email after that: KeyConnect stores no email
   and the user cannot be found by email (no invite by email lookup, no first-admin match).
@@ -119,7 +127,7 @@ accounts and audit rows still match.
 
 ### D9. Removed (from KeyConnect; Keycloak objects removed explicitly)
 - realm-sync runs with `no-delete` for roles and clients, so removing them from the realm file is not enough: the
-  realm-sync job of this release deletes `keyconnect-admin`, `keyconnect-group-admin` and the `kc-sync` client by name
+  realm-sync module first runs `realm-cleanup` (a keyconnect-api image job, `identity/realm_cleanup.py`), which deletes `keyconnect-admin`, `keyconnect-group-admin` and the `kc-sync` client by name
   through a one-time cleanup step (idempotent, logged), after the migration has copied the role holders.
 - SPI `ops/keycloak/spi/keyconnect-events`, `/internal/keycloak-events`, `identity/keycloak.py` (group reads),
   `Sync.groups/user/full` Keycloak paths, `run_forever` Keycloak loop (reconcile keeps its own 5-minute loop),

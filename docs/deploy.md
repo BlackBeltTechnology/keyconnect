@@ -89,9 +89,13 @@ Keycloak. Set the first admin's email in `setup.toml` before `up`:
 KEYCONNECT_FIRST_ADMIN_EMAIL = "alice@example.org"
 ```
 
-Then sign in at `https://<domain>` with that email, verify it and add a passkey (the admin hosts require a passkey and
+Then sign up or sign in at `https://<domain>` with that email (sign-up sends a verification mail: configure SMTP,
+`KEYCLOAK_SMTP_HOST` and `KEYCLOAK_SMTP_FROM`), verify it and add a passkey (the admin hosts require a passkey and
 no one-time codes are used; see `docs/passkeys.md`). The first verified sign-in with that email gets the realm admin
-role once, and the grant is audited.
+role, and the grant is audited with source "configuration". The setting works only while no *active* realm admin
+exists: if every admin is gone or suspended (for example after a database restore), the same email signing in again
+becomes an active realm admin. `deploy.sh check` warns while it is empty. An operator can also create that person
+in Keycloak's console (internal network, "email verified" set) instead of a sign-up.
 
 From now on, realm admins manage people, groups and roles in the **KeyConnect** workspace of the LiteLLM admin site at
 `https://gateway.<domain>`, behind KeyConnect's admin gate (second factor, at most 5 LiteLLM admin seats in grant
@@ -204,10 +208,31 @@ module's `backup` hook (the backup module dumps the three databases: the rollbac
 before anything changes. A setup without a backup module needs `--no-backup`, after your own backup. KeyConnect
 has no admin updates page.
 
-**Upgrading to the release that makes KeyConnect the owner of people and groups:** the upgrade imports your existing
-Keycloak groups, memberships, home groups, roles and sharing rules into KeyConnect's own tables, once. It never reads
-them again afterwards. The Keycloak event listener, the 5-minute sync, the `kc-sync` service account and the
-`kcadmin.<domain>` host are removed; after the upgrade, change people and groups only in the KeyConnect workspace.
+**Upgrading to the release that makes KeyConnect the owner of people and groups (from 0.4):** KeyConnect's
+database already holds a copy of every group, membership, home group, admin and sharing rule (0.4 kept it current
+from Keycloak). The upgrade turns that copy into KeyConnect's own records with one database migration (the `migrate`
+step); it reads nothing from Keycloak. Before you upgrade:
+
+1. Set an SMTP server in `setup.toml` (`KEYCLOAK_SMTP_HOST`, `KEYCLOAK_SMTP_FROM`, and `KEYCLOAK_SMTP_PORT`,
+   `KEYCLOAK_SMTP_AUTH`/`KEYCLOAK_SMTP_USER` with `KEYCLOAK_SMTP_PASSWORD` in `.env` if your server needs them):
+   people now sign up themselves and verify their email. `check` refuses without it.
+2. Set `KEYCONNECT_FIRST_ADMIN_EMAIL` (recovery when no active admin is left).
+3. Stop changing people, groups and roles in Keycloak and wait 5 minutes (one 0.4 sync), then upgrade.
+
+What the upgrade does: group ids, members, home groups and sharing rules stay; admins keep their role and their
+LiteLLM seat order; people disabled in Keycloak become **suspended**; a person in several groups without a home
+group gets none (they see "You need an invite to join KeyConnect"; set their home group in the plugin). The
+`migrate` output lists those people, groups with invalid sharing rules and the suspended people. `realm-sync` then
+removes the `keyconnect-admin` and `keyconnect-group-admin` realm roles and the `kc-sync` client from Keycloak,
+marks the email of every existing user as verified (they were vetted by you, so no one gets a verify-email step) and
+turns sign-up on. The Keycloak event listener, the 5-minute sync and the `kcadmin.<domain>` host are gone. From now
+on change people and groups only in the KeyConnect workspace; disabling a user in Keycloak no longer blocks their
+keys (suspend them in the plugin).
+
+Rollback: restore the backup the upgrade took (section 7: all three databases, so Keycloak's roles with their
+holders, `kc-sync` and the listener come back), then upgrade to 0.4 (section 4). Everything done after the upgrade
+is lost: changes to people and groups, and Keycloak accounts, passwords and sign-ups made since. Do not re-run 0.4's
+`realm-sync` instead of the restore: it would re-create the roles without their holders.
 
 Keycloak imports the shipped realm only on first start. Realm settings added in later versions (flows,
 policies, clients, roles, required actions; for example the password policy and brute force detection of the
@@ -502,6 +527,17 @@ Every setting the images and the edge read. The full keyconnect-api list is `doc
 | `LITELLM_REPLICAS_HOST` | keyconnect-api | `litellm` (DNS name of every replica) |
 | `KEYCLOAK_INTERNAL_URL` | keyconnect-api | `http://keycloak:8080/auth` |
 
+### Mail and first admin
+
+| Setting | Read by | Default |
+|---|---|---|
+| `KEYCLOAK_SMTP_HOST` | Keycloak (realm file, via `keycloak` and `realm-sync`) | required: sign-up sends a verification mail |
+| `KEYCLOAK_SMTP_FROM` | Keycloak | required |
+| `KEYCLOAK_SMTP_PORT` | Keycloak | `587` |
+| `KEYCLOAK_SMTP_STARTTLS` / `KEYCLOAK_SMTP_SSL` | Keycloak | `true` / `false` |
+| `KEYCLOAK_SMTP_AUTH`, `KEYCLOAK_SMTP_USER`, `KEYCLOAK_SMTP_PASSWORD` (`.env`) | Keycloak | `false`, empty, empty |
+| `KEYCONNECT_FIRST_ADMIN_EMAIL` | keyconnect-api | empty (`check` warns): see section 2 |
+
 ### Your Postgres
 
 KeyConnect creates, provisions and backs up no database: run Postgres however your organisation does (managed
@@ -653,6 +689,7 @@ doc = "Password of the keyconnect database user (in .env)"
 [settings.HELLO_GREETING]
 default = "hello"
 doc = "What the up hook prints"
+warn_empty = "the greeting is empty"  # optional: check/plan warn while the setting is empty (never fails)
 
 [provides]                       # slots this module fills; values are templates
 "db.keyconnect.url" = "postgresql://keyconnect:${PG_PASSWORD_KEYCONNECT}@db.corp.internal:5432/keyconnect"
@@ -675,8 +712,7 @@ passes (a test runs exactly these blocks).
 
 - **Templates:** `${NAME}` is a setting, `${slot:a.b}` a slot, `$$` a literal `$`. An unknown name is an error.
   `${late:a.b}` reads a slot without starting after its provider: for an address a service calls only once it
-  runs (keyconnect-api calls LiteLLM, which needs keyconnect-api at start; Keycloak sends events to
-  keyconnect-api, which needs Keycloak). Without it such pairs are a cycle.
+  runs (keyconnect-api calls LiteLLM, which needs keyconnect-api at start). Without it such pairs are a cycle.
 - **Slots** are named strings (`api.url`, `db.keyconnect.url`, `route-contract`, …). Exactly one module or the
   setup's `[slots]` fills each. A module starts after every module whose slots it uses; `down` runs in reverse.
   An unfilled slot, a slot filled twice or a cycle fails `check`, naming slot and modules.

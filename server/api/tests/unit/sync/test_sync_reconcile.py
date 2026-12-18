@@ -2,16 +2,17 @@
 
 from datetime import UTC, datetime, timedelta
 
-from keyconnect_api.db.models import ApiKey, AuditEvent, GateAccessLog, Group, OperatorAlert, User
+from keyconnect_api.db.models import ApiKey, AuditEvent, GateAccessLog, Group, OperatorAlert
+from keyconnect_api.identity import store
+from keyconnect_api.identity.membership import Actor
 from keyconnect_api.litellm_admin import keys as api_keys
 from keyconnect_api.litellm_admin.reconcile import UNKNOWN_ADMIN, reconcile
 from sqlalchemy import select
 
 
-async def _setup(sync, keycloak, sessions):
-    keycloak.group("G1", "platform")
-    keycloak.user("ben", "G1")
-    await sync.full()
+async def _setup(sync, people, sessions):
+    await people.group("G1", "platform")
+    await people.user("ben", "G1")
     async with sessions() as s:
         g = await s.get(Group, "G1")
         row, _ = await api_keys.create(
@@ -42,9 +43,9 @@ async def _audit(sessions, action):
         return list((await s.execute(select(AuditEvent).where(AuditEvent.action == action))).scalars())
 
 
-async def test_raised_rpm_is_put_back_with_attributed_actor(sync, keycloak, fake_litellm, sessions):
+async def test_raised_rpm_is_put_back_with_attributed_actor(sync, people, fake_litellm, sessions):
     """P106 / X151 L1 halves (5.51, 5.93): restored to 120; actor from the gate log within 2 minutes."""
-    row = await _setup(sync, keycloak, sessions)
+    row = await _setup(sync, people, sessions)
     edit = datetime.now(UTC)
     fake_litellm.keys[row.token_hash].update(rpm_limit=500, updated_at=edit.isoformat())
     async with sessions() as s:
@@ -65,8 +66,8 @@ async def test_raised_rpm_is_put_back_with_attributed_actor(sync, keycloak, fake
     assert (ev.actor, ev.before, ev.after) == ("adm1", {"rpm_limit": 500}, {"rpm_limit": 120})
 
 
-async def test_unmatched_edit_is_unknown_admin(sync, keycloak, fake_litellm, sessions):
-    row = await _setup(sync, keycloak, sessions)
+async def test_unmatched_edit_is_unknown_admin(sync, people, fake_litellm, sessions):
+    row = await _setup(sync, people, sessions)
     edit = datetime.now(UTC)
     fake_litellm.keys[row.token_hash].update(max_parallel_requests=50, updated_at=edit.isoformat())
     async with sessions() as s:
@@ -81,9 +82,9 @@ async def test_unmatched_edit_is_unknown_admin(sync, keycloak, fake_litellm, ses
     assert ev.actor == UNKNOWN_ADMIN
 
 
-async def test_two_admins_in_the_window_is_unknown_admin(sync, keycloak, fake_litellm, sessions):
+async def test_two_admins_in_the_window_is_unknown_admin(sync, people, fake_litellm, sessions):
     """E3017 (10.50): Ben at t-1:00 and Ana at t+0:30 -> unknown; one admin with several requests -> that admin."""
-    row = await _setup(sync, keycloak, sessions)
+    row = await _setup(sync, people, sessions)
     edit = datetime.now(UTC)
     fake_litellm.keys[row.token_hash].update(rpm_limit=500, updated_at=edit.isoformat())
     async with sessions() as s:
@@ -115,19 +116,18 @@ async def test_two_admins_in_the_window_is_unknown_admin(sync, keycloak, fake_li
     assert [e.actor for e in await _audit(sessions, "reconcile.restore")][-1] == "ben-adm"
 
 
-async def test_admin_unblock_of_suspended_key_is_reverted(sync, keycloak, fake_litellm, sessions):
+async def test_admin_unblock_of_suspended_key_is_reverted(sync, svc, people, fake_litellm, sessions):
     """X150 L1 half (5.92)."""
-    row = await _setup(sync, keycloak, sessions)
-    keycloak.user("ben")  # no group -> suspended
-    await sync.user("ben")
+    row = await _setup(sync, people, sessions)
+    await svc.set_home(Actor("adm", "test"), "ben", None)  # no home group -> suspended
     fake_litellm.keys[row.token_hash]["blocked"] = False
     await _run(sync, sessions)
     assert fake_litellm.keys[row.token_hash]["blocked"] is True
 
 
-async def test_admin_deleted_key_is_revoked_not_recreated(sync, keycloak, fake_litellm, sessions):
+async def test_admin_deleted_key_is_revoked_not_recreated(sync, people, fake_litellm, sessions):
     """F108 L1 half (5.63): two reconciles, key stays Revoked, no /key/generate."""
-    row = await _age(sessions, await _setup(sync, keycloak, sessions))
+    row = await _age(sessions, await _setup(sync, people, sessions))
     del fake_litellm.keys[row.token_hash]
     generated = len(fake_litellm.writes("/key/generate"))
     await _run(sync, sessions)
@@ -138,10 +138,10 @@ async def test_admin_deleted_key_is_revoked_not_recreated(sync, keycloak, fake_l
     assert len(await _audit(sessions, "reconcile.key_deleted")) == 1
 
 
-async def test_revoked_key_still_in_litellm_is_blocked_and_deleted(sync, keycloak, fake_litellm, sessions):
+async def test_revoked_key_still_in_litellm_is_blocked_and_deleted(sync, people, fake_litellm, sessions):
     """A revoked key whose background delete never finished (restart, LiteLLM down): the next reconcile
     blocks it again if an admin unblocked it and deletes it in the background; not treated as foreign."""
-    row = await _setup(sync, keycloak, sessions)
+    row = await _setup(sync, people, sessions)
     async with sessions() as s:
         await api_keys.revoke(s, sync.ll, None, await s.get(ApiKey, row.id))
         await s.commit()
@@ -155,9 +155,9 @@ async def test_revoked_key_still_in_litellm_is_blocked_and_deleted(sync, keycloa
     assert (await sync.reconcile()).pending_delete == []
 
 
-async def test_foreign_key_and_team_are_blocked_audited_alerted(sync, keycloak, fake_litellm, sessions):
+async def test_foreign_key_and_team_are_blocked_audited_alerted(sync, people, fake_litellm, sessions):
     """X140 L1 half (5.82)."""
-    await _setup(sync, keycloak, sessions)
+    await _setup(sync, people, sessions)
     fake_litellm.keys["foreign"] = {"token": "foreign", "team_id": None, "blocked": False, "metadata": {}}
     fake_litellm.keys["ui"] = {"token": "ui", "team_id": "litellm-dashboard", "blocked": False, "metadata": {}}
     fake_litellm.teams["t-foreign"] = {"team_id": "t-foreign", "team_alias": "rogue", "metadata": {}}
@@ -172,20 +172,20 @@ async def test_foreign_key_and_team_are_blocked_audited_alerted(sync, keycloak, 
     assert second.foreign_keys == [] and second.foreign_teams == []
 
 
-async def test_clean_state_changes_nothing(sync, keycloak, fake_litellm, sessions):
-    await _setup(sync, keycloak, sessions)
+async def test_clean_state_changes_nothing(sync, people, fake_litellm, sessions):
+    await _setup(sync, people, sessions)
     writes = len([c for c in fake_litellm.calls if c[0] == "POST"])
     report = await _run(sync, sessions)
     assert report.restored == [] and len([c for c in fake_litellm.calls if c[0] == "POST"]) == writes
     async with sessions() as s:
-        assert (await s.get(User, "ben")).group_id == "G1"
+        assert await store.home_group(s, "ben") == "G1"
 
 
-async def test_key_committed_while_the_list_is_fetched_is_not_revoked(sync, keycloak, fake_litellm, sessions):
+async def test_key_committed_while_the_list_is_fetched_is_not_revoked(sync, people, fake_litellm, sessions):
     """CI run 45291405304 (E3004) + review: a key row committed while reconcile fetches LiteLLM's key list (another
     api replica; its create transaction began a minute earlier, before LiteLLM issued the key) is missing from that
     list. Rows are read before the list, so such a key is not seen by this pass and is never revoked."""
-    row = await _age(sessions, await _setup(sync, keycloak, sessions))
+    row = await _age(sessions, await _setup(sync, people, sessions))
     async with sessions() as s:
         (await s.get(ApiKey, row.id)).status = "revoked"  # not committed yet, as far as this pass can tell
         await s.commit()
@@ -205,10 +205,10 @@ async def test_key_committed_while_the_list_is_fetched_is_not_revoked(sync, keyc
     assert await _audit(sessions, "reconcile.key_deleted") == []
 
 
-async def test_key_suspended_while_the_list_is_fetched_stays_blocked(sync, keycloak, fake_litellm, sessions):
+async def test_key_suspended_while_the_list_is_fetched_stays_blocked(sync, people, fake_litellm, sessions):
     """Doubt review (cycle 2): a key suspended during the fetch (row `suspended` + LiteLLM block, committed) must not
     be unblocked by a pass deciding from a row read before the fetch: drift is judged on rows read after it."""
-    row = await _age(sessions, await _setup(sync, keycloak, sessions))
+    row = await _age(sessions, await _setup(sync, people, sessions))
     real = sync.ll.list_keys
 
     async def suspended_during_the_fetch():
@@ -227,12 +227,10 @@ async def test_key_suspended_while_the_list_is_fetched_stays_blocked(sync, keycl
     assert await _audit(sessions, "reconcile.restore") == []
 
 
-async def test_key_blocked_by_another_replica_before_its_commit_is_not_unblocked(
-    sync, keycloak, fake_litellm, sessions
-):
+async def test_key_blocked_by_another_replica_before_its_commit_is_not_unblocked(sync, people, fake_litellm, sessions):
     """Doubt review (cycle 3): replica X suspends a key: LiteLLM block first, row commit after. This pass listed the
     key blocked and read the row still `active`; before flipping `blocked` it re-reads both, and X has committed."""
-    row = await _age(sessions, await _setup(sync, keycloak, sessions))
+    row = await _age(sessions, await _setup(sync, people, sessions))
     real_list, real_info = sync.ll.list_keys, sync.ll.key_info
 
     async def x_blocked_in_litellm():

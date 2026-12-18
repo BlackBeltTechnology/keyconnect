@@ -1,12 +1,9 @@
-"""L1: sharing rules validation (5.12, 5.83), event signature (5.36), group state from Keycloak paths."""
+"""L1: sharing rules validation (5.12, 5.83)."""
 
-import hashlib
-import hmac
 import json
 
 import pytest
-from keyconnect_api.identity import rules, signature
-from keyconnect_api.identity.groups import derive_state
+from keyconnect_api.identity import rules
 
 LAST = {**rules.DEFAULTS, "askExpiryDays": 7, "leftoverMargin": 10, "highestLimit": 70, "defaultLimit": 50}
 
@@ -74,53 +71,6 @@ def test_first_value_malformed_uses_defaults():
     """5.13 (E1011) L1 half: a new group's first value 73 -> realm defaults + error."""
     result = rules.parse(json.dumps({"highestLimit": 73}), last_valid=None)
     assert result.error and result.rules == rules.DEFAULTS
-
-
-def _sig(key: bytes, body: bytes) -> str:
-    return "sha256=" + hmac.new(key, body, hashlib.sha256).hexdigest()
-
-
-def test_signature_valid_wrong_key_and_empty(monkeypatch):
-    """5.36 (E321): K2 != K1 and empty header are invalid; the compare is hmac.compare_digest."""
-    body = b'{"type":"group_membership"}'
-    calls = []
-    real = hmac.compare_digest
-    monkeypatch.setattr(signature.hmac, "compare_digest", lambda a, b: calls.append(1) or real(a, b))
-    assert signature.verify(b"K1", body, _sig(b"K1", body))
-    assert not signature.verify(b"K1", body, _sig(b"K2", body))
-    assert not signature.verify(b"K1", body, "")
-    assert not signature.verify(b"K1", body, None)
-    assert len(calls) >= 2
-
-
-@pytest.mark.parametrize(
-    ("paths", "state", "group"),
-    [
-        ({}, "none", None),
-        ({"G1": "/platform"}, "one", "G1"),
-        ({"G1": "/platform", "G2": "/data"}, "many", None),
-        ({"G3": "/platform/infra"}, "many", None),  # subgroup counts its parent too
-        ({"G1": "/platform", "G3": "/platform/infra"}, "many", None),
-    ],
-)
-def test_derive_state(paths, state, group):
-    assert derive_state(paths) == (state, group)
-
-
-@pytest.mark.parametrize(
-    ("paths", "home", "state", "group"),
-    [
-        ({"G1": "/platform", "G2": "/design"}, "/platform", "one", "G1"),
-        ({"G1": "/platform", "G2": "/design"}, "platform", "one", "G1"),  # leading slash optional
-        ({"G1": "/platform", "G2": "/design"}, None, "many", None),
-        ({"G1": "/platform", "G2": "/design"}, "/data", "many", None),  # names a group the user is not in
-        ({"G1": "/platform"}, "/data", "one", "G1"),  # one group: the attribute does not matter
-        ({"G1": "/platform", "G3": "/platform/infra"}, "/platform/infra", "one", "G3"),
-        ({}, "/platform", "none", None),
-    ],
-)
-def test_derive_state_with_a_home_group(paths, home, state, group):
-    assert derive_state(paths, home) == (state, group)
 
 
 # ---- spare order (change group-admins-and-admin-plugin, litellm-admin "Sharing rules validation") ----

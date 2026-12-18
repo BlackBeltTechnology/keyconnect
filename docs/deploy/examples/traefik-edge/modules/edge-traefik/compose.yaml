@@ -23,7 +23,6 @@ services:
     environment:
       KC_PUBLIC_HOST: ${KC_PUBLIC_HOST:?}
       KC_LITELLM_ADMIN_HOST: ${KC_LITELLM_ADMIN_HOST:?}
-      KC_KC_ADMIN_HOST: ${KC_KC_ADMIN_HOST:?}
       KC_API_URL: ${KC_API_URL:?}
       KC_LITELLM_URLS: ${KC_LITELLM_URLS:?}
       KC_LITELLM_URL: ${KC_LITELLM_URL:?}

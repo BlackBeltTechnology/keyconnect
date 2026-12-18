@@ -9,6 +9,7 @@ import time
 import uuid
 
 import httpx
+import kcmembership as members
 from kcstack import PROXY, wait_until
 from test_websec_bff import Browser, admin, desktop_token, group  # noqa: F401 (fixtures)
 
@@ -32,7 +33,7 @@ def new_user(admin, gid: str) -> dict:  # noqa: F811
     )
     r.raise_for_status()
     uid = r.headers["Location"].rsplit("/", 1)[1]
-    admin.put(f"/users/{uid}/groups/{gid}").raise_for_status()
+    members.join(uid, gid)
     return {"id": uid, "username": name, "password": password}
 
 
@@ -66,9 +67,7 @@ class Stream:
 
 
 def _new_group(admin, prefix: str) -> str:  # noqa: F811
-    r = admin.post("/groups", json={"name": f"{prefix}-{uuid.uuid4().hex[:6]}"})
-    r.raise_for_status()
-    return r.headers["Location"].rsplit("/", 1)[1]
+    return members.group(f"{prefix}-{uuid.uuid4().hex[:6]}")
 
 
 def test_revoked_device_is_refused_and_its_stream_closes(admin, group):  # noqa: F811
@@ -100,15 +99,14 @@ def test_twenty_streams_close_after_their_change(admin, group):  # noqa: F811
     users = [new_user(admin, group[0]) for _ in range(20)]
     heads = [app_signed_in(u, f"Laptop {i}") for i, u in enumerate(users)]
     streams = [Stream(h) for h in heads]
-    role = admin.get("/roles/keyconnect-admin").json()
     changed: list[float] = []
     try:
         for i, (u, h) in enumerate(zip(users, heads, strict=True)):
             if i < 8:
-                admin.delete(f"/users/{u['id']}/groups/{group[0]}").raise_for_status()
-                admin.put(f"/users/{u['id']}/groups/{other}").raise_for_status()
+                members.leave(u['id'], group[0])
+                members.join(u['id'], other)
             elif i < 12:
-                admin.post(f"/users/{u['id']}/role-mappings/realm", json=[role]).raise_for_status()
+                members.grant(u['id'])
             else:
                 assert httpx.post(f"{PROXY}/api/app/signout", headers=h).status_code == 204
             changed.append(time.monotonic())
@@ -119,4 +117,4 @@ def test_twenty_streams_close_after_their_change(admin, group):  # noqa: F811
         assert late == []
     finally:
         for u in users[8:12]:
-            admin.request("DELETE", f"/users/{u['id']}/role-mappings/realm", json=[role])
+            members.drop_admin(u['id'])

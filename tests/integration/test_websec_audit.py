@@ -7,6 +7,7 @@ Tasks 10.71 (X322), 10.72 (X323: a Keycloak console change is audited with the a
 import json
 import subprocess
 
+import kcmembership as members
 from kcstack import COMPOSE, KEYCLOAK_ADMIN, ROOT, wait_until
 from test_sync_events import full_sync, kc, mirror_group, new_group, new_user, rkc  # noqa: F401 (fixtures)
 
@@ -109,7 +110,7 @@ def test_console_group_add_is_audited_with_the_admin(stack, kc, rkc):  # noqa: F
     ben = new_user(kc, "ben")
     full_sync()  # Ben known without a group (a user creation sends no event)
     known = len(membership_rows(ben))
-    kc.put(f"/users/{ben}/groups/{data}").raise_for_status()
+    members.join(ben, data)
     assert wait_until(lambda: mirror_group(rkc, ben) == ("one", data), 15)
     assert wait_until(lambda: len(membership_rows(ben)) > known, 15)
     rows = membership_rows(ben)[known:]

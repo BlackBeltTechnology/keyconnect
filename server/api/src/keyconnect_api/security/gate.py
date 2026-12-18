@@ -1,7 +1,7 @@
-"""Admin-host gate (`gateway.<domain>`, `kcadmin.<domain>`): host checks, sign-in requirements, blocked paths.
+"""Admin-host gate (`gateway.<domain>`, the only admin host): host checks, sign-in requirements, blocked paths.
 
-Each admin host has its own host-scoped session (`__Host-kc-gate`, client `kc-gate`, 8 h). Issuing one needs
-`keyconnect-admin` (membership store), a second factor (`acr` = `GATE_ACR`, requested with `acr_values`)
+The admin host has its own host-scoped session (`__Host-kc-gate`, client `kc-gate`, 8 h). Issuing one needs
+`keyconnect-admin` (membership records), a second factor (`acr` = `GATE_ACR`, requested with `acr_values`)
 and a Keycloak sign-in within 12 h (`max_age`). LiteLLM's own password, master-key and other non-SSO login
 routes are refused at the gate (spike 2.11).
 """

@@ -14,6 +14,7 @@ import threading
 import time
 
 import httpx
+import kcmembership as members
 import pytest
 import redis
 from desktop_kit import CaptureProxy, Driver, build_driver, sign_in
@@ -187,8 +188,8 @@ def test_group_move_closes_the_stream_and_the_app_reloads(keycloak, opened):
     d, server, sse = opened(ana, base)
     askable = d.send("call", method="GET", path="/api/app/group/accounts")["body"]
     assert [a["account_id"] for a in askable] == [ben_acct]
-    keycloak.delete(f"/users/{ana.id}/groups/{platform}").raise_for_status()
-    keycloak.put(f"/users/{ana.id}/groups/{data}").raise_for_status()
+    members.leave(ana.id, platform)
+    members.join(ana.id, data)
     t0 = time.monotonic()
     assert wait_until(lambda: "resync" in sse.kinds(), timeout=310, interval=1), sse.out
     assert time.monotonic() - t0 < 300

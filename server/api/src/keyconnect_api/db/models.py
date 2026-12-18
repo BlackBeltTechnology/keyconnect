@@ -14,15 +14,18 @@ from typing import Any, ClassVar
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     LargeBinary,
     MetaData,
     Numeric,
     SmallInteger,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
     text,
@@ -55,35 +58,34 @@ def _uuid_pk() -> Mapped[uuid.UUID]:
     return mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
 
 
-# ======================================================================= identity mirror (WP-sync)
+# ======================================================================= membership records (identity, membership)
 class Group(Base):
-    """Keycloak group mirror, keyed by Keycloak group id (a rename keeps everything)."""
+    """A KeyConnect group (membership): id kept from 0.4 (Keycloak ids) or a new uuid string; a rename keeps
+    everything. Names are unique among live groups, case-insensitive."""
 
     __tablename__ = "groups"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
-    path: Mapped[str] = mapped_column(String(1024))
-    parent_id: Mapped[str | None] = mapped_column(String(64))
     litellm_team_id: Mapped[str | None] = mapped_column(String(255), unique=True)
     deleted_at: Mapped[datetime | None]
     synced_at: Mapped[datetime] = _now()
     created_at: Mapped[datetime] = _now()
+    __table_args__ = (
+        Index("uq_groups_live_name", func.lower(name), unique=True, postgresql_where=text("deleted_at IS NULL")),
+    )
 
 
 class User(Base):
-    """Keycloak user mirror. `group_state` is derived from `memberships` (one|none|many)."""
+    """A person, keyed by Keycloak's subject id, created at first sign-in (membership). Email only when verified.
+    Home group = the `memberships` row of kind `home`; roles in `roles`."""
 
     __tablename__ = "users"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)  # Keycloak subject
     username: Mapped[str] = mapped_column(String(255))
     email: Mapped[str | None] = mapped_column(String(320))
     display_name: Mapped[str] = mapped_column(String(255))
-    enabled: Mapped[bool] = mapped_column(default=True)
-    disabled_at: Mapped[datetime | None]
-    group_state: Mapped[str] = mapped_column(String(8), default="none")
-    group_id: Mapped[str | None] = mapped_column(ForeignKey("groups.id"), index=True)  # set iff group_state=one
-    is_admin: Mapped[bool] = mapped_column(default=False)
-    admin_granted_at: Mapped[datetime | None]  # seat order for the 5 LiteLLM admin seats
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")  # active|suspended
+    suspended_at: Mapped[datetime | None]
     litellm_user_id: Mapped[str | None] = mapped_column(String(255))  # admins with a seat only
     notification_prefs: Mapped[Json] = mapped_column(default=dict)  # ask, answer, login_expiry, gift_almost_gone
     synced_at: Mapped[datetime] = _now()
@@ -91,10 +93,47 @@ class User(Base):
 
 
 class Membership(Base):
+    """`kind` home (at most one per user: the tenant) or ask_only."""
+
     __tablename__ = "memberships"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     group_id: Mapped[str] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), default="ask_only", server_default="ask_only")
     synced_at: Mapped[datetime] = _now()
+    __table_args__ = (Index("uq_memberships_home", "user_id", unique=True, postgresql_where=text("kind = 'home'")),)
+
+
+class Role(Base):
+    """`keyconnect-admin` (group_id NULL) or `keyconnect-group-admin` of the holder's home group (DB trigger).
+    `granted_at` orders the 5 LiteLLM admin seats; `granted_by` = user id, `config` or `migration`."""
+
+    __tablename__ = "roles"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(32), primary_key=True)
+    group_id: Mapped[str | None] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), index=True)
+    granted_by: Mapped[str] = mapped_column(String(64))
+    granted_at: Mapped[datetime] = _now()
+    __table_args__ = (
+        CheckConstraint(
+            "(role = 'keyconnect-admin' AND group_id IS NULL)"
+            " OR (role = 'keyconnect-group-admin' AND group_id IS NOT NULL)",
+            name="role_group",
+        ),
+    )
+
+
+class MembershipEffectPending(Base):
+    """An effect (keys, teams, redis-kc) that failed after its change committed; reconcile retries it (D2)."""
+
+    __tablename__ = "membership_effects_pending"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    object_type: Mapped[str] = mapped_column(String(16))  # user|group
+    object_id: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+    __table_args__ = (UniqueConstraint("object_type", "object_id"),)
 
 
 class GroupSharingRules(Base):

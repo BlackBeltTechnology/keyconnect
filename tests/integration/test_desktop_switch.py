@@ -67,7 +67,7 @@ def test_min_app_version(keycloak):
         d = Driver(path)
         try:
             user = keycloak.user()
-            keycloak.admin.put(f"/users/{user[0]}/groups/{gid}").raise_for_status()
+            keycloak.members.join(user[0], gid)
             if not wait_until(lambda: mirror_group(rkc, user[0]) == ("one", gid), timeout=20):  # noqa: B023
                 full_sync()
                 assert wait_until(lambda: mirror_group(rkc, user[0]) == ("one", gid), timeout=20)  # noqa: B023
