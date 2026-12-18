@@ -208,6 +208,10 @@ it move to other accounts and keep their thinking signatures. Select **Resume** 
 own accounts and its group's spare tokens, up to a per-group cap. Only API keys can be shared. A subscription login
 cannot be shared.
 
+**Group accounts** belong to a group, not a person. Group admins connect them for their own group in the web
+workspace (**My group > Group accounts**, see [For group admins](../group-admins/index.md#group-accounts)); every
+group admin of that group gets their sign-in reminders. You pause them here like any other account.
+
 **Gifts** are listed below the accounts: a share of someone's account given to one person, renewed every period.
 **Used** shows how much has gone. To end a gift given by mistake, select **End gift** and confirm. Both people are
 notified.

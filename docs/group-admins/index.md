@@ -1,6 +1,6 @@
 # For group admins
 
-As a group admin, you add people to your group, invite users from other groups, set the order of your group's spare tokens, and read your group's sharing state and audit log.
+As a group admin, you add people to your group, invite users from other groups, keep your group's own accounts connected, set the order of your group's spare tokens, and read your group's sharing state and audit log.
 
 !!! note "New in this release"
     The group admin role lets you run your own group in the web workspace without realm-wide rights.
@@ -17,6 +17,7 @@ You are a group admin of your home group. A realm admin appoints you on the Grou
 | Remove an ask-only member | Change realm-wide bounds, or any sharing bound except the default limit |
 | Set your group's spare order | See credentials, provider emails or request content |
 | Set the default limit for new accounts, within your realm admin's bounds | Change or stop a gift or an ask |
+| Connect, sign in again, rename, limit, pause and disconnect your group's group accounts | Connect an account for another group, or share one with all groups |
 | Read your group's accounts, gifts, asks and audit log | |
 
 If you hold the role but do not have exactly one home group, every group admin page answers "Your account needs exactly one group". Ask a realm admin to fix your groups.
@@ -25,7 +26,7 @@ If you hold the role but do not have exactly one home group, every group admin p
 
 1. Sign in to the web workspace.
 2. Look at the sidebar. Under **Metrics** you see the pages every member has.
-3. Find the section named **My group · \<group\>**, for example **My group · platform**. It has four pages: **Members**, **Spare order**, **Sharing** and **Audit**.
+3. Find the section named **My group · \<group\>**, for example **My group · platform**. It has five pages: **Members**, **Group accounts**, **Spare order**, **Sharing** and **Audit**.
 4. Check the role label under your name. It reads **Group admin**.
 
 !!! note
@@ -110,7 +111,7 @@ When someone opens the link:
 
 - A signed-in person selects **Join** and is added at once.
 - A signed-out person selects **Sign in to join**, signs in, and is brought back to the join page.
-- A person without an account enters their email and first and last name. KeyConnect creates the account and sends a setup email. They join after their first sign-in.
+- A person without an account selects **Create an account**, signs up on the sign-in page with their own email, and is brought back to the join page to select **Join**.
 
 A link adds people as plain members only. It never gives anyone a role. A person who is already a member does not use up a slot. An expired, revoked or used-up link shows "This invite link is invalid or has expired".
 
@@ -125,6 +126,82 @@ A link adds people as plain members only. It never gives anyone a role. A person
 The person stays in their home group. Gifts and asks between them and your group's members end now.
 
 Home members show a lock icon instead of **Remove**. Only a realm admin can remove a home member.
+
+## Group accounts
+
+A group account belongs to your group, not to one person. Use it for a team key or a team subscription that everyone
+in your group may use. KeyConnect uses it only through your group's spare tokens, after people's own accounts and
+gifts, and up to the limit you set (100% by default).
+
+Open **My group**, then **Group accounts**. The table lists each group account with its provider and plan, its status,
+**Others stop at** (the limit), and **Managed by** (the admin who connected it). An account that needs a new sign-in
+is listed first.
+
+![The Group accounts page: Team Claude needs a new sign-in and shows Sign in again; two API keys below it](../assets/screens/group-accounts.png){ loading=lazy }
+
+*The Group accounts page. "Sign in again" appears only on the account that needs it.*
+
+### Connect an API key
+
+1. Select **Connect account**.
+2. Choose the provider, for example **OpenAI (API key)**.
+3. Enter a **Name** that members will see, for example "Team OpenAI key".
+4. Paste the **API key**. Some providers ask for a weekly budget in dollars as well.
+5. Select **Connect**.
+
+The account is connected at once, with **Others stop at 100%** and you as **Managed by**. KeyConnect checks the key
+first: a key the provider refuses is not saved, and the dialog says why.
+
+### Connect a subscription login
+
+A subscription plan such as Claude Max, ChatGPT Plus or Pro, GitHub Copilot, Gemini or Kimi is a personal plan.
+
+!!! warning "Provider terms"
+    A personal plan used by a whole group may break the provider's terms and get the plan blocked. Only continue if
+    your company's agreement with the provider allows it.
+
+1. Select **Connect account** and choose the subscription, for example **Claude (subscription login)**.
+2. Enter a **Name** and select **Continue**.
+3. Read the warning, then select **Continue**. **Cancel** starts nothing.
+4. Sign in to the provider. The web workspace does this in one of two ways:
+    - **With a code** (GitHub Copilot, ChatGPT, Kimi): select **Open the sign-in page**, enter the code shown in
+      the dialog, and come back. The dialog updates by itself when you are done.
+    - **By pasting the address** (Claude, Gemini): select **Open the sign-in page**. After you sign in, the browser
+      shows an address that does not load. Copy that address from the address bar, paste it into **Paste the
+      address you end up on**, and select **Connect**.
+5. The dialog reads "\<name\> is connected".
+
+The sign-in page always opens in a new tab and is always an `https://` address. If the provider sends anything else,
+the dialog says "The provider sent no safe sign-in page" and nothing opens.
+
+You can also connect group accounts in the desktop app, which signs in with its usual browser login.
+
+### Sign in again
+
+When a group account needs a new sign-in, every group admin of your group gets "\<name\> needs to sign in again" in
+the web workspace and the desktop app. The group's other accounts keep working meanwhile.
+
+1. Open **My group > Group accounts**.
+2. Select **Sign in again** on that account's row.
+3. Sign in to the provider as in [Connect a subscription login](#connect-a-subscription-login), step 4.
+
+The first admin who finishes fixes it for everyone. The status returns to **Active**.
+
+### Change a group account
+
+Each change saves on its own and is written to the audit log with you as the actor.
+
+| To | Do this |
+|---|---|
+| Change the limit | Choose a value in **Others stop at**, from 10% to 100%. |
+| Stop it for a while | Select **Pause**. New requests stop using it at once. Select **Resume** to use it again. |
+| Rename it | Select **Rename**, enter the new name, then **Save name**. |
+| Remove it | Select **Disconnect** and confirm. Your group's spare tokens stop using it now, and conversations on it move to another account. |
+
+If a realm admin paused the account in the plugin, **Resume** answers "A realm admin paused this account." Ask a
+realm admin.
+
+Members cannot change group accounts.
 
 ## Spare order
 
@@ -293,9 +370,11 @@ KeyConnect limits how many changes each group admin can make:
 | Action | Limit |
 |---|---|
 | Add new users or send invites | 20 per hour |
-| All other writes | 60 per hour |
+| All other writes, including group account changes and sign-ins | 60 per hour |
 
 Over the limit, the request is refused with HTTP 429 and a `Retry-After` header, and nothing changes. Wait and try again.
+
+You can have at most 3 provider sign-ins in progress at once. Finish or cancel one before you start another.
 
 ## Related
 
