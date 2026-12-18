@@ -117,6 +117,11 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
   together still stop at $<budget> a week." Built in a later change; this release keeps caps read-only.
 - Add shared provider dialog: add a Name field ("Company DeepSeek key"; default "<Provider> (shared)"), keep "Each
   group may use" with the hint "An even split by default. Change it per group in the provider's caps later."
+  Built in the mock, the plugin and `POST /kc-plugin/api/accounts/shared` (`label`, account-name rules).
+- Health page "too clustered": stacked panels `--space-6` apart, a note `--space-4` under its panel, check rows at
+  least 56px with parts `--space-4` apart. Applied to every admin and My group page (Accounts and providers, People,
+  Models, Sharing had the same gaps); rule in ui-contract.md Invariants, checked by `expectPanelGaps` and
+  `expectHealthRows` (tests/e2e/admin-invariants.ts) in the admin-mock, plugin-built and group-admin suites.
 
 ## Workflow follow-up
 

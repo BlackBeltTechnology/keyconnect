@@ -112,7 +112,7 @@
 /* Health: issues first; healthy checks folded into one group (Nielsen H8, minimise noise). */
 .checks-ok { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 [data-theme="dark"] .checks-ok { background: var(--surface-2); }
-.checks-ok > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); cursor: pointer; list-style: none; min-height: 44px; }
+.checks-ok > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); cursor: pointer; list-style: none; min-height: 56px; }
 .checks-ok > summary::-webkit-details-marker { display: none; }
 .checks-ok[open] > summary .check-chev { transform: rotate(180deg); }
 .checks-ok > .checks { border: 0; border-top: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: transparent; }
@@ -269,3 +269,10 @@ body:has(.mock-top) .modal-foot { position: sticky; bottom: 0; background: var(-
 
 /* WCAG 2.5.8: a person's name opens their drawer; at least 24px tall (built-plugin score, task 8.4) */
 .link-name { display: inline-flex; align-items: center; min-height: 24px; }
+
+/* Stacked panels (ui-contract.md Invariants): --space-6 between stacked panels, --space-4 from a panel to the text
+   after it (user review of the Health page). */
+.prov-stack { gap: var(--space-6); }
+.checks + .checks-ok { margin-top: var(--space-6); }
+.panel-note { margin-top: var(--space-4); }
+.grid:has(> .panel) { row-gap: var(--space-6); } /* rows of panels stack too */
