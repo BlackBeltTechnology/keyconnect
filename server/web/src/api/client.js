@@ -45,6 +45,10 @@ export const api = {
   keys: () => get("/api/web/keys"),
   createKey: (name) => request("POST", "/api/web/keys", { body: { name } }),
   revokeKey: (id) => request("DELETE", `/api/web/keys/${encodeURIComponent(id)}`),
+  /** Device sign-in approval: the typed code goes only in the body (never the address). */
+  deviceLookup: (code) => request("POST", "/api/web/device/lookup", { body: { user_code: code } }),
+  deviceApprove: (code) => request("POST", "/api/web/device/approve", { body: { user_code: code } }),
+  deviceDeny: (code) => request("POST", "/api/web/device/deny", { body: { user_code: code } }),
   downloads: () => get("/api/web/downloads"),
   /** tab: overview|cost|performance|reliability|accounts|people; query: {scope, range, group_id} */
   kpi: (tab, query, signal) => get(`/api/web/kpi/${tab}`, { params: query, signal }),
