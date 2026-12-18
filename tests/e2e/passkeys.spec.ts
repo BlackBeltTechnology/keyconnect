@@ -1,8 +1,8 @@
 // Passkeys as the main sign-in (realm `keyconnect`, real stack, Chromium virtual authenticator over CDP).
 // Keycloak's passkeys (passwordless WebAuthn policy, passkeys on): autofill in the email field and "Use a passkey" on
-// the sign-in form; a passkey sign-in reaches level 2 (acr) on its own; a password sign-in asks OTP if configured and
-// level 2 needs OTP or a passkey. After a fresh password sign-in the web client has Keycloak offer a passkey
-// ("Add a passkey", skippable, offered again next time). Admin parts on the gateway host: light project only (LiteLLM
+// the sign-in form; a passkey sign-in reaches level 2 (acr) on its own; level 1 is one check (never a code) and
+// level 2 needs OTP or a passkey (asked by the admin gate once per period: second-check.spec.ts). After a fresh
+// password sign-in the web client has Keycloak offer a passkey ("Add a passkey", skippable, offered again next time). Admin parts on the gateway host: light project only (LiteLLM
 // admin seats are stack-wide, tests/integration/websec_seats.py).
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -152,15 +152,20 @@ test.describe("passkey sign-in and the admin gate (light project only)", () => {
     const id = JSON.parse(Buffer.from((await tok.json()).id_token.split(".")[1], "base64url").toString());
     expect(id.acr).toBe("mfa"); // level 2 of acr.loa.map {"pwd": 1, "mfa": 2}
 
-    // the admin gate (acr level 2 required): passkey only, this time with the "Use a passkey" button (a browser
-    // without autofill for passkeys)
+    // the admin gate: passkey only, this time with the "Use a passkey" button (a browser without autofill for
+    // passkeys). A browser the gate does not know asks for one check first; with no second check recorded yet
+    // Keycloak may ask for the passkey once more (8.3, second-check.spec.ts), never a password or a code
     await page.context().clearCookies();
     await page.addInitScript(() => { PublicKeyCredential.isConditionalMediationAvailable = async () => false; });
     await resetSigninLimit();
     await page.goto(`${GW}/ui/`);
     await page.waitForLoadState("load");
     await page.getByRole("button", { name: "Use a passkey" }).click();
-    await page.waitForURL((u) => u.host === new URL(GW).host);
+    const onAdminSite = (u: URL) => u.host === new URL(GW).host && !u.pathname.startsWith("/api/");
+    const again = page.getByRole("button", { name: "Sign in with Passkey" });
+    await Promise.race([page.waitForURL(onAdminSite), again.waitFor()]);
+    if (await again.isVisible()) await again.click();
+    await page.waitForURL(onAdminSite);
     await expect(page.locator("body")).not.toContainText("two-step verification");
   });
 

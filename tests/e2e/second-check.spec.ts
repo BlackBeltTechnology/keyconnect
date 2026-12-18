@@ -64,8 +64,11 @@ function titles(page: Page): string[] {
   return seen;
 }
 
+/** On the admin host past the gate's own sign-in routes (its callback is on the admin host too). */
+const onAdminSite = (u: URL) => u.host === new URL(GW).host && !u.pathname.startsWith("/api/");
+
 async function adminSiteOpens(page: Page) {
-  await page.waitForURL((u) => u.host === new URL(GW).host, { timeout: 60_000 });
+  await page.waitForURL(onAdminSite, { timeout: 60_000 });
   await expect(page.locator("#otp")).toHaveCount(0);
 }
 
@@ -80,11 +83,12 @@ async function gateInNewBrowser(browser: Browser, user: User) {
   return { context, page, seen };
 }
 
-let codeAt = Date.now();
-/** A code Keycloak has not seen yet (codes are single use; the look-around window accepts the next step). */
-function freshCode(): string {
-  codeAt = Math.max(Date.now(), codeAt + 30_000);
-  return totp(OTP, codeAt);
+let lastStep = 0;
+/** A code Keycloak has not seen yet: codes are single use, so wait for the next 30 s step after the last one used. */
+async function freshCode(): Promise<string> {
+  while (Math.floor(Date.now() / 30_000) <= lastStep) await new Promise((r) => setTimeout(r, 1000));
+  lastStep = Math.floor(Date.now() / 30_000);
+  return totp(OTP);
 }
 
 test.describe("sign-in checks (light project only)", () => {
@@ -106,9 +110,9 @@ test.describe("sign-in checks (light project only)", () => {
     await resetSigninLimit();
     await page.goto("/metrics");
     await password(page, user);
-    await expect(page.locator("#kc-page-title")).toHaveText("Add a passkey"); // the passkey offer, not a code
-    await page.getByRole("button", { name: "Not now" }).click();
+    // no code; and no passkey offer either (Keycloak would ask for the code before adding a credential)
     await page.waitForURL((u) => u.pathname === "/metrics");
+    await expect(page.locator("main h1")).toBeVisible();
     expect(seen).not.toContain("Two-step verification");
   });
 
@@ -119,7 +123,7 @@ test.describe("sign-in checks (light project only)", () => {
 
     const first = await gateInNewBrowser(browser, user);
     await expect(first.page.locator("#kc-page-title")).toHaveText("Two-step verification");
-    await first.page.locator("#otp").fill(freshCode());
+    await first.page.locator("#otp").fill(await freshCode());
     await first.page.getByRole("button", { name: "Verify and sign in" }).click();
     await adminSiteOpens(first.page);
     await first.context.close();
@@ -133,7 +137,7 @@ test.describe("sign-in checks (light project only)", () => {
     await advanceClock(21 * DAY_MS); // 31 days after the code
     const third = await gateInNewBrowser(browser, user);
     await expect(third.page.locator("#kc-page-title")).toHaveText("Two-step verification");
-    await third.page.locator("#otp").fill(freshCode());
+    await third.page.locator("#otp").fill(await freshCode());
     await third.page.getByRole("button", { name: "Verify and sign in" }).click();
     await adminSiteOpens(third.page);
     await third.context.close();
@@ -183,13 +187,14 @@ test.describe("sign-in checks (light project only)", () => {
     await page.waitForLoadState("load");
     await page.getByRole("button", { name: "Use a passkey" }).click();
     const again = page.getByRole("button", { name: "Sign in with Passkey" });
-    await Promise.race([page.waitForURL((u) => u.host === new URL(GW).host, { timeout: 60_000 }), again.waitFor({ timeout: 60_000 })]);
+    await Promise.race([page.waitForURL(onAdminSite, { timeout: 60_000 }), again.waitFor({ timeout: 60_000 })]);
     if (await again.isVisible()) await again.click();
     await adminSiteOpens(page);
     for (const t of ["Two-step verification", "Set up two-step verification"]) expect(seen).not.toContain(t);
 
     // 31 days later in the same browser (the gate knows it): Keycloak is asked for level 2 at once, and the passkey
     // alone is the second check: one touch, no other page
+    await page.goto("about:blank"); // LiteLLM's page polls in the background; its requests would start sign-ins too
     await advanceClock(31 * DAY_MS);
     await page.context().clearCookies({ domain: new URL(BASE).hostname }); // the Keycloak session; the gate hint stays
     seen.length = 0;
