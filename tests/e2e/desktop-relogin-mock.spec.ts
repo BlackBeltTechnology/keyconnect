@@ -1,9 +1,25 @@
 // L3 on mockups/desktop-relogin (task 9.11, desktop-client "Sign in again from the account row"): the button is on the
 // closed row, every state renders in light and dark, Disconnect only in the opened row.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const open = (page: Page, state: string, theme: string) => page.goto(`index.html#state=${state}&theme=${theme}`);
 const col = (page: Page, state: string) => page.locator(`.col[data-state="${state}"]`);
+// rendered lines of a text element (height / line-height)
+const lines = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+
+// Not crowded: name 1 line, meta at most 2, badge and button on one line with the normal gap, left aligned with the text.
+async function roomy(card: Locator) {
+  expect(await lines(card.getByTestId("name"))).toBe(1);
+  expect(await lines(card.getByTestId("meta"))).toBeLessThanOrEqual(2);
+  const line = card.getByTestId("relogin-line");
+  const badge = await line.locator(".badge").boundingBox(); const btn = await line.getByRole("button", { name: "Sign in again" }).boundingBox();
+  const name = await card.getByTestId("name").boundingBox();
+  expect(badge && btn && name).toBeTruthy();
+  expect(Math.abs((badge!.y + badge!.height / 2) - (btn!.y + btn!.height / 2))).toBeLessThan(2); // one line
+  const gap = await line.evaluate((el) => parseFloat(getComputedStyle(el).columnGap));
+  expect(Math.round(btn!.x - (badge!.x + badge!.width))).toBe(Math.round(gap));
+  expect(Math.abs(badge!.x - name!.x)).toBeLessThan(2); // aligned with the name
+}
 
 for (const theme of ["light", "dark"]) {
   test.describe(theme, () => {
@@ -15,6 +31,7 @@ for (const theme of ["light", "dark"]) {
       await expect(card.getByRole("button", { name: "Sign in again" })).toBeVisible();
       await expect(card.getByText("Signed out")).toBeVisible();
       await expect(card.getByTestId("disconnect")).toHaveCount(0);
+      await roomy(card);
       await expect(col(page, "b")).toBeHidden();
     });
 
@@ -48,6 +65,7 @@ for (const theme of ["light", "dark"]) {
       await expect(sheet.getByRole("heading", { name: "Not signed in" })).toBeVisible();
       await expect(sheet.getByRole("alert")).toHaveText("This is a different account; connect it as a new account");
       await expect(sheet.getByRole("button", { name: "Try again" })).toBeVisible();
+      await roomy(col(page, "d").getByTestId("claude-card"));
     });
 
     test("E: opened row shows Disconnect", async ({ page }) => {
@@ -56,6 +74,7 @@ for (const theme of ["light", "dark"]) {
       await expect(card.getByTestId("claude-toggle")).toHaveAttribute("aria-expanded", "true");
       await expect(card.getByTestId("disconnect")).toBeVisible();
       await expect(card.getByRole("button", { name: "Sign in again" })).toBeVisible();
+      await roomy(card);
     });
   });
 }

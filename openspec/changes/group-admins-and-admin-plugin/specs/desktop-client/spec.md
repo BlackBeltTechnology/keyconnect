@@ -160,14 +160,14 @@ change that was already saved.
 - **THEN** opening the popover again shows the switch on
 
 ### Requirement: Sign in again from the account row
-A `needs_login` own account SHALL show "Sign in again" on the row as its first action, visible without opening the row;
-Disconnect stays in the opened row. It SHALL start the login for that account (`POST /api/app/logins` with `account_id`)
+A `needs_login` own account SHALL show "Sign in again" on the row as its first action, under the name next to the
+"Signed out" badge, visible without opening the row; Disconnect stays in the opened row. It SHALL start the login for that account (`POST /api/app/logins` with `account_id`)
 in the Connect login sheet titled "Sign in again to <name>" (browser or device code). The "needs login" notification
 click SHALL open this sheet.
 
 #### Scenario: Button on the row
 - **WHEN** Ben's account "Claude Max" needs sign-in and the Accounts tab shows it closed
-- **THEN** its row shows the "Signed out" badge and a "Sign in again" button, and Disconnect shows only after opening the row
+- **THEN** the line under the name and provider shows the "Signed out" badge and a "Sign in again" button, the name and provider keep at most 2 lines, and Disconnect shows only after opening the row
 
 #### Scenario: Browser sign-in again
 - **WHEN** Ben clicks "Sign in again" on "Claude Max"
