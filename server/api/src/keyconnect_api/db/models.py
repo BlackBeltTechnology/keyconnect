@@ -229,6 +229,7 @@ class Account(Base):
     shared_all: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     # group id (or "*" = every other group) -> percent of the weekly budget; no entry = an even split
     shared_caps: Mapped[dict[str, int]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
+    key_end: Mapped[str | None] = mapped_column(String(4))  # shared provider: the key's last 4 characters, shown
     provider_id: Mapped[str] = mapped_column(String(64))
     provider_version: Mapped[int]
     family: Mapped[str] = mapped_column(String(32))

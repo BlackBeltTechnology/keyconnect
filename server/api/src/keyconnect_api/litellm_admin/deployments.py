@@ -61,6 +61,7 @@ def desired_info(a: Account, cred: AccountCredential | None) -> dict[str, Any]:
         models=list(a.models or []),
         token_expires_ms=acc_store.ms(cred.access_expires_at) if cred else 0,
         paused_by=a.paused_by,
+        shared_all=a.shared_all,
     )
 
 

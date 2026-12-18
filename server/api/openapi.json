@@ -229,6 +229,11 @@
             "title": "Provider Name",
             "type": "string"
           },
+          "shared_all": {
+            "default": false,
+            "title": "Shared All",
+            "type": "boolean"
+          },
           "sharing_enabled": {
             "title": "Sharing Enabled",
             "type": "boolean"
@@ -794,6 +799,29 @@
           "logout_token"
         ],
         "title": "Body_backchannel_logout_api_keycloak_backchannel_logout_post",
+        "type": "object"
+      },
+      "CapsIn": {
+        "properties": {
+          "caps": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Caps",
+            "type": "object"
+          }
+        },
+        "required": [
+          "caps"
+        ],
+        "title": "CapsIn",
         "type": "object"
       },
       "ClaimBody": {
@@ -4105,6 +4133,30 @@
           "install"
         ],
         "title": "ServerFile",
+        "type": "object"
+      },
+      "SharedIn": {
+        "properties": {
+          "api_key": {
+            "title": "Api Key",
+            "type": "string"
+          },
+          "group_cap_pct": {
+            "title": "Group Cap Pct"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "weekly_budget_usd": {
+            "title": "Weekly Budget Usd"
+          }
+        },
+        "required": [
+          "provider",
+          "api_key"
+        ],
+        "title": "SharedIn",
         "type": "object"
       },
       "SharingSettings": {
@@ -7489,6 +7541,125 @@
           }
         },
         "summary": "List Accounts",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/accounts/shared": {
+      "post": {
+        "description": "Scenario \"Company DeepSeek key for everyone\": checked with one call, stored encrypted, never returned.",
+        "operationId": "add_shared_kc_plugin_api_accounts_shared_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Add Shared Kc Plugin Api Accounts Shared Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Add Shared",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/accounts/{account_id}/caps": {
+      "put": {
+        "operationId": "set_caps_kc_plugin_api_accounts__account_id__caps_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Caps Kc Plugin Api Accounts  Account Id  Caps Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Set Caps",
         "tags": [
           "plugin"
         ]

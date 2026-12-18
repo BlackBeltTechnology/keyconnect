@@ -61,6 +61,6 @@ def test_up_and_down(url, populated):
     command.downgrade(cfg, "0020")
     with engine.connect() as c:
         cols = {col["name"] for col in sa.inspect(c).get_columns("accounts")}
-    assert "shared_all" not in cols and "shared_caps" not in cols
+    assert not {"shared_all", "shared_caps", "key_end"} & cols
     command.upgrade(cfg, "0021e")
     engine.dispose()
