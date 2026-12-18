@@ -104,6 +104,12 @@ export const ACCOUNTS = [
     capacity: 10000, pins: 0, inflight: 0, models: ["anthropic/claude-sonnet-4-5"],
     windows: [{ name: "5-hour", used: 3, resetIn: 200 }, { name: "Weekly", used: 10, resetIn: 60 * 70 }], gifts: [],
   },
+  { // a group account (D24): no owner; it belongs to design, Kenji (its group admin) connected it in the web client
+    id: "a-design-claude", name: "Design team Claude", provider: "anthropic", plan: "subscription_window", tier: "Max 5x",
+    owner: null, groupAccount: true, managedBy: "u-kenji", group: "design", status: "active", sharing: true, limit: 100, leftovers: false,
+    capacity: 100000, pins: 0, inflight: 0, models: ["anthropic/claude-sonnet-4-5"],
+    windows: [{ name: "5-hour", used: 18, resetIn: 150 }, { name: "Weekly", used: 33, resetIn: 60 * 50 }], gifts: [],
+  },
 ];
 
 export const RULES = {

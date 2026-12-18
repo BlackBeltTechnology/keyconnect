@@ -296,3 +296,11 @@ def test_trusted_proxies_normal_lists_pass(make_setup, monkeypatch):
     p = make_setup({"m": module_toml("m", extra='[settings.KEYCONNECT_TRUSTED_PROXIES]\ndefault = ""\n')})
     monkeypatch.setenv("KEYCONNECT_TRUSTED_PROXIES", "10.0.0.0/8, 172.31.250.0/24 lb.corp.internal,fd00::/16")
     assert resolve.plan(p).settings["KEYCONNECT_TRUSTED_PROXIES"]
+
+
+def test_required_setting_missing_adds_the_modules_missing_hint(make_setup):
+    """A module says what to set when a required setting is missing (e.g. an upgrade that must reuse a value)."""
+    extra = '[settings.SALT]\nrequired = true\nmissing_hint = "upgrading: set SALT to the value of MASTER"\n'
+    p = make_setup({"m": module_toml("m", extra=extra)})
+    with pytest.raises(DeployError, match=r"SALT is required by module m .* upgrading: set SALT to the value of"):
+        resolve.plan(p)

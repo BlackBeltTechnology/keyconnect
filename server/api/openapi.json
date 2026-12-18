@@ -10953,6 +10953,53 @@
         ]
       }
     },
+    "/kc-plugin/api/accounts/{account_id}": {
+      "delete": {
+        "description": "Disconnect a group account (D24) as a realm admin; personal accounts 404, shared providers 403. Connecting\none stays the group admin's job in the web client.",
+        "operationId": "disconnect_group_account_kc_plugin_api_accounts__account_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Disconnect Group Account",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
     "/kc-plugin/api/accounts/{account_id}/caps": {
       "put": {
         "operationId": "set_caps_kc_plugin_api_accounts__account_id__caps_put",

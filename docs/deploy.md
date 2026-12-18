@@ -225,7 +225,11 @@ has no admin updates page.
 **Upgrading to the release with the KeyConnect plugin:** the LiteLLM module needs `LITELLM_SALT_KEY`, the key LiteLLM
 encrypts its stored deployments with and signs the KeyConnect plugin's sign-in with. On an existing install LiteLLM
 has used its master key for this so far: set `LITELLM_SALT_KEY` in `.env` to the value of `LITELLM_MASTER_KEY`, or
-LiteLLM can no longer read the stored accounts. `deploy.sh migrate` does this for you. `deploy.sh` gives
+LiteLLM can no longer read the stored accounts. Do not use a new random value here: LiteLLM encrypted the credentials
+it stores with the master key while no salt key was set, so any other value leaves them unreadable. Until you set it,
+`deploy.sh plan` and `upgrade` stop before changing anything with "setting LITELLM_SALT_KEY is required … and not set"
+and say the same. Only a new install sets a random value (`openssl rand -hex 32`), and never changes it later. Coming
+from 0.x, `deploy.sh migrate` adds the line for you. `deploy.sh` gives
 keyconnect-api only `KC_PLUGIN_AUTH_KEY`, derived as `urlsafe_base64(HMAC-SHA256(LITELLM_SALT_KEY, "keyconnect"))`;
 keyconnect-api never receives the salt key itself. The edge then serves the plugin at
 `https://gateway.<domain>/kc-plugin/` behind the admin gate, and answers `/kc-plugin/` with 404 on every other host
@@ -751,6 +755,7 @@ doc = "Password of the keyconnect database user (in .env)"
 default = "hello"
 doc = "What the up hook prints"
 warn_empty = "the greeting is empty"  # optional: check/plan warn while the setting is empty (never fails)
+# missing_hint = "..."           # optional, with required: added to the "required ... and not set" error (what to set)
 
 [provides]                       # slots this module fills; values are templates
 "db.keyconnect.url" = "postgresql://keyconnect:${PG_PASSWORD_KEYCONNECT}@db.corp.internal:5432/keyconnect"
