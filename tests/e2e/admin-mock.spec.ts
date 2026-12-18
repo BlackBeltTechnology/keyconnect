@@ -203,6 +203,46 @@ test.describe("Accounts and providers", () => {
   });
 });
 
+// ------------------------------------------------------------------------------------------------- plugin: add shared provider
+test.describe("add shared provider (mock, design D18)", () => {
+  const open = async (page: Page) => {
+    await plugin(page, "pool");
+    await page.getByRole("button", { name: "Add shared provider" }).click();
+    return page.getByRole("dialog");
+  };
+
+  test("a Name after Provider, empty = '<Provider> (shared)', shown in the list", async ({ page }) => {
+    const dialog = await open(page);
+    const labels = await dialog.locator(".field > label").allTextContents();
+    expect(labels.slice(0, 2).map((l) => l.trim())).toEqual(["Provider", "Name (optional)"]);
+    await expect(page.locator("#sp-name")).toHaveAttribute("placeholder", "Company DeepSeek key");
+    await expect(page.locator("#sp-name")).toHaveAttribute("maxlength", "40");
+    await expect(dialog).toContainText("An even split by default. Change it per group in the provider's caps later.");
+    await invariants(page);
+    await page.locator("#sp-key").fill("sk-company-91ab");
+    await page.getByRole("button", { name: "Check and add" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.locator("main")).toContainText("DeepSeek (shared)");
+  });
+
+  test("a duplicate name is refused with the account-name message", async ({ page }) => {
+    const dialog = await open(page);
+    await page.locator("#sp-name").fill("company deepseek KEY");
+    await page.locator("#sp-key").fill("sk-company-91ab");
+    await page.getByRole("button", { name: "Check and add" }).click();
+    await expect(dialog).toContainText("You already have an account named 'Company DeepSeek key'.");
+    await expect(page.locator("#sp-name")).toHaveValue("company deepseek KEY");
+    await invariants(page);
+    await page.locator("#sp-name").fill("Research DeepSeek key");
+    await page.locator("#sp-key").fill("sk-company-91ab");
+    await page.getByRole("button", { name: "Check and add" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.locator("main")).toContainText("Research DeepSeek key");
+  });
+});
+
 // ------------------------------------------------------------------------------------------------- plugin: shared caps (8.2a, mock)
 // Mocked for the user's approval (task 8.2a, design D18); not built in this change.
 test.describe("shared provider caps (mock, task 8.2a)", () => {

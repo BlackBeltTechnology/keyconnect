@@ -57,9 +57,10 @@ const sharedForm = () => modal({ title: "Add a provider shared with all groups",
   ${A.sharedErr ? alert({ tone: "danger", body: A.sharedErr }) : ""}
   <div class="stack mt-4">
     ${field({ id: "sp-prov", label: "Provider", control: html`<select class="select" id="sp-prov">${SHARED_PROVIDERS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select>` })}
+    ${field({ id: "sp-name", label: "Name", optional: true, hint: "Shown in the list and to every group. Empty: the provider with \"(shared)\", e.g. \"DeepSeek (shared)\".", control: input({ id: "sp-name", value: A.sharedName || "", placeholder: "Company DeepSeek key", attrs: 'maxlength="40" autocomplete="off"' }) })}
     ${field({ id: "sp-key", label: "API key", hint: "Checked with one call, stored encrypted, never shown again.", control: html`<input class="input" id="sp-key" type="password" autocomplete="off" placeholder="sk-...">` })}
     ${field({ id: "sp-budget", label: "Weekly budget", control: input({ id: "sp-budget", value: "200", attrs: 'inputmode="decimal"' }) })}
-    ${field({ id: "sp-cap", label: "Each group may use", hint: "An even split by default. Change it per group later.", control: html`<select class="select" id="sp-cap"><option value="even">An even share</option><option value="50">Up to half each</option><option value="100">No cap</option></select>` })}
+    ${field({ id: "sp-cap", label: "Each group may use", hint: "An even split by default. Change it per group in the provider's caps later.", control: html`<select class="select" id="sp-cap"><option value="even">An even share</option><option value="50">Up to half each</option><option value="100">No cap</option></select>` })}
   </div>`,
   foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Check and add", variant: "primary", action: "sharedAddOk" })}` });
 
@@ -230,11 +231,12 @@ export const adminActions = {
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: `Pause ${name}`, variant: "danger", action: "provPauseOk", attrs: `data-id="${id}"` })}` })); },
   provPauseOk: async (el) => { const r = await act(() => api.pauseProvider(el.dataset.id), "pool"); if (r?.error) toast(r.error, "warn"); closeOverlay(); },
   provResume: async (el) => { const r = await act(() => api.resumeProvider(el.dataset.id), "pool"); if (r?.error) toast(r.error, "warn"); render(); },
-  sharedAdd: () => { A.sharedErr = ""; openOverlay(sharedForm); },
+  sharedAdd: () => { A.sharedErr = ""; A.sharedName = ""; openOverlay(sharedForm); },
   sharedAddOk: async () => {
     const val = (id) => document.getElementById(id)?.value || "";
     const cap = val("sp-cap"), budget = Number(val("sp-budget"));
-    const r = await act(() => api.addShared({ provider: val("sp-prov"), api_key: val("sp-key"), weekly_budget_usd: budget, group_cap_pct: cap === "even" ? null : Number(cap) }), "pool");
+    A.sharedName = val("sp-name"); // kept when the dialog shows an error; empty: "<Provider> (shared)" (server)
+    const r = await act(() => api.addShared({ provider: val("sp-prov"), label: A.sharedName.trim() || null, api_key: val("sp-key"), weekly_budget_usd: budget, group_cap_pct: cap === "even" ? null : Number(cap) }), "pool");
     if (r?.error) { A.sharedErr = r.error; return refreshOverlay(sharedForm); }
     closeOverlay(); toast("The provider is shared with all groups.");
   },

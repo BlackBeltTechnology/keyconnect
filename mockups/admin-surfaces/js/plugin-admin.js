@@ -56,11 +56,13 @@ export function providerHead(id) {
 
 const sharedForm = () => modal({ title: "Add a provider shared with all groups", body: html`
   <p class="text-sm">A pay-per-token key the company pays for. Every group can use it after their own accounts and their group's spare tokens, each group up to its cap. Subscription sign-ins (Claude, ChatGPT and the like) can't be shared with all groups: their terms are for one person.</p>
+  ${A.sharedErr ? alert({ tone: "danger", body: A.sharedErr }) : ""}
   <div class="stack mt-4">
     ${field({ id: "sp-prov", label: "Provider", control: html`<select class="select" id="sp-prov"><option>DeepSeek</option><option>OpenAI API</option><option>Mistral</option><option>Anthropic API</option></select>` })}
+    ${field({ id: "sp-name", label: "Name", optional: true, hint: "Shown in the list and to every group. Empty: the provider with \"(shared)\", e.g. \"DeepSeek (shared)\".", control: input({ id: "sp-name", value: A.sharedName || "", placeholder: "Company DeepSeek key", attrs: 'maxlength="40" autocomplete="off"' }) })}
     ${field({ id: "sp-key", label: "API key", hint: "Checked with one call, stored encrypted, never shown again.", control: html`<input class="input" id="sp-key" type="password" autocomplete="off" placeholder="sk-...">` })}
     ${field({ id: "sp-budget", label: "Weekly budget", control: input({ id: "sp-budget", value: "200", attrs: 'inputmode="decimal"' }) })}
-    ${field({ id: "sp-cap", label: "Each group may use", hint: "An even split by default. Change it per group later.", control: html`<select class="select" id="sp-cap"><option>An even share (a third each)</option><option>Up to half each</option><option>No cap</option></select>` })}
+    ${field({ id: "sp-cap", label: "Each group may use", hint: "An even split by default. Change it per group in the provider's caps later.", control: html`<select class="select" id="sp-cap"><option>An even share (a third each)</option><option>Up to half each</option><option>No cap</option></select>` })}
   </div>`,
   foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Check and add", variant: "primary", action: "sharedAddOk" })}` });
 
@@ -220,8 +222,16 @@ export const adminActions = {
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: `Pause ${PROVIDERS[id].name}`, variant: "danger", action: "provPauseOk", attrs: `data-id="${id}"` })}` })); },
   provPauseOk: (el) => { const id = el.dataset.id; PROVIDER_STATE[id].paused = true; log("Provider paused", PROVIDERS[id].name, "working", "paused for everyone"); closeOverlay(); },
   provResume: (el) => { const id = el.dataset.id; PROVIDER_STATE[id].paused = false; log("Provider resumed", PROVIDERS[id].name, "paused for everyone", "working"); render(); },
-  sharedAdd: () => openOverlay(sharedForm),
-  sharedAddOk: () => { log("Shared provider added", "DeepSeek · key ends 91ab", "", "shared with all groups, $200 per week"); closeOverlay(); toast("DeepSeek is shared with all groups. Each group may use a third of $200 a week."); },
+  sharedAdd: () => { A.sharedErr = ""; A.sharedName = ""; openOverlay(sharedForm); },
+  sharedAddOk: () => { // account-name rules (server/api accounts/naming): 1-40 characters, unique regardless of case
+    const prov = document.getElementById("sp-prov").value;
+    A.sharedName = document.getElementById("sp-name").value;
+    const name = A.sharedName.trim() || `${prov} (shared)`;
+    const dup = ACCOUNTS.find((a) => a.shared && a.name.toLowerCase() === name.toLowerCase());
+    if (dup) { A.sharedErr = `You already have an account named '${dup.name}'.`; return refreshOverlay(sharedForm); }
+    ACCOUNTS.push({ ...ACCOUNTS.find((a) => a.id === "a-shared-deepseek"), id: `a-shared-${ACCOUNTS.length}`, name, keyEnd: "91ab", inflight: 0, spent7d: 0, groupSpent: {} });
+    log("Shared provider added", `${name} · key ends 91ab`, "", "shared with all groups, $200 per week"); closeOverlay(); render();
+    toast(`${name} is shared with all groups. Each group may use a third of $200 a week.`); },
   pdHome: (el) => { const p = person(el.dataset.id), to = el.value; A.pd = { id: p.id, to };
     confirmChange(p.home ? `Move ${p.name} to ${to}?` : `Add ${p.name} to ${to}?`, moveEffects(p, to), p.home ? "Move" : "Add", "pdHomeOk", `data-id="${p.id}"`, false); },
   pdHomeOk: (el) => { const p = person(el.dataset.id), to = A.pd.to, from = p.home; p.home = to; p.askOnly = p.askOnly.filter((g) => g !== to); if (from !== to) p.roles = p.roles.filter((r) => r !== "group-admin");
