@@ -14,12 +14,15 @@ def _mutating_routes() -> list[tuple[str, str]]:
     return [(m.upper(), p) for p, ops in paths.items() for m in ops if m.upper() in MUTATING]
 
 
+PLUGIN = "/kc-plugin/api/"  # realm admins' writes live in the LiteLLM plugin (group-admins-and-admin-plugin D16/D21)
+
+
 def _offenders(pattern: str) -> list[tuple[str, str]]:
-    return [(m, p) for m, p in _mutating_routes() if re.search(pattern, p)]
+    return [(m, p) for m, p in _mutating_routes() if re.search(pattern, p) and not p.startswith(PLUGIN)]
 
 
 def test_no_route_mutates_users_groups_or_roles():
-    """X145 (5.87): people and groups are managed in Keycloak only."""
+    """X145 (5.87), superseded by admin-plugin: people and groups change only through the plugin class."""
     assert _mutating_routes()  # the enumeration sees the real table
     assert _offenders(r"/(users?|groups?|roles?|members?|admins?)(/|$)") == []
 
