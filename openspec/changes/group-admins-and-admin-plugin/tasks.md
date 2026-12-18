@@ -115,9 +115,11 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
   written into account deployments" scenario; L2 on slot 3: a hand `/model/update` of `timeout` is set back.
   Done: L1 `test_sync_deployments.py` 154 passed in `unit/sync`; the L2 test is written
   (`tests/integration/test_sync_deployments.py::test_hand_edited_timeout_is_set_back`), L2 runs at the 7.1 gate.
-- [ ] 10.4 Gateway hook (test first): pre-call drops client timeouts and applies `kc:cfg:model_settings` (snapshot
+- [x] 10.4 Gateway hook (test first): pre-call drops client timeouts and applies `kc:cfg:model_settings` (snapshot
   inherits, last settings kept on redis-kc errors). Verify: L1 `test_hooks.py` per gateway-runtime "Admin timeouts
   applied per request" scenario; L2 against the fake provider: a 300 s first-byte setting lets a slow first byte through.
+  Done: L1 `server/plugin` `test_hooks.py` model-timeout cases (5 passed: model wins, client dropped, dated inherits,
+  last good kept); the L2 test is written (`tests/integration/test_gateway_timeouts.py`), L2 runs at the 7.1 gate.
 - [ ] 10.5 Plugin UI from the approved mock (`server/web/src/plugin/`). Verify: built-plugin L3 (`plugin-built.spec.ts`
   with `plugin-fake.ts` holding 120 models) runs the same checks as 10.1; `score-plugin.mjs` gains the Models states
   (sections, drawer, route settings) at full score.
