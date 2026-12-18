@@ -81,7 +81,7 @@ export function peoplePage() {
     { label: "Keys", align: "right", render: (p) => html`<span class="tnum">${KEYS.filter((k) => k.owner === p.id).length}</span>` },
     { label: "Accounts", align: "right", render: (p) => html`<span class="tnum">${ACCOUNTS.filter((a) => a.owner === p.id).length}</span>` },
   ], rows, empty: emptyState({ icon: "users", title: "Nobody matches", body: "Try another name or group." }) }) })}
-  <p class="muted text-sm mt-3">After their first sign-in, names, emails and passwords are their own, in their account settings.</p>`;
+  <p class="muted text-sm panel-note">After their first sign-in, names, emails and passwords are their own, in their account settings.</p>`;
 }
 
 // Add people: one person with a temporary password, or an invite link for many. Both pick the home group.
@@ -196,10 +196,10 @@ export function healthPage() {
       ${c.ok ? quiet("Healthy") : badge("Issue", "warn", "alert-triangle")}${icon("chevron-down", "icon-sm check-chev")}</summary>
     <div class="check-body">${details(c)}</div></details></li>`;
     const bad = list.filter((c) => !c.ok), good = list.filter((c) => c.ok);
-    return html`${bad.length ? html`<ul class="checks mb-4" aria-label="Checks that need attention">${bad.map(item)}</ul>` : ""}
+    return html`${bad.length ? html`<ul class="checks" aria-label="Checks that need attention">${bad.map(item)}</ul>` : ""}
     <details class="checks-ok" ${bad.length ? "" : "open"}><summary>${quiet(`${good.length} checks healthy`)}${icon("chevron-down", "icon-sm check-chev")}</summary>
       <ul class="checks" aria-label="Healthy checks">${good.map(item)}</ul></details>`; })()}
-  <p class="muted text-sm mt-2">Details show status codes and times only. Error texts stay in the server log under the correlation id.</p>`;
+  <p class="muted text-sm panel-note">Details show status codes and times only. Error texts stay in the server log under the correlation id.</p>`;
 }
 
 // ---------------------------------------------------------------- actions
