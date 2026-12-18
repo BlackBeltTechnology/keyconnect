@@ -63,6 +63,22 @@ The app never sees your password.
 
 On Linux the app stores your sign-in in the Secret Service keyring (gnome-keyring, KWallet). If no keyring is available or it is locked, you stay signed in but the app shows "Sign-in cannot be remembered on this computer" and you sign in again at each start. Unlock or install a keyring to fix this. When the keyring asks to be unlocked, the app waits up to a minute for your answer, then goes on without remembering. If the app stays on "Finish in your browser" after you signed in (version 0.4.0 on Ubuntu), update the app; a sign-in that fails inside the app now ends with "Sign-in did not finish because of an error in KeyConnect", and you can try again. If the browser link "Open in app" does nothing, reinstall the `.deb`: the launcher entry must pass the link to the app.
 
+### Staying signed in
+
+You sign in once. The app keeps your session alive by itself: it refreshes every account's session when it starts
+and at least twice a day while it runs, also for accounts you are not using right now. A laptop that slept, a
+server restart, an upgrade of the server, a network outage or a keychain that is still locked after you log in do not
+sign you out: the footer shows "Reconnecting…" and the app carries on when the server answers again.
+
+The app asks you to sign in again only when your session has really ended:
+
+- you clicked **Sign out**, or revoked this device in the web client;
+- an administrator suspended you;
+- the app did not run for 90 days;
+- the server was restored from a backup, or your server's address changed.
+
+On Linux without a keyring the app cannot remember you between starts (see Step 2).
+
 ### Steps 3 and 4
 
 **Notifications** lets you switch each notification type on or off. **Background** covers **Open at login**. Click **Done** to finish. The app then shows "Setup done. KeyConnect is in the menu bar."
@@ -128,6 +144,8 @@ To rename an account, click the rename button on its card, type the name and pre
 KeyConnect keeps each login alive by refreshing its token on the server. An account shows "refresh failing" when refreshes keep failing, for example during a provider outage. KeyConnect does not use the account while it is in this state. Other people cannot ask for it and see "Not available right now".
 
 The account leaves this state on the next successful refresh.
+
+A long outage never asks you to sign in: the account stays "refresh failing" and KeyConnect keeps retrying at least every 15 minutes. KeyConnect never disconnects an account by itself; only you, a group admin (for a group account) or an administrator can. If something outside KeyConnect removes an account, it shows **Paused by an admin** and keeps its login.
 
 If the provider has revoked the login, the account row shows **Sign in again**. Other members see "<owner> needs to sign in again". Sign in again with the same provider account. Your sharing settings and gifts stay as they were.
 
