@@ -4,6 +4,7 @@ env only. At most 5 admins hold a LiteLLM seat (5.75 X133, 5.15 E1013).
 """
 
 import re
+import socket
 import subprocess
 import time
 from pathlib import Path
@@ -201,10 +202,38 @@ def test_management_paths_reach_litellm_only_on_the_gateway_host(kc, master_key)
     assert wait_until(lambda: len(_reached(since)) == len(MANAGEMENT), 10), _reached(since)
 
 
+def _up(url: str) -> bool:
+    try:
+        return httpx.get(url).status_code == 200
+    except httpx.TransportError:
+        return False
+
+
 def test_break_glass_master_key_only_inside_the_container_network(stack):
-    """X129 (5.71): Keycloak down: master key on public `gateway.` refused and never reaches LiteLLM; the same
-    login straight to LiteLLM (SSH tunnel into the container network) signs in."""
+    """X129 (5.71): Keycloak down: master key on public `gateway.` refused and never reaches LiteLLM; the live
+    LiteLLM refuses it even from inside the network (disable_env_credential_login); the break-glass instance
+    (docs/deploy.md section 8: the image's keyconnect-breakglass.yaml, loopback only) signs in."""
     form = {"username": "admin", "password": stack["LITELLM_MASTER_KEY"]}
+    with socket.socket() as sock:  # a free loopback port for the break-glass instance
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    glass = [
+        "run",
+        "--rm",
+        "-d",
+        "--no-deps",
+        "--name",
+        f"kc-breakglass-{port}",
+        "-p",
+        f"127.0.0.1:{port}:4000",
+        "litellm",
+        "--port",
+        "4000",
+        "--num_workers",
+        "1",
+        "--config",
+        "/app/keyconnect-breakglass.yaml",
+    ]
     subprocess.run([*COMPOSE, "stop", "keycloak"], cwd=ROOT, check=True, capture_output=True)
     try:
         since = time.time() - 1
@@ -212,8 +241,14 @@ def test_break_glass_master_key_only_inside_the_container_network(stack):
         assert r.status_code == 403 and "token" not in r.cookies
         assert "POST /login " not in logs(since, "litellm", "litellm-b")
         r = httpx.post(f"{LITELLM['a']}/login", data=form)
+        assert r.status_code not in (302, 303) and not r.cookies.get("token"), r.text[:300]
+        subprocess.run([*COMPOSE, *glass], cwd=ROOT, check=True, capture_output=True)
+        url = f"http://127.0.0.1:{port}"
+        assert wait_until(lambda: _up(f"{url}/health/liveliness"), 180)
+        r = httpx.post(f"{url}/login", data=form)
         assert r.status_code in (302, 303) and "login=success" in r.headers["location"], r.text[:300]
         assert r.cookies.get("token")
     finally:
+        subprocess.run(["docker", "rm", "-f", f"kc-breakglass-{port}"], check=False, capture_output=True)
         subprocess.run([*COMPOSE, "up", "-d", "--wait", "keycloak"], cwd=ROOT, check=True, capture_output=True)
         drop_default_user(stack)  # the master-key login created it; it would hold an admin seat

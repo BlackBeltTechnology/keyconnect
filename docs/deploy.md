@@ -418,14 +418,19 @@ unavailable, use the master key from inside the Docker network:
 # Management API from inside the litellm container:
 docker compose -p keyconnect exec litellm sh -c 'curl -s -H "Authorization: Bearer $LITELLM_MASTER_KEY" http://127.0.0.1:4000/model/info'
 
-# LiteLLM UI through an SSH tunnel (on the server: a loopback-only relay into the Docker network)
-docker run --rm -d --name litellm-breakglass --network keyconnect_default -p 127.0.0.1:14000:4000 \
-  alpine/socat tcp-listen:4000,fork,reuseaddr tcp:litellm:4000
+# LiteLLM UI through an SSH tunnel. The live LiteLLM never accepts the master key as a UI login
+# (disable_env_credential_login), so start a temporary second LiteLLM on the same database from the image's
+# break-glass config, published on the server's loopback only:
+docker compose -p keyconnect run --rm -d --no-deps --name litellm-breakglass -p 127.0.0.1:14000:4000 \
+  litellm --port 4000 --num_workers 1 --config /app/keyconnect-breakglass.yaml
 # on your workstation:
 ssh -L 4000:127.0.0.1:14000 <server>     # then open http://localhost:4000/fallback/login, user admin + master key
                                           # (/ui goes straight to Keycloak SSO: AUTO_REDIRECT_UI_LOGIN_TO_SSO)
 docker stop litellm-breakglass            # on the server, when done
 ```
+
+The live proxy is never restarted for this, and LiteLLM's "Environment-credential login is enabled" warning does
+not appear on it.
 
 Changes made this way to KeyConnect-managed teams, keys or deployments are reverted by the reconcile job; use
 break-glass for diagnosis and emergency blocking only.
