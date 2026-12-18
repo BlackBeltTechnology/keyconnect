@@ -196,6 +196,38 @@ test.describe("Accounts and providers", () => {
     await invariants(page);
   });
 
+  test("a group account names its group and manager; pause, resume and disconnect, no add button (9.10)", async ({ page }) => {
+    await plugin(page, "pool");
+    await page.getByRole("button", { name: "Expand all" }).click();
+    const row = page.locator('[data-action="poolDetail"][data-id="a-design-claude"]');
+    await expect(row.locator("small")).toHaveText("Group account · design · managed by Kenji Mori");
+    const [cell, status] = await Promise.all([row.boundingBox(), page.locator("tr", { has: row }).locator("td").nth(1).boundingBox()]);
+    if ((page.viewportSize()?.width ?? 1440) >= 640) expect(cell!.x + cell!.width).toBeLessThanOrEqual(status!.x);
+    await expect(page.locator(".link-cell small", { hasText: "Shared with all groups" })).toHaveCount(1); // the shared provider only
+    await expect(page.locator(".page-head button")).toHaveText(["Add shared provider"]); // connecting one: the web client
+    await invariants(page);
+    await row.click();
+    const drawer = page.locator(".drawer");
+    await expect(drawer).toContainText("Group account · design · managed by Kenji Mori");
+    await expect(drawer).toContainText("design's spare tokens only");
+    await expect(drawer).not.toContainText("Shared with all groups");
+    await invariants(page);
+    await drawer.getByRole("button", { name: "Pause for everyone" }).click();
+    await expect(page.getByRole("dialog")).toContainText("design's group account Design team Claude");
+    await page.getByRole("dialog").getByRole("button", { name: "Pause account" }).click();
+    await expect(page.locator("#toast-root")).toContainText("design's group admins see");
+    await row.click();
+    await page.locator(".drawer").getByRole("button", { name: "Resume" }).click();
+    await expect(page.locator("#toast-root")).toContainText("Design team Claude routes again.");
+    await page.keyboard.press("Escape");
+    await row.click();
+    await expectDanger(page, '.drawer [data-action="gaDisconnect"]');
+    await page.locator(".drawer").getByRole("button", { name: "Disconnect" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
+    await expect(row).toHaveCount(0);
+    await invariants(page);
+  });
+
   test("a near-limit bar says so in words, not only in red", async ({ page }) => {
     await plugin(page, "pool");
     await page.getByRole("button", { name: "Expand all" }).click();

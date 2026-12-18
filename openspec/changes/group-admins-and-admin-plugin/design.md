@@ -527,6 +527,10 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
 - **Built (stream D):** storage `accounts.owner_id` NULL + `group_id` (check) + `managed_by` (migration 0013d); the
   deployment gets `kc_owner: ""` and `kc_managed: true`, redis-kc `owner: ""`. `accounts/scope.py` decides: a personal
   account stays its owner's (404 to others), a group account its group admins' and realm admins' (403 to others).
+- **Plugin (task 9.10, user decision):** Accounts and providers lists a group account as "Group account · <group> ·
+  managed by <name>" ("Shared with all groups" stays for D18 providers only); realm admins pause, resume and
+  disconnect it there (`DELETE /kc-plugin/api/accounts/{id}`, group accounts only: personal 404, shared 403).
+  Connecting one stays the group admin's job in the web client; the plugin has no add button for it.
   Group accounts are never clamped by the owners' bounds (limit 10..100), never askable, never an own queue item, and
   not listed in the desktop app's spare-tokens contents (they have no owner to show; the web lists them with "Managed
   by"). A group admin's pause sets `paused` with `paused_by: keyconnect` (the reconcile keeps it; a realm admin's

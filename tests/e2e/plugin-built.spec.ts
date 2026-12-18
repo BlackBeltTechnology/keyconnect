@@ -240,12 +240,45 @@ test.describe("Accounts, Health, Models", () => {
     expect(s.calls.at(-1)).toEqual({ method: "POST", path: "/accounts/shared", body: { provider: "deepseek", api_key: "sk-company-91ab", weekly_budget_usd: 200, group_cap_pct: 50 } });
     expect(JSON.stringify(await page.evaluate(() => ({ ...localStorage, ...sessionStorage })))).not.toContain("sk-company");
     await page.getByRole("button", { name: "Expand all" }).click();
-    await page.locator('[data-action="poolDetail"][data-id="a-shared-4"]').click();
+    await page.locator('[data-action="poolDetail"][data-id="a-shared-5"]').click();
     const drawer = page.locator(".drawer");
     await expect(drawer).toContainText("shared with all groups");
     await expect(drawer).toContainText("ends 91ab, stored encrypted");
     await expect(drawer.getByRole("table", { name: "Group caps" })).toContainText("50% · $100");
     await expect(drawer).not.toContainText("sk-company");
+    await invariants(page);
+  });
+
+  test("a group account names its group and manager, pauses and disconnects, and has no add button (9.10)", async ({ page }) => {
+    const s = await fakePlugin(page);
+    await openPlugin(page, "pool");
+    await page.getByRole("button", { name: "Expand all" }).click();
+    const row = page.locator('[data-action="poolDetail"][data-id="a-team-claude"]');
+    await expect(row.locator("small")).toHaveText("Group account · platform · managed by Ana Kovacs");
+    const [cell, status] = await Promise.all([row.boundingBox(), page.locator("tr", { has: row }).locator("td").nth(1).boundingBox()]);
+    if (!isPhone(page)) expect(cell!.x + cell!.width).toBeLessThanOrEqual(status!.x); // the long line wraps, never under Status
+    await expect(page.locator('[data-action="poolDetail"][data-id="a-shared-deepseek"] small')).toContainText("Shared with all groups");
+    await expect(page.locator(".link-cell small", { hasText: "Shared with all groups" })).toHaveCount(1);
+    await expect(page.locator(".page-head button")).toHaveText(["Add shared provider"]); // connecting one: the web client
+    await expect(page.getByRole("button", { name: /^(add|connect)\b.*group account/i })).toHaveCount(0);
+    await row.click();
+    const drawer = page.locator(".drawer");
+    await expect(drawer).toContainText("Group account · platform · managed by Ana Kovacs");
+    await expect(drawer).toContainText("platform's spare tokens only");
+    await expect(drawer).not.toContainText("Shared with all groups");
+    await drawer.getByRole("button", { name: "Pause for everyone" }).click();
+    await expect(page.getByRole("dialog")).toContainText("platform's group account Team Claude");
+    await page.getByRole("dialog").getByRole("button", { name: "Pause account" }).click();
+    expect(s.calls.at(-1)!.path).toBe("/accounts/a-team-claude/pause");
+    await row.click();
+    await page.locator(".drawer").getByRole("button", { name: "Resume" }).click();
+    expect(s.calls.at(-1)!.path).toBe("/accounts/a-team-claude/resume");
+    await row.click();
+    await expectDanger(page, '.drawer [data-action="gaDisconnect"]');
+    await page.locator(".drawer").getByRole("button", { name: "Disconnect" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
+    expect(s.calls.at(-1)).toMatchObject({ method: "DELETE", path: "/accounts/a-team-claude" });
+    await expect(row).toHaveCount(0);
     await invariants(page);
   });
 
