@@ -32,11 +32,13 @@ async def _people(session: AsyncSession, ids: set[str]) -> dict[str, dict[str, s
     return {uid: {"user_id": uid, "name": name or username} for uid, name, username in rows}
 
 
-async def _windows(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, list[dict[str, Any]]]:
+async def _windows(
+    session: AsyncSession, ids: list[uuid.UUID], now: float | None = None
+) -> dict[uuid.UUID, list[dict[str, Any]]]:
     """Snapshots per account; one older than min(2 window lengths, 2 h) reads `known: false` ("Usage unknown")."""
     out: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
     if ids:
-        now = service.get().now()
+        now = service.get().now() if now is None else now
         rows = (await session.execute(select(QuotaSnapshot).where(QuotaSnapshot.account_id.in_(ids)))).scalars()
         for q in rows:
             known = not quota.stale(q.window, q.observed_at.timestamp(), now)
