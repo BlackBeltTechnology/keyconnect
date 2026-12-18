@@ -19,4 +19,5 @@ ROUTERS = [
     count_tokens.router,
     internal_authz.router,
     plugin.router,
+    plugin.ui_router,
 ]
