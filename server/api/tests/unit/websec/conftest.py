@@ -473,7 +473,16 @@ async def msvc(db, redis, rt):
     from keyconnect_api.identity.sync import Sync
     from keyconnect_api.litellm_admin.client import LiteLLM
 
+    class Deployed(dict):  # every seeded account has its deployment in the fake
+        def __contains__(self, k):
+            return True
+
+        def __missing__(self, k):
+            self[k] = {"model_info": {"id": k}, "litellm_params": {}}
+            return self[k]
+
     fake = FakeLiteLLM()
+    fake.models = Deployed()
     ll = LiteLLM(
         "http://litellm:4000", "sk-master", http=httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
     )
