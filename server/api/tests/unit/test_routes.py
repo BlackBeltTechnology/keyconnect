@@ -220,3 +220,11 @@ def test_committed_openapi_matches_app():
     committed = pathlib.Path(openapi.OUT).read_text()
     assert json.loads(committed) == create_app().openapi(), "run: uv run python -m keyconnect_api.openapi"
     assert committed == openapi.render(create_app())
+
+
+def test_openapi_schema_names_are_unique_and_short():
+    """Two route modules with a model of the same name make FastAPI emit module-path names
+    (keyconnect_api__routes__…__LoginStatus), and the desktop app's generated client (client/src-tauri/build.rs) loses
+    the short name it imports."""
+    names = list(create_app().openapi()["components"]["schemas"])
+    assert [n for n in names if "__" in n] == []
