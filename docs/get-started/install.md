@@ -95,7 +95,7 @@ Optional settings (alerts webhook, backup path, minimum desktop app version, con
 ```
 
 `up` ends by running `verify`, which checks the edge route contract from outside: for example that LiteLLM's
-management API is not reachable from the internet. If a check fails, the edge is stopped again so nothing unsafe
+management API and its MCP gateway are not reachable from the internet. If a check fails, the edge is stopped again so nothing unsafe
 stays reachable, and the failing rule is named.
 
 !!! tip "See the plan first"

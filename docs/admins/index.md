@@ -2,12 +2,15 @@
 
 Realm admins (the `keyconnect-admin` role) run KeyConnect from the **LiteLLM admin site**. KeyConnect owns people,
 groups, memberships and roles; Keycloak only signs people in. The admin site sits behind KeyConnect's admin sign-in,
-which asks for a passkey as the second factor. No one-time codes are used.
+which asks realm admins for a second check (a passkey, or a code from an authenticator app) at most once every 30
+days.
 
 ## Open the LiteLLM admin site
 
 1. Go to `https://gateway.<domain>`.
-2. Sign in with your KeyConnect account and your passkey. If you have none yet, Keycloak asks you to add one first. See [Passkeys](../passkeys.md).
+2. Sign in with your KeyConnect account: your passkey, or your password. With a password, the first time Keycloak
+   asks you to set up an authenticator app (entry "KeyConnect (&lt;domain&gt;)", one code); after that it asks for one
+   code about once a month (`KEYCONNECT_ADMIN_CHECK_DAYS`, default 30), in any browser. See [Signing in](../passkeys.md).
 3. The first time, the site opens in the **KeyConnect** workspace. To see LiteLLM's own pages, open the workspace
    switcher at the top left and choose **AI Gateway**. The site remembers your last choice in this browser.
 
