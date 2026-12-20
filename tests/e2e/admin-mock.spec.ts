@@ -6,6 +6,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { expectHealthRows, expectPanelGaps, expectSavebarClear } from "./admin-invariants";
+import { reviewIssueTests } from "./admin-quiet";
 
 const plugin = (page: Page, tab: string) => page.goto(`plugin.html?standalone#${tab}`);
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
@@ -1132,4 +1133,9 @@ test.describe("nested surfaces", () => {
     expect(summaryBg !== bodyBg || bodyBorder >= 1, "hovered summary and detail card must not meld").toBe(true);
     expect(bodyBorder).toBeGreaterThanOrEqual(1);
   });
+});
+
+// Task 8.11: one named test per issue raised in review, shared with plugin-built.spec.ts.
+test.describe("review issues (task 8.11)", () => {
+  reviewIssueTests((page, tab) => plugin(page, tab));
 });

@@ -4,6 +4,7 @@
 // 8.12, 8.13). The stack L3 (plugin.spec.ts) drives the same pages through the real LiteLLM and keyconnect-api.
 import { expect, test, type Page } from "@playwright/test";
 import { expectDanger, expectHealthRows, expectPanelGaps, expectQuietDrawerEdit, expectSavebarClear, invariants } from "./admin-invariants";
+import { reviewIssueTests } from "./admin-quiet";
 import { fakePlugin, openPlugin, ORIGIN, story } from "./plugin-fake";
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
@@ -340,15 +341,15 @@ test.describe("Accounts, Health, Models", () => {
     await drawer.getByRole("button", { name: "Pause for everyone" }).click();
     await expect(page.getByRole("dialog")).toContainText("platform's group account Team Claude");
     await page.getByRole("dialog").getByRole("button", { name: "Pause account" }).click();
-    expect(s.calls.at(-1)!.path).toBe("/accounts/a-team-claude/pause");
+    await expect.poll(() => s.calls.at(-1)?.path).toBe("/accounts/a-team-claude/pause");
     await row.click();
     await page.locator(".drawer").getByRole("button", { name: "Resume" }).click();
-    expect(s.calls.at(-1)!.path).toBe("/accounts/a-team-claude/resume");
+    await expect.poll(() => s.calls.at(-1)?.path).toBe("/accounts/a-team-claude/resume");
     await row.click();
     await expectDanger(page, '.drawer [data-action="gaDisconnect"]');
     await page.locator(".drawer").getByRole("button", { name: "Disconnect" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
-    expect(s.calls.at(-1)).toMatchObject({ method: "DELETE", path: "/accounts/a-team-claude" });
+    await expect.poll(() => s.calls.at(-1)).toMatchObject({ method: "DELETE", path: "/accounts/a-team-claude" });
     await expect(row).toHaveCount(0);
     await invariants(page);
   });
@@ -600,4 +601,9 @@ test.describe("Models (D28)", () => {
     await expect(page.locator(".drawer [role=alert]")).toContainText("LiteLLM is busy.");
     expect(s.routeSettings.deepseek.timeout).toBe(300);
   });
+});
+
+// Task 8.11: one named test per issue raised in review, shared with admin-mock.spec.ts.
+test.describe("review issues (task 8.11)", () => {
+  reviewIssueTests(async (page, tab) => { await fakePlugin(page); await openPlugin(page, tab); });
 });
