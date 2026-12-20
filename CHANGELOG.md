@@ -16,6 +16,10 @@
   links, spare order, sharing, audit); realm admins work in the KeyConnect plugin inside LiteLLM. Ships in the same
   release as the membership change above: neither is released alone (the plugin pages replace Keycloak's people
   management).
+- feat(sharing): the default spare order is now "Expiring tokens first": the group's spare tokens come from the
+  account whose window resets first, then the one with the most room left (0.4 took the most room left only).
+  Rollback config: a group admin selects **Most room left first** in My group > Spare order (needs the realm admin
+  to keep **Most room left** ticked on the plugin's Groups page); no server setting changes.
 - Rollback: restore the backup the upgrade took (all three databases), then run 0.4; changes made after the
   upgrade are lost. See docs/deploy.md, "Upgrading to the release that makes KeyConnect the owner of people and
   groups".

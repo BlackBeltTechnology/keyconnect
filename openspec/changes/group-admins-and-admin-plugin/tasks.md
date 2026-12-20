@@ -145,7 +145,7 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 ## 7. Integration
 
 - [ ] 7.1 Full L2 and conformance suites on slot 1, plus L3 for both UIs, the admin-mock suite against the built pages (8.11) and the few-click setup (8.12). Verify: green run, and slot 1 down with leftover containers cleaned (`ops/test-containers.sh --clean`).
-- [ ] 7.2 Release notes: default spare order is now reset time, and the rollback config is given. Verify: CHANGELOG entry.
+- [x] 7.2 Release notes: default spare order is now reset time, and the rollback config is given. Verify: CHANGELOG entry. Done: CHANGELOG Unreleased "feat(sharing): the default spare order is now Expiring tokens first", rollback = group admin selects Most room left first.
 
 ## User sign-off (mock review)
 
