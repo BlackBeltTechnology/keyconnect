@@ -253,6 +253,23 @@ async def test_invite_link_maximum_read_and_saved(db, boss, links):
     assert (await boss.send("PUT", "/invite-link-max", {"days": 3})).status_code == 422
 
 
+async def test_invite_link_maximum_real_storage_cuts_plugin_links(db, boss):
+    """8.13 with the real `groupadmin.links` (no stub): saved, audited as the plugin, 422 above it, live links kept."""
+    live = await boss.send("POST", "/groups/g-platform/links", {"lifetime": "7d", "max_uses": 5})
+    assert live.status_code == 200, live.text
+    before = (await boss.get("/groups/g-platform/links")).json()[0]["expires_at"]
+    r = await boss.send("PUT", "/invite-link-max", {"days": 1})
+    assert r.json() == {"days": 1, "lifetimes": ["1h", "1d"]}
+    assert (await boss.get("/invite-link-max")).json()["days"] == 1
+    too_long = await boss.send("POST", "/groups/g-platform/links", {"lifetime": "7d", "max_uses": 5})
+    assert too_long.status_code == 422
+    assert (await boss.send("POST", "/groups/g-platform/links", {"lifetime": "1d", "max_uses": 5})).status_code == 200
+    listed = (await boss.get("/groups/g-platform/links")).json()
+    assert len(listed) == 2 and before in {x["expires_at"] for x in listed}
+    rows = await audit_rows(db, "invite_links.max_days")
+    assert [(a.source, a.before, a.after) for a in rows] == [("LiteLLM plugin", {"days": 7}, {"days": 1})]
+
+
 async def test_rules_saved_before_newer_fields_get_the_defaults(db, boss, pl):
     """An upgraded install: rules stored before sortKeys/spareMovable existed. The plugin's Groups page reads
     rules["sortKeys"]; missing fields take the realm defaults (litellm-admin "Sharing rules validation")."""
