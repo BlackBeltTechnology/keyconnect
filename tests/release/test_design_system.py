@@ -20,8 +20,8 @@ def test_tokens_are_the_same_file(surface: str) -> None:
 def test_an_icon_id_draws_one_icon() -> None:
     seen: dict[str, str] = {}
     for f in SPRITES:
-        for icon, body in re.findall(r'<symbol[^>]*id="(i-[^"]+)"[^>]*>(.*?)</symbol>', f.read_text(), re.S):
-            body = re.sub(r"\s+", "", body)
+        for icon, raw in re.findall(r'<symbol[^>]*id="(i-[^"]+)"[^>]*>(.*?)</symbol>', f.read_text(), re.S):
+            body = re.sub(r"\s+", "", raw)
             assert seen.setdefault(icon, body) == body, f"{icon} differs in {f.relative_to(ROOT)}"
     assert "i-key" in seen
 
