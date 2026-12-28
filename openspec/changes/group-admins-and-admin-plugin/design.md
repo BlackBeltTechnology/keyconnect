@@ -746,7 +746,7 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
 - **Signed out (user review):** no banner. A notification card in the corner on every page, a red count in the sidebar, and
   the account's row in red with "Sign in again". Always one card: several
   accounts are one count with the first 3 and "Show all N" (the page filtered to them). Dismissing hides only the card
-  (one that ends later shows it again); dialogs and the Unsaved changes bar win.
+  (one that ends later shows it again, alone); a new one joins the open card first in the list, marked "New"; dialogs and the Unsaved changes bar win.
 - **Caps:** a sign-in has no dollar budget, so a cap is a share of the plan's limit windows. `shared_caps` stays percent;
   the ledger must check it against the windows (built with 8.19).
 - **State:** the mock is built (8.18) and awaits the user's approval; the product still refuses sign-ins until 8.19.

@@ -65,6 +65,10 @@ the realm admin who connected it SHALL NOT stop it.
 - **WHEN** 10 shared sign-ins end
 - **THEN** each realm admin gets one notification "10 shared accounts are signed out" listing 3, and "Show all 10" opens Accounts and providers with exactly those 10
 
+#### Scenario: One more ends while the notification is open
+- **WHEN** another shared sign-in ends while a realm admin sees the notification
+- **THEN** the same notification counts it and lists it first as "New", without taking the focus; after a dismissal it shows only the new one
+
 #### Scenario: Another realm admin signs in again
 - **WHEN** a realm admin other than the one who connected it signs in again
 - **THEN** all groups can use it again with the same caps, and the audit log names that admin
