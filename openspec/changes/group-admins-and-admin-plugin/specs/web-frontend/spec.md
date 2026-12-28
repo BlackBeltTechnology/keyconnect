@@ -28,6 +28,27 @@ The sidebar SHALL show the KeyConnect brand, API access, Desktop app, a "Metrics
 
 ## ADDED Requirements
 
+### Requirement: One visual system
+The sign-in page, web client, LiteLLM plugin and desktop app SHALL use the same design tokens, brand mark and icon set, as
+`ui-contract.md` describes them with the sign-in page as the reference. The key mark SHALL head every sidebar and window.
+Amber SHALL fill only the mark, the main action, the current page, focus and counts that wait for the user.
+
+#### Scenario: From sign-in to the plugin
+- **WHEN** a realm admin signs in and opens KeyConnect in the LiteLLM admin site
+- **THEN** the key mark, colours, type and buttons are the same as on the sign-in page
+
+#### Scenario: A token changes
+- **WHEN** a colour is changed in one surface's `tokens.css` only
+- **THEN** the release tests fail
+
+### Requirement: Pages use few words
+A page SHALL introduce itself with at most one sentence of 80 characters, and SHALL NOT show text that explains how to click
+or repeats a label. Longer help SHALL be in the user docs.
+
+#### Scenario: Accounts page
+- **WHEN** a realm admin opens Accounts
+- **THEN** the introduction is "Every connected account, by provider."
+
 ### Requirement: Invitations on the home page
 A user with a pending group invite SHALL see an invitation card at the top of every web client page, naming the inviting group admin and group, with "Join" and "No thanks", until they answer or it expires.
 

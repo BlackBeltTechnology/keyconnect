@@ -63,7 +63,7 @@ the realm admin who connected it SHALL NOT stop it.
 
 #### Scenario: Many sign-ins end at once
 - **WHEN** 10 shared sign-ins end
-- **THEN** each realm admin gets one notification "10 shared accounts are signed out" listing 3, and "Show all 10" opens Accounts and providers with exactly those 10
+- **THEN** each realm admin gets one notification "10 shared accounts are signed out" listing 3, and "Show all 10" opens Accounts with exactly those 10
 
 #### Scenario: One more ends while the notification is open
 - **WHEN** another shared sign-in ends while a realm admin sees the notification

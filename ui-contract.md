@@ -1,8 +1,29 @@
 # KeyConnect UI contract
 
-Single source of truth for cross-screen consistency. Every value references a token in
-`openspec/changes/archive/2026-11-20-build-keyconnect-gateway/mockups/app/styles/tokens.css` (moves to the live app's
-theme layer on promote). No raw colour or size literals outside the token file.
+Single source of truth for how every KeyConnect surface looks: sign-in page, web client, LiteLLM plugin, desktop app.
+Working on UI: load the project skill `keyconnect-design` (`.pi/skills/keyconnect-design/SKILL.md`). See it live:
+`mockups/admin-surfaces/style.html`.
+
+## Reference surface
+**The sign-in page (`ops/keycloak/theme/keyconnect/`) is the reference.** A new screen should look like the next page after
+it. What makes it work, and what every surface copies:
+- **The orange key** (`.brand-mark`, Tabler `key` on `--accent`, `assets/brand/`) heads every sidebar and window.
+- **Quiet neutrals, one amber.** Amber fills only the key, the one main action, the current page, focus and counts that wait
+  for you. Never people, headings, borders or decoration. Red means broken, yellow needs attention, teal only data.
+- **One main action per view**, filled amber. Everything else is a neutral button or plain text.
+- **Big title, one short line, then the content.** Few words, a lot of space, one left edge.
+- **Thin borders and small radii.** Shadows only on what floats (dialog, drawer, notification). No side stripes, no glow.
+
+## Sources of the look
+| What | One source | Copies |
+|---|---|---|
+| Colours, type, space, radius, motion | `server/web/public/styles/tokens.css` | identical in the login theme, desktop app and mocks (tested) |
+| Brand mark | `assets/brand/` | `assets/brand/generate.sh` |
+| UI icons | Tabler Icons (MIT), `vendor/icons.svg` | per surface; one id always draws the same icon (tested) |
+| Provider logos | LobeHub icons (MIT), `vendor/providers.svg`, one colour, `providerMark()` | letters when a provider has none |
+| Shared patterns | `mockups/admin-surfaces/styles/system.css` | moves to the product with task 8.19 |
+
+No raw colour or size literals outside the token file.
 
 Design Read: `native utility app · developers and team admins · calm, small, glanceable · VARIANCE 2 / MOTION 2 / DENSITY 5`
 
@@ -44,6 +65,15 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - Numbers use tabular figures; the headline number on a row is right-aligned (free % or left %).
 - Quota split from the theme palette: owner `--quota-owner` = `--viz-1` (brand amber), named grants `--quota-grant` = `--viz-2` (teal), public `--quota-public` (warm stone neutral). No green beside blue, no off-theme hues. Every split bar carries its own direct-labelled key (`quotaKey`); no detached legends. 2px `--surface` gap between segments. Plan badges are neutral.
 - No em dashes in visible text.
+- **Few words.** A page intro is one sentence of at most 80 characters. No text that says how to click, repeats a label or
+  explains what the page shows by itself. A hint under a field only when a wrong value is likely. Help belongs in the docs.
+- **Sidebar:** key mark and name first; one line per item; section titles in sentence case; the current page is a filled row
+  with an amber icon (no edge marker); a count is a 20px solid circle or pill, at most "99+", amber = waiting, red = broken.
+- **Notifications:** one card bottom right however many events, newest first, 3 rows then "Show all N", closable, never takes
+  the focus, never covers a control at the end of the page (on a phone it sits below the page). The error stays at its
+  source until fixed. "Done" messages are toasts and only for changes you can't see.
+- **Many choices** (more than about 7, or a list that grows): a searchable picker of tiles, most used first, never a select.
+- **Touch:** controls are 44px high up to 640px wide.
 - The "All groups" metrics scope renders only for the `keyconnect-admin` role. People, groups and roles are KeyConnect records (change `keyconnect-owns-membership`): realm admins manage them in the LiteLLM admin plugin, group admins manage their own group in the web client. Keycloak only signs people in.
 - Default states are quiet text (a `--ok` dot + "Active"/"Healthy", plain "Member"); badges mark exceptions only (Paused, Issue, Refused, roles above member). Row actions are borderless text, red (`--danger`) when destructive, flush with the column edge.
 - Tables: header `--text-xs` uppercase medium; primary cell medium; row dividers lighter than the card edge. Below 640px every table restacks into label/value rows (row action on the first line, empty and default rows hidden); no horizontal scrolling of data tables.
@@ -63,3 +93,15 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 
 ## Theme default
 - Default preference is `system`: `prefers-color-scheme` picks light or dark, `prefers-contrast: more` picks high contrast, and the page follows live OS changes. Choices: System, Light, Dark, High contrast (web: one cycling button whose label names the current and next theme; desktop: Settings segmented control).
+
+## Patterns come from known, free sources
+Take the behaviour from the first source that has it; keep our tokens and look.
+1. **shadcn/ui on Base UI** (MIT), also what LiteLLM's admin site uses: dialog, drawer, menu, combobox, tooltip, toast.
+2. **WAI-ARIA Authoring Practices** for keyboard and screen readers; **WCAG 2.2 AA** is the floor.
+3. **Material 3, GOV.UK, NN/g, Laws of UX** for the rule behind a decision. Name the rule in the design note.
+Before writing a component, look in `components/ui.js`, then in source 1. New dependencies: MIT, Apache-2.0, ISC or BSD, and
+they must run under `style-src 'self'; script-src 'self'`.
+
+## Scoring
+`NODE_PATH=tests/e2e/node_modules node mockups/admin-surfaces/score/score-admin.cjs <mock url>`: axe and console errors are
+gates, the rubric must be 100%. Then look at the screenshots yourself: the score finds broken rules, not dull design.

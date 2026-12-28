@@ -751,6 +751,16 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   the ledger must check it against the windows (built with 8.19).
 - **State:** the mock is built (8.18) and awaits the user's approval; the product still refuses sign-ins until 8.19.
 
+### D31. One visual system, the sign-in page is its reference
+- **User feedback:** the sign-in page with the orange key "looks perfect"; the admin pages drifted from it.
+- **Decision:** `ui-contract.md` names the sign-in page as the reference and holds the rules; the project skill
+  `keyconnect-design` holds the working loop and turns each piece of feedback into a rule and a check;
+  `mockups/admin-surfaces/style.html` shows it live; `tests/release/test_design_system.py` guards tokens and icons.
+- **Assets:** Tabler icons (kept) and LobeHub provider logos, both MIT, as local one-colour SVG sprites (CSP unchanged).
+- **Patterns:** from shadcn/ui on Base UI (MIT), which LiteLLM's admin site also uses. Moving our components to it is a
+  separate change, decided after a trial.
+- **Renamed:** "Accounts and providers" is "Accounts": one line in the sidebar, and the page lists accounts.
+
 ## Open Questions
 - **Our own admin agent (later, separate change; admins only).** KeyConnect would expose its admin operations (route
   explainer, account pool, rules, audit) as MCP tools on keyconnect-api, and embed the pi-agent-dashboard chat

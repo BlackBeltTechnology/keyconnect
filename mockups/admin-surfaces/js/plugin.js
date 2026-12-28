@@ -3,7 +3,7 @@
 // /api/plugin-auth (the mock server decrypts it) and show who we are. Standalone it still works on fixtures.
 import { html } from "./lib/html.js";
 import { duration } from "./lib/format.js";
-import { icon, button, badge, quiet, panel, table, field, select, input, modal, drawer, kv, avatar, alert, emptyState } from "./components/ui.js";
+import { providerMark, icon, button, badge, quiet, panel, table, field, select, input, modal, drawer, kv, avatar, alert, emptyState } from "./components/ui.js";
 import { mount, render, openOverlay, refreshOverlay, closeOverlay, toast } from "./kit.js";
 import { ACCOUNTS, AUDIT, GROUPS, PEOPLE, PROVIDERS, RULES, REALM_DEFAULT_ORDER, person } from "./data.js";
 import { KEY_INFO, ALL_KEYS, binding } from "./rank.js";
@@ -41,8 +41,10 @@ if (new URLSearchParams(location.search).has("arrive")) setTimeout(() => {
   render();
 }, 5000);
 // Sidebar sections split by scope, in the style of LiteLLM's AI Gateway sidebar. [id, label, icon]; id null = later.
+/** The phone's menu strip scrolls: keep the current page in view. */
+const seeCurrent = () => document.querySelector('.pl-nav [aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
 const NAV = [
-  ["Setup", [["groups", "Groups", "users-group"], ["models", "Models", "list-details"], ["pool", "Accounts and providers", "server"]]],
+  ["Setup", [["groups", "Groups", "users-group"], ["models", "Models", "list-details"], ["pool", "Accounts", "server"]]],
   ["People and access", [["people", "People", "users"], ["keys", "Keys", "key"]]],
   ["Operations", [["requests", "Requests", "route"], ["health", "Health", "activity"], ["audit", "Audit log", "history"]]],
 ];
@@ -80,19 +82,20 @@ function notices() {
   const open = ACCOUNTS.filter((a) => isExpired(a) && !S.noticeGone.has(a.id)).sort((x, y) => (y.outSeq || 0) - (x.outSeq || 0)), n = open.length, a = open[0];
   if (!n) return "";
   const card = (title, body) => html`<aside class="notices" aria-label="Notifications"><div class="notice" role="alert"><span class="notice-ic">${icon("alert-circle")}</span>
-    <div class="grow"><b>${title}</b>${body}</div>${button({ icon: "x", variant: "ghost", size: "sm", title: "Dismiss", action: "noticeClose" })}</div></aside>`;
-  if (n === 1) return card(`${a.name} is signed out`, html`<p>Groups can't use it until you sign in again.</p>
-    <div class="row">${againBtn(a, "primary")}${S.tab !== "pool" ? button({ label: "Show account", size: "sm", variant: "ghost", action: "noticeShow", attrs: `data-id="${a.id}"` }) : ""}</div>`);
-  return card(`${n} shared accounts are signed out`, html`<p>Groups can't use them until you sign in again.</p>
+    <div class="grow"><b>${title}</b></div>${button({ icon: "x", variant: "ghost", size: "sm", title: "Dismiss", action: "noticeClose" })}${body}</div></aside>`;
+  if (n === 1) return card(`${a.name} is signed out`, html`<p>Groups can't use it.</p>
+    <div class="row notice-act">${againBtn(a)}${S.tab !== "pool" ? button({ label: "Show account", size: "sm", variant: "ghost", action: "noticeShow", attrs: `data-id="${a.id}"` }) : ""}</div>`);
+  return card(`${n} shared accounts are signed out`, html`<p>Groups can't use them.</p>
     <ul class="notice-list">${open.slice(0, NOTICE_ROWS).map((x) => html`<li><span>${x.name}${x.outSeq ? html` <b class="notice-new">New</b>` : ""}</span>${againBtn(x)}</li>`)}</ul>
-    ${button({ label: n > NOTICE_ROWS ? `Show all ${n}` : "Show them", size: "sm", variant: "primary", action: "noticeAll" })}`);
+    ${button({ label: n > NOTICE_ROWS ? `Show all ${n}` : "Show them", size: "sm", action: "noticeAll", attrs: "data-act" })}`);
 }
 // LiteLLM draws the top bar (workspace switcher, account, theme); the plugin draws only its sidebar and page.
 const navItem = ([id, label, ic]) => id
-  ? html`<button class="nav-link" data-action="tab" data-value="${id}" aria-current="${S.tab === id ? "page" : "false"}">${icon(ic, "icon-sm")}${label}${id === "pool" && ACCOUNTS.some(isExpired) ? html`<span class="nav-count" title="Signed out">${ACCOUNTS.filter(isExpired).length}<span class="sr-only"> signed out</span></span>` : ""}</button>`
+  ? html`<button class="nav-link" data-action="tab" data-value="${id}" aria-current="${S.tab === id ? "page" : "false"}">${icon(ic, "icon-sm")}${label}${id === "pool" && ACCOUNTS.some(isExpired) ? html`<span class="nav-count" title="Signed out">${ACCOUNTS.filter(isExpired).length > 99 ? "99+" : ACCOUNTS.filter(isExpired).length}<span class="sr-only"> signed out</span></span>` : ""}</button>`
   : html`<span class="nav-link is-later" aria-disabled="true" title="Planned after this change">${icon(ic, "icon-sm")}${label}<span class="later">later</span></span>`;
 const view = () => html`<div class="pl-shell">
   <nav class="pl-nav" aria-label="KeyConnect">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">${icon("key", "icon-sm")}</span>KeyConnect</div>
     ${NAV.map(([title, items]) => html`<div class="nav-section">${title}</div>${items.map(navItem)}`)}
     <a class="nav-link" href="http://kc.localhost:8443/metrics?scope=all" target="_blank" rel="noopener">${icon("chart-bar", "icon-sm")}Usage<span class="sr-only"> (opens the web client in a new tab)</span>${icon("external-link", "icon-sm nav-ext")}</a>
     <div class="sidebar-foot">${ident()}</div>
@@ -125,18 +128,16 @@ function poolPage() {
     { label: "Quota, or price per token", render: (a) => (isExpired(a) ? againBtn(a) : tightestCell(a)) },
     { label: "Others may use", align: "right", render: (a) => (a.shared ? html`<span class="muted text-sm">each group's cap</span>` : a.limit == null ? html`<span class="muted">all, when shared</span>` : html`<span class="tnum">${a.plan === "metered" ? `$${(a.budget * a.limit) / 100}` : `${a.limit}%`}</span>`) },
   ];
-  return html`<div class="page-head"><div><h1>Accounts and providers</h1><p>Every connected account, grouped by provider, with how full it is or what it costs. Pause one account or a whole provider for everyone. Keys, passwords and provider emails are never shown.</p></div>
+  return html`<div class="page-head"><div><h1>Accounts</h1><p>Every connected account, by provider.</p></div>
     ${button({ label: "Add shared provider", icon: "plus", variant: "primary", action: "sharedAdd" })}</div>
   <div class="toolbar-row">
     ${opt("f-group", "Group", f.group, [["all", "All groups"], ...GROUPS.map((g) => [g.name, g.name])])}
     ${opt("f-provider", "Provider", f.provider, [["all", "All providers"], ...Object.entries(PROVIDERS).map(([k, v]) => [k, v.name])])}
     ${opt("f-status", "Status", f.status, [["all", "Any status"], ["active", "Active"], ["signed_out", "Shared, signed out"], ["refresh_failing", "Refresh failing"], ["admin_disabled", "Paused by an admin"]])}
-    <span class="muted text-sm ml-auto">${rows.length} accounts</span>
   </div>
-  ${provs.length ? html`<div class="pool-sub"><p class="muted text-sm">Bars show the limit that runs out first; the mark is where others must stop.</p><div class="tool-actions">${button({ label: "Expand all", size: "sm", variant: "ghost", action: "provAll", attrs: 'data-open="1"' })}${button({ label: "Collapse all", size: "sm", variant: "ghost", action: "provAll", attrs: 'data-open="0"' })}</div></div>
+  ${provs.length ? html`<div class="pool-sub"><p class="muted text-sm">${rows.length} ${rows.length === 1 ? "account" : "accounts"}</p><div class="tool-actions">${button({ label: "Expand all", size: "sm", variant: "ghost", action: "provAll", attrs: 'data-open="1"' })}${button({ label: "Collapse all", size: "sm", variant: "ghost", action: "provAll", attrs: 'data-open="0"' })}</div></div>
   <div class="stack prov-stack">${provs.map((p) => provPanel(p, table({ caption: `${PROVIDERS[p].name} accounts`, rowMain: true, columns: cols, rows: rows.filter((a) => a.provider === p) }), rows.filter((a) => a.provider === p)))}</div>`
     : emptyState({ icon: "filter", title: "No account matches", body: "Clear a filter to see more." })}
-  <p class="muted text-sm mt-2">Select an account to see every limit window and to pause it.</p>
   <div class="mt-6">${panel({ title: "Gifts", sub: "Tokens one person gives another from their account.", flush: true, body: gifts.length ? table({ caption: "Gifts", columns: [
     { label: "From", render: (g) => html`<div class="cell-main"><span>${person(g.account.owner).name}</span><small>${g.account.name} · ${g.account.group}</small></div>` },
     { label: "To", render: (g) => person(g.to).name },
@@ -215,10 +216,10 @@ const provPanel = (p, body, accts) => {
   const h = providerHead(p), open = !S.provClosed.has(p), id = `prov-${p}`;
   const attention = accts.filter((a) => a.status !== "active" && !isExpired(a)).length, out = accts.filter(isExpired);
   return html`<section class="panel prov-panel" aria-labelledby="${id}-h">
-    <header class="panel-head prov-head"><h3 id="${id}-h"><button class="prov-toggle" data-action="provToggle" data-id="${p}" aria-expanded="${String(open)}" aria-controls="${id}-body">${icon("chevron-right", "icon-sm prov-chev")}<span>${h.title}</span></button></h3>
+    <header class="panel-head prov-head"><h3 id="${id}-h"><button class="prov-toggle" data-action="provToggle" data-id="${p}" aria-expanded="${String(open)}" aria-controls="${id}-body">${icon("chevron-right", "icon-sm prov-chev")}${providerMark(p, PROVIDERS[p].short)}<span>${h.title}</span></button></h3>
       <div class="panel-sub">${h.sub}${!open && attention ? html` · <b class="text-warn">${attention} need${attention === 1 ? "s" : ""} attention</b>` : ""}${!open && out.length ? html` · <b class="text-danger">${out.length === 1 ? out[0].name : out.length} signed out</b>` : ""}</div>
       <div class="row prov-actions">${h.actions}</div></header>
-    <div class="panel-body flush" id="${id}-body" ${open ? "" : "hidden"}>${body}</div></section>`;
+    <div class="panel-body flush" id="${id}-body" ${open ? "" : "hidden"}>${body}<p class="prov-stats">${h.stats}</p></div></section>`;
 };
 
 // ---------------------------------------------------------------- 3. groups and rules
@@ -264,7 +265,7 @@ function groupsPage() {
   const order = d.spareOrder || REALM_DEFAULT_ORDER;
   const orderBad = order.filter((e) => !d.sortKeys.includes(e.key));
   const keyLabel = (k) => (k === "owner" ? "Try first" : KEY_INFO[k].label);
-  return html`<div class="grp-page"><div class="page-head"><div><h1>Groups</h1><p>Create groups, set the limits each works within, and choose who runs it. Place people in a group on the People page.</p></div></div>
+  return html`<div class="grp-page"><div class="page-head"><div><h1>Groups</h1><p>What each group may share, and who runs it.</p></div></div>
   <div class="grp-tabs"><div class="grp-tablist" role="tablist" aria-label="Groups">${GROUPS.map((g) => html`<button class="tab" role="tab" aria-selected="${String(g.name === name)}" data-action="pickGroup" data-value="${g.name}">${g.name}</button>`)}</div>
     ${button({ icon: "plus", size: "sm", variant: "ghost", title: "New group", action: "grpNew", attrs: 'data-grp-add' })}</div>
   <div class="grp-detail">
@@ -311,7 +312,7 @@ function auditPage() {
   const inRange = (t) => f.when === "all" || (f.when === "today" ? /^(Today|Just now)/.test(t) : f.when === "week" ? /^(Today|Just now|Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test(t) : true);
   const outcome = (e) => e.outcome || "done";
   const rows = AUDIT.filter((e) => (f.group === "all" || e.group === f.group) && (f.source === "all" || e.source === f.source) && (f.outcome === "all" || outcome(e) === f.outcome) && inRange(e.t) && (!f.q || `${e.actor} ${e.subject} ${e.action}`.toLowerCase().includes(f.q.toLowerCase())));
-  return html`<div class="page-head"><div><h1>Audit log</h1><p>Every change and refused attempt, newest first. Kept for one year and can't be edited.</p></div></div>
+  return html`<div class="page-head"><div><h1>Audit log</h1><p>Every change and refused attempt, kept for one year.</p></div></div>
   <div class="toolbar-row">
     ${field({ id: "a-q", label: "Search", control: input({ id: "a-q", value: f.q, placeholder: "person, account or action", attrs: 'data-input="auditQ"' }) })}
     ${field({ id: "a-group", label: "Group", control: html`<select class="select" id="a-group" data-change="auditFilter" data-key="group">${[["all", "All groups"], ...GROUPS.map((g) => [g.name, g.name])].map(([v, l]) => html`<option value="${v}" ${v === f.group ? "selected" : ""}>${l}</option>`)}</select>` })}
@@ -332,7 +333,7 @@ const audit = (action, subject, before, after, group) => AUDIT.unshift({ t: "Jus
 const acct = (el) => ACCOUNTS.find((a) => a.id === el.dataset.id);
 mount(view, {
   tab: (el) => { S.tab = el.dataset.value; if (el.dataset.group) { S.grp.sel = el.dataset.group; S.grp.draft = null; }
-    history.replaceState(null, "", `#${S.tab}`); render();
+    history.replaceState(null, "", `#${S.tab}`); render(); seeCurrent();
     const to = el.dataset.focus && document.getElementById(el.dataset.focus);
     if (to) { to.scrollIntoView({ block: "start" }); to.setAttribute("tabindex", "-1"); to.focus({ preventScroll: true }); } else document.getElementById("main")?.scrollTo(0, 0); },
   poolFilter: (el) => { S.pool[el.dataset.key] = el.value; render(); },
@@ -422,6 +423,6 @@ mount(view, {
 });
 
 // Deep link: plugin.html#keys opens Keys (docs screenshots use this). LiteLLM itself loads the frame without a hash.
-const fromHash = () => { const t = location.hash.slice(1); if (t && t !== S.tab && document.querySelector(`[data-value="${t}"]`)) { S.tab = t; render(); } };
+const fromHash = () => { const t = location.hash.slice(1); if (t && t !== S.tab && document.querySelector(`[data-value="${t}"]`)) { S.tab = t; render(); } seeCurrent(); };
 addEventListener("hashchange", fromHash);
 fromHash();

@@ -46,7 +46,7 @@ const isOpen = (k) => (filtering() ? !M.shut.has(k) : M.open.has(k));
 const log = (action, subject, before, after) => AUDIT.unshift({ t: "Just now", actor: "Ben Okafor", source: "LiteLLM plugin", group: "realm", action, subject, before, after });
 
 // ---------------------------------------------------------------- page
-const head = () => html`<div class="page-head"><div><h1>Models</h1><p>Models people can call, grouped by who makes them. Open a model for its limits, prices, routes and connection settings.</p></div>
+const head = () => html`<div class="page-head"><div><h1>Models</h1><p>Every model people can call.</p></div>
   ${button({ label: "Add short name", icon: "plus", variant: "primary", action: "aliasOpen" })}</div>
   <p class="models-status muted text-sm" data-kc-prices>${icon("refresh", "icon-sm")}<span>Prices and limits from <b>${COST_MAP.source}</b>, updated ${COST_MAP.version}, ${COST_MAP.models} models listed. Checked every hour.</span></p>`;
 
@@ -69,7 +69,7 @@ function listView(all) {
     ${sel("m-group", "Group", M.group, [["all", "All groups"], ...groups.map((g) => [g, g])], "group")}
     <span class="muted text-sm ml-auto" role="status" data-kc-count>Showing ${n} of ${MODELS_ALL.length} models</span>
   </div>
-  ${makers.length ? html`<div class="pool-sub"><p class="muted text-sm">${MODELS_ALL.length > COLLAPSE_OVER ? `Sections start closed with more than ${COLLAPSE_OVER} models. Search opens the ones that match.` : "Select a model for its details."}</p>
+  ${makers.length ? html`<div class="pool-sub"><span></span>
     <div class="tool-actions">${button({ label: "Expand all", size: "sm", variant: "ghost", action: "mAll", attrs: 'data-open="1"' })}${button({ label: "Collapse all", size: "sm", variant: "ghost", action: "mAll", attrs: 'data-open="0"' })}</div></div>
   <div class="stack models-stack">${makers.map((k) => makerPanel(k, shown.filter((m) => m.maker === k), all.filter((m) => m.maker === k)))}</div>`
     : emptyState({ icon: "filter", title: "No model matches", body: "Clear the search or a filter to see more." })}`;
