@@ -488,7 +488,7 @@ test.describe("add shared provider (mock, design D18)", () => {
     await page.locator(".notice").getByRole("button", { name: "Show account" }).click();
     await expect(page.locator(".drawer")).toContainText("Company ChatGPT");
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Dismiss: Company ChatGPT" }).click();
+    await page.getByRole("button", { name: "Dismiss" }).click();
     await expect(page.locator(".notice")).toHaveCount(0);
     await expect(page.locator(".nav-count")).toHaveCount(1);
     const row = page.locator("tr", { hasText: "Company ChatGPT" });
@@ -498,6 +498,24 @@ test.describe("add shared provider (mock, design D18)", () => {
     await expect(row).toContainText("Signed out");
     await expect(row.getByRole("button", { name: "Sign in again to Company ChatGPT" })).toBeVisible();
     await invariants(page);
+  });
+
+  test("ten signed out at once: still one card, 'Show all' lists exactly those (D30)", async ({ page }) => {
+    await page.goto("plugin.html?standalone&signedout=10#people");
+    const notice = page.locator(".notice");
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toContainText("10 shared accounts are signed out");
+    await expect(notice.locator("li")).toHaveCount(3);
+    expect((await notice.boundingBox())!.height).toBeLessThan(300);
+    await expect(page.locator(".nav-count")).toContainText("10");
+    await invariants(page);
+    await notice.getByRole("button", { name: "Show all 10" }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(page.locator("main tbody tr", { hasText: "Signed out" })).toHaveCount(10);
+    await expect(page.locator("main")).toContainText("10 accounts");
+    await invariants(page);
+    await page.locator("main").getByRole("button", { name: /^Sign in again to/ }).first().click(); // the code or address step
+    await expect(page.getByRole("dialog")).toContainText("Sign in again to");
   });
 
   test("a key for a provider without a known price is listed (Groq)", async ({ page }) => {

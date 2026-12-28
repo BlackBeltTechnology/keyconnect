@@ -744,7 +744,9 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
 - **Sign-in:** the group accounts' flow (device code or pasted address). KeyConnect renews; when the provider ends it, every
   realm admin is notified and any of them signs in again.
 - **Signed out (user review):** no banner. A notification card in the corner on every page, a red count in the sidebar, and
-  the account's row in red with "Sign in again". Dismissing hides only the card; dialogs and the Unsaved changes bar win.
+  the account's row in red with "Sign in again". Always one card: several
+  accounts are one count with the first 3 and "Show all N" (the page filtered to them). Dismissing hides only the card
+  (one that ends later shows it again); dialogs and the Unsaved changes bar win.
 - **Caps:** a sign-in has no dollar budget, so a cap is a share of the plan's limit windows. `shared_caps` stays percent;
   the ledger must check it against the windows (built with 8.19).
 - **State:** the mock is built (8.18) and awaits the user's approval; the product still refuses sign-ins until 8.19.

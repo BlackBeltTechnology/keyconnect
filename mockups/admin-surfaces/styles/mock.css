@@ -509,3 +509,6 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
   .notices { position: static; width: auto; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
   .pl-shell:has(.notices) .pl-body { padding-bottom: var(--space-16, 4rem); scroll-padding-bottom: 0; }
 }
+.notice-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; border-top: 1px solid var(--border); }
+.notice-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) 0; border-bottom: 1px solid var(--border); }
+.notice-list li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
