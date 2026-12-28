@@ -100,7 +100,7 @@ export function reviewIssueTests(open: Open) {
     await expect(page.locator(".prov-panel .panel-body[hidden]")).toHaveCount(n);
   });
 
-  test("8.14 opening a panel or a row never moves the page: the scroll position stays", async ({ page }) => {
+  test("8.16 opening a panel or a row never moves the page: the scroll position stays", async ({ page }) => {
     for (const tab of ["pool", "models"]) {
       await open(page, tab);
       const heads = page.locator(".prov-toggle");
