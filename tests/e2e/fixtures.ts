@@ -6,10 +6,11 @@ import { test as base, expect, type Page } from "@playwright/test";
 import { connect } from "node:net";
 import { USER } from "./global-setup";
 
-/** All sign-ins share one client IP here; clear web-security's 10-per-minute sign-in limit (redis-kc, test port). */
-export function resetSigninLimit(): Promise<void> {
+/** Every test shares one client IP, and most share one person: clear web-security's limits (sign-ins per address, API
+ * calls per person and minute, new API keys per person and hour; redis-kc, test port). */
+export function resetRateLimits(): Promise<void> {
   const script = "for _, k in ipairs(redis.call('KEYS', ARGV[1])) do redis.call('DEL', k) end return 0";
-  const args = ["EVAL", script, "0", "kc:api:rate:signin:*"];
+  const args = ["EVAL", script, "0", "kc:api:rate:*"];
   const cmd = `*${args.length}\r\n${args.map((a) => `$${Buffer.byteLength(a)}\r\n${a}\r\n`).join("")}`;
   return new Promise((resolve, reject) => {
     const s = connect(Number(process.env.KC_PORT_REDIS_KC ?? 16379), "127.0.0.1", () => s.write(cmd));
@@ -24,7 +25,7 @@ export async function skipPasskeyOffer(page: Page) {
 }
 
 export async function signInAs(page: Page, user: { username: string; password: string } = USER, path = "/metrics") {
-  await resetSigninLimit();
+  await resetRateLimits();
   await page.goto(path);
   // the web client sends a signed-out browser through /api/web/auth/login to the Keycloak login page
   await page.locator("#username").fill(user.username);
@@ -36,11 +37,11 @@ export async function signInAs(page: Page, user: { username: string; password: s
 }
 
 export const test = base.extend<{ signedIn: Page }>({
-  // Parallel projects sign in from one IP: every `/api/web/auth/login` first clears the sign-in limit, so
-  // web-security's limit (tested in tests/integration) never decides an L3 run.
+  // Parallel projects sign in from one IP: every `/api/web/auth/login` first clears the limits, so
+  // web-security's limits (tested in tests/integration) never decide an L3 run.
   context: async ({ context }, use) => {
     await context.route(/\/api\/web\/auth\/login(\?|$)/, async (route) => {
-      await resetSigninLimit();
+      await resetRateLimits();
       await route.continue();
     });
     await use(context);

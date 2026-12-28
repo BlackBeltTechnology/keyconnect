@@ -7,7 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import type { CDPSession, Page } from "@playwright/test";
-import { expect, expectAccessible, resetSigninLimit, skipPasskeyOffer, test } from "./fixtures";
+import { expect, expectAccessible, resetRateLimits, skipPasskeyOffer, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
 import { admin, type Api, totp } from "./keycloak-admin";
 import { place } from "./membership";
@@ -66,7 +66,7 @@ async function password(page: Page, user: User) {
 
 /** The web client's sign-in with a password, then Keycloak's passkey offer ("Add a passkey" page). */
 async function toOffer(page: Page, user: User) {
-  await resetSigninLimit();
+  await resetRateLimits();
   await page.goto("/metrics");
   await password(page, user);
   await expect(page.locator("#kc-page-title")).toHaveText("Add a passkey");
@@ -80,7 +80,7 @@ test("sign-in page: passkey autofill on the email field, a Use a passkey button 
     const res = await route.fetch();
     await route.fulfill({ response: res, headers: { ...res.headers(), "content-security-policy": CSP } });
   });
-  await resetSigninLimit();
+  await resetRateLimits();
   await page.goto("/metrics");
   await expect(page.locator("#username")).toHaveAttribute("autocomplete", "username webauthn");
   const button = page.getByRole("button", { name: "Use a passkey" });
@@ -157,7 +157,7 @@ test.describe("passkey sign-in and the admin gate (light project only)", { tag: 
     // Keycloak may ask for the passkey once more (8.3, second-check.spec.ts), never a password or a code
     await page.context().clearCookies();
     await page.addInitScript(() => { PublicKeyCredential.isConditionalMediationAvailable = async () => false; });
-    await resetSigninLimit();
+    await resetRateLimits();
     await page.goto(`${GW}/ui/`);
     await page.waitForLoadState("load");
     await page.getByRole("button", { name: "Use a passkey" }).click();
@@ -179,7 +179,7 @@ test.describe("passkey sign-in and the admin gate (light project only)", { tag: 
       credentials: [{ type: "otp", userLabel: "Phone", secretData: JSON.stringify({ value: OTP }), credentialData: JSON.stringify({ subType: "totp", digits: 6, period: 30, algorithm: "HmacSHA1", counter: 0 }) }],
     })).status).toBe(204);
     expect(await credentialTypes(api, user.username)).toEqual(["otp", "password"]);
-    await resetSigninLimit();
+    await resetRateLimits();
     await page.goto(`${GW}/ui/`);
     await password(page, user);
     await page.locator("#otp").fill(totp(OTP));
@@ -190,7 +190,7 @@ test.describe("passkey sign-in and the admin gate (light project only)", { tag: 
 
   test("a password alone does not pass the admin gate: an admin without a second factor must set up an authenticator app", async ({ page }) => {
     const user = newAdmin();
-    await resetSigninLimit();
+    await resetRateLimits();
     await page.goto(`${GW}/ui/`);
     await password(page, user);
     await page.waitForLoadState("load");

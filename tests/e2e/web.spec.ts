@@ -1,6 +1,6 @@
 // Web client L3 (spec web-frontend), once per theme project. "signed out" tests use the real BFF session
 // (fixtures.ts); the others answer /api/web/* from the shared mock (web-api.ts).
-import { expect, expectAccessible, resetSigninLimit, signInAs, test } from "./fixtures";
+import { expect, expectAccessible, resetRateLimits, signInAs, test } from "./fixtures";
 import { mockApi, PAGES } from "./web-api";
 import type { Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -27,7 +27,7 @@ async function expectCleanCopy(page: Page) {
 test.describe("signed out", () => {
   test("E401 every page ends on Keycloak's login page and shows no data", async ({ page }) => {
     for (const p of ["/download", "/api-access", "/metrics/people", "/metrics/nothing-here", "/"]) {
-      await resetSigninLimit();
+      await resetRateLimits();
       await page.goto(p);
       await page.waitForURL(/\/auth\/realms\/[^/]+\/protocol\/openid-connect\/auth/);
       const body = await page.locator("body").innerText();

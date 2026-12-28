@@ -7,7 +7,7 @@ import { createHmac } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Frame, type Page } from "@playwright/test";
 import { invariants } from "./admin-invariants";
-import { resetSigninLimit } from "./fixtures";
+import { resetRateLimits } from "./fixtures";
 import { membership } from "./membership";
 
 const BASE = process.env.KC_BASE_URL ?? `http://localhost:${process.env.KEYCONNECT_HTTP_PORT ?? 8480}`;
@@ -37,7 +37,7 @@ function totp(secret: string): string {
 }
 /** The admin opens the LiteLLM admin host's root and signs in at the gate (password, then the second check). */
 async function openAdminSite(page: Page, user: User): Promise<Frame> {
-  await resetSigninLimit();
+  await resetRateLimits();
   await page.goto(`${GW}/`);
   await page.locator("#username").fill(user.username);
   await page.locator("#password").fill(user.password);
@@ -88,7 +88,7 @@ test("setup in a few clicks: first admin, Welcome to KeyConnect, a group and a p
   // Nina signs in to the web client with the temporary password and must choose her own
   const ctx = await browser.newContext();
   const nina = await ctx.newPage();
-  await resetSigninLimit();
+  await resetRateLimits();
   await nina.goto(`${BASE}/metrics`);
   await nina.locator("#username").fill(email);
   await nina.locator("#password").fill(temp);

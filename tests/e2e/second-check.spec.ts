@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { connect } from "node:net";
 import type { Browser, CDPSession, Page } from "@playwright/test";
-import { expect, resetSigninLimit, test } from "./fixtures";
+import { expect, resetRateLimits, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
 import { admin, type Api, totp } from "./keycloak-admin";
 import { place } from "./membership";
@@ -77,7 +77,7 @@ async function gateInNewBrowser(browser: Browser, user: User) {
   const context = await browser.newContext({ baseURL: BASE });
   const page = await context.newPage();
   const seen = titles(page);
-  await resetSigninLimit();
+  await resetRateLimits();
   await page.goto(`${GW}/ui/`);
   await password(page, user);
   return { context, page, seen };
@@ -107,7 +107,7 @@ test.describe("sign-in checks (light project only)", { tag: "@stack-state" }, ()
     place(made.headers.get("location")!.split("/").pop()!, GROUP);
     await addOtp(api, user.username);
     const seen = titles(page);
-    await resetSigninLimit();
+    await resetRateLimits();
     await page.goto("/metrics");
     await password(page, user);
     // no code; and no passkey offer either (Keycloak would ask for the code before adding a credential)
@@ -146,7 +146,7 @@ test.describe("sign-in checks (light project only)", { tag: "@stack-state" }, ()
   test("an admin without a second check sets up an authenticator app named after the install, with one code", async ({ page }) => {
     const user = newAdmin();
     const seen = titles(page);
-    await resetSigninLimit();
+    await resetRateLimits();
     await page.goto(`${GW}/ui/`);
     await password(page, user);
     await expect(page.locator("#kc-page-title")).toHaveText("Set up two-step verification");
@@ -167,7 +167,7 @@ test.describe("sign-in checks (light project only)", { tag: "@stack-state" }, ()
     await cdp.send("WebAuthn.addVirtualAuthenticator", {
       options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
     });
-    await resetSigninLimit();
+    await resetRateLimits();
     await page.goto("/metrics"); // web client password sign-in, then Keycloak's passkey offer
     await password(page, user);
     await expect(page.locator("#kc-page-title")).toHaveText("Add a passkey");
@@ -182,7 +182,7 @@ test.describe("sign-in checks (light project only)", { tag: "@stack-state" }, ()
     await page.context().clearCookies();
     await page.addInitScript(() => { PublicKeyCredential.isConditionalMediationAvailable = async () => false; });
     const seen = titles(page);
-    await resetSigninLimit();
+    await resetRateLimits();
     await page.goto(`${GW}/ui/`);
     await page.waitForLoadState("load");
     await page.getByRole("button", { name: "Use a passkey" }).click();
@@ -198,7 +198,7 @@ test.describe("sign-in checks (light project only)", { tag: "@stack-state" }, ()
     await advanceClock(31 * DAY_MS);
     await page.context().clearCookies({ domain: new URL(BASE).hostname }); // the Keycloak session; the gate hint stays
     seen.length = 0;
-    await resetSigninLimit();
+    await resetRateLimits();
     await page.goto(`${GW}/ui/`);
     await page.waitForLoadState("load");
     await page.getByRole("button", { name: "Use a passkey" }).click();
