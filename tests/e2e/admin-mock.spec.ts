@@ -464,19 +464,49 @@ test.describe("add shared provider (mock, design D18)", () => {
 
   test("an expired shared sign-in: said on the page, any realm admin signs in again (D30)", async ({ page }) => {
     await plugin(page, "pool");
-    const notice = page.locator("main .alert", { hasText: "Company ChatGPT needs a new sign-in" });
-    await expect(notice).toContainText("No group can use it until a realm admin signs in again.");
-    await notice.getByRole("button", { name: "Sign in again" }).click();
+    const notice = page.locator(".notice");
+    await expect(notice).toContainText("Company ChatGPT is signed out");
+    await expect(page.locator("main")).toContainText("Company ChatGPT signed out"); // the collapsed provider says it too
+    await expect(page.locator('.pl-nav [data-value="pool"] .nav-count')).toContainText("1");
+    await invariants(page);
+    await notice.getByRole("button", { name: "Sign in again to Company ChatGPT" }).click();
     await expect(page.getByRole("dialog")).toContainText("KQ7M-4TZP");
     await invariants(page);
     await page.getByRole("dialog").getByRole("button", { name: "Open the sign-in page" }).click();
     await expect(notice).toHaveCount(0);
+    await expect(page.locator(".nav-count")).toHaveCount(0);
     await page.getByRole("button", { name: "Expand all" }).click();
     await page.locator('[data-action="poolDetail"][data-id="a-shared-chatgpt"]').click();
     await expect(page.locator(".drawer")).toContainText("renews by itself, last just now");
     const caps = page.locator(".drawer").getByRole("region", { name: "Group caps" });
     expect(await caps.evaluate((e) => e.scrollWidth - e.clientWidth), "caps table fits the drawer").toBeLessThanOrEqual(1);
     await invariants(page);
+  });
+
+  test("dismissing the notification keeps the error on the row and in the sidebar; it shows on every page (D30)", async ({ page }) => {
+    await plugin(page, "people");
+    await page.locator(".notice").getByRole("button", { name: "Show account" }).click();
+    await expect(page.locator(".drawer")).toContainText("Company ChatGPT");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Dismiss: Company ChatGPT" }).click();
+    await expect(page.locator(".notice")).toHaveCount(0);
+    await expect(page.locator(".nav-count")).toHaveCount(1);
+    const row = page.locator("tr", { hasText: "Company ChatGPT" });
+    // nothing in the row overlaps
+    const over = await row.locator("td").evaluateAll((tds) => tds.filter((t) => t.scrollWidth > t.clientWidth + 1).length);
+    expect(over, "a cell's content runs into the next").toBe(0);
+    await expect(row).toContainText("Signed out");
+    await expect(row.getByRole("button", { name: "Sign in again to Company ChatGPT" })).toBeVisible();
+    await invariants(page);
+  });
+
+  test("a key for a provider without a known price is listed (Groq)", async ({ page }) => {
+    const dialog = await open(page, "Groq");
+    await page.locator("#sp-key").fill("gsk-company-91ab");
+    await page.getByRole("button", { name: "Check and add" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.locator("main")).toContainText("Groq (shared)");
   });
 
   test("a Name after the provider, empty = '<Provider> (shared)', shown in the list", async ({ page }) => {
