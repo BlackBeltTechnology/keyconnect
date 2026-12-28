@@ -35,14 +35,16 @@ export function mount(fn, actions) {
 export function render() {
   const app = document.getElementById("app");
   const focusId = document.activeElement?.id;
+  const top = document.getElementById("main")?.scrollTop || 0; // the page keeps its place (the tab handler goes to the top itself)
   app.innerHTML = toString(view());
+  const main = document.getElementById("main"); if (main) main.scrollTop = top;
   applyStyles(app);
   const root = document.getElementById("overlay-root");
   root.innerHTML = overlay ? toString(overlay()) : "";
   applyStyles(root);
   // The Unsaved changes bar's height: while it shows, focus and scrolling keep content clear of it (scroll-padding).
   document.documentElement.style.setProperty("--savebar-h", `${app.querySelector(".savebar")?.offsetHeight ?? 0}px`);
-  if (focusId) document.getElementById(focusId)?.focus();
+  if (focusId) document.getElementById(focusId)?.focus(); // scrolls only when the field would be hidden (Unsaved changes bar)
 }
 
 /** Re-render the open overlay in place: no open animation, scroll and focus kept (edits inside a drawer). */
