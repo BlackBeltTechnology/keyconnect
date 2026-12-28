@@ -73,6 +73,10 @@ login stays alive (paused accounts are refreshed); the owner, a group admin or a
 it. Keep-alive continues for a suspended owner (the 30-day cutoff goes): a restored person finds their accounts
 working.
 
+The restore rule (more than 20% missing: recreate unpaused, alert) also needs at least 2 missing deployments (user
+decision 2026-12-28). Without that floor one admin delete on an install with fewer than 5 accounts counts as a restore
+and the account is not paused. Implemented by task 11.2 of `group-admins-and-admin-plugin`.
+
 ## Risks / Trade-offs
 
 - [A stolen desktop refresh token lives longer (90-day idle, no max)] -> it is in the OS keychain only; the person
