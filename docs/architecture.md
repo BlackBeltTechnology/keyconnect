@@ -211,7 +211,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCLOAK_DESKTOP_CLIENT_ID` | `kc-desktop` | Desktop public client |
 | `KEYCLOAK_GATE_CLIENT_ID` | `kc-gate` | Admin gate client |
 | `KEYCLOAK_GATE_CLIENT_SECRET` | secret | |
-| `KEYCLOAK_SESSIONS_CLIENT_ID` | `kc-sessions` | Service account: deletes revoked desktop offline sessions, manages people, reads failed admin sign-ins for the operator alert (WP-websec) |
+| `KEYCLOAK_SESSIONS_CLIENT_ID` | `kc-sessions` | Service account: deletes revoked desktop offline sessions, manages people, reads failed admin sign-ins (`view-events` realm-management role) for the operator alert, evaluated every `KEYCONNECT_ALERT_INTERVAL_S` (WP-websec) |
 | `KEYCLOAK_SESSIONS_CLIENT_SECRET` | secret | |
 | `KC_PLUGIN_AUTH_KEY` | secret | Derived plugin claim key, `urlsafe_b64(HMAC-SHA256(LITELLM_SALT_KEY, "keyconnect"))`; keyconnect-api never gets the salt key |
 | `KEYCONNECT_SESSION_SECRET` | secret | Session id and CSRF HMAC |

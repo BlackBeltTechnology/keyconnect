@@ -272,8 +272,9 @@ twice a day while it runs, so people stay signed in until they sign out, a devic
 the app has not run for 90 days. `deploy.sh upgrade`, realm-sync and Keycloak restarts or image upgrades keep these
 sessions (the L2 suite checks it). Changing the public URL ends them (the token issuer changes), and so does
 deleting realm keys in the Keycloak console. A LiteLLM deployment of an account that disappears (deleted in the
-LiteLLM admin site, or lost in a LiteLLM restore) is recreated and paused by an admin; KeyConnect never disconnects
-an account by itself.
+LiteLLM admin site) is recreated and paused by an admin. When two or more accounts disappear at once and they are
+more than 20% of the accounts (a LiteLLM restore), they are recreated unpaused and an alert is raised. KeyConnect
+never disconnects an account by itself.
 
 Keycloak imports the shipped realm only on first start. Realm settings added in later versions (flows,
 policies, clients, roles, required actions; for example the password policy and brute force detection of the
@@ -370,7 +371,8 @@ rollback (section 4) on any failure.
   age identity `keyconnect-backup.key`. Without them the dumps cannot be decrypted or used.
 - Operator alerts go to `KEYCONNECT_ALERT_WEBHOOK_URL` as JSON (`incident`, `status` open/resolved, `title`,
   `detail`, times): backup failure, model catalog older than 6 h, LiteLLM reconcile drift, token refresh failures
-  above 20% of accounts, admin-host sign-in failure bursts. Without a URL they are only logged.
+  above 20% of accounts, admin-host sign-in failure bursts (10 or more failed admin sign-ins in 5 minutes, read from
+  Keycloak's stored login errors). Without a URL they are only logged.
 - Every service has a health check (`deploy.sh status setup.toml`, `docker compose -p keyconnect ps`); an
   unresponsive service turns unhealthy within 30 s. Logs go to stdout (`docker compose -p keyconnect logs`) without
   prompts, tokens or query strings. Join links carry their secret in the path: every shipped edge writes
