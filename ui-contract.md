@@ -73,6 +73,7 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
   the focus, never covers a control at the end of the page (on a phone it sits below the page). The error stays at its
   source until fixed. "Done" messages are toasts and only for changes you can't see.
 - **Many choices** (more than about 7, or a list that grows): a searchable picker of tiles, most used first, never a select.
+- **Provider sign-in:** one dialog (`signInDialog`): the app catches the callback, pasting an address is only the fallback.
 - **Touch:** controls are 44px high up to 640px wide.
 - The "All groups" metrics scope renders only for the `keyconnect-admin` role. People, groups and roles are KeyConnect records (change `keyconnect-owns-membership`): realm admins manage them in the LiteLLM admin plugin, group admins manage their own group in the web client. Keycloak only signs people in.
 - Default states are quiet text (a `--ok` dot + "Active"/"Healthy", plain "Member"); badges mark exceptions only (Paused, Issue, Refused, roles above member). Row actions are borderless text, red (`--danger`) when destructive, flush with the column edge.

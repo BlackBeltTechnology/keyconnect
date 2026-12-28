@@ -1,7 +1,7 @@
 // Add a provider shared with all groups (design D30, mock): pick a provider (search, sign-ins, API keys, the whole
 // catalogue), then its form; a sign-in continues at the provider. Also signs a shared account in again.
 import { html } from "./lib/html.js";
-import { icon, button, field, input, modal, alert, providerMark } from "./components/ui.js";
+import { icon, button, field, input, modal, alert, providerMark, signInDialog } from "./components/ui.js";
 import { openOverlay, refreshOverlay, closeOverlay, render, toast } from "./kit.js";
 import { ACCOUNTS, PROVIDERS, AUDIT } from "./data.js";
 import { PROVIDER_STATE } from "./plugin-data.js";
@@ -69,16 +69,14 @@ function form() {
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: p.login ? `Sign in to ${p.name}` : "Check and add", variant: "primary", action: "sharedAddOk" })}` });
 }
 
-const signIn = () => modal({ title: `${s.relogin ? "Sign in again" : "Sign in"} to ${s.p.name}`, body: DEVICE_CODE.has(s.p.id) ? html`
-  <p class="text-sm">Open the sign-in page in a new tab and enter this code.</p>
+const signIn = () => { const title = `${s.relogin ? "Sign in again" : "Sign in"} to ${s.p.name}`;
+  if (!DEVICE_CODE.has(s.p.id)) return signInDialog({ name: s.p.name, title, how: s.how || "app", error: s.err, value: val("back"), act: { start: "spApp", paste: "spPaste", done: "spSigned" }, inputAttrs: 'data-input="spField" data-g="back"' });
+  return modal({ title, body: html`
+  <p class="text-sm">Open the sign-in page and enter this code.</p>
   <div class="copyable copy-wrap mt-2"><code tabindex="0" class="secret">KQ7M-4TZP</code>${button({ label: "Copy", size: "sm", action: "inert" })}</div>
   <p class="mt-2">${button({ label: "Open the sign-in page", icon: "external-link", action: "spSigned" })}</p>
-  <p class="muted text-sm mt-2">This window continues by itself when you are done.</p>`
-  : html`<ol class="stack text-sm"><li>${button({ label: "Open the sign-in page", icon: "external-link", size: "sm", action: "inert" })} It opens in a new tab.</li>
-    <li>After you sign in, the browser shows an address that does not load. Copy it from the address bar.</li></ol>
-    ${text("back", "Paste the address you end up on", { placeholder: "http://localhost/callback?code=…" })}
-    ${s.err ? html`<p class="field-error" role="alert">${s.err}</p>` : ""}`,
-  foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${DEVICE_CODE.has(s.p.id) ? "" : button({ label: "Connect", variant: "primary", action: "spSigned" })}` });
+  <p class="muted text-sm mt-2">This window continues by itself.</p>`,
+  foot: button({ label: "Cancel", variant: "ghost", action: "close-overlay" }) }); };
 
 const view = () => ({ pick, form, signIn })[s.step]();
 const show = (step) => { if (step) s.step = step; refreshOverlay(view); };
@@ -111,8 +109,10 @@ export const sharedActions = {
     if (s.err) return show();
     if (s.p.login) return show("signIn");
     add(); },
+  spApp: () => { s.how = "wait"; const now = s; show(); setTimeout(() => { if (s === now && s.how === "wait" && document.querySelector(".signin-wait")) sharedActions.spSigned(); }, 3000); }, // mock: the app reports back
+  spPaste: () => { s.how = "paste"; s.err = ""; show(); focus("#signin-url"); },
   spSigned: () => {
-    if (!DEVICE_CODE.has(s.p.id) && !val("back").trim()) { s.err = "Paste the address first."; return show(); }
+    if (!DEVICE_CODE.has(s.p.id) && s.how === "paste" && !val("back").trim()) { s.err = "Paste the address first."; return show(); }
     if (!s.relogin) return add();
     const a = ACCOUNTS.find((x) => x.id === s.relogin); a.status = "active"; a.renewed = "just now"; delete a.failingSince;
     log("Shared provider signed in again", a.name, "sign-in expired", "active"); closeOverlay(); toast(`${a.name} works again for every group.`); },

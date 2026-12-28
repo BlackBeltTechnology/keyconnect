@@ -103,6 +103,9 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - [x] 8.20 Design system (D31): `ui-contract.md`, skill `keyconnect-design`, live style guide `style.html`, `system.css`,
   provider logos, guard test, scorer `score-admin.cjs` for all 12 admin pages and 9 states. Score 57.6% on the shared
   provider states before, 100% on everything after, axe 0.
+- [ ] 8.22 Sign-in through the desktop app (D32): `keyconnect://signin` link with confirmation, state polling, the shared
+  dialog in plugin and web client, paste as fallback. Mocked (`signInDialog`). Verify: L1 api and desktop, L2 "link from
+  someone else", L3 plugin-built, security-hardening review.
 - [ ] 8.21 Bring D31 to the product after approval, with 8.19: `system.css`, `providers.svg` and `providerMark`, short texts,
   "Accounts", neutral avatars, in the plugin, web client and desktop app; then update docs and screenshots.
 - [ ] 8.2a Per-group cap editor for a shared provider in the plugin (the dialog says "Change it per group later"; the drawer shows the caps read-only). API done (`PUT /kc-plugin/api/accounts/{id}/caps`, L1). Needs a mock addition and the user's approval first. Verify: L3 admin-mock + plugin build. Mocked, awaiting user approval; built in a later change. Mock (stream G): the shared drawer on Accounts and providers (`plugin.html?standalone#pool`, Expand all, Company DeepSeek key) edits one cap per group (percent of the weekly budget, its dollars a week, spend this week); the even split is the default (none saved) with "Reset to even split"; a cap below this week's spend is refused inline and Save is disabled; changes show the existing Unsaved changes bar (Discard / Save, saved quietly, audited "Shared caps changed"). L3 admin-mock 4 tests x 3 projects; `score-order.cjs` scores the drawer (surface `caps`) at full score.

@@ -118,12 +118,24 @@ require the admin to confirm. The deploy guide SHALL document the risk.
 - **WHEN** group admin Ana chooses "Claude Max" for a group account
 - **THEN** the warning is shown with "Continue" and "Cancel", and the login starts only after "Continue"
 
-### Requirement: Group account login from the web client
-A group account login started in the web client SHALL use the provider's device code where it has one, and otherwise
-the authorization link with "Paste the address you end up on" (the web client cannot receive the provider's loopback
-redirect); the desktop app MAY also connect group accounts for admins with its normal loopback login.
+### Requirement: Browser sign-in through the desktop app
+A provider sign-in started in the web client or the admin plugin SHALL use the provider's device code where it has one.
+Otherwise it SHALL hand the sign-in to the desktop app with a `keyconnect://` link; the app catches the provider's callback
+and the page continues by itself. "Paste the address instead" SHALL stay available for a computer without the app.
 
-#### Scenario: Claude login in the web client
-- **WHEN** Ana connects "Claude Max" as a group account in the web client
+#### Scenario: Claude without pasting
+- **WHEN** an admin with the desktop app chooses "Continue with Claude" and signs in
+- **THEN** the app receives the callback, the page's dialog closes by itself and the account is connected
+
+#### Scenario: No desktop app
+- **WHEN** Ana connects "Claude Max" as a group account on a computer without the app and chooses "Paste the address instead"
 - **THEN** the provider's sign-in opens in a new tab, and after she pastes the address she ends up on the account is connected for "platform"
 
+### Requirement: A sign-in link is safe to open
+The link SHALL carry only the server address and a single-use sign-in id valid for 10 minutes, never a token or code. The
+app SHALL show the provider, server and target and start only after the user confirms. It SHALL refuse an unknown server,
+and the server SHALL refuse a sign-in that another person started.
+
+#### Scenario: Link from someone else
+- **WHEN** Eve sends Ben a sign-in link that Eve started and Ben opens it in his app
+- **THEN** the server answers 403, no provider page opens and nothing is connected

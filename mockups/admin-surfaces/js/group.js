@@ -1,6 +1,6 @@
 // Web client "My group" section for group admins (Ana, platform), plus the invited user's view (Tomás, home data).
 import { html } from "./lib/html.js";
-import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, kv, segmented, emptyState } from "./components/ui.js";
+import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, kv, segmented, emptyState, signInDialog } from "./components/ui.js";
 import { mount, render, openOverlay, refreshOverlay, closeOverlay, toast, themeButton, cycleTheme } from "./kit.js";
 import { ACCOUNTS, ASKS, AUDIT, INVITES, MODELS, PEOPLE, PROVIDERS, RULES, REALM_DEFAULT_ORDER, person } from "./data.js";
 import { KEY_INFO } from "./rank.js";
@@ -182,11 +182,7 @@ const gaDialog = () => {
     <div class="copyable copy-wrap mt-2"><code tabindex="0" class="secret">KQ7M-4TZP</code>${button({ label: "Copy", size: "sm", action: "fakeCopy" })}</div>
     <p class="mt-2">${button({ label: "Open the sign-in page", icon: "external-link", action: "gaLoginDone" })}</p>`,
     foot: button({ label: "Cancel", variant: "ghost", action: "close-overlay" }) });
-  if (c.step === "paste") return modal({ title: `Sign in to ${PROVIDERS[c.provider].name}`, body: html`
-    <ol class="stack text-sm"><li>${button({ label: "Open the sign-in page", icon: "external-link", size: "sm", action: "inert" })} It opens in a new tab.</li>
-      <li>After you sign in, the browser shows an address that does not load. Copy it from the address bar.</li></ol>
-    ${field({ id: "ga-url", label: "Paste the address you end up on", error: c.error, control: input({ id: "ga-url", attrs: 'autocomplete="off" placeholder="http://localhost/callback?code=…"' }) })}`,
-    foot: foot(button({ label: "Connect", variant: "primary", action: "gaPasteOk" })) });
+  if (c.step === "paste") return signInDialog({ name: PROVIDERS[c.provider].name, title: `${c.relogin ? "Sign in again" : "Sign in"} to ${PROVIDERS[c.provider].name}`, how: c.how || "app", error: c.error, act: { start: "gaApp", paste: "gaPaste", done: "gaPasteOk" } });
   if (c.step === "done") return modal({ title: c.relogin ? `${c.name} is signed in again` : `${c.name} is connected`, body: html`<p>${GROUP}'s spare tokens can use it now, up to ${c.relogin ? "its limit" : "100%"}.</p>`,
     foot: button({ label: "Done", variant: "primary", action: "close-overlay" }) });
   return "";
@@ -296,7 +292,9 @@ const actions = {
   gaLoginDone: () => { const c = S.ga; if (c.relogin) { const a = GA_ACCOUNTS.find((x) => x.id === c.relogin); a.status = "active"; log("Group account signed in again", a.name, "needs sign-in", "active"); }
     else { GA_ACCOUNTS.push({ id: `ga-${GA_ACCOUNTS.length + 1}`, name: c.name, provider: c.provider, plan: SUBSCRIPTION[c.provider], kind: "login", status: "active", limit: 100, by: "u-ana", windows: [] }); log("Group account connected", c.name, "", "limit 100%"); }
     c.step = "done"; refreshOverlay(gaDialog); render(); },
-  gaPasteOk: () => { if (!document.getElementById("ga-url").value.trim()) { S.ga.error = "Paste the whole address from the address bar"; return refreshOverlay(gaDialog); } actions.gaLoginDone(); },
+  gaApp: () => { const c = S.ga; c.how = "wait"; refreshOverlay(gaDialog); setTimeout(() => { if (S.ga === c && c.how === "wait" && document.querySelector(".signin-wait")) actions.gaLoginDone(); }, 3000); }, // mock: the app reports back
+  gaPaste: () => { S.ga.how = "paste"; refreshOverlay(gaDialog); document.getElementById("signin-url")?.focus(); },
+  gaPasteOk: () => { if (!document.getElementById("signin-url").value.trim()) { S.ga.error = "Paste the whole address from the address bar"; return refreshOverlay(gaDialog); } actions.gaLoginDone(); },
   gaRelogin: (el) => { const a = GA_ACCOUNTS.find((x) => x.id === el.dataset.id); S.ga = { step: DEVICE_CODE.has(a.provider) ? "device" : "paste", provider: a.provider, name: a.name, relogin: a.id }; openOverlay(gaDialog); },
   gaLimit: (el) => { const a = GA_ACCOUNTS.find((x) => x.id === el.dataset.id); log("Group account limit changed", a.name, `${a.limit}%`, `${el.value}%`); a.limit = Number(el.value); render(); },
   gaPause: (el) => { const a = GA_ACCOUNTS.find((x) => x.id === el.dataset.id); const was = a.status; a.status = a.status === "paused" ? "active" : "paused"; log(a.status === "paused" ? "Group account paused" : "Group account resumed", a.name, was, a.status); render(); },

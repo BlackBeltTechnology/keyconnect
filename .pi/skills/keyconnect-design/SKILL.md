@@ -32,6 +32,7 @@ that fails on the old version, and write the rule in `ui-contract.md` if it is n
 | "Better UI than this banner" | Notification card plus the error at its source, no banner |
 | "What if 10 arrive? A new one?" | One card, newest first, marked New |
 | Sidebar badge and marker looked wrong | One line per item, filled current row, round solid count |
+| "Callback instead of address pasting?" | Never ask for work the app can do; the manual way is only a fallback |
 | "No unnecessary texts" | Page intro at most 80 characters; no how-to-click text |
 
 ## Before you finish
