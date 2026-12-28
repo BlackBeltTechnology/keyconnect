@@ -161,13 +161,13 @@ def test_member_is_refused_by_the_gate(admin_api):
 
 
 def test_kc_sessions_keeps_only_user_rights_and_the_gate_refuses_a_group_admin(admin_api):
-    """keyconnect-owns-membership D6: `kc-sessions` keeps only manage-users/view-users; a KeyConnect group admin with a
-    second factor gets no admin session (the gate needs `keyconnect-admin`)."""
+    """keyconnect-owns-membership D6: `kc-sessions` holds only manage-users/view-users and view-events (sign-in failure
+    alert); a KeyConnect group admin with a second factor gets no admin session (the gate needs `keyconnect-admin`)."""
     client = admin_api.get("/clients", params={"clientId": "kc-sessions"}).json()[0]
     sa = admin_api.get(f"/clients/{client['id']}/service-account-user").json()
     rm = admin_api.get("/clients", params={"clientId": "realm-management"}).json()[0]
     granted = admin_api.get(f"/users/{sa['id']}/role-mappings/clients/{rm['id']}").json()
-    assert {r["name"] for r in granted} == {"manage-users", "view-users"}
+    assert {r["name"] for r in granted} == {"manage-users", "view-users", "view-events"}
     uid, name, password = make_user(admin_api, admin=False)
     members.home(uid, members.group(f"gate-{uid[:6]}"))
     members.grant(uid, members.GROUP_ADMIN)

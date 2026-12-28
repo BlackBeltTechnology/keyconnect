@@ -431,7 +431,8 @@ def test_ci_is_fast_tests_only_and_the_release_runs_every_stack_test():
     assert checkout["with"]["ref"] == "${{ needs.prepare.outputs.sha }}"
     run = run_steps(job)
     for piece in ("KC_STACK_UP=1 uv run pytest", "image_secret_scan.py", "test_release_supply_chain.py",
-                  "pytest tests/conformance", "previous-api-compat.sh", "npx playwright test"):  # fmt: skip
+                  "pytest tests/conformance", "previous-api-compat.sh", "npx playwright test ||",
+                  "playwright test -c stack-state.config.ts"):  # fmt: skip
         assert piece in run, piece
     for need in ("images", "publish"):
         assert "integration" in jobs[need]["needs"], need

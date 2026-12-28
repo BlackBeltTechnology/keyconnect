@@ -117,7 +117,7 @@ test("Add a passkey is offered after a password sign-in, can be skipped, and is 
   expect(await credentialTypes(api, user.username)).toEqual(["password"]);
 });
 
-test.describe("passkey sign-in and the admin gate (light project only)", () => {
+test.describe("passkey sign-in and the admin gate (light project only)", { tag: "@stack-state" }, () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "light", "admin seats are shared by the whole stack"));
   test.setTimeout(180_000);
 

@@ -13,7 +13,7 @@ from kcstack import PROXY
 
 
 def _target(url: str) -> Target:
-    return Target(public_url=url, litellm_admin_host="", kc_admin_host="")
+    return Target(public_url=url, litellm_admin_host="")
 
 
 def test_stream_check_passes_through_the_edge(stack):

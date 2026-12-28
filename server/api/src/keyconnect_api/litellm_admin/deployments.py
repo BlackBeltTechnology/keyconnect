@@ -38,7 +38,8 @@ from .client import LiteLLM, LiteLLMError, value_hash
 from .reconcile import _alert, _when, attribute
 
 log = logging.getLogger("keyconnect.litellm_admin")
-MASS_SHARE = 0.2  # more than this share missing at once is a restore, not admin deletes
+MASS_SHARE = 0.2  # more than this share missing at once is a restore, not admin deletes ...
+MASS_MIN = 2  # ... from this many on (one delete is over 20% on an install with fewer than 5 accounts)
 NOT_DEPLOYED = ("disconnected", "removed")
 FOREIGN_STATUS = "disabled"
 STATUS_FIELD = "model_info.kc_status"
@@ -316,7 +317,7 @@ async def reconcile_deployments(session: AsyncSession, ll: LiteLLM, ring: KeyRin
         assert a.deployment_id
         w = await _last_write(session, a.deployment_id)
         (deleted if w is not None and w.ok else retry).append(a)
-    if ours and len(deleted) > MASS_SHARE * len(ours):
+    if len(deleted) >= MASS_MIN and len(deleted) > MASS_SHARE * len(ours):
         await _alert(
             session,
             "deployments_vanished",

@@ -68,11 +68,12 @@ def test_include_and_prompt_cache_key_logged_only_at_debug(kc, fake):
             timeout=120,
             interval=3,
         )
-        since = time.time()
+        # the replica's whole log, not `since` a host time: on a loaded host the Docker VM's clock can differ
+        assert log_lines(replica.logs(1)) == []
         send(replica.url, key, kc.model)
         # the log line can trail the response on a loaded host: wait for it (bounded) before judging
-        wait_until(lambda: log_lines(replica.logs(since)), timeout=15, interval=1)
-        lines = log_lines(replica.logs(since))
+        wait_until(lambda: log_lines(replica.logs(1)), timeout=15, interval=1)
+        lines = log_lines(replica.logs(1))
     finally:
         replica.stop()
     assert any("include=pass" in x and "prompt_cache_key=pop" in x for x in lines), lines

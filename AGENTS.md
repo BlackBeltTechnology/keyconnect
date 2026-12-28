@@ -70,6 +70,7 @@ ops/staging.sh up                                        # local staging, https:
 ops/test-containers.sh [--clean]                          # leftover test containers
 ops/docker-clean.sh [--dry-run|--schedule]               # free Docker disk (unused slot images, cache, anon volumes)
 npx --prefix tests/e2e playwright test -c tests/e2e      # L3
+npx --prefix tests/e2e playwright test -c tests/e2e/stack-state.config.ts  # L3 that changes stack-wide state, after it
 npx --prefix tests/e2e playwright test -c tests/e2e/admin-mock.config.ts  # L3 on the admin mock (no stack)
 ```
 

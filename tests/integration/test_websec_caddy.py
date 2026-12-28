@@ -37,7 +37,8 @@ def raw(method: str, target: str, host: str | None = None, headers: dict | None 
 
 @pytest.mark.parametrize("host,target", [(GW, "/ui/")])
 def test_admin_hosts_redirect_to_the_gate_sign_in(stack, host, target):
-    """E374 (10.17): no admin session -> the gate sign-in, never the admin site."""
+    """E374 (10.17): no admin session -> the gate sign-in, never the admin site. A browser the gate does not know is
+    asked for one check first (8.3); the second one is asked in the callback, for realm admins only."""
     r = raw("GET", target, host)
     assert r.status == 302
     loc = r.getheader("location")
@@ -45,7 +46,7 @@ def test_admin_hosts_redirect_to_the_gate_sign_in(stack, host, target):
     start = raw("GET", urlsplit(loc).path + "?" + urlsplit(loc).query, host)
     assert start.status == 302
     q = {k: v[0] for k, v in parse_qs(urlsplit(start.getheader("location")).query).items()}
-    assert q["client_id"] == "kc-gate" and q["acr_values"] == "mfa" and q["max_age"] == "43200"
+    assert q["client_id"] == "kc-gate" and q["acr_values"] == "pwd" and q["max_age"] == "43200"
     assert q["redirect_uri"] == f"http://{host}:{PORT}/api/web/auth/gate/callback"
 
 
