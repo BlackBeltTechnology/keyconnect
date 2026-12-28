@@ -154,31 +154,44 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 
 ## 11. Fixes from the gate run of 2026-12-28 (task 7.1)
 
-- [ ] 11.1 Admin sign-in failure alert works again (D29; web-security "Admin sign-in failure burst", "Below the burst
+- [x] 11.1 Admin sign-in failure alert works again (D29; web-security "Admin sign-in failure burst", "Below the burst
   threshold"). Test first: `test_websec_alerts.py::test_gate_login_error_burst` (L2) feeds the new source instead of
   the removed `/internal/keycloak-events`. Remove that route and the SPI from `docs/architecture.md`. Verify: L1 and
   that L2 test pass; real failed `kc-gate` sign-ins raise one alert.
-- [ ] 11.2 Restore rule needs at least 2 missing deployments (`never-sign-users-out` D7, litellm-admin "The only
+  Done: `alerts.read_login_errors` polls the stored events each tick through `kc-sessions` (new role `view-events`; the
+  keyconnect-owns-membership release-deployment delta names it), each event id counted once, events older than 50 min
+  not read, Keycloak down or 403 logged without stopping the tick. L1 in `test_websec_alerts.py`; L2 burst with real
+  failed sign-ins passed on slot 1.
+- [x] 11.2 Restore rule needs at least 2 missing deployments (`never-sign-users-out` D7, litellm-admin "The only
   deployment is missing"). Test first: L1 in `test_sync_deployments.py` for 1 of 1, 1 of 4 and 2 of 4 missing. The gate
   failure of `test_6_38` is explained by the 20% rule from code only; confirm it. Verify: L1 passes and
   `test_accounts_disconnect.py::test_6_38_admin_delete_in_litellm_pauses_and_keeps_gifts` passes with the overlays.
-- [ ] 11.3 Update tests that check replaced behaviour: `tests/conformance/test_edge_stream.py` (`Target` has no
+  Done: `MASS_MIN = 2`; L1 1/1, 1/4 (red before, green after) and 2/4; `test_6_38` passed with the overlays, which
+  confirms the cause.
+- [x] 11.3 Update tests that check replaced behaviour: `tests/conformance/test_edge_stream.py` (`Target` has no
   `kc_admin_host`), `test_desktop_sharing.py::test_queue_moves` (spare tokens may move; also cover the refusal when the
   group does not allow it), `test_websec_caddy.py::test_admin_hosts_redirect_to_the_gate_sign_in` (first request asks
   `pwd`), `test_websec_litellm_sso.py::test_management_paths_reach_litellm_only_on_the_gateway_host` (KeyConnect-owned
   writes get 403, the rest reach LiteLLM), `sharing-settings.spec.ts` 8.34 (no Save button). Verify: each passes on a
   stack.
-- [ ] 11.4 Tests that failed in the full run and passed alone: `second-check.spec.ts:119` and `passkeys.spec.ts:124`
+  Done: all updated; each passed on slot 1 (`test_websec_litellm_sso.py` on a plain slot).
+- [x] 11.4 Tests that failed in the full run and passed alone: `second-check.spec.ts:119` and `passkeys.spec.ts:124`
   (suspected: shared admin seats and test clock) run serially, apart from the parallel L3; find the cause for
   `web.spec.ts:69`, `websec.spec.ts:137`, `people.spec.ts:28` and `test_ignorable_log.py` (suspected: load). Verify:
   the full web L3 is green twice in a row on slot 1.
+  Done: two causes. (1) `second-check`, `passkeys`, `websec` (gateway host) and `membership` clear every admin or move
+  the test clock: tagged `@stack-state`, run alone by `stack-state.config.ts` (release.yml runs both). (2) Tests share
+  one person, whose per-minute API and hourly key limits answered 429: `resetRateLimits` clears every limit, not only
+  sign-ins. Web L3 295 + 12 passed twice in a row on slot 1. `test_ignorable_log.py`: cause not proven (it passed
+  alone); it no longer compares host time with the Docker VM's clock.
 - [ ] 11.6 Found by the rerun: with several api replicas a failed deployment delete was retried by two of them within
   10 ms, which skipped the 30 s doubling wait (subscription-accounts "Disconnect an account"). The retry re-checks under
   the row lock that it is still due. Test first: L1 `test_replicas_that_see_the_same_due_delete_try_it_once`. Verify:
   `test_accounts_disconnect.py::test_6_51_delete_retries_back_off_ties_end_at_once` passes with three api replicas.
-- [ ] 11.5 L3 on a slot other than 0 uses that slot: `ops/test-stack.sh env N` does not set `KC_BASE_URL`, so
+- [x] 11.5 L3 on a slot other than 0 uses that slot: `ops/test-stack.sh env N` does not set `KC_BASE_URL`, so
   `playwright.config.ts` falls back to port 8480. Verify: after `eval "$(ops/test-stack.sh env 1)"` the web L3 opens
   port 8490 with no other setting.
+  Done: `env N` exports `KC_BASE_URL`; the runs above set nothing else.
 
 ## 7. Integration
 
