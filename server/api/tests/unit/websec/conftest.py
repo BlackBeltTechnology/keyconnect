@@ -77,6 +77,8 @@ class FakeKeycloak:
     deleted_offline: list[str] = field(default_factory=list)  # admin API deletes (kc-sessions)
     credentials: dict[str, list[dict]] = field(default_factory=dict)  # admin API credential lists per user
     credentials_down: bool = False
+    events: list[dict] = field(default_factory=list)  # admin API: stored realm events, oldest first
+    events_status: int = 200
 
     id_alg: str = "RS256"  # alg of the next ID tokens ("none", "HS256": forged)
     id_kid: str | None = None  # kid of the next ID tokens (signed by another key when set)
@@ -184,6 +186,12 @@ class FakeKeycloak:
             if rest == "credentials" and not self.credentials_down:
                 return httpx.Response(200, json=self.credentials.get(user_id, []))
             return httpx.Response(503)
+        if request.method == "GET" and path.endswith("/admin/realms/keyconnect/events"):
+            assert request.headers["authorization"] == "Bearer kc-sessions-token"
+            q = request.url.params
+            hits = [e for e in self.events if e["type"] == q["type"] and e["clientId"] == q["client"]]
+            hits.sort(key=lambda e: e["time"], reverse=True)  # newest first, as Keycloak answers
+            return httpx.Response(self.events_status, json=hits[: int(q["max"])])
         if path.endswith("/certs"):
             return httpx.Response(200, json=self.jwks())
         form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}

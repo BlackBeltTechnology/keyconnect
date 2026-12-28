@@ -10,6 +10,7 @@ rows (plus a KcWorld deployment where a request must be served).
 import uuid
 
 import httpx
+import kcmembership as members
 import pytest
 from desktop_kit import CaptureProxy, Driver, build_driver, sign_in
 from kcfixtures import KcWorld
@@ -177,8 +178,9 @@ class World(KcWorld):
 
 
 def test_queue_moves(keycloak, apps, litellm_admin, fake):
-    """12.59 (F414): queue "Own A, Gift Ana, Gift Kenji, spare": item 1 up and Gift Kenji down change nothing; an
-    order with the spare not last is refused and the order kept; item 3 up gives "Own A, Gift Kenji, Gift Ana,
+    """12.59 (F414): queue "Own A, Gift Ana, Gift Kenji, spare": the same order changes nothing; the
+    spare tokens move while the group lets members move them (`spareMovable`), else that order is refused and the
+    order kept; item 3 up gives "Own A, Gift Kenji, Gift Ana,
     spare" and the next request is served from Kenji's gift before Ana's."""
     from test_sharing_gateway import connect, served_by
 
@@ -198,9 +200,12 @@ def test_queue_moves(keycloak, apps, litellm_admin, fake):
         by_id = {x: i for i, x in zip(q["items"], items(q), strict=True)}
         start = [own_a, g_ana, g_kenji, "spare"]
         assert call(app, "PUT", "/api/app/queue", {"items": [by_id[x] for x in start]})["ok"]
-        # item 1 up and the last item down: the view offers no control; the same order changes nothing
         assert items(call(app, "PUT", "/api/app/queue", {"items": [by_id[x] for x in start]})["body"]) == start
-        bad = call(app, "PUT", "/api/app/queue", {"items": [by_id[x] for x in [own_a, g_ana, "spare", g_kenji]]})
+        spare_third = {"items": [by_id[x] for x in [own_a, g_ana, "spare", g_kenji]]}
+        assert items(call(app, "PUT", "/api/app/queue", spare_third)["body"]) == [own_a, g_ana, "spare", g_kenji]
+        members.rules(tomas.group, {"spareMovable": False})
+        assert items(call(app, "GET", "/api/app/queue")["body"]) == start  # last again in every queue
+        bad = call(app, "PUT", "/api/app/queue", spare_third)
         assert bad["error"] == "http" and bad["status"] == 400, bad
         assert items(call(app, "GET", "/api/app/queue")["body"]) == start
         key = world.key(tomas.id)

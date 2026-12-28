@@ -148,7 +148,7 @@ test("F311 every page: no CSP violation event and no style attribute", async ({ 
   }
 });
 
-test.describe("gateway host (LiteLLM admin seats are global: light project only)", () => {
+test.describe("gateway host (LiteLLM admin seats are global: light project only)", { tag: "@stack-state" }, () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "light", "admin seats are shared by the whole stack"));
 
   test("F104 6th admin by grant time: gateway says seats are full, the web client still offers All groups", async ({ page }) => {

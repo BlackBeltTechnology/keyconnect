@@ -91,7 +91,7 @@ async function freshCode(): Promise<string> {
   return totp(OTP);
 }
 
-test.describe("sign-in checks (light project only)", () => {
+test.describe("sign-in checks (light project only)", { tag: "@stack-state" }, () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "light", "admin seats and the test clock are shared by the whole stack"));
   test.setTimeout(240_000);
   test.afterEach(async () => { await resetClock(); });

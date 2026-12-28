@@ -1,15 +1,11 @@
 """L2 operator alerts: keyconnect-api posts to the configured webhook (capture in `websec_compose.yaml`; skipped
-without it). Incidents are seeded with `psql` (catalog age, account states), Keycloak `LOGIN_ERROR` events are
-posted signed to `/internal/keycloak-events` on the api port, the backup job is run with a broken recipient.
+without it). Incidents are seeded with `psql` (catalog age, account states), failed admin
+sign-ins are real ones (keyconnect-api reads the events Keycloak stores), the backup job is run with a broken recipient.
 
 Tasks 10.49 (E3016), 10.74 (X325), 10.75 (X326), 10.76 (X327), 10.80 (X332), 10.81 (X333).
 """
 
-import hashlib
-import hmac
 import itertools
-import json
-import os
 import subprocess
 import time
 import uuid
@@ -18,9 +14,10 @@ import httpx
 import pytest
 import redis
 from kcstack import COMPOSE, REDIS_KC_PORT, ROOT, wait_until
+from test_websec_bff import reset_signin_limit
+from test_websec_gate import DOMAIN, GW, PORT, HostBrowser, admin_api, form_action  # noqa: F401  (fixture)
 
 COMPOSE_W = [*COMPOSE[:-2], "-f", str(ROOT / "tests/integration/websec_compose.yaml"), *COMPOSE[-2:]]
-API = f"http://127.0.0.1:{os.environ.get('KC_PORT_API', '18000')}"
 TICK = 2  # KEYCONNECT_ALERT_INTERVAL_S in the overlay
 
 
@@ -64,7 +61,8 @@ def hook(stack):
 BURST_KEY = "kc:api:alerts:gate_login_errors"  # the api's sliding window of kc-gate LOGIN_ERRORs (keeps 1 h)
 
 
-def reset_state(hook: Hook) -> None:
+def reset_state(hook: Hook, admin_api) -> None:  # noqa: F811
+    admin_api.delete("/events").raise_for_status()  # else the next tick counts earlier tests' failed sign-ins
     sql("delete from operator_alerts")
     with redis.Redis(port=REDIS_KC_PORT) as r:
         r.delete(BURST_KEY)  # else a re-run within the hour counts the previous run's login errors
@@ -72,10 +70,10 @@ def reset_state(hook: Hook) -> None:
 
 
 @pytest.fixture
-def clean(hook):
-    reset_state(hook)
+def clean(hook, admin_api):  # noqa: F811
+    reset_state(hook, admin_api)
     yield hook
-    reset_state(hook)
+    reset_state(hook, admin_api)
 
 
 def quiet(seconds: float = 3 * TICK) -> None:
@@ -166,37 +164,30 @@ def test_refresh_failure_rate(clean, accounts):
     assert "30%" in ps[0]["body"]["title"]
 
 
-def login_errors(stack, client_id: str, n: int, span_s: float, t0_ms: int) -> None:
-    secret = stack["KEYCONNECT_EVENTS_HMAC_SECRET"].encode()
-    for i in range(n):
-        body = json.dumps(
-            {
-                "type": "login_error",
-                "realm": "keyconnect",
-                "time_ms": t0_ms + round(i * span_s * 1000 / (n - 1)),
-                "client_id": client_id,
-            }
-        ).encode()
-        sig = "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
-        r = httpx.post(
-            f"{API}/internal/keycloak-events",
-            content=body,
-            headers={"Content-Type": "application/json", "X-KeyConnect-Signature": sig},
-        )
-        assert r.status_code == 202, r.text
+def failed_sign_ins(start: str, n: int) -> None:
+    """`n` wrong passwords (unknown people, so no account is locked) on the login page behind `start`."""
+    for _ in range(n):
+        reset_signin_limit()
+        b = HostBrowser()
+        r = b.go("GET", b.go("GET", start).headers["location"]) if start.endswith("/ui/") else b.go("GET", start)
+        page = b.go("GET", r.headers["location"])
+        who = {"username": f"nobody-{uuid.uuid4().hex[:8]}", "password": "wrong", "credentialId": ""}
+        r = b.go("POST", form_action(page.text), data=who)
+        assert r.status_code == 200 and "kc-form-login" in r.text, r.text[:300]
 
 
-# 10.49 (a) 9 in 5 min: 0; (c) 10 over 5:01: 0; (b) 10 in 4:59: 1 (then resolved); 10.75 kc-web errors: 0
-def test_gate_login_error_burst(stack, clean):
-    t0 = int(time.time() * 1000) - 3_600_000
-    login_errors(stack, "kc-gate", 9, 240, t0)
-    login_errors(stack, "kc-gate", 10, 301, t0 + 600_000)
-    login_errors(stack, "kc-web", 10, 60, t0 + 1_200_000)
+# 10.49 with real sign-ins (the 4:59 and 5:01 windows are L1): 10.75 kc-web errors: 0; 9 at the admin host: 0; the
+# 10th: 1; resolved once 5 minutes are quiet
+def test_gate_login_error_burst(clean, clock):
+    failed_sign_ins(f"http://{DOMAIN}:{PORT}/api/web/auth/login", 10)
+    failed_sign_ins(f"http://{GW}:{PORT}/ui/", 9)
     quiet()
     assert clean.posts() == []
-    login_errors(stack, "kc-gate", 10, 299, t0 + 1_800_000)
-    wait_until(lambda: len(clean.posts("gate_login_errors")) == 2, timeout=20)
-    quiet()
+    failed_sign_ins(f"http://{GW}:{PORT}/ui/", 1)
+    assert wait_until(lambda: clean.posts("gate_login_errors"), timeout=20)
+    quiet()  # held: no repeat
+    clock.advance(5 * 60 + 5)
+    assert wait_until(lambda: len(clean.posts("gate_login_errors")) == 2, timeout=20)
     ps = clean.posts("gate_login_errors")
     assert [p["body"]["title"] for p in ps] == ["Admin host sign-in failures", "Resolved: Admin host sign-in failures"]
 

@@ -31,7 +31,7 @@ test("8.34 F203 limit cannot drop below active gifts (15% + 20%)", async ({ page
   for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
   await expect(slider).toHaveValue("35");
   await expect(slider).toHaveAttribute("min", "35"); // range input: aria-valuemin comes from min
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Saved. Others stop at 35% of Claude Max.")).toBeVisible();
-  expect(fx.writes).toEqual([{ method: "PUT", path: "/api/app/accounts/a1/sharing", body: { sharing_enabled: true, limit_pct: 35, leftovers_enabled: false } }]);
+  await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0); // settings save as you change them (D22)
+  await expect(page.getByTestId("saved-limit-a1")).toHaveText("Saved");
+  await expect.poll(() => fx.writes.at(-1)).toEqual({ method: "PUT", path: "/api/app/accounts/a1/sharing", body: { limit_pct: 35 } });
 });

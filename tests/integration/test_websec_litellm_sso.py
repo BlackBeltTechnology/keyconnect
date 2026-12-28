@@ -155,11 +155,14 @@ def test_freed_seat_goes_to_the_sixth_only_after_the_delete(kc, rkc, six_admins,
     assert "token" in b6.jar and urlsplit(r.headers["location"]).path.startswith("/ui"), r.text[:300]
 
 
-MANAGEMENT = [
+OWNED = [  # KeyConnect writes these itself: the gate refuses them on the admin host (edge-route-contract)
     ("POST", "/key/generate"),
     ("POST", "/model/new"),
     ("POST", "/team/new"),
     ("POST", "/user/new"),
+]
+MANAGEMENT = [
+    *OWNED,
     ("POST", "/reload/model_cost_map"),
     ("POST", "/config/update"),
     ("GET", "/global/spend"),
@@ -189,7 +192,8 @@ def _reached(since: float) -> list[str]:
 
 def test_management_paths_reach_litellm_only_on_the_gateway_host(kc, master_key):
     """X130 (5.72): main host + master key: all blocked, LiteLLM receives none; gateway host + admin session:
-    each reaches LiteLLM (sent without credentials, so LiteLLM itself refuses and nothing changes)."""
+    the KeyConnect-owned writes get 403 from the gate, the others reach LiteLLM (sent without credentials, so LiteLLM
+    itself refuses and nothing changes)."""
     since = time.time() - 1
     for m, path in MANAGEMENT:
         r = httpx.request(m, f"{PROXY}{path}", headers={"Authorization": f"Bearer {master_key}"}, json={})
@@ -199,8 +203,11 @@ def test_management_paths_reach_litellm_only_on_the_gateway_host(kc, master_key)
     since = time.time() - 1
     for m, path in MANAGEMENT:
         r = b.go(m, f"{GW}{path}", json={})
-        assert r.status_code != 302 and "seats are full" not in r.text, path  # the gate let it through
-    assert wait_until(lambda: len(_reached(since)) == len(MANAGEMENT), 10), _reached(since)
+        assert r.status_code != 302 and "seats are full" not in r.text, path  # the admin is signed in
+        assert (m, path) not in OWNED or r.status_code == 403, (path, r.status_code)
+    passed = [path for m, path in MANAGEMENT if (m, path) not in OWNED]
+    assert wait_until(lambda: len(_reached(since)) >= len(passed), 10), _reached(since)
+    assert _reached(since) == passed
 
 
 def _up(url: str) -> bool:

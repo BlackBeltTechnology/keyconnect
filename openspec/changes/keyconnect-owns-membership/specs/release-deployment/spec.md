@@ -150,7 +150,8 @@ When one of the first 5 admins loses `keyconnect-admin`, the gate SHALL admit th
 
 ### Requirement: Realm allows sign-up with verified email
 The shipped realm SHALL allow self-registration with email verification and SHALL define no KeyConnect roles, no group
-attributes and no `kc-sync` client. The `kc-sessions` service account SHALL hold only `manage-users` and `view-users`.
+attributes and no `kc-sync` client. The `kc-sessions` service account SHALL hold only `manage-users`, `view-users`
+and `view-events` (the admin sign-in failure alert reads stored `LOGIN_ERROR` events).
 
 #### Scenario: Fresh realm
 - **WHEN** a fresh stack imports the realm export

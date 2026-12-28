@@ -12,12 +12,12 @@ client (pi, Codex, Claude Code, SDK) ──HTTPS──> Caddy (proxy) ──POST
 browser ─────────────────────────────> Caddy ── / , /api/web/*, /api/public/*, /updates, /downloads ─> keyconnect-api
 desktop app (Tauri) ─────────────────> Caddy ── /api/app/* (bearer), GET /v1/models*, POST /v1/messages/count_tokens ─> keyconnect-api
 admin hosts gateway./kcadmin.<domain> ─> Caddy forward_auth /internal/authz ─> LiteLLM admin UI / Keycloak console
-browser sign-in ─────────────────────> Caddy ── /auth/* ─> Keycloak (+ KeyConnect theme, keyconnect-events SPI)
+browser sign-in ─────────────────────> Caddy ── /auth/* ─> Keycloak (+ KeyConnect theme)
 
 LiteLLM plugin ──reads/writes──> redis-kc (ledger)  <──mirror/rehydrate── keyconnect-api ──> Postgres keyconnect
 LiteLLM plugin ──XADD──> redis-kc streams ──XREADGROUP──> keyconnect-api ──> request_events, cooldowns
 keyconnect-api ──/model/*, /key/*, /team/*, /reload/*──> LiteLLM (internal network, master key)
-Keycloak SPI ──HMAC POST /internal/keycloak-events──> keyconnect-api ──re-read user──> Keycloak admin API
+keyconnect-api ──kc-sessions service account──> Keycloak admin API (users, sessions, stored `LOGIN_ERROR` events)
 keyconnect-api ──SSE /api/app/events (app_events outbox)──> desktop app
 ```
 
@@ -163,7 +163,7 @@ keyconnect_api.openapi`, test-enforced). Route classes, each path exactly one:
 | desktop | `/api/app/*` (`me`, `device`, `signout`, `events`, `providers`, `accounts`, `logins`, `gifts`, `queue`, `group/accounts`, `asks`) | `auth.AppUser` (bearer, `azp`, 426) |
 | model | `GET /v1/models`, `GET /v1/models/{id}`, `POST /v1/messages/count_tokens` | `keyauth.ApiKeyUser` |
 | logout token | `POST /api/keycloak/backchannel-logout` | realm-signed logout token |
-| internal | `/internal/authz`, `/internal/keycloak-events`, `/internal/model-cost-map.json` | compose network only (Caddy 404) |
+| internal | `/internal/authz`, `/internal/model-cost-map.json` | compose network only (Caddy 404) |
 | downloads | `/downloads/{version}/{file}` | signed URL + session |
 
 Every handler is a 501 stub until its WP fills it. Errors use
@@ -211,7 +211,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCLOAK_DESKTOP_CLIENT_ID` | `kc-desktop` | Desktop public client |
 | `KEYCLOAK_GATE_CLIENT_ID` | `kc-gate` | Admin gate client |
 | `KEYCLOAK_GATE_CLIENT_SECRET` | secret | |
-| `KEYCLOAK_SESSIONS_CLIENT_ID` | `kc-sessions` | Service account deleting revoked desktop offline sessions (WP-websec) |
+| `KEYCLOAK_SESSIONS_CLIENT_ID` | `kc-sessions` | Service account: deletes revoked desktop offline sessions, manages people, reads failed admin sign-ins for the operator alert (WP-websec) |
 | `KEYCLOAK_SESSIONS_CLIENT_SECRET` | secret | |
 | `KC_PLUGIN_AUTH_KEY` | secret | Derived plugin claim key, `urlsafe_b64(HMAC-SHA256(LITELLM_SALT_KEY, "keyconnect"))`; keyconnect-api never gets the salt key |
 | `KEYCONNECT_SESSION_SECRET` | secret | Session id and CSRF HMAC |

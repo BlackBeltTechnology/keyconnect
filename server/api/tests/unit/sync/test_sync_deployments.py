@@ -251,6 +251,22 @@ async def test_three_of_ten_vanish_are_recreated_with_an_alert(sync, sessions, r
     assert body["litellm_params"]["api_key"] == f"tok-{ids[0].hex[:6]}"
 
 
+@pytest.mark.parametrize(("have", "lost", "restore"), [(1, 1, False), (4, 1, False), (4, 2, True)])
+async def test_small_install_one_missing_is_an_admin_delete(
+    sync, sessions, ring, world, fake_litellm, have, lost, restore
+):
+    """One missing deployment is over 20 % on an install with fewer than 5 accounts, and still an admin delete
+    (paused, no alert); a restore needs at least 2 missing."""
+    ids = [await world(n=i) for i in range(have)]
+    for aid in ids[:lost]:
+        del fake_litellm.models[acc_dep.deployment_id(str(aid))]
+    report = await _run(sync, sessions, ring)
+    assert sorted(report.recreated) == sorted(str(a) for a in ids[:lost])
+    assert report.paused == ([] if restore else [str(ids[0])])
+    assert (await _acc(sessions, ids[0])).status == ("active" if restore else "paused")
+    assert await _alerts(sessions) == (["deployments_vanished"] if restore else [])
+
+
 async def test_model_info_down_changes_nothing(sync, sessions, ring, world, fake_litellm, gone):
     """X138 L1 half (5.80): `/model/info` 500 -> the pass raises before any change; Sync logs it."""
     ids = [await world(n=i) for i in range(3)]

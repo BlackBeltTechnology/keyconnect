@@ -1,7 +1,7 @@
 """The shipped realm export (release-deployment): Keycloak only authenticates (keyconnect-owns-membership 3.3): no
 KeyConnect roles, no `kc-sync`, no event listener; sign-up with verified email and SMTP from settings; `kc-sessions`
-keeps only manage-users + view-users. Password policy, brute force and passkeys as before. Both realm files (image
-import and realm-sync) are the same."""
+holds only manage-users, view-users and view-events. Password policy, brute force and passkeys as before. Both realm
+files (image import and realm-sync) are the same."""
 
 import json
 from pathlib import Path
@@ -22,7 +22,9 @@ def test_keycloak_only_authenticates():
     assert "keyconnect-events" not in realm.get("eventsListeners", [])
     assert not realm.get("groups")
     sa = next(u for u in realm["users"] if u["username"] == "service-account-kc-sessions")
-    assert sa["clientRoles"] == {"realm-management": ["manage-users", "view-users"]}
+    assert sa["clientRoles"] == {"realm-management": ["manage-users", "view-users", "view-events"]}
+    # the admin sign-in failure alert reads these (security/alerts.py)
+    assert realm["eventsEnabled"] is True and "LOGIN_ERROR" in realm["enabledEventTypes"]
 
 
 def test_sign_up_with_verified_email_and_smtp_from_settings():
