@@ -184,10 +184,11 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
   one person, whose per-minute API and hourly key limits answered 429: `resetRateLimits` clears every limit, not only
   sign-ins. Web L3 295 + 12 passed twice in a row on slot 1. `test_ignorable_log.py`: cause not proven (it passed
   alone); it no longer compares host time with the Docker VM's clock.
-- [ ] 11.6 Found by the rerun: with several api replicas a failed deployment delete was retried by two of them within
+- [x] 11.6 Found by the rerun: with several api replicas a failed deployment delete was retried by two of them within
   10 ms, which skipped the 30 s doubling wait (subscription-accounts "Disconnect an account"). The retry re-checks under
   the row lock that it is still due. Test first: L1 `test_replicas_that_see_the_same_due_delete_try_it_once`. Verify:
   `test_accounts_disconnect.py::test_6_51_delete_retries_back_off_ties_end_at_once` passes with three api replicas.
+  Done: L1 red before, green after; L2 overlays 68 passed without a retry, three replicas.
 - [x] 11.5 L3 on a slot other than 0 uses that slot: `ops/test-stack.sh env N` does not set `KC_BASE_URL`, so
   `playwright.config.ts` falls back to port 8480. Verify: after `eval "$(ops/test-stack.sh env 1)"` the web L3 opens
   port 8490 with no other setting.
@@ -195,10 +196,14 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 
 ## 7. Integration
 
-- [ ] 7.1 Full L2 and conformance suites on slot 1, plus L3 for both UIs, the admin-mock suite against the built pages (8.11) and the few-click setup (8.12). Verify: green run, and slot 1 down with leftover containers cleaned (`ops/test-containers.sh --clean`).
+- [x] 7.1 Full L2 and conformance suites on slot 1, plus L3 for both UIs, the admin-mock suite against the built pages (8.11) and the few-click setup (8.12). Verify: green run, and slot 1 down with leftover containers cleaned (`ops/test-containers.sh --clean`).
   Run 2026-12-28 (647a94b), not green: admin mock 249, built plugin 277, plugin on the stack 3 and pi conformance
   passed; conformance 232 passed / 3 failed, L2 444 / 3, L2 overlays 66 / 2, web L3 301 / 6. Fixes: section 11; then
   rerun the failed suites. Slot 1 down and cleaned.
+  Done, second full run 2026-12-28 on slot 1: admin mock 249, built plugin 277, plugin on the stack 3 (few-click setup),
+  web L3 295 + 12 stack-state (twice), conformance 235, pi conformance, supply chain 4, L2 446 passed / 1 failed (the
+  `kc-sessions` role list in `test_sync_realm.py`, not yet updated for 11.1; fixed, file rerun 11 passed), L2 overlays
+  68 on the build with 11.6. L1 2329. Slot 1 down and cleaned.
 - [x] 7.2 Release notes: default spare order is now reset time, and the rollback config is given. Verify: CHANGELOG entry. Done: CHANGELOG Unreleased "feat(sharing): the default spare order is now Expiring tokens first", rollback = group admin selects Most room left first.
 
 ## User sign-off (mock review)

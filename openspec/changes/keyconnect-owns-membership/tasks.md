@@ -31,7 +31,7 @@ TDD for every task: write its test first (as its Verify line names), see it fail
 ## 5. Integration
 
 - [x] 5.0 L3 first admin (test first): fresh stack with `KEYCONNECT_FIRST_ADMIN_EMAIL`, that person signs up and lands on the plugin's "Welcome to KeyConnect"; another email signing up sees "You need an invite to join KeyConnect"; a suspended person sees "Your access is suspended". Verify: Playwright on slot 1. Done: `tests/e2e/membership.spec.ts` (3 passed, slot 4): sign-up with email verification (mailpit in the test example), the configured email becomes realm admin (web client All groups, `is_admin`), another sign-up sees "You need an invite to join KeyConnect", a suspended person "Your access is suspended". The plugin's "Welcome to KeyConnect" landing is group-admins-and-admin-plugin's page (not built here); its L3 belongs to that change. Added for it: login page "No account? Sign up", theme `register.ftl`, web client notices; web L1 `shell.test.ts` (2 new).
-- [ ] 5.1 Full L2 and conformance on slot 1, then slot down and leftovers cleaned. Verify: green run.
+- [x] 5.1 Full L2 and conformance on slot 1, then slot down and leftovers cleaned. Verify: green run. Done: gate run 2026-12-28, evidence in `group-admins-and-admin-plugin` 7.1.
 
 ## Workflow follow-up
 
