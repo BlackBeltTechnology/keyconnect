@@ -749,7 +749,7 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   (one that ends later shows it again, alone); a new one joins the open card first in the list, marked "New"; dialogs and the Unsaved changes bar win.
 - **Caps:** a sign-in has no dollar budget, so a cap is a share of the plan's limit windows. `shared_caps` stays percent;
   the ledger must check it against the windows (built with 8.19).
-- **State:** the mock is built (8.18) and awaits the user's approval; the product still refuses sign-ins until 8.19.
+- **State:** the mock (8.18) is approved; the product refuses sign-ins until 8.19.
 
 ### D31. One visual system, the sign-in page is its reference
 - **User feedback:** the sign-in page with the orange key "looks perfect"; the admin pages drifted from it.
