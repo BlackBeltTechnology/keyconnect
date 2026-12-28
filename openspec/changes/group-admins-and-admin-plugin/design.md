@@ -719,6 +719,18 @@ covers group admin; admin-plugin "Roles and ask-only groups as tag rows").
 pre-call hook (headers would need plaintext secrets in redis-kc and could reach the wrong host); free-form
 `litellm_params` JSON (no way to keep the guarantees above); paging the table (hides the item a search finds).
 
+### D29. Admin sign-in failure alert reads Keycloak's stored events
+- **Problem (gate run 2026-12-28):** `keyconnect-owns-membership` removed `/internal/keycloak-events`, the only caller
+  of `alerts.login_error`. The `gate_login_errors` alert can no longer fire, while web-security "Operator alerts go to a
+  configurable webhook" still requires it.
+- **Decision (user):** restore the alert; the requirement stays as it is.
+- **Proposed source:** the realm already stores `LOGIN_ERROR` events (`eventsEnabled`, `enabledEventTypes`, 30 days).
+  The alert tick reads new `kc-gate` ones through Keycloak's admin API and passes them to `login_error` by event time.
+  To settle in task 11.1: which service account reads them (least privilege: event read only), that an event is counted
+  once across api replicas, and that Keycloak being down delays the alert without failing the tick.
+- **Alternative:** a signed push listener as before. Not preferred: it brings back the SPI jar the membership change
+  removed.
+
 ## Open Questions
 - **Our own admin agent (later, separate change; admins only).** KeyConnect would expose its admin operations (route
   explainer, account pool, rules, audit) as MCP tools on keyconnect-api, and embed the pi-agent-dashboard chat

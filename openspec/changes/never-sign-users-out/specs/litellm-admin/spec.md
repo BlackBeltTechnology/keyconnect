@@ -1,11 +1,15 @@
 ## MODIFIED Requirements
 
 ### Requirement: Admin delete detection
-KeyConnect SHALL detect a deployment deleted outside KeyConnect by comparing its desired-state record and its own write log with LiteLLM: a deployment missing after a successful KeyConnect write is treated as an admin disable, never as a disconnect. Reconcile SHALL recreate the deployment, mark the account paused by an admin (as "Admin disable detection" does, audited `account.admin_delete_paused`) and keep its stored login alive; only the owner, a group admin or a realm admin disconnects it in KeyConnect. When more than 20% of KeyConnect deployments vanish at once (a restore or crash), reconcile SHALL recreate them unchanged and raise an operator alert instead of pausing them.
+KeyConnect SHALL detect a deployment deleted outside KeyConnect by comparing its desired-state record and its own write log with LiteLLM: a deployment missing after a successful KeyConnect write is treated as an admin disable, never as a disconnect. Reconcile SHALL recreate the deployment, mark the account paused by an admin (as "Admin disable detection" does, audited `account.admin_delete_paused`) and keep its stored login alive; only the owner, a group admin or a realm admin disconnects it in KeyConnect. When at least 2 and more than 20% of KeyConnect deployments vanish at once (a restore or crash), reconcile SHALL recreate them unchanged and raise an operator alert instead of pausing them.
 
 #### Scenario: One deployment missing
 - **WHEN** 1 of 10 KeyConnect deployments is missing after KeyConnect's last successful write to it
 - **THEN** reconcile recreates it, the account shows "Paused by an admin", and its stored tokens are kept and refreshed
+
+#### Scenario: The only deployment is missing
+- **WHEN** an install has 1 KeyConnect deployment and an admin deletes it in LiteLLM
+- **THEN** reconcile recreates it, the account shows "Paused by an admin", and no mass-disappearance alert is raised
 
 #### Scenario: Mass disappearance
 - **WHEN** 3 of 10 KeyConnect deployments vanish between two reconciles
