@@ -1,10 +1,12 @@
 // Tiny app kit for the mocks: one render function, event delegation by data-action, overlays, toasts, theme.
 import { toString, html } from "./lib/html.js";
 import { applyStyles } from "./lib/dom.js";
+import { morphChildren } from "./lib/morph.js";
 import { icon, button } from "./components/ui.js";
 
 let view = () => "";
 let overlay = null;
+let shown = null; // the overlay now in the page
 const handlers = {};
 
 export function mount(fn, actions) {
@@ -36,32 +38,58 @@ export function mount(fn, actions) {
 // (scroll-padding in mock.css).
 const savebarSpace = () => document.documentElement.style.setProperty("--savebar-h", `${document.querySelector(".savebar")?.offsetHeight ?? 0}px`);
 
+const focusKey = (el) => el ? `${el.id}|${el.dataset.action || el.dataset.change || ""}|${el.dataset.id || ""}|${el.dataset.g || ""}|${el.dataset.role || ""}` : "";
+
+/** Updates `root` in place to the new markup: unchanged nodes stay, so nothing flashes and scroll is kept. */
+function patch(root, markup) {
+  const focused = root.contains(document.activeElement) ? document.activeElement : null;
+  const key = focusKey(focused);
+  const tpl = document.createElement("template");
+  tpl.innerHTML = toString(markup);
+  morphChildren(root, tpl.content);
+  // Fields show the rendered state, not what was typed or clicked since the last render.
+  root.querySelectorAll("input").forEach((el) => {
+    const value = el.getAttribute("value") ?? (/^(checkbox|radio)$/.test(el.type) ? "on" : "");
+    if (el.value !== value) el.value = value;
+    el.checked = el.hasAttribute("checked");
+  });
+  root.querySelectorAll("select").forEach((el) => { el.selectedIndex = Math.max(0, [...el.options].findIndex((o) => o.hasAttribute("selected"))); });
+  applyStyles(root);
+  // Nodes are matched by position: never leave the focus on a node that has become another control.
+  if (focused && focusKey(focused) !== key) focused.blur();
+}
+
+/** The field in use never sits under the floating Unsaved changes bar. */
+function clearOfSavebar(el) {
+  const bar = document.querySelector(".savebar");
+  if (bar && el.getBoundingClientRect().bottom > bar.getBoundingClientRect().top) el.scrollIntoView({ block: "center" });
+}
+
 export function render() {
   const app = document.getElementById("app");
   const focusId = document.activeElement?.id;
-  const top = document.getElementById("main")?.scrollTop || 0; // the page keeps its place (the tab handler goes to the top itself)
-  app.innerHTML = toString(view());
-  const main = document.getElementById("main"); if (main) main.scrollTop = top;
-  applyStyles(app);
+  patch(app, view());
   const root = document.getElementById("overlay-root");
-  root.innerHTML = overlay ? toString(overlay()) : "";
-  applyStyles(root);
+  if (overlay && overlay === shown) patch(root, overlay());
+  else { root.innerHTML = overlay ? toString(overlay()) : ""; applyStyles(root); }
+  shown = overlay;
   savebarSpace();
-  if (focusId) document.getElementById(focusId)?.focus(); // scrolls only when the field would be hidden (Unsaved changes bar)
+  const field = focusId && document.getElementById(focusId);
+  if (field) { field.focus(); clearOfSavebar(field); }
 }
 
 /** Re-render the open overlay in place: no open animation, scroll and focus kept (edits inside a drawer). */
-const focusKey = (el) => el ? `${el.id}|${el.dataset.action || el.dataset.change || ""}|${el.dataset.id || ""}|${el.dataset.g || ""}|${el.dataset.role || ""}` : "";
 export function refreshOverlay(fn) {
   const root = document.getElementById("overlay-root");
   const top = root.querySelector(".drawer-body, .modal-body")?.scrollTop || 0;
   const key = root.contains(document.activeElement) ? focusKey(document.activeElement) : "";
   const caret = key ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : []; // typing keeps its place
-  overlay = fn; root.classList.add("no-anim"); root.innerHTML = toString(overlay()); applyStyles(root);
+  overlay = shown = fn; root.classList.add("no-anim"); patch(root, overlay());
   const body = root.querySelector(".drawer-body, .modal-body"); if (body) body.scrollTop = top;
   savebarSpace();
   const to = key && ([...root.querySelectorAll("button, select, input")].find((e) => focusKey(e) === key) || root.querySelector("[role=dialog]"));
   to?.focus();
+  if (to) clearOfSavebar(to);
   if (to && caret[0] != null && to.setSelectionRange) to.setSelectionRange(caret[0], caret[1]);
 }
 
