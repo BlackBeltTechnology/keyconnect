@@ -59,7 +59,7 @@ the realm admin who connected it SHALL NOT stop it.
 
 #### Scenario: Provider ends the sign-in
 - **WHEN** the provider refuses to renew "Company ChatGPT"
-- **THEN** no request goes to it, every realm admin is notified, and Accounts and providers shows "Company ChatGPT needs a new sign-in" with "Sign in again"
+- **THEN** no request goes to it, every realm admin is notified, a notification "Company ChatGPT is signed out" with "Sign in again" shows on every plugin page, and its row and the sidebar show the error until it is fixed, also after the notification is dismissed
 
 #### Scenario: Another realm admin signs in again
 - **WHEN** a realm admin other than the one who connected it signs in again

@@ -20,6 +20,7 @@ const S = {
   auth: { state: window.parent === window ? "standalone" : "waiting" },
   pool: { group: "all", provider: "all", status: "all" },
   grp: { sel: "platform", draft: null },
+  noticeGone: new Set(), // notifications put away (D30)
   caps: {}, // per shared account: draft caps while unsaved (8.2a mock)
   audit: { group: "all", source: "all", q: "", when: "all", outcome: "all" },
 };
@@ -60,9 +61,21 @@ const ident = () => {
 };
 
 // ---------------------------------------------------------------- shell
+/** Shared sign-ins the provider ended (design D30): a notification on every page until one is fixed or put away; the red
+ *  count in the sidebar and the red row on Accounts and providers stay until it is signed in again. */
+const isExpired = (a) => a.shared && a.status === "refresh_failing";
+const againBtn = (a, variant = "") => button({ label: "Sign in again", size: "sm", variant, action: "sharedRelogin", attrs: `data-id="${a.id}" aria-label="Sign in again to ${a.name}"` });
+function notices() {
+  const open = ACCOUNTS.filter((a) => isExpired(a) && !S.noticeGone.has(a.id));
+  return open.length ? html`<aside class="notices" aria-label="Notifications">${open.map((a) => html`<div class="notice" role="alert">
+    <span class="notice-ic">${icon("alert-circle")}</span>
+    <div class="grow"><b>${a.name} is signed out</b><p>Groups can't use it until you sign in again.</p>
+      <div class="row">${againBtn(a, "primary")}${a.id && S.tab !== "pool" ? button({ label: "Show account", size: "sm", variant: "ghost", action: "noticeShow", attrs: `data-id="${a.id}"` }) : ""}</div></div>
+    ${button({ icon: "x", variant: "ghost", size: "sm", title: `Dismiss: ${a.name}`, action: "noticeClose", attrs: `data-id="${a.id}"` })}</div>`)}</aside>` : "";
+}
 // LiteLLM draws the top bar (workspace switcher, account, theme); the plugin draws only its sidebar and page.
 const navItem = ([id, label, ic]) => id
-  ? html`<button class="nav-link" data-action="tab" data-value="${id}" aria-current="${S.tab === id ? "page" : "false"}">${icon(ic, "icon-sm")}${label}</button>`
+  ? html`<button class="nav-link" data-action="tab" data-value="${id}" aria-current="${S.tab === id ? "page" : "false"}">${icon(ic, "icon-sm")}${label}${id === "pool" && ACCOUNTS.some(isExpired) ? html`<span class="nav-count" title="Signed out">${ACCOUNTS.filter(isExpired).length}<span class="sr-only"> signed out</span></span>` : ""}</button>`
   : html`<span class="nav-link is-later" aria-disabled="true" title="Planned after this change">${icon(ic, "icon-sm")}${label}<span class="later">later</span></span>`;
 const view = () => html`<div class="pl-shell">
   <nav class="pl-nav" aria-label="KeyConnect">
@@ -71,17 +84,18 @@ const view = () => html`<div class="pl-shell">
     <div class="sidebar-foot">${ident()}</div>
   </nav>
   <main class="pl-body" id="main">${{ groups: groupsPage, models: modelsPage, people: peoplePage, keys: keysPage, pool: poolPage, requests: requestsPage, health: healthPage, audit: auditPage }[S.tab]()}</main>
+  ${notices()}
 </div>`;
 
 // ---------------------------------------------------------------- 2. account pool
 /** One meter per account: the window that runs out first for the group (the owner's limit marked). */
 function tightestCell(a) {
   if (a.plan === "rate_limited") return html`<span class="muted text-xs">${a.slots - a.inflight} of ${a.slots} parallel requests free</span>`;
-  if (a.plan === "metered") return html`<div class="cell-main"><span class="tnum">$${a.price.in.toFixed(2)} in · $${a.price.out.toFixed(2)} out <span class="muted">per 1M tokens</span></span><small>$${a.spent7d.toFixed(2)} of $${a.budget} spent this week</small></div>`;
+  if (a.plan === "metered") return html`<div class="cell-main">${a.price ? html`<span class="tnum">$${a.price.in.toFixed(2)} in · $${a.price.out.toFixed(2)} out <span class="muted">per 1M tokens</span></span>` : html`<span class="muted">Price from the price list</span>`}<small>$${a.spent7d.toFixed(2)} of $${a.budget} spent this week</small></div>`;
   const w = a.windows.reduce((m, x) => (x.used > m.used ? x : m), a.windows[0]);
-  const tone = w.used >= a.limit ? "danger" : "";
-  return html`<div class="win" title="${w.name} window: ${w.used}% used, resets in ${duration(w.resetIn)}. The mark is where others must stop (${a.limit}%)."><span>${w.name}</span>
-    <span class="track"><span class="fill ${tone}" data-w="${w.used}"></span><span class="lim" data-left="${a.limit}"></span></span>
+  const tone = a.limit != null && w.used >= a.limit ? "danger" : "";
+  return html`<div class="win" title="${w.name} window: ${w.used}% used, resets in ${duration(w.resetIn)}.${a.limit == null ? "" : ` The mark is where others must stop (${a.limit}%).`}"><span>${w.name}</span>
+    <span class="track"><span class="fill ${tone}" data-w="${w.used}"></span>${a.limit == null ? "" : html`<span class="lim" data-left="${a.limit}"></span>`}</span>
     <span class="tnum nowrap">${w.used}%${tone ? html` <b class="text-danger">over the share</b>` : ""}<span class="faint"> · resets ${duration(w.resetIn)}</span></span></div>`;
 }
 function poolPage() {
@@ -93,15 +107,12 @@ function poolPage() {
   const opt = (id, label, cur, opts) => field({ id, label, control: html`<select class="select" id="${id}" data-change="poolFilter" data-key="${id.slice(2)}">${opts.map(([v, l]) => html`<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`)}</select>` });
   const cols = [
     { label: "Account", render: (a) => html`<button class="link-cell" data-row-main data-action="poolDetail" data-id="${a.id}" title="Details of ${a.name}"><span>${a.name}</span><small>${a.shared ? html`Shared with all groups · ${isLogin(a) ? `managed by ${person(a.managedBy).name}` : `key ends ${a.keyEnd}`}` : a.groupAccount ? whose(a) : `${person(a.owner).name} · ${a.group} · ${a.tier}`}</small></button>` },
-    { label: "Status", render: accountStatus },
-    { label: "Quota, or price per token", render: tightestCell },
-    { label: "Others may use", align: "right", render: (a) => (a.shared ? html`<span class="muted text-sm">each group up to its cap</span>` : a.limit == null ? html`<span class="muted">all, when shared</span>` : html`<span class="tnum">${a.plan === "metered" ? `$${(a.budget * a.limit) / 100}` : `${a.limit}%`}</span>`) },
+    { label: "Status", render: (a) => (isExpired(a) ? badge("Signed out", "danger", "alert-circle") : accountStatus(a)) },
+    { label: "Quota, or price per token", render: (a) => (isExpired(a) ? againBtn(a) : tightestCell(a)) },
+    { label: "Others may use", align: "right", render: (a) => (a.shared ? html`<span class="muted text-sm">each group's cap</span>` : a.limit == null ? html`<span class="muted">all, when shared</span>` : html`<span class="tnum">${a.plan === "metered" ? `$${(a.budget * a.limit) / 100}` : `${a.limit}%`}</span>`) },
   ];
-  const expired = ACCOUNTS.filter((a) => a.shared && a.status === "refresh_failing");
   return html`<div class="page-head"><div><h1>Accounts and providers</h1><p>Every connected account, grouped by provider, with how full it is or what it costs. Pause one account or a whole provider for everyone. Keys, passwords and provider emails are never shown.</p></div>
     ${button({ label: "Add shared provider", icon: "plus", variant: "primary", action: "sharedAdd" })}</div>
-  ${expired.map((a) => html`<div class="mb-4">${alert({ tone: "warn", title: `${a.name} needs a new sign-in`, body: `${PROVIDERS[a.provider].name} ended the sign-in at ${a.failingSince}. No group can use it until a realm admin signs in again.`,
-    actions: button({ label: "Sign in again", size: "sm", action: "sharedRelogin", attrs: `data-id="${a.id}"` }) })}</div>`)}
   <div class="toolbar-row">
     ${opt("f-group", "Group", f.group, [["all", "All groups"], ...GROUPS.map((g) => [g.name, g.name])])}
     ${opt("f-provider", "Provider", f.provider, [["all", "All providers"], ...Object.entries(PROVIDERS).map(([k, v]) => [k, v.name])])}
@@ -123,8 +134,8 @@ function poolPage() {
 
 const isLogin = (a) => a.plan !== "metered";
 /** A shared sign-in (design D30): KeyConnect renews it; when that fails, a realm admin signs in again. */
-const sharedLoginBody = (a) => html`${a.status === "refresh_failing" ? alert({ tone: "warn", title: "Sign in again", body: `${PROVIDERS[a.provider].name} ended the sign-in at ${a.failingSince}. No group can use it until a realm admin signs in again.` }) : ""}
-  ${kv([["Status", accountStatus(a)], ["Managed by", `${person(a.managedBy).name}; any realm admin can sign in again`], ["Sign-in", a.status === "refresh_failing" ? `last renewed ${a.renewed}` : `renews by itself, last ${a.renewed}`], ["Tried", "after own accounts and the group's spare tokens"]])}
+const sharedLoginBody = (a) => html`${a.status === "refresh_failing" ? alert({ tone: "danger", title: "Signed out", body: `${PROVIDERS[a.provider].name} ended the sign-in at ${a.failingSince}. No group can use it until a realm admin signs in again.` }) : ""}
+  ${kv([["Status", isExpired(a) ? badge("Signed out", "danger", "alert-circle") : accountStatus(a)], ["Managed by", `${person(a.managedBy).name}; any realm admin can sign in again`], ["Sign-in", a.status === "refresh_failing" ? `last renewed ${a.renewed}` : `renews by itself, last ${a.renewed}`], ["Tried", "after own accounts and the group's spare tokens"]])}
   <h3 class="text-sm">Limit windows</h3>${windowsCell(a)}
   ${capEditor(a)}`;
 const sharedBody = (a) => isLogin(a) ? sharedLoginBody(a) : html`${kv([["Status", accountStatus(a)], ["Key", `ends ${a.keyEnd}, stored encrypted`], ["Price", a.price ? `$${a.price.in.toFixed(2)} in, $${a.price.out.toFixed(2)} out per 1M tokens` : "from the price list"], ["Weekly budget", `$${a.budget}, $${a.spent7d.toFixed(2)} spent`], ["Tried", "after own accounts and the group's spare tokens"]])}
@@ -188,10 +199,10 @@ const detailDrawer = (a) => () => a.groupAccount ? groupDrawer(a) : drawer({ tit
 // panel keeps the summary line and flags accounts that need attention, so nothing urgent hides behind the fold.
 const provPanel = (p, body, accts) => {
   const h = providerHead(p), open = !S.provClosed.has(p), id = `prov-${p}`;
-  const attention = accts.filter((a) => a.status !== "active").length;
+  const attention = accts.filter((a) => a.status !== "active" && !isExpired(a)).length, out = accts.filter(isExpired);
   return html`<section class="panel prov-panel" aria-labelledby="${id}-h">
     <header class="panel-head prov-head"><h3 id="${id}-h"><button class="prov-toggle" data-action="provToggle" data-id="${p}" aria-expanded="${String(open)}" aria-controls="${id}-body">${icon("chevron-right", "icon-sm prov-chev")}<span>${h.title}</span></button></h3>
-      <div class="panel-sub">${h.sub}${!open && attention ? html` · <b class="text-warn">${attention} need${attention === 1 ? "s" : ""} attention</b>` : ""}</div>
+      <div class="panel-sub">${h.sub}${!open && attention ? html` · <b class="text-warn">${attention} need${attention === 1 ? "s" : ""} attention</b>` : ""}${!open && out.length ? html` · <b class="text-danger">${out.map((a) => a.name).join(", ")} signed out</b>` : ""}</div>
       <div class="row prov-actions">${h.actions}</div></header>
     <div class="panel-body flush" id="${id}-body" ${open ? "" : "hidden"}>${body}</div></section>`;
 };
@@ -390,6 +401,8 @@ mount(view, {
   ...pageActions,
   ...adminActions,
   ...sharedActions,
+  noticeClose: (el) => { S.noticeGone.add(el.dataset.id); render(); },
+  noticeShow: (el) => { const a = acct(el); S.tab = "pool"; S.provClosed.delete(a.provider); render(); openOverlay(detailDrawer(a)); },
   ...modelActions,
 });
 

@@ -12,9 +12,9 @@ export const windowsCell = (a) => {
   if (a.plan === "rate_limited") return html`<span class="muted text-xs">No time window: ${a.slots - a.inflight} of ${a.slots} requests can run at once</span>`;
   if (a.plan === "metered") return html`<span class="muted text-xs">Pay per token: $${a.spent7d.toFixed(2)} of $${a.budget} spent this week</span>`;
   return html`<div class="wins">${a.windows.map((w) => {
-    const tone = w.used >= a.limit ? "danger" : "";
-    return html`<div class="win" title="${w.name} window: ${w.used}% used, resets in ${duration(w.resetIn)}. The mark is where others must stop (${a.limit}%)."><span>${w.name}</span>
-      <span class="track"><span class="fill ${tone}" data-w="${w.used}"></span><span class="lim" data-left="${a.limit}"></span></span>
+    const tone = a.limit != null && w.used >= a.limit ? "danger" : "";
+    return html`<div class="win" title="${w.name} window: ${w.used}% used, resets in ${duration(w.resetIn)}.${a.limit == null ? "" : ` The mark is where others must stop (${a.limit}%).`}"><span>${w.name}</span>
+      <span class="track"><span class="fill ${tone}" data-w="${w.used}"></span>${a.limit == null ? "" : html`<span class="lim" data-left="${a.limit}"></span>`}</span>
       <span class="tnum nowrap">${w.used}%<span class="faint"> · resets ${duration(w.resetIn)}</span></span></div>`;
   })}</div>`;
 };
