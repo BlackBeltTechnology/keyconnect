@@ -172,6 +172,10 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
   (suspected: shared admin seats and test clock) run serially, apart from the parallel L3; find the cause for
   `web.spec.ts:69`, `websec.spec.ts:137`, `people.spec.ts:28` and `test_ignorable_log.py` (suspected: load). Verify:
   the full web L3 is green twice in a row on slot 1.
+- [ ] 11.6 Found by the rerun: with several api replicas a failed deployment delete was retried by two of them within
+  10 ms, which skipped the 30 s doubling wait (subscription-accounts "Disconnect an account"). The retry re-checks under
+  the row lock that it is still due. Test first: L1 `test_replicas_that_see_the_same_due_delete_try_it_once`. Verify:
+  `test_accounts_disconnect.py::test_6_51_delete_retries_back_off_ties_end_at_once` passes with three api replicas.
 - [ ] 11.5 L3 on a slot other than 0 uses that slot: `ops/test-stack.sh env N` does not set `KC_BASE_URL`, so
   `playwright.config.ts` falls back to port 8480. Verify: after `eval "$(ops/test-stack.sh env 1)"` the web L3 opens
   port 8490 with no other setting.

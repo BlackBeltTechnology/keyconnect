@@ -47,13 +47,16 @@ async def disconnect(deps: Deps, user_id: "str | scope.Actor", account_id: uuid.
     await _delete(deps, account_id)
 
 
-async def _delete(deps: Deps, account_id: uuid.UUID) -> bool:
-    """One `/model/delete` attempt; on success the credentials go, else the next attempt is scheduled."""
+async def _delete(deps: Deps, account_id: uuid.UUID, *, retry: bool = False) -> bool:
+    """One `/model/delete` attempt; on success the credentials go, else the next attempt is scheduled. A `retry` that
+    another api replica made while this one waited for the row is not made again."""
     async with deps.sessions() as s, s.begin():
         a = await s.get(Account, account_id)
         cred = await s.get(AccountCredential, account_id, with_for_update=True)
         if a is None or cred is None:
             return True
+        if retry and cred.next_refresh_at is not None and cred.next_refresh_at > deps.now_dt():
+            return False
         try:
             if a.deployment_id:
                 await deployments.delete(s, deps.litellm, a.deployment_id)
@@ -84,5 +87,5 @@ async def retry_due(deps: Deps) -> int:
         )
         due = list((await s.execute(q)).scalars())
     for aid in due:
-        await _delete(deps, aid)
+        await _delete(deps, aid, retry=True)
     return len(due)
