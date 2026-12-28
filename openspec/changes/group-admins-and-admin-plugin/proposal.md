@@ -49,7 +49,7 @@ unused while accounts with days left get drained.
   groups and roles; suspend and restore people (membership capability of the prerequisite change).
 - **Providers shared with all groups.** A realm admin can connect a pay-per-token key (for example a company DeepSeek
   key) for every group. It is tried after a member's own accounts and the group's spare tokens, with a per-group cap.
-  Subscription logins cannot be shared with all groups (provider terms).
+  A sign-in can be shared too, after the admin confirms the terms warning (D30).
 - **Simple sign-in, admins checked once a month.** One check signs anyone in: a passkey (Touch ID, Windows Hello, the
   OS passkey system or a password manager such as KeePassXC) or a password. Members never get a second check or a code.
   Admins confirm a second check (an authenticator code or a passkey) once per 30 days, set by the deploy setting
@@ -67,7 +67,7 @@ unused while accounts with days left get drained.
 - **Group accounts (proposed):** a group admin connects provider accounts (API key or subscription login) for their
   own group, a realm admin for any group; the group can use them up to 100% through its spare tokens, and every admin
   of the group gets the re-login notifications and can sign them in again. Subscription logins need a confirmed
-  provider-terms warning. The company-wide shared provider stays API-key only.
+  provider-terms warning. Only realm admins share a sign-in with all groups (D30).
 - **Security review** of these additions (`review/security-v3.md`): token hashing, atomic link use, no return URLs,
   safe health diagnostics, text-only rendering, origin-checked plugin messages; CodeQL added to CI.
 - **LiteLLM's built-in Chat is switched off and Aria cannot write KeyConnect data** (Moyai is left unused), and the admin gate refuses writes to KeyConnect-owned

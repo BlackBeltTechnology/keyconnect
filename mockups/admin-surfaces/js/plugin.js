@@ -13,6 +13,7 @@ import { keysPage, pageActions } from "./plugin-pages.js";
 import { INVITE_LINKS, REALM_INVITE_MAX_DAYS } from "./plugin-data.js";
 import { modelsPage, modelActions } from "./plugin-models.js";
 import { peoplePage, requestsPage, healthPage, adminActions, providerHead } from "./plugin-admin.js";
+import { sharedActions } from "./plugin-shared.js";
 
 const S = {
   tab: "groups", provClosed: new Set(Object.keys(PROVIDERS)),
@@ -91,13 +92,16 @@ function poolPage() {
   const provs = Object.keys(PROVIDERS).filter((p) => rows.some((a) => a.provider === p));
   const opt = (id, label, cur, opts) => field({ id, label, control: html`<select class="select" id="${id}" data-change="poolFilter" data-key="${id.slice(2)}">${opts.map(([v, l]) => html`<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`)}</select>` });
   const cols = [
-    { label: "Account", render: (a) => html`<button class="link-cell" data-row-main data-action="poolDetail" data-id="${a.id}" title="Details of ${a.name}"><span>${a.name}</span><small>${a.shared ? html`Shared with all groups · key ends ${a.keyEnd}` : a.groupAccount ? whose(a) : `${person(a.owner).name} · ${a.group} · ${a.tier}`}</small></button>` },
+    { label: "Account", render: (a) => html`<button class="link-cell" data-row-main data-action="poolDetail" data-id="${a.id}" title="Details of ${a.name}"><span>${a.name}</span><small>${a.shared ? html`Shared with all groups · ${isLogin(a) ? `managed by ${person(a.managedBy).name}` : `key ends ${a.keyEnd}`}` : a.groupAccount ? whose(a) : `${person(a.owner).name} · ${a.group} · ${a.tier}`}</small></button>` },
     { label: "Status", render: accountStatus },
     { label: "Quota, or price per token", render: tightestCell },
     { label: "Others may use", align: "right", render: (a) => (a.shared ? html`<span class="muted text-sm">each group up to its cap</span>` : a.limit == null ? html`<span class="muted">all, when shared</span>` : html`<span class="tnum">${a.plan === "metered" ? `$${(a.budget * a.limit) / 100}` : `${a.limit}%`}</span>`) },
   ];
+  const expired = ACCOUNTS.filter((a) => a.shared && a.status === "refresh_failing");
   return html`<div class="page-head"><div><h1>Accounts and providers</h1><p>Every connected account, grouped by provider, with how full it is or what it costs. Pause one account or a whole provider for everyone. Keys, passwords and provider emails are never shown.</p></div>
     ${button({ label: "Add shared provider", icon: "plus", variant: "primary", action: "sharedAdd" })}</div>
+  ${expired.map((a) => html`<div class="mb-4">${alert({ tone: "warn", title: `${a.name} needs a new sign-in`, body: `${PROVIDERS[a.provider].name} ended the sign-in at ${a.failingSince}. No group can use it until a realm admin signs in again.`,
+    actions: button({ label: "Sign in again", size: "sm", action: "sharedRelogin", attrs: `data-id="${a.id}"` }) })}</div>`)}
   <div class="toolbar-row">
     ${opt("f-group", "Group", f.group, [["all", "All groups"], ...GROUPS.map((g) => [g.name, g.name])])}
     ${opt("f-provider", "Provider", f.provider, [["all", "All providers"], ...Object.entries(PROVIDERS).map(([k, v]) => [k, v.name])])}
@@ -117,36 +121,45 @@ function poolPage() {
   ], rows: gifts }) : emptyState({ icon: "share", title: "No gifts", body: "Nobody is giving tokens right now." }) })}</div>`;
 }
 
-const sharedBody = (a) => html`${kv([["Status", accountStatus(a)], ["Key", `ends ${a.keyEnd}, stored encrypted`], ["Price", `$${a.price.in.toFixed(2)} in, $${a.price.out.toFixed(2)} out per 1M tokens`], ["Weekly budget", `$${a.budget}, $${a.spent7d.toFixed(2)} spent`], ["Tried", "after own accounts and the group's spare tokens"]])}
+const isLogin = (a) => a.plan !== "metered";
+/** A shared sign-in (design D30): KeyConnect renews it; when that fails, a realm admin signs in again. */
+const sharedLoginBody = (a) => html`${a.status === "refresh_failing" ? alert({ tone: "warn", title: "Sign in again", body: `${PROVIDERS[a.provider].name} ended the sign-in at ${a.failingSince}. No group can use it until a realm admin signs in again.` }) : ""}
+  ${kv([["Status", accountStatus(a)], ["Managed by", `${person(a.managedBy).name}; any realm admin can sign in again`], ["Sign-in", a.status === "refresh_failing" ? `last renewed ${a.renewed}` : `renews by itself, last ${a.renewed}`], ["Tried", "after own accounts and the group's spare tokens"]])}
+  <h3 class="text-sm">Limit windows</h3>${windowsCell(a)}
+  ${capEditor(a)}`;
+const sharedBody = (a) => isLogin(a) ? sharedLoginBody(a) : html`${kv([["Status", accountStatus(a)], ["Key", `ends ${a.keyEnd}, stored encrypted`], ["Price", a.price ? `$${a.price.in.toFixed(2)} in, $${a.price.out.toFixed(2)} out per 1M tokens` : "from the price list"], ["Weekly budget", `$${a.budget}, $${a.spent7d.toFixed(2)} spent`], ["Tried", "after own accounts and the group's spare tokens"]])}
   ${capEditor(a)}`;
 // Per-group cap editor (task 8.2a, design D18): mocked for the user's approval, built in a later change. A cap is a share
 // of the weekly budget; none saved = the even split. A cap can't go below what the group spent this week.
 const money = (v) => `$${Number.isInteger(+v.toFixed(2)) ? v.toFixed(0) : v.toFixed(2)}`;
+/** What a cap is a share of: the weekly budget in dollars, or the plan's weekly limit in percent (a sign-in). */
+const amount = (a, pct) => (isLogin(a) ? "" : `${money((a.budget * pct) / 100)} a week`);
+const spent = (a, g) => (isLogin(a) ? `${a.groupSpent[g] || 0}%` : money(a.groupSpent[g] || 0));
 const evenCaps = () => Object.fromEntries(GROUPS.map((g) => [g.name, String(Math.floor(10000 / GROUPS.length) / 100)]));
 const savedCaps = (a) => (a.groupCap ? Object.fromEntries(Object.entries(a.groupCap).map(([g, v]) => [g, String(v)])) : evenCaps());
 const capDraft = (a) => S.caps[a.id] || savedCaps(a);
-const capMin = (a, g) => Math.ceil(((a.groupSpent[g] || 0) / a.budget) * 100);
+const capMin = (a, g) => Math.ceil(((a.groupSpent[g] || 0) / (isLogin(a) ? 100 : a.budget)) * 100);
 const capErr = (a, g, v) => {
   const n = Number(v), min = capMin(a, g);
   if (v === "" || !Number.isFinite(n) || n < 0 || n > 100) return "Enter a percent from 0 to 100.";
-  return n < min ? `${g} has spent ${money(a.groupSpent[g])} this week, so its cap can't go below ${min}% (${money((a.budget * min) / 100)}).` : "";
+  return n < min ? `${g} has ${isLogin(a) ? "used" : "spent"} ${spent(a, g)} this week, so its cap can't go below ${min}%${isLogin(a) ? "" : ` (${money((a.budget * min) / 100)})`}.` : "";
 };
 const sameCaps = (x, y) => Object.keys(x).every((g) => Number(x[g]) === Number(y[g]));
 function capEditor(a) {
   const d = capDraft(a), even = evenCaps(), isEven = sameCaps(d, even), dirty = !sameCaps(d, savedCaps(a));
   const errs = Object.fromEntries(Object.keys(d).map((g) => [g, capErr(a, g, d[g])]));
   const capCell = (g) => html`<div class="cap-cell"><span class="row cap-in"><input class="input tnum cap-input" id="cap-${g}" type="text" inputmode="decimal" autocomplete="off" value="${d[g]}"
-      aria-label="${g}'s weekly cap, percent of the budget" data-input="capInput" data-id="${a.id}" data-g="${g}" ${errs[g] ? html`aria-invalid="true" aria-describedby="cap-${g}-err"` : ""}><span class="muted">%</span>
-      <span class="muted text-sm tnum">${errs[g] ? "" : `${money((a.budget * Number(d[g])) / 100)} a week`}</span></span>
+      aria-label="${g}'s weekly cap, percent of the ${isLogin(a) ? "limit" : "budget"}" data-input="capInput" data-id="${a.id}" data-g="${g}" ${errs[g] ? html`aria-invalid="true" aria-describedby="cap-${g}-err"` : ""}><span class="muted">%</span>
+      <span class="muted text-sm tnum">${errs[g] ? "" : amount(a, Number(d[g]))}</span></span>
     ${errs[g] ? html`<span class="error-text" id="cap-${g}-err">${icon("alert-circle", "icon-sm")}${errs[g]}</span>` : ""}</div>`;
   return html`<section class="stack" aria-labelledby="h-caps"><h3 id="h-caps" class="text-sm">Each group's cap this week</h3>
-    <div class="cap-head"><p class="muted text-sm">${isEven ? `Even split: each group may use ${even[GROUPS[0].name]}% (${money((a.budget * Number(even[GROUPS[0].name])) / 100)}) a week.` : "Custom caps. Each is a share of the weekly budget."}
-      Caps may add up to more than 100%; all groups together still stop at ${money(a.budget)} a week.</p>
+    <div class="cap-head"><p class="muted text-sm">${isEven ? `Even split: each group may use ${even[GROUPS[0].name]}% ${isLogin(a) ? "of the weekly limit." : `(${money((a.budget * Number(even[GROUPS[0].name])) / 100)}) a week.`}` : `Custom caps. Each is a share of the weekly ${isLogin(a) ? "limit" : "budget"}.`}
+      Caps may add up to more than 100%; all groups together still stop at ${isLogin(a) ? "the plan's own limit" : `${money(a.budget)} a week`}.</p>
       ${isEven ? "" : button({ label: "Reset to even split", title: "Every group gets the same share again", size: "sm", variant: "ghost", action: "capEven", attrs: `data-id="${a.id}"` })}</div>
     ${table({ caption: "Group caps", columns: [
       { label: "Group", render: (g) => g },
       { label: "Cap a week", render: capCell },
-      { label: "Spent this week", align: "right", render: (g) => html`<span class="tnum">${money(a.groupSpent[g] || 0)}</span>` },
+      { label: isLogin(a) ? "Used this week" : "Spent this week", align: "right", render: (g) => html`<span class="tnum">${spent(a, g)}</span>` },
     ], rows: Object.keys(d) })}
     ${dirty ? html`<div class="savebar" role="region" aria-label="Unsaved changes"><span class="dirty">${icon("alert-circle", "icon-sm")}Unsaved changes to the group caps</span>
       <div class="row">${button({ label: "Discard", variant: "ghost", action: "capDiscard", attrs: `data-id="${a.id}"` })}${button({ label: "Save", variant: "primary", action: "capSave", disabled: Object.values(errs).some(Boolean), attrs: `data-id="${a.id}"` })}</div></div>` : ""}
@@ -169,7 +182,7 @@ const detailDrawer = (a) => () => a.groupAccount ? groupDrawer(a) : drawer({ tit
   <h3 class="text-sm">Limit windows</h3>${windowsCell(a)}
   <h3 class="text-sm">Gifts</h3>${a.gifts.length ? a.gifts.map((g) => html`<div class="text-sm">${person(g.to).name} · ${g.pct}% every ${g.every} · ${g.used}% used · approved ${g.approved}</div>`) : html`<p class="muted text-sm">No gifts.</p>`}
   <h3 class="text-sm">Cooldowns and refusals</h3>${a.status === "refresh_failing" ? alert({ tone: "warn", body: `Token refresh failing since ${a.failingSince}. Closed to others; Priya keeps being retried.` }) : html`<p class="muted text-sm">None.</p>`}`,
-  foot: pauseBtn(a) });
+  foot: a.shared && isLogin(a) ? html`${a.status === "refresh_failing" ? button({ label: "Sign in again", variant: "primary", action: "sharedRelogin", attrs: `data-id="${a.id}"` }) : ""}${pauseBtn(a)}` : pauseBtn(a) });
 
 // One collapsible panel per provider. The header button toggles; Pause/Resume stays a separate button. A collapsed
 // panel keeps the summary line and flags accounts that need attention, so nothing urgent hides behind the fold.
@@ -376,6 +389,7 @@ mount(view, {
   auditQ: (el) => { S.audit.q = el.value; render(); },
   ...pageActions,
   ...adminActions,
+  ...sharedActions,
   ...modelActions,
 });
 

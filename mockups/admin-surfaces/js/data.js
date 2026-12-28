@@ -86,6 +86,12 @@ export const ACCOUNTS = [
     capacity: null, pins: 0, inflight: 1, budget: 200, spent7d: 61.4, price: { in: 0.27, out: 1.1 }, models: ["deepseek/deepseek-chat"], windows: [], gifts: [],
     groupCap: null /* even split */, groupSpent: { platform: 38.2, design: 14.9, data: 8.3 },
   },
+  { // a sign-in shared with all groups (design D30): a realm admin manages it; here it expired
+    id: "a-shared-chatgpt", name: "Company ChatGPT", provider: "chatgpt", plan: "subscription_window", tier: "Team plan",
+    owner: null, shared: true, managedBy: "u-ben", group: "all", status: "refresh_failing", failingSince: "08:42", renewed: "today 07:42", sharing: true, limit: null, leftovers: false,
+    capacity: 100000, pins: 0, inflight: 0, models: [], windows: [{ name: "5-hour", used: 34, resetIn: 110 }, { name: "Weekly", used: 41, resetIn: 60 * 80 }], gifts: [],
+    groupCap: null, groupSpent: { platform: 22, design: 12, data: 7 },
+  },
   {
     id: "a-priya-glm", name: "GLM Coding Plan", provider: "glm", plan: "subscription_window", tier: "Pro",
     owner: "u-priya", group: "platform", status: "refresh_failing", failingSince: "08:42", sharing: true, limit: 60,
