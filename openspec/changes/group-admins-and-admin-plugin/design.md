@@ -724,10 +724,12 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   of `alerts.login_error`. The `gate_login_errors` alert can no longer fire, while web-security "Operator alerts go to a
   configurable webhook" still requires it.
 - **Decision (user):** restore the alert; the requirement stays as it is.
-- **Proposed source:** the realm already stores `LOGIN_ERROR` events (`eventsEnabled`, `enabledEventTypes`, 30 days).
-  The alert tick reads new `kc-gate` ones through Keycloak's admin API and passes them to `login_error` by event time.
-  To settle in task 11.1: which service account reads them (least privilege: event read only), that an event is counted
-  once across api replicas, and that Keycloak being down delays the alert without failing the tick.
+- **Source:** the realm already stores `LOGIN_ERROR` events (`eventsEnabled`, `enabledEventTypes`, 30 days). The alert
+  tick reads the newest 100 for `kc-gate` through Keycloak's admin API. The redis window counts each event id once, and
+  the tick's lock lets one replica do it. Events older than 50 minutes are not read, so an upgrade does not report old
+  bursts. Keycloak being down, or the role missing, is logged and only delays the alert.
+- **Account:** `kc-sessions` gets the read-only role `view-events`. A service account of its own would need one more
+  secret on every install, and `kc-sessions` already holds the stronger `manage-users`.
 - **Alternative:** a signed push listener as before. Not preferred: it brings back the SPI jar the membership change
   removed.
 
