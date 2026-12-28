@@ -10,6 +10,10 @@
   `KEYCLOAK_SMTP_FROM`; now required: people sign up and verify their email) and `KEYCONNECT_FIRST_ADMIN_EMAIL`.
 - **BREAKING** Disabling a user in Keycloak no longer blocks their keys: suspend them in the KeyConnect plugin.
   Users disabled before the upgrade become suspended.
+- fix(alerts): the "Admin host sign-in failures" alert reads Keycloak's stored login errors through `kc-sessions`
+  (new `view-events` realm-management role, applied by realm-sync on `up`/`upgrade`), every `KEYCONNECT_ALERT_INTERVAL_S`.
+- fix(litellm): one account deployment deleted by an admin is always recreated paused; the restore rule (recreated
+  unpaused, alert) needs 2 or more missing and more than 20%.
 - **BREAKING** The Keycloak admin host (`kcadmin.<domain>`, `KEYCONNECT_KC_ADMIN_HOST`), the `keyconnect-events`
   event listener, the 5-minute Keycloak sync and the `kc-sync` service account are removed; two hosts remain.
 - feat(group-admins): group admins run their own group in the web client ("My group": members, invites, invite
