@@ -15,7 +15,7 @@ const who = (id, sub) => html`<div class="row">${avatar(person(id).name, true)}<
 export function keysPage() {
   const f = P.keys;
   const rows = KEYS.filter((k) => (f.group === "all" || k.group === f.group) && (!f.q || `${k.name} ${person(k.owner).name}`.toLowerCase().includes(f.q.toLowerCase())));
-  return html`${head("keys", "Keys", "Every API key in use. Search by person or key name, and revoke a lost or leaked key.")}
+  return html`${head("keys", "Keys", "Every API key in use.")}
   <div class="toolbar-row">
     ${field({ id: "k-q", label: "Search", control: input({ id: "k-q", value: f.q, placeholder: "name, key or group", attrs: 'data-input="keysQ"' }) })}
     ${groupSelect("k-group", f.group, "keysGroup")}

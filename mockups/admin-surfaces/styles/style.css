@@ -1,0 +1,15 @@
+/* Style guide page only. */
+#main { max-width: 1040px; margin: 0 auto; padding: var(--space-10) var(--space-6) var(--space-12); display: grid; gap: var(--space-10); }
+.sg-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.sg-head .brand { font-size: var(--text-xl); padding: 0; margin: 0; }
+#main h2 { font-size: var(--text-xl); margin-bottom: var(--space-4); }
+.sg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--space-3); }
+.sg-sw { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; font-size: var(--text-xs); }
+.sg-sw i { display: block; height: 56px; }
+.sg-sw span { display: block; padding: var(--space-2); font-family: var(--font-mono); }
+.sg-ic { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-3); font-size: var(--text-xs); color: var(--text-muted); text-align: center; overflow-wrap: anywhere; }
+.sg-ic .icon { width: 20px; height: 20px; color: var(--text); }
+.sg-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.sg-row + .sg-row { margin-top: var(--space-4); }
+.sg-nav { width: 216px; padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.sg-card { position: static; width: 22.5rem; max-width: 100%; }

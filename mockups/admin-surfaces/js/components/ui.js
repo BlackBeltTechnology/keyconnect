@@ -40,7 +40,10 @@ export const planBadge = (plan) => ({
 }[plan]);
 
 export const avatar = (name, small) => html`<span class="${cls("avatar", small && "avatar-sm")}" aria-hidden="true">${initials(name)}</span>`;
-export const providerLogo = (p) => html`<span class="provider-logo" aria-hidden="true">${p.short}</span>`;
+/** Provider marks (LobeHub, MIT, vendor/providers.svg), one colour; the first letters when a provider has none. */
+const MARKS = new Set("ai21 amazon_bedrock anthropic anthropic_api assemblyai azure azure_ai_foundry baseten bigmodel_zhipu_ai cerebras chatgpt chutes cloudflare codestral cognition cohere cometapi copilot dashscope deepinfra deepseek fal_ai featherless featherless_ai fireworks_ai friendli friendliai gemini github_models glm google_ai_studio groq hugging_face huggingface hyperbolic inception kimi lambda_ai lm_studio meta_llama minimax mistral modelscope moonshot morph nebius nlp_cloud novita nvidia nvidia_nim ollama openai openai_api openrouter parasail perplexity poe qwen qwencloud reka replicate sagemaker sambanova snowflake stepfun streamlake tencent together together_ai v0 vercel vercel_ai_gateway vertex_ai vertexai vllm volcengine wandb watsonx weights_biases xai zai".split(" "));
+export const providerMark = (id, short = "") => html`<span class="provider-logo" aria-hidden="true">${MARKS.has(id) ? html`<svg><use href="vendor/providers.svg#p-${id}"/></svg>` : short}</span>`;
+export const providerLogo = (p) => providerMark(p.id, p.short);
 
 export const panel = ({ title, sub, actions, body, foot, flush, icon: ic, id, span }) => html`
   <section class="${cls("panel", span)}" ${id ? html`id="${id}"` : ""} aria-label="${title || ""}">

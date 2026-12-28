@@ -1,7 +1,7 @@
 // Add a provider shared with all groups (design D30, mock): pick a provider (search, sign-ins, API keys, the whole
 // catalogue), then its form; a sign-in continues at the provider. Also signs a shared account in again.
 import { html } from "./lib/html.js";
-import { icon, button, field, input, modal, alert } from "./components/ui.js";
+import { icon, button, field, input, modal, alert, providerMark } from "./components/ui.js";
 import { openOverlay, refreshOverlay, closeOverlay, render, toast } from "./kit.js";
 import { ACCOUNTS, PROVIDERS, AUDIT } from "./data.js";
 import { PROVIDER_STATE } from "./plugin-data.js";
@@ -33,8 +33,8 @@ const start = () => ({ step: "pick", q: "", all: false, p: null, v: {}, err: "" 
 const val = (k, d = "") => s.v[k] ?? d;
 
 const tile = (p) => { const n = ACCOUNTS.filter((a) => a.shared && a.provider === p.id && !!p.login === (a.plan !== "metered")).length;
-  return html`<button type="button" data-action="spPick" data-id="${p.id}" data-role="${p.login ? "login" : "key"}"><span class="provider-logo" aria-hidden="true">${p.short}</span><span class="pick-name">${p.name}${n ? html`<small>${n} shared now</small>` : ""}</span></button>`; };
-const group = (id, title, note, list) => (list.length ? html`<section class="pick-group" aria-labelledby="${id}"><h3 class="text-sm" id="${id}">${title}${note ? html` <span class="muted">${note}</span>` : ""}</h3><div class="provider-pick">${list.map(tile)}</div></section>` : "");
+  return html`<button type="button" data-action="spPick" data-id="${p.id}" data-role="${p.login ? "login" : "key"}">${p.custom ? html`<span class="provider-logo" aria-hidden="true">${icon("plug", "icon-sm")}</span>` : providerMark(p.id, p.short)}<span class="pick-name">${p.name}${n ? html`<small>${n} shared now</small>` : ""}</span></button>`; };
+const group = (id, title, action, list) => (list.length ? html`<section class="pick-group" aria-labelledby="${id}"><div class="pick-head"><h3 class="text-sm" id="${id}">${title}</h3>${action}</div><div class="provider-pick">${list.map(tile)}</div></section>` : "");
 
 function pick() {
   const q = s.q.trim().toLowerCase(), hit = (p) => p.name.toLowerCase().includes(q);
@@ -45,27 +45,26 @@ function pick() {
     <div class="search-in">${icon("search", "icon-sm")}<input class="input" id="sp-q" type="search" autocomplete="off" placeholder="Search ${TOTAL} providers" aria-label="Search providers" value="${s.q}" data-input="spSearch"></div>
     <p class="sr-only" role="status">${q ? `${logins.length + keys.length} providers match` : ""}</p>
     ${none ? html`<p class="muted text-sm mt-4">No provider matches "${s.q.trim()}". Most others work as an OpenAI-compatible endpoint.</p>` : ""}
-    ${group("sp-g-login", "Sign in with an account", "Claude, ChatGPT and other plans", logins)}
-    ${group("sp-g-key", "Use an API key", q || s.all ? "" : "most used", [...keys, CUSTOM])}
-    ${q || s.all ? "" : html`<div class="mt-4">${button({ label: `Show all ${TOTAL} providers`, size: "sm", variant: "ghost", action: "spAll" })}</div>`}` });
+    ${group("sp-g-login", "Sign in with an account", "", logins)}
+    ${group("sp-g-key", "Use an API key", q || s.all ? "" : button({ label: `Show all ${TOTAL}`, size: "sm", variant: "ghost", action: "spAll" }), [...keys, CUSTOM])}` });
 }
 
-const chosen = () => html`<div class="picked"><span class="provider-logo" aria-hidden="true">${s.p.short}</span><div class="grow"><b>${s.p.name}</b><small class="muted">${s.p.login ? "Sign in with an account" : "API key"}</small></div>${button({ label: "Change", size: "sm", variant: "ghost", icon: "chevron-left", action: "spBack" })}</div>`;
+const chosen = () => html`<div class="picked">${s.p.custom ? html`<span class="provider-logo" aria-hidden="true">${icon("plug", "icon-sm")}</span>` : providerMark(s.p.id, s.p.short)}<div class="grow"><b>${s.p.name}</b><small class="muted">${s.p.login ? "Sign in with an account" : "API key"}</small></div>${button({ label: "Change", size: "sm", variant: "ghost", icon: "chevron-left", action: "spBack" })}</div>`;
 const text = (k, label, o = {}) => field({ id: `sp-${k}`, label, hint: o.hint, optional: o.optional, control: input({ id: `sp-${k}`, type: o.type || "text", value: val(k, o.value), placeholder: o.placeholder, attrs: `data-input="spField" data-g="${k}" autocomplete="off" ${o.attrs || ""}` }) });
-const capChoice = (what) => field({ id: "sp-cap", label: "Each group may use", hint: "An even split by default. Change it per group in the provider's caps later.",
+const capChoice = (what) => field({ id: "sp-cap", label: "Each group may use", hint: "An even split by default. Change it per group later.",
   control: html`<select class="select" id="sp-cap" data-change="spField" data-g="cap">${[["even", `An even share (a third of ${what} each)`], ["50", "Up to half each"], ["none", "No cap"]].map(([v, l]) => html`<option value="${v}" ${val("cap", "even") === v ? "selected" : ""}>${l}</option>`)}</select>` });
 
 function form() {
   const p = s.p, example = p.login ? `Company ${p.name}` : p.custom ? "Company gateway" : `Company ${p.name} key`;
-  const name = text("name", "Name", { optional: true, placeholder: example, hint: `Shown in the list and to every group. Empty: "${p.custom ? "Custom" : p.name} (shared)".`, attrs: 'maxlength="40"' });
+  const name = text("name", "Name", { optional: true, placeholder: example, hint: `Empty: "${p.custom ? "Custom" : p.name} (shared)".`, attrs: 'maxlength="40"' });
   return modal({ title: "Add a provider shared with all groups", body: html`${chosen()}
     ${s.err ? html`<div class="mt-4">${alert({ tone: "danger", body: s.err })}</div>` : ""}
     <div class="stack mt-4">${name}${p.login ? html`${capChoice("its limits")}
-      ${alert({ tone: "warn", title: `Check ${p.name}'s terms first`, body: `Many plans are for one person. Sharing one with the whole company may get it blocked. Continue only if your agreement with ${p.name} allows it.` })}
-      <p class="muted text-sm">KeyConnect renews the sign-in by itself. If ${p.name} ever ends it, every realm admin is told and any of them can sign in again here.</p>`
+      ${alert({ tone: "warn", title: `Check ${p.name}'s terms first`, body: `${p.name} may block a personal plan that a whole company uses.` })}
+      `
     : html`${URL_FIELD[p.id] ? text("url", URL_FIELD[p.id], { placeholder: "https://", hint: p.custom ? "The address your provider gives for OpenAI-compatible tools, usually ending in /v1." : "" }) : ""}
       ${p.id === "amazon_bedrock" ? html`${text("region", "Region", { placeholder: "eu-central-1" })}${text("keyid", "Access key ID")}` : ""}
-      ${text("key", p.id === "amazon_bedrock" ? "Secret access key" : "API key", { type: "password", hint: "Checked with one call, stored encrypted, never shown again." })}
+      ${text("key", p.id === "amazon_bedrock" ? "Secret access key" : "API key", { type: "password", hint: "Stored encrypted, never shown again." })}
       ${text("budget", "Weekly budget in dollars", { value: "200", attrs: 'inputmode="decimal"' })}${capChoice("the budget")}`}</div>`,
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: p.login ? `Sign in to ${p.name}` : "Check and add", variant: "primary", action: "sharedAddOk" })}` });
 }

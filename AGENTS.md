@@ -79,6 +79,11 @@ down` for every slot you started, then remove leftover `keyconnect-sN-*` contain
 networks, run `ops/test-containers.sh --clean`, and stop one-off containers you ran (e.g. gitleaks). Never touch
 `keyconnect-staging` or containers you didn't start.
 
+## UI
+
+Before any UI work (page, component, CSS, icon, visible text, mock) load the skill `keyconnect-design`; rules in
+`ui-contract.md`. The sign-in page is the reference look.
+
 ## Docs
 
 User docs (`docs/`, `README.md`, MkDocs site) change in the same step as the behavior they describe. After any

@@ -50,14 +50,14 @@ This SHALL use LiteLLM's own settings (`ROOT_REDIRECT_URL` to keyconnect-api's s
 
 ### Requirement: Plugin layout inside the LiteLLM frame
 The plugin SHALL draw no top bar of its own; LiteLLM's top bar holds the workspace switcher, account and theme. It
-SHALL draw a sidebar with three sections, Setup (Groups, Models, Accounts and providers), People and access (People,
+SHALL draw a sidebar with three sections, Setup (Groups, Models, Accounts), People and access (People,
 Keys) and Operations (Requests, Health, Audit log), a Usage link that opens the web client's metrics, and the
 signed-in admin at its foot. The sidebar, the page and every dialog or drawer SHALL end where the frame stops being
 visible.
 
 #### Scenario: Pages grouped by purpose
 - **WHEN** a realm admin opens the KeyConnect workspace
-- **THEN** the sidebar lists Groups, Models and Accounts and providers under Setup; People and Keys under People and
+- **THEN** the sidebar lists Groups, Models and Accounts under Setup; People and Keys under People and
   access; Requests, Health and Audit log under Operations; then Usage; and no second brand bar or theme toggle is drawn
 
 #### Scenario: Long page under a LiteLLM banner
@@ -133,15 +133,15 @@ Neither the tab strip nor a panel SHALL scroll vertically by itself; header acti
 - **WHEN** an admin sets highest share 73 for "platform"
 - **THEN** the page refuses it with "Use a multiple of 5 between 10 and 100" and nothing is written
 
-### Requirement: Group accounts on Accounts and providers
-The Accounts and providers page SHALL show every group account (no owner, one group, connected by a group admin) as
+### Requirement: Group accounts on Accounts
+The Accounts page SHALL show every group account (no owner, one group, connected by a group admin) as
 "Group account · <group> · managed by <name>", and SHALL show "Shared with all groups" only for a provider shared with
 all groups. A realm admin SHALL be able to pause, resume and disconnect a group account there, after confirming.
 Connecting a group account SHALL stay the group admin's job in the web client: the page SHALL offer no "add group
 account" action.
 
 #### Scenario: Group account named by its group
-- **WHEN** a realm admin opens Accounts and providers while "design" has a group account "Design team Claude" that Kenji connected, and a DeepSeek key is shared with all groups
+- **WHEN** a realm admin opens Accounts while "design" has a group account "Design team Claude" that Kenji connected, and a DeepSeek key is shared with all groups
 - **THEN** the Claude group lists "Design team Claude" as "Group account · design · managed by Kenji Mori", only the DeepSeek key says "Shared with all groups", and the page offers no action to add a group account
 
 #### Scenario: Realm admin disconnects a group account
@@ -404,18 +404,18 @@ revoke and notify the owner.
 - **WHEN** an admin revokes Sofia's "laptop" key
 - **THEN** the key stops working on every server and Sofia is notified
 
-### Requirement: Accounts and providers page
-The Accounts and providers page SHALL list every connected account grouped by provider, each provider with its account
+### Requirement: Accounts page
+The Accounts page SHALL list every connected account grouped by provider, each provider with its account
 count, state, error rate and slow-request time for the last hour, and each account with owner (a group account or a
 shared provider: its own label), group, status, the limit that runs out first or, for pay-per-token accounts, the price per million tokens
 and the spend this week. It SHALL show no credentials or provider emails.
 
 #### Scenario: Grouped by provider
-- **WHEN** a realm admin opens Accounts and providers and expands Claude, ChatGPT and DeepSeek
+- **WHEN** a realm admin opens Accounts and expands Claude, ChatGPT and DeepSeek
 - **THEN** each shows as a group with its accounts, a Claude Pro account showing "5-hour window 62% used" and a DeepSeek key showing "$0.27 / $1.10 per 1M tokens, $14 this week"
 
 ### Requirement: Shared provider picker
-"Add shared provider" on Accounts and providers SHALL first show a picker with a search field, "Sign in with an account"
+"Add shared provider" on Accounts SHALL first show a picker with a search field, "Sign in with an account"
 (the subscription logins) and "Use an API key" (the most used, "Show all", and "Other (OpenAI-compatible)"). The list
 SHALL come from the server's provider catalogue, never from a list in the plugin.
 
@@ -429,8 +429,8 @@ SHALL come from the server's provider catalogue, never from a list in the plugin
 
 ### Requirement: Add shared provider dialog
 After a provider is chosen, the dialog SHALL ask for an optional Name (empty = "<Provider> (shared)", the rules and
-messages of other account names) and "Each group may use" with the hint "An even split by default. Change it per group in
-the provider's caps later.". For a key it SHALL also ask for the fields that provider needs and a weekly budget; for a
+messages of other account names) and "Each group may use" with the hint "An even split by default. Change it per group
+later.". For a key it SHALL also ask for the fields that provider needs and a weekly budget; for a
 sign-in it SHALL show the terms warning, then the provider's sign-in.
 
 #### Scenario: Add a shared provider without a name
@@ -442,12 +442,12 @@ sign-in it SHALL show the terms warning, then the provider's sign-in.
 - **THEN** the dialog stays open with "You already have an account named 'Company DeepSeek key'." and nothing is added
 
 ### Requirement: Provider groups start collapsed
-Each provider group on Accounts and providers SHALL be collapsible and SHALL start collapsed, showing its name, summary
+Each provider group on Accounts SHALL be collapsible and SHALL start collapsed, showing its name, summary
 line and pause action. A collapsed group SHALL say how many of its accounts need attention. "Expand all" and "Collapse
 all" SHALL open or close every group.
 
 #### Scenario: Collapsed by default
-- **WHEN** a realm admin opens Accounts and providers while one Claude account is paused
+- **WHEN** a realm admin opens Accounts while one Claude account is paused
 - **THEN** every provider group is collapsed, Claude's summary line ends with "1 needs attention", and Expand all opens every group
 
 ### Requirement: Pausing accounts and providers
@@ -540,7 +540,7 @@ never as HTML.
 
 #### Scenario: Markup in an account name
 - **WHEN** an account is named `<img src=x onerror=alert(1)>`
-- **THEN** the Accounts and providers page shows that text literally and runs no script
+- **THEN** the Accounts page shows that text literally and runs no script
 
 ### Requirement: Plugin accepts messages only from LiteLLM
 The plugin SHALL accept LiteLLM's identity claim only from its parent window with the configured LiteLLM origin, and

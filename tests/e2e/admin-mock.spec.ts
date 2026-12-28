@@ -211,7 +211,7 @@ test.describe("plugin Models (D28)", () => {
 test.describe("plugin shell", () => {
   test("every page opens from the nav and passes the invariants", async ({ page }) => {
     test.slow(); // eight pages, an axe run on each
-    for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts and providers"], ["people", "People"], ["keys", "Keys"],
+    for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts"], ["people", "People"], ["keys", "Keys"],
       ["requests", "Requests"], ["health", "Health"], ["audit", "Audit log"]]) {
       await plugin(page, "groups");
       await page.locator(`.pl-nav [data-action="tab"][data-value="${tab}"]`).click();
@@ -429,11 +429,11 @@ test.describe("add shared provider (mock, design D18)", () => {
   test("the picker: search, sign-ins and API keys, the whole catalogue, nothing found (D30)", async ({ page }) => {
     const dialog = await open(page);
     await expect(page.locator("#sp-q")).toBeFocused();
-    const tiles = (group: string) => dialog.getByRole("region", { name: group }).getByRole("button");
+    const tiles = (group: string) => dialog.getByRole("region", { name: group }).locator("[data-action=spPick]");
     await expect(tiles("Sign in with an account")).toHaveCount(5);
     await expect(tiles("Use an API key")).toHaveCount(13); // 12 most used + Other
     await invariants(page);
-    await dialog.getByRole("button", { name: /^Show all \d+ providers$/ }).click();
+    await dialog.getByRole("button", { name: /^Show all \d+$/ }).click();
     expect(await tiles("Use an API key").count()).toBeGreaterThan(80);
     await page.locator("#sp-q").fill("claude");
     await expect(tiles("Sign in with an account")).toHaveCount(1);
@@ -552,7 +552,7 @@ test.describe("add shared provider (mock, design D18)", () => {
     expect(labels[0].trim()).toBe("Name (optional)");
     await expect(page.locator("#sp-name")).toHaveAttribute("placeholder", "Company DeepSeek key");
     await expect(page.locator("#sp-name")).toHaveAttribute("maxlength", "40");
-    await expect(dialog).toContainText("An even split by default. Change it per group in the provider's caps later.");
+    await expect(dialog).toContainText("An even split by default. Change it per group later.");
     await invariants(page);
     await page.locator("#sp-key").fill("sk-company-91ab");
     await page.getByRole("button", { name: "Check and add" }).click();

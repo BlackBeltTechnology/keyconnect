@@ -18,11 +18,10 @@ const stateBadge = (s) => ({ ok: quiet("Healthy"), failing: badge("Refresh faili
 export function providerHead(id) {
   const h = HEALTH.providers.find((x) => x.provider === id) || {};
   const accts = ACCOUNTS.filter((a) => a.provider === id), paused = PROVIDER_STATE[id]?.paused;
-  const failing = accts.filter((a) => a.status === "refresh_failing").length;
-  const state = paused ? "Paused for everyone" : failing ? `${failing} refresh failing` : "Working";
   return {
     title: PROVIDERS[id].name,
-    sub: `${accts.length} ${accts.length === 1 ? "account" : "accounts"} · ${state} · errors last hour ${h.errors || "0.0%"} · slowest 5% take ${h.p95 || "n/a"}`,
+    sub: `${accts.length} ${accts.length === 1 ? "account" : "accounts"}${paused ? " · Paused for everyone" : ""}`,
+    stats: `Last hour: ${h.errors || "0.0%"} errors, slowest 5% take ${h.p95 || "n/a"}`,
     actions: paused ? button({ label: "Resume", size: "sm", icon: "player-play", action: "provResume", attrs: `data-id="${id}" aria-label="Resume ${PROVIDERS[id].name}"` })
       : button({ label: "Pause", size: "sm", icon: "player-pause", action: "provPause", attrs: `data-id="${id}" aria-label="Pause ${PROVIDERS[id].name}"` }),
   };
@@ -33,7 +32,7 @@ export function peoplePage() {
   const q = A.people.q.toLowerCase();
   const rows = PEOPLE.filter((p) => (!q || `${p.name} ${p.email} ${p.home || ""}`.toLowerCase().includes(q)));
   const role = (p) => (p.suspended ? badge("Suspended", "danger", "circle-x") : p.roles.includes("admin") ? badge("Realm admin", "accent") : p.roles.includes("group-admin") ? badge("Group admin", "outline") : quiet("Member", false));
-  return html`${head("People", "Everyone in KeyConnect. Add people with a temporary password or an invite link. Open a person to move them to another group, give or take a role, or cut their access in one step.",
+  return html`${head("People", "Everyone who can use KeyConnect.",
     html`<div class="row">${button({ label: "Add people", icon: "plus", variant: "primary", action: "addOpen" })}</div>`)}
   <div class="toolbar-row">${field({ id: "pp-q", label: "Search", control: input({ id: "pp-q", value: A.people.q, placeholder: "name, email or group", attrs: 'data-input="peopleQ"' }) })}<span class="muted text-sm ml-auto">${rows.length} people</span></div>
   ${panel({ flush: true, body: table({ caption: "People", rowMain: true, columns: [
@@ -145,7 +144,7 @@ export function requestsPage() {
   const f = A.req, q = f.q.toLowerCase();
   const rows = FAILOVERS.filter((r) => (f.kind === "all" || (f.kind === "refused") === (r.to === "none")) && (!q || `${person(r.who).name} ${person(r.who).home} ${r.from} ${r.why}`.toLowerCase().includes(q)));
   const refused = FAILOVERS.filter((r) => r.to === "none").length;
-  return html`${head("Requests", "Requests that moved to another account or were refused, last 7 days. Use it when someone asks why a request failed.")}
+  return html`${head("Requests", "Moved to another account or refused, last 7 days.")}
   <p class="summary-line mb-4"><b>${FAILOVERS.length - refused}</b> moved to another account · <b>${refused}</b> refused with a retry time · <span class="summary-ok">${icon("circle-check", "icon-sm")}<b>0</b> lost without an answer</span></p>
   <div class="toolbar-row">
     ${field({ id: "rq-q", label: "Person or group", control: input({ id: "rq-q", value: f.q, placeholder: "for example Bob", attrs: 'data-input="reqQ"' }) })}
@@ -174,7 +173,7 @@ export function healthPage() {
     : c.versions ? kv(VERSIONS.map((v) => [v.name, html`<span class="cell-main"><span>${v.v}</span><small>${v.note}</small></span>`]))
     : c.router ? kv(ROUTER_SETTINGS.map(([k, v]) => [k, v]))
     : kv(c.diag);
-  return html`${head("Health", `${issues ? `${issues} ${issues === 1 ? "check needs" : "checks need"} attention.` : "Everything is working."} Checks run every 30 seconds; open one for its details.`)}
+  return html`${head("Health", `${issues ? `${issues} ${issues === 1 ? "check needs" : "checks need"} attention.` : "Everything is working."} Checked every 30 seconds.`)}
   ${(() => { const item = (c) => html`<li><details class="check" ${c.ok ? "" : "open"}>
     <summary><span class="check-name">${c.name}</span><span class="check-line muted text-sm">${c.line}</span>
       ${c.ok ? quiet("Healthy") : badge("Issue", "warn", "alert-triangle")}${icon("chevron-down", "icon-sm check-chev")}</summary>

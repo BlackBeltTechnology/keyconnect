@@ -88,7 +88,7 @@ function membersPage() {
   const role = (p) => (p.roles.includes("admin") ? badge("Realm admin", "accent") : p.roles.includes("group-admin") && p.home === GROUP ? badge("Group admin", "outline") : "");
   const invites = INVITES.filter((i) => i.group === GROUP && i.status !== "accepted");
   const links = INVITE_LINKS.filter((l) => l.group === GROUP);
-  return html`<div class="page-head"><div><h1>Members of ${GROUP}</h1><p>Home members use ${GROUP}'s accounts and spare tokens. Ask-only members belong to another group and can only ask and give. Only a realm admin can remove a home member.</p></div>
+  return html`<div class="page-head"><div><h1>Members of ${GROUP}</h1><p>Everyone who uses or can ask for ${GROUP}'s tokens.</p></div>
     <div class="row">${button({ label: "Add person", icon: "plus", variant: "primary", action: "addPerson" })}</div></div>
   ${panel({ flush: true, body: table({ caption: "Members", columns: [
     { label: "Name", render: (p) => html`<div class="row">${avatar(p.name, true)}<div class="cell-main"><span>${p.name}</span><small>${p.home === GROUP ? p.email : `Can ask for tokens · member of ${p.home}`}</small></div></div>` },
@@ -150,7 +150,7 @@ const DEVICE_CODE = new Set(["copilot", "chatgpt"]); // providers with a device 
 const gaStatus = (a) => (a.status === "needs_login" ? badge("Needs sign-in", "warn", "alert-triangle") : a.status === "paused" ? badge("Paused", "", "player-pause") : quiet("Active"));
 function groupAccountsPage() {
   const rows = [...GA_ACCOUNTS].sort((a, b) => (b.status === "needs_login") - (a.status === "needs_login"));
-  return html`<div class="page-head"><div><h1>Group accounts</h1><p>Accounts that belong to ${GROUP}, not to one person. Only ${GROUP}'s spare tokens use them, so anyone in ${GROUP} can use them up to the limit. Every group admin of ${GROUP} keeps them signed in.</p></div>
+  return html`<div class="page-head"><div><h1>Group accounts</h1><p>Accounts that belong to ${GROUP}, not to one person.</p></div>
     <div class="row">${button({ label: "Connect account", icon: "plus", variant: "primary", action: "gaConnect" })}</div></div>
   ${panel({ flush: true, body: table({ caption: "Group accounts", columns: [
     { label: "Account", render: (a) => html`<div class="cell-main"><span>${a.name}</span><small>${PROVIDERS[a.provider].name} · ${a.plan}</small></div>` },
@@ -158,7 +158,7 @@ function groupAccountsPage() {
     { label: "Others stop at", align: "right", render: (a) => html`<label class="sr-only" for="ga-limit-${a.id}">Limit for ${a.name}</label><select class="select select-sm" id="ga-limit-${a.id}" data-change="gaLimit" data-id="${a.id}">${[10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((v) => html`<option value="${v}" ${v === a.limit ? "selected" : ""}>${v}%</option>`)}</select>` },
     { label: "Managed by", render: (a) => html`<span class="text-sm">${person(a.by).name}</span>` },
     { label: "Action", align: "right", render: (a) => html`<div class="row gap-1 wrap ga-actions">
-      ${a.status === "needs_login" ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "gaRelogin", attrs: `data-id="${a.id}"` }) : html`<span class="btn btn-sm ga-slot" aria-hidden="true">Sign in again</span>`}
+      ${a.status === "needs_login" ? button({ label: "Sign in again", size: "sm", action: "gaRelogin", attrs: `data-id="${a.id}"` }) : html`<span class="btn btn-sm ga-slot" aria-hidden="true">Sign in again</span>`}
       ${button({ label: "Rename", size: "sm", variant: "ghost", action: "gaRename", attrs: `data-id="${a.id}"` })}
       ${button({ label: a.status === "paused" ? "Resume" : "Pause", size: "sm", variant: "ghost", action: "gaPause", attrs: `data-id="${a.id}"` })}
       ${button({ label: "Disconnect", size: "sm", variant: "ghost-danger", action: "gaDisconnect", attrs: `data-id="${a.id}"` })}</div>` },
@@ -195,7 +195,7 @@ const gaDialog = () => {
 // ---------------------------------------------------------------- spare order
 function orderPage() {
   const isDefault = JSON.stringify(S.order) === JSON.stringify(REALM_DEFAULT_ORDER);
-  return html`<div class="page-head"><div><h1>Spare order</h1><p>When someone in ${GROUP} has used their own accounts and gifts, KeyConnect lends them a member's account that still has room. This sets which one it tries first. It never lets anyone past an owner's limit.</p></div></div>
+  return html`<div class="page-head"><div><h1>Spare order</h1><p>Which shared account is tried first when someone runs out.</p></div></div>
   <div class="cols-2-1">
     <div class="stack">
       ${panel({ title: "Order", sub: dirty() ? html`<span class="dirty">${icon("alert-circle", "icon-sm")}Not saved yet. The preview already uses it.</span>` : isDefault ? "The default order. Used for the next new conversation." : "Saved. Used for the next new conversation.",
@@ -216,7 +216,7 @@ function sharingPage() {
   const lockedCell = (label, v) => html`<div class="cell"><div class="muted text-xs">${label}</div><div class="v">${v}</div></div>`;
   const accts = ACCOUNTS.filter((a) => a.group === GROUP);
   const gifts = accts.flatMap((a) => a.gifts.map((g) => ({ ...g, a })));
-  return html`<div class="page-head"><div><h1>Sharing in ${GROUP}</h1><p>What owners share, the gifts and asks between members, and the bounds your admin set. Owners decide their own accounts in the desktop app.</p></div></div>
+  return html`<div class="page-head"><div><h1>Sharing in ${GROUP}</h1><p>What members share, give and ask for.</p></div></div>
   ${panel({ title: "Group rules", sub: "You set the default limit. Your realm admin sets the bounds below.", body: html`
     <div class="row wrap gap-4 mb-4">${field({ id: "def-limit", label: "Default limit for new accounts", hint: html`New accounts in ${GROUP} start with "Don't let others go over ${R.defaultLimit}%". Owners can change theirs.`, control: html`<select class="select" id="def-limit" data-change="defLimit">${Array.from({ length: (R.highestLimit - 10) / 5 + 1 }, (_, i) => 10 + i * 5).map((v) => html`<option value="${v}" ${v === R.defaultLimit ? "selected" : ""}>${v}%</option>`)}</select>` })}</div>
     <div class="locked">${lockedCell("Highest limit", `${R.highestLimit}%`)}${lockedCell("Highest for Claude", R.providerHighestLimit.anthropic ? `${R.providerHighestLimit.anthropic}%` : "same")}${lockedCell("Biggest gift", `${R.biggestGift}%`)}
@@ -238,7 +238,7 @@ function sharingPage() {
 }
 
 // ---------------------------------------------------------------- audit (own group only)
-const auditPage = () => html`<div class="page-head"><div><h1>Audit</h1><p>Changes in ${GROUP}: members, invites, rules, gifts and account pauses. Read-only.</p></div></div>
+const auditPage = () => html`<div class="page-head"><div><h1>Audit</h1><p>Every change in ${GROUP}.</p></div></div>
   ${panel({ flush: true, body: table({ caption: "Audit events", columns: [
     { label: "When", render: (e) => html`<span class="nowrap text-sm">${e.t}</span>` }, { label: "Who", key: "actor" },
     { label: "What", render: (e) => html`<div class="cell-main"><span>${e.action}</span><small>${e.subject}</small></div>` },
