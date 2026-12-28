@@ -24,6 +24,8 @@
   account whose window resets first, then the one with the most room left (0.4 took the most room left only).
   Rollback config: a group admin selects **Most room left first** in My group > Spare order (needs the realm admin
   to keep **Most room left** ticked on the plugin's Groups page); no server setting changes.
+- fix(accounts): with several api replicas, a failed account removal in LiteLLM is retried once per wait instead of by
+  every replica at the same moment.
 - Rollback: restore the backup the upgrade took (all three databases), then run 0.4; changes made after the
   upgrade are lost. See docs/deploy.md, "Upgrading to the release that makes KeyConnect the owner of people and
   groups".

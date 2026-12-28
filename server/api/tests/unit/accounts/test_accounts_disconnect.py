@@ -1,6 +1,7 @@
 """Disconnect: unroutable at once, gifts end, asks close, queues drop it, deployment delete with backoff,
 credentials only after the delete (L1 logic of 6.30, 6.49, 6.51)."""
 
+import asyncio
 from datetime import timedelta
 from decimal import Decimal
 
@@ -104,6 +105,18 @@ async def test_failed_delete_keeps_tokens_listed_and_retries_with_backoff(deps, 
     assert attempts[-1] == 210  # retries at t0+30, +90, +210; the last one succeeds
     _, cred, *_ = await _state(deps, a.id)
     assert cred is None and await disconnect.pending(deps) == []
+
+
+async def test_replicas_that_see_the_same_due_delete_try_it_once(deps, fake_litellm, clock):
+    """Every api replica ticks: the second one waits for the row, then finds the retry already done and rescheduled."""
+    a = await _setup(deps)
+    fake_litellm.fail["/model/delete"] = [500, 500, 500]
+    await disconnect.disconnect(deps, "ben", a.id)
+    clock.advance(31)
+    await asyncio.gather(*(disconnect.retry_due(deps) for _ in range(3)))
+    assert len([p for p in fake_litellm.paths() if p == "/model/delete"]) == 2
+    _, cred, *_ = await _state(deps, a.id)
+    assert cred.refresh_failures == 2
 
 
 async def test_only_owner_and_only_once(deps):
