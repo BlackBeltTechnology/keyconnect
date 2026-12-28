@@ -87,7 +87,8 @@ def test_realm_password_policy_is_enforced(kc):
 
 def test_keycloak_holds_no_keyconnect_roles_and_sign_up_is_on(kc):
     """keyconnect-owns-membership 3.3: no `keyconnect-admin`/`keyconnect-group-admin` role, no `kc-sync`, sign-up
-    with verified email and SMTP configured; `kc-sessions` keeps manage-users + view-users only."""
+    with verified email and SMTP configured; `kc-sessions` holds manage-users, view-users and
+    view-events only."""
     assert kc.get("/roles/keyconnect-admin").status_code == 404
     assert kc.get("/roles/keyconnect-group-admin").status_code == 404
     assert kc.get("/clients", params={"clientId": "kc-sync"}).json() == []
@@ -98,7 +99,7 @@ def test_keycloak_holds_no_keyconnect_roles_and_sign_up_is_on(kc):
     sa = kc.get(f"/clients/{_client(kc, 'kc-sessions')['id']}/service-account-user").json()
     rm = _client(kc, "realm-management")["id"]
     roles = {r["name"] for r in kc.get(f"/users/{sa['id']}/role-mappings/clients/{rm}").json()}
-    assert roles == {"manage-users", "view-users"}
+    assert roles == {"manage-users", "view-users", "view-events"}
 
 
 def test_clients_exist_without_password_grant(kc):
