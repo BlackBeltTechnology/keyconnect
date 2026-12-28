@@ -31,6 +31,10 @@ if (new URLSearchParams(location.search).has("first")) {
   const me = PEOPLE.find((p) => p.id === ME); PEOPLE.length = 0; PEOPLE.push({ ...me, home: null, askOnly: [], roles: ["admin"] });
   S.first = { name: "", err: "" };
 }
+// Many signed out at once (mock: ?signedout=10).
+const more = Math.min(50, Number(new URLSearchParams(location.search).get("signedout")) || 0) - 1;
+if (more > 0) { const base = ACCOUNTS.find((a) => a.id === "a-shared-chatgpt"), kinds = ["anthropic", "gemini", "copilot", "chatgpt"], teams = ["Research", "Support", "Sales", "Marketing", "Finance"];
+  for (let i = 0; i < more; i++) { const provider = kinds[i % kinds.length]; ACCOUNTS.push({ ...base, id: `a-shared-out-${i}`, provider, name: `${teams[i % teams.length]} ${PROVIDERS[provider].name}${i >= 20 ? ` ${i}` : ""}` }); } }
 // Sidebar sections split by scope, in the style of LiteLLM's AI Gateway sidebar. [id, label, icon]; id null = later.
 const NAV = [
   ["Setup", [["groups", "Groups", "users-group"], ["models", "Models", "list-details"], ["pool", "Accounts and providers", "server"]]],
@@ -65,13 +69,18 @@ const ident = () => {
  *  count in the sidebar and the red row on Accounts and providers stay until it is signed in again. */
 const isExpired = (a) => a.shared && a.status === "refresh_failing";
 const againBtn = (a, variant = "") => button({ label: "Sign in again", size: "sm", variant, action: "sharedRelogin", attrs: `data-id="${a.id}" aria-label="Sign in again to ${a.name}"` });
+const NOTICE_ROWS = 3;
+/** Always one card, however many are signed out: one account in full, more as a short list with "Show all". */
 function notices() {
-  const open = ACCOUNTS.filter((a) => isExpired(a) && !S.noticeGone.has(a.id));
-  return open.length ? html`<aside class="notices" aria-label="Notifications">${open.map((a) => html`<div class="notice" role="alert">
-    <span class="notice-ic">${icon("alert-circle")}</span>
-    <div class="grow"><b>${a.name} is signed out</b><p>Groups can't use it until you sign in again.</p>
-      <div class="row">${againBtn(a, "primary")}${a.id && S.tab !== "pool" ? button({ label: "Show account", size: "sm", variant: "ghost", action: "noticeShow", attrs: `data-id="${a.id}"` }) : ""}</div></div>
-    ${button({ icon: "x", variant: "ghost", size: "sm", title: `Dismiss: ${a.name}`, action: "noticeClose", attrs: `data-id="${a.id}"` })}</div>`)}</aside>` : "";
+  const open = ACCOUNTS.filter((a) => isExpired(a) && !S.noticeGone.has(a.id)), n = open.length, a = open[0];
+  if (!n) return "";
+  const card = (title, body) => html`<aside class="notices" aria-label="Notifications"><div class="notice" role="alert"><span class="notice-ic">${icon("alert-circle")}</span>
+    <div class="grow"><b>${title}</b>${body}</div>${button({ icon: "x", variant: "ghost", size: "sm", title: "Dismiss", action: "noticeClose" })}</div></aside>`;
+  if (n === 1) return card(`${a.name} is signed out`, html`<p>Groups can't use it until you sign in again.</p>
+    <div class="row">${againBtn(a, "primary")}${S.tab !== "pool" ? button({ label: "Show account", size: "sm", variant: "ghost", action: "noticeShow", attrs: `data-id="${a.id}"` }) : ""}</div>`);
+  return card(`${n} shared accounts are signed out`, html`<p>Groups can't use them until you sign in again.</p>
+    <ul class="notice-list">${open.slice(0, NOTICE_ROWS).map((x) => html`<li><span>${x.name}</span>${againBtn(x)}</li>`)}</ul>
+    ${button({ label: n > NOTICE_ROWS ? `Show all ${n}` : "Show them", size: "sm", variant: "primary", action: "noticeAll" })}`);
 }
 // LiteLLM draws the top bar (workspace switcher, account, theme); the plugin draws only its sidebar and page.
 const navItem = ([id, label, ic]) => id
@@ -102,7 +111,7 @@ function poolPage() {
   const f = S.pool;
   const inGroup = (a) => f.group === "all" || a.group === f.group || a.shared;
   const gifts = ACCOUNTS.filter((a) => f.group === "all" || a.group === f.group).flatMap((a) => a.gifts.map((g) => ({ ...g, account: a })));
-  const rows = ACCOUNTS.filter((a) => inGroup(a) && (f.provider === "all" || a.provider === f.provider) && (f.status === "all" || a.status === f.status));
+  const rows = ACCOUNTS.filter((a) => inGroup(a) && (f.provider === "all" || a.provider === f.provider) && (f.status === "all" || (f.status === "signed_out" ? isExpired(a) : a.status === f.status)));
   const provs = Object.keys(PROVIDERS).filter((p) => rows.some((a) => a.provider === p));
   const opt = (id, label, cur, opts) => field({ id, label, control: html`<select class="select" id="${id}" data-change="poolFilter" data-key="${id.slice(2)}">${opts.map(([v, l]) => html`<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`)}</select>` });
   const cols = [
@@ -116,7 +125,7 @@ function poolPage() {
   <div class="toolbar-row">
     ${opt("f-group", "Group", f.group, [["all", "All groups"], ...GROUPS.map((g) => [g.name, g.name])])}
     ${opt("f-provider", "Provider", f.provider, [["all", "All providers"], ...Object.entries(PROVIDERS).map(([k, v]) => [k, v.name])])}
-    ${opt("f-status", "Status", f.status, [["all", "Any status"], ["active", "Active"], ["refresh_failing", "Refresh failing"], ["admin_disabled", "Paused by an admin"]])}
+    ${opt("f-status", "Status", f.status, [["all", "Any status"], ["active", "Active"], ["signed_out", "Shared, signed out"], ["refresh_failing", "Refresh failing"], ["admin_disabled", "Paused by an admin"]])}
     <span class="muted text-sm ml-auto">${rows.length} accounts</span>
   </div>
   ${provs.length ? html`<div class="pool-sub"><p class="muted text-sm">Bars show the limit that runs out first; the mark is where others must stop.</p><div class="tool-actions">${button({ label: "Expand all", size: "sm", variant: "ghost", action: "provAll", attrs: 'data-open="1"' })}${button({ label: "Collapse all", size: "sm", variant: "ghost", action: "provAll", attrs: 'data-open="0"' })}</div></div>
@@ -202,7 +211,7 @@ const provPanel = (p, body, accts) => {
   const attention = accts.filter((a) => a.status !== "active" && !isExpired(a)).length, out = accts.filter(isExpired);
   return html`<section class="panel prov-panel" aria-labelledby="${id}-h">
     <header class="panel-head prov-head"><h3 id="${id}-h"><button class="prov-toggle" data-action="provToggle" data-id="${p}" aria-expanded="${String(open)}" aria-controls="${id}-body">${icon("chevron-right", "icon-sm prov-chev")}<span>${h.title}</span></button></h3>
-      <div class="panel-sub">${h.sub}${!open && attention ? html` · <b class="text-warn">${attention} need${attention === 1 ? "s" : ""} attention</b>` : ""}${!open && out.length ? html` · <b class="text-danger">${out.map((a) => a.name).join(", ")} signed out</b>` : ""}</div>
+      <div class="panel-sub">${h.sub}${!open && attention ? html` · <b class="text-warn">${attention} need${attention === 1 ? "s" : ""} attention</b>` : ""}${!open && out.length ? html` · <b class="text-danger">${out.length === 1 ? out[0].name : out.length} signed out</b>` : ""}</div>
       <div class="row prov-actions">${h.actions}</div></header>
     <div class="panel-body flush" id="${id}-body" ${open ? "" : "hidden"}>${body}</div></section>`;
 };
@@ -401,7 +410,8 @@ mount(view, {
   ...pageActions,
   ...adminActions,
   ...sharedActions,
-  noticeClose: (el) => { S.noticeGone.add(el.dataset.id); render(); },
+  noticeClose: () => { ACCOUNTS.filter(isExpired).forEach((a) => S.noticeGone.add(a.id)); render(); }, // a later one shows again
+  noticeAll: () => { S.tab = "pool"; S.pool = { ...S.pool, group: "all", provider: "all", status: "signed_out" }; ACCOUNTS.filter(isExpired).forEach((a) => { S.provClosed.delete(a.provider); S.noticeGone.add(a.id); }); render(); document.getElementById("main").scrollTop = 0; },
   noticeShow: (el) => { const a = acct(el); S.tab = "pool"; S.provClosed.delete(a.provider); render(); openOverlay(detailDrawer(a)); },
   ...modelActions,
 });
