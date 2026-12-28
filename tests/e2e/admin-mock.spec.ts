@@ -5,7 +5,7 @@
 // the drawer already shows, aria booleans rendered empty, grey "danger" actions, horizontal overflow, axe AA.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { expectHealthRows, expectPanelGaps, expectSavebarClear } from "./admin-invariants";
+import { expectHealthRows, expectPanelGaps, expectSavebarClear, settled } from "./admin-invariants";
 import { reviewIssueTests } from "./admin-quiet";
 
 const plugin = (page: Page, tab: string) => page.goto(`plugin.html?standalone#${tab}`);
@@ -21,6 +21,7 @@ async function invariants(page: Page) {
     .map((e) => e.outerHTML.slice(0, 80)));
   expect(empty, "aria booleans must be true or false").toEqual([]);
   // WCAG 2.2 AA
+  await settled(page);
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`)).toEqual([]);
 }

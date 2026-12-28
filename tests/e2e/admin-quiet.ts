@@ -128,6 +128,27 @@ export function reviewIssueTests(open: Open) {
     }
   });
 
+  test("8.17 a click updates only what changed: the rest of the page is not rebuilt (no flash)", async ({ page }) => {
+    // tags every element on the page, then counts how many of them are gone after the click
+    const tag = (sel: string) => page.evaluate((q) => { (window as any).kcTagged = [...document.querySelectorAll(q)]; }, sel);
+    const gone = () => page.evaluate(() => (window as any).kcTagged.filter((e: Element) => !e.isConnected).map((e: Element) => e.outerHTML.slice(0, 120)));
+    for (const tab of ["pool", "models"]) {
+      await open(page, tab);
+      await expect(page.locator(".prov-toggle").first()).toBeVisible();
+      await tag("#app *:not(.prov-head b)"); // a panel's own "needs attention" label changes when it opens
+      await page.locator(".prov-toggle").first().click();
+      await expect(page.locator(".prov-toggle").first()).toHaveAttribute("aria-expanded", "true");
+      expect(await gone(), `${tab}, open a panel`).toEqual([]);
+    }
+    await open(page, "people");
+    await tag("#app *");
+    await person(page, "u-ana");
+    expect(await gone(), "open a drawer").toEqual([]);
+    await tag("#app *, .overlay, .drawer, .drawer h2");
+    await page.locator('.drawer [data-action="pdMenu"][data-menu="ask"]').click();
+    expect(await gone(), "a menu inside the drawer").toEqual([]);
+  });
+
   test("8.11 Pause only: a provider offers Pause, never Stop, Disable or Remove", async ({ page }) => {
     await open(page, "pool");
     const heads = page.locator(".prov-head");

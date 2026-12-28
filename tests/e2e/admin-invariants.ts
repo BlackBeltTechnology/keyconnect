@@ -4,7 +4,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
+/** Waits until opening animations end: a drawer or dialog still fading in has blended, too faint colours. */
+export const settled = (page: Page) => page.evaluate(async () => {
+  await Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => null)));
+});
+
 export async function invariants(page: Page, frame?: string) {
+  await settled(page);
   const root = frame ? page.frameLocator(frame) : null;
   const target = root ? (page.frames().find((f) => f.url().includes("/kc-plugin/")) ?? page.mainFrame()) : page.mainFrame();
   expect(await target.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
