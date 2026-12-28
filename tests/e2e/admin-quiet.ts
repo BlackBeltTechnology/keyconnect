@@ -100,6 +100,34 @@ export function reviewIssueTests(open: Open) {
     await expect(page.locator(".prov-panel .panel-body[hidden]")).toHaveCount(n);
   });
 
+  test("8.14 opening a panel or a row never moves the page: the scroll position stays", async ({ page }) => {
+    for (const tab of ["pool", "models"]) {
+      await open(page, tab);
+      const heads = page.locator(".prov-toggle");
+      await expect(heads.first()).toBeVisible();
+      for (let i = 0; i < await heads.count(); i++) {
+        const head = heads.nth(i);
+        await head.scrollIntoViewIfNeeded();
+        const y = (await head.boundingBox())!.y;
+        await head.click();
+        expect(Math.abs((await head.boundingBox())!.y - y), `${tab}, panel ${i}`).toBeLessThanOrEqual(1);
+      }
+      // a drawer opened and closed from a scrolled page leaves the page where it was
+      const main = page.locator("#main");
+      const row = main.locator("[data-row-main]").last();
+      await row.scrollIntoViewIfNeeded();
+      const top = await main.evaluate((e) => e.scrollTop);
+      await row.click();
+      await expect(page.locator(".drawer")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.locator(".drawer")).toHaveCount(0);
+      expect(await main.evaluate((e) => e.scrollTop), `${tab}, after the drawer`).toBe(top);
+      // another page still starts at its top
+      await page.locator('.pl-nav [data-action="tab"][data-value="people"]').click();
+      expect(await main.evaluate((e) => e.scrollTop)).toBe(0);
+    }
+  });
+
   test("8.11 Pause only: a provider offers Pause, never Stop, Disable or Remove", async ({ page }) => {
     await open(page, "pool");
     const heads = page.locator(".prov-head");
