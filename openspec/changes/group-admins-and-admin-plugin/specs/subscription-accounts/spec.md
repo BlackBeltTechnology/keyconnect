@@ -34,13 +34,36 @@ group by the realm admin. A group at its cap SHALL get the typed "out of capacit
 - **WHEN** the shared key splits evenly between 4 groups and a realm admin creates group "research"
 - **THEN** each of the 5 groups may use 20% of the weekly budget, and "research" members can be served by it
 
-### Requirement: Subscription logins are not shared with all groups
-A subscription login (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) SHALL NOT be marked "Shared with all groups",
-because one personal plan used by a whole company breaks the provider's terms and risks a ban.
+### Requirement: Realm admin shares a sign-in with all groups
+A realm admin, and nobody else, SHALL be able to connect a subscription login (Claude, ChatGPT, GitHub Copilot, Gemini,
+Kimi) as a provider shared with all groups. The sign-in SHALL start only after the admin confirms the warning that sharing
+one plan with the company may break the provider's terms and get it blocked. It SHALL be tried after own accounts and spare
+tokens, each group up to its cap: a share of the plan's limits, an even split by default.
 
-#### Scenario: Claude Max refused
-- **WHEN** a realm admin tries to share a Claude Max login with all groups
-- **THEN** the option is not offered, and the API answers 422 "Subscription logins can't be shared with all groups"
+#### Scenario: Company Claude for everyone
+- **WHEN** a realm admin confirms the terms warning and signs in to Claude in "Add shared provider"
+- **THEN** every group can use it after its own accounts and spare tokens, up to its cap, and the audit log names the admin; the sign-in's tokens appear in no answer
+
+#### Scenario: Terms not confirmed
+- **WHEN** the API is asked to start a shared Claude sign-in without the confirmed terms warning
+- **THEN** it answers 400 and no sign-in starts
+
+#### Scenario: Not a realm admin
+- **WHEN** a group admin tries to connect or sign in again to a login shared with all groups
+- **THEN** the API answers 403 and nothing changes
+
+### Requirement: Realm admins keep a shared sign-in working
+KeyConnect SHALL renew a shared login by itself like any other login. When the provider ends it, KeyConnect SHALL stop
+routing to it, notify every realm admin, and let any realm admin sign in again; name, caps and usage SHALL stay. Losing
+the realm admin who connected it SHALL NOT stop it.
+
+#### Scenario: Provider ends the sign-in
+- **WHEN** the provider refuses to renew "Company ChatGPT"
+- **THEN** no request goes to it, every realm admin is notified, and Accounts and providers shows "Company ChatGPT needs a new sign-in" with "Sign in again"
+
+#### Scenario: Another realm admin signs in again
+- **WHEN** a realm admin other than the one who connected it signs in again
+- **THEN** all groups can use it again with the same caps, and the audit log names that admin
 
 ### Requirement: Shared provider keys stay secret
 A shared provider's key SHALL follow "Credentials encrypted and never returned": the plugin SHALL show only the last 4
@@ -81,8 +104,7 @@ them can sign it in again; the first to finish clears it for all.
 ### Requirement: Subscription logins as group accounts carry the provider-terms risk
 Connecting a subscription login (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) as a group account SHALL show, before
 the login starts, "A personal plan used by a whole group may break <provider>'s terms and get the plan blocked." and
-require the admin to confirm. The deploy guide SHALL document the risk. Subscription logins SHALL still never be shared
-with all groups.
+require the admin to confirm. The deploy guide SHALL document the risk.
 
 #### Scenario: Confirm before a Claude group login
 - **WHEN** group admin Ana chooses "Claude Max" for a group account

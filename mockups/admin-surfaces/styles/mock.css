@@ -480,3 +480,18 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
 .cap-in { gap: var(--space-2); flex-wrap: nowrap; white-space: nowrap; }
 .cap-input { width: 5rem; }
 .drawer .savebar { margin-top: 0; bottom: 0; } /* the drawer body's own padding is the offset: at the end it sits in flow */
+
+/* Add a shared provider (design D30): searchable provider picker, same tiles as the desktop app's Connect sheet. */
+.provider-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--space-2); }
+.provider-pick button { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.provider-pick button:hover { background: var(--surface-2); border-color: var(--border-strong); }
+.provider-pick .pick-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
+.provider-pick small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.pick-group { margin-top: var(--space-4); }
+.pick-group h3 { margin-bottom: var(--space-2); }
+.pick-group h3 .muted { font-weight: 400; }
+.search-in { position: relative; }
+.search-in .icon { position: absolute; left: var(--space-3); top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
+.search-in .input { width: 100%; padding-left: calc(var(--space-3) * 2 + 1rem); }
+.picked { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.picked small { display: block; }

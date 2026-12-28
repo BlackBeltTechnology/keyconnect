@@ -414,11 +414,24 @@ and the spend this week. It SHALL show no credentials or provider emails.
 - **WHEN** a realm admin opens Accounts and providers and expands Claude, ChatGPT and DeepSeek
 - **THEN** each shows as a group with its accounts, a Claude Pro account showing "5-hour window 62% used" and a DeepSeek key showing "$0.27 / $1.10 per 1M tokens, $14 this week"
 
+### Requirement: Shared provider picker
+"Add shared provider" on Accounts and providers SHALL first show a picker with a search field, "Sign in with an account"
+(the subscription logins) and "Use an API key" (the most used, "Show all", and "Other (OpenAI-compatible)"). The list
+SHALL come from the server's provider catalogue, never from a list in the plugin.
+
+#### Scenario: Find one of many providers
+- **WHEN** a realm admin types "open" in the picker
+- **THEN** only the matching providers and "Other (OpenAI-compatible)" are shown, whatever number the server offers
+
+#### Scenario: Provider that is not listed
+- **WHEN** a realm admin searches for a provider the server does not know
+- **THEN** the picker says that nothing matches and offers "Other (OpenAI-compatible)", which asks for the base URL and key
+
 ### Requirement: Add shared provider dialog
-The "Add shared provider" dialog on Accounts and providers SHALL ask for Provider, an optional Name (e.g. "Company
-DeepSeek key", empty = "<Provider> (shared)", the rules and messages of other account names), API key, Weekly budget
-and "Each group may use" with the hint "An even split by default. Change it per group in the provider's caps later.".
-The list and the account's drawer SHALL show that name.
+After a provider is chosen, the dialog SHALL ask for an optional Name (empty = "<Provider> (shared)", the rules and
+messages of other account names) and "Each group may use" with the hint "An even split by default. Change it per group in
+the provider's caps later.". For a key it SHALL also ask for the fields that provider needs and a weekly budget; for a
+sign-in it SHALL show the terms warning, then the provider's sign-in.
 
 #### Scenario: Add a shared provider without a name
 - **WHEN** a realm admin adds a DeepSeek key in "Add shared provider" and leaves Name empty

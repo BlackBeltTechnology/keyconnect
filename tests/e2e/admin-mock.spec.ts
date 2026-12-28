@@ -364,7 +364,7 @@ test.describe("Accounts and providers", () => {
     await expect(row.locator("small")).toHaveText("Group account · design · managed by Kenji Mori");
     const [cell, status] = await Promise.all([row.boundingBox(), page.locator("tr", { has: row }).locator("td").nth(1).boundingBox()]);
     if ((page.viewportSize()?.width ?? 1440) >= 640) expect(cell!.x + cell!.width).toBeLessThanOrEqual(status!.x);
-    await expect(page.locator(".link-cell small", { hasText: "Shared with all groups" })).toHaveCount(1); // the shared provider only
+    await expect(page.locator(".link-cell small", { hasText: "Shared with all groups" })).toHaveCount(2); // the shared providers only (a key, a sign-in)
     await expect(page.locator(".page-head button")).toHaveText(["Add shared provider"]); // connecting one: the web client
     await invariants(page);
     await row.click();
@@ -418,16 +418,71 @@ test.describe("spacing between stacked panels and notes", () => {
 
 // ------------------------------------------------------------------------------------------------- plugin: add shared provider
 test.describe("add shared provider (mock, design D18)", () => {
-  const open = async (page: Page) => {
+  const open = async (page: Page, provider = "") => {
     await plugin(page, "pool");
     await page.getByRole("button", { name: "Add shared provider" }).click();
-    return page.getByRole("dialog");
+    const dialog = page.getByRole("dialog");
+    if (provider) await dialog.getByRole("button", { name: provider }).click();
+    return dialog;
   };
 
-  test("a Name after Provider, empty = '<Provider> (shared)', shown in the list", async ({ page }) => {
+  test("the picker: search, sign-ins and API keys, the whole catalogue, nothing found (D30)", async ({ page }) => {
     const dialog = await open(page);
+    await expect(page.locator("#sp-q")).toBeFocused();
+    const tiles = (group: string) => dialog.getByRole("region", { name: group }).getByRole("button");
+    await expect(tiles("Sign in with an account")).toHaveCount(5);
+    await expect(tiles("Use an API key")).toHaveCount(13); // 12 most used + Other
+    await invariants(page);
+    await dialog.getByRole("button", { name: /^Show all \d+ providers$/ }).click();
+    expect(await tiles("Use an API key").count()).toBeGreaterThan(80);
+    await page.locator("#sp-q").fill("claude");
+    await expect(tiles("Sign in with an account")).toHaveCount(1);
+    await page.locator("#sp-q").fill("no such provider");
+    await expect(dialog).toContainText('No provider matches "no such provider".');
+    await dialog.getByRole("button", { name: "Other (OpenAI-compatible)" }).click();
+    await expect(dialog.getByLabel("Base URL")).toBeVisible();
+    await invariants(page);
+    await dialog.getByRole("button", { name: "Change" }).click(); // back, the search is kept
+    await expect(page.locator("#sp-q")).toHaveValue("no such provider");
+  });
+
+  test("a sign-in shared with all groups: terms warning, sign-in, listed with who manages it (D30)", async ({ page }) => {
+    const dialog = await open(page, "Claude");
+    await expect(dialog).toContainText("Check Claude's terms first");
+    await expect(page.locator("#sp-key, #sp-budget")).toHaveCount(0);
+    await page.locator("#sp-name").fill("Company Claude");
+    await invariants(page);
+    await dialog.getByRole("button", { name: "Sign in to Claude" }).click();
+    await dialog.getByRole("button", { name: "Connect" }).click();
+    await expect(dialog).toContainText("Paste the address first.");
+    await page.locator("#sp-back").fill("http://localhost/callback?code=x");
+    await dialog.getByRole("button", { name: "Connect" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.locator("tr", { hasText: "Company Claude" })).toContainText("Shared with all groups · managed by Ben Okafor");
+  });
+
+  test("an expired shared sign-in: said on the page, any realm admin signs in again (D30)", async ({ page }) => {
+    await plugin(page, "pool");
+    const notice = page.locator("main .alert", { hasText: "Company ChatGPT needs a new sign-in" });
+    await expect(notice).toContainText("No group can use it until a realm admin signs in again.");
+    await notice.getByRole("button", { name: "Sign in again" }).click();
+    await expect(page.getByRole("dialog")).toContainText("KQ7M-4TZP");
+    await invariants(page);
+    await page.getByRole("dialog").getByRole("button", { name: "Open the sign-in page" }).click();
+    await expect(notice).toHaveCount(0);
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await page.locator('[data-action="poolDetail"][data-id="a-shared-chatgpt"]').click();
+    await expect(page.locator(".drawer")).toContainText("renews by itself, last just now");
+    const caps = page.locator(".drawer").getByRole("region", { name: "Group caps" });
+    expect(await caps.evaluate((e) => e.scrollWidth - e.clientWidth), "caps table fits the drawer").toBeLessThanOrEqual(1);
+    await invariants(page);
+  });
+
+  test("a Name after the provider, empty = '<Provider> (shared)', shown in the list", async ({ page }) => {
+    const dialog = await open(page, "DeepSeek");
     const labels = await dialog.locator(".field > label").allTextContents();
-    expect(labels.slice(0, 2).map((l) => l.trim())).toEqual(["Provider", "Name (optional)"]);
+    expect(labels[0].trim()).toBe("Name (optional)");
     await expect(page.locator("#sp-name")).toHaveAttribute("placeholder", "Company DeepSeek key");
     await expect(page.locator("#sp-name")).toHaveAttribute("maxlength", "40");
     await expect(dialog).toContainText("An even split by default. Change it per group in the provider's caps later.");
@@ -440,7 +495,7 @@ test.describe("add shared provider (mock, design D18)", () => {
   });
 
   test("a duplicate name is refused with the account-name message", async ({ page }) => {
-    const dialog = await open(page);
+    const dialog = await open(page, "DeepSeek");
     await page.locator("#sp-name").fill("company deepseek KEY");
     await page.locator("#sp-key").fill("sk-company-91ab");
     await page.getByRole("button", { name: "Check and add" }).click();

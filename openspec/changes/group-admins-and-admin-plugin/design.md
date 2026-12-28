@@ -356,7 +356,7 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
 - **What:** an API-key account with no owner and `kc_shared_all: true`; teams get it through their explicit model
   allow-list built by `teams.py` on each sync (never a wildcard). Routing tries it after own accounts and spare tokens.
   Per-group cap = a share of its weekly budget, enforced by the same ledger as gifts.
-- **Not for subscription logins:** a personal plan used by a whole company breaks provider terms.
+- **Not for subscription logins (replaced by D30):** a personal plan used by a whole company breaks provider terms.
 - **Drift:** edits to the deployment in LiteLLM's UI are reverted by reconcile (deployments.py), as for any account.
 - **Built (stream E):** migration `0021e` (`accounts.shared_all`, `shared_caps` JSONB, `key_end`; the 0013d CHECK
   becomes owner OR group OR shared_all; `0022e` unused). Row: `owner_id` and `group_id` NULL, `managed_by` = the realm
@@ -527,7 +527,7 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
   the provider offers one and otherwise "paste the address you end up on"; admins can also use the desktop app.
 - **Risk accepted by the user:** subscription logins as group accounts may break the provider's terms (one personal
   plan used by many). The admin confirms a warning first, the deploy guide states it, and "shared with all groups"
-  stays API-key only (D18).
+  is for realm admins only (D18; sign-ins too since D30).
 - **Difference to D18:** D18 = one company key for all groups with a per-group cap; D24 = one account for one group,
   up to 100% of it.
 - **Built (stream D):** storage `accounts.owner_id` NULL + `group_id` (check) + `managed_by` (migration 0013d); the
@@ -732,6 +732,20 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   secret on every install, and `kc-sessions` already holds the stronger `manage-users`.
 - **Alternative:** a signed push listener as before. Not preferred: it brings back the SPI jar the membership change
   removed.
+
+### D30. Shared providers: every provider, and sign-ins too (replaces D18's "not for subscription logins")
+- **Problem (user review):** the dialog offers a fixed list of 4 API-key providers and no sign-in, while the server offers
+  over 100 (`definitions.offered()`).
+- **Decision (user):** a realm admin may also share a sign-in with all groups and is responsible for keeping it signed in.
+- **Risk kept visible:** one personal plan used by a company may break the provider's terms and get the plan blocked. The
+  admin confirms this before each new sign-in, as for group accounts; the audit row names who confirmed.
+- **Picker:** search, sign-ins, most used keys, "Show all", "Other (OpenAI-compatible)"; the same tiles as the desktop
+  app's Connect sheet. The plugin reads the catalogue from the server.
+- **Sign-in:** the group accounts' flow (device code or pasted address). KeyConnect renews; when the provider ends it, every
+  realm admin is notified and any of them signs in again.
+- **Caps:** a sign-in has no dollar budget, so a cap is a share of the plan's limit windows. `shared_caps` stays percent;
+  the ledger must check it against the windows (built with 8.19).
+- **State:** the mock is built (8.18) and awaits the user's approval; the product still refuses sign-ins until 8.19.
 
 ## Open Questions
 - **Our own admin agent (later, separate change; admins only).** KeyConnect would expose its admin operations (route
