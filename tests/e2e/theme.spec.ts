@@ -2,7 +2,7 @@
 // Runs once per theme project (light, dark, contrast). Its realms are created here through the admin REST API
 // (idempotent; users are recreated per project so the projects never share state).
 import type { Page, Request } from "@playwright/test";
-import { expect, expectAccessible, resetSigninLimit, skipPasskeyOffer, test } from "./fixtures";
+import { expect, expectAccessible, resetRateLimits, skipPasskeyOffer, test } from "./fixtures";
 import { admin, ensureRealm, loginUrl, PASSWORD, recreateUser, totp } from "./keycloak-admin";
 
 const REALM = "kc-theme";
@@ -157,7 +157,7 @@ test("passwords go only to Keycloak under /auth during sign-in and password rese
   const page = await context.newPage();
   // the real path: the web BFF starts the login in the keyconnect realm and ends in the web client
   const inWebClient = (u: URL) => u.pathname === "/metrics";
-  await resetSigninLimit();
+  await resetRateLimits();
   await page.goto(webLogin);
   await signIn(page, user("canary", info.project.name), PASSWORD);
   await page.getByLabel("New Password").fill(CANARY);
@@ -167,7 +167,7 @@ test("passwords go only to Keycloak under /auth during sign-in and password rese
   await page.waitForURL(inWebClient);
   const again = await (await browser.newContext()).newPage();
   again.context().on("request", (r) => seen.push(r));
-  await resetSigninLimit();
+  await resetRateLimits();
   await again.goto(webLogin);
   await signIn(again, user("canary", info.project.name), CANARY);
   await skipPasskeyOffer(again);

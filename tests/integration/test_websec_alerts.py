@@ -14,8 +14,9 @@ import httpx
 import pytest
 import redis
 from kcstack import COMPOSE, REDIS_KC_PORT, ROOT, wait_until
+from test_sync_events import admin_client
 from test_websec_bff import reset_signin_limit
-from test_websec_gate import DOMAIN, GW, PORT, HostBrowser, admin_api, form_action  # noqa: F401  (fixture)
+from test_websec_gate import DOMAIN, GW, PORT, HostBrowser, form_action
 
 COMPOSE_W = [*COMPOSE[:-2], "-f", str(ROOT / "tests/integration/websec_compose.yaml"), *COMPOSE[-2:]]
 TICK = 2  # KEYCONNECT_ALERT_INTERVAL_S in the overlay
@@ -61,8 +62,9 @@ def hook(stack):
 BURST_KEY = "kc:api:alerts:gate_login_errors"  # the api's sliding window of kc-gate LOGIN_ERRORs (keeps 1 h)
 
 
-def reset_state(hook: Hook, admin_api) -> None:  # noqa: F811
-    admin_api.delete("/events").raise_for_status()  # else the next tick counts earlier tests' failed sign-ins
+def reset_state(hook: Hook, stack) -> None:
+    # a new client each time: the admin token lives one minute
+    admin_client(stack).delete("/events").raise_for_status()  # else the next tick counts earlier tests' failed sign-ins
     sql("delete from operator_alerts")
     with redis.Redis(port=REDIS_KC_PORT) as r:
         r.delete(BURST_KEY)  # else a re-run within the hour counts the previous run's login errors
@@ -70,10 +72,10 @@ def reset_state(hook: Hook, admin_api) -> None:  # noqa: F811
 
 
 @pytest.fixture
-def clean(hook, admin_api):  # noqa: F811
-    reset_state(hook, admin_api)
+def clean(hook, stack):
+    reset_state(hook, stack)
     yield hook
-    reset_state(hook, admin_api)
+    reset_state(hook, stack)
 
 
 def quiet(seconds: float = 3 * TICK) -> None:

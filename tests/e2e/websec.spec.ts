@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
-import { expect, resetSigninLimit, signInAs, test } from "./fixtures";
+import { expect, resetRateLimits, signInAs, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
 import { PAGES } from "./web-api";
 import { place } from "./membership";
@@ -97,7 +97,7 @@ function totp(secret: string): string {
 
 /** Opens the gateway host: the gate sends the admin to Keycloak (password, then second-factor enrolment). */
 async function gateSignIn(page: Page, user: User, path = "/ui/") {
-  await resetSigninLimit();
+  await resetRateLimits();
   await page.goto(`${GW}${path}`);
   await page.locator("#username").fill(user.username);
   await page.locator("#password").fill(user.password);
@@ -156,7 +156,7 @@ test.describe("gateway host (LiteLLM admin seats are global: light project only)
     const sixth = admins(6);
     await gateSignIn(page, sixth);
     await expect(page.locator("body")).toContainText("LiteLLM admin seats are full");
-    await resetSigninLimit();
+    await resetRateLimits();
     // Keycloak's auth_time has whole seconds: a gate sign-in less than a second before the web login cannot be told
     // from a password entered for it (the passkey offer); a person never gets there that fast
     await page.waitForTimeout(2_000);

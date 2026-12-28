@@ -4,7 +4,7 @@
 // group-admins-and-admin-plugin; here the first admin is checked through the web client (All groups, is_admin).
 import { expect, test, type Page } from "@playwright/test";
 import { admin } from "./keycloak-admin";
-import { resetSigninLimit, skipPasskeyOffer } from "./fixtures";
+import { resetRateLimits, skipPasskeyOffer } from "./fixtures";
 import { clearAdmins, membership } from "./membership";
 
 const MAIL = `http://127.0.0.1:${process.env.KC_PORT_MAIL ?? "18025"}`;
@@ -36,7 +36,7 @@ async function verifyLink(email: string): Promise<string> {
 }
 
 async function signUp(page: Page, email: string, username: string) {
-  await resetSigninLimit();
+  await resetRateLimits();
   await fetch(`${MAIL}/api/v1/messages`, { method: "DELETE" });
   await page.goto("/metrics");
   await page.locator("#kc-registration a").click();
