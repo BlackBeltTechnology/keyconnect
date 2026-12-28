@@ -35,6 +35,11 @@ if (new URLSearchParams(location.search).has("first")) {
 const more = Math.min(50, Number(new URLSearchParams(location.search).get("signedout")) || 0) - 1;
 if (more > 0) { const base = ACCOUNTS.find((a) => a.id === "a-shared-chatgpt"), kinds = ["anthropic", "gemini", "copilot", "chatgpt"], teams = ["Research", "Support", "Sales", "Marketing", "Finance"];
   for (let i = 0; i < more; i++) { const provider = kinds[i % kinds.length]; ACCOUNTS.push({ ...base, id: `a-shared-out-${i}`, provider, name: `${teams[i % teams.length]} ${PROVIDERS[provider].name}${i >= 20 ? ` ${i}` : ""}` }); } }
+// One more signs out while the page is open (mock: ?arrive, after 5 s; add &signedout=10 for many).
+if (new URLSearchParams(location.search).has("arrive")) setTimeout(() => {
+  ACCOUNTS.push({ ...ACCOUNTS.find((a) => a.id === "a-shared-chatgpt"), id: "a-shared-late", provider: "gemini", name: "Company Gemini", status: "refresh_failing", failingSince: "just now", outSeq: 1 });
+  render();
+}, 5000);
 // Sidebar sections split by scope, in the style of LiteLLM's AI Gateway sidebar. [id, label, icon]; id null = later.
 const NAV = [
   ["Setup", [["groups", "Groups", "users-group"], ["models", "Models", "list-details"], ["pool", "Accounts and providers", "server"]]],
@@ -72,14 +77,14 @@ const againBtn = (a, variant = "") => button({ label: "Sign in again", size: "sm
 const NOTICE_ROWS = 3;
 /** Always one card, however many are signed out: one account in full, more as a short list with "Show all". */
 function notices() {
-  const open = ACCOUNTS.filter((a) => isExpired(a) && !S.noticeGone.has(a.id)), n = open.length, a = open[0];
+  const open = ACCOUNTS.filter((a) => isExpired(a) && !S.noticeGone.has(a.id)).sort((x, y) => (y.outSeq || 0) - (x.outSeq || 0)), n = open.length, a = open[0];
   if (!n) return "";
   const card = (title, body) => html`<aside class="notices" aria-label="Notifications"><div class="notice" role="alert"><span class="notice-ic">${icon("alert-circle")}</span>
     <div class="grow"><b>${title}</b>${body}</div>${button({ icon: "x", variant: "ghost", size: "sm", title: "Dismiss", action: "noticeClose" })}</div></aside>`;
   if (n === 1) return card(`${a.name} is signed out`, html`<p>Groups can't use it until you sign in again.</p>
     <div class="row">${againBtn(a, "primary")}${S.tab !== "pool" ? button({ label: "Show account", size: "sm", variant: "ghost", action: "noticeShow", attrs: `data-id="${a.id}"` }) : ""}</div>`);
   return card(`${n} shared accounts are signed out`, html`<p>Groups can't use them until you sign in again.</p>
-    <ul class="notice-list">${open.slice(0, NOTICE_ROWS).map((x) => html`<li><span>${x.name}</span>${againBtn(x)}</li>`)}</ul>
+    <ul class="notice-list">${open.slice(0, NOTICE_ROWS).map((x) => html`<li><span>${x.name}${x.outSeq ? html` <b class="notice-new">New</b>` : ""}</span>${againBtn(x)}</li>`)}</ul>
     ${button({ label: n > NOTICE_ROWS ? `Show all ${n}` : "Show them", size: "sm", variant: "primary", action: "noticeAll" })}`);
 }
 // LiteLLM draws the top bar (workspace switcher, account, theme); the plugin draws only its sidebar and page.

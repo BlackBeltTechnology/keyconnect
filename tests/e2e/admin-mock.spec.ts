@@ -518,6 +518,25 @@ test.describe("add shared provider (mock, design D18)", () => {
     await expect(page.getByRole("dialog")).toContainText("Sign in again to");
   });
 
+  test("one more signs out: the same card, newest first; after a dismissal only the new one is shown (D30)", async ({ page }) => {
+    const notice = page.locator(".notice");
+    await page.clock.install();
+    await page.goto("plugin.html?standalone&signedout=10&arrive#people");
+    await expect(notice).toContainText("10 shared accounts are signed out");
+    await page.locator(".toolbar-row input, main input").first().focus();
+    await page.clock.runFor(5100);
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toContainText("11 shared accounts are signed out");
+    await expect(notice.locator("li").first()).toContainText("Company Gemini New");
+    await expect(page.locator("main input").first()).toBeFocused(); // never takes the focus
+    await page.goto("about:blank");
+    await page.goto("plugin.html?standalone&arrive#people");
+    await notice.getByRole("button", { name: "Dismiss" }).click();
+    await page.clock.runFor(5100);
+    await expect(notice).toContainText("Company Gemini is signed out");
+    await expect(page.locator(".nav-count")).toContainText("2");
+  });
+
   test("a key for a provider without a known price is listed (Groq)", async ({ page }) => {
     const dialog = await open(page, "Groq");
     await page.locator("#sp-key").fill("gsk-company-91ab");
