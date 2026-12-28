@@ -146,3 +146,16 @@ export const steps = (items, current) => html`<ol class="steps">${items.map((s, 
 export const updatedNote = (page) => (page.updatedAt == null ? "" : html`<span class="muted text-xs nowrap" data-kc-updated>${page.refreshFailed ? html`<span role="status">Couldn't refresh. </span>` : ""}Updated ${new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(page.updatedAt)}</span>`);
 
 export const timeRange = (current) => segmented([["1h", "1h"], ["24h", "24h"], ["7d", "7d"], ["30d", "30d"]].map(([id, label]) => ({ id, label })), current, "range", "Time range");
+
+/** Provider sign-in dialog (design D32). The desktop app catches the provider's callback and this window continues by
+ *  itself; `how`: "app", "wait" (opened, waiting) or "paste" (no app on this computer). */
+export const signInDialog = ({ name, title, how, error, value = "", act, inputAttrs = "" }) => {
+  const cancel = button({ label: "Cancel", variant: "ghost", action: "close-overlay" });
+  if (how === "wait") return modal({ title, foot: cancel, body: html`<div class="signin-wait" role="status">${icon("hourglass")}<div><b>Finish in your browser</b><p class="muted text-sm">This window continues by itself.</p></div></div>
+    <p class="signin-alt">Nothing opened? ${button({ label: "Paste the address instead", size: "sm", variant: "ghost", action: act.paste })}</p>` });
+  if (how === "paste") return modal({ title, foot: html`${cancel}${button({ label: "Connect", variant: "primary", action: act.done })}`, body: html`
+    <ol class="stack text-sm"><li>${button({ label: `Open ${name}`, icon: "external-link", size: "sm", action: "inert" })} and sign in.</li><li>The last page does not load. Copy its address.</li></ol>
+    ${field({ id: "signin-url", label: "Address of the last page", error, control: input({ id: "signin-url", value, invalid: !!error, placeholder: "http://localhost/callback?code=…", attrs: `autocomplete="off" ${inputAttrs}` }) })}` });
+  return modal({ title, foot: cancel, body: html`<div class="signin-app">${button({ label: `Continue with ${name}`, icon: "external-link", variant: "primary", action: act.start })}<p class="muted text-sm">Opens through the KeyConnect app.</p></div>
+    <p class="signin-alt">App not installed? ${button({ label: "Paste the address instead", size: "sm", variant: "ghost", action: act.paste })}</p>` });
+};

@@ -453,13 +453,27 @@ test.describe("add shared provider (mock, design D18)", () => {
     await page.locator("#sp-name").fill("Company Claude");
     await invariants(page);
     await dialog.getByRole("button", { name: "Sign in to Claude" }).click();
+    await expect(dialog.getByRole("button", { name: "Continue with Claude" })).toBeVisible(); // the app's callback first
+    await invariants(page);
+    await dialog.getByRole("button", { name: "Paste the address instead" }).click();
     await dialog.getByRole("button", { name: "Connect" }).click();
     await expect(dialog).toContainText("Paste the address first.");
-    await page.locator("#sp-back").fill("http://localhost/callback?code=x");
+    await page.locator("#signin-url").fill("http://localhost/callback?code=x");
     await dialog.getByRole("button", { name: "Connect" }).click();
     await expect(dialog).toHaveCount(0);
     await page.getByRole("button", { name: "Expand all" }).click();
     await expect(page.locator("tr", { hasText: "Company Claude" })).toContainText("Shared with all groups · managed by Ben Okafor");
+  });
+
+  test("sign-in through the desktop app: nothing to paste, the window continues by itself (D32)", async ({ page }) => {
+    const dialog = await open(page, "Claude");
+    await dialog.getByRole("button", { name: "Sign in to Claude" }).click();
+    await dialog.getByRole("button", { name: "Continue with Claude" }).click();
+    await expect(dialog.getByRole("status")).toContainText("Finish in your browser");
+    await invariants(page);
+    await expect(dialog).toHaveCount(0, { timeout: 6000 });
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await expect(page.locator("main")).toContainText("Claude (shared)");
   });
 
   test("an expired shared sign-in: said on the page, any realm admin signs in again (D30)", async ({ page }) => {
@@ -1168,10 +1182,11 @@ test.describe("group accounts (mock, task 9.10)", () => {
     await expect(page.getByRole("dialog")).toContainText("A personal plan used by a whole group may break Claude's terms and get the plan blocked.");
     await expect(page.getByRole("dialog").getByRole("button", { name: "Cancel" })).toBeVisible();
     await page.locator('[data-action="gaTermsOk"]').click();
-    await expect(page.getByRole("dialog")).toContainText("Paste the address you end up on");
+    await page.getByRole("dialog").getByRole("button", { name: "Paste the address instead" }).click();
+    await expect(page.getByLabel("Address of the last page")).toBeFocused();
     await page.locator('[data-action="gaPasteOk"]').click();
     await expect(page.getByRole("dialog")).toContainText("Paste the whole address");
-    await page.locator("#ga-url").fill("http://localhost/callback?code=abc&state=xyz");
+    await page.locator("#signin-url").fill("http://localhost/callback?code=abc&state=xyz");
     await page.locator('[data-action="gaPasteOk"]').click();
     await expect(page.getByRole("dialog")).toContainText("is connected");
     await invariants(page);
@@ -1186,7 +1201,8 @@ test.describe("group accounts (mock, task 9.10)", () => {
     await expect(page.getByRole("dialog").locator("code")).toHaveText("KQ7M-4TZP");
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
     await page.locator('[data-action="gaRelogin"]').click();
-    await page.locator("#ga-url").fill("http://localhost/callback?code=abc");
+    await page.getByRole("dialog").getByRole("button", { name: "Paste the address instead" }).click();
+    await page.locator("#signin-url").fill("http://localhost/callback?code=abc");
     await page.locator('[data-action="gaPasteOk"]').click();
     await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
     await expect(page.locator("tbody tr", { hasText: "Team Claude" })).not.toContainText("Needs sign-in");

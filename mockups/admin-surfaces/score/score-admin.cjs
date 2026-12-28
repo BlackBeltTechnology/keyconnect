@@ -16,6 +16,8 @@ const STATES = [...PAGES,
   { id: "one", q: "" }, { id: "ten", q: "&signedout=10" }, { id: "eleven", q: "&signedout=10&arrive", wait: 5300 }, { id: "many", q: "&signedout=50" },
   { id: "dismissed", q: "&signedout=10", open: async (p) => { await p.click('[data-action="noticeClose"]'); } },
   { id: "picker", q: "", open: add }, { id: "key", q: "", open: pick("amazon_bedrock", "key") }, { id: "login", q: "", open: pick("anthropic", "login") },
+  { id: "signin", q: "", open: async (p) => { await pick("anthropic", "login")(p); await p.click('[data-action="sharedAddOk"]'); } },
+  { id: "signin-paste", q: "", open: async (p) => { await pick("anthropic", "login")(p); await p.click('[data-action="sharedAddOk"]'); await p.click('[data-action="spPaste"]'); } },
   { id: "drawer", q: "", open: async (p) => { await p.click('[data-action="provToggle"][data-id="chatgpt"]'); await p.click('[data-action="poolDetail"][data-id="a-shared-chatgpt"]'); } },
 ];
 const rect = "const R=(e)=>e.getBoundingClientRect(), V=(e)=>e&&R(e).width>0&&R(e).height>0, D=(q,r=document)=>[...r.querySelectorAll(q)].filter(V);";

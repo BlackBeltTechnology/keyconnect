@@ -761,6 +761,23 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   separate change, decided after a trial.
 - **Renamed:** "Accounts and providers" is "Accounts": one line in the sidebar, and the page lists accounts.
 
+### D32. Provider callback through the desktop app instead of pasting the address
+- **User feedback:** "Can't we use callback instead of address pasting?"
+- **Limit:** we use the providers' own OAuth clients (Claude, Gemini, ChatGPT). They redirect only to `http://localhost:<port>`
+  on the person's computer, so no web page and no server address of ours can be the callback.
+- **Decision:** the page opens `keyconnect://signin?server=…&login=…`. The desktop app, signed in as the same person, asks
+  for confirmation, listens on the provider's port (`loopback.rs`, as for a member's own account) and posts the redirect; the
+  page polls the login's state. Used for shared providers and group accounts.
+- **Fallback:** "Paste the address instead", always visible because a page can't tell whether the app is installed.
+- **Unchanged:** device codes for ChatGPT, GitHub Copilot and Kimi, which need neither the app nor pasting.
+- **Security:** the link holds no secret; the login is single-use, 10 minutes, bound to the person who started it; the app
+  confirms first (login CSRF). Reviewed with 8.22.
+
+### D33. shadcn/ui on Base UI runs under our CSP (spike)
+- Dialog, menu, select, collapsible and combobox of `@base-ui/react` 1.10.0 with React 19 and Tailwind 4 were built and run
+  with `script-src 'self'; style-src 'self'` in Chromium and Firefox: 0 violations with `CSPProvider disableStyleElements`,
+  positions correct. WebKit was not tested. Licences MIT and Apache-2.0. Size about 142 kB gzipped for all five.
+
 ## Open Questions
 - **Our own admin agent (later, separate change; admins only).** KeyConnect would expose its admin operations (route
   explainer, account pool, rules, audit) as MCP tools on keyconnect-api, and embed the pi-agent-dashboard chat
