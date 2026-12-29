@@ -84,6 +84,7 @@ NOT_LOCATIONS = {
     "client/pi-provider-tests/package.json",  # test package: own version, may pin or share the number
     "client/pi-provider-tests/package-lock.json",
     "openspec/specs/release-deployment/spec.md",  # scenarios name example release versions
+    ".github/rollback-floor",  # the oldest release that can run on this schema, not the version being built
     # history: these name the release a fix or an upgrade note refers to, not the version being built
     "client/RELEASE-CHECKLIST.md",
     "docs/deploy.md",

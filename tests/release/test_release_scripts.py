@@ -138,8 +138,8 @@ def test_floor_is_this_or_the_next_minor():
 
 
 def test_previous_release_below_the_floor_means_restore(tmp_path):
-    out = notes(tmp_path, {}, previous="0.4.0")
-    assert RESTORE in out and "0.4.0" in out and floor() in out
+    out = notes(tmp_path, {}, previous="0.1.0")
+    assert RESTORE in out and "0.1.0" in out and floor() in out
     assert RESTORE not in notes(tmp_path / "x", {}, previous=floor())
 
 
@@ -149,7 +149,7 @@ def _compat(script: Path, version: str) -> subprocess.CompletedProcess[str]:
 
 def test_previous_api_check_is_skipped_only_below_a_declared_floor(tmp_path):
     script = SCRIPTS / "previous-api-compat.sh"
-    r = _compat(script, "0.4.0")
+    r = _compat(script, "0.1.0")
     assert r.returncode == 0 and "::notice::" in r.stdout and "restore the backup" in r.stdout
     # no declaration (or a broken one): the job fails, it never skips silently
     copy = tmp_path / ".github/scripts" / script.name
@@ -158,7 +158,7 @@ def test_previous_api_check_is_skipped_only_below_a_declared_floor(tmp_path):
     for body in (None, "", "# nothing\n", "next\n"):
         if body is not None:
             (tmp_path / ".github/rollback-floor").write_text(body)
-        r = _compat(copy, "0.4.0")
+        r = _compat(copy, "0.1.0")
         assert r.returncode != 0 and "rollback-floor" in r.stderr, body
 
 
