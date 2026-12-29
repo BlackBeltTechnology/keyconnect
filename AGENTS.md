@@ -64,6 +64,7 @@ uv run pytest server ops/deploy                          # L1 Python (incl. the 
 npm test --prefix server/web                             # L1 web
 cargo test --manifest-path client/src-tauri/Cargo.toml   # L1 desktop
 eval "$(ops/test-stack.sh env 1)"; ops/test-stack.sh 1 up --build  # test stack, slot 1 (test example, deploy.sh)
+ops/test-stack.sh 1 web                                  # web change into the running slot, 1 s (`1 api`: 16 s); keep the slot up while you work
 KC_STACK_UP=1 uv run pytest tests/integration tests/conformance  # L2 + conformance on it
 uv run pytest tests/examples -m examples -k single_host  # one deployment example leg (CI runs them all)
 ops/staging.sh up                                        # local staging, https://kc.localhost:8443

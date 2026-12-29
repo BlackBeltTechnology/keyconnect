@@ -54,6 +54,9 @@ async function pluginFrame(page: Page): Promise<Frame> {
   return page.frames().find((x) => x.url().includes("/kc-plugin/"))!;
 }
 
+/** The fake Claude of the accounts overlay (tests/integration/shared_login.py); "skip" without the overlay. */
+const claude = (...args: string[]) => execFileSync("uv", ["run", "python", "tests/integration/shared_login.py", ...args], { cwd: ROOT, encoding: "utf8" }).trim().split("\n").pop()!;
+
 test.describe.configure({ mode: "serial" });
 
 test("setup in a few clicks: first admin, Welcome to KeyConnect, a group and a person in at most 4 clicks; the person signs in with the temporary password", async ({ page, browser }) => {
@@ -107,7 +110,7 @@ test("every plugin page inside LiteLLM, Usage link, banner scroll, and AI Gatewa
   test.setTimeout(300_000);
   const admin = oneAdmin();
   const f = await openAdminSite(page, admin);
-  for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts and providers"], ["people", "People"], ["keys", "Keys"],
+  for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts"], ["people", "People"], ["keys", "Keys"],
     ["requests", "Requests"], ["health", "Health"], ["audit", "Audit log"]]) {
     await f.locator(`.pl-nav [data-action="tab"][data-value="${tab}"]`).click();
     await expect(f.locator("h1")).toHaveText(h1);
@@ -153,4 +156,51 @@ test("people drawer: suspend and restore the new person, a temporary password fo
   await expect(f.locator(".check-name").first()).toBeVisible({ timeout: 60_000 });
   await expect(f.locator("main")).toContainText("Postgres");
   await expect(f.locator("main")).not.toContainText("postgresql://");
+});
+
+test("a shared sign-in inside LiteLLM: added, capped, ended by the provider, signed in again; nothing blocked by the security policy", async ({ page }) => {
+  test.skip(claude("point") === "skip", "needs KC_OVERLAY=tests/integration/accounts_compose.yaml");
+  test.setTimeout(300_000);
+  const blocked: string[] = [];
+  page.on("console", (m) => { if (/Content Security Policy/i.test(m.text()) && m.location().url.includes("/kc-plugin")) blocked.push(m.text()); });
+  const f = await openAdminSite(page, oneAdmin()), dialog = f.getByRole("dialog"), name = `Company Claude ${Date.now() % 10000}`;
+  await f.locator('.pl-nav [data-value="pool"]').click();
+  await f.getByRole("button", { name: "Add shared provider" }).click();
+  await expect(f.locator("#sp-q")).toHaveAttribute("placeholder", /^Search 1\d\d providers$/); // the server's whole catalogue
+  await invariants(page, "iframe");
+  const signIn = async () => {
+    const url = await dialog.getByRole("link", { name: "Open Claude" }).getAttribute("href");
+    await f.locator("#signin-url").fill(claude("approve", url!));
+    await dialog.getByRole("button", { name: "Connect" }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+  };
+  await dialog.getByRole("button", { name: "Claude", exact: true }).click();
+  await f.locator("#sp-name").fill(name);
+  await dialog.getByRole("button", { name: "Sign in to Claude" }).click();
+  await signIn();
+  const id = psql(`select id from accounts where label = '${name}' and shared_all`).trim();
+  expect(id).not.toBe("");
+  try {
+    await f.getByRole("button", { name: "Expand all" }).click();
+    const row = f.getByRole("button", { name: new RegExp(`^${name}`) });
+    await expect(row).toContainText("Shared with all groups · managed by");
+    await row.click();
+    await f.locator("#cap-team").fill("40");
+    await dialog.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog.getByRole("region", { name: "Unsaved changes" })).toHaveCount(0);
+    expect(psql(`select shared_caps from accounts where id = '${id}'`)).toContain("40");
+    await page.keyboard.press("Escape");
+
+    expect(claude("end", id)).toBe("needs_login");
+    await f.locator('.pl-nav [data-value="people"]').click();
+    const notice = f.locator(".notice");
+    await expect(notice).toContainText(`${name} is signed out`, { timeout: 90_000 }); // the open page notices by itself
+    await notice.getByRole("button", { name: `Sign in again to ${name}` }).click();
+    await signIn();
+    await expect(notice).toHaveCount(0);
+    expect(psql(`select status, shared_caps from accounts where id = '${id}'`)).toMatch(/^active\|.*40/);
+    expect(blocked).toEqual([]);
+  } finally {
+    claude("gone", id);
+  }
 });

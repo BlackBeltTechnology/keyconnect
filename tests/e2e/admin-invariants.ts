@@ -6,6 +6,9 @@ import { expect, type Page } from "@playwright/test";
 
 /** Waits until opening animations end: a drawer or dialog still fading in has blended, too faint colours. */
 export const settled = (page: Page) => page.evaluate(async () => {
+  // Base UI starts a popup's fade a frame after it appears: wait until none is about to start, then for the running ones
+  const frame = () => new Promise((r) => requestAnimationFrame(r));
+  do { await frame(); await frame(); } while (document.querySelector("[data-starting-style]"));
   await Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => null)));
 });
 

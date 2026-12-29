@@ -9,7 +9,7 @@ owns. It has eight pages in three sections, plus a link to the usage metrics.
 
 | Section | Pages |
 |---|---|
-| **Setup** | [Groups](#groups), [Models](#models), [Accounts and providers](#accounts-and-providers) |
+| **Setup** | [Groups](#groups), [Models](#models), [Accounts](#accounts) |
 | **People and access** | [People](#people), [Keys](#keys) |
 | **Operations** | [Requests](#requests), [Health](#health), [Audit log](#audit-log) |
 
@@ -209,17 +209,19 @@ restored; the owner creates a new key. To revoke all keys of one person, use the
 
 ## Operations
 
-### Accounts and providers
+<span id="accounts-and-providers"></span>
+
+### Accounts { #accounts }
 
 Every connected account, in every group, grouped by provider (Claude, ChatGPT, DeepSeek and so on). Each provider
-shows its account count, its state, its error rate and how long its slowest 5% of requests take over the last hour.
+shows its account count, and when open its error rate and slow requests in the last hour.
 Credentials and provider emails are never shown.
 
 Each provider starts collapsed, showing only that summary line and its **Pause** button. A provider with an account that
 needs attention (paused, or failing to refresh its sign-in) says so on that line, for example "1 needs attention". Click a
 provider's name to open it, or use **Expand all** and **Collapse all**.
 
-![Accounts and providers](../assets/screens/plugin-pool.png){ loading=lazy }
+![Accounts](../assets/screens/plugin-pool.png){ loading=lazy }
 
 Each account shows its owner and group, its status, and for a group account "Group account · \<group\> · managed by
 \<name\>" instead of an owner. Only a provider shared with all groups says **Shared with all groups**. The last column depends on the
@@ -245,19 +247,49 @@ are skipped, not ended. Select **Resume** to undo.
 confirm. No new request goes to any account of that provider. Its owners see "Paused". Conversations already running on
 it move to other accounts and keep their thinking signatures. Select **Resume** to undo.
 
-**Shared providers.** Select **Add shared provider** to offer a pay-per-token API key (DeepSeek, OpenAI API, Mistral or
-Anthropic API) to all groups. Give it a name, for example "Company DeepSeek key" (up to 40 characters, not used by
-another shared provider; left empty it is called "DeepSeek (shared)"); the list and the provider's details show it.
-Enter the key, the weekly budget and how much each group may use: an even share (the weekly budget divided by the
-number of groups, recomputed when you add or delete a group), up to half each, or no cap. KeyConnect checks the key
-with one call, stores it encrypted and shows only its last 4 characters afterwards.
+**Shared accounts.** Select **Add shared provider** to share an account with all groups. A search lists every
+provider. Pick one from:
 
-Members use it after their own accounts, their gifts and their group's spare tokens. A group at its cap gets "no room"
-with the time it may try again; the other groups are still served. Select the provider's row to see each group's cap
-and its spend this week. Only realm admins pause or remove it: group admins and members get "Only a realm admin can
-change a provider shared with all groups."
+- **Sign in with an account**: Claude, ChatGPT, GitHub Copilot, Gemini or Kimi.
+- **Use an API key**: the common ones, or **Show all** for the rest. Pick **Other (OpenAI-compatible)** for any
+  other.
 
-The dialog does not offer sign-ins (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) yet.
+For a personal plan, a warning asks you to check the provider's terms first: it may block a plan that a whole company
+uses. Your confirmation is recorded in the audit log.
+
+**To share an API key:**
+
+1. Select **Add shared provider**, then **Use an API key**.
+2. Enter a **Name** (optional). Left empty it is called, for example, "DeepSeek (shared)".
+3. Enter the provider's fields. Select **More fields** for the rare ones.
+4. Enter the **Weekly budget in dollars**.
+5. Choose **Each group may use**: an even share, **Up to half each** or **No cap**.
+6. Select **Check and add**.
+
+KeyConnect checks the key with one call, stores it encrypted and shows only its last 4 characters afterwards.
+
+**To share a sign-in:**
+
+- Claude and Gemini: open the provider, sign in, then paste the address of the last page.
+- ChatGPT, GitHub Copilot and Kimi: enter the code. The window continues by itself.
+
+KeyConnect does not use a shared plan while it cannot read how much of it is used. It tries a shared sign-in before a
+shared API key. Both come after the person's own accounts and the group's spare tokens.
+
+**To set each group's cap:** open the shared account and find **Each group's cap this week**. Set a whole percent for
+each group, then **Save**, or **Discard**. **Reset to even split** sets every group to an equal share. For an API key,
+the percent is of the weekly budget. For a sign-in, the percent applies to every limit window (5-hour and weekly). A cap
+cannot go below what the group already used.
+
+A group at its cap is refused with a retry time. The other groups are still served.
+
+When a provider ends a shared sign-in, KeyConnect shows a notification on every plugin page and a red number at
+**Accounts**. The row says **Signed out**. Every realm admin gets one email listing all signed-out shared accounts, and
+the operator alert webhook gets one message. Any realm admin can select **Sign in again**. The name and caps stay.
+Dismissing the notification keeps the number and the row.
+
+A shared account can be paused. This page has no **Disconnect** for it. Only realm admins pause or change it. Group
+admins and members see "Only a realm admin can change a provider shared with all groups."
 
 **Group accounts** belong to a group, not a person. Group admins connect them for their own group in the web
 workspace (**My group > Group accounts**, see [For group admins](../group-admins/index.md#group-accounts)); every
