@@ -10,9 +10,10 @@ export const ctx = (n) => (n == null ? "unknown" : n >= 1e6 ? `${(n / 1e6).toFix
 export const pct = (n, d = 0) => `${n.toFixed(d)}%`;
 export const ms = (n) => (n >= 1000 ? `${(n / 1000).toFixed(2)} s` : `${Math.round(n)} ms`);
 export const int = (n) => Math.round(n).toLocaleString("en-US");
-export const duration = (mins) => {
-  if (mins < 60) return `${Math.round(mins)}m`;
-  const h = Math.floor(mins / 60), m = Math.round(mins % 60);
+export const duration = (exact) => {
+  const mins = Math.round(exact);
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60), m = mins % 60;
   if (h < 24) return m ? `${h}h ${m}m` : `${h}h`;
   const d = Math.floor(h / 24);
   return `${d}d ${h % 24}h`;

@@ -8,6 +8,9 @@ let view = () => "";
 let overlay = null;
 let shown = null; // the overlay now in the page
 const handlers = {};
+let drawn = () => {};
+/** Called after every render(): the React part (accounts/index.jsx) redraws with the rest. */
+export const onRender = (fn) => { drawn = fn; };
 
 export function mount(fn, actions) {
   view = fn;
@@ -36,6 +39,12 @@ export function mount(fn, actions) {
 
 const focusKey = (el) => el ? `${el.id}|${el.dataset.action || el.dataset.change || ""}|${el.dataset.id || ""}|${el.dataset.g || ""}|${el.dataset.role || ""}` : "";
 
+const islands = {};
+/** The node React draws into (accounts/index.jsx). It outlives the pages: `placeIslands` puts it into the element
+ *  marked `data-island="<name>"` whenever the page has one; morph.js leaves those elements' content alone. */
+export const island = (name) => (islands[name] ??= Object.assign(document.createElement("div"), { className: "island" }));
+const placeIslands = (root) => root.querySelectorAll("[data-island]").forEach((slot) => { const node = island(slot.dataset.island); if (node.parentNode !== slot) slot.replaceChildren(node); });
+
 /** Updates `root` in place to the new markup: unchanged nodes stay, so nothing flashes and scroll is kept. */
 function patch(root, markup) {
   const focused = root.contains(document.activeElement) ? document.activeElement : null;
@@ -44,12 +53,12 @@ function patch(root, markup) {
   tpl.innerHTML = toString(markup);
   morphChildren(root, tpl.content);
   // Fields show the rendered state, not what was typed or clicked since the last render.
-  root.querySelectorAll("input").forEach((el) => {
+  root.querySelectorAll("input:not([data-island] *)").forEach((el) => {
     const value = el.getAttribute("value") ?? (/^(checkbox|radio)$/.test(el.type) ? "on" : "");
     if (el.value !== value) el.value = value;
     el.checked = el.hasAttribute("checked");
   });
-  root.querySelectorAll("select").forEach((el) => { el.selectedIndex = Math.max(0, [...el.options].findIndex((o) => o.hasAttribute("selected"))); });
+  root.querySelectorAll("select:not([data-island] *)").forEach((el) => { el.selectedIndex = Math.max(0, [...el.options].findIndex((o) => o.hasAttribute("selected"))); });
   applyStyles(root);
   // Nodes are matched by position: never leave the focus on a node that has become another control.
   if (focused && focusKey(focused) !== key) focused.blur();
@@ -65,6 +74,7 @@ export function render() {
   const app = document.getElementById("app");
   const focusId = document.activeElement?.id;
   patch(app, view());
+  placeIslands(app);
   const root = document.getElementById("overlay-root");
   if (overlay && overlay === shown) patch(root, overlay());
   else { root.innerHTML = overlay ? toString(overlay()) : ""; applyStyles(root); }
@@ -73,6 +83,7 @@ export function render() {
   document.documentElement.style.setProperty("--savebar-h", `${app.querySelector(".savebar")?.offsetHeight ?? 0}px`);
   const field = focusId && document.getElementById(focusId);
   if (field) { field.focus(); clearOfSavebar(field); }
+  drawn();
 }
 
 /** Re-render the open overlay in place: no open animation, scroll and focus kept (edits inside a drawer). */

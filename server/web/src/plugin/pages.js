@@ -5,7 +5,7 @@ import { badge, quiet, button, panel, table, field, input, modal, emptyState, av
 import { openOverlay, closeOverlay, render, toast } from "./kit.js";
 import { api } from "./api.js";
 import { act } from "./ctx.js";
-import { GROUPS, GIFTS, KEYS } from "./store.js";
+import { GROUPS, KEYS } from "./store.js";
 
 export const P = { keys: { q: "", group: "all" } };
 
@@ -38,9 +38,4 @@ export const pageActions = {
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Revoke key", variant: "danger", action: "keyRevokeOk", attrs: `data-id="${k.id}"` })}` })); },
   keyRevokeOk: async (el) => { const k = KEYS.find((x) => x.id === el.dataset.id); const r = await act(() => api.revokeKey(k.id), "keys"); closeOverlay();
     if (r?.error) return toast(r.error, "warn"); toast(`Key "${k.name}" revoked on every server; ${k.ownerName} is notified and the revoke is audited.`); },
-  endGiftAsk: (el) => { const g = GIFTS.find((x) => x.id === el.dataset.id); openOverlay(() => modal({ title: `End ${g.giver.name.split(" ")[0]}'s gift to ${g.receiver.name.split(" ")[0]}?`,
-    body: html`<p>${g.receiver.name} can no longer use ${g.giver.name}'s ${g.account.label} through this gift. Both are notified. ${g.giver.name.split(" ")[0]} can give a new gift later.</p>`,
-    foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "End gift", variant: "danger", action: "endGift", attrs: `data-id="${g.id}"` })}` })); },
-  endGift: async (el) => { const g = GIFTS.find((x) => x.id === el.dataset.id); const r = await act(() => api.endGift(g.id), "pool"); closeOverlay();
-    if (r?.error) return toast(r.error, "warn"); toast(`Gift to ${g.receiver.name} ended; both people are notified.`); },
 };

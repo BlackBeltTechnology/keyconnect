@@ -11,6 +11,8 @@ type Open = (page: Page, tab: string) => Promise<void>;
 /** Ids the admin never reads: user, group, account and invite-link ids of the data sets. */
 const ID = /\b(?:u|g|a|il|gift)-[a-z][a-z0-9-]*|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}\b/i;
 
+/** A provider panel's header button: the mock and the Models page, or the React Accounts page. */
+const TOGGLE = ".prov-toggle, [data-slot=provider-toggle]";
 export function reviewIssueTests(open: Open) {
   const person = async (page: Page, id: string) => {
     await page.locator(`tbody tr:has([data-id="${id}"]) td`).nth(1).click();
@@ -92,18 +94,18 @@ export function reviewIssueTests(open: Open) {
 
   test("8.11 collapsed providers: every provider panel starts closed", async ({ page }) => {
     await open(page, "pool");
-    const toggles = page.locator(".prov-toggle");
+    const toggles = page.locator(TOGGLE);
     await expect(toggles.first()).toBeVisible();
     const n = await toggles.count();
     expect(n).toBeGreaterThan(0);
-    await expect(page.locator(".prov-toggle[aria-expanded='true']")).toHaveCount(0);
-    await expect(page.locator(".prov-panel .panel-body[hidden]")).toHaveCount(n);
+    await expect(page.locator(`:is(${TOGGLE})[aria-expanded="true"]`)).toHaveCount(0);
+    await expect(page.locator(".prov-panel .panel-body[hidden], [data-slot=provider-panel] [hidden]")).toHaveCount(n);
   });
 
   test("8.16 opening a panel or a row never moves the page: the scroll position stays", async ({ page }) => {
     for (const tab of ["pool", "models"]) {
       await open(page, tab);
-      const heads = page.locator(".prov-toggle");
+      const heads = page.locator(TOGGLE);
       await expect(heads.first()).toBeVisible();
       for (let i = 0; i < await heads.count(); i++) {
         const head = heads.nth(i);
@@ -118,9 +120,9 @@ export function reviewIssueTests(open: Open) {
       await row.scrollIntoViewIfNeeded();
       const top = await main.evaluate((e) => e.scrollTop);
       await row.click();
-      await expect(page.locator(".drawer")).toBeVisible();
+      await expect(page.locator(".drawer, [data-slot=sheet]")).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(page.locator(".drawer")).toHaveCount(0);
+      await expect(page.locator(".drawer, [data-slot=sheet]")).toHaveCount(0);
       expect(await main.evaluate((e) => e.scrollTop), `${tab}, after the drawer`).toBe(top);
       // another page still starts at its top
       await page.locator('.pl-nav [data-action="tab"][data-value="people"]').click();
@@ -134,10 +136,10 @@ export function reviewIssueTests(open: Open) {
     const gone = () => page.evaluate(() => (window as any).kcTagged.filter((e: Element) => !e.isConnected).map((e: Element) => e.outerHTML.slice(0, 120)));
     for (const tab of ["pool", "models"]) {
       await open(page, tab);
-      await expect(page.locator(".prov-toggle").first()).toBeVisible();
-      await tag("#app *:not(.prov-head b)"); // a panel's own "needs attention" label changes when it opens
-      await page.locator(".prov-toggle").first().click();
-      await expect(page.locator(".prov-toggle").first()).toHaveAttribute("aria-expanded", "true");
+      await expect(page.locator(TOGGLE).first()).toBeVisible();
+      await tag("#app *:not(.prov-head b):not([data-slot=provider-head] b)"); // a panel's own "needs attention" label changes when it opens
+      await page.locator(TOGGLE).first().click();
+      await expect(page.locator(TOGGLE).first()).toHaveAttribute("aria-expanded", "true");
       expect(await gone(), `${tab}, open a panel`).toEqual([]);
     }
     await open(page, "people");
@@ -151,11 +153,11 @@ export function reviewIssueTests(open: Open) {
 
   test("8.11 Pause only: a provider offers Pause, never Stop, Disable or Remove", async ({ page }) => {
     await open(page, "pool");
-    const heads = page.locator(".prov-head");
+    const heads = page.locator(".prov-head, [data-slot=provider-head]");
     await expect(heads.first()).toBeVisible();
     const n = await heads.count();
     for (let i = 0; i < n; i++) {
-      const labels = await heads.nth(i).locator("button:not(.prov-toggle)").evaluateAll((bs) => bs.map((b) => (b.textContent ?? "").trim()));
+      const labels = await heads.nth(i).locator(`button:not(${TOGGLE})`).evaluateAll((bs) => bs.map((b) => (b.textContent ?? "").trim()));
       expect(labels.filter((l) => /^(Pause|Resume)$/.test(l)).length, `provider ${i}`).toBe(1);
       expect(labels.filter((l) => /stop|disable|remove|disconnect|delete/i.test(l)), `provider ${i}`).toEqual([]);
     }

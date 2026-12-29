@@ -4,7 +4,9 @@
 // (old element, new element), which hands the new values to the chart already drawn there (lib/charts.js).
 
 const isChart = (n) => n.nodeType === 1 && n.hasAttribute("data-kc-chart") && n.getAttribute("data-kc-chart") !== "empty";
-const same = (a, b) => a.nodeType === b.nodeType && (a.nodeType !== 1 || (a.tagName === b.tagName && isChart(a) === isChart(b)));
+// `data-island`: another renderer (React, plugin/kit.js) owns the content; only the same island matches it.
+const island = (n) => n.getAttribute("data-island");
+const same = (a, b) => a.nodeType === b.nodeType && (a.nodeType !== 1 || (a.tagName === b.tagName && isChart(a) === isChart(b) && island(a) === island(b)));
 
 function syncAttrs(from, to, skip) {
   for (const { name } of [...from.attributes]) if (name !== skip && !to.hasAttribute(name)) from.removeAttribute(name);
@@ -21,7 +23,7 @@ export function morphChildren(from, to, onChart = () => {}) {
     if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
     if (isChart(o)) { syncAttrs(o, n, "id"); onChart(o, n); return; } // the old id stays: the drawn chart is bound to it
     syncAttrs(o, n);
-    morphChildren(o, n, onChart);
+    if (island(o) == null) morphChildren(o, n, onChart);
   });
   olds.slice(news.length).forEach((o) => o.remove());
 }
