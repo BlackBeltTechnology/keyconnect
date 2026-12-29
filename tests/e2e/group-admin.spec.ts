@@ -331,7 +331,7 @@ test.describe("group accounts (9.10)", () => {
   const open = async (page: Page) => { await go(page, "/group/members"); await navTo(page, "/group/accounts"); await expect(page.locator("h1")).toHaveText("Accounts"); };
   // the group's own accounts; members' accounts are listed under them
   const own = (page: Page) => page.locator('.table-wrap[aria-label="Group accounts"]');
-  const dialog = (page: Page) => page.locator("#overlay-root .modal");
+  const dialog = (page: Page) => page.locator("#overlay-root .modal, [data-slot=dialog]");
 
   test("list: needs sign-in first with Sign in again, Managed by, Disconnect red; invariants", async ({ page }) => {
     await open(page);
@@ -411,12 +411,25 @@ test.describe("group accounts (9.10)", () => {
     await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeVisible();
     await invariants(page);
     await page.locator('[data-action="ga-acct-terms-ok"]').click();
-    await expect(dialog(page)).toContainText("Paste the address you end up on");
+    await expect(dialog(page).getByRole("link", { name: "Continue with Claude" })).toHaveAttribute("href", /^keyconnect:\/\/signin\?server=/);
+    await invariants(page);
+    await dialog(page).getByRole("button", { name: "Paste the address instead" }).click();
     await expect(dialog(page).locator('a[target="_blank"]')).toHaveAttribute("rel", /noopener/);
     await invariants(page);
-    await page.locator("#ga-url").fill("http://localhost:54545/callback?code=abc&state=xyz");
-    await page.locator('[data-action="ga-acct-paste"]').click();
+    await page.locator("#signin-url").fill("http://localhost:54545/callback?code=abc&state=xyz");
+    await dialog(page).getByRole("button", { name: "Connect" }).click();
     await expect(dialog(page)).toContainText("is connected");
+  });
+
+  test("Claude through the desktop app: the page finishes by itself (D32)", async ({ page }) => {
+    await go(page, "/group/accounts", { ...GA, groupAppFinishes: true });
+    await page.locator('[data-action="ga-acct-relogin"]').click();
+    const link = dialog(page).getByRole("link", { name: "Continue with Claude" });
+    await link.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault())); // no app on the test computer
+    await link.click();
+    await expect(dialog(page)).toContainText("Finish in your browser");
+    await invariants(page);
+    await expect(dialog(page)).toContainText("Team Claude is signed in again", { timeout: 8000 });
   });
 
   test("Copilot: device code, finishes on its own", async ({ page }) => {
@@ -449,8 +462,9 @@ test.describe("group accounts (9.10)", () => {
   test("sign in again, pause, rename and disconnect save on their own", async ({ page }) => {
     await open(page);
     await page.locator('[data-action="ga-acct-relogin"]').click();
-    await page.locator("#ga-url").fill("http://localhost:54545/callback?code=abc&state=xyz");
-    await page.locator('[data-action="ga-acct-paste"]').click();
+    await dialog(page).getByRole("button", { name: "Paste the address instead" }).click();
+    await page.locator("#signin-url").fill("http://localhost:54545/callback?code=abc&state=xyz");
+    await dialog(page).getByRole("button", { name: "Connect" }).click();
     await expect(dialog(page)).toContainText("Team Claude is signed in again");
     await dialog(page).getByRole("button", { name: "Done" }).click();
     const row = own(page).locator("tbody tr", { hasText: "Team OpenAI key" });

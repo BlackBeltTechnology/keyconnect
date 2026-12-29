@@ -168,6 +168,7 @@ test("a shared sign-in inside LiteLLM: added, capped, ended by the provider, sig
   await expect(f.locator("#sp-q")).toHaveAttribute("placeholder", /^Search 1\d\d providers$/); // the server's whole catalogue
   await invariants(page, "iframe");
   const signIn = async () => {
+    await dialog.getByRole("button", { name: "Paste the address instead" }).click();
     const url = await dialog.getByRole("link", { name: "Open Claude" }).getAttribute("href");
     await f.locator("#signin-url").fill(claude("approve", url!));
     await dialog.getByRole("button", { name: "Connect" }).click();

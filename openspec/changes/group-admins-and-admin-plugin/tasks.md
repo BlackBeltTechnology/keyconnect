@@ -120,11 +120,15 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - [x] 8.20 Design system (D31): `ui-contract.md`, skill `keyconnect-design`, live style guide `style.html`, `system.css`,
   provider logos, guard test, scorer `score-admin.cjs` for all 12 admin pages and 9 states. Score 57.6% on the shared
   provider states before, 100% on everything after, axe 0.
-- [ ] 8.22 Sign-in through the desktop app (D32): `keyconnect://signin` link with confirmation (`server` = `settings.origin`), state polling, the shared
+- [x] 8.22 Sign-in through the desktop app (D32): `keyconnect://signin` link with confirmation (`server` = `settings.origin`), state polling, the shared
   dialog in plugin and web client, paste as fallback. Mocked (`signInDialog`). Verify: L1 api and desktop, L2 "link from
-  someone else", L3 plugin-built, security-hardening review.
-- [ ] 8.21 Bring D31 to the product after approval, with 8.19: `system.css`, `providers.svg` and `providerMark`, short texts,
+  someone else", L3 plugin-built, security-hardening review. Done: `GET /api/app/logins/{id}/page`, `app_url`, one dialog
+  `lib/sign-in.jsx`, app sheet, cancel for group sign-ins. @@8.22@@
+- [x] 8.21 Bring D31 to the product after approval, with 8.19: `system.css`, `providers.svg` and `providerMark`, short texts,
   "Accounts", neutral avatars, in the plugin, web client and desktop app; then update docs and screenshots.
+  Already there: all of it in the plugin, neutral avatars in the desktop app, "Accounts". Added: `system.css` in the web
+  client (neutral avatars, sidebar), logos in its account lists and everywhere the desktop app lists providers
+  (`provider-mark.js`, one file in both), three page intros over 80 characters shortened. @@8.21@@
 - [x] 8.2a Per-group cap editor for a shared provider in the plugin (the dialog says "Change it per group later"; the drawer shows the caps read-only). API done (`PUT /kc-plugin/api/accounts/{id}/caps`, L1). Needs a mock addition and the user's approval first. Verify: L3 admin-mock + plugin build. Mocked, awaiting user approval; built in a later change. Mock (stream G): the shared drawer on Accounts and providers (`plugin.html?standalone#pool`, Expand all, Company DeepSeek key) edits one cap per group (percent of the weekly budget, its dollars a week, spend this week); the even split is the default (none saved) with "Reset to even split"; a cap below this week's spend is refused inline and Save is disabled; changes show the existing Unsaved changes bar (Discard / Save, saved quietly, audited "Shared caps changed"). L3 admin-mock 4 tests x 3 projects; `score-order.cjs` scores the drawer (surface `caps`) at full score.
 - [x] 8.6 Docs: invite links (group admins), shared providers and Health (admins), passkeys and recovery (members, first admin without an authenticator app). Verify: docs gates. Done (stream F): invite links in `docs/group-admins/index.md` (sign-up returns to the join page, corrected), shared providers and Health in `docs/admins/plugin.md`, passkeys and recovery in `docs/passkeys.md` and `docs/get-started/first-admin.md` (re-read, current); `ops/docs-impact.py` exit 0, `test_docs_site.py` 4 passed. Stream E re-checks the shared-provider paragraph when its pages land.
 

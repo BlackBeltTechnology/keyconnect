@@ -17,6 +17,17 @@ def test_tokens_are_the_same_file(surface: str) -> None:
     assert (ROOT / surface / "styles/tokens.css").read_bytes() == TOKENS.read_bytes()
 
 
+@pytest.mark.parametrize(
+    "copy, source",
+    [
+        ("client/ui/js/provider-mark.js", "server/web/src/lib/provider-mark.js"),
+        ("client/ui/vendor/providers.svg", "server/web/public/vendor/providers.svg"),
+    ],
+)
+def test_provider_logos_are_the_same_file(copy: str, source: str) -> None:
+    assert (ROOT / copy).read_bytes() == (ROOT / source).read_bytes()
+
+
 def test_an_icon_id_draws_one_icon() -> None:
     seen: dict[str, str] = {}
     for f in SPRITES:

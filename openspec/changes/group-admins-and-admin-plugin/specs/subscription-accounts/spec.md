@@ -186,3 +186,11 @@ and the server SHALL refuse a sign-in that another person started.
 #### Scenario: Link from someone else
 - **WHEN** Eve sends Ben a sign-in link that Eve started and Ben opens it in his app
 - **THEN** the server answers 403, no provider page opens and nothing is connected
+
+#### Scenario: Cancelled on the page
+- **WHEN** Ana cancels the dialog while the provider's page is still open and then signs in there
+- **THEN** the server refuses the redirect and nothing is connected
+
+#### Scenario: Role lost meanwhile
+- **WHEN** Ana stops being a group admin before the app posts the redirect
+- **THEN** the server answers 403 and nothing is connected

@@ -89,6 +89,7 @@ export function story(opts: { empty?: boolean } = {}) {
       { id: "refused-edits", name: "Edits refused on LiteLLM's pages", status: "issue", reason: "1 edit refused in the last 24 hours", code: "drift", details: [{ when: iso(60), who: "Sofia Brandt", method: "POST", path: "/key/update" }] },
     ] as Json[],
     logins: {} as Record<string, Json>,
+    appFinishes: false, // the desktop app catches the callback of a sign-in without a device code
     calls: [] as { method: string; path: string; body: any }[],
     authCalls: 0,
   };
@@ -205,7 +206,7 @@ export function api(s: Story, method: string, path: string, body: any): { status
   const started = (provider: string, extra: Json) => {
     const id = `login-${Object.keys(s.logins).length + 1}`, device = CATALOGUE.find((c) => c.id === provider)!.sign_in === "device";
     s.logins[id] = { provider, polls: 0, ...extra };
-    return { status: 201, body: { login_id: id, kind: device ? "device" : "paste", authorize_url: device ? null : "https://claude.ai/oauth/authorize?state=x", verification_uri: device ? "https://auth.openai.com/device" : null, user_code: device ? "KQ7M-4TZP" : null, interval_s: 1, expires_in_s: 600 } };
+    return { status: 201, body: { login_id: id, kind: device ? "device" : "paste", authorize_url: device ? null : "https://claude.ai/oauth/authorize?state=x", app_url: device ? null : `keyconnect://signin?server=https%3A%2F%2Fkc.example.com&login=${id}`, verification_uri: device ? "https://auth.openai.com/device" : null, user_code: device ? "KQ7M-4TZP" : null, interval_s: 1, expires_in_s: 600 } };
   };
   const finish = (l: Json) => {
     if (l.account) { const a = s.accounts.find((x) => x.id === l.account)!; Object.assign(a, { status: "active", signed_out: false, renewed_at: iso(0) }); return { body: { status: "done", account_id: a.id, message: null } }; }
@@ -221,8 +222,8 @@ export function api(s: Story, method: string, path: string, body: any): { status
     return started(body.provider, { label, cap: body.group_cap_pct });
   }
   if ((r = m(/^\/accounts\/([^/]+)\/relogin$/))) return started(s.accounts.find((a) => a.id === r![1])!.provider, { account: r[1] });
-  if ((r = m(/^\/accounts\/shared\/logins\/([^/]+)\/redirect$/))) return body.redirect_url.includes("code=") ? finish(s.logins[r[1]]) : { body: { status: "failed", account_id: null, message: "Sign-in failed. Try again." } };
-  if ((r = m(/^\/accounts\/shared\/logins\/([^/]+)$/)) && method === "GET") { const l = s.logins[r[1]]; return ++l.polls < 2 ? { body: { status: "pending", account_id: null, message: null } } : finish(l); }
+  if ((r = m(/^\/accounts\/shared\/logins\/([^/]+)\/redirect$/))) return body.redirect_url.includes("code=") ? finish(s.logins[r[1]]) : err(400, "This redirect does not belong to this sign-in.");
+  if ((r = m(/^\/accounts\/shared\/logins\/([^/]+)$/)) && method === "GET") { const l = s.logins[r[1]]; const own = CATALOGUE.find((c) => c.id === l.provider)!.sign_in === "device" || s.appFinishes; return !own || ++l.polls < 2 ? { body: { status: "pending", account_id: null, message: null } } : finish(l); }
   if ((r = m(/^\/accounts\/shared\/logins\/([^/]+)$/)) && method === "DELETE") return { status: 204, body: null };
   if ((r = m(/^\/accounts\/([^/]+)\/caps$/))) {
     const a = s.accounts.find((x) => x.id === r![1])!, even = Math.round(10000 / live().length) / 100;

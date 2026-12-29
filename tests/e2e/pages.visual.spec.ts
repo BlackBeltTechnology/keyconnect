@@ -41,7 +41,7 @@ async function phoneFits(page: Page, dialog: boolean) {
   expect(out.scroll, `no sideways page scroll (${out.wide.join(", ")})`).toBeLessThanOrEqual(0);
   expect(out.wide, "nothing wider than the screen").toEqual([]);
   if (dialog) {
-    const box = (await page.locator("#overlay-root .modal").boundingBox())!;
+    const box = (await page.locator("#overlay-root .modal, [data-slot=dialog]").boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   }
@@ -58,7 +58,7 @@ async function shot(page: Page, name: string, path: string, o: Overrides, then?:
     await settle(page);
     if (s.name === "phone") await phoneFits(page, name.startsWith("dialog-"));
     // dialogs: the dialog itself (a full-page shot of a fixed overlay depends on the scroll position)
-    else if (name.startsWith("dialog-")) await expect(page.locator("#overlay-root .modal")).toHaveScreenshot(`${name}-${s.name}.png`);
+    else if (name.startsWith("dialog-")) await expect(page.locator("#overlay-root .modal, [data-slot=dialog]")).toHaveScreenshot(`${name}-${s.name}.png`);
     else await expect(page).toHaveScreenshot(`${name}-${s.name}.png`, { fullPage: true });
     await page.unrouteAll({ behavior: "ignoreErrors" });
   }
@@ -98,5 +98,10 @@ test("dialog group account terms", async ({ page }) => shot(page, "dialog-group-
 }));
 test("dialog group account paste", async ({ page }) => shot(page, "dialog-group-account-paste", "/group/accounts", GA, async (p) => {
   await p.locator('[data-action="ga-acct-relogin"]').click();
-  await expect(p.locator("#overlay-root .modal")).toContainText("Paste the address");
+  await p.getByRole("button", { name: "Paste the address instead" }).click();
+  await expect(p.locator("#signin-url")).toBeVisible();
+}));
+test("dialog group account sign-in", async ({ page }) => shot(page, "dialog-group-account-sign-in", "/group/accounts", GA, async (p) => {
+  await p.locator('[data-action="ga-acct-relogin"]').click();
+  await expect(p.getByRole("link", { name: "Continue with Claude" })).toBeVisible();
 }));
