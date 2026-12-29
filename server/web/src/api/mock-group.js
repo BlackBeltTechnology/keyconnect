@@ -51,6 +51,7 @@ export function groupState(overrides = {}) {
     accounts: overrides.groupAccounts || structuredClone(GROUP_ACCOUNTS),
     accountFail: overrides.groupAccountFail || null, // status every account change answers (tests)
     noLink: overrides.groupLoginNoLink || false, // the server dropped a non-https sign-in link (tests)
+    now: overrides.now, // the page's fixed clock (visual tests)
     appFinishes: overrides.groupAppFinishes || false,
     logins: {},
     join: overrides.join || null, // { token, info, accept }
@@ -158,7 +159,7 @@ const words = (order) => (JSON.stringify(order) === JSON.stringify(DEFAULT_ORDER
 
 /** Ranks the fixture accounts like the server's preview (enough for the UI: owner first, then reset or room). */
 function preview(g, body) {
-  const at = (m) => Date.now() + m * 60_000;
+  const at = (m) => (g.now ?? Date.now()) + m * 60_000;
   const accts = [
     { label: "Claude Max 20x", owner: "Ben Okafor", owner_id: "u-ben", serves: "anthropic", ok: !body.full, reset: 90, room: 20 },
     { label: "Claude Pro", owner: "Mei Tanaka", owner_id: "u-mei", serves: "anthropic", ok: true, reset: 260, room: 64 },

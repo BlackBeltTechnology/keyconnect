@@ -2,6 +2,7 @@
 // a code to enter at the provider, or the desktop app that catches the provider's callback. A page can't tell whether the
 // app is installed, so pasting the address stays one click away. The page asks the server for the result by itself.
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { Button } from "../plugin/ui/button.jsx";
@@ -82,6 +83,6 @@ let root;
 /** The dialog on a page that is not in React; props as `SignInDialog`. Closes itself before `onDone` and `onClose`. */
 export function open({ onDone, onClose, ...props }) {
   root ??= createRoot(document.createElement("div"));
-  const then = (fn) => (r) => { root.render(null); fn?.(r); };
+  const then = (fn) => (r) => { flushSync(() => root.render(null)); fn?.(r); }; // gone before the next dialog opens
   root.render(<CSPProvider disableStyleElements><SignInDialog key={props.login.login_id} {...props} onDone={then(onDone)} onClose={then(onClose)} /></CSPProvider>);
 }

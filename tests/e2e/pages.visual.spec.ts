@@ -8,7 +8,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockApi, type Overrides } from "./web-api";
 
 const T0 = Date.UTC(2025, 10, 17, 12, 0, 0);
-const GA: Overrides = { me: { name: "Ana Kovacs", is_group_admin: true } };
+const GA: Overrides = { now: T0, me: { name: "Ana Kovacs", is_group_admin: true } };
 const SIZES = [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", width: 390, height: 844 }];
 const TOKEN = "q8Zt3VnR0mKa7xYc2LwP5eJh9sGd1BfU4oNiTyE6Hk";
 const JOIN = { token: TOKEN, info: { group: "design", kind: "link", inviter: "Kenji Sato", already_member: false, email_matches: null } };
