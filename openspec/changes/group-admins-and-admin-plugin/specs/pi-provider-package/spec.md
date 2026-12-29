@@ -1,11 +1,37 @@
 ## MODIFIED Requirements
 
+### Requirement: Provider registered with pi's provider configuration
+The package SHALL register exactly one provider named `keyconnect` (display name "KeyConnect") with pi's provider
+configuration form (`pi.registerProvider(name, config)`), with API id `keyconnect`, its own stream function, a model
+refresh and an `oauth` sign-in named "KeyConnect". It SHALL register the key `$KEYCONNECT_API_KEY` only when
+`KEYCONNECT_API_KEY` or `KEYCONNECT_BASE_URL` is set, because pi and the pi-agent-dashboard then also offer a generic
+"API key" sign-in that stores a key without the server address. The factory SHALL do no network I/O and SHALL register
+no models; models come only from the model refresh.
+
+#### Scenario: Provider listed
+- **WHEN** pi starts with the package installed and neither variable set
+- **THEN** pi lists the provider and `/login keyconnect` offers only "KeyConnect"
+
+#### Scenario: Dashboard provider settings
+- **WHEN** the dashboard loads the package and neither variable is set
+- **THEN** its provider page lists "KeyConnect", not set up, needing a sign-in, with "KeyConnect" as the only method
+
+#### Scenario: Variables set
+- **WHEN** pi starts with `KEYCONNECT_BASE_URL` or `KEYCONNECT_API_KEY` set
+- **THEN** pi also offers its generic "API key" method and resolves `KEYCONNECT_API_KEY`
+
+#### Scenario: First start without a key
+- **WHEN** pi starts with the package and nothing stored for `keyconnect`
+- **THEN** the provider is registered without models and pi starts normally
+
 ### Requirement: Sign in with /login keyconnect
-The "KeyConnect" sign-in SHALL ask for the server address (an empty answer takes `KEYCONNECT_BASE_URL`), then offer two
+The "KeyConnect" sign-in SHALL ask for the server address (when `KEYCONNECT_BASE_URL` is set the question and the
+placeholder show that address and an empty answer takes it; otherwise an answer is required), then offer two
 ways through one select prompt: "Sign in with the browser" (first, the default) and "Paste an API key". The browser way
 SHALL use the server's device sign-in ("Device sign-in creates a named API key"): it reports the verification address
 and user code through pi's device-code callback, polls until the user approves, and receives a new API key named after
-the computer. The paste way SHALL ask for an API key from the server's API access page. Both SHALL check the key with
+the computer. The paste way SHALL ask for an API key from the server's API access page, as a `secret` prompt (masked where the host
+masks secrets). Both SHALL check the key with
 `GET /v1/models` before storing anything and SHALL store key and address as one `keyconnect` credential that pi never
 refreshes. The sign-in SHALL use only pi's OAuth login callbacks (`onSelect`, `onPrompt`, `onDeviceCode`,
 `onProgress`, `signal`), SHALL NOT open a browser or a local listener itself, and SHALL NOT use `onAuth` with a
@@ -43,6 +69,33 @@ headless terminals all work the same way.
 #### Scenario: Generic API key method
 - **WHEN** the user picks pi's generic "API key" method instead
 - **THEN** pi stores the key without an address, which works only with `KEYCONNECT_BASE_URL`
+
+### Requirement: Server address sources
+The server address SHALL come from the stored "KeyConnect" sign-in when one exists, else from `KEYCONNECT_BASE_URL`; a persisted model list SHALL never supply it. Without an address the network phase of a refresh and every request SHALL fail with "KeyConnect: no server address. Run /login keyconnect or set KEYCONNECT_BASE_URL."
+
+#### Scenario: Address rules
+- **WHEN** an address is entered or read
+- **THEN** it must use `https` (or `http` to `localhost`, `127.0.0.1` or `[::1]`), a trailing `/` or `/v1` is removed and any other path is refused
+
+#### Scenario: Address copied from the API access page
+- **WHEN** `KEYCONNECT_BASE_URL` is `https://kc.example.com/v1`
+- **THEN** the address `https://kc.example.com` is used
+
+#### Scenario: Key without an address
+- **WHEN** a key stored by pi's generic API key method is there, `KEYCONNECT_API_KEY` is set, `KEYCONNECT_BASE_URL` is unset and a list for `https://kc.example.com` was persisted before
+- **THEN** the refresh fails with the no-server error and sends the key nowhere
+
+#### Scenario: Key without an address and no variable
+- **WHEN** such a key is stored and neither variable is set
+- **THEN** pi ignores it, lists no model and sends it nowhere
+
+#### Scenario: Local test stack
+- **WHEN** `KEYCONNECT_BASE_URL` is `http://localhost:8080`
+- **THEN** that address is used
+
+#### Scenario: Plain http refused
+- **WHEN** `KEYCONNECT_BASE_URL` is `http://kc.example.com`
+- **THEN** nothing is fetched and the error names the `https` requirement
 
 ## ADDED Requirements
 

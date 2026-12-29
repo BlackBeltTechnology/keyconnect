@@ -59,11 +59,15 @@ KeyConnect never edits files on your computer. You paste the snippet yourself.
     pi install npm:@blackbelt-technology/pi-keyconnect
     ```
 
-    Then run `/login keyconnect` in pi, pick **KeyConnect** and enter your server address. Pick
-    **Sign in with the browser**: pi shows a code and the address `https://<domain>/device`. Open it, type the code,
-    check the tool, computer, time and address shown, and click **Approve**. pi gets its own key, named
-    "pi on &lt;your computer&gt;", which you can revoke on **API access** like any key. Or pick **Paste an API key**
-    and paste a key you created.
+    Then sign in:
+
+    - **pi-agent-dashboard:** open **Settings > Providers**, click **Needs setup** on **KeyConnect**, then **Sign In**.
+    - **pi in a terminal:** run `/login keyconnect`. If pi asks for a method, pick **Sign in with an account**.
+
+    Enter your server address and pick **Sign in with the browser**. You get a code and the address
+    `https://<domain>/device`. Open it, type the code, check the tool, computer, time and address shown, and click
+    **Approve**. pi gets its own key, named "pi on &lt;your computer&gt;", which you can revoke on **API access** like
+    any key. Or pick **Paste an API key** and paste a key you created.
 
     As an alternative, set these environment variables:
 

@@ -512,7 +512,9 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
   on the first poll after the approval through the API access page's key path (`issue_key`, audited `key.create`
   source `device`): no secret is kept between approval and poll, the row turns `used` before the key exists, and an
   abandoned approval creates nothing. The pi package shows only `<server>/device` addresses, polls at the server's
-  interval (at least 1 s, doubling on 429) and stops at once on abort.
+  interval (at least 1 s, doubling on 429) and stops at once on abort. It registers `$KEYCONNECT_API_KEY` only when
+  a KeyConnect variable is set: an `apiKey` also gives pi and the dashboard a generic "API key" sign-in that stores a
+  key without the server address.
 
 ### D24. Group accounts managed by admins
 - **What:** an account owned by a group, not a person (`owner = null`, `kc_group`, `kc_managed: true`), connected by

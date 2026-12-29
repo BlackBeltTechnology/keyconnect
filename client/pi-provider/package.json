@@ -1,14 +1,35 @@
 {
   "name": "@blackbelt-technology/pi-keyconnect",
   "version": "0.4.0",
-  "description": "KeyConnect provider for pi",
+  "description": "KeyConnect models in pi and pi-agent-dashboard, with browser sign-in. Install: pi install npm:@blackbelt-technology/pi-keyconnect",
   "type": "module",
   "license": "MIT",
-  "keywords": ["pi-package"],
-  "repository": { "type": "git", "url": "git+https://github.com/BlackBeltTechnology/keyconnect.git", "directory": "client/pi-provider" },
+  "homepage": "https://github.com/BlackBeltTechnology/keyconnect/tree/main/client/pi-provider#readme",
+  "bugs": {
+    "url": "https://github.com/BlackBeltTechnology/keyconnect/issues"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-coding-agent",
+    "pi-agent-dashboard",
+    "keyconnect",
+    "llm",
+    "litellm",
+    "provider"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BlackBeltTechnology/keyconnect.git",
+    "directory": "client/pi-provider"
+  },
   "files": ["src", "README.md", "LICENSE"],
-  "publishConfig": { "access": "public" },
-  "pi": { "extensions": ["./src/index.ts"] },
+  "publishConfig": {
+    "access": "public"
+  },
+  "pi": {
+    "extensions": ["./src/index.ts"]
+  },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*"
