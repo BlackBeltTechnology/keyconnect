@@ -69,6 +69,12 @@ def check_account(who: "Actor | str", a: Account | None, *, gone: tuple[str, ...
     return a
 
 
+async def realm_admins(session: AsyncSession) -> list[str]:
+    """The active realm admins: together they keep a provider shared with all groups signed in (D30)."""
+    q = select(Role.user_id).join(User, User.id == Role.user_id).where(User.status == "active")
+    return list((await session.execute(q.where(Role.role == identity_store.ADMIN).order_by(Role.user_id))).scalars())
+
+
 async def admins(session: AsyncSession, group_id: str | None) -> list[str]:
     """Who keeps a group account alive: the group's admins, else (none appointed) the active realm admins."""
     q = select(Role.user_id).join(User, User.id == Role.user_id).where(User.status == "active")
@@ -81,4 +87,4 @@ async def admins(session: AsyncSession, group_id: str | None) -> list[str]:
     )
     if found or not group_id:
         return found
-    return list((await session.execute(q.where(Role.role == identity_store.ADMIN).order_by(Role.user_id))).scalars())
+    return await realm_admins(session)

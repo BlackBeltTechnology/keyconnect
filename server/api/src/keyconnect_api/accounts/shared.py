@@ -1,8 +1,9 @@
 """Providers shared with all groups (change group-admins-and-admin-plugin D18; subscription-accounts "Realm admin
 connects a provider shared with all groups", "Shared providers are last in the order and capped per group").
 
-A realm admin connects a pay-per-token API key as one deployment with no owner and no group (`accounts.shared_all`).
-Every live group may use it after its own accounts and spare tokens, up to its cap: a percent of the weekly budget.
+A realm admin connects an API key or a sign-in (D30) as one deployment with no owner and no group
+(`accounts.shared_all`). Every live group may use it after its own accounts and spare tokens, up to its cap: a percent
+of the weekly budget (key) or of every limit window (sign-in).
 `shared_caps` holds the realm admin's choices per group id, `"*"` for every group without its own; without either a
 group gets an even split (100 / number of groups). `mirror_caps` writes the effective caps to redis-kc and lists the
 account in each group's account set by name (explicit, never a wildcard; a deleted group is dropped). It runs after a
@@ -19,12 +20,29 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
-from ..db.models import Account, Group, RequestEventRow
+from ..db.models import Account, Group, PendingLogin, RequestEventRow
 from ..errors import Code, KeyConnectError
-from . import logins, scope, store
+from . import definitions, logins, scope, store
+from .definitions import Definition
 from .service import Deps
 
 EVERY = "*"  # `shared_caps` key: the cap of every group without its own
+TERMS = "Confirm the provider-terms warning first."
+# the picker's first choices, in this order (admin-plugin "Shared provider picker")
+POPULAR = (
+    "anthropic_api",
+    "openai_api",
+    "deepseek",
+    "mistral",
+    "openrouter",
+    "gemini_api",
+    "xai",
+    "groq",
+    "azure",
+    "bedrock",
+    "zai_glm",
+    "moonshot",
+)
 
 
 def _bad(message: str, status: int = 400) -> KeyConnectError:
@@ -75,6 +93,106 @@ async def mirror_caps(session: AsyncSession, r: redis.asyncio.Redis) -> int:
     return len(rows)
 
 
+def _sign_in(d: Definition) -> str:
+    if d.login == "api_key":
+        return "api_key"
+    return "device" if d.login == "device" or d.device_code_fallback else "paste"
+
+
+def _needs_terms(d: Definition) -> bool:
+    """A personal plan (sign-in or plan key): sharing it with a company may break the provider's terms."""
+    return not d.needs_weekly_budget
+
+
+async def catalogue(session: AsyncSession) -> list[dict[str, Any]]:
+    """Every provider a realm admin can share, sign-ins first; `popular` = its place among the first choices."""
+    return [
+        {
+            "id": d.id,
+            "name": d.name,
+            "sign_in": _sign_in(d),
+            "terms": _needs_terms(d),
+            "needs_weekly_budget": d.needs_weekly_budget,
+            "popular": POPULAR.index(d.id) + 1 if d.id in POPULAR else None,
+            "fields": [f.model_dump() for f in d.form] if d.login == "api_key" else [],
+        }
+        for d in await definitions.offered(session)
+        if d.plan in logins.SHARED_PLANS
+    ]
+
+
+async def _definition(deps: Deps, provider_id: str) -> Definition:
+    async with deps.sessions() as session:
+        d = await definitions.active(session, provider_id)
+    if d is None or not d.offered:
+        raise _bad("This provider can't be connected.", 404)
+    if d.plan not in logins.SHARED_PLANS:
+        raise _bad("This provider has no budget or limit to share between groups.", 422)
+    return d
+
+
+# ---------------------------------------------------------------- sign-ins (D30)
+async def start_login(
+    deps: Deps,
+    actor: scope.Actor,
+    provider_id: str,
+    *,
+    terms_confirmed: bool,
+    group_cap_pct: Any = None,
+    label: str | None = None,
+) -> logins.Started:
+    """A new sign-in for all groups (403 unless realm admin; 400 before the terms warning is confirmed): a device code
+    where the provider has one, else the authorize URL whose loopback redirect goes to `login_redirect`."""
+    scope.check_realm_admin(actor)
+    d = await _definition(deps, provider_id)
+    if not terms_confirmed:
+        raise _bad(TERMS)
+    options = {"group_cap_pct": None if group_cap_pct is None else _check_pct(group_cap_pct)}
+    name = label if label and label.strip() else None
+    st = await logins.start(deps, actor, "", d.id, None, None, _sign_in(d) == "device", label=name, shared=options)
+    if st.kind == "device":
+        logins.spawn_device_poller(deps, st.login_id)
+    return st
+
+
+async def relogin(deps: Deps, actor: scope.Actor, account_id: uuid.UUID) -> logins.Started:
+    """ "Sign in again" by any realm admin; name, caps and usage stay."""
+    scope.check_realm_admin(actor)
+    async with deps.sessions() as session:
+        a = await store.load(session, account_id)
+    if a is None or not a.shared_all or a.status in store.GONE:
+        raise _bad("Account not found", 404)
+    d = await _definition(deps, a.provider_id)
+    st = await logins.start(deps, actor, "", d.id, a.id, None, _sign_in(d) == "device", shared={})
+    if st.kind == "device":
+        logins.spawn_device_poller(deps, st.login_id)
+    return st
+
+
+async def _check_login(deps: Deps, actor: scope.Actor, login_id: uuid.UUID) -> None:
+    """The actor's own open sign-in for all groups, else 404 like any login."""
+    scope.check_realm_admin(actor)
+    async with deps.sessions() as session:
+        login = await session.get(PendingLogin, login_id)
+    if login is None or login.user_id != actor.user_id or not (login.options or {}).get("shared_all"):
+        raise _bad("Sign-in not found", 404)
+
+
+async def login_status(deps: Deps, actor: scope.Actor, login_id: uuid.UUID) -> logins.Status:
+    await _check_login(deps, actor, login_id)
+    return await logins.status(deps, actor.user_id, login_id)
+
+
+async def login_redirect(deps: Deps, actor: scope.Actor, login_id: uuid.UUID, redirect_url: str) -> logins.Status:
+    await _check_login(deps, actor, login_id)
+    return await logins.finish_redirect(deps, actor.user_id, login_id, redirect_url)
+
+
+async def login_cancel(deps: Deps, actor: scope.Actor, login_id: uuid.UUID) -> None:
+    await _check_login(deps, actor, login_id)
+    await logins.cancel(deps, actor.user_id, login_id)
+
+
 async def connect(
     deps: Deps,
     actor: scope.Actor,
@@ -83,11 +201,15 @@ async def connect(
     weekly_budget_usd: Any,
     group_cap_pct: Any = None,
     label: str | None = None,
+    terms_confirmed: bool = False,
 ) -> Account:
-    """Realm admins only (403); a subscription login 422; the same checks as any API key (one call, endpoint
+    """Realm admins only (403); a sign-in provider 400 (`start_login`); a plan key needs the terms confirmed; the same
+    checks as any API key (one call, endpoint
     policy, duplicate 409). `group_cap_pct` None = an even split, else the cap of every group. `label`: the account
     name (rules of `naming`); empty = "<Provider> (shared)"."""
     scope.check_realm_admin(actor)
+    if _needs_terms(await _definition(deps, provider_id)) and not terms_confirmed:
+        raise _bad(TERMS)
     label = label if label and label.strip() else None
     cap = None if group_cap_pct is None else _check_pct(group_cap_pct)
     a = await logins.connect_api_key(

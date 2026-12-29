@@ -30,8 +30,8 @@ async def root(deps):
         await person(s, "root", "g-data", admin=True)
 
 
-async def _connect(deps, who=ROOT, provider="deepseek", key=KEY, budget=200, cap=None, label=None):
-    return await shared.connect(deps, who, provider, {"api_key": key}, budget, cap, label)
+async def _connect(deps, who=ROOT, provider="deepseek", key=KEY, budget=200, cap=None, label=None, terms=False):
+    return await shared.connect(deps, who, provider, {"api_key": key}, budget, cap, label, terms)
 
 
 async def _caps(deps, aid) -> dict[str, str]:
@@ -65,11 +65,20 @@ async def test_realm_admin_connects_a_shared_key(deps, fake_litellm):
         assert str(a.id) in await deps.redis.smembers(keys.group_accounts(group_id=g))
 
 
-async def test_subscription_login_refused(deps):
-    """Scenario "Claude Max refused": 422 with the provider-terms reason."""
+async def test_a_sign_in_is_not_a_key(deps):
+    """A sign-in provider goes through `start_login` (D30), never through a pasted key."""
     with pytest.raises(KeyConnectError) as e:
-        await _connect(deps, provider="claude")
-    assert e.value.status == 422 and e.value.message == "Subscription logins can't be shared with all groups"
+        await _connect(deps, provider="claude", terms=True)
+    assert e.value.status == 400 and "signing in" in str(e.value)
+
+
+async def test_a_plan_key_needs_the_terms_and_has_no_budget(deps):
+    """Z.ai GLM: a pasted key of a personal plan. Capped by its limit windows, so no weekly budget."""
+    with pytest.raises(KeyConnectError) as e:
+        await _connect(deps, provider="zai_glm", budget=None)
+    assert e.value.status == 400 and "terms" in str(e.value)
+    a = await _connect(deps, provider="zai_glm", budget=None, terms=True)
+    assert (a.plan, a.weekly_budget_usd, a.shared_all) == ("subscription_window", None, True)
 
 
 async def test_only_realm_admins_connect(deps):

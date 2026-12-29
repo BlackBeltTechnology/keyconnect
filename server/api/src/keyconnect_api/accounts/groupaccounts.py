@@ -115,7 +115,7 @@ async def _check_login(deps: Deps, actor: scope.Actor, login_id: uuid.UUID) -> N
     """The login is the actor's own (else 404 like any login) and, for a group, still in their scope (403)."""
     async with deps.sessions() as session:
         login = await session.get(PendingLogin, login_id)
-        if login is None or login.user_id != actor.user_id:
+        if login is None or login.user_id != actor.user_id or (login.options or {}).get("shared_all"):
             raise _not_found()
         group = (login.options or {}).get("group_id")
         if (login.options or {}).get("group_account") or login.account_id is not None:
