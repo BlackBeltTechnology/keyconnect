@@ -15,9 +15,9 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from ... import audit, mail
+from ... import audit
 from ...auth import Principal, WebUser, web_csrf
-from ...db.models import Group, GroupInvite, Membership, User
+from ...db.models import Group, GroupInvite, Membership
 from ...errors import Code, KeyConnectError, forbidden
 from ...groupadmin import invites, links, views
 from ...identity import rules as sharing_rules
@@ -93,7 +93,6 @@ class GroupSettings(BaseModel):
     default_order: list[dict[str, Any]]  # realm default spare order ("Reset to default")
     invite_link_max_days: int
     invite_link_lifetimes: list[str]  # "Expires after" choices under the maximum
-    mail: bool  # False: personal join links are shown to the admin once
 
 
 class SettingsUpdate(StrictBody):
@@ -156,8 +155,7 @@ class Lookup(BaseModel):
 
 class EmailInvite(BaseModel):
     invite_id: uuid.UUID
-    emailed: bool
-    join_url: str | None  # only when mail is off: shown once, never stored readable
+    join_url: str  # shown once to the group admin, who passes it on; never stored readable
 
 
 class AskOnlyInvite(BaseModel):
@@ -187,7 +185,6 @@ async def _settings(gid: str) -> GroupSettings:
         default_order=sharing_rules.DEFAULTS["spareOrder"],
         invite_link_max_days=max_days,
         invite_link_lifetimes=links.lifetimes_allowed(max_days),
-        mail=mail.configured(runtime.get().settings),
     )
 
 
@@ -261,7 +258,7 @@ async def members(who: WebUser, group_id: str | None = None) -> Members:
 
 @router.post("/api/web/group/lookup", dependencies=[Depends(web_csrf)])
 async def lookup(body: EmailBody, who: WebUser) -> Lookup:
-    """ "Add person" step 1: new person (email invite) or existing user (ask-only invite). Audited (D5)."""
+    """ "Add person" step 1: new person (personal join link) or existing user (ask-only invite). Audited (D5)."""
     gid = await scope(who, "group.lookup", body.group_id)
     await _limit(who, "ga_write")
     async with runtime.get().db() as db:
@@ -275,25 +272,14 @@ async def lookup(body: EmailBody, who: WebUser) -> Lookup:
 
 @router.post("/api/web/group/people", status_code=201, dependencies=[Depends(web_csrf)])
 async def add_person(body: EmailBody, who: WebUser) -> EmailInvite:
-    """Email invite with a personal join link (D5): emailed when mail is configured, else returned once."""
+    """Invite bound to an email (D5): the personal join link is returned once; KeyConnect sends no email."""
     gid = await scope(who, "invite.email", body.group_id)
     await _limit(who, "ga_invite")
     rt = runtime.get()
     async with rt.db() as db:
         inv, url = await invites.invite_email(db, _actor(who), gid, body.email, await _now(), rt.settings.origin)
-        g = await db.get(Group, gid)
-        me = await db.get(User, who.user_id)
         await db.commit()
-    group, name = (g.name if g else ""), (me.display_name if me else "A group admin")
-    emailed = await mail.send(
-        rt.settings,
-        inv.invitee_email or "",
-        f"{name} invited you to {group} on KeyConnect",
-        f"{name} invited you to join {group} on KeyConnect.\n\nOpen this link and sign up (or sign in) with this "
-        f"email address: {url}\n\nThe link works only for {inv.invitee_email} and expires on "
-        f"{inv.expires_at:%Y-%m-%d}.\n",
-    )
-    return EmailInvite(invite_id=inv.id, emailed=emailed, join_url=None if emailed else url)
+    return EmailInvite(invite_id=inv.id, join_url=url)
 
 
 @router.post("/api/web/group/invites", status_code=201, dependencies=[Depends(web_csrf)])

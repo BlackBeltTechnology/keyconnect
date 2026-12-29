@@ -53,7 +53,7 @@ export const membersView = page(() => {
   <div class="mt-4"></div>${panel({ title: "Invitations", sub: "Existing users join only after they accept. Invites expire after 7 days.", flush: true, body: invites.length ? table({ caption: "Invitations", columns: [
     { label: "Person", render: (i) => html`<div class="cell-main"><span>${i.person}</span><small>${i.home_group ? `home: ${i.home_group}` : "joins as a home member"}</small></div>` },
     { label: "Status", render: inviteStatus },
-    { label: "Sent", render: (i) => html`<div class="cell-main"><span class="cell-plain">${fmtDay(i.sent_at)}</span>${i.status === "pending" ? html`<small>expires ${inDays(i.expires_at)}</small>` : ""}${i.made_by.former ? html`<small>${madeBy(i.made_by)}</small>` : ""}</div>` },
+    { label: "Invited", render: (i) => html`<div class="cell-main"><span class="cell-plain">${fmtDay(i.sent_at)}</span>${i.status === "pending" ? html`<small>expires ${inDays(i.expires_at)}</small>` : ""}${i.made_by.former ? html`<small>${madeBy(i.made_by)}</small>` : ""}</div>` },
     { label: "Action", align: "right", render: (i) => (i.status === "pending" ? button({ label: "Withdraw", size: "sm", variant: "ghost-danger", action: "ga-withdraw", attrs: `data-id="${i.id}"` }) : "") },
   ], rows: invites }) : emptyState({ icon: "users", title: "No open invitations", body: "Invite someone from another group to let them ask for tokens here." }) })}
   <div class="mt-4"></div>${panel({ title: "Invite links", sub: "Share one link in your team chat. Anyone with it can join until it expires or is used up.", flush: true,
@@ -70,24 +70,17 @@ export const membersView = page(() => {
 const foot = (primary) => html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${primary}`;
 const addDialog = () => {
   const a = state.ui.add, group = groupName();
-  if (a.step === "email") return modal({ title: "Add person", body: html`<p class="muted text-sm">Enter their work email. People already in another group join as ask-only members; everyone else gets an invite to join ${group}.</p>
+  if (a.step === "email") return modal({ title: "Add person", body: html`<p class="muted text-sm">You get a link to send them. People already in another group are asked in KeyConnect instead.</p>
     ${field({ id: "add-email", label: "Email", error: a.error, control: input({ id: "add-email", type: "email", value: a.email, invalid: !!a.error, attrs: 'autocomplete="off"' }) })}`,
     foot: foot(button({ label: "Continue", variant: "primary", action: "ga-lookup", disabled: a.busy })) });
   if (a.step === "invite") return modal({ title: `Invite ${a.person.name}?`, body: html`
     ${kv([["Email", a.email], ["Home group", a.person.home_group], [`Joins ${group} as`, "Ask-only member"]])}
-    ${alert({ tone: "info", body: html`${first(a.person.name)} keeps ${a.person.home_group} as home group: keys, accounts and gifts stay there. In ${group} they can only ask and give. They join after they accept.` })}
+    ${alert({ tone: "info", body: html`${first(a.person.name)} keeps ${a.person.home_group} as home group: keys, accounts and gifts stay there. In ${group} they can only ask and give. They join after they accept, on their next visit.` })}
     ${a.error ? html`<p class="field-error" role="alert">${a.error}</p>` : ""}`,
-    foot: foot(button({ label: "Send invitation", variant: "primary", action: "ga-send-invite", disabled: a.busy })) });
-  if (a.step === "new") return modal({ title: `Invite ${a.email} to ${group}?`, body: html`
-    <p class="text-sm">They get an email with a join link. They sign up with this email (or sign in, if they already have an account), and join ${group} as their home group. The link works only for <b class="break-all">${a.email}</b> and lasts 7 days.</p>
-    ${a.error ? html`<p class="field-error" role="alert">${a.error}</p>` : ""}`,
-    foot: foot(button({ label: "Send invite", variant: "primary", action: "ga-send-email", disabled: a.busy })) });
-  if (a.step === "sent") return modal({ title: `Invite sent to ${a.email}`, body: a.url
-    ? html`<p>They join ${group} when they sign up with this email and open the link. You see them as "Invited" until then.</p>
-      ${alert({ tone: "info", body: `Send this to ${a.email}. It works only for ${a.email}.` })}
-      <div class="copyable copy-wrap mt-2"><code tabindex="0" class="secret">${a.url}</code>${copyButton({ text: a.url, label: "Copy", title: "Copy the join link" })}</div>
-      <p class="muted text-sm mt-2">This is the only time the link is shown.</p>`
-    : html`<p>${a.email} got an email with a join link. They join ${group} when they sign up with this email and open it. You see them as "Invited" until then.</p>`,
+    foot: foot(button({ label: "Invite", variant: "primary", action: "ga-send-invite", disabled: a.busy })) });
+  if (a.step === "link") return modal({ title: "Invite link", body: html`<p class="text-sm">Copy it now and send it to <b class="break-all">${a.email}</b>. It is not shown again.</p>
+      <div class="copyable copy-wrap mt-3"><code tabindex="0" class="secret">${a.url}</code>${copyButton({ text: a.url, label: "Copy", title: "Copy the join link" })}</div>
+      <p class="muted text-sm mt-3">Works once, only for this email, for ${Math.min(7, g().links.max_days)} ${Math.min(7, g().links.max_days) === 1 ? "day" : "days"}. They join ${group} after signing in.</p>`,
     foot: button({ label: "Done", variant: "primary", action: "close-overlay" }) });
   return "";
 };
@@ -137,10 +130,10 @@ export const accountsView = page(() => {
   ${panel({ flush: true, body: table({ caption: "Group accounts", columns: [
     { label: "Account", render: (a) => html`<div class="cell-main"><span>${a.label}</span><small>${planLine(a)}</small></div>` },
     { label: "Status", render: gaStatus },
-    { label: "Others stop at", align: "right", render: limitCell },
+    { label: "Others stop at", render: limitCell },
     { label: "Managed by", render: (a) => html`<span class="text-sm">${a.managed_by?.name || ""}</span>` },
-    { label: "Action", align: "right", render: (a) => html`<div class="row gap-1 wrap ga-actions">
-      ${NEEDS_SIGN_IN.has(a.status) ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "ga-acct-relogin", attrs: `data-id="${a.id}"` }) : html`<span class="btn btn-sm ga-slot" aria-hidden="true">Sign in again</span>`}
+    { label: "Action", align: "right", render: (a) => html`<div class="row gap-1 ga-actions">
+      ${NEEDS_SIGN_IN.has(a.status) ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "ga-acct-relogin", attrs: `data-id="${a.id}"` }) : ""}
       ${button({ label: "Rename", size: "sm", variant: "ghost", action: "ga-acct-rename", attrs: `data-id="${a.id}"` })}
       ${button({ label: a.status === "paused" ? "Resume" : "Pause", size: "sm", variant: "ghost", action: "ga-acct-pause", attrs: `data-id="${a.id}"` })}
       ${button({ label: "Disconnect", size: "sm", variant: "ghost-danger", action: "ga-acct-disconnect", attrs: `data-id="${a.id}"` })}</div>` },
@@ -307,11 +300,11 @@ export const orderView = page(() => {
   const sub = o.error ? html`<span class="dirty">${icon("alert-circle", "icon-sm")}${o.error}</span>`
     : dirty() ? html`<span class="dirty">${icon("alert-circle", "icon-sm")}Not saved yet. The preview already uses it.</span>`
     : isDefault ? "The default order. Used for the next new conversation." : "Saved. Used for the next new conversation.";
-  return html`<div class="page-head"><div><h1>Spare order</h1><p>When someone in ${group} has used their own accounts and gifts, KeyConnect lends them a member's account that still has room. This sets which one it tries first. It never lets anyone past an owner's limit.</p></div></div>
+  return html`<div class="page-head"><div><h1>Spare order</h1><p>Whose spare tokens ${group} uses first. Owners' limits always hold.</p></div></div>
   <div class="cols-2-1">
     <div class="stack">
       ${panel({ title: "Order", sub, body: orderEditor({ get: () => o.order, ui: o.ui, allowed: settings.rules.sortKeys, people: options.people, prefix: "go" }),
-        foot: html`<div class="row-between w-full">${button({ label: "Reset to default", variant: "ghost", action: "ga-order-reset", disabled: isDefault, title: "Expiring tokens first, nobody tried first" })}
+        foot: html`<div class="oe-foot">${button({ label: "Reset to default", variant: "ghost", action: "ga-order-reset", disabled: isDefault, title: "Expiring tokens first, nobody tried first" })}
           <div class="row">${button({ label: "Discard", variant: "ghost", action: "ga-order-discard", disabled: !dirty() })}${button({ label: "Save order", variant: "primary", action: "ga-order-save", disabled: !dirty() })}</div></div>` })}
     </div>
     <div class="stack">
@@ -353,7 +346,7 @@ export const sharingView = page(() => {
   <div class="mt-4">${panel({ title: "Accounts", sub: "Read-only. Credentials and provider emails are never shown.", flush: true, body: table({ caption: "Accounts", columns: [
     { label: "Account", render: (a) => html`<div class="row">${avatar(a.owner.name, true)}<div class="cell-main"><span>${a.label}</span><small>${a.provider_name} · ${a.owner.name}</small></div></div>` },
     { label: "Status", render: statusCell },
-    { label: "Others stop at", align: "right", render: (a) => (a.limit_pct == null ? html`<span class="muted">on / off</span>` : html`<span class="num">${a.limit_pct}%</span>`) },
+    { label: "Others stop at", render: (a) => (a.limit_pct == null ? html`<span class="muted">on / off</span>` : html`<span class="num">${a.limit_pct}%</span>`) },
     { label: "Limit windows", render: windowsCell },
   ], rows: sharing.accounts, empty: emptyState({ title: "No accounts", body: `Nobody in ${group} has connected an account yet.` }) }) })}</div>
   <div class="grid grid-2 mt-4">
@@ -396,28 +389,16 @@ export const actions = {
     a.busy = true; a.error = null; refreshOverlay(addDialog);
     try {
       const r = await api.groupLookup(a.email);
-      Object.assign(a, { step: r.kind === "existing" ? "invite" : "new", person: r.person });
+      if (r.kind === "existing") Object.assign(a, { step: "invite", person: r.person });
+      else Object.assign(a, { step: "link", url: (await api.groupAddPerson(a.email)).join_url });
     } catch (e) { a.error = msg(e); }
     a.busy = false; refreshOverlay(addDialog);
+    if (a.step === "link") await reloadMembers();
   },
   "ga-send-invite": async () => {
     const a = state.ui.add; a.busy = true; refreshOverlay(addDialog);
     try { await api.groupInvite(a.email); } catch (e) { a.error = msg(e); a.busy = false; refreshOverlay(addDialog); return; }
     closeOverlay(); await reloadMembers();
-  },
-  "ga-send-email": async () => {
-    const a = state.ui.add; a.busy = true; refreshOverlay(addDialog);
-    try {
-      const r = await api.groupAddPerson(a.email);
-      Object.assign(a, { step: "sent", url: r.join_url, busy: false });
-    } catch (e) {
-      a.busy = false;
-      if (e.status === 409 && /ask-only member/.test(e.message)) { a.error = e.message; } else a.error = msg(e);
-      refreshOverlay(addDialog); return;
-    }
-    refreshOverlay(addDialog);
-    try { state.page.data = { ...g(), ...(await loadMembers()) }; } catch { /* the dialog stays */ }
-    render();
   },
   "ga-withdraw": async (el) => {
     try { await api.groupWithdraw(el.dataset.id); } catch (e) { toast("Could not withdraw the invitation", msg(e), "alert-triangle"); return; }

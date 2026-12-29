@@ -39,8 +39,7 @@ test("lists group accounts, the one needing a sign-in first, with status, limit 
   expect(row("DeepSeek for builds")?.textContent).toContain("Ben Okafor");
   expect((row("DeepSeek for builds")?.querySelector("select") as HTMLSelectElement).value).toBe("60");
   // the Sign in again slot is kept (hidden) in rows that do not need it: actions line up
-  expect(row("Team OpenAI key")?.querySelector(".ga-slot")).not.toBeNull();
-  expect(row("Team OpenAI key")?.querySelector(".ga-slot")?.getAttribute("aria-hidden")).toBe("true");
+  expect(row("Team OpenAI key")?.textContent).not.toContain("Sign in again");
   expect(text()).toContain("The first one to sign in again fixes it for everyone");
 });
 

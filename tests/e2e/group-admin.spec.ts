@@ -22,6 +22,12 @@ async function invariants(page: Page) {
     .filter((e) => ["aria-expanded", "aria-selected", "aria-pressed"].some((a) => e.hasAttribute(a) && !["true", "false"].includes(e.getAttribute(a)!)))
     .map((e) => e.outerHTML.slice(0, 80)));
   expect(empty, "aria booleans must be true or false").toEqual([]);
+  const touching = await page.evaluate(() => [...document.querySelectorAll("button, a.btn")].flatMap((b) => {
+    const n = b.nextElementSibling; if (!n?.matches("button, a.btn")) return [];
+    const p = b.getBoundingClientRect(), q = n.getBoundingClientRect();
+    return p.width && q.width && b.matches(".btn") && n.matches(".btn") && p.top < q.bottom && q.top < p.bottom && q.left - p.right < 3 ? [`${b.textContent!.trim()} | ${n.textContent!.trim()}: ${q.left - p.right}px`] : [];
+  }));
+  expect(touching, "buttons side by side keep a gap").toEqual([]);
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`)).toEqual([]);
 }
@@ -68,7 +74,7 @@ test.describe("group admin pages (5.2-5.4)", () => {
     await expectDanger(page, '[data-action="ga-link-revoke"]');
   });
 
-  test("Add person: inline validation, steps in place, the personal link once (mail off)", async ({ page }) => {
+  test("Add person: inline validation, steps in place, the link to copy, once", async ({ page }) => {
     await go(page, "/group/members");
     await page.locator('[data-action="ga-add"]').click();
     await page.waitForTimeout(350);
@@ -76,11 +82,9 @@ test.describe("group admin pages (5.2-5.4)", () => {
     await expect(page.getByRole("dialog")).toContainText("Enter an email like");
     await page.locator("#add-email").fill("lea.roth@northwind.dev");
     await page.locator('[data-action="ga-lookup"]').click();
-    await expect(page.getByRole("dialog")).toContainText("Invite lea.roth@northwind.dev to platform?");
+    await expect(page.getByRole("dialog")).toContainText("Copy it now and send it to lea.roth@northwind.dev.");
     const running = await page.locator("#overlay-root .modal, #overlay-root .overlay").evaluateAll((els) => els.flatMap((d) => d.getAnimations().filter((a) => a.playState === "running")).length);
     expect(running, "dialog must not re-animate between steps").toBe(0);
-    await page.locator('[data-action="ga-send-email"]').click();
-    await expect(page.getByRole("dialog")).toContainText("Send this to lea.roth@northwind.dev. It works only for lea.roth@northwind.dev.");
     await expect(page.getByRole("dialog").locator("code")).toContainText("/join/");
     await noToast(page);
     await invariants(page);
@@ -154,6 +158,27 @@ test.describe("group admin pages (5.2-5.4)", () => {
     await expect(list).toHaveCount(0);
   });
 
+  test("spare order: one left edge, no text or button outside its panel, room under the choices", async ({ page }) => {
+    await go(page, "/group/order");
+    await page.waitForTimeout(400);
+    const r = await page.evaluate(() => {
+      const ink = (e: Element) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); };
+      const oe = document.querySelector(".oe")!, panel = oe.closest(".panel")!, p = panel.getBoundingClientRect();
+      const texts = [...panel.querySelectorAll(".panel-head h3, .panel-sub, .oe-h, .oe-part > p:not(.oe-locked)")].map((e) => Math.round(ink(e).left));
+      const boxes = [...panel.querySelectorAll(".oe-pins, .oe-cards, .oe-part > .row .select")].map((e) => Math.round(e.getBoundingClientRect().left));
+      const reset = panel.querySelector('[data-action="ga-order-reset"]')!;
+      const cards = panel.querySelector(".oe-cards")!, note = cards.nextElementSibling!;
+      return { edges: [...new Set([...texts, ...boxes, Math.round(ink(reset).left)])], gap: note.getBoundingClientRect().top - cards.getBoundingClientRect().bottom,
+        out: [...panel.querySelectorAll("button, select, p")].filter((e) => { const q = e.getBoundingClientRect(); return q.width && (q.right > p.right - 8 || q.left < p.left); }).map((e) => e.textContent!.trim().slice(0, 30)),
+        titles: [...new Set([...panel.querySelectorAll(".oe-card-t")].map((e) => Math.round(ink(e).left)))], badge: (() => { const b = panel.querySelector(".oe-card-t .badge")!, t = document.createRange(); t.selectNode(b.previousSibling!); return b.getBoundingClientRect().left - t.getBoundingClientRect().right; })() };
+    });
+    expect(Math.max(...r.edges) - Math.min(...r.edges), `left edges: ${r.edges}`).toBeLessThanOrEqual(1);
+    expect(r.titles).toHaveLength(1);
+    expect(r.gap).toBeGreaterThanOrEqual(8);
+    expect(r.badge).toBeGreaterThanOrEqual(6);
+    expect(r.out, "outside the panel").toEqual([]);
+  });
+
   test("a resize (a phone's keyboard, a turned phone) keeps what was typed", async ({ page }) => {
     await go(page, "/group/members");
     await page.locator('[data-action="ga-add"]').click();
@@ -217,7 +242,6 @@ test.describe("group admin pages (5.2-5.4)", () => {
     await page.locator('[data-action="ga-add"]').click();
     await page.locator("#add-email").fill("new.person@northwind.dev");
     await page.locator('[data-action="ga-lookup"]').click();
-    await page.locator('[data-action="ga-send-email"]').click();
     await expect(page.getByRole("dialog").getByRole("button", { name: "Done" })).toBeVisible();
     const done = (await page.getByRole("dialog").getByRole("button", { name: "Done" }).boundingBox())!;
     expect(done.y + done.height).toBeLessThanOrEqual(page.viewportSize()!.height);
@@ -289,6 +313,21 @@ test.describe("group accounts (9.10)", () => {
     }
     const widths = await page.locator('[data-action="ga-acct-pause"]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
     expect(new Set(widths).size, `Pause/Resume widths: ${widths}`).toBe(1);
+  });
+
+  test("row actions stay on one line; a heading starts where its column does", async ({ page }) => {
+    await open(page);
+    const wide = page.viewportSize()!.width;
+    for (const width of wide > 640 ? [1440, 1210, 1024] : [wide]) {
+      await page.setViewportSize({ width, height: 800 });
+      const tops = await page.locator("tbody tr").evaluateAll((rows) => rows.map((r) => new Set(["rename", "pause", "disconnect"].map((a) => Math.round(r.querySelector(`[data-action="ga-acct-${a}"]`)!.getBoundingClientRect().top))).size));
+      expect(new Set(tops), `lines of actions at ${width}`).toEqual(new Set([1]));
+      const over = await page.locator('[data-action="ga-acct-disconnect"]').evaluateAll((els) => Math.max(...els.map((e) => e.getBoundingClientRect().right - e.closest(".panel")!.getBoundingClientRect().right)));
+      expect(over, `actions inside the panel at ${width}`).toBeLessThanOrEqual(0);
+      if (width <= 640) continue;
+      const [head, sel] = await page.evaluate(() => { const th = [...document.querySelectorAll("th")].find((t) => t.textContent!.includes("Others stop at"))!; const r = document.createRange(); r.selectNodeContents(th); return [r.getBoundingClientRect().left, document.querySelector("tbody .select-sm")!.getBoundingClientRect().left]; });
+      expect(Math.abs(head - sel)).toBeLessThanOrEqual(1);
+    }
   });
 
   test("the note under the table keeps the --space-4 spacing (review fix)", async ({ page }) => {

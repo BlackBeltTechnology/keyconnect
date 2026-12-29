@@ -11,10 +11,10 @@ import { firstKeyReason } from "./views.js";
 
 export const STRATEGIES = [
   { id: "expiring", label: "Expiring tokens first", tag: "Recommended",
-    text: "The account whose limit resets soonest goes first, so tokens that would expire unused get used. Ties: most room left.",
+    text: "The account whose limit resets soonest goes first, so tokens that would expire unused get used.",
     keys: [{ key: "reset", dir: "asc" }, { key: "headroom", dir: "desc" }] },
   { id: "room", label: "Most room left first",
-    text: "Spreads use across accounts, so no single account runs out early. Ties: resets soonest.",
+    text: "Spreads use across accounts, so no single account runs out early.",
     keys: [{ key: "headroom", dir: "desc" }, { key: "reset", dir: "asc" }] },
 ];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -56,19 +56,19 @@ export function orderEditor({ get, set, ui, allowed, people, prefix = "oe" }) {
     <span><span class="oe-card-t">${s.label}${s.tag ? html` <span class="badge">${s.tag}</span>` : ""}</span><span class="oe-card-d">${s.text}</span></span></label>`;
   return html`<div class="oe">
     <section class="oe-part" aria-labelledby="${prefix}-h1">
-      <h3 class="oe-h" id="${prefix}-h1"><span class="oe-step">1</span>Try first</h3>
-      <p class="muted text-sm">Their accounts go first, in this order, whenever they have room. Sorting doesn't move them. Use it for someone who wants their tokens used, for example before a holiday.</p>
+      <h3 class="oe-h" id="${prefix}-h1">Try first</h3>
+      <p class="muted text-sm">Accounts of these people go first, in this order, while they have room.</p>
       ${!canPin ? html`<p class="oe-locked">${icon("lock", "icon-sm")}Not allowed in this group. A realm admin can allow it.</p>`
-        : html`${pinned.length ? html`<ol class="oe-pins">${pinned.map(pinRow)}</ol>` : html`<p class="oe-empty">Nobody. Everyone's accounts are sorted below.</p>`}
+        : html`${pinned.length ? html`<ol class="oe-pins">${pinned.map(pinRow)}</ol>` : ""}
         <div class="row mt-2"><select class="select" aria-label="Person to try first" data-change="${prefix}Pin"><option value="">Add a person…</option>${free.map(([id, name]) => html`<option value="${id}">${name}</option>`)}</select></div>`}
     </section>
     <section class="oe-part" aria-labelledby="${prefix}-h2">
-      <h3 class="oe-h" id="${prefix}-h2"><span class="oe-step">2</span>${pinned.length ? "Then sort everyone else's accounts by" : "Sort the accounts by"}</h3>
+      <h3 class="oe-h" id="${prefix}-h2">${pinned.length ? "Then sort everyone else's accounts by" : "Sort the accounts by"}</h3>
       <fieldset class="oe-cards"><legend class="sr-only">Sorting</legend>${STRATEGIES.map(strat)}
         <label class="oe-card" for="${prefix}-s-custom"><input type="radio" name="${prefix}-strategy" id="${prefix}-s-custom" data-change="${prefix}Mode" value="custom" ${mode === "custom" ? "checked" : ""}>
-          <span><span class="oe-card-t">Custom</span><span class="oe-card-d">Build your own: plan type, provider, biggest plan and more, in the order you choose.</span></span></label></fieldset>
+          <span><span class="oe-card-t">Custom</span><span class="oe-card-d">Your own rules, in the order you choose.</span></span></label></fieldset>
       ${mode === "custom" ? customBuilder(rest, allowed, prefix) : ""}
-      <p class="faint text-xs mt-2">Ties after that: fewest ongoing conversations, then the account name.</p>
+      <p class="faint text-xs">Ties: ${{ expiring: "most room left, then ", room: "resets soonest, then " }[mode] || ""}fewest ongoing conversations, then the account name.</p>
     </section>
   </div>`;
 }
@@ -137,8 +137,8 @@ export function orderPreview({ order, group, prev, prefix = "oe" }) {
   const skipped = (r.spare?.closed || []).filter((c) => pinned.includes(c.account.owner) && c.account.owner !== prev.user && c.why !== "Doesn't serve this model");
   const noShare = pinned.filter((id) => id !== prev.user && !ACCOUNTS.some((a) => a.owner === id && a.group === group && a.models.includes(prev.model)));
   return html`<div class="oe-preview">
-    <div class="ask ask-sm"><span>If</span><select class="select" aria-label="Person" data-change="${prefix}PvUser">${users.map((p) => html`<option value="${p.id}" ${p.id === prev.user ? "selected" : ""}>${p.name}</option>`)}</select>
-      <span>asks for</span><select class="select" aria-label="Model" data-change="${prefix}PvModel">${MODELS.map((m) => html`<option value="${m.id}" ${m.id === prev.model ? "selected" : ""}>${m.label}</option>`)}</select></div>
+    <div class="oe-pv"><label><span>Person</span><select class="select" aria-label="Person" data-change="${prefix}PvUser">${users.map((p) => html`<option value="${p.id}" ${p.id === prev.user ? "selected" : ""}>${p.name}</option>`)}</select></label>
+      <label><span>Model</span><select class="select" aria-label="Model" data-change="${prefix}PvModel">${MODELS.map((m) => html`<option value="${m.id}" ${m.id === prev.model ? "selected" : ""}>${m.label}</option>`)}</select></label></div>
     ${answer}
     ${skipped.length || noShare.length ? html`<p class="oe-skip text-sm mt-2">${icon("info-circle", "icon-sm")}<span>Tried first but skipped: ${[...skipped.map((c) => `${person(c.account.owner).name.split(" ")[0]}'s ${c.account.name} (${c.why.toLowerCase()})`), ...noShare.map((id) => `${person(id).name.split(" ")[0]} (shares nothing for this model)`)].join("; ")}.</span></p>` : ""}
     ${tried.length > 1 ? html`<p class="muted text-sm mt-2">Then, if it is full: ${tried.slice(1).map((a) => `${a.name} (${person(a.owner).name.split(" ")[0]})`).join(", then ")}.</p>` : ""}

@@ -84,7 +84,7 @@
 /* Row actions: the quiet-row rule above must not mute the red ones (Nielsen H5). Text flush with the column edge;
    the hit area stays ≥ 28px through padding + negative margin (WCAG 2.5.8; Gestalt continuity). */
 .table td .btn-ghost-danger, .plain-list .btn-ghost-danger, .set-row .btn-ghost-danger, .grp-actions .btn-ghost-danger { color: var(--danger); }
-.table td.r .btn-sm, .table td.r .btn-ghost-danger { margin-inline-end: calc(-1 * var(--space-2)); }
+.table td.r .btn-sm:last-child, .table td.r .btn-ghost-danger:last-child { margin-inline-end: calc(-1 * var(--space-2)); }
 .grp-actions .btn { min-height: var(--control-h-sm); padding: 0 var(--space-3); border-radius: var(--radius-md); }
 .grp-actions .btn-ghost { border-color: var(--border); color: var(--text); }
 

@@ -117,7 +117,7 @@ behind the same gate; LiteLLM's `ROOT_REDIRECT_URL=/kc-plugin/start` makes a bro
 ### Joining a group
 
 A new person joins in one of two ways: a realm admin adds them in the plugin (**People → Add people**) with a temporary
-password, or they use a group's invite (a group admin's email invite or an invite link). Someone who signs up without
+password, or they use a group's invite (a group admin's personal link or an invite link). Someone who signs up without
 either sees "You need an invite to join KeyConnect. Ask a group admin for an invite link." and has no
 access.
 
@@ -378,8 +378,7 @@ rollback (section 4) on any failure.
   prompts, tokens or query strings. Join links carry their secret in the path: every shipped edge writes
   `/join/[redacted]` and `/api/web/invite-links/[redacted]`, and an edge of your own must mask the part after these
   prefixes too (`deploy.sh verify` checks it, rule `log-redaction`).
-- Mail: KeyConnect sends group admins' email invites through the same mail server as Keycloak (`KEYCLOAK_SMTP_*`).
-  Without one, the group admin gets the personal join link to send themselves.
+- Mail: KeyConnect never emails invites; group admins copy the join link and send it themselves.
 - A LiteLLM replica is healthy (and gets traffic from Caddy) only once the KeyConnect plugin has loaded its first
   copy of the ledger from `redis-kc`: its readiness listener `http://<replica>:4001/ready` (Docker network only,
   never published or proxied) answers 503 until then. A replica started while `redis-kc` is down stays out of

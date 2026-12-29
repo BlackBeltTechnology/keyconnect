@@ -230,7 +230,7 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_RATELIMIT_GROUP_INVITES_PER_HOUR` | `20` | Per group admin: new users, invites and invite links |
 | `KEYCONNECT_RATELIMIT_GROUP_WRITES_PER_HOUR` | `60` | Per group admin: other group-admin writes |
 | `KEYCONNECT_RATELIMIT_JOIN_PER_MIN` | `30` | Join page link lookups and accepts, per client IP and per user |
-| `KEYCLOAK_SMTP_HOST` | empty | The install's one mail server, used by Keycloak (sign-up, password mails) and KeyConnect (invites); empty = KeyConnect sends no mail |
+| `KEYCLOAK_SMTP_HOST` | empty | The install's one mail server, used by Keycloak (sign-up, password mails) and KeyConnect (security notices); empty = KeyConnect sends no mail |
 | `KEYCLOAK_SMTP_PORT` | `587` | SMTP port |
 | `KEYCLOAK_SMTP_FROM` | empty | Sender address; empty = KeyConnect sends no mail |
 | `KEYCLOAK_SMTP_AUTH` | `false` | SMTP authentication with user and password |

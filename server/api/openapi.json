@@ -1462,30 +1462,18 @@
       },
       "EmailInvite": {
         "properties": {
-          "emailed": {
-            "title": "Emailed",
-            "type": "boolean"
-          },
           "invite_id": {
             "format": "uuid",
             "title": "Invite Id",
             "type": "string"
           },
           "join_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Join Url"
+            "title": "Join Url",
+            "type": "string"
           }
         },
         "required": [
           "invite_id",
-          "emailed",
           "join_url"
         ],
         "title": "EmailInvite",
@@ -2271,10 +2259,6 @@
             "title": "Invite Link Max Days",
             "type": "integer"
           },
-          "mail": {
-            "title": "Mail",
-            "type": "boolean"
-          },
           "rules": {
             "additionalProperties": true,
             "title": "Rules",
@@ -2291,8 +2275,7 @@
           "token",
           "default_order",
           "invite_link_max_days",
-          "invite_link_lifetimes",
-          "mail"
+          "invite_link_lifetimes"
         ],
         "title": "GroupSettings",
         "type": "object"
@@ -8938,7 +8921,7 @@
     },
     "/api/web/group/lookup": {
       "post": {
-        "description": "\"Add person\" step 1: new person (email invite) or existing user (ask-only invite). Audited (D5).",
+        "description": "\"Add person\" step 1: new person (personal join link) or existing user (ask-only invite). Audited (D5).",
         "operationId": "lookup_api_web_group_lookup_post",
         "requestBody": {
           "content": {
@@ -9162,7 +9145,7 @@
     },
     "/api/web/group/people": {
       "post": {
-        "description": "Email invite with a personal join link (D5): emailed when mail is configured, else returned once.",
+        "description": "Invite bound to an email (D5): the personal join link is returned once; KeyConnect sends no email.",
         "operationId": "add_person_api_web_group_people_post",
         "requestBody": {
           "content": {

@@ -118,21 +118,17 @@ function membersPage() {
 const addDialog = () => {
   const a = S.add;
   const foot = (primary) => html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${primary}`;
-  if (a.step === "email") return modal({ title: "Add person", body: html`<p class="muted text-sm">Enter their work email. People already in another group join as ask-only members; everyone else gets an invite to join ${GROUP}.</p>
+  if (a.step === "email") return modal({ title: "Add person", body: html`<p class="muted text-sm">You get a link to send them. People already in another group are asked in KeyConnect instead.</p>
     ${field({ id: "add-email", label: "Email", error: a.error, control: input({ id: "add-email", type: "email", value: a.email, invalid: !!a.error, attrs: 'autocomplete="off"' }) })}
     <p class="faint text-xs">Mock: try sofia.brandt@northwind.dev (existing, home design), tomas.silva@northwind.dev (already invited), ben.okafor@northwind.dev (already here) or any new address.</p>`,
     foot: foot(button({ label: "Continue", variant: "primary", action: "addLookup" })) });
   if (a.step === "invite") return modal({ title: `Invite ${a.person.name}?`, body: html`
     ${kv([["Email", a.person.email], ["Home group", a.person.home], ["Joins platform as", "Ask-only member"]])}
     ${alert({ tone: "info", body: html`${a.person.name.split(" ")[0]} keeps ${a.person.home} as home group: keys, accounts and gifts stay there. In ${GROUP} they can only ask and give. They join after they accept.` })}`,
-    foot: foot(button({ label: "Send invitation", variant: "primary", action: "sendInvite" })) });
-  if (a.step === "new") return modal({ title: `Invite ${a.email} to ${GROUP}?`, body: html`
-    <p class="text-sm">They get an email with a join link. They sign up with this email (or sign in, if they already have an account), and join ${GROUP} as their home group. The link works only for <b>${a.email}</b> and lasts 7 days.</p>`,
-    foot: foot(button({ label: "Send invite", variant: "primary", action: "createUser" })) });
-  if (a.step === "created") return modal({ title: `Invite sent to ${a.email}`, body: html`
-    <p>They join ${GROUP} when they sign up with this email and open the link. You see them as "Invited" until then.</p>
-    ${alert({ tone: "info", body: "If the email doesn't arrive, copy the link below and send it yourself. It is shown once." })}
-    <div class="copyable copy-wrap mt-2"><code tabindex="0" class="secret">https://keyconnect.northwind.dev/join/e/Rk2vXq8LmT0pZc4NwHy7sAb3</code>${button({ label: "Copy", size: "sm", action: "fakeCopy" })}</div>`,
+    foot: foot(button({ label: "Invite", variant: "primary", action: "sendInvite" })) });
+  if (a.step === "created") return modal({ title: "Invite link", body: html`<p class="text-sm">Copy it now and send it to <b class="break-all">${a.email}</b>. It is not shown again.</p>
+      <div class="copyable copy-wrap mt-3"><code tabindex="0" class="secret">https://keyconnect.northwind.dev/join/Rk2vXq8LmT0pZc4NwHy7sAb3</code>${button({ label: "Copy", size: "sm", action: "fakeCopy" })}</div>
+      <p class="muted text-sm mt-3">Works once, only for this email, for 7 days. They join ${GROUP} after signing in.</p>`,
     foot: button({ label: "Done", variant: "primary", action: "close-overlay" }) });
   return "";
 };
@@ -155,10 +151,10 @@ function groupAccountsPage() {
   ${panel({ flush: true, body: table({ caption: "Group accounts", columns: [
     { label: "Account", render: (a) => html`<div class="cell-main"><span>${a.name}</span><small>${PROVIDERS[a.provider].name} · ${a.plan}</small></div>` },
     { label: "Status", render: gaStatus },
-    { label: "Others stop at", align: "right", render: (a) => html`<label class="sr-only" for="ga-limit-${a.id}">Limit for ${a.name}</label><select class="select select-sm" id="ga-limit-${a.id}" data-change="gaLimit" data-id="${a.id}">${[10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((v) => html`<option value="${v}" ${v === a.limit ? "selected" : ""}>${v}%</option>`)}</select>` },
+    { label: "Others stop at", render: (a) => html`<label class="sr-only" for="ga-limit-${a.id}">Limit for ${a.name}</label><select class="select select-sm" id="ga-limit-${a.id}" data-change="gaLimit" data-id="${a.id}">${[10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((v) => html`<option value="${v}" ${v === a.limit ? "selected" : ""}>${v}%</option>`)}</select>` },
     { label: "Managed by", render: (a) => html`<span class="text-sm">${person(a.by).name}</span>` },
-    { label: "Action", align: "right", render: (a) => html`<div class="row gap-1 wrap ga-actions">
-      ${a.status === "needs_login" ? button({ label: "Sign in again", size: "sm", action: "gaRelogin", attrs: `data-id="${a.id}"` }) : html`<span class="btn btn-sm ga-slot" aria-hidden="true">Sign in again</span>`}
+    { label: "Action", align: "right", render: (a) => html`<div class="row gap-1 ga-actions">
+      ${a.status === "needs_login" ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "gaRelogin", attrs: `data-id="${a.id}"` }) : ""}
       ${button({ label: "Rename", size: "sm", variant: "ghost", action: "gaRename", attrs: `data-id="${a.id}"` })}
       ${button({ label: a.status === "paused" ? "Resume" : "Pause", size: "sm", variant: "ghost", action: "gaPause", attrs: `data-id="${a.id}"` })}
       ${button({ label: "Disconnect", size: "sm", variant: "ghost-danger", action: "gaDisconnect", attrs: `data-id="${a.id}"` })}</div>` },
@@ -191,13 +187,13 @@ const gaDialog = () => {
 // ---------------------------------------------------------------- spare order
 function orderPage() {
   const isDefault = JSON.stringify(S.order) === JSON.stringify(REALM_DEFAULT_ORDER);
-  return html`<div class="page-head"><div><h1>Spare order</h1><p>Which shared account is tried first when someone runs out.</p></div></div>
+  return html`<div class="page-head"><div><h1>Spare order</h1><p>Whose spare tokens ${GROUP} uses first. Owners' limits always hold.</p></div></div>
   <div class="cols-2-1">
     <div class="stack">
       ${panel({ title: "Order", sub: dirty() ? html`<span class="dirty">${icon("alert-circle", "icon-sm")}Not saved yet. The preview already uses it.</span>` : isDefault ? "The default order. Used for the next new conversation." : "Saved. Used for the next new conversation.",
         body: orderEditor({ get: () => S.order, set: (o) => { S.order = o; render(); }, ui: S.orderUi, allowed: rules().sortKeys,
           people: PEOPLE.filter((p) => p.home === GROUP).map((p) => [p.id, p.name]), prefix: "go" }),
-        foot: html`<div class="row-between w-full">${button({ label: "Reset to default", variant: "ghost", action: "resetOrder", disabled: isDefault, title: "Expiring tokens first, nobody tried first" })}
+        foot: html`<div class="oe-foot">${button({ label: "Reset to default", variant: "ghost", action: "resetOrder", disabled: isDefault, title: "Expiring tokens first, nobody tried first" })}
           <div class="row">${button({ label: "Discard", variant: "ghost", action: "discardOrder", disabled: !dirty() })}${button({ label: "Save order", variant: "primary", action: "saveOrder", disabled: !dirty() })}</div></div>` })}
     </div>
     <div class="stack">
@@ -220,7 +216,7 @@ function sharingPage() {
     <div class="locked-wide mt-3"><div class="muted text-xs">Options you may use for whose quota is used first</div><div class="chips">${R.sortKeys.map((k) => html`<span class="chip">${k === "owner" ? "Try first (people)" : KEY_INFO[k].label}</span>`)}</div></div>` })}
   <div class="mt-4">${panel({ title: "Accounts", sub: "Read-only. Credentials and provider emails are never shown.", flush: true, body: table({ caption: "Accounts", columns: [
     { label: "Account", render: (a) => accountCell(a) }, { label: "Status", render: accountStatus },
-    { label: "Others stop at", align: "right", render: (a) => (a.limit == null ? html`<span class="muted">on / off</span>` : html`<span class="num">${a.plan === "metered" ? `$${(a.budget * a.limit) / 100}/wk` : `${a.limit}%`}</span>`) },
+    { label: "Others stop at", render: (a) => (a.limit == null ? html`<span class="muted">on / off</span>` : html`<span class="num">${a.plan === "metered" ? `$${(a.budget * a.limit) / 100}/wk` : `${a.limit}%`}</span>`) },
     { label: meterHead("Limit windows"), labelText: "Limit windows", render: windowsCell },
   ], rows: accts }) })}</div>
   <div class="grid grid-2 mt-4">
@@ -258,7 +254,7 @@ const actions = {
     if (p && (p.home === GROUP || p.askOnly.includes(GROUP))) { S.add.error = `Already in ${GROUP}`; return refreshOverlay(addDialog); }
     const open = p && INVITES.find((i) => i.who === p.id && i.group === GROUP && i.status === "pending");
     if (open) { S.add.error = `${p.name} is already invited. The invitation expires ${open.expires}.`; return refreshOverlay(addDialog); }
-    S.add.error = null; S.add.person = p; S.add.step = p ? "invite" : "new"; refreshOverlay(addDialog);
+    S.add.error = null; S.add.person = p; if (!p) return actions.createUser(); S.add.step = "invite"; refreshOverlay(addDialog);
   },
   sendInvite: () => { const p = S.add.person; INVITES.unshift({ id: `inv-${Date.now()}`, group: GROUP, who: p.id, by: "u-ana", status: "pending", sent: "Just now", expires: "in 7 days" }); log("Invite sent", p.name, "", "ask-only, pending"); closeOverlay(); toast(`Invitation sent. ${p.name.split(" ")[0]} sees it in the web client.`); },
   createUser: () => { log("Email invite sent", S.add.email, "", `join ${GROUP}`); S.add.step = "created"; refreshOverlay(addDialog); render(); },

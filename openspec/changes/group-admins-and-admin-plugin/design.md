@@ -75,9 +75,9 @@ home group change the membership service removes it and audits it.
   none, else an ask-only membership; the invite is marked accepted; audit; `redis-kc` updated. No ordering across two
   systems is needed any more.
 
-### D5. New people are invited by email, never created
-- "Add person" makes an email invite: a personal join link bound to the email, valid 7 days, sent by KeyConnect's own
-  mail settings, or shown once to the group admin when mail is not configured.
+### D5. New people are invited by a personal link, never created
+- "Add person" makes a personal join link bound to the email, valid 7 days, shown once to the group admin, who sends it
+  (user decision: no email service is run, so invites are never emailed).
 - The person signs up (Keycloak registration with verified email, membership) or signs in, opens the link, and joins
   when the verified email matches. Group admins create no Keycloak user (realm admins can, D21).
 - Email existence is revealed to group admins (they are offered an ask-only invite instead). Accepted: group admins are

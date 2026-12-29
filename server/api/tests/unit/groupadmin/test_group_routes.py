@@ -148,8 +148,8 @@ async def test_members_lists_home_and_ask_only_with_roles(client, ga, db):
     assert [m["kind"] for m in body["members"]][-1] == "ask_only"
 
 
-async def test_new_user_without_email_gets_the_link_once(client, ga, db, rt):
-    """ "New user without email": the personal link is shown once; only its hash is stored; it never comes back."""
+async def test_new_user_link_is_shown_once(client, ga, db, rt):
+    """ "New user": the personal link is shown once; only its hash is stored; it never comes back."""
     r = await client.post(
         "/api/web/group/people",
         json={"email": "Lea@Example.com"},
@@ -157,7 +157,7 @@ async def test_new_user_without_email_gets_the_link_once(client, ga, db, rt):
     )
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body["emailed"] is False and body["join_url"].startswith(f"{ga.ORIGIN}/join/")
+    assert body["join_url"].startswith(f"{ga.ORIGIN}/join/")
     token = body["join_url"].rsplit("/", 1)[1]
     async with db() as s:
         inv = (await s.execute(select(GroupInvite))).scalar_one()
@@ -167,21 +167,16 @@ async def test_new_user_without_email_gets_the_link_once(client, ga, db, rt):
     assert all(token not in str(a.after) for a in await _audit(db))
 
 
-async def test_new_user_with_email_configured_gets_mail(client, ga, rt, monkeypatch):
-    """ "New user with email configured": "Ana invited you to platform on KeyConnect"; no link in the answer."""
+async def test_no_invite_is_mailed_even_with_a_mail_server(client, ga, rt, monkeypatch):
+    """KeyConnect runs no email service: the link always goes to the group admin, never into a mail."""
     from keyconnect_api import mail
 
-    sent = []
+    async def never(*a):
+        raise AssertionError("an invite was mailed")
 
-    async def fake_send(settings, to, subject, body):
-        sent.append((to, subject, body))
-        return True
-
-    monkeypatch.setattr(mail, "send", fake_send)
+    monkeypatch.setattr(mail, "send", never)
     r = await client.post("/api/web/group/people", json={"email": "lea@example.com"}, headers=ga.as_user("ana"))
-    assert r.json()["emailed"] is True and r.json()["join_url"] is None
-    assert sent[0][0] == "lea@example.com" and sent[0][1] == "Ana Kovacs invited you to platform on KeyConnect"
-    assert f"{ga.ORIGIN}/join/" in sent[0][2]
+    assert r.status_code == 201 and r.json()["join_url"].startswith(f"{ga.ORIGIN}/join/") and "emailed" not in r.json()
 
 
 async def test_email_already_used_offers_an_ask_only_invite(client, ga, db):

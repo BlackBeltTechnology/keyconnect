@@ -49,17 +49,14 @@ The **Role** column shows **Group admin** or **Admin** for people who hold those
 
 ### Add a person
 
-Select **Add person** to send an email invite into your group. Nobody creates an account and no temporary password is
-made. The person signs up themselves, with a verified email, and then joins your group.
+Select **Add person** to get a personal join link for someone. KeyConnect does not send it: you copy it and pass it on.
 
-1. Select **Add person**.
-2. Enter the person's email and select **Send invite**.
-3. The invite is an email with a personal join link. It works only for that email address and expires after 7 days.
-4. The person opens the link, signs in or signs up with that email, and joins your group as a home member.
+1. Select **Add person**, enter the person's email and select **Continue**.
+2. Select **Copy** and send the link through a channel you trust. It is shown only once.
+3. The person opens the link, signs in or signs up with that email, and joins your group as a home member.
 
-!!! note "No mail server"
-    If your realm does not send email, the dialog shows the personal join link once, with **Copy**. Give it to the
-    person through a channel you trust. The link is not shown again; create a new invite if it was lost.
+The link works once, only for that email address, and expires after 7 days (or sooner, if your realm admin set a shorter
+limit). Lost it? Select **Withdraw** in the Invitations table and add the person again.
 
 To bring in someone who already belongs to another group, use [Invite an existing user as ask-only](#invite-an-existing-user-as-ask-only).
 

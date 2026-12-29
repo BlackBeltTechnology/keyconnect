@@ -18,7 +18,6 @@ export function groupState(overrides = {}) {
   return {
     rules: structuredClone(overrides.groupRules || GROUP_RULES),
     rev: 1,
-    mail: overrides.mail ?? false,
     maxDays: overrides.maxDays ?? 7,
     members: overrides.groupMembers || [
       { user_id: "u-ana", name: "Ana Kovacs", email: "ana.kovacs@northwind.dev", kind: "home", home_group: "platform", role: "group_admin", status: "active", last_active_at: at(-2) },
@@ -151,7 +150,7 @@ const json = (status, body) => ({ status, body });
 const err = (status, type, message, extra = {}) => json(status, { error: { type, message, code: status, ...extra } });
 const token = (g) => `t${g.rev}`;
 const settings = (g) => ({ group: { id: "g-platform", name: "platform" }, rules: g.rules, token: token(g), default_order: DEFAULT_ORDER,
-  invite_link_max_days: g.maxDays, invite_link_lifetimes: lifetimes(g.maxDays), mail: g.mail });
+  invite_link_max_days: g.maxDays, invite_link_lifetimes: lifetimes(g.maxDays) });
 const audit = (g, action, before, after, subject = "") => g.audit.unshift({ at: at(0), actor: ME_GA.name, source: "web (group admin)", action, subject, before, after, link: null, outcome: "done" });
 // keyconnect-api answers JSON objects with sorted keys ({"dir", "key"}), like the real server
 const sortedKeys = (v) => (Array.isArray(v) ? v.map(sortedKeys) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortedKeys(v[k])])) : v);
@@ -235,7 +234,7 @@ export function handleGroup(g, me, method, p, body) {
   if (method === "POST" && p === "/api/web/group/people") {
     const inv = { id: `inv-${g.invites.length + 2}`, kind: "email", person: body.email, home_group: null, status: "pending", sent_at: at(0), expires_at: at(7 * 1440), invite_again_at: null, made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false } };
     g.invites.unshift(inv); audit(g, "Email invite sent", "", "joins as home group, pending", body.email);
-    return json(201, { invite_id: inv.id, emailed: g.mail, join_url: g.mail ? null : "https://keyconnect.example.com/join/Rk2vXq8LmT0pZc4NwHy7sAb3Rk2vXq8LmT0pZc4NwHy" });
+    return json(201, { invite_id: inv.id, join_url: "https://keyconnect.example.com/join/Rk2vXq8LmT0pZc4NwHy7sAb3Rk2vXq8LmT0pZc4NwHy" });
   }
   if (method === "POST" && p === "/api/web/group/invites") {
     const inv = { id: `inv-${g.invites.length + 2}`, kind: "ask_only", person: "Priya Nair", home_group: "design", status: "pending", sent_at: at(0), expires_at: at(7 * 1440), invite_again_at: null, made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false } };

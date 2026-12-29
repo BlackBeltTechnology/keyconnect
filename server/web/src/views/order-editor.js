@@ -20,10 +20,10 @@ export const ALL_KEYS = Object.keys(KEY_INFO);
 
 export const STRATEGIES = [
   { id: "expiring", label: "Expiring tokens first", tag: "Recommended",
-    text: "The account whose limit resets soonest goes first, so tokens that would expire unused get used. Ties: most room left.",
+    text: "The account whose limit resets soonest goes first, so tokens that would expire unused get used.",
     keys: [{ key: "reset", dir: "asc" }, { key: "headroom", dir: "desc" }] },
   { id: "room", label: "Most room left first",
-    text: "Spreads use across accounts, so no single account runs out early. Ties: resets soonest.",
+    text: "Spreads use across accounts, so no single account runs out early.",
     keys: [{ key: "headroom", dir: "desc" }, { key: "reset", dir: "asc" }],
     also: [[{ key: "headroom", dir: "desc" }]] }, // the rollback order of design D6 reads the same
 ];
@@ -60,19 +60,19 @@ export function orderEditor({ get, ui, allowed, people, prefix = "oe" }) {
     <span><span class="oe-card-t">${s.label}${s.tag ? html` <span class="badge">${s.tag}</span>` : ""}</span><span class="oe-card-d">${s.text}</span></span></label>`;
   return html`<div class="oe">
     <section class="oe-part" aria-labelledby="${prefix}-h1">
-      <h3 class="oe-h" id="${prefix}-h1"><span class="oe-step">1</span>Try first</h3>
-      <p class="muted text-sm">Their accounts go first, in this order, whenever they have room. Sorting doesn't move them. Use it for someone who wants their tokens used, for example before a holiday.</p>
+      <h3 class="oe-h" id="${prefix}-h1">Try first</h3>
+      <p class="muted text-sm">Accounts of these people go first, in this order, while they have room.</p>
       ${!canPin ? html`<p class="oe-locked">${icon("lock", "icon-sm")}Not allowed in this group. A realm admin can allow it.</p>`
-        : html`${pinned.length ? html`<ol class="oe-pins">${pinned.map(pinRow)}</ol>` : html`<p class="oe-empty">Nobody. Everyone's accounts are sorted below.</p>`}
+        : html`${pinned.length ? html`<ol class="oe-pins">${pinned.map(pinRow)}</ol>` : ""}
         <div class="row mt-2"><select class="select" aria-label="Person to try first" data-change="${prefix}Pin"><option value="">Add a person…</option>${free.map((p) => html`<option value="${p.user_id}">${p.name}</option>`)}</select></div>`}
     </section>
     <section class="oe-part" aria-labelledby="${prefix}-h2">
-      <h3 class="oe-h" id="${prefix}-h2"><span class="oe-step">2</span>${pinned.length ? "Then sort everyone else's accounts by" : "Sort the accounts by"}</h3>
+      <h3 class="oe-h" id="${prefix}-h2">${pinned.length ? "Then sort everyone else's accounts by" : "Sort the accounts by"}</h3>
       <fieldset class="oe-cards"><legend class="sr-only">Sorting</legend>${STRATEGIES.map(strat)}
         <label class="oe-card" for="${prefix}-s-custom"><input type="radio" name="${prefix}-strategy" id="${prefix}-s-custom" data-change="${prefix}Mode" value="custom" ${mode === "custom" ? "checked" : ""}>
-          <span><span class="oe-card-t">Custom</span><span class="oe-card-d">Build your own: plan type, provider, biggest plan and more, in the order you choose.</span></span></label></fieldset>
+          <span><span class="oe-card-t">Custom</span><span class="oe-card-d">Your own rules, in the order you choose.</span></span></label></fieldset>
       ${mode === "custom" ? customBuilder(rest, allowed, prefix) : ""}
-      <p class="faint text-xs mt-2">Ties after that: fewest ongoing conversations, then the account name.</p>
+      <p class="faint text-xs">Ties: ${{ expiring: "most room left, then ", room: "resets soonest, then " }[mode] || ""}fewest ongoing conversations, then the account name.</p>
     </section>
   </div>`;
 }
@@ -137,8 +137,8 @@ export function orderSentence(order, people = []) {
 export function orderPreview({ result, options, pv, group, prefix = "oe" }) {
   const person = options.people.find((p) => p.user_id === pv.user);
   const first = (person?.name || "They").split(" ")[0];
-  const select = html`<div class="ask ask-sm"><span>If</span><select class="select" aria-label="Person" data-change="${prefix}PvUser">${options.people.map((p) => html`<option value="${p.user_id}" ${p.user_id === pv.user ? "selected" : ""}>${p.name}</option>`)}</select>
-    <span>asks for</span><select class="select" aria-label="Model" data-change="${prefix}PvModel">${options.models.map((m) => html`<option value="${m}" ${m === pv.model ? "selected" : ""}>${m}</option>`)}</select></div>`;
+  const select = html`<div class="oe-pv"><label><span>Person</span><select class="select" aria-label="Person" data-change="${prefix}PvUser">${options.people.map((p) => html`<option value="${p.user_id}" ${p.user_id === pv.user ? "selected" : ""}>${p.name}</option>`)}</select></label>
+    <label><span>Model</span><select class="select" aria-label="Model" data-change="${prefix}PvModel">${options.models.map((m) => html`<option value="${m}" ${m === pv.model ? "selected" : ""}>${m}</option>`)}</select></label></div>`;
   if (!options.models.length) return html`<div class="oe-preview">${html`<p class="muted text-sm">Nobody in ${group} shares an account yet, so there is nothing to preview.</p>`}</div>`;
   if (!result) return html`<div class="oe-preview">${select}<div class="skeleton sk-line w-40 mt-2"></div></div>`;
   if (result.error) return html`<div class="oe-preview">${select}<p class="muted text-sm mt-2">${result.error}</p></div>`;

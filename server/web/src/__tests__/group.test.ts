@@ -71,15 +71,14 @@ test("add person: empty email shows the error inside the open dialog without ani
   expect(document.getElementById("toast-root")?.textContent).toBe("");
 });
 
-test("add person: a new email gets an email invite and, with mail off, the personal link once", async () => {
+test("add person: a new email gets a link to copy, shown once; nothing is mailed", async () => {
   await open("/group/members", GA);
   await click(byText("button", /Add person/));
   (document.getElementById("add-email") as HTMLInputElement).value = "lea.roth@northwind.dev";
   await click(byText("#overlay-root button", "Continue"));
-  expect(document.querySelector("#overlay-root")?.textContent).toContain("The link works only for lea.roth@northwind.dev");
-  await click(byText("#overlay-root button", "Send invite"));
   const o = document.querySelector("#overlay-root")?.textContent || "";
-  expect(o).toContain("Send this to lea.roth@northwind.dev. It works only for lea.roth@northwind.dev.");
+  expect(o).toContain("Copy it now and send it to lea.roth@northwind.dev. It is not shown again.");
+  expect(o).not.toMatch(/got an email|get an email|Invite sent/);
   expect(o).toContain("https://keyconnect.example.com/join/");
   await click(byText("#overlay-root button", "Done"));
   expect(text()).not.toContain("https://keyconnect.example.com/join/");
@@ -93,7 +92,7 @@ test("add person: someone with another home group gets an ask-only invite", asyn
   await click(byText("#overlay-root button", "Continue"));
   expect(document.querySelector("#overlay-root")?.textContent).toContain("Invite Priya Nair?");
   expect(document.querySelector("#overlay-root")?.textContent).toContain("Ask-only member");
-  await click(byText("#overlay-root button", "Send invitation"));
+  await click(byText("#overlay-root button", /^Invite$/));
   expect(mock.state.calls).toContain("POST /api/web/group/invites");
   expect(document.querySelector("#overlay-root .modal")).toBeNull();
 });

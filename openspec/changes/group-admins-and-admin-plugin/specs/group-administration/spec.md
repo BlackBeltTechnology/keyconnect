@@ -25,20 +25,14 @@ no group-admin rights. Group admin rights SHALL NOT extend to ask-only groups or
 - **THEN** every group-admin route answers 403 "You need an invite to join KeyConnect. Ask a group admin for an invite link."
 
 ### Requirement: Group admin adds a new user
-A group admin SHALL be able to add a person by email. KeyConnect SHALL email them a personal join link for the admin's
-group (as home group) at `/join/<token>`, valid 7 days or the realm's invite link maximum if shorter. KeyConnect SHALL NOT create Keycloak users: the person signs up or signs in on
-Keycloak's page with that email, and the join completes when the verified email matches. Without email delivery
-configured, the group admin gets the personal link to send themselves.
+A group admin SHALL be able to add a person by email. KeyConnect SHALL show the admin a personal join link for their group
+once, with "Copy", valid 7 days or the realm's maximum if shorter. KeyConnect SHALL NOT email invites, and SHALL NOT create
+a Keycloak user: the person signs up or signs in with that email, and joins when the verified email matches.
 
-#### Scenario: New user with email configured
-- **WHEN** group admin Ana of "platform" adds "lea@example.com" (Lea Roth) and email is configured
-- **THEN** Lea receives "Ana invited you to platform on KeyConnect" with a join link, and Ana sees "Lea Roth was invited. She joins when she signs up with this email."
-- **AND** after Lea signs up with the verified email "lea@example.com" and opens the link, her home group is "platform"
-
-#### Scenario: New user without email
-- **WHEN** email is not configured and Ana adds Lea
-- **THEN** Ana sees Lea's personal join link once with "Copy" and "Send this to Lea. It works only for lea@example.com."
-- **AND** the link is never shown again or stored readable
+#### Scenario: New user
+- **WHEN** group admin Ana of "platform" enters "lea@example.com" in "Add person" and nobody in KeyConnect uses that email
+- **THEN** Ana sees Lea's personal join link with "Copy" and "Copy it now and send it to lea@example.com. It is not shown again."
+- **AND** no email is sent, and the link is never shown again or stored readable
 
 #### Scenario: Email already used
 - **WHEN** Ana adds "ben@example.com" and a KeyConnect user with that verified email has a home group

@@ -952,14 +952,12 @@ test.describe("group admin pages", () => {
     await expect(page.locator("main")).not.toContainText(/\bil-[a-z0-9]+|\bheadroom\b|\breset\b,/);
   });
 
-  test("Add person sends an email invite with a personal link", async ({ page }) => {
+  test("Add person shows a link to copy, no email", async ({ page }) => {
     await page.goto("group.html");
     await page.locator('[data-action="addPerson"]').click();
     await page.locator("#add-email").fill("new.person@northwind.dev");
     await page.locator('[data-action="addLookup"]').click();
-    await expect(page.getByRole("dialog")).toContainText("Invite new.person@northwind.dev to platform?");
-    await page.locator('[data-action="createUser"]').click();
-    await expect(page.getByRole("dialog")).toContainText("Invite sent");
+    await expect(page.getByRole("dialog")).toContainText("Copy it now and send it to new.person@northwind.dev.");
     await invariants(page);
   });
 
@@ -1063,7 +1061,6 @@ test.describe("group admin pages", () => {
     await page.locator('[data-action="addPerson"]').click();
     await page.locator("#add-email").fill("new.person@northwind.dev");
     await page.locator('[data-action="addLookup"]').click();
-    await page.locator('[data-action="createUser"]').click();
     const done = await page.locator('.modal [data-action="close-overlay"]', { hasText: "Done" }).boundingBox();
     expect(done!.y + done!.height, "Done must be on screen").toBeLessThanOrEqual(page.viewportSize()!.height);
   });

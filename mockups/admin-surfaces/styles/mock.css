@@ -185,35 +185,38 @@ details.adv summary { cursor: pointer; color: var(--text-muted); font-size: var(
 details.adv[open] summary { margin-bottom: var(--space-2); }
 
 /* ---- spare-order editor (order-editor.js): try first + sort strategy ---- */
-.oe { display: flex; flex-direction: column; gap: var(--space-5); }
-.oe-h { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); font-weight: var(--weight-semibold); margin: 0 0 var(--space-1); }
-.oe-step { width: 1.375rem; height: 1.375rem; border-radius: var(--radius-full); display: grid; place-items: center; font-size: var(--text-xs);
-  background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); flex: none; }
-.oe-part > p { margin: 0 0 var(--space-2); }
-.oe-pins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-.oe-pins li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--accent);
-  background: var(--accent-soft); border-radius: var(--radius-md); }
-.oe-n { width: 1.25rem; text-align: center; color: var(--accent); font-variant-numeric: tabular-nums; }
-.oe-empty, .oe-locked { margin: 0; padding: var(--space-2) var(--space-3); border: 1px dashed var(--border); border-radius: var(--radius-md); color: var(--text-muted); font-size: var(--text-sm); }
-.oe-locked { display: flex; align-items: center; gap: var(--space-2); }
+/* Spare order: one left edge for every heading, line, field and choice; amber marks only the picked radio. */
+.oe { display: flex; flex-direction: column; gap: var(--space-6); }
+.oe-part { display: flex; flex-direction: column; gap: var(--space-3); }
+.oe-h { font-size: var(--text-md); font-weight: var(--weight-semibold); margin: 0; }
+.oe-part > p { margin: 0; }
+.oe-h + p { margin-top: calc(-1 * var(--space-2)); }
+.oe-pins, .oe-cards { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.oe-pins li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
+.oe-pins li + li, .oe-card + .oe-card { border-top: 1px solid var(--border); }
+.oe-n { width: 1.25rem; flex: none; text-align: center; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.oe-locked { display: flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--text-sm); }
 .oe-part .row .select { max-width: 260px; }
-.oe-cards { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.oe-card { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); cursor: pointer; }
-.oe-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-.oe-card input { margin-top: 3px; accent-color: var(--accent); }
-.oe-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.oe-card-t { display: block; color: var(--text); font-weight: var(--weight-medium); }
+.oe-card { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: var(--space-3); align-items: start; padding: var(--space-3); cursor: pointer; }
+.oe-card:has(input:checked) { background: var(--surface-2); }
+.oe-card input { width: 16px; height: 16px; margin: 0; justify-self: center; accent-color: var(--accent); margin-block-start: calc((1lh - 16px) / 2); }
+.oe-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.oe-card-t { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); color: var(--text); font-weight: var(--weight-medium); }
+.oe-card-t .badge { font-weight: var(--weight-regular); height: 20px; }
 .oe-card-d { display: block; color: var(--text-muted); font-size: var(--text-sm); margin-top: 2px; }
-.oe-custom { margin-top: var(--space-3); padding-left: var(--space-6); }
-.set-sub { font-size: var(--text-sm); font-weight: var(--weight-medium); margin: var(--space-5) 0 var(--space-1); }
 .oe-pin-name { display: block; color: var(--text); }
 .oe-pin-meta { display: block; font-size: var(--text-xs); color: var(--text-muted); }
-.oe-pins li.oe-pin-none { border-color: var(--border); background: transparent; }
 .oe-pins li.oe-pin-none .oe-pin-meta { color: var(--warn, var(--text-muted)); }
-.ask-sm { font-size: var(--text-md); margin-bottom: var(--space-3); }
-.ask-sm .select { min-width: 9rem; }
-.oe-preview .answer { padding: var(--space-3) var(--space-4); }
+.oe-pv { display: grid; gap: var(--space-3); margin-bottom: var(--space-4); }
+.oe-pv label { display: grid; gap: var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.oe-pv .select { width: 100%; }
+.oe-preview .answer { padding: var(--space-3); border-color: var(--border); background: var(--surface-2); }
+.oe-preview .answer-no { border-color: var(--danger); background: var(--danger-soft); }
 .oe-preview .answer-t { font-size: var(--text-md); }
+.oe-preview .answer-d { font-size: var(--text-sm); }
+.oe-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; }
+.oe-foot > .btn-ghost { margin-inline-start: calc(-1 * var(--space-3)); }
+@media (max-width: 640px) { .oe-foot > .row { width: 100%; } .oe-foot > .row .btn { flex: 1; } }
 .oe-with-preview { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-5); align-items: start; }
 .oe-aside { position: sticky; top: var(--space-4); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .mt-0 { margin-top: 0; }
@@ -470,9 +473,23 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
 @media (max-width: 720px) { .prov-head { grid-template-areas: "t" "s" "a"; grid-template-columns: minmax(0, 1fr); } .prov-actions { justify-self: start; margin-top: var(--space-2); } }
 /* Group accounts: actions right-aligned in a fixed order, so Rename, Pause and Disconnect sit at the same x in every
    row whether or not "Sign in again" (left of them) is shown (user review of the 9.10 mock). */
-.ga-actions { justify-content: flex-end; }
-.ga-actions .ga-slot { visibility: hidden; } /* the primary action's slot is kept in every row */
+.ga-actions { justify-content: flex-end; flex-wrap: nowrap; }
+.table td:has(> .select-sm) { white-space: nowrap; }
+.table td > .select-sm { width: 6rem; } /* a percentage, never a full-width bar */
 .ga-actions [data-action="gaPause"] { min-width: 5.5rem; justify-content: center; } /* Pause and Resume: one width */
+@media (min-width: 641px) and (max-width: 1200px) { /* no room for four: Sign in again sits above the other three */
+  .ga-actions { display: grid; grid-template-columns: repeat(3, max-content); justify-content: end; }
+  .ga-actions .btn-primary { grid-column: 1 / -1; justify-self: end; margin-inline-end: 0; }
+}
+@media (max-width: 640px) { /* one line of actions under the row, touch size; Sign in again on its own line */
+  .content .table:not(.ranked) td:last-child:has(> .ga-actions) { position: static; display: block; padding-top: var(--space-3); }
+  .content .table:not(.ranked) td:last-child:has(> .ga-actions)::before { display: none; }
+  .ga-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .content .ga-actions .btn { min-height: 44px; }
+  .ga-actions .btn-primary { flex: 1 0 100%; }
+  .ga-actions .btn:not(.btn-primary) { margin-inline: 0; }
+  .ga-actions .btn-primary + .btn, .ga-actions .btn:first-child:not(.btn-primary) { margin-inline-start: calc(-1 * var(--space-2)); }
+}
 /* Shared provider cap editor in the shared drawer (task 8.2a mock, awaiting approval) */
 .cap-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
 .cap-cell { display: flex; flex-direction: column; gap: var(--space-1); }
