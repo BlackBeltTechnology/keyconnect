@@ -1,7 +1,7 @@
 """L1: sign-ins shared with all groups (change group-admins-and-admin-plugin D30, task 8.19; subscription-accounts
-"Realm admin shares a sign-in with all groups", "Realm admins keep a shared sign-in working"). A realm admin confirms the
-terms warning, signs in at the provider and the login serves every group within its cap; any realm admin signs it in
-again; nobody else can start, finish or see it."""
+"Realm admin shares a sign-in with all groups", "Realm admins keep a shared sign-in working"). A realm admin confirms
+the terms warning and signs in at the provider; the login serves every group within its cap; any realm admin signs it
+in again; nobody else can start, finish or see it."""
 
 import uuid
 

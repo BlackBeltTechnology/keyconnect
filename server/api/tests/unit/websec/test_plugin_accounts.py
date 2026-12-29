@@ -218,7 +218,7 @@ async def test_add_shared_provider(db, boss, pl, monkeypatch):
 
     calls = []
 
-    async def connect(deps, actor, provider, values, budget, cap=None, label=None):
+    async def connect(deps, actor, provider, values, budget, cap=None, label=None, terms=False):
         calls.append((actor, provider, values, budget, cap, label))
         return types.SimpleNamespace(id="00000000-0000-0000-0000-000000000001")
 
@@ -241,7 +241,7 @@ async def test_add_shared_provider_name_errors_pass_through(db, boss, monkeypatc
     """The Name has the rules of other account names: a duplicate 409 and a bad length 400, with their messages."""
     from keyconnect_api.accounts import naming, shared
 
-    async def connect(deps, actor, provider, values, budget, cap=None, label=None):
+    async def connect(deps, actor, provider, values, budget, cap=None, label=None, terms=False):
         name = naming.clean(label)
         raise naming._bad(f"You already have an account named '{name}'.", 409, naming.Code.CONFLICT)
 
@@ -254,17 +254,64 @@ async def test_add_shared_provider_name_errors_pass_through(db, boss, monkeypatc
     assert r.status_code == 400 and "Enter a name of 1 to 40 characters." in r.text
 
 
-async def test_add_shared_subscription_login_is_422(db, boss, monkeypatch):
+async def test_shared_sign_in_routes(db, boss, monkeypatch):
+    """D30: every write needs the CSRF header; the actor is always the signed-in realm admin; the answers carry no
+    token, verifier or state beyond the provider's own authorize URL."""
+    import uuid
+
     from keyconnect_api.accounts import logins, shared
 
-    async def connect(*a, **kw):
-        raise logins._bad(logins.SHARED_LOGIN_REFUSED, 422)
+    lid, aid, calls = uuid.uuid4(), uuid.uuid4(), []
 
-    monkeypatch.setattr(shared, "connect", connect)
+    async def start(deps, actor, provider, **kw):
+        calls.append(("start", actor.user_id, provider, kw))
+        return logins.Started(lid, "browser", "https://claude.ai/oauth/authorize?x=1", 53692, "/callback")
+
+    async def again(deps, actor, account_id):
+        calls.append(("again", actor.user_id, account_id))
+        return logins.Started(lid, "device", verification_uri="https://x.test/device", user_code="AB-12", interval_s=5)
+
+    async def redirect(deps, actor, login_id, url):
+        calls.append(("redirect", actor.user_id, login_id, url))
+        return logins.Status(login_id, "done", aid, None, None, "Company Claude", "boss@example.com")
+
+    async def cancel(deps, actor, login_id):
+        calls.append(("cancel", actor.user_id, login_id))
+
+    for name, fn in (
+        ("start_login", start),
+        ("relogin", again),
+        ("login_redirect", redirect),
+        ("login_cancel", cancel),
+    ):
+        monkeypatch.setattr(shared, name, fn)
     monkeypatch.setattr("keyconnect_api.accounts.service.get", lambda: None)
-    body = {"provider": "claude", "api_key": "x", "weekly_budget_usd": 200}
-    r = await boss.send("POST", "/accounts/shared", body)
-    assert r.status_code == 422 and "can't be shared with all groups" in r.text
+    body = {"provider": "claude", "terms_confirmed": True, "group_cap_pct": 30, "label": "Company Claude"}
+    assert (await boss.send("POST", "/accounts/shared/logins", body, csrf=False)).status_code == 403
+    r = await boss.send("POST", "/accounts/shared/logins", body)
+    assert r.status_code == 201 and (r.json()["kind"], r.json()["login_id"]) == ("paste", str(lid))
+    r = await boss.send("POST", f"/accounts/{aid}/relogin", {})
+    assert r.status_code == 201 and r.json()["user_code"] == "AB-12"
+    url = "http://localhost:53692/callback?code=c&state=s"
+    r = await boss.send("POST", f"/accounts/shared/logins/{lid}/redirect", {"redirect_url": url})
+    assert r.json() == {"status": "done", "account_id": str(aid), "message": None}  # no provider email
+    assert (await boss.send("DELETE", f"/accounts/shared/logins/{lid}")).status_code == 204
+    assert [c[:2] for c in calls] == [(n, "u-boss") for n in ("start", "again", "redirect", "cancel")]
+    assert calls[0][3] == {"terms_confirmed": True, "group_cap_pct": 30, "label": "Company Claude"}
+
+
+async def test_shared_sign_in_listed_with_manager_and_group_use(db, boss, pl, redis):
+    aid = await pl.account(
+        db, None, None, "Company Claude", limit_pct=None, shared_all=True, managed_by="u-boss", status="needs_login"
+    )
+    await redis.sadd(f"kc:acct:{aid}:windows", "5h", "7d")
+    await redis.hset(f"kc:win:{aid}:5h", mapping={"reset_ms": "10"})
+    await redis.hset(f"kc:win:{aid}:7d", mapping={"reset_ms": "20"})
+    await redis.hset(f"kc:attr:{aid}:5h:10", mapping={"shared:g-platform": "3"})
+    await redis.hset(f"kc:attr:{aid}:7d:20", mapping={"shared:g-platform": "12.34"})
+    (a,) = [x for x in (await boss.get("/accounts")).json()["accounts"] if x["shared"]]
+    assert a["managed_by"]["user_id"] == "u-boss" and a["signed_out"] and a["needs_attention"]
+    assert a["group_used_pct"] == {"platform": 12.3} and a["group_caps"] == {"platform": 100}
 
 
 async def test_set_group_caps(db, boss, pl, msvc, redis):

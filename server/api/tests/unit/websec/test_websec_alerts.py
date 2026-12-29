@@ -255,3 +255,77 @@ async def test_no_webhook_configured_sends_nothing(rt):
         await alerts.open_incident(s, "backup_failure", {})
     await alerts.tick(hook.post, hook.sleep)
     assert hook.posts == []
+
+
+# ---- D30: sign-ins shared with all groups ("Many sign-ins end at once", "One more ends while ...")
+async def shared_accounts(db, *labels: str) -> list:
+    async with db() as s, s.begin():
+        rows = [
+            models.Account(
+                shared_all=True,
+                provider_id="claude",
+                provider_version=1,
+                family="anthropic",
+                plan="subscription_window",
+                label=x,
+                provider_account_id=x,
+                status="needs_login",
+            )
+            for x in labels
+        ]
+        s.add_all(rows)
+        await s.flush()
+        return [a.id for a in rows]
+
+
+@pytest.fixture
+def outbox(art, monkeypatch):
+    sent = []
+
+    async def send(settings, to, subject, body):
+        sent.append((to, subject, body))
+        return outbox_ok[0]
+
+    outbox_ok = [True]
+    monkeypatch.setattr(alerts.mail, "configured", lambda s: True)
+    monkeypatch.setattr(alerts.mail, "send", send)
+    sent_box = type("Box", (list,), {})()
+    sent_box.sent, sent_box.ok = sent, outbox_ok
+    return sent_box
+
+
+async def test_shared_accounts_signed_out_one_message_for_all(art, ws, outbox):
+    hook = Hook()
+    await ws.add_user(art.db, "u-boss", admin=True)
+    await ws.add_user(art.db, "u-sue", admin=True)
+    await ws.add_user(art.db, "u-ana")  # no admin: not told
+    ids = await shared_accounts(art.db, *[f"Company {i}" for i in range(10)])
+    for _ in range(3):
+        await alerts.tick(hook.post, hook.sleep)
+    assert sorted(to for to, _, _ in outbox.sent) == ["u-boss@example.com", "u-sue@example.com"]
+    assert outbox.sent[0][1] == "KeyConnect: 10 shared accounts are signed out" and "- Company 9" in outbox.sent[0][2]
+    shared_posts = [b for _, b in hook.posts if b["incident"] == "shared_signed_out"]
+    assert len(shared_posts) == 1 and len(shared_posts[0]["detail"]["accounts"]) == 10
+    assert "mailed" not in shared_posts[0]["detail"]
+
+    await shared_accounts(art.db, "Company late")  # one more: told once more, naming all
+    for _ in range(2):
+        await alerts.tick(hook.post, hook.sleep)
+    assert len(outbox.sent) == 4 and "11 shared accounts" in outbox.sent[-1][1]
+    await set_status(art.db, ids[0], "active")  # one fixed: no message
+    await alerts.tick(hook.post, hook.sleep)
+    assert len(outbox.sent) == 4
+    await set_status(art.db, ids[0], "needs_login")  # signed out again: told again
+    await alerts.tick(hook.post, hook.sleep)
+    assert len(outbox.sent) == 6
+
+
+async def test_shared_signed_out_mail_is_tried_again_when_nobody_was_reached(art, ws, outbox):
+    await ws.add_user(art.db, "u-boss", admin=True)
+    await shared_accounts(art.db, "Company Claude")
+    outbox.ok[0] = False
+    await alerts.tick(Hook().post, Hook().sleep)
+    outbox.ok[0] = True
+    await alerts.tick(Hook().post, Hook().sleep)
+    await alerts.tick(Hook().post, Hook().sleep)
+    assert len(outbox.sent) == 2 and outbox.sent[-1][1] == "KeyConnect: a shared account is signed out"

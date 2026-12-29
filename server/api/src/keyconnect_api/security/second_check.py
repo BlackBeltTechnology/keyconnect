@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit, mail
 from ..db.models import Role, User
@@ -63,6 +64,16 @@ def new_kinds(creds: list[dict], previous: datetime | None, now: float) -> list[
     )
 
 
+async def admin_emails(db: AsyncSession, but: str | None = None) -> list[str]:
+    """The email addresses of the active realm admins, without `but`."""
+    q = (
+        select(User.email)
+        .join(Role, Role.user_id == User.id)
+        .where(Role.role == ADMIN, Role.group_id.is_(None), User.status == ACTIVE, User.id != (but or ""))
+    )
+    return sorted({e for e in (await db.execute(q)).scalars() if e})
+
+
 async def announce_if_new(rt: Runtime, user_id: str, previous: datetime | None, now: float, origin: str) -> None:
     """After a level-2 gate sign-in: when the admin set up a new second check, email every other active realm admin
     and audit `second_check.set_up` (kinds, how many were told)."""
@@ -75,12 +86,7 @@ async def announce_if_new(rt: Runtime, user_id: str, previous: datetime | None, 
         return
     async with rt.db() as db:
         me = await db.get(User, user_id)
-        q = (
-            select(User.email)
-            .join(Role, Role.user_id == User.id)
-            .where(Role.role == ADMIN, Role.group_id.is_(None), User.status == ACTIVE, User.id != user_id)
-        )
-        others = sorted({e for e in (await db.execute(q)).scalars() if e})
+        others = await admin_emails(db, but=user_id)
         name = (me.display_name if me else "") or user_id
         told = 0
         if not others:
