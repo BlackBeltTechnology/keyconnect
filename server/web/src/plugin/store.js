@@ -80,6 +80,7 @@ const ACTION_WORDS = {
   "user.temporary_password": "Temporary password set", "account.admin_disable": "Account paused",
   "account.admin_enable": "Account resumed", "provider.pause": "Provider paused", "provider.resume": "Provider resumed",
   "account.connect": "Account connected", "account.relogin": "Signed in again", "account.shared_caps": "Shared caps changed",
+  "account.disconnect": "Account disconnected",
   "gift.end": "Gift ended", "key.revoke": "Key revoked", "keys.revoke_all": "All keys revoked",
   "short_name.set": "Short name set", "short_name.remove": "Short name removed",
   "gate.refused": "Edit refused on LiteLLM's pages", "sharing.clamp": "Limit lowered by new bounds",

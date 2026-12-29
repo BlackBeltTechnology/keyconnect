@@ -66,7 +66,7 @@ export function AccountSheet({ id }) {
   return (
     <Sheet title={a.name} sub={[provider, a.tier !== provider && a.tier, a.shared ? "shared with all groups" : whose(a)].filter(Boolean).join(" · ")} onClose={close} foot={<>
       {a.status === "admin_disabled" ? <Button variant="default" onClick={resume}>Resume</Button> : <Button onClick={() => show("pause", { id })}>Pause for everyone</Button>}
-      {a.groupAccount && <Button variant="ghost-danger" onClick={() => show("disconnect", { id })}>Disconnect</Button>}
+      {(a.groupAccount || a.shared) && <Button variant="ghost-danger" onClick={() => show("disconnect", { id })}>Disconnect</Button>}
       {a.signedOut && <Button variant="default" onClick={() => show("relogin", { id })}>Sign in again</Button>}</>}>
       <Body account={a} provider={provider} />
     </Sheet>
@@ -89,8 +89,11 @@ export function PauseAccount({ id }) {
 
 export function DisconnectAccount({ id }) {
   const a = ACCOUNTS.find((x) => x.id === id);
-  return a ? <Confirm title={`Disconnect ${a.name}?`} ok="Disconnect" run={() => api.disconnect(id)} done={`${a.name} is disconnected. ${a.group}'s spare tokens no longer use it.`}>
-    {a.group}'s spare tokens stop using it at once, and KeyConnect deletes its sign-in or key. A group admin of {a.group} can connect it again in the web client.</Confirm> : null;
+  if (!a) return null;
+  if (a.shared) return <Confirm title={`Disconnect ${a.name}?`} ok="Disconnect" run={() => api.disconnect(id)} done={`${a.name} is disconnected. No group uses it any more.`}>
+    No group can use it any more; requests go to their next choice. KeyConnect deletes its {a.keyEnd ? "key" : "sign-in"}. To use it again, add it again and set its caps.</Confirm>;
+  return <Confirm title={`Disconnect ${a.name}?`} ok="Disconnect" run={() => api.disconnect(id)} done={`${a.name} is disconnected. ${a.group}'s spare tokens no longer use it.`}>
+    {a.group}'s spare tokens stop using it at once, and KeyConnect deletes its sign-in or key. A group admin of {a.group} can connect it again in the web client.</Confirm>;
 }
 
 export function PauseProvider({ id }) {

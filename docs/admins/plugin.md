@@ -290,7 +290,8 @@ When a provider ends a shared sign-in, KeyConnect shows a notification on every 
 the operator alert webhook gets one message. Any realm admin can select **Sign in again**. The name and caps stay.
 Dismissing the notification keeps the number and the row.
 
-A shared account can be paused. This page has no **Disconnect** for it. Only realm admins pause or change it. Group
+To remove a shared account, open it, select **Disconnect** and confirm. No group can use it any more, and KeyConnect
+deletes its key or sign-in. Past usage stays. To use it again, add it again and set its caps. To stop it only for a while, select **Pause for everyone** instead. Only realm admins pause, change or disconnect it. Group
 admins and members see "Only a realm admin can change a provider shared with all groups."
 
 **Group accounts** belong to a group, not a person. Group admins connect them for their own group in the web

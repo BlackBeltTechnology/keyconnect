@@ -17,9 +17,9 @@ def _files() -> list[Path]:
     return [p for p in SRC.rglob("*.py") if MIGRATIONS not in p.parents]
 
 
-def test_disconnect_is_reached_only_from_owner_and_group_admin_routes():
+def test_disconnect_is_reached_only_from_owner_and_admin_routes():
     callers = {str(p.relative_to(SRC)) for p in _files() if re.search(r"\bdisconnect(?:_mod)?\.disconnect\(", _code(p))}
-    assert callers == {"routes/app/accounts.py", "accounts/groupaccounts.py"}
+    assert callers == {"routes/app/accounts.py", "accounts/groupaccounts.py", "routes/plugin/accounts.py"}
 
 
 def test_no_code_marks_an_account_removed():
