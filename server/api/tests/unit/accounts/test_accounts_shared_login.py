@@ -151,3 +151,16 @@ async def test_catalogue_lists_every_provider_that_can_be_capped(deps):
     assert by["deepseek"]["sign_in"] == "api_key" and by["deepseek"]["popular"] and not by["deepseek"]["terms"]
     assert by["deepseek"]["needs_weekly_budget"] and by["deepseek"]["fields"][0]["name"] == "api_key"
     assert "secret" not in str({k: v for k, v in by["gemini"].items() if k != "fields"}).lower()  # no OAuth client data
+
+
+async def test_admin_role_lost_during_sign_in_again_from_the_app(deps, fake_oauth):
+    """The app's own sign-in route reaches a shared account for a realm admin: the role is checked at the end too."""
+    a = await _connect(deps, fake_oauth)
+    st = await logins.start(deps, Actor("sue", is_admin=True), "g-platform", "claude", a.id)
+    async with deps.sessions() as s, s.begin():
+        (await s.get(Account, a.id)).status = "needs_login"
+        await s.execute(delete(Role).where(Role.user_id == "sue", Role.role == "keyconnect-admin"))
+    out = await logins.finish_redirect(deps, "sue", st.login_id, fake_oauth.approve(st.authorize_url, "acct-co"))
+    assert out.status == "failed"
+    async with deps.sessions() as s:
+        assert (await s.get(Account, a.id)).status == "needs_login"

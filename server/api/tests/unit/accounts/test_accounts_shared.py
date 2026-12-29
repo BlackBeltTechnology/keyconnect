@@ -79,6 +79,9 @@ async def test_a_plan_key_needs_the_terms_and_has_no_budget(deps):
     assert e.value.status == 400 and "terms" in str(e.value)
     a = await _connect(deps, provider="zai_glm", budget=None, terms=True)
     assert (a.plan, a.weekly_budget_usd, a.shared_all) == ("subscription_window", None, True)
+    async with deps.sessions() as s:
+        row = (await s.execute(select(AuditEvent).where(AuditEvent.action == "account.connect"))).scalar_one()
+    assert row.after["terms_confirmed"] and row.actor == "root"
 
 
 async def test_only_realm_admins_connect(deps):

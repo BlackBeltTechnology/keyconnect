@@ -674,6 +674,9 @@ async def _relogin(
     if acc is None or acc.status in store.GONE:
         _fail(login, FAILED)
         return
+    if acc.shared_all and login.user_id not in await scope.realm_admins(session):  # also from the app's own route
+        _fail(login, FAILED)
+        return
     if acc.provider_account_id != provider_account_id:
         _fail(login, DIFFERENT)
         return
@@ -798,6 +801,7 @@ async def connect_api_key(
                     managed_by=None if owner else user_id,
                     source=who.source,
                     shared_all=shared_all,
+                    audit_extra={"terms_confirmed": True} if shared_all and not d.needs_weekly_budget else None,
                     group_id=group_id,
                     provider_account_id=ident,
                     payload=payload,

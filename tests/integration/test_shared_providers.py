@@ -6,7 +6,8 @@ as a realm admin (the code `/kc-plugin/api/accounts/shared` runs after its auth 
 - Another group's account is not callable: a member whose group has no DeepSeek account gets 404 although another
   group's account serves it; once a realm admin shares a DeepSeek key with all groups, the same request is served by
   it (lane `shared:<group>`, request event source `shared`).
-- A subscription login can't be shared with all groups: 422.
+- A sign-in shared with all groups (D30) serves every group up to its share of the limit windows; another realm admin
+  signs in again after the provider ended it.
 Accounts overlay (`accounts_compose.yaml`): the deployments point at the fake provider."""
 
 import json
@@ -14,9 +15,14 @@ import uuid
 
 import kcmembership as members
 from kcstack import wait_until
-from test_accounts_logins import _py, admin, ben, fo, group  # noqa: F401  (fixtures)
+from test_accounts_inactive import _served_by, _turn, keycloak, rkc  # noqa: F401  (fixtures)
+from test_accounts_logins import _approve, _py, admin, ben, fo, group  # noqa: F401  (fixtures)
 from test_accounts_reasoning import FAKE, HI, POINT, _post, _upstream
+from test_accounts_reauth import SNAPSHOT
+from test_accounts_refresh import _refresh, _state
 from test_accounts_routing import keys  # noqa: F401  (fixture)
+from test_sharing_api import people
+from test_sync_events import new_group
 from test_websec_bff import user  # noqa: F401  (fixture)
 
 ADD = """
@@ -87,6 +93,65 @@ def test_shared_key_serves_every_group_and_other_groups_accounts_stay_closed(ben
         assert _py(GONE, added["id"], ben.uid) == "ok"
 
 
-def test_subscription_login_is_not_shared_with_all_groups(ben):
-    r = _add("claude", "unused", ben.uid)
-    assert r == {"status": 422, "message": "Subscription logins can't be shared with all groups"}
+LOGIN = """
+import asyncio, json, sys
+from keyconnect_api.accounts import scope, service, shared
+from keyconnect_api.errors import KeyConnectError
+who = scope.Actor(sys.argv[2], is_admin=True, source="LiteLLM plugin")
+async def main():
+    d = service.get()
+    try:
+        if sys.argv[1] == "start":
+            st = await shared.start_login(d, who, "claude", terms_confirmed=sys.argv[3] == "yes", group_cap_pct=30)
+        elif sys.argv[1] == "again":
+            st = await shared.relogin(d, who, sys.argv[3])
+        else:
+            st = await shared.login_redirect(d, who, __import__("uuid").UUID(sys.argv[3]), sys.argv[4])
+            return print(json.dumps({"status": st.status, "id": str(st.account_id)}))
+        print(json.dumps({"login": str(st.login_id), "url": st.authorize_url}))
+    except KeyConnectError as e:
+        print(json.dumps({"status": e.status, "message": e.message}))
+asyncio.run(main())
+"""
+
+
+def test_shared_sign_in_serves_every_group_up_to_its_share(keycloak, fo, fake, keys, rkc):
+    """D30: a realm admin signs in to Claude for all groups. Members of two groups are served by it; each request
+    counts against its own group's share of the limit window; a group at its cap gets 429, the other is still served;
+    after the provider ended the sign-in, another realm admin signs in again and the caps are unchanged."""
+    assert _py(LOGIN, "start", "root", "no").strip().startswith('{"status": 400')
+    one, two = new_group(keycloak, "sh-a"), new_group(keycloak, "sh-b")
+    root, sue, ana = people(keycloak, one, "Root", "Sue", "Ana")
+    (bob,) = people(keycloak, two, "Bob")
+    for p in (root, sue):
+        members.grant(p.id, members.ADMIN)
+    st = json.loads(_py(LOGIN, "start", root.id, "yes"))
+    account = f"co-{uuid.uuid4().hex[:8]}"
+    done = json.loads(_py(LOGIN, "finish", root.id, st["login"], _approve(fo, st["url"], account)))
+    assert done["status"] == "done", done
+    aid = done["id"]
+    try:
+        _py(SNAPSHOT, aid)
+        a, b = keys(ana.id), keys(bob.id)
+        assert wait_until(lambda: _served_by(fake, a, aid), timeout=30)
+        assert wait_until(lambda: _served_by(fake, b, aid), timeout=30)
+        windows = rkc.smembers(f"kc:acct:{aid}:windows")
+        attr = {w: f"kc:attr:{aid}:{w}:{rkc.hget(f'kc:win:{aid}:{w}', 'reset_ms')}" for w in windows}
+        assert windows and all(set(rkc.hgetall(k)) >= {f"shared:{one}", f"shared:{two}"} for k in attr.values())
+        assert float(rkc.hget(f"kc:acct:{aid}:caps", one)) == 30
+        rkc.hset(next(iter(attr.values())), f"shared:{one}", "30")  # group one used its whole share
+        refused = _turn(a)
+        assert refused.status_code == 429, refused.text
+        assert _served_by(fake, b, aid)
+
+        fo.post("/_control/script", json={"kind": "refresh", "answers": [[400, {"error": "invalid_grant"}]]})
+        _refresh(aid)
+        assert _state(aid)["status"] == "needs_login"
+        assert _turn(b).status_code != 200
+        st = json.loads(_py(LOGIN, "again", sue.id, aid))
+        done = json.loads(_py(LOGIN, "finish", sue.id, st["login"], _approve(fo, st["url"], account)))
+        assert (done["status"], done["id"]) == ("done", aid)
+        assert _state(aid)["status"] == "active" and float(rkc.hget(f"kc:acct:{aid}:caps", two)) == 30
+        assert wait_until(lambda: _served_by(fake, b, aid), timeout=30)
+    finally:  # other tests expect no provider shared with all groups
+        assert _py(GONE, aid, root.id) == "ok"
