@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 #[cfg(not(target_os = "macos"))]
@@ -55,8 +55,8 @@ struct Shared {
     events_task: Option<JoinHandle<()>>,
     signin_task: Option<tokio::task::AbortHandle>,
     pending_link: Option<String>,
-    /// A `keyconnect://signin` link waiting for "Continue", and when it came (the sign-in lives 10 minutes).
-    signin_link: Option<(deeplink::SignIn, std::time::Instant)>,
+    /// A `keyconnect://signin` link waiting for "Continue".
+    signin_link: deeplink::Waiting,
     /// The page's sign-in in flight: it holds the provider's port.
     page_login: Option<tokio::task::AbortHandle>,
     notices: Vec<String>,
@@ -226,17 +226,13 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
         os_name: device::os_name(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         pending_link,
-        signin_link: signin_here(s).map(|(l, _)| l.login),
+        signin_link: s
+            .signin_link
+            .here(s.conn.as_ref().map(|c| c.server.as_str()), Instant::now())
+            .map(|l| l.login.clone()),
         placed: base_look(),
         accounts: rows(s, None),
     }
-}
-
-/// The waiting sign-in link and the connection to the server it names; None for another server or an old link.
-fn signin_here(s: &Shared) -> Option<(deeplink::SignIn, Arc<Api>)> {
-    let (link, at) = s.signin_link.as_ref()?;
-    let conn = s.conn.as_ref().filter(|c| c.server == link.server)?;
-    (at.elapsed() < login::REDIRECT_WAIT).then(|| (link.clone(), conn.api.clone()))
 }
 
 async fn push_status(app: &AppHandle) {
@@ -1985,9 +1981,10 @@ async fn stop_page_login(shell: &Shell) {
 async fn answer_signin(app: AppHandle, shell: State<'_, Shell>, yes: bool) -> Result<Value, Value> {
     let here = {
         let mut s = shell.lock().await;
-        let here = signin_here(&s);
-        s.signin_link = None;
-        here
+        let conn = s.conn.clone();
+        let current = conn.as_ref().map(|c| c.server.as_str());
+        let link = s.signin_link.answer(current, Instant::now());
+        link.zip(conn.map(|c| c.api))
     };
     push_status(&app).await;
     if !yes {
@@ -2079,7 +2076,7 @@ async fn answer_link(
         return Ok(json!({}));
     };
     if !yes {
-        shell.lock().await.signin_link = None;
+        shell.lock().await.signin_link.clear();
         push_status(&app).await;
         return Ok(json!({}));
     }
@@ -2124,23 +2121,6 @@ fn quit(app: AppHandle) {
 /// Start-up conversion and resume are done: links (also the one that launched the app) act only after them.
 static STARTED: AtomicBool = AtomicBool::new(false);
 
-/// Remember a sign-in link until it is answered (a plain "Open in app" link replaces it). False: it names a server
-/// this app never signed in to; it is dropped with a note and that server is never contacted.
-async fn keep_signin(shell: &Shell, link: Option<deeplink::SignIn>) -> bool {
-    let mut s = shell.lock().await;
-    s.signin_link = None;
-    let Some(link) = link else { return true };
-    if !s.settings.used_servers.contains(&link.server) {
-        let host = address::host(&link.server);
-        s.notices.push(format!(
-            "This sign-in link is for {host}. You never used that server here, so nothing was opened."
-        ));
-        return false;
-    }
-    s.signin_link = Some((link, std::time::Instant::now()));
-    true
-}
-
 fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
     let shell = app.state::<Shell>().inner().clone();
     let app = app.clone();
@@ -2157,18 +2137,20 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
                     Err(_) => continue,
                 },
             };
-            if !keep_signin(&shell, signin).await {
+            let next = {
+                let mut s = shell.lock().await;
+                let s = &mut *s;
+                let current = s.conn.as_ref().map(|c| c.server.as_str());
+                let used = &s.settings.used_servers;
+                let next = s
+                    .signin_link
+                    .receive(&server, signin, current, used, Instant::now());
+                next.map_err(|note| s.notices.push(note))
+            };
+            let Ok(next) = next else {
                 push_status(&app).await;
                 show_placed(&app).await;
                 continue;
-            }
-            let next = {
-                let s = shell.lock().await;
-                deeplink::decide(
-                    &server,
-                    s.conn.as_ref().map(|c| c.server.as_str()),
-                    &s.settings.used_servers,
-                )
             };
             if next == deeplink::Next::Nothing {
                 push_status(&app).await;

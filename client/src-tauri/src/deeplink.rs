@@ -4,6 +4,7 @@
 //! that this app finishes (desktop-client "Sign-in started on the website"). It holds no secret.
 
 use crate::address;
+use std::time::{Duration, Instant};
 use url::Url;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -76,5 +77,56 @@ pub fn decide(server: &str, current: Option<&str>, used: &[String]) -> Next {
         Some(_) => Next::Switch(address::host(server)),
         None if used.iter().any(|u| u == server) => Next::Connect,
         None => Next::Confirm(address::host(server)),
+    }
+}
+
+/// How long the server keeps a sign-in open: an older link is not asked about any more.
+pub const SIGNIN_TTL: Duration = Duration::from_secs(600);
+
+/// The one sign-in link waiting for "Continue" (desktop-client "Sign-in started on the website"). Only `answer` hands it
+/// out for a request, and only while signed in to the server it names.
+#[derive(Default)]
+pub struct Waiting(Option<(SignIn, Instant)>);
+
+impl Waiting {
+    /// A link arrived for `server`: what to do next. `signin` is None for a plain "Open in app" link, which replaces a
+    /// waiting sign-in. Err: the note for a sign-in on a server this app never used; nothing waits then.
+    pub fn receive(
+        &mut self,
+        server: &str,
+        signin: Option<SignIn>,
+        current: Option<&str>,
+        used: &[String],
+        now: Instant,
+    ) -> Result<Next, String> {
+        self.clear();
+        if let Some(link) = signin {
+            if current != Some(server) && !used.iter().any(|u| u == server) {
+                return Err(format!(
+                    "This sign-in link is for {}. You never used that server here, so nothing was opened.",
+                    address::host(server)
+                ));
+            }
+            self.0 = Some((link, now));
+        }
+        Ok(decide(server, current, used))
+    }
+
+    /// The link to ask about now; None while signed out or on another server, and for an old link.
+    pub fn here(&self, current: Option<&str>, now: Instant) -> Option<&SignIn> {
+        let (link, at) = self.0.as_ref()?;
+        (current == Some(link.server.as_str()) && now.duration_since(*at) < SIGNIN_TTL)
+            .then_some(link)
+    }
+
+    /// "Continue" or "Cancel": the link is answered once.
+    pub fn answer(&mut self, current: Option<&str>, now: Instant) -> Option<SignIn> {
+        let link = self.here(current, now).cloned();
+        self.clear();
+        link
+    }
+
+    pub fn clear(&mut self) {
+        self.0 = None;
     }
 }
