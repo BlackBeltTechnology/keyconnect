@@ -748,8 +748,11 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   accounts are one count with the first 3 and "Show all N" (the page filtered to them). Dismissing hides only the card
   (one that ends later shows it again, alone); a new one joins the open card first in the list, marked "New"; dialogs and the Unsaved changes bar win.
 - **Caps:** a sign-in has no dollar budget, so a cap is a share of the plan's limit windows. `shared_caps` stays percent;
-  the ledger must check it against the windows (built with 8.19).
-- **State:** the mock (8.18) is approved; the product refuses sign-ins until 8.19.
+  the router checks it in every window against the group's attributed percent (`kc:attr`, field `shared:<group>`), as
+  for gifts. Unknown usage closes the account to all groups. A shared sign-in is tried before a shared pay-per-token key.
+- **Told outside the page:** one operator alert and one email per realm admin for all signed-out shared accounts
+  (`shared_signed_out`); a new one sends again with the full list. Not yet a desktop notification (8.22).
+- **State:** the mock (8.18) is approved and the server is built (8.19); the plugin page follows (8.23).
 
 ### D31. One visual system, the sign-in page is its reference
 - **User feedback:** the sign-in page with the orange key "looks perfect"; the admin pages drifted from it.

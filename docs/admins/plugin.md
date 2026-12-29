@@ -257,9 +257,7 @@ with the time it may try again; the other groups are still served. Select the pr
 and its spend this week. Only realm admins pause or remove it: group admins and members get "Only a realm admin can
 change a provider shared with all groups."
 
-A subscription login (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) cannot be shared with all groups: one personal
-plan used by a whole company breaks the provider's terms. The dialog does not offer them and the API answers 422
-"Subscription logins can't be shared with all groups".
+The dialog does not offer sign-ins (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) yet.
 
 **Group accounts** belong to a group, not a person. Group admins connect them for their own group in the web
 workspace (**My group > Group accounts**, see [For group admins](../group-admins/index.md#group-accounts)); every
