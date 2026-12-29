@@ -51,7 +51,7 @@ export const load = async () => {
 const families = (list) => list.join(", ").replace(/, ([^,]*)$/, " and $1");
 
 export const view = ({ page }) => {
-  const h = pageHead({ title: "API access", desc: "Every tool connects to KeyConnect like any other provider: one address, your own key. OpenAI and Anthropic formats both work.",
+  const h = pageHead({ title: "API access", desc: "One address and your own key for every tool, in OpenAI or Anthropic format.",
     actions: html`${updatedNote(page)}${button({ label: "New key", icon: "plus", variant: "primary", action: "api-new-key" })}` });
   if (page.status === "loading") return html`${h}${skeletonPanels(2)}`;
   if (page.status === "error") return html`${h}${panel({ body: errorState({}) })}`;

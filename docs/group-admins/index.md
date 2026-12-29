@@ -130,9 +130,12 @@ A subscription plan such as Claude Max, ChatGPT Plus or Pro, GitHub Copilot, Gem
 4. Sign in to the provider. The web workspace does this in one of two ways:
     - **With a code** (GitHub Copilot, ChatGPT, Kimi): select **Open the sign-in page**, enter the code shown in
       the dialog, and come back. The dialog updates by itself when you are done.
-    - **By pasting the address** (Claude, Gemini): select **Open the sign-in page**. After you sign in, the browser
-      shows an address that does not load. Copy that address from the address bar, paste it into **Paste the
-      address you end up on**, and select **Connect**.
+    - **Through the KeyConnect app** (Claude, Gemini): select **Continue with \<provider\>**. The app names the
+      provider, the account and the server. Select **Continue** there and sign in at the provider. The dialog on the
+      page finishes by itself. The app must be signed in to the same server as you.
+    - **Without the app** (Claude, Gemini): select **Paste the address instead**, then **Open \<provider\>**. After you
+      sign in, the browser shows an address that does not load. Copy it from the address bar, paste it into **Address
+      of the last page**, and select **Connect**.
 5. The dialog reads "\<name\> is connected".
 
 The sign-in page always opens in a new tab and is always an `https://` address. If the provider sends anything else,

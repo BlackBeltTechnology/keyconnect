@@ -333,6 +333,7 @@ def _login(st: logins.Started) -> dict[str, Any]:
         "login_id": str(st.login_id),
         "kind": "device" if st.kind == "device" else "paste",
         "authorize_url": st.authorize_url,
+        "app_url": logins.app_url(st, runtime.get().settings.origin),
         "verification_uri": st.verification_uri,
         "user_code": st.user_code,
         "interval_s": st.interval_s,

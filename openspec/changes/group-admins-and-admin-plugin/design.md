@@ -780,6 +780,13 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
 - **Unchanged:** device codes for ChatGPT, GitHub Copilot and Kimi, which need neither the app nor pasting.
 - **Security:** the link holds no secret; the login is single-use, 10 minutes, bound to the person who started it; the app
   confirms first (login CSRF). Reviewed with 8.22.
+- **Built (8.22):** the start answers `app_url` next to `authorize_url`. The app asks `GET /api/app/logins/{id}/page` for the
+  provider, account, group and loopback data (403 for someone else's, 404 for the app's own, 409 once used, cancelled or
+  expired) and posts to the existing `/redirect`, which reads the person's role again. Cancel on the group page now ends the
+  login on the server (`DELETE /api/web/group/logins/{id}`), so a provider page left open connects nothing.
+- **Unknown server:** a link to a server the app never used is refused with a note instead of "Switch to …?"; unlike "Open in
+  app" there is nothing to finish there. The page opens the link in the top window: LiteLLM's page may limit its frames.
+- **One dialog:** `server/web/src/lib/sign-in.jsx` (React) in the plugin and the web client.
 
 ### D33. shadcn/ui on Base UI runs under our CSP (spike)
 - Dialog, menu, select, collapsible and combobox of `@base-ui/react` 1.10.0 with React 19 and Tailwind 4 were built and run

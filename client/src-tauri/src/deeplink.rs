@@ -1,5 +1,7 @@
 //! `keyconnect://open?server=<https address>` links (desktop-client "Open in app link needs confirmation",
 //! "Switching to another server"). Only the server parameter is read; everything else is dropped.
+//! `keyconnect://signin?server=<https address>&login=<id>`: a provider sign-in started on a page (web client, plugin)
+//! that this app finishes (desktop-client "Sign-in started on the website"). It holds no secret.
 
 use crate::address;
 use url::Url;
@@ -8,21 +10,52 @@ use url::Url;
 pub enum LinkError {
     NotAnOpenLink,
     BadServer,
+    BadLogin,
 }
 
 /// Returns the normalised server origin; never touches the network.
 pub fn parse(link: &str) -> Result<String, LinkError> {
+    server_of(&link_url(link, "open")?)
+}
+
+fn link_url(link: &str, host: &str) -> Result<Url, LinkError> {
     let url = Url::parse(link).map_err(|_| LinkError::NotAnOpenLink)?;
-    if url.scheme() != "keyconnect" || url.host_str() != Some("open") {
+    if url.scheme() != "keyconnect" || url.host_str() != Some(host) {
         return Err(LinkError::NotAnOpenLink);
     }
-    let server = url
-        .query_pairs()
-        .find(|(k, _)| k == "server")
+    Ok(url)
+}
+
+fn param(url: &Url, key: &str) -> String {
+    url.query_pairs()
+        .find(|(k, _)| k == key)
         .map(|(_, v)| v.into_owned())
-        .unwrap_or_default();
-    let server = Url::parse(&server).map_err(|_| LinkError::BadServer)?;
+        .unwrap_or_default()
+}
+
+fn server_of(url: &Url) -> Result<String, LinkError> {
+    let server = Url::parse(&param(url, "server")).map_err(|_| LinkError::BadServer)?;
     address::origin(&server).map_err(|_| LinkError::BadServer)
+}
+
+/// A provider sign-in to finish: the server that started it and the sign-in's id there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignIn {
+    pub server: String,
+    pub login: String,
+}
+
+/// `signin` links; the id is a uuid, so nothing else of the link reaches a request path.
+pub fn parse_signin(link: &str) -> Result<SignIn, LinkError> {
+    let url = link_url(link, "signin")?;
+    let login = param(&url, "login");
+    if login.len() != 36 || !login.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return Err(LinkError::BadLogin);
+    }
+    Ok(SignIn {
+        server: server_of(&url)?,
+        login,
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]

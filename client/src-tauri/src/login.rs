@@ -100,20 +100,46 @@ pub async fn provider_login_within(
         return serde_json::to_value(&started)
             .map_err(|e| ProviderLoginError::Api(ApiError::Decode(e.to_string())));
     }
+    let result = catch_redirect(api, &started, open_browser, page_wait).await;
+    if let Err(ProviderLoginError::CouldNotStart | ProviderLoginError::PortBusy(_)) = result {
+        let _ = api.cancel_login(&started.login_id).await;
+    }
+    result
+}
+
+/// Finish a sign-in that a page started (`keyconnect://signin`, after the person confirmed). The server answers 403
+/// when somebody else started it: then no browser opens. On an error the sign-in stays open, so the page's "Paste the
+/// address instead" still works.
+pub async fn page_login(
+    api: &Api,
+    login: &str,
+    open_browser: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<Value, ProviderLoginError> {
+    let started: LoginStarted = serde_json::from_value(
+        api.proxy("GET", &format!("/api/app/logins/{login}/page"), None)
+            .await
+            .map_err(ProviderLoginError::Api)?,
+    )
+    .map_err(|e| ProviderLoginError::Api(ApiError::Decode(e.to_string())))?;
+    catch_redirect(api, &started, open_browser, PAGE_WAIT).await
+}
+
+/// Listen on the provider's port, open its sign-in and post the redirect to the server `api` is signed in to.
+async fn catch_redirect(
+    api: &Api,
+    started: &LoginStarted,
+    open_browser: impl FnOnce(&str) -> Result<(), String>,
+    page_wait: Duration,
+) -> Result<Value, ProviderLoginError> {
     let url = started.authorize_url.as_deref().map(check_authorize_url);
     let (Some(Ok(url)), Some(port), Some(path)) =
         (url, started.loopback_port, started.redirect_path.clone())
     else {
-        let _ = api.cancel_login(&started.login_id).await;
         return Err(ProviderLoginError::CouldNotStart);
     };
-    let lb = match loopback::bind(port as u16).await {
-        Ok(lb) => lb,
-        Err(busy) => {
-            let _ = api.cancel_login(&started.login_id).await;
-            return Err(ProviderLoginError::PortBusy(busy));
-        }
-    };
+    let lb = loopback::bind(port as u16)
+        .await
+        .map_err(ProviderLoginError::PortBusy)?;
     let state = url
         .query_pairs()
         .find(|(k, _)| k == "state")

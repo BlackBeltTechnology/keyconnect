@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlencode
 
 from keyconnect_plugin.ledger import keys
 from keyconnect_plugin.quota import DOLLAR_PLANS, PERCENT_PLANS
@@ -22,7 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
-from ..db.models import Account, AccountCredential, PendingLogin, User
+from ..db.models import Account, AccountCredential, Group, PendingLogin, User
 from ..errors import Code, KeyConnectError
 from ..litellm_admin.client import LiteLLMError
 from . import (
@@ -55,6 +56,8 @@ DIFFERENT = "This is a different account; connect it as a new account"
 CODE_EXPIRED = "The code expired, start again"
 DENIED = "Sign-in was denied"
 FAILED = "Sign-in did not finish. Try again."
+CLOSED = "This sign-in is no longer open. Start again."
+NOT_YOURS = "Someone else started this sign-in. Start your own on the website."
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,17 @@ class Status:
     authorize_url: str | None = None
     account_label: str | None = None  # done: the connected account's name and email (the owner's own login)
     account_email: str | None = None
+
+
+@dataclass(frozen=True)
+class PageLogin:
+    """A browser login started on a page (web client, plugin), for the desktop app that catches its redirect (D32)."""
+
+    started: Started
+    provider_name: str
+    account_name: str
+    group_name: str | None  # None: shared with all groups
+    sign_in_again: bool
 
 
 def _bad(message: str, status: int = 400, code: Code = Code.BAD_REQUEST) -> KeyConnectError:
@@ -260,13 +274,73 @@ async def cancel(deps: Deps, user_id: str, login_id: uuid.UUID) -> None:
             login.status = "cancelled"
 
 
+# ---------------------------------------------------------------- started on a page, finished in the app (D32)
+def app_url(st: Started, origin: str) -> str | None:
+    """`keyconnect://signin?server=<origin>&login=<id>` for a browser login. `origin` is `settings.origin` (the
+    configured public address, never the request's); no token, code or state in it."""
+    if st.kind != "browser":
+        return None
+    return f"keyconnect://signin?{urlencode({'server': origin, 'login': str(st.login_id)})}"
+
+
+def _from_page(login: PendingLogin) -> bool:
+    return bool((login.options or {}).get("source"))  # `start` keeps every source but the app's own
+
+
+async def _check_scope(session: AsyncSession, who: scope.Actor, login: PendingLogin) -> Account | None:
+    """The person still may change what this sign-in connects (roles are read on every request): else 403 or 404."""
+    if login.account_id is not None:
+        return scope.check_account(who, await store.load(session, login.account_id), gone=store.GONE)
+    if login.options.get("shared_all"):
+        scope.check_realm_admin(who)
+    else:
+        scope.check_group(who, login.options.get("group_id"))
+    return None
+
+
+async def page_login(deps: Deps, who: scope.Actor, login_id: uuid.UUID) -> PageLogin:
+    """What a `keyconnect://signin` link names, for the app's confirmation. Somebody else's login: 403, before any
+    provider page opens (login CSRF). A login the app started itself is not one of these: 404."""
+    async with deps.sessions() as session:
+        login = await session.get(PendingLogin, login_id)
+        if login is None or not _from_page(login):
+            raise _bad("Sign-in not found", 404, Code.NOT_FOUND)
+        if login.user_id != who.user_id:
+            log.warning("sign-in link of %s opened by %s: refused", login.user_id, who.user_id)
+            raise _bad(NOT_YOURS, 403, Code.FORBIDDEN)
+        account = await _check_scope(session, who, login)
+        d = await _definition(session, login.provider_id)
+        st = _status(deps, login, deps.now(), d)
+        if st.authorize_url is None or login.used_at is not None or d.oauth is None:
+            raise _bad(CLOSED, 409, Code.CONFLICT)
+        everyone = account.shared_all if account else bool(login.options.get("shared_all"))
+        group_id = account.group_id if account else login.options.get("group_id")
+        group = None if everyone else await session.get(Group, group_id)
+        name = account.label if account else login.options.get("label")
+        return PageLogin(
+            Started(login.id, "browser", st.authorize_url, d.oauth.loopback.port, d.oauth.loopback.path),
+            d.name,
+            name or (f"{d.name} (shared)" if everyone else d.name),
+            group.name if group else None,
+            account is not None,
+        )
+
+
+async def finish_from_app(deps: Deps, who: scope.Actor, login_id: uuid.UUID, redirect_url: str) -> Status:
+    async with deps.sessions() as session:
+        login = await _own_login(session, who.user_id, login_id)
+        if _from_page(login):
+            await _check_scope(session, who, login)
+    return await finish_redirect(deps, who.user_id, login_id, redirect_url)
+
+
 # ---------------------------------------------------------------- finish (browser)
 async def finish_redirect(deps: Deps, user_id: str, login_id: uuid.UUID, redirect_url: str) -> Status:
     async with deps.sessions() as session, session.begin():
         login = await _own_login(session, user_id, login_id, lock=True)
         now = deps.now()
         if login.kind != "pkce" or login.status != "pending" or login.used_at is not None:
-            raise _bad("This sign-in is no longer open. Start again.", 409, Code.CONFLICT)
+            raise _bad(CLOSED, 409, Code.CONFLICT)
         if login.expires_at.timestamp() <= now:
             login.status = "expired"
             return _status(deps, login, now)

@@ -219,7 +219,7 @@ class CaptureProxy:
                     finally:
                         owner._streams.discard(self)
 
-            do_GET = do_POST = do_PUT = do_DELETE = _forward
+            do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = _forward
 
         srv = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
         self.port = srv.server_address[1]

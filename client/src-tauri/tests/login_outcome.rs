@@ -197,3 +197,80 @@ fn pages_escape_text_and_keep_the_keycloak_sign_in_page() {
     });
     assert!(c.contains("Connected as &#39;Work&#39;") && !c.contains("{{"));
 }
+
+/// The page's sign-in (task 8.22) on a server answering `page`; returns the result and whether a browser opened.
+async fn run_page(page: ResponseTemplate, port: u16) -> (Result<Value, ProviderLoginError>, bool) {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/api/app/logins/{LOGIN}/page")))
+        .respond_with(page)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/api/app/logins/{LOGIN}/redirect")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(status(
+            "done",
+            None,
+            Some("Team Claude"),
+            None,
+        )))
+        .mount(&server)
+        .await;
+    // The page's sign-in is never cancelled by the app: "Paste the address instead" still works.
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let api = api(&server).await;
+    let mut opened = false;
+    let r = login::page_login(&api, LOGIN, |_| {
+        opened = true;
+        tokio::spawn(get(port, "/callback?state=S1&code=c"));
+        Ok(())
+    })
+    .await;
+    (r, opened)
+}
+
+fn page_body(port: u16) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "login_id": LOGIN, "kind": "browser",
+        "authorize_url": "https://claude.ai/oauth/authorize?state=S1",
+        "loopback_port": port, "redirect_path": "/callback", "device": null,
+        "provider_name": "Claude", "account_name": "Team Claude", "group_name": "platform",
+        "sign_in_again": false
+    }))
+}
+
+#[tokio::test]
+async fn page_sign_in_is_caught_and_posted() {
+    let port = free_port();
+    let (r, opened) = run_page(page_body(port), port).await;
+    assert!(opened);
+    assert_eq!(r.unwrap()["status"], "done");
+}
+
+#[tokio::test]
+async fn page_sign_in_of_someone_else_opens_nothing() {
+    let refused = ResponseTemplate::new(403).set_body_json(json!({"error": {
+        "message": "Someone else started this sign-in.", "type": "keyconnect_forbidden", "code": "403"
+    }}));
+    let (r, opened) = run_page(refused, free_port()).await;
+    assert!(!opened);
+    assert!(matches!(
+        r,
+        Err(ProviderLoginError::Api(
+            keyconnect_desktop::api::ApiError::Http { status: 403, .. }
+        ))
+    ));
+}
+
+#[tokio::test]
+async fn page_sign_in_on_a_busy_port_stays_open_for_pasting() {
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    let (r, opened) = run_page(page_body(port), port).await;
+    assert!(!opened);
+    assert!(matches!(r, Err(ProviderLoginError::PortBusy(_))));
+}

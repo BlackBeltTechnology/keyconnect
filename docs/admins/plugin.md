@@ -276,7 +276,11 @@ KeyConnect checks the key with one call, stores it encrypted and shows only its 
 
 **To share a sign-in:**
 
-- Claude and Gemini: open the provider, sign in, then paste the address of the last page.
+- Claude and Gemini: select **Continue with \<provider\>**. The KeyConnect app on this computer opens and names the
+  provider, the account and the server. Select **Continue** there and sign in at the provider. The window on the page
+  then closes by itself. The app must be signed in to the same server as the same person.
+- Without the app: select **Paste the address instead**, open the provider, sign in, then paste the address of the last
+  page. That page does not load, which is expected.
 - ChatGPT, GitHub Copilot and Kimi: enter the code. The window continues by itself.
 
 KeyConnect does not use a shared plan while it cannot read how much of it is used. It tries a shared sign-in before a

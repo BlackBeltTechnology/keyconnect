@@ -3,6 +3,7 @@
 import { html, cls } from "../lib/html.js";
 import { note } from "../lib/tables.js";
 import { initials } from "../lib/format.js";
+import { markLetters, markOf } from "../lib/provider-mark.js";
 
 let sprite = "/vendor/icons.svg"; // the plugin is served under /kc-plugin/ (its own sprite copy): setSprite()
 export const setSprite = (path) => { sprite = path; };
@@ -43,7 +44,11 @@ export const planBadge = (plan) => ({
 }[plan]);
 
 export const avatar = (name, small) => html`<span class="${cls("avatar", small && "avatar-sm")}" aria-hidden="true">${initials(name)}</span>`;
-export const providerLogo = (p) => html`<span class="provider-logo" aria-hidden="true">${p.short}</span>`;
+/** A provider's one-colour logo (vendor/providers.svg), or its first two letters. */
+export const providerMark = (id, name = id) => {
+  const m = markOf(id, name);
+  return html`<span class="provider-logo" aria-hidden="true">${m ? html`<svg><use href="/vendor/providers.svg#p-${m}"/></svg>` : markLetters(name)}</span>`;
+};
 
 export const panel = ({ title, sub, actions, body, foot, flush, icon: ic, id, span }) => html`
   <section class="${cls("panel", span)}" ${id ? html`id="${id}"` : ""} aria-label="${title || ""}">

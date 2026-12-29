@@ -73,6 +73,7 @@ export const api = {
   groupRelogin: (id) => request("POST", `/api/web/group/accounts/${encodeURIComponent(id)}/relogin`),
   groupLoginStart: (body) => request("POST", "/api/web/group/logins", { body }),
   groupLoginStatus: (id) => get(`/api/web/group/logins/${encodeURIComponent(id)}`),
+  groupLoginCancel: (id) => request("DELETE", `/api/web/group/logins/${encodeURIComponent(id)}`),
   groupLoginRedirect: (id, redirect_url) => request("POST", `/api/web/group/logins/${encodeURIComponent(id)}/redirect`, { body: { redirect_url } }),
   // invite links (admin side) and the join page
   inviteLinks: (signal) => get("/api/web/invite-links", { signal }),

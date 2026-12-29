@@ -191,3 +191,4 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 /* Last known usage (signed out or stale snapshot): bars faded, the percent muted. */
 .stale .bar { opacity: 0.5; }
 .free.stale b { color: var(--text-muted); }
+.logo svg:not(.icon) { width: 18px; height: 18px; display: block; fill: currentColor; }

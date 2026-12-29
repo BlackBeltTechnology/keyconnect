@@ -51,6 +51,8 @@ export function groupState(overrides = {}) {
     accounts: overrides.groupAccounts || structuredClone(GROUP_ACCOUNTS),
     accountFail: overrides.groupAccountFail || null, // status every account change answers (tests)
     noLink: overrides.groupLoginNoLink || false, // the server dropped a non-https sign-in link (tests)
+    now: overrides.now, // the page's fixed clock (visual tests)
+    appFinishes: overrides.groupAppFinishes || false,
     logins: {},
     join: overrides.join || null, // { token, info, accept }
   };
@@ -85,7 +87,7 @@ function groupAccounts(g, method, p, body) {
     if (g.noLink) return json(201, { login_id: id, kind: prov.sign_in === "device" ? "device" : "paste", authorize_url: null, verification_uri: null, user_code: "KQ7M-4TZP", interval_s: 1, expires_in_s: 900 });
     return prov.sign_in === "device"
       ? json(201, { login_id: id, kind: "device", authorize_url: null, verification_uri: DEVICE_URI[provider], user_code: "KQ7M-4TZP", interval_s: 1, expires_in_s: 900 })
-      : json(201, { login_id: id, kind: "paste", authorize_url: `https://claude.ai/oauth/authorize?state=${id}`, verification_uri: null, user_code: null, interval_s: null, expires_in_s: null });
+      : json(201, { login_id: id, kind: "paste", authorize_url: `https://claude.ai/oauth/authorize?state=${id}`, app_url: `keyconnect://signin?server=https%3A%2F%2Fkc.example.com&login=${id}`, verification_uri: null, user_code: null, interval_s: null, expires_in_s: null });
   };
   const finish = (id) => {
     const l = g.logins[id];
@@ -116,8 +118,10 @@ function groupAccounts(g, method, p, body) {
   if (m) {
     const l = g.logins[m[1]];
     if (!l) return err(404, "keyconnect_not_found", "Not found");
-    if (m[2] && method === "POST") return /[?&]code=/.test(body.redirect_url) ? json(200, finish(m[1])) : json(200, { login_id: m[1], status: "failed", account_id: null, message: "That address has no sign-in code. Copy the whole address." });
+    if (m[2] && method === "POST") return /[?&]code=/.test(body.redirect_url) ? json(200, finish(m[1])) : err(400, "keyconnect_bad_request", "This redirect does not belong to this sign-in.");
+    if (method === "DELETE") { l.cancelled = true; return json(204, null); }
     if (method === "GET") {
+      if (g.appFinishes && l.polls++) finish(m[1]); // the desktop app caught the callback (tests)
       if (l.done) return json(200, { login_id: m[1], status: "done", account_id: l.done.id, message: null, account_label: l.done.label });
       const device = GROUP_PROVIDERS.find((x) => x.id === l.provider).sign_in === "device";
       return json(200, device && ++l.polls >= 2 ? finish(m[1]) : { login_id: m[1], status: "pending", account_id: null, message: null });
@@ -155,7 +159,7 @@ const words = (order) => (JSON.stringify(order) === JSON.stringify(DEFAULT_ORDER
 
 /** Ranks the fixture accounts like the server's preview (enough for the UI: owner first, then reset or room). */
 function preview(g, body) {
-  const at = (m) => Date.now() + m * 60_000;
+  const at = (m) => (g.now ?? Date.now()) + m * 60_000;
   const accts = [
     { label: "Claude Max 20x", owner: "Ben Okafor", owner_id: "u-ben", serves: "anthropic", ok: !body.full, reset: 90, room: 20 },
     { label: "Claude Pro", owner: "Mei Tanaka", owner_id: "u-mei", serves: "anthropic", ok: true, reset: 260, room: 64 },

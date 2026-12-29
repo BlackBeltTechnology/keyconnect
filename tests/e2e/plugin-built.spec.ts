@@ -556,6 +556,25 @@ test.describe("Shared providers (D30)", () => {
     expect(s.calls.at(-1)!.body).toMatchObject({ provider: "azure", api_key: "sk-azure-91ab", fields: { api_base: "https://company.openai.azure.com", tenant_id: "t-1" } });
   });
 
+  test("a sign-in through the desktop app: the page waits and closes by itself (D32)", async ({ page }) => {
+    const { s, dialog } = await add(page, "Claude");
+    await dialog.getByRole("button", { name: "Sign in to Claude" }).click();
+    const link = dialog.getByRole("link", { name: "Continue with Claude" });
+    await expect(link).toHaveAttribute("href", "keyconnect://signin?server=https%3A%2F%2Fkc.example.com&login=login-1");
+    await expect(link).toHaveAttribute("target", "_top"); // LiteLLM's page around the frame may refuse app links in frames
+    await expect(dialog.getByRole("button", { name: "Paste the address instead" })).toBeVisible();
+    await invariants(page);
+    await link.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault())); // no app on the test computer
+    await link.click();
+    await expect(dialog).toContainText("Finish in your browser");
+    await expect(dialog.getByRole("button", { name: "Paste the address instead" })).toBeVisible();
+    await invariants(page);
+    s.appFinishes = true;
+    await expect(dialog).toHaveCount(0, { timeout: 5000 });
+    await expandAll(page);
+    await expect(page.getByRole("button", { name: /^Claude \(shared\)/ })).toBeVisible();
+  });
+
   test("a sign-in: terms warning, paste the address, listed with who manages it", async ({ page }) => {
     const { s, dialog } = await add(page, "Claude");
     await expect(dialog).toContainText("Check Claude's terms first");
@@ -563,6 +582,7 @@ test.describe("Shared providers (D30)", () => {
     await page.locator("#sp-name").fill("Company Claude");
     await invariants(page);
     await dialog.getByRole("button", { name: "Sign in to Claude" }).click();
+    await dialog.getByRole("button", { name: "Paste the address instead" }).click();
     const link = dialog.getByRole("link", { name: "Open Claude" });
     await expect(link).toHaveAttribute("href", "https://claude.ai/oauth/authorize?state=x");
     await expect(link).toHaveAttribute("rel", /noopener/);
@@ -571,7 +591,7 @@ test.describe("Shared providers (D30)", () => {
     await expect(dialog).toContainText("Paste the address first.");
     await page.locator("#signin-url").fill("http://localhost/callback");
     await dialog.getByRole("button", { name: "Connect" }).click();
-    await expect(dialog).toContainText("Sign-in failed. Try again.");
+    await expect(dialog).toContainText("This redirect does not belong to this sign-in.");
     await page.locator("#signin-url").fill("http://localhost/callback?code=x");
     await dialog.getByRole("button", { name: "Connect" }).click();
     await expect(dialog).toHaveCount(0);
@@ -583,7 +603,7 @@ test.describe("Shared providers (D30)", () => {
   test("closing an open sign-in cancels it on the server", async ({ page }) => {
     const { s, dialog } = await add(page, "Claude");
     await dialog.getByRole("button", { name: "Sign in to Claude" }).click();
-    await expect(page.locator("#signin-url")).toBeVisible();
+    await expect(dialog.getByRole("link", { name: "Continue with Claude" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => s.calls.at(-1)).toMatchObject({ method: "DELETE", path: "/accounts/shared/logins/login-1" });
@@ -798,7 +818,7 @@ test.describe("Shared providers (D30)", () => {
       ["menu", 1, async () => { const menu = page.getByRole("button", { name: "Open menu" }); if (await menu.isVisible()) { await menu.click(); await page.locator("[data-slot=sidebar][data-mobile]").waitFor(); } }],
       ["picker", 1, async () => { await page.getByRole("button", { name: "Add shared provider" }).click(); await page.locator("#sp-q").waitFor(); }],
       ["key form", 0, async () => { await page.getByRole("button", { name: "Add shared provider" }).click(); await dialogs(page).getByRole("button", { name: "Amazon Bedrock" }).click(); }],
-      ["sign-in", 0, async () => { await page.getByRole("button", { name: "Add shared provider" }).click(); await dialogs(page).getByRole("button", { name: "Claude", exact: true }).click(); await page.getByRole("button", { name: "Sign in to Claude" }).click(); await page.locator("#signin-url").waitFor(); }],
+      ["sign-in", 0, async () => { await page.getByRole("button", { name: "Add shared provider" }).click(); await dialogs(page).getByRole("button", { name: "Claude", exact: true }).click(); await page.getByRole("button", { name: "Sign in to Claude" }).click(); await page.getByRole("link", { name: "Continue with Claude" }).waitFor(); }],
       ["shared account", 1, async () => { await expandAll(page); await page.getByRole("button", { name: /^Company ChatGPT/ }).click(); await page.locator("#cap-data").waitFor(); }],
     ];
     const bad: string[] = [];

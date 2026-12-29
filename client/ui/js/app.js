@@ -3,6 +3,7 @@
 // fixtures, mockup bar, simulated tray menu and notifications are gone.
 import { html, toString, cls } from "./html.js";
 import { on, call, api } from "./bridge.js";
+import { markLetters, markOf } from "./provider-mark.js";
 
 const mqLight = matchMedia("(prefers-color-scheme: light)"), mqMore = matchMedia("(prefers-contrast: more)");
 const resolveTheme = (pref) => (pref === "system" ? (mqMore.matches ? "contrast" : mqLight.matches ? "light" : "dark") : pref);
@@ -23,7 +24,8 @@ const btn = ({ label, ic, kind = "", action, arg = "", title, disabled }) =>
   html`<button type="button" class="${cls("btn", kind, !label && "icon-only")}" data-action="${action}" data-arg="${arg}" ${title ? html`title="${title}" aria-label="${title}"` : ""} ${disabled ? "disabled" : ""}>${ic ? icon(ic) : ""}${label || ""}</button>`;
 const first = (name) => String(name || "").split(" ")[0];
 const initials = (name) => String(name || "").split(" ").map((p) => p[0]).join("").slice(0, 2);
-const short = (label) => String(label || "").split(/\s+/).map((p) => p[0]).join("").slice(0, 2);
+// A provider's one-colour logo (vendor/providers.svg, LobeHub, MIT), or its first two letters.
+const logoOf = (name, id) => { const m = markOf(id, name); return html`<span class="logo" aria-hidden="true">${m ? html`<svg><use href="#p-${m}"/></svg>` : markLetters(name)}</span>`; };
 const group = () => state.me?.group?.name || "your group";
 const num = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
 const floor5 = (v) => Math.floor((v + 1e-9) / 5) * 5;
@@ -282,7 +284,7 @@ function ownRow(a) {
   const sub = out ? ""
     : a.paused_by === "admin" ? html`<span class="badge danger">${icon("alert-triangle")}Paused by an admin</span>`
     : usageUnknown(a) ? html`<span class="sub">Usage unknown, shared use paused</span>` : html`<span class="sub">${sharingLine(a)}</span>`;
-  const logo = html`<span class="logo" aria-hidden="true">${short(a.provider_name || a.label)}</span>`;
+  const logo = logoOf(a.provider_name || a.label, a.provider);
   const r = state.rename?.id === a.id ? state.rename : null;
   const top = r ? html`<div class="row">${logo}<span class="grow">
       <input class="input rename" id="rename-${a.id}" aria-label="Account name" maxlength="40" autocomplete="off" spellcheck="false" value="${r.value}" data-bind="rename">
@@ -317,7 +319,7 @@ function ownRow(a) {
 function sharedRow(g) {
   const askable = state.askable.find((x) => x.account_id === g.account_id);
   return html`<div class="card"><div class="row u-pb0">
-      <span class="logo" aria-hidden="true">${short(g.provider_name || g.account_label)}</span>
+      ${logoOf(g.provider_name || g.account_label)}
       <span class="grow"><span class="title u-block">${g.account_label}</span><span class="sub">${g.provider_name ? `${g.provider_name} · ` : ""}${first(g.giver.name)} gives you ${amt(g.amount, g.unit)} ${every(g.window_label)}</span></span>
       ${freeLine(g.left_pct, "left for you")}</div>
     <div class="u-pad-bar">${myBar(g)}
@@ -331,7 +333,7 @@ function askRow(x) {
   const badge = pend ? html`<span class="badge accent">${icon("hourglass")}Asked for ${amt(pend.amount, pend.unit)}</span>`
     : !x.can_ask ? html`<span class="badge">${x.reason === "Needs sign-in" ? "Signed out" : x.reason}</span>` : "";
   return html`<div class="card"><div class="row">
-    <span class="logo" aria-hidden="true">${short(x.label)}</span>
+    ${logoOf(x.provider_name || x.label)}
     <span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${x.ask_only ? `${who} · ${x.group_name}` : who}</span></span>
     ${badge || btn({ label: "Ask", kind: "sm", action: "request", arg: x.account_id, title: `Ask ${who}`, disabled: full })}
   </div></div>`;
@@ -339,7 +341,7 @@ function askRow(x) {
 
 // The spare tokens' accounts (desktop-client "Spare tokens contents in the queue"): top 3, then "<N> more".
 function poolList() {
-  const row = (x) => html`<li class="${x.needs_sign_in ? "off" : ""}"><span class="logo" aria-hidden="true">${short(x.label)}</span><span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${first(x.owner.name)}</span></span>
+  const row = (x) => html`<li class="${x.needs_sign_in ? "off" : ""}">${logoOf(x.provider_name || x.label)}<span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${first(x.owner.name)}</span></span>
     ${x.needs_sign_in ? html`<span class="badge">Signed out</span>` : x.left_pct == null ? html`<span class="free"><span class="sub">Usage unknown</span></span>` : html`<span class="free"><b>${Math.round(x.left_pct)}%</b><span class="sub">for ${group()}</span></span>`}</li>`;
   const more = state.spare.length - TOP;
   return html`<ul class="pool" aria-label="In the group's spare tokens">${state.spare.slice(0, TOP).map(row)}${more > 0 ? html`<li class="more">${btn({ label: `${more} more`, kind: "ghost sm", action: "spare-all" })}</li>` : ""}</ul>`;
@@ -361,7 +363,7 @@ function chainCard() {
     const name = own ? a?.label : g?.account_label; const provider = own ? a?.provider_name : g?.provider_name;
     const sub = own ? "Your account" : g ? `Gift from ${first(g.giver.name)}${g.ends_at ? ` · until ${untilDay(g.ends_at)}` : ""}` : "";
     const fixed = !state.spareMovable; // the spare tokens stay last: the item before them cannot move down
-    return html`<li class="${q.new ? "fresh" : ""}"><span class="n">${i + 1}</span><span class="logo" aria-hidden="true">${short(provider || name)}</span><span class="grow"><span class="title u-block">${name}${q.new ? html` <span class="badge accent">New</span>` : ""}</span><span class="sub">${sub}</span></span>
+    return html`<li class="${q.new ? "fresh" : ""}"><span class="n">${i + 1}</span>${logoOf(provider || name)}<span class="grow"><span class="title u-block">${name}${q.new ? html` <span class="badge accent">New</span>` : ""}</span><span class="sub">${sub}</span></span>
       ${btn({ ic: "chevron-up", kind: "ghost sm", action: "chain-up", arg: i, title: `Move ${name} up`, disabled: i === 0 })}${btn({ ic: "chevron-down", kind: "ghost sm", action: "chain-down", arg: i, title: `Move ${name} down`, disabled: i >= n - (fixed ? 2 : 1) })}</li>`;
   };
   return html`<div class="section"><div class="section-head"><h2>Your queue</h2></div>
@@ -431,7 +433,7 @@ function requestsScreen() {
     ${incoming.length ? html`<div class="section"><div class="section-head"><h2>People asking you</h2></div>${incoming.map(incomingCard)}</div>` : ""}
     ${state.asks.outgoing.length ? html`<div class="section"><div class="section-head"><h2>You asked</h2></div>
       ${state.asks.outgoing.map((o) => { const [tone, ic, label] = st[o.status] || st.closed;
-        return html`<div class="card"><div class="row u-start"><span class="logo" aria-hidden="true">${short(o.account_label)}</span>
+        return html`<div class="card"><div class="row u-start">${logoOf(o.provider_name || o.account_label)}
           <span class="grow"><span class="title u-block">${o.account_label}</span><span class="sub">You asked ${first(o.owner.name)} for ${amt(o.amount, o.unit)} ${every(o.window_label)} · ${ago(o.created_at)}</span>
             ${o.message ? html`<p class="sub u-mt1">"${o.message}"</p>` : ""}</span>
           <span class="badge ${tone}">${icon(ic)}${label}</span></div></div>`; })}</div>` : ""}`;
@@ -470,7 +472,7 @@ function providerList(s) {
   const keyed = all.filter((x) => x.login === "api_key");
   const hidden = keyed.filter((x) => x.straightforward === false);
   const keys = keyed.filter((x) => (s.more || x.straightforward !== false) && matches(x, q));
-  const pick = (x) => html`<button type="button" data-action="pick" data-arg="${x.id}" data-pick><span class="logo" aria-hidden="true">${short(x.name)}</span>${x.name}</button>`;
+  const pick = (x) => html`<button type="button" data-action="pick" data-arg="${x.id}" data-pick>${logoOf(x.name, x.id)}${x.name}</button>`;
   const group = (title, id, list) => pickGroup(title, id, list.map(pick));
   const more = !s.more && hidden.length ? btn({ label: "More providers", kind: "ghost sm", action: "more-providers" }) : "";
   if (!plan.length && !keys.length) return html`<p class="hint" role="status">No provider matches '${(s.q || "").trim()}'</p>${more}`;
@@ -485,7 +487,7 @@ function askList(s) {
   const all = byAsk(state.askable).filter((x) => hits(q, x.label, x.owner.name, x.provider_name));
   const sub = (x) => (x.can_ask ? `${first(x.owner.name)} · ${Math.round(num(x.left_pct) ?? 0)}%`
     : `${first(x.owner.name)} · ${x.reason === "Needs sign-in" ? "signed out" : String(x.reason || "").toLowerCase()}`);
-  const pick = (x) => html`<button type="button" data-action="ask-go" data-arg="${x.account_id}" data-pick ${!x.can_ask || full ? "disabled" : ""}><span class="logo" aria-hidden="true">${short(x.label)}</span><span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${sub(x)}</span></span></button>`;
+  const pick = (x) => html`<button type="button" data-action="ask-go" data-arg="${x.account_id}" data-pick ${!x.can_ask || full ? "disabled" : ""}>${logoOf(x.provider_name || x.label)}<span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${sub(x)}</span></span></button>`;
   const home = all.filter((x) => !x.ask_only);
   const others = [...new Set(all.filter((x) => x.ask_only).map((x) => x.group_name))].sort();
   if (!all.length) return html`<p class="hint" role="status">No shared account matches</p>`;
@@ -495,7 +497,7 @@ function askList(s) {
 function spareList(s) {
   const q = (s.q || "").trim().toLowerCase();
   const all = state.spare.filter((x) => hits(q, x.label, x.owner.name, x.provider_name));
-  const item = (x) => html`<div class="item${x.needs_sign_in ? " off" : ""}"><span class="logo" aria-hidden="true">${short(x.label)}</span><span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${first(x.owner.name)} · ${x.needs_sign_in ? "signed out" : x.left_pct == null ? "usage unknown" : `${Math.round(x.left_pct)}%`}</span></span></div>`;
+  const item = (x) => html`<div class="item${x.needs_sign_in ? " off" : ""}">${logoOf(x.provider_name || x.label)}<span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${first(x.owner.name)} · ${x.needs_sign_in ? "signed out" : x.left_pct == null ? "usage unknown" : `${Math.round(x.left_pct)}%`}</span></span></div>`;
   if (!all.length) return html`<p class="hint" role="status">No shared account matches</p>`;
   return pickGroup(`In the spare tokens · ${all.length}`, "sg", all.map(item));
 }
@@ -534,11 +536,18 @@ function sheet() {
       ${s.error ? html`<p class="hint error" role="alert">${s.error}</p>` : html`<div class="spinner" role="status" aria-label="Waiting"></div>`}
       <p class="muted">${a ? `${a.name || "Your account"} · ${a.host}` : `Sign in with the other account. ${first(state.me?.name)} stays signed in until it's done.`}</p>
       <div class="actions">${a?.ended ? btn({ label: "Remove account", ic: "trash", kind: "ghost danger-text", action: "remove-account", arg: a.id }) : ""}${btn({ label: s.error ? "Close" : "Cancel", kind: "ghost", action: "close" })}</div>`;
+  } else if (s.type === "page-login") {
+    // A sign-in started on the website (desktop-client "Sign-in started on the website"): asked before anything opens.
+    const p = s.info; const line = (k, v) => html`<div class="kv"><span>${k}</span><b class="u-text">${v}</b></div>`;
+    body = html`<div class="sheet-head"><h2 id="sheet-t">${p ? `Sign in${p.sign_in_again ? " again" : ""} to ${p.provider_name}?` : "Sign in from the website"}</h2></div>
+      ${p ? html`<div class="card u-pad-row">${line("Account", p.account_name)}${line("For", p.group_name || "All groups")}${line("Server", state.status?.host)}</div>` : s.error ? "" : html`<div class="spinner" role="status" aria-label="Loading"></div>`}
+      ${s.error ? html`<p class="hint error" role="alert">${s.error}</p>` : p ? html`<p class="hint">Continue only if you just started this on the website.</p>` : ""}
+      <div class="actions">${btn({ label: s.error ? "Close" : "Cancel", kind: "ghost", action: "close" })}${p && !s.error ? btn({ label: "Continue", ic: "external-link", kind: "primary", action: "page-login-go", disabled: s.busy }) : ""}</div>`;
   } else if (s.type === "request") {
     const x = state.askable.find((y) => y.account_id === s.account); const who = first(x.owner.name);
     const usd = x.unit === "usd"; const fmt = (v) => (usd ? `$${v}` : `${v}%`); const per = usd ? "every week" : every(x.window_label);
     body = html`<div class="sheet-head"><h2 id="sheet-t">Ask ${who}</h2>${btn({ ic: "x", kind: "ghost", action: "close", title: "Close" })}</div>
-      <div class="row card"><span class="logo" aria-hidden="true">${short(x.label)}</span><span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${x.owner.name}</span></span></div>
+      <div class="row card">${logoOf(x.provider_name || x.label)}<span class="grow"><span class="title u-block">${x.label}</span><span class="sub">${x.owner.name}</span></span></div>
       <div class="field"><div class="kv u-baseline"><label for="rq-pct">${cap(per)}</label><span class="big-pct" data-out="rq-pct">${fmt(s.amount)}</span></div>
         <input type="range" id="rq-pct" min="5" max="${Math.max(5, floor5(num(x.max_amount)))}" step="5" value="${s.amount}" data-bind="req" data-unit="${usd ? "$" : "%"}"></div>
       <div class="field"><span class="label" id="dur-l">How long</span><div class="seg" role="group" aria-labelledby="dur-l">${Object.entries(DUR).map(([k, l]) => html`<button type="button" aria-pressed="${s.duration === k}" data-action="duration" data-arg="${k}">${l}</button>`)}</div></div>
@@ -596,8 +605,16 @@ function windowView() {
   </div>`;
 }
 
+// The shell holds a link from the website: its question comes up once the app's screens show and no other sheet is open.
+function askPageLogin() {
+  const login = state.status?.signin_link;
+  if (!login || state.sheet || state.add || state.screen === "setup") return;
+  const s = state.sheet = { type: "page-login" };
+  api("GET", `/api/app/logins/${login}/page`).then((p) => { s.info = p; }, (e) => { s.error = errMsg(e); }).then(() => { if (state.sheet === s) render(); });
+}
 let toastTimer;
 function render() {
+  askPageLogin();
   const scroll = document.getElementById("body")?.scrollTop || 0;
   document.documentElement.dataset.theme = resolveTheme(state.theme);
   const root = document.getElementById("root");
@@ -631,6 +648,7 @@ async function load() {
 async function applyStatus(s) {
   const was = state.status;
   state.status = s;
+  if (s.signin_link && s.signin_link !== was?.signin_link && state.sheet?.type !== "finish") state.sheet = null;
   // The stored session came back after start (desktop-keep-login): leave the Sign in step it was waiting on.
   const resumed = s.signed_in && !was?.signed_in && state.screen === "setup" && state.signin !== "waiting";
   if (s.setup && state.screen !== "setup") { state.screen = "setup"; state.step = s.pending_link || !s.server ? 0 : was ? 1 : 0; }
@@ -827,7 +845,14 @@ const actions = {
   "login-copy": () => { navigator.clipboard?.writeText(state.sheet.authUrl).catch(() => {}); return "Sign-in link copied"; },
   "login-open": () => { call("open_page", { page: "login", url: state.sheet.authUrl }); },
   "device-open": () => { navigator.clipboard?.writeText(state.sheet.device.user_code).catch(() => {}); call("open_page", { page: "device", url: state.sheet.device.verification_uri }); return "Code copied"; },
-  close: () => { if (state.sheet?.type === "finish" && !state.sheet.error) call("sign_in_cancel"); if (state.sheet?.loginId) api("DELETE", `/api/app/logins/${state.sheet.loginId}`).catch(() => {}); state.sheet = null; },
+  "page-login-go": async () => {
+    const s = state.sheet; s.busy = true; state.status.signin_link = null; render();
+    let r;
+    try { r = await call("answer_signin", { yes: true }); } catch (e) { r = { message: errMsg(e) }; }
+    if (state.sheet !== s) return; // the browser and the website show the result
+    if (r?.message) s.error = r.message; else state.sheet = null;
+  },
+  close: () => { if (state.sheet?.type === "page-login") { state.status.signin_link = null; call("answer_signin", { yes: false }); } if (state.sheet?.type === "finish" && !state.sheet.error) call("sign_in_cancel"); if (state.sheet?.loginId) api("DELETE", `/api/app/logins/${state.sheet.loginId}`).catch(() => {}); state.sheet = null; },
   revoke: async (arg) => {
     const [id, giftId] = arg.split(":"); const a = state.accounts.find((x) => x.id === id); const g = a.gifts_given.find((x) => x.gift_id === giftId);
     try { await api("DELETE", `/api/app/gifts/${giftId}`); } catch (e) { return errMsg(e); }
@@ -1017,8 +1042,8 @@ on("kc://event", async (ev) => {
 });
 
 [mqLight, mqMore].forEach((m) => m.addEventListener("change", () => { if (state.theme === "system") render(); }));
-fetch("vendor/icons.svg").then((r) => r.text()).then(async (svg) => {
-  const d = document.createElement("div"); d.hidden = true; d.innerHTML = svg; document.body.prepend(d);
+Promise.all(["icons", "providers"].map((f) => fetch(`vendor/${f}.svg`).then((r) => r.text()))).then(async (svg) => {
+  const d = document.createElement("div"); d.hidden = true; d.innerHTML = svg.join(""); document.body.prepend(d);
   const s = await call("status");
   if (s.theme && s.theme !== "system" && !localStorage.getItem("kc-app-theme-pref")) state.theme = s.theme;
   state.status = s;

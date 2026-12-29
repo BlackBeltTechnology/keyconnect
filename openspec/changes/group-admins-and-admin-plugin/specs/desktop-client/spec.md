@@ -212,3 +212,25 @@ pending device code login is cancelled).
 #### Scenario: Cancel
 - **WHEN** Ben closes the sheet before finishing in the browser
 - **THEN** the sheet closes, a pending device code login is cancelled, and the row still shows "Signed out" and "Sign in again"
+
+### Requirement: Sign-in started on the website
+The app SHALL accept `keyconnect://signin?server=<https address>&login=<id>` links and read only these two values. Signed
+in to that server, it SHALL ask before it opens anything, naming the provider, the account, the group (or "All groups")
+and the server. After "Continue" it SHALL open the provider's sign-in, catch its redirect and post it only to the server it
+is signed in to. A failed start SHALL leave the sign-in open for pasting the address.
+
+#### Scenario: Confirm on the app
+- **WHEN** Ana starts "Team Claude" for "platform" on the website and the link opens her app on the same server
+- **THEN** the app asks "Sign in to Claude?" with Team Claude, platform and the server, and the browser opens only after "Continue"
+
+#### Scenario: Cancel in the app
+- **WHEN** Ana clicks "Cancel"
+- **THEN** no provider page opens and the website still offers "Paste the address instead"
+
+### Requirement: Sign-in links to other servers
+A sign-in link to a server the app never used SHALL be refused with a note, without contacting that server. A link to
+another used server SHALL ask to switch first. An unanswered link SHALL be dropped after 10 minutes.
+
+#### Scenario: Unknown server
+- **WHEN** a link names a server the app never signed in to
+- **THEN** the app shows a note that nothing was opened and sends no request to that server

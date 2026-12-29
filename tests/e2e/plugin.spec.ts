@@ -168,6 +168,14 @@ test("a shared sign-in inside LiteLLM: added, capped, ended by the provider, sig
   await expect(f.locator("#sp-q")).toHaveAttribute("placeholder", /^Search 1\d\d providers$/); // the server's whole catalogue
   await invariants(page, "iframe");
   const signIn = async () => {
+    // the app's link opens from the top window and leaves LiteLLM's page as it is; this computer has no app: paste
+    const asked: string[] = [], cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.enable");
+    cdp.on("Page.frameRequestedNavigation", (e) => asked.push(e.url));
+    await dialog.getByRole("link", { name: "Continue with Claude" }).click();
+    await expect.poll(() => asked[0]).toMatch(/^keyconnect:\/\/signin\?server=http/);
+    await expect(dialog).toContainText("Finish in your browser");
+    await dialog.getByRole("button", { name: "Paste the address instead" }).click();
     const url = await dialog.getByRole("link", { name: "Open Claude" }).getAttribute("href");
     await f.locator("#signin-url").fill(claude("approve", url!));
     await dialog.getByRole("button", { name: "Connect" }).click();

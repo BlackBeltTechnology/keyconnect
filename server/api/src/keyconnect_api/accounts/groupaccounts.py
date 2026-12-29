@@ -140,6 +140,11 @@ async def login_redirect(deps: Deps, actor: scope.Actor, login_id: uuid.UUID, re
     return await logins.finish_redirect(deps, actor.user_id, login_id, redirect_url)
 
 
+async def login_cancel(deps: Deps, actor: scope.Actor, login_id: uuid.UUID) -> None:
+    await _check_login(deps, actor, login_id)
+    await logins.cancel(deps, actor.user_id, login_id)
+
+
 async def update(
     deps: Deps,
     actor: scope.Actor,
