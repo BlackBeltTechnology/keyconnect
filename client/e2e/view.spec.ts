@@ -768,19 +768,6 @@ test("keep-login: a resumed session leaves the Sign in step for Accounts", async
   await expect(new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze().then((r) => r.violations)).resolves.toEqual([]);
 });
 
-test("keep-login: signed in but setup not finished continues at Notifications", async ({ page }) => {
-  await open(page, fixtures(), { ...signedOut, signed_in: true });
-  await expect(step(page)).toContainText("Notifications");
-  await expect(page.getByRole("heading", { name: "What should notify you?" })).toBeVisible();
-});
-
-test("keep-login: resume after the first status moves Sign in on to Notifications", async ({ page }) => {
-  await open(page, fixtures(), signedOut);
-  await expect(step(page)).toContainText("Sign in");
-  await emit(page, "kc://status", { ...signedOut, signed_in: true });
-  await expect(step(page)).toContainText("Notifications");
-});
-
 test("keep-login: no session keeps the Sign in step with the keychain notice", async ({ page }) => {
   const notice = "Sign-in could not be read from the keychain yet. KeyConnect keeps trying; unlock the keychain or sign in.";
   await open(page, fixtures(), { ...signedOut, notices: [notice] });
@@ -1259,6 +1246,77 @@ test("Linux: a failed keychain write ends signed in with the cannot-be-remembere
   await expect(page.getByRole("heading", { name: "Finish in your browser" })).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: NOT_REMEMBERED })).toBeVisible();
   await axeClean(page, "signed in, not remembered");
+});
+
+// easy-first-sign-in: the installer's name carried the server's address. One screen, one click, nothing contacted before
+// the click, no questions after the sign-in; the optional choices stay in Settings.
+const OFFER = { setup: true, server: null, host: "", suggested: "https://kc.example.com:8443", signed_in: false, onboarded: false, footer: "signed_out", footer_text: "Signed out", notices: [], pending_link: null, accounts: [] };
+const CONNECTED = { ...OFFER, setup: false, suggested: null, signed_in: true, onboarded: true, server: "https://kc.example.com:8443", host: "kc.example.com", footer: "connected", footer_text: "Connected · kc.example.com" };
+const signsIn = (page: Page) => page.addInitScript((connected) => { (globalThis as any).kcReplies = { sign_in: async () => {
+  await new Promise((r) => setTimeout(r, 300)); // the browser round trip
+  (globalThis as any).kcBridge.emit("kc://status", connected);
+  return null;
+} }; }, CONNECTED);
+
+test("first sign-in: the installer's server, one click to Connected", async ({ page }) => {
+  await signsIn(page);
+  await open(page, fixtures(), OFFER);
+  await expect(page.getByRole("heading", { name: "Sign in to KeyConnect" })).toBeVisible();
+  await expect(page.getByText("kc.example.com:8443", { exact: true })).toBeVisible();
+  await expect(page.locator(".steps")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toHaveClass(/primary/);
+  await axeClean(page, "first sign-in");
+  expect(await page.evaluate(() => (globalThis as any).kcCalls.map((c: any) => c.cmd).filter((c: string) => c !== "status"))).toEqual([]);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Finish in your browser" })).toBeVisible();
+  await axeClean(page, "first sign-in, waiting");
+  await expect(page.getByTestId("footer")).toHaveText("Connected · kc.example.com");
+  await expect(page.getByText("Setup done. KeyConnect is in the menu bar.")).toBeVisible();
+  expect(await shell(page, "sign_in")).toEqual([{ fresh: false, address: "https://kc.example.com:8443" }]);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByText("Someone asks you for tokens")).toBeVisible();
+  await expect(page.getByText("Open at login")).toBeVisible();
+});
+
+test("first sign-in: Use another server asks for the address, Back returns", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await signsIn(page);
+  await open(page, fixtures(), OFFER);
+  await page.getByRole("button", { name: "Use another server" }).click();
+  await expect(page.getByLabel("Server address")).toHaveValue("");
+  await axeClean(page, "another server");
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByText("kc.example.com:8443", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Use another server" }).click();
+  await page.getByLabel("Server address").fill("other.example.com");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByTestId("footer")).toBeVisible();
+  expect(await shell(page, "check_server")).toEqual([{ address: "other.example.com" }]);
+  expect(await shell(page, "sign_in")).toEqual([{ fresh: false }]);
+});
+
+test("first sign-in: a server that cannot be used says so and can be changed; a long host is shown whole", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  const host = "keyconnect.platform-engineering-and-developer-experience.internal-tools.example.com";
+  await page.addInitScript(() => { (globalThis as any).kcReplies = { sign_in: async () => { throw new Error("This server could not be used"); } }; });
+  await open(page, fixtures(), { ...OFFER, suggested: `https://${host}` });
+  const shown = page.getByText(host, { exact: true });
+  await expect(shown).toBeVisible();
+  expect(await shown.evaluate((e) => { const c = e.closest(".card")!.getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return r.right <= c.right && getComputedStyle(e).textOverflow !== "ellipsis"; })).toBe(true);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText("This server could not be used");
+  await expect(page.getByRole("button", { name: "Use another server" })).toBeVisible();
+});
+
+test("first sign-in: an Open in app link wins over the installer's name; Connect signs in without a second click", async ({ page }, info) => {
+  onlyDark(info.project.name);
+  await signsIn(page);
+  await page.addInitScript(() => { (globalThis as any).kcReplies.answer_link = async () => ({ signin: "https://keyconnect.example.com" }); });
+  await open(page, fixtures(), { ...OFFER, pending_link: { kind: "confirm", host: "keyconnect.example.com", text: "Connect to keyconnect.example.com?" } });
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByTestId("footer")).toBeVisible();
+  expect(await shell(page, "sign_in")).toEqual([{ fresh: false }]);
 });
 
 // A sign-in task that broke in the shell (a panic, issue #3) rejects with SIGN_IN_BROKE: the wizard leaves

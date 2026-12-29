@@ -33,6 +33,7 @@ body { overflow: hidden; background: var(--surface); }
 .u-ml1 { margin-left: var(--space-1); }
 .u-w260 { width: 260px; }
 .u-between { justify-content: space-between; }
+.u-host { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
 .u-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Popover look per platform (desktop-client "Popover look per platform"). The shell sends `kc://placed`; the view

@@ -13,6 +13,9 @@ image). Names are set by the release workflow (product-prefixed, versioned, arch
 `KeyConnect-<v>-<arch>.AppImage`, `keyconnect_<v>_<amd64|arm64>.deb`; update files `KeyConnect-<v>-<arch>.app.tar.gz`
 (macOS), the Setup.exe and the AppImage, each with `<file>.sig`; detached GPG signatures `<file>.asc` (.deb,
 AppImage); `SHA256SUMS`, `keyconnect-gpg.asc`, `gpg-fingerprint.txt`.
+
+Browsers save an installer under its release name plus this server's address (`offered_name`,
+`KeyConnect-<v>-arm64@kc.example.com_8443.dmg`): the app reads it on first start (easy-first-sign-in D1).
 """
 
 import base64
@@ -22,6 +25,7 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter
 from fastapi.responses import FileResponse
@@ -47,6 +51,7 @@ _UPDATE = re.compile(
     r"|KeyConnect-Setup-[0-9A-Za-z.+-]+?-(?:x64|arm64)\.exe)(?:\.sig)?$"
 )
 _PUBLIC_EXTRA = {"SHA256SUMS", "keyconnect-gpg.asc"}
+_HOST = re.compile(r"^[0-9a-z.-]+$")
 _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+-]*$")
 _OS = {"dmg": "macos", "exe": "windows", "zip": "windows", "AppImage": "linux", "deb": "linux"}
 # Tauri v2 platform keys -> update file name for version v.
@@ -68,6 +73,18 @@ def _installer(name: str) -> tuple[str, str, str] | None:
     return None
 
 
+def offered_name(name: str) -> str:
+    """`<release name>@<host>[_<port>].<ext>` of an installer (or its .asc) from the configured public origin; the
+    release name for anything else, for an http origin (test stacks) and for a host that is not a plain DNS name.
+    `_` before the port: Windows forbids `:`, a `,` keeps an AppImage from starting (FUSE reads it as an option)."""
+    base, asc = (name[:-4], ".asc") if name.endswith(".asc") else (name, "")
+    u = urlsplit(runtime.get().settings.origin)
+    if not _installer(base) or u.scheme != "https" or not _HOST.match(u.hostname or ""):
+        return name
+    stem, ext = base.rsplit(".", 1)
+    return f"{stem}@{u.hostname}{f'_{u.port}' if u.port else ''}.{ext}{asc}"
+
+
 class UpdatePlatform(BaseModel):
     signature: str
     url: str
@@ -86,7 +103,7 @@ class Installer(BaseModel):
     os: Literal["macos", "windows", "linux"]
     arch: Literal["x64", "arm64"]
     format: Literal["dmg", "exe", "zip", "AppImage", "deb"]
-    file_name: str
+    file_name: str  # the name browsers save it under (`offered_name`)
     size_bytes: int
     sha256: str
     url: str  # signed, 5 minutes
@@ -190,7 +207,7 @@ async def installer_file(version: str, filename: str, expires: int, sig: str, wh
         raise forbidden("This download link is not valid")
     if await runtime.get().now() > expires:
         raise forbidden("This download link has expired; open the Desktop app page again")
-    return FileResponse(_file(version, filename), filename=filename)
+    return FileResponse(_file(version, filename), filename=offered_name(filename))
 
 
 def _server_files(d: Path, v: str, sums: dict[str, str], now: float) -> list[ServerFile]:
@@ -255,7 +272,7 @@ async def downloads(who: WebUser) -> Downloads:
                     os=_OS[fmt],  # type: ignore[arg-type]
                     arch=arch,  # type: ignore[arg-type]
                     format=fmt,  # type: ignore[arg-type]
-                    file_name=f.name,
+                    file_name=offered_name(f.name),
                     size_bytes=f.stat().st_size,
                     sha256=sums.get(f.name, ""),
                     url=_signed_url(s.version, f.name, now),

@@ -31,6 +31,14 @@ setup=docs/deploy/examples/test/setup.toml
 export KEYCONNECT_COMPOSE_PROJECT="$COMPOSE_PROJECT_NAME" KEYCONNECT_IMAGE_TAG="$KC_IMAGE_TAG" \
   KEYCONNECT_PUBLIC_URL="http://localhost:$KEYCONNECT_HTTP_PORT" KEYCONNECT_EDGE_BIND_HTTP="127.0.0.1:$KEYCONNECT_HTTP_PORT" \
   KEYCONNECT_COMPOSE_EXPORT="$KC_STACK_COMPOSE_DIR"
+# KC_STACK_TLS=1: the slot answers https://kc.localhost:<its port> (Caddy's internal CA, copied to
+# .kc-stack/keyconnect-sN.crt); the desktop app takes https servers only (client/scripts/linux-first-run.sh)
+if [ "${KC_STACK_TLS:-}" = 1 ]; then
+  mkdir -p "$(dirname "$KC_STACK_COMPOSE_DIR")"
+  export KEYCONNECT_TLS=internal KEYCONNECT_PUBLIC_URL="https://kc.localhost:$KEYCONNECT_HTTP_PORT" \
+    KEYCONNECT_EDGE_BIND_HTTP="" KEYCONNECT_EDGE_BIND_HTTPS="127.0.0.1:$KEYCONNECT_HTTP_PORT" \
+    KEYCONNECT_VERIFY_CONNECT="127.0.0.1:$KEYCONNECT_HTTP_PORT" KEYCONNECT_VERIFY_CA="$KC_STACK_COMPOSE_DIR.crt"
+fi
 # the full test stack includes api-b (second keyconnect-api); KC_EXTRA_PROFILE=none leaves it out
 export COMPOSE_PROFILES="${KC_EXTRA_PROFILE:-api-replica}"
 : "${KEYCONNECT_PYTHON:=$(command -v python3.13 || command -v python3.12 || command -v python3.11 || uv python find '>=3.11' 2>/dev/null || echo python3)}"

@@ -62,8 +62,8 @@ pub struct Settings {
     /// Settings device label; `None`/empty means the OS computer name.
     pub device_label: Option<String>,
     pub setup_done: bool,
-    /// The setup wizard reached Done on this computer once; Sign out never clears it, so a later sign-in skips
-    /// the Notifications and Background steps (keep-server-on-sign-in).
+    /// Someone signed in on this computer once; Sign out never clears it, so a later sign-in needs no Server step
+    /// (keep-server-on-sign-in).
     pub onboarded: bool,
     /// `system`, `light`, `dark` or `contrast`.
     pub theme: Option<String>,
@@ -122,22 +122,15 @@ impl Settings {
         s
     }
 
-    /// Done on the Background step.
-    pub fn finished_setup(&mut self) {
-        self.setup_done = true;
-        self.onboarded = true;
-    }
-
     /// Sign out: the app needs a sign-in again; server, theme, device label and onboarding stay.
     pub fn signed_out(&mut self) {
         self.setup_done = false;
     }
 
-    /// A sign-in completed: an onboarded app goes straight to Accounts, a first run continues the wizard.
+    /// A session is connected: setup is done, also on a first run (easy-first-sign-in).
     pub fn signed_in(&mut self) {
-        if self.onboarded {
-            self.setup_done = true;
-        }
+        self.setup_done = true;
+        self.onboarded = true;
     }
 
     pub fn active_account(&self) -> Option<(&String, &Account)> {

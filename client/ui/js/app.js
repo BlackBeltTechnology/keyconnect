@@ -158,16 +158,31 @@ const myBar = (g) => {
 };
 
 /* ---------- screens ---------- */
-const STEPS = ["Server", "Sign in", "Notifications", "Background"];
+const STEPS = ["Server", "Sign in"];
 const PREFS = [["asks", "Someone asks you for tokens", "Say yes or no right in the notification"], ["answers", "Someone answers your ask"], ["login_expiry", "A login is about to expire", "One click to sign in again"], ["gift_almost_gone", "Tokens someone gives you are almost gone"], ["running_low", "Running low", "When 15% or less is left"]];
-const sw = (k, label, sub, action = "pref") => html`<label class="row u-py2"><span class="grow"><span class="u-block">${label}</span>${sub ? html`<span class="sub">${sub}</span>` : ""}</span><input type="checkbox" class="switch" ${(k === "autostart" ? state.status?.autostart : state.prefs[k]) ? "checked" : ""} data-action="${action}" data-arg="${k}"></label>`;
+const sw = (k, label, sub) => html`<label class="row u-py2"><span class="grow"><span class="u-block">${label}</span>${sub ? html`<span class="sub">${sub}</span>` : ""}</span><input type="checkbox" class="switch" ${state.prefs[k] ? "checked" : ""} data-action="pref-save" data-arg="${k}"></label>`;
+// First start with an address in the installer's name (easy-first-sign-in): the server in plain sight, one click. Nothing
+// is contacted before it. "Use another server" sets `state.addr`: the Server step, with Back.
+const suggested = (s = state.status || {}) => (s.suggested && !s.server && !s.pending_link ? s.suggested : null);
+const FINISH = html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div>`;
+const COMPANY = "Your company sign-in (Keycloak) opened in the browser.";
+function firstScreen(server) {
+  if (state.signin === "waiting") {
+    return html`<div class="setup"><div class="setup-body">${FINISH}<p class="muted">${COMPANY}</p></div>
+      <div class="actions"><span></span>${btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" })}</div></div>`;
+  }
+  return html`<div class="setup"><div class="setup-body"><h1>Sign in to KeyConnect</h1>
+    <div class="card"><div class="row"><span class="logo" aria-hidden="true">${icon("server")}</span><p class="grow u-host">${new URL(server).host}</p></div></div>
+    <p class="muted">Opens in your browser.</p>${state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : ""}${notices()}</div>
+    <div class="actions">${btn({ label: "Use another server", kind: "ghost", action: "other-first" })}${btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin-first" })}</div></div>`;
+}
 function againScreen() {
   const s = state.status || {}; const waiting = state.signin === "waiting";
   const err = state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : "";
   const ended = state.signinAccount && (s.accounts || []).find((a) => a.id === state.signinAccount);
   if (waiting) {
-    return html`<div class="setup"><div class="setup-body"><h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div>
-      <p class="muted">${ended ? `${ended.name || "Your account"} · ${ended.host}` : "Your company sign-in (Keycloak) opened in the browser."}</p></div>
+    return html`<div class="setup"><div class="setup-body">${FINISH}
+      <p class="muted">${ended ? `${ended.name || "Your account"} · ${ended.host}` : COMPANY}</p></div>
       <div class="actions">${ended ? btn({ label: "Remove account", ic: "trash", kind: "ghost danger-text", action: "remove-account", arg: ended.id }) : html`<span></span>`}${btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" })}</div></div>`;
   }
   const accounts = s.accounts || [];
@@ -211,6 +226,8 @@ function setup() {
   if (link && link.kind !== "confirm") return linkScreen(link);
   if (state.add) return addScreen();
   if (signInAgain()) return againScreen();
+  const offer = suggested();
+  if (offer && state.addr === undefined) return firstScreen(offer);
   const st = state.step; const waiting = state.signin === "waiting";
   const err = state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : "";
   const body = [
@@ -220,17 +237,14 @@ function setup() {
         ? html`<p class="muted">Or on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>`
         : html`<p class="muted">Easiest: on your team's KeyConnect website open <b>Desktop app</b> and click <b>Open in app</b>.</p>`}
       <label class="field"><span class="label">${state.local ? "Server address" : "Or enter the server address"}</span><input class="input" id="server-addr" placeholder="https://keyconnect.your-company.tld" aria-label="Server address" autocomplete="url" value="${state.addr ?? state.status?.server ?? ""}" data-bind="addr"></label>${err}`,
-    () => waiting ? html`<h1>Finish in your browser</h1><div class="spinner" role="status" aria-label="Waiting"></div><p class="muted">Your company sign-in (Keycloak) opened in the browser.</p>`
+    () => waiting ? html`${FINISH}<p class="muted">${COMPANY}</p>`
       : html`<h1>Sign in</h1><p class="muted">Opens in your browser.</p>${err}${notices()}`,
-    () => html`<h1>What should notify you?</h1><div class="card u-px3">${PREFS.map(([k, l, s]) => sw(k, l, s))}</div>`,
-    () => html`<h1>Runs in the background</h1><p class="muted">KeyConnect lives in the menu bar (system tray on Windows and Linux). Click the icon for quick actions. Tools connect through <b>API access</b> on the website, not through this app.</p>
-      <div class="card u-px3">${sw("autostart", "Open at login", "", "autostart")}</div>`,
   ][st]();
-  const next = st === 0 && link ? null : st === 1 ? (waiting ? null : btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin" })) : btn({ label: st === 3 ? "Done" : "Continue", kind: "primary", action: "step", arg: st + 1 });
+  const next = st === 0 && link ? null : st === 1 ? (waiting ? null : btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin" })) : btn({ label: "Continue", kind: "primary", action: "step", arg: 1 });
   return html`<div class="setup">
     <ol class="steps" aria-label="Setup steps">${STEPS.map((x, i) => html`<li class="${i < st ? "done" : i === st ? "now" : ""}" ${i === st ? html`aria-current="step"` : ""}><span>${i < st ? icon("check") : i + 1}</span>${x}</li>`)}</ol>
     <div class="setup-body">${body}</div>
-    <div class="actions">${st > 0 && !waiting ? btn({ label: "Back", kind: "ghost", action: "step", arg: st - 1 }) : waiting ? btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" }) : html`<span></span>`}${next || ""}</div>
+    <div class="actions">${st > 0 && !waiting ? btn({ label: "Back", kind: "ghost", action: "step", arg: st - 1 }) : waiting ? btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" }) : offer ? btn({ label: "Back", kind: "ghost", action: "first-back" }) : html`<span></span>`}${next || ""}</div>
   </div>`;
 }
 
@@ -452,9 +466,9 @@ function settingsScreen() {
       <div class="row"><span class="grow"><span class="title u-block">API key and tool setup</span><span class="sub">Tools connect to the server directly. Keys and setup are on the website.</span></span><button type="button" class="btn sm" data-action="page" data-arg="api-access">${icon("external-link")}Open</button></div></div></div>
     <div class="section"><div class="section-head"><h2>General</h2></div><div class="card">
       <label class="row"><span class="grow">Open at login</span><input type="checkbox" class="switch" ${s.autostart ? "checked" : ""} data-action="autostart"></label>
-      <div class="u-px3">${PREFS.map(([k, l, sub]) => sw(k, l, sub, "pref-save"))}</div>
+      <div class="u-px3">${PREFS.map(([k, l, sub]) => sw(k, l, sub))}</div>
       <label class="field u-pad-row"><span class="title">Device name</span><span class="sub">Shown in your devices list on the website from the next sign-in</span><input class="input" id="device-label" data-bind="device" maxlength="64" value="${s.device_label || s.os_name || ""}" aria-label="Device name">${mark("device")}</label>
-      <button class="row row-btn" data-action="rerun"><span class="grow"><span class="title u-block">Run setup again</span><span class="sub">Server, sign-in, notifications, open at login</span></span>${icon("chevron-right")}</button>
+      <button class="row row-btn" data-action="rerun"><span class="grow"><span class="title u-block">Run setup again</span><span class="sub">Server and sign-in</span></span>${icon("chevron-right")}</button>
       <div class="row"><span class="grow" id="theme-l">Theme</span><div class="seg u-w260" role="group" aria-labelledby="theme-l">${theme("system", "System")}${theme("light", "Light")}${theme("dark", "Dark")}${theme("contrast", "High contrast")}</div></div>
     </div></div>
     <div class="section"><div class="card">
@@ -599,7 +613,7 @@ function windowView() {
   return html`<div class="window popover app" role="application" aria-label="KeyConnect">
     ${head(title || "KeyConnect", back)}${title ? "" : tabs()}
     <main class="body" id="body" tabindex="0" aria-label="${state.screen === "requests" ? "Asks" : state.screen === "settings" ? "Settings" : "Accounts"}">${main}</main>
-    <div class="foot ${s.footer || ""}"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis" data-testid="footer">${s.footer_text || ""}</span></div>
+    <div class="foot ${s.footer || ""}"><span class="dot" aria-hidden="true"></span><p class="u-ellipsis" data-testid="footer">${s.footer_text || ""}</p></div>
     ${sheet()}
     ${state.toast ? html`<div class="toast" role="status">${icon("circle-check")}${state.toast}</div>` : ""}
   </div>`;
@@ -650,10 +664,9 @@ async function applyStatus(s) {
   state.status = s;
   if (s.signin_link && s.signin_link !== was?.signin_link && state.sheet?.type !== "finish") state.sheet = null;
   // The stored session came back after start (desktop-keep-login): leave the Sign in step it was waiting on.
-  const resumed = s.signed_in && !was?.signed_in && state.screen === "setup" && state.signin !== "waiting";
+  const resumed = !s.setup && s.signed_in && !was?.signed_in && state.screen === "setup" && state.signin !== "waiting";
   if (s.setup && state.screen !== "setup") { state.screen = "setup"; state.step = s.pending_link || !s.server ? 0 : was ? 1 : 0; }
-  else if (resumed && !s.setup) { state.screen = "accounts"; state.step = 0; render(); return load(); }
-  else if (resumed && state.step <= 1) state.step = 2;
+  else if (resumed) { state.screen = "accounts"; state.step = 0; render(); return load(); }
   render();
 }
 
@@ -720,7 +733,7 @@ async function linkAnswer(yes, account) {
   }
   if (r?.signin) {
     if (signedIn()) return finish({ address: r.signin, fresh: true });
-    state.step = 1; return;
+    state.step = 1; return actions.signin(); // Connect was the confirmation: no second click
   }
   if (r?.signin === undefined && r?.ok) { state.sheet = null; state.screen = "accounts"; state.step = 0; await load(); }
 }
@@ -736,23 +749,25 @@ const actions = {
       const address = document.getElementById("server-addr")?.value || "";
       try { await call("check_server", { address }); } catch (e) { state.setupError = String(e?.message || e); return; }
     }
-    if (state.step === 2 && n === 3) { try { await api("PUT", "/api/app/me/notifications", state.prefs); } catch { /* kept locally; Settings retries */ } }
-    if (n > 3) { await call("finish_setup"); state.screen = "accounts"; state.step = 0; await load(); return "Setup done. KeyConnect is in the menu bar."; }
     state.step = n;
   },
   // Sign-in from the wizard or the signed-out screen; `state.other` is the "Other server" field there.
   signin: async (args) => {
     state.signin = "waiting"; state.setupError = ""; render();
+    const first = !state.status?.onboarded;
     const other = state.other?.other ? { address: state.other.value, fresh: true } : {};
     try {
       await call("sign_in", { fresh: false, ...other, ...(args || {}) });
       if (state.signin !== "waiting") return;
       state.signin = "idle"; state.signinAccount = null; state.other = null;
-      if (state.status?.onboarded) { state.screen = "accounts"; state.step = 0; return load(); }
-      state.step = 2; await load();
+      state.screen = "accounts"; state.step = 0; await load();
+      if (first) return "Setup done. KeyConnect is in the menu bar.";
     }
     catch (e) { if (state.signin === "waiting") { state.signin = "idle"; state.signinAccount = null; state.setupError = String(e?.message || e); } }
   },
+  "signin-first": () => actions.signin({ address: suggested() }),
+  "other-first": () => { state.setupError = ""; state.addr = ""; focusSearch("server-addr"); },
+  "first-back": () => { state.setupError = ""; state.addr = undefined; },
   "signin-cancel": async () => { state.signin = "idle"; state.signinAccount = null; await call("sign_in_cancel"); },
   "other-server": () => {
     state.setupError = "";
@@ -886,7 +901,6 @@ const actions = {
     return `Told ${first(r.asker.name)} no, nicely`;
   },
   theme: (t) => { state.theme = t; localStorage.setItem("kc-app-theme-pref", t); call("set_theme", { theme: t }); },
-  pref: (k) => { state.prefs[k] = !state.prefs[k]; },
   "pref-save": async (k) => { state.prefs[k] = !state.prefs[k]; try { state.prefs = await api("PUT", "/api/app/me/notifications", state.prefs); } catch (e) { state.prefs[k] = !state.prefs[k]; return errMsg(e); } },
   autostart: async () => { const on = !state.status.autostart; await call("set_autostart", { on }); state.status = { ...state.status, autostart: on }; },
   page: (p) => { call("open_page", { page: p }); },
@@ -1048,5 +1062,5 @@ Promise.all(["icons", "providers"].map((f) => fetch(`vendor/${f}.svg`).then((r) 
   if (s.theme && s.theme !== "system" && !localStorage.getItem("kc-app-theme-pref")) state.theme = s.theme;
   state.status = s;
   placed(s.placed);
-  if (s.setup) { state.screen = "setup"; state.step = s.signed_in ? 2 : s.server && !s.pending_link ? 1 : 0; render(); } else await load();
+  if (s.setup) { state.screen = "setup"; state.step = s.server && !s.pending_link ? 1 : 0; render(); } else await load();
 });

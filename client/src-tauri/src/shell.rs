@@ -63,6 +63,8 @@ struct Shared {
     /// One connection (and so one `Tokens`) per account resumed or signed in during this run (design.md decision 2):
     /// screens, notification actions and switches all reuse it.
     pool: HashMap<String, Conn>,
+    /// Server named by the installer's file (`origin`), offered while the app knows no server; memory only.
+    suggested: Option<String>,
     /// Server chosen for the next sign-in (wizard Server step, a link) before any account exists for it; memory only.
     target: Option<String>,
     /// A link's account whose sign-in ended: the next plain sign-in fills that row.
@@ -136,11 +138,13 @@ fn rows(s: &Shared, server: Option<&str>) -> Vec<AccountRow> {
 #[derive(Serialize)]
 struct Status {
     setup: bool,
-    /// A session is connected (the wizard then continues after its Sign in step).
+    /// A session is connected.
     signed_in: bool,
-    /// The wizard reached Done on this computer once: a sign-in needs no setup steps (keep-server-on-sign-in).
+    /// Someone signed in on this computer once: a sign-in needs no setup steps (keep-server-on-sign-in).
     onboarded: bool,
     server: Option<String>,
+    /// Address from the installer's name, only while no server is known (easy-first-sign-in).
+    suggested: Option<String>,
     host: String,
     footer: Footer,
     footer_text: String,
@@ -162,6 +166,10 @@ struct Status {
 /// Server the sign-in screens show: the one chosen for the next sign-in, else the active (else last used) one.
 fn shown_server(s: &Shared) -> Option<String> {
     s.target.clone().or_else(|| s.settings.server.clone())
+}
+
+fn knows_server(s: &Shared) -> bool {
+    shown_server(s).is_some() || !s.settings.accounts.is_empty()
 }
 
 fn status_of(app: &AppHandle, s: &Shared) -> Status {
@@ -201,6 +209,7 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
         signed_in: s.conn.is_some(),
         onboarded: s.settings.onboarded,
         server: shown_server(s),
+        suggested: s.suggested.clone().filter(|_| !knows_server(s)),
         footer_text: events::footer_text(footer, &host),
         host,
         footer,
@@ -367,6 +376,11 @@ static NSPOPOVER: AtomicBool = AtomicBool::new(false);
 /// Linux start-up decision (GNOME panel, X11 backend), made before GTK starts.
 static LINUX_LOOK: OnceLock<placement::LinuxLook> = OnceLock::new();
 
+/// Where the GNOME panel was placed last: the window manager places a window anew each time it is shown (issue #4), so
+/// `front` moves it back there.
+#[cfg(not(target_os = "macos"))]
+static GNOME_SPOT: std::sync::Mutex<Option<(f64, f64)>> = std::sync::Mutex::new(None);
+
 fn gnome() -> bool {
     LINUX_LOOK.get().is_some_and(|l| l.gnome)
 }
@@ -388,7 +402,7 @@ fn base_look() -> Placed {
 }
 
 /// Windows: flyout at the tray icon (positioner `TrayCenter`; bottom right before the first tray click), kept off
-/// the taskbar. GNOME: positioner `TopRight`, under the top bar. Other Linux desktops, or GNOME on Wayland without
+/// the taskbar. GNOME: `placement::gnome_spot`, under the top bar. Other Linux desktops, or GNOME on Wayland without
 /// XWayland: centred.
 #[cfg(not(target_os = "macos"))]
 fn place(w: &WebviewWindow, from_tray: bool) {
@@ -400,8 +414,15 @@ fn place(w: &WebviewWindow, from_tray: bool) {
         placement::WIN_GAP
     } else if gnome() && LINUX_LOOK.get().is_some_and(|l| l.can_position) {
         // Opened from the tray menu: under the tray icon (the pointer is on its menu). Any other open (a link, a
-        // second start) or no usable pointer: top right of the window's monitor.
-        if let (Ok(s), Ok(ms)) = (w.outer_size(), w.available_monitors()) {
+        // second start, the first run) or no usable pointer: top right of the primary monitor.
+        // The size comes from the window's config: GTK reports a wrong one until the window was shown once (issue #4).
+        let config = w.app_handle().config().app.windows.first();
+        if let (Some(c), Ok(scale), Ok(mut ms)) = (config, w.scale_factor(), w.available_monitors())
+        {
+            let size = (c.width * scale, c.height * scale);
+            if let Ok(Some(p)) = w.primary_monitor() {
+                ms.sort_by_key(|m| m.position() != p.position());
+            }
             let area = |a: &tauri::PhysicalRect<i32, u32>| {
                 placement::Rect::new(
                     a.position.x as f64,
@@ -423,15 +444,12 @@ fn place(w: &WebviewWindow, from_tray: bool) {
                 })
                 .collect();
             let pointer = w.cursor_position().ok().map(|c| (c.x, c.y));
-            if let Some((x, y)) =
-                placement::gnome_spot(from_tray, pointer, &mons, (s.width as f64, s.height as f64))
-            {
-                let _ = w.set_position(PhysicalPosition::new(x, y));
-                return;
+            if let Some((x, y)) = placement::gnome_spot(from_tray, pointer, &mons, size) {
+                let _ = w.set_position(PhysicalPosition::new(x, y)); // the view's transparent padding is the margin
+                *GNOME_SPOT.lock().unwrap_or_else(|e| e.into_inner()) = Some((x, y));
             }
         }
-        let _ = w.move_window(Position::TopRight);
-        0.0 // the view's transparent padding is the margin
+        return;
     } else {
         let _ = w.center();
         return;
@@ -483,6 +501,10 @@ fn front(app: &AppHandle) {
     }
     if let Some(w) = popover(app) {
         let _ = w.show();
+        #[cfg(not(target_os = "macos"))]
+        if let Some((x, y)) = *GNOME_SPOT.lock().unwrap_or_else(|e| e.into_inner()) {
+            let _ = w.set_position(PhysicalPosition::new(x, y));
+        }
         let _ = w.set_focus();
     }
 }
@@ -915,6 +937,8 @@ async fn attach(app: &AppHandle, mut conn: Conn) {
         }
         s.pool.insert(account.clone(), conn.clone());
         s.conn = Some(conn);
+        s.settings.signed_in();
+        save(&s);
         s.footer = Some(Footer::Reconnecting);
         s.waiting = 0;
         s.settings
@@ -1699,7 +1723,6 @@ async fn sign_in(
             now(),
             &mut id_once,
         );
-        s.settings.signed_in();
         save(&s);
         up
     };
@@ -1815,17 +1838,6 @@ async fn sign_in_cancel(shell: State<'_, Shell>) -> Result<(), ()> {
     if let Some(t) = shell.lock().await.signin_task.take() {
         t.abort();
     }
-    Ok(())
-}
-
-#[tauri::command]
-async fn finish_setup(app: AppHandle, shell: State<'_, Shell>) -> Result<(), ()> {
-    {
-        let mut s = shell.lock().await;
-        s.settings.finished_setup();
-        save(&s);
-    }
-    push_status(&app).await;
     Ok(())
 }
 
@@ -2206,6 +2218,24 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
     });
 }
 
+/// First start: the server named by the installer. Shown only; nothing is contacted before the user's click.
+async fn suggest(app: &AppHandle) {
+    let shell = app.state::<Shell>().inner().clone();
+    if knows_server(&*shell.lock().await) {
+        return;
+    }
+    // Linux desktops without XDG user folders still download to ~/Downloads.
+    let path = app.path();
+    let downloads = path
+        .download_dir()
+        .or_else(|_| path.home_dir().map(|h| h.join("Downloads")))
+        .ok();
+    let find = tauri::async_runtime::spawn_blocking(move || crate::origin::find(downloads));
+    if let Ok(Ok(found)) = tokio::time::timeout(Duration::from_secs(5), find).await {
+        shell.lock().await.suggested = found;
+    }
+}
+
 /* ---------- app ---------- */
 
 /// Tray icon: the KeyConnect key (`assets/brand/generate.sh`); macOS a template image the menu bar tints.
@@ -2269,7 +2299,6 @@ pub fn run() {
             sign_in,
             sign_in_cancel,
             local_server,
-            finish_setup,
             rerun_setup,
             sign_out,
             switch_account,
@@ -2390,6 +2419,7 @@ pub fn run() {
             let h = handle.clone();
             tauri::async_runtime::spawn(async move {
                 resume(&h).await;
+                suggest(&h).await;
                 STARTED.store(true, Ordering::SeqCst);
                 push_status(&h).await;
                 let shell = h.state::<Shell>().inner().clone();

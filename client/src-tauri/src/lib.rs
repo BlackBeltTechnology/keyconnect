@@ -12,6 +12,7 @@ pub mod login;
 pub mod loopback;
 pub mod notify;
 pub mod oidc;
+pub mod origin;
 pub mod placement;
 pub mod session;
 pub mod settings;
