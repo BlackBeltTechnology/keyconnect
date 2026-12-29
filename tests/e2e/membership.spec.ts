@@ -1,15 +1,13 @@
-// keyconnect-owns-membership 5.0 (L3 on the slot stack): sign-up with email verification (mail catcher), the first
-// admin from KEYCONNECT_FIRST_ADMIN_EMAIL (the test example sets admin@example.com), "You need an invite to join
-// KeyConnect" for anyone else, and "Your access is suspended". The plugin's "Welcome to KeyConnect" page belongs to
-// group-admins-and-admin-plugin; here the first admin is checked through the web client (All groups, is_admin).
+// L3 on the slot stack, which has no mail server (group-admins-and-admin-plugin D5): the first admin through the
+// server command `jobs admin-password`, a new person through a one-person invite link (sign up, then in the group with
+// no confirmation mail), "You need an invite to join KeyConnect" for anyone else, and "Your access is suspended".
 import { expect, test, type Page } from "@playwright/test";
 import { admin } from "./keycloak-admin";
 import { resetRateLimits, skipPasskeyOffer } from "./fixtures";
-import { clearAdmins, membership } from "./membership";
+import { adminPassword, clearAdmins, membership } from "./membership";
 
-const MAIL = `http://127.0.0.1:${process.env.KC_PORT_MAIL ?? "18025"}`;
 const PASSWORD = "Membership-e2e-pass-1";
-const FIRST_ADMIN = "admin@example.com";
+const FIRST_ADMIN = "admin@example.com"; // KEYCONNECT_FIRST_ADMIN_EMAIL of the test example
 
 test.describe.configure({ mode: "serial" });
 // one theme project only: the first-admin reset and the fixed email are stack state shared by every project
@@ -21,62 +19,91 @@ async function dropAccount(email: string) {
   for (const u of found) await api("DELETE", `/keyconnect/users/${u.id}`);
 }
 
-async function verifyLink(email: string): Promise<string> {
-  for (let i = 0; i < 30; i++) {
-    const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
-    const msg = list.messages?.[0];
-    if (msg) {
-      const full = await (await fetch(`${MAIL}/api/v1/message/${msg.ID}`)).json();
-      const m = /https?:\/\/[^\s"<>]+login-actions\/action-token[^\s"<>]+/.exec(full.Text ?? full.HTML ?? "");
-      if (m) return m[0].replace(/&amp;/g, "&");
-    }
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-  throw new Error(`no verification mail for ${email}`);
-}
-
-async function signUp(page: Page, email: string, username: string) {
-  await resetRateLimits();
-  await fetch(`${MAIL}/api/v1/messages`, { method: "DELETE" });
-  await page.goto("/metrics");
-  await page.locator("#kc-registration a").click();
+async function fillSignUp(page: Page, email: string, username: string, first = "Lea") {
   await page.locator("#email").fill(email);
   await page.locator("#username").fill(username);
-  await page.locator("#firstName").fill("Lea");
+  await page.locator("#firstName").fill(first);
   await page.locator("#lastName").fill("Park");
   await page.locator("#password").fill(PASSWORD);
   await page.locator("#password-confirm").fill(PASSWORD);
   await page.locator("#kc-register").click();
-  await expect(page.locator("body")).toContainText(/verify your email|Verify email/i);
-  await page.goto(await verifyLink(email));
-  // after the verification Keycloak may still ask for the new account's password, a password confirmation (the
-  // browser flow's step) and offer a passkey; the app is reached after them
-  for (let i = 0; i < 5 && new URL(page.url()).pathname.startsWith("/auth/"); i++) {
+  await intoTheApp(page);
+}
+
+/** Past Keycloak's own steps (a new password after a temporary one, the name of a new admin, the passkey offer). */
+async function intoTheApp(page: Page) {
+  for (let i = 0; i < 20 && new URL(page.url()).pathname.startsWith("/auth/"); i++) {
     if (await page.locator("#password-new").isVisible().catch(() => false)) {
       await page.locator("#password-new").fill(PASSWORD);
       await page.locator("#password-confirm").fill(PASSWORD);
       await page.locator("#kc-update-password").click();
-    } else if (await page.locator("#kc-login").isVisible().catch(() => false)) {
-      await page.locator("#password").fill(PASSWORD);
-      await page.locator("#kc-login").click();
+    } else if (await page.locator("#lastName").isVisible().catch(() => false)) { // the first admin's own name
+      await page.locator("#firstName").fill("Alice");
+      await page.locator("#lastName").fill("Stone");
+      await page.locator("#kc-page-title ~ * button[type=submit], form button[type=submit], form input[type=submit]").first().click();
     } else if (await page.locator("#cancelWebAuthnAIA").isVisible().catch(() => false)) {
       await skipPasskeyOffer(page);
-    } else {
-      await page.waitForTimeout(500);
-    }
+    } else await page.waitForTimeout(500);
     await page.waitForLoadState("load");
   }
+}
+
+async function signUp(page: Page, email: string, username: string) {
+  await resetRateLimits();
+  await page.goto("/metrics");
+  await page.locator("#kc-registration a").click();
+  await fillSignUp(page, email, username);
   await page.waitForURL((u) => u.pathname.startsWith("/metrics") || u.pathname === "/", { timeout: 30_000 });
 }
 
-test("the first verified sign-up with KEYCONNECT_FIRST_ADMIN_EMAIL becomes realm admin", async ({ page }) => {
+test("the first realm admin: a stranger with the same email gets nothing; the server command does it", async ({ page, browser }) => {
+  test.setTimeout(120_000);
   await dropAccount(FIRST_ADMIN);
   clearAdmins(); // a fresh install: no active admin
-  await signUp(page, FIRST_ADMIN, `first-${Date.now()}`);
-  const me = await (await page.request.get("/api/web/me")).json();
-  expect(me.is_admin).toBe(true);
+  const stranger = await (await browser.newContext()).newPage();
+  await signUp(stranger, FIRST_ADMIN, `stranger-${Date.now()}`);
+  expect((await (await stranger.request.get("/api/web/me")).json()).is_admin).toBe(false);
+  expect(() => adminPassword()).toThrow(/--replace/);
+  const temporary = adminPassword("--replace");
+  await resetRateLimits();
   await page.goto("/metrics");
-  await expect(page.locator('[data-action="metrics-scope"]').filter({ hasText: "All groups" })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("Forgot password");
+  await page.locator("#username").fill(FIRST_ADMIN);
+  await page.locator("#password").fill(temporary);
+  await page.locator("#kc-login").click();
+  await intoTheApp(page);
+  await page.waitForURL((u) => u.pathname.startsWith("/metrics"), { timeout: 30_000 });
+  expect((await (await page.request.get("/api/web/me")).json()).is_admin).toBe(true);
+});
+
+test("Invite person: open the link, create an account, in the group; the link is used up", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const group = `invited-${Date.now().toString(36)}`;
+  const id = membership("group-ensure", group).group as string;
+  // the group admin, made like the others here
+  const ana = await (await browser.newContext()).newPage();
+  await signUp(ana, `ana-${Date.now()}@example.com`, `ana-${Date.now()}`);
+  const { user_id } = await (await ana.request.get("/api/web/me")).json();
+  membership("home", user_id, id);
+  membership("grant", user_id, "keyconnect-group-admin");
+  await ana.goto("/group/members");
+  await ana.locator('[data-action="ga-invite"]').click();
+  const link = new URL(await ana.getByRole("dialog").locator("code").innerText()).pathname;
+
+  await resetRateLimits();
+  await page.goto(link);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await fillSignUp(page, `newbie-${Date.now()}@example.com`, `newbie-${Date.now()}`, "Nora");
+  await page.waitForURL((u) => u.pathname.startsWith("/metrics"), { timeout: 30_000 });
+  const me = await (await page.request.get("/api/web/me")).json();
+  expect(me.group.name).toBe(group);
+
+  await ana.reload();
+  await expect(ana.locator("tbody tr", { hasText: "One person" })).toContainText("Nora Park");
+  await expect(ana.locator("tbody tr", { hasText: "newbie-" })).toContainText("(not confirmed)");
+  const late = await (await browser.newContext()).newPage();
+  await late.goto(link);
+  await expect(late.getByText("This invite link is invalid or has expired")).toBeVisible();
 });
 
 test("anyone else signing up sees You need an invite to join KeyConnect", async ({ page }) => {
@@ -93,6 +120,9 @@ test("a suspended person sees Your access is suspended", async ({ page }) => {
   await signUp(page, email, `leaver-${Date.now()}`);
   const me = await (await page.request.get("/api/web/me")).json();
   membership("suspend", me.user_id as string);
-  await page.goto("/metrics");
+  await page.goto("/metrics"); // the session has ended: signing in again says why
+  await page.locator("#password").fill(PASSWORD);
+  await page.locator("#kc-login").click();
+  await intoTheApp(page);
   await expect(page.getByText("Your access is suspended")).toBeVisible();
 });

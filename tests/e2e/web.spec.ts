@@ -5,7 +5,7 @@ import { mockApi, PAGES } from "./web-api";
 import type { Page } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 
-const KPI_MOCK_NUMBERS = ["1,906", "214.60", "41.8"];
+const KPI_MOCK_NUMBERS = ["1,906", "214.60", "41.8", "Cached input", "Whose tokens"]; // the last two: what Usage shows
 
 // The keyconnect realm's own web client starts the login (PKCE, fixed challenge; the code is never redeemed).
 const loginUrl = (base: string) =>
@@ -145,7 +145,7 @@ test.describe("signed in", () => {
       seen.push(await page.locator("nav.sidebar a.nav-link").allInnerTexts());
       await expect(page.locator(".sidebar-foot")).toContainText(me.is_admin ? "Administrator" : "Member");
     }
-    expect(seen[0]).toHaveLength(8);
+    expect(seen[0]).toHaveLength(6); // API access, Desktop app; Usage, Performance, Accounts, People
     expect(seen[1]).toEqual([...seen[0], "LiteLLM admin"]);
     expect(seen[2]).toEqual(seen[1]);
     await expect(page.locator("a.nav-link", { hasText: "LiteLLM admin" })).toHaveAttribute("target", "_blank");
@@ -208,7 +208,7 @@ test.describe("signed in", () => {
     await mockApi(page);
     await page.goto("/api-access");
     await page.getByRole("button", { name: "New key" }).click();
-    await page.getByLabel("Name").fill("build-server");
+    await page.getByLabel("Name", { exact: true }).fill("build-server");
     await page.getByRole("button", { name: "Create key" }).click();
     const dialog = page.getByRole("dialog", { name: "Key created" });
     await expect(dialog).toContainText("sk-kc-N3w9xTqL2vR8mZ4pB7cY1dF6");
@@ -243,9 +243,9 @@ test.describe("signed in", () => {
 
   test("E430 empty range: Show last 30 days, empty again, no request loop", async ({ page }) => {
     let calls = 0;
-    await mockApi(page, { overview: (q: Record<string, string>) => { calls++; return { status: 200, body: { meta: { scope: q.scope, range: q.range, bucket_s: 60, start: "", end: "", no_group: false },
-      requests: 0, success_rate: null, total_tokens: 0, cache_share: null, cost_usd: 0, cost_change_pct: null, ttft_p50_ms: null, ttft_p95_ms: null,
-      requests_over_time: [], cost_over_time: [], top_models: [], top_people: null } }; } });
+    const nothing = { requests: 0, input: 0, output: 0, cache_read: 0, cost: 0 };
+    await mockApi(page, { usage: (q: Record<string, string>) => { calls++; return { status: 200, body: { meta: { scope: q.scope, range: q.range, bucket_s: 60, start: "", end: "", no_group: false },
+      totals: { ...nothing, ttft_p50_ms: null, success_rate: null }, previous: { ...nothing, ttft_p50_ms: null }, sources: Object.fromEntries(["own", "gift", "spare"].map((k) => [k, { requests: 0, input: 0, output: 0, cache_read: 0, cost: 0 }])), hours: null, series: {}, models: [] } }; } });
     await page.goto("/metrics");
     await page.getByRole("button", { name: "1h", exact: true }).click();
     await expect(page.getByText("No requests in this time range")).toBeVisible();
@@ -255,47 +255,51 @@ test.describe("signed in", () => {
     await expect(page.getByText("No requests in this time range")).toBeVisible();
     await expect(page.locator("[role=alert]")).toHaveCount(0);
     await page.waitForTimeout(500);
-    expect(calls).toBe(3);
+    const settled = calls;
+    await page.waitForTimeout(500);
+    expect(calls).toBe(settled);
   });
 
   test("X403 KPI 500 shows the error state with retry; after restore the panels show data", async ({ page }) => {
     let fail = true;
-    await mockApi(page, { cost: () => (fail ? { status: 500, body: { error: { type: "keyconnect_internal" } } } : undefined) });
-    await page.goto("/metrics/cost");
-    await expect(page.getByText("Could not load this view")).toBeVisible();
+    await mockApi(page, { usage: () => (fail ? { status: 500, body: { error: { type: "keyconnect_internal" } } } : undefined) });
+    await page.goto("/metrics");
+    await expect(page.getByText("Could not load")).toBeVisible();
     await expectAccessible(page);
     fail = false;
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByText("Cost by provider")).toBeVisible();
+    await expect(page.locator(".stat-label", { hasText: "Cached input" })).toBeVisible();
   });
 
   test("F402 tab clicks change the real path and Back walks them", async ({ page }) => {
     await mockApi(page);
     await page.goto("/metrics");
-    await page.getByRole("link", { name: "Cost and tokens" }).click();
-    await expect(page).toHaveURL(/\/metrics\/cost$/);
-    await expect(page.locator("main h1")).toHaveText("Cost and tokens");
+    await page.getByRole("link", { name: "Performance" }).click();
+    await expect(page).toHaveURL(/\/metrics\/performance$/);
+    await expect(page.locator("main h1")).toHaveText("Performance");
     await page.getByRole("link", { name: "People" }).click();
     await expect(page).toHaveURL(/\/metrics\/people$/);
     await page.goBack();
-    await expect(page).toHaveURL(/\/metrics\/cost$/);
-    await expect(page.locator("main h1")).toHaveText("Cost and tokens");
+    await expect(page).toHaveURL(/\/metrics\/performance$/);
+    await expect(page.locator("main h1")).toHaveText("Performance");
     await page.goBack();
     await expect(page).toHaveURL(/\/metrics$/);
-    await expect(page.locator("main h1")).toHaveText("Overview");
+    await expect(page.locator("main h1")).toHaveText("Usage");
     expect(page.url()).not.toContain("#");
   });
 
   test("F405 a late 30d answer does not overwrite 24h", async ({ page }) => {
     test.slow();
-    await mockApi(page, { overview: (q: Record<string, string>) => (q.range === "30d" ? new Promise((r) => setTimeout(() => r(undefined), 3000)) : undefined) });
+    await mockApi(page, { usage: (q: Record<string, string>) => (q.range === "30d" ? new Promise((r) => setTimeout(() => r(undefined), 3000)) : undefined) });
     await page.goto("/metrics");
-    await expect(page.locator(".skeleton")).toHaveCount(0);
+    const requests = page.locator("button", { has: page.locator(".stat-label", { hasText: /^Requests$/ }) }).locator(".stat-value");
+    await expect(requests).toHaveText(/\d/);
+    const before = await requests.textContent();
     await page.getByRole("button", { name: "30d", exact: true }).click();
     await page.getByRole("button", { name: "24h", exact: true }).click();
     await page.waitForTimeout(3500);
     await expect(page.getByRole("button", { name: "24h", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByText("Last 24h")).toBeVisible();
+    await expect(requests).toHaveText(before!);
   });
 
   test("F406 theme button cycles and the choice survives reload; Light ignores an OS switch", async ({ page }) => {

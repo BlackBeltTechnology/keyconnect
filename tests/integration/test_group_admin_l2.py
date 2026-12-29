@@ -1,16 +1,14 @@
-"""L2 (change group-admins-and-admin-plugin, tasks 4.3 and 8.1, stream F): group-admin invites and invite links through
-the real stack (Caddy, Keycloak sign-in, both keyconnect-api replicas, Postgres, mailpit).
+"""L2 (change group-admins-and-admin-plugin, tasks 4.3 and 8.1, stream F): invite links through
+the real stack (Caddy, Keycloak sign-in, both keyconnect-api replicas, Postgres).
 
-- 4.3 "Home group set before joining": an ask-only invite accepted keeps the home group; the person's routes answer.
-- 4.3 "User in no group": accepting makes the inviting group the home group.
-- 4.3 "Link used with another email": a personal join link opened by someone signed in with another email joins nobody.
+- 4.3 "Home group set before joining": a link keeps the home group of someone who has one; their routes answer.
+- 4.3 "User in no group": the link makes the inviting group the home group; it works once and names who used it.
 - 8.1 race over two replicas: two people accept the last slot of a one-use link at once, one on each keyconnect-api
   replica; exactly one joins.
 """
 
 import concurrent.futures
 import os
-import re
 import uuid
 
 import httpx
@@ -22,7 +20,6 @@ API = {
     "a": f"http://127.0.0.1:{os.environ.get('KC_PORT_API', '18000')}",
     "b": f"http://127.0.0.1:{os.environ.get('KC_PORT_API_B', '18001')}",
 }
-MAIL = f"http://127.0.0.1:{os.environ.get('KC_PORT_MAIL', '18025')}"
 
 
 def _person(admin, gid: str | None, first: str) -> dict:  # noqa: F811
@@ -70,54 +67,35 @@ def ana(admin, groups):  # noqa: F811
     return p
 
 
+def _one_person_link(ana) -> str:
+    r = _write(ana, "POST", "/api/web/invite-links", json={"lifetime": "7d", "max_uses": 1})
+    assert r.status_code == 201, r.text
+    return r.json()["url"].rsplit("/", 1)[1]
+
+
 def test_home_group_set_before_joining(admin, groups, ana):  # noqa: F811
     ben = _person(admin, groups["platform"], "Ben")
-    r = _write(ana, "POST", "/api/web/group/invites", json={"email": ben["email"]})
-    assert r.status_code == 201, r.text
-    cards = ben["browser"].get("/api/web/invites").json()
-    card = next(c for c in cards if c["group"]["id"] == groups["design"])
-    j = _write(ben, "POST", f"/api/web/invites/{card['id']}/accept")
+    j = _write(ben, "POST", f"/api/web/invite-links/{_one_person_link(ana)}/accept")
     assert j.status_code == 200 and j.json()["membership"] == "ask_only", j.text
     rec = members.show(ben["uid"])
     assert rec["home_group"] == groups["platform"] and groups["design"] in rec["ask_groups"]
-    for path in ("/api/web/me", "/api/web/accounts", "/api/web/keys", "/api/web/invites"):
+    for path in ("/api/web/me", "/api/web/accounts", "/api/web/keys"):
         assert ben["browser"].get(path).status_code == 200, path  # his routes never answer 403
 
 
 def test_user_in_no_group(admin, groups, ana):  # noqa: F811
-    """A person without a home group is invited by email ("Add person" offers no ask-only invite for them); accepting
-    the personal link makes the inviting group their home group."""
+    """ "Invite person": the link makes the group the home group of someone new, once, and the list names them."""
     lone = _person(admin, None, "Lea")
     assert members.show(lone["uid"]).get("home_group") is None
-    look = _write(ana, "POST", "/api/web/group/lookup", json={"email": lone["email"]})
-    assert look.status_code == 200 and look.json()["kind"] == "new", look.text
-    r = _write(ana, "POST", "/api/web/group/people", json={"email": lone["email"]})
-    assert r.status_code == 201, r.text
-    token = (r.json()["join_url"] or _mailed_link(lone["email"])).rsplit("/", 1)[1]
-    assert lone["browser"].get(f"/api/web/invite-links/{token}").json()["email_matches"] is True
+    token = _one_person_link(ana)
+    assert lone["browser"].get(f"/api/web/invite-links/{token}").json()["has_home"] is False
     j = _write(lone, "POST", f"/api/web/invite-links/{token}/accept")
     assert j.status_code == 200, j.text
     assert members.show(lone["uid"])["home_group"] == groups["design"]
-
-
-def _mailed_link(to: str) -> str:
-    msgs = httpx.get(f"{MAIL}/api/v1/search", params={"query": f"to:{to}"}).json()["messages"]
-    assert msgs, f"no mail to {to}"
-    body = httpx.get(f"{MAIL}/api/v1/message/{msgs[0]['ID']}").json()["Text"]
-    return re.search(r"https?://\S+/join/\S+", body).group(0).rstrip(".")
-
-
-def test_link_used_with_another_email(admin, groups, ana):  # noqa: F811
-    lea_email = f"lea-{uuid.uuid4().hex[:6]}@example.com"
-    r = _write(ana, "POST", "/api/web/group/people", json={"email": lea_email})
-    assert r.status_code == 201, r.text
-    token = (r.json()["join_url"] or _mailed_link(lea_email)).rsplit("/", 1)[1]
-    mallory = _person(admin, None, "Mallory")
-    info = mallory["browser"].get(f"/api/web/invite-links/{token}").json()
-    assert info["kind"] == "personal" and info["email_matches"] is False
-    j = _write(mallory, "POST", f"/api/web/invite-links/{token}/accept")
-    assert j.status_code in (403, 409) and "another email" in j.json()["error"]["message"], j.text
-    assert members.show(mallory["uid"]).get("home_group") is None
+    row = ana["browser"].get("/api/web/invite-links").json()["links"][0]
+    assert row["status"] == "used_up" and row["used_by"].startswith("Lea")
+    late = _person(admin, None, "Mallory")
+    assert _write(late, "POST", f"/api/web/invite-links/{token}/accept").status_code == 404
 
 
 def test_last_slot_race_over_two_replicas(admin, groups, ana):  # noqa: F811

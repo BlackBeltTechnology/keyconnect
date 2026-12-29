@@ -163,8 +163,7 @@ test("passwords go only to Keycloak under /auth during sign-in and password rese
   await page.getByLabel("New Password").fill(CANARY);
   await page.getByLabel("Confirm password").fill(CANARY);
   await page.getByRole("button", { name: "Save password" }).click();
-  await skipPasskeyOffer(page);
-  await page.waitForURL(inWebClient);
+  await page.waitForURL(inWebClient); // the very first sign-in: no passkey offer yet
   const again = await (await browser.newContext()).newPage();
   again.context().on("request", (r) => seen.push(r));
   await resetRateLimits();

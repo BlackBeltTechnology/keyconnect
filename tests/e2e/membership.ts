@@ -15,6 +15,16 @@ export function membership(...args: string[]): Record<string, unknown> {
   return JSON.parse(out.trim().split("\n").pop() ?? "{}");
 }
 
+/** `jobs admin-password`: the temporary password it prints; throws with its message when it refuses. */
+export function adminPassword(...args: string[]): string {
+  const out = execFileSync(
+    `${ROOT}/ops/test-stack.sh`,
+    [SLOT, "exec", "-T", "keyconnect-api", "/venv/bin/python", "-m", "keyconnect_api.jobs", "admin-password", ...args],
+    { cwd: ROOT, encoding: "utf8", stdio: "pipe" },
+  );
+  return /temporary password: (\S+)/.exec(out)![1];
+}
+
 /** The person's record (as a first sign-in creates it: name, verified email), placed in `group` as home group. */
 export function place(userId: string, group?: string, name?: string, email?: string): void {
   membership("user", userId, ...(name ? ["--name", name] : []), ...(email ? ["--email", email] : []));

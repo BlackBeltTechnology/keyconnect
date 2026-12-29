@@ -110,8 +110,7 @@ test("every plugin page inside LiteLLM, Usage link, banner scroll, and AI Gatewa
   test.setTimeout(300_000);
   const admin = oneAdmin();
   const f = await openAdminSite(page, admin);
-  for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts"], ["people", "People"], ["keys", "Keys"],
-    ["requests", "Requests"], ["health", "Health"], ["audit", "Audit log"]]) {
+  for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts"], ["people", "People"], ["health", "Health"], ["audit", "Audit log"]]) {
     await f.locator(`[data-sidebar=sidebar] [data-action="tab"][data-value="${tab}"]`).click();
     await expect(f.locator("h1")).toHaveText(h1);
     await invariants(page, "iframe");

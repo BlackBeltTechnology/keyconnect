@@ -137,12 +137,15 @@ export function reviewIssueTests(open: Open) {
     for (const tab of ["pool", "models"]) {
       await open(page, tab);
       await expect(page.locator(TOGGLE).first()).toBeVisible();
-      await tag("#app *:not(.prov-head b):not([data-slot=provider-head] b)"); // a panel's own "needs attention" label changes when it opens
+      await tag("#app *:not(.prov-head b):not([data-slot=provider-head] b):not([data-slot=provider-head] [data-slot=badge], [data-slot=provider-head] [data-slot=badge] *)"); // a panel's own "needs attention" label changes when it opens
       await page.locator(TOGGLE).first().click();
       await expect(page.locator(TOGGLE).first()).toHaveAttribute("aria-expanded", "true");
       expect(await gone(), `${tab}, open a panel`).toEqual([]);
     }
     await open(page, "people");
+    await expect(page.locator("tbody tr").first()).toBeVisible();
+    // the first visit swaps each plain table once, when the table code has loaded (the mock has none to swap)
+    await expect(page.locator('[data-island^="table:"]:not(:has(> .island))')).toHaveCount(0);
     await tag("#app *");
     await person(page, "u-ana");
     expect(await gone(), "open a drawer").toEqual([]);

@@ -18,8 +18,12 @@ test.describe("plugin shell", () => {
     test.slow();
     await fakePlugin(page);
     await openPlugin(page);
-    for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts"], ["people", "People"], ["keys", "Keys"],
-      ["requests", "Requests"], ["health", "Health"], ["audit", "Audit log"]]) {
+    // the menu: no section headings, Keys are on People and Requests on Health
+    if (isPhone(page)) await page.getByRole("button", { name: "Open menu" }).click();
+    await expect(page.locator("[data-sidebar=sidebar] [data-action=tab]")).toHaveText([/Groups/, /People/, /Accounts/, /Models/, /Health/, /Audit log/]);
+    await expect(page.locator("[data-sidebar=group-label]")).toHaveCount(0);
+    if (isPhone(page)) { await page.keyboard.press("Escape"); await expect(page.locator("[data-slot=sidebar][data-mobile]")).toHaveCount(0); }
+    for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts"], ["people", "People"], ["health", "Health"], ["audit", "Audit log"]]) {
       await nav(page, tab);
       await expect(page.locator("h1")).toHaveText(h1);
       const menu = page.getByRole("button", { name: "Open menu" });
@@ -31,6 +35,36 @@ test.describe("plugin shell", () => {
     const usage = page.locator("a[data-usage]");
     await expect(usage).toHaveAttribute("href", "https://keyconnect.northwind.test/metrics?scope=all");
     await expect(usage).toHaveAttribute("target", "_blank");
+  });
+
+  test("the old addresses #keys and #requests open the page that holds them now", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page, "keys");
+    await expect(page.locator("h1")).toHaveText("People");
+    await expect(page.locator('.table-wrap[aria-label="Keys"]')).toBeVisible();
+    await openPlugin(page, "health");
+    await page.evaluate(() => { location.hash = "keys"; });
+    await expect(page.locator("h1")).toHaveText("People");
+    await page.evaluate(() => { location.hash = "requests"; });
+    await expect(page.locator("h1")).toHaveText("Health");
+    await expect(page.getByRole("heading", { name: "Requests in the last 7 days" })).toBeVisible();
+  });
+
+  test("Revoke on API keys still works while a filter is on, and the filter stays", async ({ page }) => {
+    const s = await fakePlugin(page);
+    await openPlugin(page, "people");
+    const keys = page.locator('[data-slot="data-table"]', { has: page.locator('[aria-label="Keys"]') });
+    if (isPhone(page)) await keys.getByRole("button", { name: "Filter", exact: true }).click();
+    else await keys.getByRole("button", { name: "Filter by Owner" }).click();
+    await page.getByLabel("Owner contains").fill("sofia");
+    await page.keyboard.press("Escape");
+    await expect(keys).toContainText("1 of 2 shown");
+    await keys.locator('[data-action="keyRevoke"]').click();
+    await dialogs(page).getByRole("button", { name: "Revoke key" }).click();
+    await expect(dialogs(page)).toHaveCount(0);
+    expect(s.keys.find((k: any) => k.id === "k-2")!.status).toBe("revoked");
+    await expect(keys).toContainText("0 of 1 shown");
+    await expect(keys.getByRole("button", { name: "Clear filters" })).toBeVisible();
   });
 
   // The shell always fills what shows of its window: after every resize, and inside LiteLLM's frame, which is taller than
@@ -182,14 +216,18 @@ test.describe("Groups", () => {
 
   test("the Unsaved changes bar never hides the content under it (375/768/1440)", async ({ page }) => {
     await fakePlugin(page);
-    await expectSavebarClear(page, () => openPlugin(page), () => page.locator(".chips .chip-toggle").last().click(),
-      ".chips", ".settings > section:last-child li");
+    await expectSavebarClear(page, () => openPlugin(page), async () => {
+      await page.locator('[data-action="grpMore"]').click();
+      await page.locator(".chips .chip-toggle").last().click();
+    }, ".chips", "#r-linkmax");
   });
 
   test("spare tokens switch: on by default, turning it off confirms that queues end with them (9.2)", async ({ page }) => {
     const s = await fakePlugin(page);
     await openPlugin(page);
-    const sw = page.getByRole("switch", { name: "Members can move the group's spare tokens in their queue" });
+    await expect(page.locator("#r-spareMovable")).toHaveCount(0); // under More rules
+    await page.locator('[data-action="grpMore"]').click();
+    const sw = page.getByRole("switch", { name: "Members may use shared tokens before their own" });
     await expect(sw).toBeChecked();
     await sw.uncheck();
     await expect(page.getByRole("region", { name: "Unsaved changes" })).toBeVisible();
@@ -208,6 +246,34 @@ test.describe("Groups", () => {
     await expect(page.getByRole("region", { name: "Unsaved changes" })).toHaveCount(0);
     await expect(sw).toBeChecked();
     expect(s.calls.at(-1)).toMatchObject({ path: "/groups/g-platform/rules", body: { rules: { spareMovable: true } } });
+  });
+
+  test("Members, Sharing limits and Invite links; the rest behind More rules", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page);
+    await expect(page.locator(".grp-page .set-title")).toHaveText(["Members", "Sharing limits", "Invite links"]);
+    await expect(page.getByLabel("Share of one account")).toBeVisible();
+    await expect(page.getByLabel("One gift")).toBeVisible();
+    await expect(page.locator(".chips")).toHaveCount(0);
+    const more = page.locator('[data-action="grpMore"]');
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await more.click();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(".chips")).toBeVisible();
+  });
+
+  test("More rules opens by itself when a sorting option in use is unticked", async ({ page }) => {
+    const s = story();
+    s.groups[0].rules.sortKeys = s.groups[0].rules.sortKeys.filter((k: string) => k !== "reset"); // the order in use starts with it
+    await fakePlugin(page, s);
+    await openPlugin(page);
+    const more = page.locator('[data-action="grpMore"]');
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("#sk-reset")).not.toBeChecked();
+    await expect(page.locator(".grp-page")).toContainText("Can't save");
+    await more.click(); // it cannot be closed while the order can't be saved
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await invariants(page);
   });
 
   test("Delete group is a red, borderless row action", async ({ page }) => {
@@ -302,7 +368,23 @@ test.describe("People drawer", () => {
     await openPlugin(page, "people");
     await page.locator('[data-action="personOpen"][data-id="u-ben"]').click();
     await page.getByRole("button", { name: "Set a temporary password" }).click();
-    await expect(page.locator(".drawer")).toContainText("Admins reset their own password with Forgot password?");
+    await expect(page.locator(".drawer")).toContainText("An admin's password is reset on the server");
+  });
+
+  test("lost device: Remove passkeys asks first, then says so in the drawer; no button for a realm admin", async ({ page }) => {
+    const s = await fakePlugin(page);
+    await openPlugin(page, "people");
+    await page.locator('[data-action="personOpen"][data-id="u-ben"]').click();
+    await expect(page.getByRole("button", { name: "Set a temporary password" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove passkeys" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.locator('[data-action="personOpen"][data-id="u-ana"]').click();
+    await page.getByRole("button", { name: "Remove passkeys" }).click();
+    await expect(page.locator(".modal")).toContainText("signed out in every browser and desktop app");
+    expect(s.calls.some((c: any) => c.path.endsWith("/remove-passkeys"))).toBe(false);
+    await page.locator(".modal").getByRole("button", { name: "Remove passkeys" }).click();
+    await expect(page.locator(".drawer")).toContainText("Passkeys removed.");
+    expect(s.calls.some((c: any) => c.method === "POST" && c.path === "/people/u-ana/remove-passkeys")).toBe(true);
   });
 });
 
@@ -373,7 +455,7 @@ test.describe("Accounts, Health, Models", () => {
     test.skip(test.info().project.name !== "desktop-light", "sweeps every width and theme itself");
     test.setTimeout(240_000);
     await fakePlugin(page);
-    const tabs = ["groups", "models", "pool", "people", "keys", "requests", "health", "audit"];
+    const tabs = ["groups", "models", "pool", "people", "health", "audit"];
     await expectPanelGaps(page, [
       ...tabs.map((t) => [t, () => openPlugin(page, t)] as [string, () => Promise<unknown>]),
       ["pool expanded", async () => { await openPlugin(page, "pool"); await page.getByRole("button", { name: "Expand all" }).click(); }],
@@ -599,7 +681,7 @@ test.describe("Shared providers (D30)", () => {
     expect(over, "a cell's content runs into the next").toBe(0);
     await expect(row.getByRole("button", { name: "Sign in again to Company ChatGPT" })).toBeVisible();
     await page.getByRole("button", { name: "Collapse all" }).click();
-    await expect(page.locator("main")).toContainText("Company ChatGPT signed out");
+    await expect(page.locator("[data-slot=provider-head] [data-slot=badge]").filter({ hasText: "1 signed out" }).first()).toBeVisible();
   });
 
   test("ten signed out at once: one notification, 'Show all' lists exactly those", async ({ page }) => {
@@ -620,18 +702,18 @@ test.describe("Shared providers (D30)", () => {
   test("the notification leaves by itself, the count stays; one that signs out later is told alone, the focus stays", async ({ page }) => {
     await page.clock.install();
     const s = await fakePlugin(page, signedOut(1));
-    await openPlugin(page, "people");
+    await openPlugin(page, "models");
     const notice = signedOutToast(page);
     await expect(notice).toContainText("Company ChatGPT is signed out");
     await page.clock.runFor(12_000);
     await expect(notice).toHaveCount(0);
     await expect(page.locator("[data-sidebar=menu-badge]")).toContainText("1");
-    await page.locator("#pp-q").focus();
+    await page.locator("#m-q").focus();
     s.accounts.push(sharedLogin("a-late", "Company Gemini", "gemini", true));
     await page.clock.runFor(50_000);
     await expect(notice).toHaveCount(1);
     await expect(notice).toContainText("Company Gemini is signed out");
-    await expect(page.locator("#pp-q")).toBeFocused();
+    await expect(page.locator("#m-q")).toBeFocused();
     await expect(page.locator("[data-sidebar=menu-badge]")).toContainText("2");
   });
 
@@ -763,7 +845,7 @@ test.describe("Models (D28)", () => {
     await fakePlugin(page);
     await page.setViewportSize({ width: 1440, height: 1000 });
     await openPlugin(page);
-    for (const tab of ["models", "pool", "people", "keys", "requests"]) {
+    for (const tab of ["models", "pool", "people", "health"]) {
       await nav(page, tab);
       if (tab === "pool") await page.getByRole("button", { name: "Expand all" }).click();
       await page.waitForTimeout(300);
@@ -950,41 +1032,28 @@ test.describe("searchable dropdowns", () => {
   const list = (page: Page) => page.locator("[data-slot=combobox-content]");
   const search = (page: Page) => list(page).getByRole("combobox");
 
-  test("200 members: the one to appoint is found by name or email, nobody is chosen beforehand", async ({ page }) => {
-    const s = story(), one = s.people.find((p: any) => p.home === "platform" && !p.roles?.length) ?? s.people[1];
+  test("200 members: each has their own role choice; choosing Group admin saves at once", async ({ page }) => {
+    const s = story(), one = s.people.find((p: any) => p.home === "g-platform" && !p.roles?.length) ?? s.people[1];
     for (let i = 0; i < 200; i++) s.people.push({ ...one, user_id: `u-x${i}`, id: `u-x${i}`, name: `Person ${i}`, email: `mail${i}@northwind.test`, roles: [] });
     await fakePlugin(page, s);
     await openPlugin(page, "groups");
-    const field = page.locator("#new-admin");
-    await expect(field).toHaveValue("");
-    await field.click();
-    await expect(search(page)).toBeFocused();
-    expect((await list(page).boundingBox())!.height, "the list fits the window and scrolls").toBeLessThanOrEqual(360);
-    await search(page).fill("mail187@");
-    await expect(list(page).getByRole("option")).toHaveCount(1);
+    const field = page.locator("#role-u-x187");
+    await expect(field).toHaveValue("member");
+    await field.selectOption("group-admin");
+    await expect(field).toHaveValue("group-admin");
+    expect(s.calls.at(-1)).toMatchObject({ method: "POST", path: "/groups/g-platform/admins", body: { user_id: "u-x187" } });
     await invariants(page);
-    await page.keyboard.press("Enter");
-    await expect(list(page)).toHaveCount(0);
-    await expect(field).toHaveValue("u-x187");
-    await expect(field).toBeFocused();
-    await search(page).waitFor({ state: "detached" });
-    await field.press("p");
-    await expect(search(page)).toHaveValue("p");
-    await search(page).fill("nobody like this");
-    await expect(list(page)).toContainText("Nothing found.");
-    await page.keyboard.press("Escape");
-    await expect(list(page)).toHaveCount(0);
-    await expect(field).toHaveValue("u-x187");
   });
 
   test("every dropdown of every page opens with a focused search field; Escape closes only the list", async ({ page }) => {
     test.slow();
     await fakePlugin(page);
-    for (const tab of ["groups", "models", "pool", "people", "keys", "requests", "health", "audit"]) {
+    for (const tab of ["groups", "models", "pool", "people", "health", "audit"]) {
       await openPlugin(page, tab);
       await page.reload();
       await expect(page.locator("h1")).toBeVisible();
-      const fields = page.locator("#main select, #main [data-slot=select]");
+      if (tab === "groups") await page.locator('[data-action="grpMore"]').click();
+      const fields = page.locator("#main select:visible, #main [data-slot=select]:visible");
       for (let i = 0; i < await fields.count(); i++) {
         await fields.nth(i).click();
         await expect(search(page), `${tab}, dropdown ${i + 1}`).toBeFocused();

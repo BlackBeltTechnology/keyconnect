@@ -1,8 +1,8 @@
 // L3 on the slot stack (group-admins-and-admin-plugin 5.3/6.14 and 5.5, stream F), real sign-in and data, no mock API:
 // - spare order: Ana sets "Try first" and a strategy in My group, the live preview names an account, she saves, and
 //   Bob's next new conversation is served by that same account (the key the fake provider sees);
-// - invitation: Ana invites Ben (home: another group) as ask-only, Ben sees the card and joins; Ana then sees Ben as
-//   an ask-only member, and Ben's home group stays his own.
+// - invite: Ana presses Invite person; Ben (home: another group) opens the link and joins as ask-only, his home group
+//   stays his own.
 // Needs the accounts overlay (KC_OVERLAY=tests/integration/accounts_compose.yaml) for the DeepSeek-at-the-fake setup
 // (stack_order_world.py). Run: npx --prefix tests/e2e playwright test group-admin-stack --project light
 import { execFileSync } from "node:child_process";
@@ -38,14 +38,17 @@ async function servedBy(w: World, content: string): Promise<string | undefined> 
 
 async function previewSays(page: Page, w: World, first: string) {
   await page.getByLabel("Person", { exact: true }).selectOption(w.bob.uid);
-  await expect(page.locator(".oe-preview .answer-t")).toContainText(`${w.owners[first].label}, owned by ${first}`);
+  const row = page.locator(".oe-preview li").first();
+  await expect(row).toContainText(w.owners[first].label);
+  await expect(row).toContainText(first);
+  await expect(row).toContainText("Answers");
 }
 
 test("spare order: Try first and a strategy; the preview and the next routing decision agree (5.3, 6.14)", async ({ page }) => {
   test.setTimeout(240_000);
   const w = world();
-  await signInAs(page, w.ana, "/group/order");
-  await expect(page.locator("main h1")).toHaveText("Spare order");
+  await signInAs(page, w.ana, "/group/sharing");
+  await expect(page.locator("main h1")).toHaveText("Sharing rules");
   // a strategy, then Carol tried first: the preview answers with Carol's account before anything is saved
   await page.locator("#go-s-room").evaluate((e: HTMLElement) => e.click());
   await page.getByLabel("Person to try first").selectOption(w.owners.Carol.uid);
@@ -83,7 +86,7 @@ async function as(browser: Browser, who: { username: string; password: string },
   return page;
 }
 
-test("invitation: invite, the card on every page, Join; then ask-only for Ana, home kept for Ben (5.5)", async ({ browser }) => {
+test("invite: one press, the link joins Ben once; ask-only for Ana, home kept for Ben (5.5)", async ({ browser }) => {
   test.setTimeout(180_000);
   const tag = Date.now().toString(36);
   const design = `design-${tag}`, platform = `platform-${tag}`;
@@ -92,20 +95,14 @@ test("invitation: invite, the card on every page, Join; then ask-only for Ana, h
   const ben = await person("Ben", platform);
 
   const a = await as(browser, ana, "/group/members");
-  await a.locator('[data-action="ga-add"]').click();
-  await a.locator("#add-email").fill(ben.email);
-  await a.locator('[data-action="ga-lookup"]').click();
-  await expect(a.getByRole("dialog")).toContainText("Joins");
-  await a.locator('[data-action="ga-send-invite"]').click();
-  await expect(a.locator("tbody tr", { hasText: "Ben Northwind" })).toContainText("Invited");
+  await a.locator('[data-action="ga-invite"]').click();
+  const link = await a.getByRole("dialog").locator("code").innerText();
 
   const b = await as(browser, ben, "/metrics");
-  const card = b.getByRole("region", { name: "Invitation" });
-  await expect(card).toContainText(`Ana Northwind invites you to join ${design} as an ask-only member.`);
-  await b.goto("/api-access"); // the card is on every page
-  await expect(b.getByRole("region", { name: "Invitation" })).toBeVisible();
-  await b.getByRole("region", { name: "Invitation" }).getByRole("button", { name: "Join" }).click();
-  await expect(b.getByText(`You joined ${design} as an ask-only member`)).toBeVisible();
+  await b.goto(new URL(link).pathname);
+  await expect(b.locator("h1")).toHaveText(`Ana Northwind invited you to the ${design} group`);
+  await b.getByRole("button", { name: `Join ${design}` }).click();
+  await b.waitForURL("**/metrics");
   const me = await (await b.request.get("/api/web/me")).json();
   expect(me.group.name).toBe(platform); // home group kept
 
@@ -113,5 +110,6 @@ test("invitation: invite, the card on every page, Join; then ask-only for Ana, h
   const row = a.locator("tbody tr", { hasText: "Ben Northwind" }).first();
   await expect(row).toContainText(`Can ask for tokens · member of ${platform}`);
   await expect(row.locator('[data-action="ga-remove"]')).toBeVisible();
+  await expect(a.locator("tbody tr", { hasText: "One person" })).toContainText("Ben Northwind");
   await expectAccessible(a);
 });

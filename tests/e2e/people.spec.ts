@@ -35,7 +35,6 @@ test("People shows a zero-usage member and a member who never signed in", async 
   await other.close();
 
   await page.goto("/metrics/people");
-  await page.getByRole("button", { name: "Show my group" }).click();
   const row = (name: string) => page.locator("tbody tr", { hasText: name });
   await expect(async () => {
     await page.locator('[data-action="refresh"]').click();
@@ -43,11 +42,11 @@ test("People shows a zero-usage member and a member who never signed in", async 
   }).toPass({ timeout: 30_000 });
 
   const bob = row(`Bob ${p}`);
-  await expect(bob.locator(".badge")).toHaveText("Not signed in yet");
-  await expect(bob.locator(".muted")).toHaveText("No requests in this range");
+  await expect(bob.locator("small")).toHaveText("Not signed in yet");
+  await expect(bob.locator('td[data-label="Requests"]')).toHaveText("-");
   const zoe = row(`Zoe ${p}`);
-  await expect(zoe.locator(".muted")).toHaveText("No requests in this range");
-  await expect(zoe.locator(".badge")).toHaveCount(0);
+  await expect(zoe.locator("small")).toHaveText("No requests in this range");
+  await expect(zoe).not.toContainText("Not signed in yet");
   await expect(zoe).not.toContainText("$0.00");
   await expect(page.getByText("No requests in this time range")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath(`people-${p}.png`), fullPage: true });

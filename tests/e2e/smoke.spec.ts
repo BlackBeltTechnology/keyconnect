@@ -8,7 +8,7 @@ const THEME: Record<string, string> = { light: "light", dark: "dark", contrast: 
 test("web client follows the system theme and passes axe", async ({ page }, info) => {
   await mockApi(page); // /api/web/* from the shared mock
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Usage" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", THEME[info.project.name]);
   await expectAccessible(page);
 });

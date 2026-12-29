@@ -1,8 +1,8 @@
-// Visual regression: the shared chart style on the Performance tab (lib/charts.js), sparse and dense data, light and
+// Visual regression: the shared chart style on the Performance tab (plugin/ui/chart.jsx), sparse and dense data, light and
 // dark (projects in visual.config.ts: Vite dev server + `mockApi`, no stack).
 // - sparse: one 15-minute bucket with values among 96 empty ones (a fresh staging group) must draw a visible point
 //   per series, seconds on the axis (no "0 ms"), and readable time ticks ("16:00", "Nov 17").
-// - dense: the mock API's full 24h series, p50 solid and p95 dashed.
+// - dense: the mock API's full 24h series, a line per model.
 // Update baselines: npx --prefix tests/e2e playwright test -c tests/e2e/visual.config.ts metrics-charts --update-snapshots
 import { expect, test, type Page } from "@playwright/test";
 import { mockApi } from "./web-api";
@@ -19,12 +19,13 @@ const sparse = (q: Record<string, string>) => ({ status: 200, body: {
   meta: { scope: q.scope, range: q.range, bucket_s: 900, start: "", end: "", no_group: false },
   latency_p50_ms: 3350, latency_p95_ms: 5260, ttft_p50_ms: 2580, ttft_p95_ms: 4070, output_speed_p50_tps: 96,
   latency_over_time: series(3350, 5260), ttft_over_time: series(2580, 4070),
+  by_model: { latency: { "anthropic/claude-haiku-4-5": series(3350, 5260) }, ttft: {}, speed: {} },
   models: [{ model: "anthropic/claude-haiku-4-5", ttft_p50_ms: 2580, ttft_p95_ms: 4070, latency_p50_ms: 3350, output_speed_p50_tps: 96, room: [] }] } });
 
 async function charts(page: Page) {
   await page.goto("/metrics/performance");
-  const grid = page.locator(".grid-2").filter({ has: page.locator("[data-kc-chart]") });
-  await expect(grid.locator("canvas")).toHaveCount(2);
+  const grid = page.locator('[data-island="performance"]');
+  await expect(grid.locator('[data-slot="chart"] svg').first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   return grid;
 }

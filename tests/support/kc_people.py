@@ -25,6 +25,7 @@ async def person(
     commits."""
     fields.setdefault("username", uid)
     fields.setdefault("display_name", uid.title())
+    fields.setdefault("email_verified", bool(fields.get("email")))
     u = User(id=uid, status=status, suspended_at=suspended_at, **fields)
     session.add(u)
     await session.flush()

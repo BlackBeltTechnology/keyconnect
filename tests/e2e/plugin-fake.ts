@@ -176,8 +176,9 @@ export function api(s: Story, method: string, path: string, body: any): { status
   if (who && path.endsWith("/restore")) { who.status = "active"; return { body: { ok: true } }; }
   if (who && path.endsWith("/revoke-keys")) { const ks = s.keys.filter((k) => k.owner === who.id && k.status !== "revoked"); ks.forEach((k) => { k.status = "revoked"; }); return { body: { revoked: ks.length } }; }
   if (who && path.endsWith("/pause-accounts")) { const as = s.accounts.filter((a) => a.owner === who.id && !a.admin_paused); as.forEach((a) => { a.admin_paused = true; }); return { body: { paused: as.length } }; }
+  if (who && path.endsWith("/remove-passkeys")) return { body: { ok: true, mailed: false } };
   if (who && path.endsWith("/temporary-password")) {
-    if (who.roles.includes("admin")) return err(403, "Admins reset their own password with Forgot password?");
+    if (who.roles.includes("admin")) return err(403, "An admin's password is reset on the server (see the deploy guide)");
     return { body: { temporary_password: "Hc3vNq8LmRt5Ys2k", mailed: false } };
   }
   if (path === "/accounts") {

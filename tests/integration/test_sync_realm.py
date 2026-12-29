@@ -87,14 +87,14 @@ def test_realm_password_policy_is_enforced(kc):
 
 def test_keycloak_holds_no_keyconnect_roles_and_sign_up_is_on(kc):
     """keyconnect-owns-membership 3.3: no `keyconnect-admin`/`keyconnect-group-admin` role, no `kc-sync`, sign-up
-    with verified email and SMTP configured; `kc-sessions` holds manage-users, view-users and
+    without any mail (group-admins-and-admin-plugin D5); `kc-sessions` holds manage-users, view-users and
     view-events only."""
     assert kc.get("/roles/keyconnect-admin").status_code == 404
     assert kc.get("/roles/keyconnect-group-admin").status_code == 404
     assert kc.get("/clients", params={"clientId": "kc-sync"}).json() == []
     realm = kc.get("").json()
-    assert realm["registrationAllowed"] is True and realm["verifyEmail"] is True
-    assert realm["smtpServer"]["host"] and realm["smtpServer"]["from"]
+    assert realm["registrationAllowed"] is True and realm["verifyEmail"] is False
+    assert realm["resetPasswordAllowed"] is False
     assert "keyconnect-events" not in realm.get("eventsListeners", [])
     sa = kc.get(f"/clients/{_client(kc, 'kc-sessions')['id']}/service-account-user").json()
     rm = _client(kc, "realm-management")["id"]

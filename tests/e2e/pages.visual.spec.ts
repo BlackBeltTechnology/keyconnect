@@ -10,7 +10,6 @@ import { mockApi, type Overrides } from "./web-api";
 const T0 = Date.UTC(2025, 10, 17, 12, 0, 0);
 const GA: Overrides = { me: { name: "Ana Kovacs", is_group_admin: true } };
 const SIZES = [{ name: "desktop", width: 1440, height: 900 }, { name: "phone", width: 390, height: 844 }];
-const CARD = [{ id: "inv-9", group: { id: "g-design", name: "design" }, inviter: "Kenji Sato", home_group: "platform", expires_at: "2025-11-24T12:00:00Z" }];
 const TOKEN = "q8Zt3VnR0mKa7xYc2LwP5eJh9sGd1BfU4oNiTyE6Hk";
 const JOIN = { token: TOKEN, info: { group: "design", kind: "link", inviter: "Kenji Sato", already_member: false, email_matches: null } };
 
@@ -67,8 +66,7 @@ async function shot(page: Page, name: string, path: string, o: Overrides, then?:
 
 const PAGES: [string, string, Overrides][] = [
   ["metrics", "/metrics", GA],
-  ["metrics-cost", "/metrics/cost", GA],
-  ["metrics-reliability", "/metrics/reliability", GA],
+  ["metrics-performance", "/metrics/performance", GA],
   ["metrics-accounts", "/metrics/accounts", GA],
   ["metrics-people", "/metrics/people", GA],
   ["api-access", "/api-access", GA],
@@ -76,18 +74,16 @@ const PAGES: [string, string, Overrides][] = [
   ["device", "/device", GA],
   ["group-members", "/group/members", GA],
   ["group-accounts", "/group/accounts", GA],
-  ["group-order", "/group/order", GA],
   ["group-sharing", "/group/sharing", GA],
   ["group-audit", "/group/audit", GA],
-  ["invitation-card", "/metrics", { ...GA, invitationCards: CARD }],
   ["join", `/join/${TOKEN}`, { join: JOIN }],
   ["join-signed-out", `/join/${TOKEN}`, { join: JOIN, signedOut: true }],
 ];
 
 for (const [name, path, o] of PAGES) test(`page ${name}`, async ({ page }) => shot(page, name, path, o));
 
-test("dialog add person", async ({ page }) => shot(page, "dialog-add-person", "/group/members", GA, async (p) => {
-  await p.locator('[data-action="ga-add"]').click();
+test("dialog invite person", async ({ page }) => shot(page, "dialog-invite-person", "/group/members", GA, async (p) => {
+  await p.locator('[data-action="ga-invite"]').click();
   await expect(p.locator("#overlay-root .modal")).toBeVisible();
 }));
 test("dialog invite link", async ({ page }) => shot(page, "dialog-invite-link", "/group/members", GA, async (p) => {
