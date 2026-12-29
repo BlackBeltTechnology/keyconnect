@@ -6,6 +6,6 @@
 - [ ] 2.2 App: first screen (D3). Verify: client UI tests in every theme.
 - [ ] 2.3 The real Linux app in a container: installer from the site to "Connected", `.deb` and AppImage.
 - [ ] 2.4 The real macOS app from a DMG with the address in its name finds the server.
-- [ ] 3.1 Passkey offer after sign-up (D4). Verify: L3 on a real Keycloak with a virtual authenticator.
+- [x] 3.1 Passkey offer after sign-up (D4). Verify: L3 on a real Keycloak with a virtual authenticator.
 - [ ] 4.1 Docs: members, checksums, first sign-in. Verify: docs gates.
 - [ ] 5.1 Whole path by an agent on a fresh stack: register, download, install, sign in, passkey, pi package. Verify: report without open findings.

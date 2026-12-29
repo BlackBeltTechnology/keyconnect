@@ -129,8 +129,8 @@ ask for a password or code. Members SHALL never be asked for a second check or a
 
 ### Requirement: Passkey offered after a password sign-in
 After a fresh password sign-in in the web client, KeyConnect SHALL offer to add a passkey ("Add a passkey") at most
-once every 30 days until the user has one; "Not now" SHALL continue the sign-in and hide the offer for 30 days. The offer SHALL NOT appear on someone's very first sign-in
-(they just chose a password; the next sign-in offers it), on a silent sign-in through an existing Keycloak session, nor to a user with an authenticator app (Keycloak asks for the code before adding
+once every 30 days until the user has one; "Not now" SHALL continue the sign-in and hide the offer for 30 days. The offer SHALL also
+appear right after a sign-up, without asking for the new password again (easy-first-sign-in D4). The offer SHALL NOT appear on a silent sign-in through an existing Keycloak session, nor to a user with a passkey or an authenticator app (Keycloak asks for the code before adding
 a credential to such a user, which would put a code in the web client). The web client's account menu SHALL offer "Add a passkey" at any time; Keycloak
 asks for the sign-in again first when it is older than 5 minutes. Registration SHALL prefer this device or the browser's
 password manager, so the user does not need a phone.
@@ -139,9 +139,9 @@ password manager, so the user does not need a phone.
 - **WHEN** a user without a passkey signs in with email and password and clicks "Not now" on "Add a passkey"
 - **THEN** the web client opens signed in, and password sign-ins in the next 30 days show no offer
 
-#### Scenario: No offer on the first sign-in
-- **WHEN** a new user signs in to the web client for the first time
-- **THEN** the web client opens without a passkey offer, and their next password sign-in shows it
+#### Scenario: Offer right after the sign-up
+- **WHEN** a new person creates their account on Keycloak's page
+- **THEN** "Add a passkey" shows next, without asking for the new password again
 
 #### Scenario: No offer for an admin with an authenticator app
 - **WHEN** a realm admin with an authenticator app signs in to the web client with a password
