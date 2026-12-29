@@ -2,6 +2,7 @@
 // the shared mock API (group-admin.config.ts: Vite only, no stack). The same tasks and invariants as the approved
 // mock's suite (admin-mock.spec.ts "group admin pages", "join page"): no overflow, aria booleans, axe WCAG 2.2 AA,
 // red destructive actions, dialogs updating in place without notifications, plain words.
+import { tablesAlign } from "./table-align";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { expectPanelGaps } from "./admin-invariants";
@@ -177,6 +178,14 @@ test.describe("group admin pages (5.2-5.4)", () => {
     expect(r.gap).toBeGreaterThanOrEqual(8);
     expect(r.badge).toBeGreaterThanOrEqual(6);
     expect(r.out, "outside the panel").toEqual([]);
+  });
+
+  test("every table lines up", async ({ page }) => {
+    test.skip(isPhone(page), "stacked rows on a phone");
+    for (const path of ["/group/members", "/group/accounts", "/group/sharing", "/group/audit", "/api-access", "/metrics/accounts", "/metrics/people"]) {
+      await go(page, path); await page.waitForTimeout(300);
+      await tablesAlign(page);
+    }
   });
 
   test("a resize (a phone's keyboard, a turned phone) keeps what was typed", async ({ page }) => {

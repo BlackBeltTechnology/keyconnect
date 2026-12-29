@@ -299,7 +299,7 @@ const devicesModal = () => modal({ title: "Signed-in devices", wide: true, body:
   ${state.ui.devices === undefined ? html`<div class="skeleton sk-line w-40"></div>` : state.ui.devices === null ? errorState({ retry: "devices" }) : table({ caption: "Signed-in devices", columns: [
     { label: "Device", render: (d) => html`<span>${d.label}</span>` },
     { label: "Last active", render: (d) => ago(d.last_seen_at) },
-    { label: "", align: "right", render: (d) => button({ label: "Revoke", size: "sm", variant: "ghost", action: "device-revoke", attrs: `data-id="${d.id}"` }) },
+    { label: "", align: "right", render: (d) => button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "device-revoke", attrs: `data-id="${d.id}"` }) },
   ], rows: state.ui.devices, empty: emptyState({ icon: "device-desktop", title: "No signed-in devices", body: "Sign in from the desktop app to see it here.", action: html`<a class="btn" href="/download">Get the desktop app</a>` }) })}</div>` });
 
 const ACTIONS = {

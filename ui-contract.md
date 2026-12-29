@@ -76,6 +76,11 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - **Provider sign-in:** one dialog (`signInDialog`): the app catches the callback, pasting an address is only the fallback.
 - **Touch:** controls are 44px high up to 640px wide.
 - The "All groups" metrics scope renders only for the `keyconnect-admin` role. People, groups and roles are KeyConnect records (change `keyconnect-owns-membership`): realm admins manage them in the LiteLLM admin plugin, group admins manage their own group in the web client. Keycloak only signs people in.
+- **Row actions** (Carbon data table, NN/g contextual menus): one or two stay visible at the row's end; three or more go into
+  one More menu (`rowMenu`), the dangerous one last under a line. An action the person must take now (Sign in again) is always
+  a visible button, never only in the menu. A row expands only to show more details, never to hide actions.
+- **Status columns**: left-aligned, one look: 14px mark, then the text, so the words start together. No filled badge in a
+  table. Checked by `tests/e2e/table-align.ts` on every table.
 - Default states are quiet text (a `--ok` dot + "Active"/"Healthy", plain "Member"); badges mark exceptions only (Paused, Issue, Refused, roles above member). Row actions are borderless text, red (`--danger`) when destructive, flush with the column edge.
 - Tables: header `--text-xs` uppercase medium; primary cell medium; row dividers lighter than the card edge. Below 640px every table restacks into label/value rows (row action on the first line, empty and default rows hidden); no horizontal scrolling of data tables.
 - Toolbars: Search first and flexible, selects fixed width, count beside them; on phones the fields pair in a two-column grid.

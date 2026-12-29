@@ -20,6 +20,14 @@
 .quiet-state { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-muted); white-space: nowrap; }
 .quiet-state::before { content: ""; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--ok); }
 .quiet-state.plain::before { display: none; }
+/* One status look in every table: a 14px mark (dot or icon), then the text, so the words of a column start together.
+   Roles and other labels are plain text. A filled badge is for places outside a table. */
+.table td > .badge, .table td > .cell-main:first-child > .badge:first-child, .table td > [data-slot="badge"] { height: auto; min-height: 0; padding: 0; gap: var(--space-1); border: 0; background: none; font-size: var(--text-sm); }
+.table td > .badge-accent, .table td > .badge-outline, .table td .cell-main > .badge-accent { color: var(--text); }
+.table td > .badge .icon, .table td > .cell-main:first-child > .badge:first-child .icon, .table td > [data-slot="badge"] .icon { width: 14px; height: 14px; flex: none; }
+.table td .quiet-state { gap: var(--space-1); }
+.table td .quiet-state:not(.plain)::before, .table td > :is(.badge-ok, .badge-warn, .badge-danger, .badge-info):not(:has(.icon))::before { content: ""; flex: none; width: 6px; height: 6px; margin-inline: 4px; border-radius: var(--radius-full); background: currentColor; }
+.table td .quiet-state:not(.plain)::before { background: var(--ok); }
 
 /* 5. Row actions are quiet; destructive ones read red (Von Restorff; Nielsen H5). */
 .table td .btn-sm:not(.btn-primary):not(.btn-ghost-danger), .plain-list .btn-sm:not(.btn-primary):not(.btn-ghost-danger) { background: transparent; border-color: transparent; color: var(--text-muted); }
@@ -84,7 +92,7 @@
 /* Row actions: the quiet-row rule above must not mute the red ones (Nielsen H5). Text flush with the column edge;
    the hit area stays ≥ 28px through padding + negative margin (WCAG 2.5.8; Gestalt continuity). */
 .table td .btn-ghost-danger, .plain-list .btn-ghost-danger, .set-row .btn-ghost-danger, .grp-actions .btn-ghost-danger { color: var(--danger); }
-.table td.r .btn-sm:last-child, .table td.r .btn-ghost-danger:last-child { margin-inline-end: calc(-1 * var(--space-2)); }
+.table td.r .btn-sm:last-child, .table td.r .btn-ghost-danger:last-child, .table td.r > [data-slot="button"]:last-child { margin-inline-end: calc(-1 * var(--space-2)); }
 .grp-actions .btn { min-height: var(--control-h-sm); padding: 0 var(--space-3); border-radius: var(--radius-md); }
 .grp-actions .btn-ghost { border-color: var(--border); color: var(--text); }
 

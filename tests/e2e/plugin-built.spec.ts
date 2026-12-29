@@ -2,6 +2,7 @@
 // and phone: every page, the claim origin check, text-only rendering, first run in at most 4 clicks, Add people, the
 // invite link maximum, Groups writes and the quiet-page rules (admin-plugin; tasks 6.3, 6.15, 8.4, 8.7, 8.8, 8.10,
 // 8.12, 8.13). The stack L3 (plugin.spec.ts) drives the same pages through the real LiteLLM and keyconnect-api.
+import { tablesAlign } from "./table-align";
 import { expect, test, type Page } from "@playwright/test";
 import { dialogs, expectDanger, expectHealthRows, expectPanelGaps, expectQuietDrawerEdit, expectSavebarClear, invariants, pluginNav, settled } from "./admin-invariants";
 // @ts-expect-error a plain script: the scorer of the mocks
@@ -758,6 +759,18 @@ test.describe("Models (D28)", () => {
     await expect(page.locator(".drawer")).toBeVisible();
     await page.waitForTimeout(350); // the one open animation
   };
+  test("every table lines up", async ({ page }) => {
+    await fakePlugin(page);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await openPlugin(page);
+    for (const tab of ["models", "pool", "people", "keys", "requests"]) {
+      await nav(page, tab);
+      if (tab === "pool") await page.getByRole("button", { name: "Expand all" }).click();
+      await page.waitForTimeout(300);
+      await tablesAlign(page);
+    }
+  });
+
   const aboveFold = async (page: Page, sel: string) => {
     // polled: the first frames are drawn before the styles and fonts are in
     await expect.poll(async () => { const box = await page.locator(sel).first().boundingBox(); return box ? box.y + box.height : Infinity; }, { message: `${sel} sits above the fold` }).toBeLessThanOrEqual(page.viewportSize()!.height);

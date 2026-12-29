@@ -147,7 +147,7 @@ export function requestsPage() {
     { label: "When", render: (r) => html`<span class="nowrap text-sm">${r.t}</span>` },
     { label: "Person", render: (r) => html`<div class="cell-main"><span>${r.who}</span><small>${r.group}</small></div>` },
     { label: "What happened", render: (r) => html`<div class="cell-main"><span>${r.what}</span><small>${r.model}${r.account ? ` · ${r.account}` : ""}</small></div>` },
-    { label: "Result", align: "right", render: (r) => (r.kind === "refused" ? badge("Refused", "warn", "circle-x") : quiet("Moved")) },
+    { label: "Result", render: (r) => (r.kind === "refused" ? badge("Refused", "warn", "circle-x") : quiet("Moved")) },
   ], rows, empty: emptyState({ icon: "filter", title: REQUESTS.length ? "No request matches" : "Nothing moved or refused", body: REQUESTS.length ? "Clear the search to see all." : "In the last 7 days every request was served by its first choice." }) }) })}`;
 }
 

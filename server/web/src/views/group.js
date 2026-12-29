@@ -351,10 +351,10 @@ export const sharingView = page(() => {
   <div class="grid grid-2 mt-4">
     ${panel({ title: "Gifts", flush: true, body: sharing.gifts.length ? table({ caption: "Gifts", columns: [
       { label: "Gift", render: (x) => html`<div class="cell-main"><span>${x.giver} → ${x.receiver}</span><small>${x.account_label} · ${amount(x)} every week</small></div>` },
-      { label: "Status", align: "right", render: (x) => (x.status === "active" ? quiet("Active") : badge("Paused", "warn")) }], rows: sharing.gifts }) : emptyState({ title: "No gifts", body: "Members give in the desktop app." }) })}
+      { label: "Status", render: (x) => (x.status === "active" ? quiet("Active") : badge("Paused", "warn")) }], rows: sharing.gifts }) : emptyState({ title: "No gifts", body: "Members give in the desktop app." }) })}
     ${panel({ title: "Asks", flush: true, body: sharing.asks.length ? table({ caption: "Asks", columns: [
       { label: "Ask", render: (k) => html`<div class="cell-main"><span>${k.asker} → ${k.owner}</span><small>${k.account_label} · ${amount(k)} for ${{ "1d": "a day", "1w": "a week", until_stopped: "until stopped" }[k.duration] || k.duration}</small></div>` },
-      { label: "Status", align: "right", render: () => badge("Waiting", "info") }], rows: sharing.asks }) : emptyState({ title: "No open asks", body: "Members ask in the desktop app." }) })}
+      { label: "Status", render: () => badge("Waiting", "info") }], rows: sharing.asks }) : emptyState({ title: "No open asks", body: "Members ask in the desktop app." }) })}
   </div>`;
 });
 

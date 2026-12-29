@@ -253,6 +253,8 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - Group accounts row actions (user report, twice): each row has one More menu (Rename, Pause or Resume, Disconnect; shadcn/ui
   Dropdown Menu, `lib/row-menu.js`); Sign in again is the only visible button, shown only when needed. Verify:
   `group-admin.spec.ts` (More menu: mouse, keyboard, Escape, outside press; dots end where the heading ends).
+- Tables line up on every page (user report): one status look (mark, then text), status columns start at the left, row
+  actions end under their heading; rules in `ui-contract.md`. Verify: `tests/e2e/table-align.ts` in both built suites.
 - User decision: KeyConnect sends no invite emails. Add person shows the personal link to copy, in one step. Verify:
   `test_group_routes.py` (`mail.send` never called), `group.test.ts`, `group-admin.spec.ts`.
 - Spare order layout (user report): one left edge, choices in one list, no step numbers or dashed box, shorter text, room

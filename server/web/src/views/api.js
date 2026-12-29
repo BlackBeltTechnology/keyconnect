@@ -1,7 +1,7 @@
 // "API access": the one place tools connect. Endpoint, personal API keys, copy-only setup snippets per tool.
 // KeyConnect never writes tool config files; tools that read /v1/models stay current (pi's models.json is a fixed list the user fills in, unless the KeyConnect pi package is used). Ported from mockups/web/js/views/api.js.
 import { html } from "../lib/html.js";
-import { icon, button, panel, pageHead, table, copyable, copyButton, badge, alert, segmented, skeletonPanels, errorState, modal, field, input, updatedNote } from "../components/ui.js";
+import { icon, button, panel, pageHead, table, copyable, copyButton, badge, quiet, alert, segmented, skeletonPanels, errorState, modal, field, input, updatedNote } from "../components/ui.js";
 import { api } from "../api/client.js";
 import { state, render, load as reload, toast, openOverlay, closeOverlay, ago } from "../app.js";
 
@@ -69,8 +69,8 @@ export const view = ({ page }) => {
     ${panel({ title: "Your API keys", sub: "Shown once when created. Revoking deletes a key you no longer use.", icon: "key", flush: true, body: table({ caption: "Your API keys", columns: [
       { label: "Name", key: "name" }, { label: "Key", render: (k) => html`<code>${k.prefix}…</code>` }, { label: "Models", key: "models" },
       { label: "Last used", render: (k) => (k.last_used_at ? ago(k.last_used_at) : "Never") },
-      { label: "Status", render: (k) => (k.status === "suspended" ? badge("Suspended", "warn", "clock") : badge("Active", "ok", "circle-check")) },
-      { label: "", align: "right", render: (k) => button({ label: "Revoke", size: "sm", variant: "ghost", action: "api-revoke", attrs: `data-id="${k.id}"` }) },
+      { label: "Status", render: (k) => (k.status === "suspended" ? badge("Suspended", "warn", "clock") : quiet("Active")) },
+      { label: "", align: "right", render: (k) => button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "api-revoke", attrs: `data-id="${k.id}"` }) },
     ], rows: keys }) })}
     ${panel({ title: "Set up a tool", sub: "Copy this into the tool yourself. KeyConnect never edits files on your computer.", icon: "terminal-2", body: html`<div class="stack-lg">
       ${segmented(Object.entries(tools).map(([id, x]) => ({ id, label: x.name })), t, "api-tool", "Tool")}
