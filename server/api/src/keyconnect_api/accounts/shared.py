@@ -202,6 +202,7 @@ async def connect(
     group_cap_pct: Any = None,
     label: str | None = None,
     terms_confirmed: bool = False,
+    managed: bool = True,
 ) -> Account:
     """Realm admins only (403); a sign-in provider 400 (`start_login`); a plan key needs the terms confirmed; the same
     checks as any API key (one call, endpoint
@@ -213,7 +214,7 @@ async def connect(
     label = label if label and label.strip() else None
     cap = None if group_cap_pct is None else _check_pct(group_cap_pct)
     a = await logins.connect_api_key(
-        deps, actor, "", provider_id, values, weekly_budget_usd, None, label=label, shared_all=True
+        deps, actor, "", provider_id, values, weekly_budget_usd, None, label=label, shared_all=True, managed=managed
     )
     key = str(values.get("api_key") or "")
     async with deps.sessions() as session, session.begin():

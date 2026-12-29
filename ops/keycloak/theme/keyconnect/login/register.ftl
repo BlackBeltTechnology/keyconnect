@@ -1,4 +1,4 @@
-<#-- Sign up (keyconnect-owns-membership: registration is on, email verified by mail). Profile fields through
+<#-- Sign up (registration is on; no confirmation mail). Profile fields through
      user-profile-commons, then the password and its confirmation; Keycloak's form ids stay (#kc-register-form,
      #password, #password-confirm). A new account grants nothing until an admin adds the person or they accept an
      invite. -->

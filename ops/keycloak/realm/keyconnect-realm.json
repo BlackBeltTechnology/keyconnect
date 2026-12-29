@@ -6,7 +6,7 @@
   "registrationAllowed": true,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
-  "resetPasswordAllowed": true,
+  "resetPasswordAllowed": false,
   "rememberMe": true,
   "bruteForceProtected": true,
   "permanentLockout": false,
@@ -446,16 +446,5 @@
     ]
   },
   "registrationEmailAsUsername": false,
-  "verifyEmail": true,
-  "smtpServer": {
-    "host": "${KEYCLOAK_SMTP_HOST}",
-    "port": "${KEYCLOAK_SMTP_PORT}",
-    "from": "${KEYCLOAK_SMTP_FROM}",
-    "fromDisplayName": "KeyConnect",
-    "auth": "${KEYCLOAK_SMTP_AUTH}",
-    "user": "${KEYCLOAK_SMTP_USER}",
-    "password": "${KEYCLOAK_SMTP_PASSWORD}",
-    "starttls": "${KEYCLOAK_SMTP_STARTTLS}",
-    "ssl": "${KEYCLOAK_SMTP_SSL}"
-  }
+  "verifyEmail": false
 }

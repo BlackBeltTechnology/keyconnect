@@ -38,39 +38,6 @@ required = true
 secret = true
 doc = "Client secret kc-sessions"
 
-[settings.KEYCLOAK_SMTP_HOST]
-required = true
-doc = "SMTP server Keycloak sends sign-up verification and password mails through"
-
-[settings.KEYCLOAK_SMTP_PORT]
-default = "587"
-doc = "SMTP port"
-
-[settings.KEYCLOAK_SMTP_FROM]
-required = true
-doc = "Sender address of Keycloak's mails"
-
-[settings.KEYCLOAK_SMTP_AUTH]
-default = "false"
-doc = "SMTP authentication with KEYCLOAK_SMTP_USER/KEYCLOAK_SMTP_PASSWORD (true|false)"
-
-[settings.KEYCLOAK_SMTP_USER]
-default = ""
-doc = "SMTP user; empty = no SMTP authentication"
-
-[settings.KEYCLOAK_SMTP_PASSWORD]
-default = ""
-secret = true
-doc = "SMTP password"
-
-[settings.KEYCLOAK_SMTP_STARTTLS]
-default = "true"
-doc = "STARTTLS on the SMTP connection (true|false)"
-
-[settings.KEYCLOAK_SMTP_SSL]
-default = "false"
-doc = "Implicit TLS (SMTPS) instead of STARTTLS (true|false)"
-
 [settings.KEYCONNECT_REGISTRY]
 default = "ghcr.io/blackbelttechnology"
 doc = "Registry of the KeyConnect images"

@@ -1,9 +1,0 @@
-services:
-  mailpit:
-    # Test only: catches Keycloak's mails (sign-up verification) so the stack tests can read them.
-    image: axllent/mailpit:v1.27
-    ports: ["127.0.0.1:${KC_PORT_MAIL:-18025}:8025"]
-    healthcheck:
-      test: ["CMD", "/mailpit", "readyz"]
-      interval: 3s
-      retries: 20

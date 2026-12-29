@@ -266,16 +266,14 @@ def test_compose_exports_are_private(tmp_path):
     assert stat.S_IMODE((out / "m.json").stat().st_mode) == 0o600
 
 
-def test_first_admin_email_unset_warns_and_smtp_unset_refuses(tmp_path, capsys, monkeypatch):
+def test_first_admin_email_unset_warns_and_no_mail_server_is_needed(tmp_path, capsys, monkeypatch):
     """keyconnect-owns-membership 2.2 (D3, D4): `check`/`plan` warn without KEYCONNECT_FIRST_ADMIN_EMAIL (nobody can
-    become the first realm admin) and refuse without an SMTP server (sign-up needs email verification), naming it."""
+    become the first realm admin); no example sets a mail server (group-admins-and-admin-plugin D5)."""
     setup = copied(EXAMPLES / "single-host", tmp_path)
     monkeypatch.setenv("KEYCONNECT_FIRST_ADMIN_EMAIL", "")  # set but empty overrides the setup
     assert cli.main(["plan", str(setup)]) == 0
     assert "warning: KEYCONNECT_FIRST_ADMIN_EMAIL is not set" in capsys.readouterr().out
-    monkeypatch.setenv("KEYCLOAK_SMTP_HOST", "")
-    assert cli.main(["plan", str(setup)]) != 0
-    assert "KEYCLOAK_SMTP_HOST" in capsys.readouterr().err
+    assert not [p.name for p in SETUPS if "SMTP" in (p / "setup.toml").read_text()]
 
 
 @pytest.mark.parametrize("example", SETUPS, ids=lambda p: p.name)

@@ -21,6 +21,7 @@ from .definitions import Definition
 
 MODEL_KEY = "plugin.model_settings"
 ROUTE_KEY = "plugin.route_settings"
+SHORT_NAMES = "plugin.short_names"  # short name -> model id
 # router_settings in ops/litellm/config.yaml (git); tests/unit check they agree
 GATEWAY = {"timeout": 600, "stream_timeout": 120}
 BOUNDS = {"timeout": (30, 600), "stream_timeout": (10, 600)}

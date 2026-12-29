@@ -40,7 +40,7 @@ class Settings:
     first_admin_email: str = _v(
         "KEYCONNECT_FIRST_ADMIN_EMAIL",
         "",
-        "While no active realm admin exists, the first verified sign-in with this email becomes realm admin.",
+        "While no active realm admin exists, the first sign-in with this confirmed email becomes realm admin.",
     )
     admin_check_days: int = _v(
         "KEYCONNECT_ADMIN_CHECK_DAYS",
@@ -58,6 +58,11 @@ class Settings:
         "KEYCONNECT_CONFIG_FILE",
         "/etc/keyconnect/config.yaml",
         "Git-managed config: realm default sharing rules, catalog.acceptNext, compat.claudeCode.",
+    )
+    default_seed_file: str = _v(
+        "KEYCONNECT_DEFAULT_SEED_FILE",
+        "/usr/share/keyconnect/seed.yaml",
+        "Settings of a new server without its own seed.yaml (next to KEYCONNECT_CONFIG_FILE); baked into the image.",
     )
     chat_families_file: str = _v(
         "KEYCONNECT_CHAT_FAMILIES_FILE",
@@ -129,7 +134,7 @@ class Settings:
     ratelimit_logins_per_10min: int = _v(
         "KEYCONNECT_RATELIMIT_LOGINS_PER_10MIN", 10000, "Sign-in starts (10-minute login records) per 10 min, all IPs."
     )
-    # ---- mail: the install's one mail server, shared with Keycloak (realm-sync applies the same values there)
+    # ---- mail: optional, only KeyConnect's security notices; Keycloak sends no mail (sign-up needs no confirmation)
     smtp_host: str = _v("KEYCLOAK_SMTP_HOST", "", "SMTP server; empty = KeyConnect sends no mail.")
     smtp_port: int = _v("KEYCLOAK_SMTP_PORT", 587, "SMTP port.")
     smtp_from: str = _v("KEYCLOAK_SMTP_FROM", "", "Sender address; empty = KeyConnect sends no mail.")

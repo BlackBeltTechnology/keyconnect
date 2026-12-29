@@ -10,7 +10,6 @@ modules = [
   "../_shared/modules/redis",
   "../_shared/modules/redis-kc",
   "modules/fake-provider",
-  "modules/mailpit",
   "../_shared/modules/migrate",
   "../_shared/modules/model-map-init",
   "../_shared/modules/installers-init",
@@ -25,11 +24,7 @@ modules = [
 ]
 
 [settings]
-KEYCONNECT_FIRST_ADMIN_EMAIL = "admin@example.com"         # first verified sign-in with it becomes realm admin
-KEYCLOAK_SMTP_HOST = "mailpit"                              # the test mail catcher (modules/mailpit)
-KEYCLOAK_SMTP_PORT = "1025"
-KEYCLOAK_SMTP_STARTTLS = "false"
-KEYCLOAK_SMTP_FROM = "keyconnect@example.com"
+KEYCONNECT_FIRST_ADMIN_EMAIL = "admin@example.com"         # the first realm admin: `jobs admin-password` makes the account
 KEYCONNECT_PUBLIC_URL = "http://localhost:8480"
 KEYCONNECT_COMPOSE_PROJECT = "keyconnect-s0"
 KEYCONNECT_REGISTRY = "keyconnect-local"           # images built by ops/test-stack.sh

@@ -28,7 +28,7 @@ services:
       KEYCONNECT_CHAT_FAMILIES_FILE: ${KEYCONNECT_CHAT_FAMILIES_FILE:-/usr/share/keyconnect/chat-completions-families.json}
       KEYCONNECT_ALERT_WEBHOOK_URL: ${KEYCONNECT_ALERT_WEBHOOK_URL:-}
       LITELLM_SPEND_DATABASE_URL: ${LITELLM_SPEND_DATABASE_URL:-}
-      # the install's one mail server (realm-sync gives Keycloak the same values): invites from group admins
+      # optional mail server for KeyConnect's security notices; Keycloak sends no mail
       KEYCLOAK_SMTP_HOST: ${KEYCLOAK_SMTP_HOST:-}
       KEYCLOAK_SMTP_PORT: ${KEYCLOAK_SMTP_PORT:-587}
       KEYCLOAK_SMTP_FROM: ${KEYCLOAK_SMTP_FROM:-}

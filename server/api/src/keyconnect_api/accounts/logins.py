@@ -736,11 +736,13 @@ async def connect_api_key(
     label: str | None = None,
     for_group: str | None = None,
     shared_all: bool = False,
+    managed: bool = True,
 ) -> Account:
     """A pasted credential: the provider's form fields (one API key, or LiteLLM's credential params), checked with
     one cheap call through LiteLLM (`keycheck`), then one wildcard deployment like every API-key account.
     `for_group`: a group account of that group (D24; `user_id` a `scope.Actor`, 403 unless its admin).
-    `shared_all`: a provider shared with all groups (D18; realm admins only, no group)."""
+    `shared_all`: a provider shared with all groups (D18; realm admins only, no group). `managed` False: nobody
+    manages it (the settings file, `seed.py`)."""
     who = scope.actor(user_id)
     user_id = who.user_id
     if shared_all and for_group is not None:
@@ -798,7 +800,7 @@ async def connect_api_key(
                     session,
                     d,
                     owner_id=owner,
-                    managed_by=None if owner else user_id,
+                    managed_by=None if owner or not managed else user_id,
                     source=who.source,
                     shared_all=shared_all,
                     audit_extra={"terms_confirmed": True} if shared_all and not d.needs_weekly_budget else None,

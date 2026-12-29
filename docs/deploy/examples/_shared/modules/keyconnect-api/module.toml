@@ -94,7 +94,7 @@ doc = "Operator alerts; empty = logged only"
 
 [settings.KEYCONNECT_CONFIG_DIR]
 default = ""
-doc = "Directory with config.yaml (relative to the setup); empty = built-in defaults"
+doc = "Directory with seed.yaml (settings of a new server, read until its first group exists) and config.yaml (relative to the setup); empty = built-in defaults"
 
 [settings.KEYCONNECT_COMPOSE_PROJECT]
 required = true
@@ -108,9 +108,42 @@ doc = "URL users open: scheme://host[:port]"
 default = "auto"
 doc = "auto (ACME), internal (Caddy's local CA) or off (a front proxy ends TLS)"
 
+[settings.KEYCLOAK_SMTP_HOST]
+default = ""
+doc = "Optional SMTP server for KeyConnect's security notices; empty = no mail is sent"
+
+[settings.KEYCLOAK_SMTP_PORT]
+default = "587"
+doc = "SMTP port"
+
+[settings.KEYCLOAK_SMTP_FROM]
+default = ""
+doc = "Sender address of the notices"
+
+[settings.KEYCLOAK_SMTP_AUTH]
+default = "false"
+doc = "SMTP authentication with KEYCLOAK_SMTP_USER/KEYCLOAK_SMTP_PASSWORD (true|false)"
+
+[settings.KEYCLOAK_SMTP_USER]
+default = ""
+doc = "SMTP user; empty = no SMTP authentication"
+
+[settings.KEYCLOAK_SMTP_PASSWORD]
+default = ""
+secret = true
+doc = "SMTP password"
+
+[settings.KEYCLOAK_SMTP_STARTTLS]
+default = "true"
+doc = "STARTTLS on the SMTP connection (true|false)"
+
+[settings.KEYCLOAK_SMTP_SSL]
+default = "false"
+doc = "Implicit TLS (SMTPS) instead of STARTTLS (true|false)"
+
 [settings.KEYCONNECT_FIRST_ADMIN_EMAIL]
 default = ""
-doc = "While no active realm admin exists, the first verified sign-in with this email becomes realm admin"
+doc = "While no active realm admin exists, the first sign-in with this confirmed email (jobs admin-password) becomes realm admin"
 warn_empty = "nobody can become the first realm admin of a fresh install (or after every admin is gone)"
 
 [settings.KEYCONNECT_ADMIN_CHECK_DAYS]

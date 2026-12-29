@@ -43,6 +43,9 @@ def _register_all() -> None:
     from .accounts import runner as accounts  # WP-accounts
 
     register("accounts", accounts.start, accounts.stop)
+    from . import seed  # settings file of a new server: after the providers are known
+
+    register("seed", seed.start, seed.stop)
     from .sharing import service as sharing  # WP-sharing
 
     register("sharing", sharing.start, sharing.stop)
