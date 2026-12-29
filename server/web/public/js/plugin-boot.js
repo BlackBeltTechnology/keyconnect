@@ -36,10 +36,19 @@
     }
   } catch (e) { /* ignore */ }
   addEventListener("storage", apply);
-  const probe = document.createElement("div");
-  probe.style.cssText = "position:fixed;inset:0;pointer-events:none;visibility:hidden";
-  const set = (h) => root.style.setProperty("--vis-h", `${Math.floor(h)}px`);
-  const steps = Array.from({ length: 201 }, (_, i) => i / 200);
-  new IntersectionObserver(([e]) => set(e.intersectionRect.height || innerHeight), { threshold: steps }).observe(probe);
-  addEventListener("DOMContentLoaded", () => document.body.appendChild(probe));
+  // The height is CSS (--vis-h: 100dvh, plugin.css). Only while the embedding page cuts the frame off is it set here.
+  if (window.parent !== window) {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;inset:0;pointer-events:none;visibility:hidden";
+    const steps = Array.from({ length: 201 }, (_, i) => i / 200);
+    const seen = new IntersectionObserver((es) => {
+      const { intersectionRect: r, boundingClientRect: b } = es[es.length - 1];
+      if (r.height && r.height < b.height - 1) root.style.setProperty("--vis-h", `${Math.floor(r.height)}px`);
+      else root.style.removeProperty("--vis-h");
+    }, { threshold: steps });
+    // The observer reports a changed share only; a resize can keep the share, so ask again after each one.
+    const look = () => { seen.unobserve(probe); seen.observe(probe); };
+    addEventListener("resize", look);
+    addEventListener("DOMContentLoaded", () => { document.body.appendChild(probe); look(); });
+  }
 })();

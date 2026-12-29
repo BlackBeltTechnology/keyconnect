@@ -3,8 +3,9 @@
 /* ---- plugin chrome (inside the LiteLLM iframe). LiteLLM draws the top bar; the plugin draws a sidebar split by
    scope (like LiteLLM's AI Gateway sidebar) and the page. The shell is exactly the visible part of the frame
    (--vis-h from js/plugin-boot.js) and each column scrolls on its own, so nothing hides under LiteLLM's clipped edge. */
+html:has(.pl-shell) { --vis-h: 100dvh; }
 html:has(.pl-shell), html:has(.pl-shell) body { height: 100%; overflow: hidden; }
-.pl-shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); height: var(--vis-h, 100vh); }
+.pl-shell { position: fixed; inset: 0 0 auto; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); height: var(--vis-h, 100vh); }
 .pl-nav { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3) var(--space-3);
   overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); }
 .pl-nav .nav-section { text-transform: uppercase; letter-spacing: 0.06em; font-weight: var(--weight-semibold); }

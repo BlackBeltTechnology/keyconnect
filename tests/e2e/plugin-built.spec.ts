@@ -31,6 +31,33 @@ test.describe("plugin shell", () => {
     await expect(usage).toHaveAttribute("target", "_blank");
   });
 
+  // The shell always fills what shows of its window: after every resize, and inside LiteLLM's frame, which is taller than
+  // what shows while a banner is up.
+  const SIZES = [[1568, 525], [1568, 870], [700, 400], [1200, 1000], [1440, 600], [1568, 870]];
+  test("the page fills the window after every resize", async ({ page }) => {
+    await fakePlugin(page);
+    await openPlugin(page, "pool");
+    await expect(page.locator("h1")).toHaveText("Accounts");
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => page.locator(".pl-shell").boundingBox(), { message: `${width}x${height}`, timeout: 2000 }).toEqual({ x: 0, y: 0, width, height });
+    }
+  });
+
+  test("inside a frame cut off by a banner the page fills what shows, after resizes and when the banner closes", async ({ page }) => {
+    await fakePlugin(page);
+    await page.route(`${ORIGIN}/host`, (r) => r.fulfill({ contentType: "text/html", body: `<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;height:100vh;overflow:hidden}#b{height:80px}iframe{border:0;display:block;width:100%;height:100vh}</style><div id="b"></div><iframe src="/kc-plugin/" title="x"></iframe>` }));
+    await page.goto(`${ORIGIN}/host`);
+    const shell = page.frameLocator("iframe").locator(".pl-shell");
+    const height = () => shell.evaluate((e) => Math.round(e.getBoundingClientRect().height));
+    for (const [width, h] of SIZES) {
+      await page.setViewportSize({ width, height: h });
+      await expect.poll(height, { message: `${width}x${h}`, timeout: 2000 }).toBe(h - 80);
+    }
+    await page.evaluate(() => document.getElementById("b")!.remove());
+    await expect.poll(height, { message: "banner closed", timeout: 2000 }).toBe(870);
+  });
+
   test("values from the server render as text, never as markup", async ({ page }) => {
     let dialog = false;
     page.on("dialog", (d) => { dialog = true; void d.dismiss(); });
