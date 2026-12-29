@@ -175,7 +175,8 @@ pub fn in_folder(folder: &Path) -> Option<String> {
         let name = e.file_name().into_string().ok()?;
         from_name(&name, FORMATS)?;
         let meta = e.metadata().ok()?; // not followed when it is a link
-        meta.is_file().then(|| Some((name, meta.modified().ok()?)))?
+        meta.is_file()
+            .then(|| Some((name, meta.modified().ok()?)))?
     });
     newest(files)
 }

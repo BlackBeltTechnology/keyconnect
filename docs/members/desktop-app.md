@@ -6,10 +6,12 @@ The app holds no API keys and sets up no tools. Do that in the [web workspace](a
 
 ## Download and install
 
-1. Sign in to the web workspace and open **Desktop app**.
-2. Pick your operating system. The page preselects the one it detects.
-3. Click **Download for <OS>**.
-4. Run the installer.
+1. Sign in to the web workspace and open **Desktop app**. The page selects your operating system.
+2. Click **Download for <OS>**.
+3. Install the app. On macOS, drag KeyConnect to Applications.
+4. Open the app, check the server name and click **Sign in**. Your browser opens. After the sign-in, the app is connected.
+
+Keep the file name your browser gives the download, for example `KeyConnect-0.5.0-arm64@kc.example.com.dmg`. It ends in your server's address. The app reads it on its first start, so you don't have to type the address.
 
 | OS | Files |
 |---|---|
@@ -21,12 +23,31 @@ Pick your system at the top and select **Download**. Other files are further dow
 
 ??? note "Check a file you downloaded (optional)"
     Your server also has the checksums and, for a signed release, the Linux signatures. Replace `<version>` with the
-    version shown on the page, and run this in the download folder:
+    version shown on the page and `<file>` with the file you downloaded. Run this in the download folder.
+
+    Linux:
 
     ```bash
     curl -O https://<server>/updates/<version>/SHA256SUMS
-    sha256sum -c --ignore-missing SHA256SUMS       # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
+    sha256sum "<file>" | cut -d' ' -f1 | grep -f - SHA256SUMS
     ```
+
+    macOS:
+
+    ```bash
+    curl -O https://<server>/updates/<version>/SHA256SUMS
+    shasum -a 256 "<file>" | cut -d' ' -f1 | grep -f - SHA256SUMS
+    ```
+
+    Windows (PowerShell):
+
+    ```powershell
+    curl.exe -O https://<server>/updates/<version>/SHA256SUMS
+    Select-String (Get-FileHash "<file>").Hash SHA256SUMS
+    ```
+
+    The file is good when one line with its release name shows, for example `KeyConnect-0.5.0-arm64.dmg`. The name has
+    no server address: the file is the same for every server. When nothing shows, delete the file and download it again.
 
 ### Updates
 
@@ -37,34 +58,48 @@ Pick your system at the top and select **Download**. Other files are further dow
 
 ## Set up the app
 
-On first run the app shows a setup wizard with four steps: **Server**, **Sign in**, **Notifications** and **Background**.
+On the first start the app shows "Sign in to KeyConnect" with your server's name.
 
-### Step 1: Server
+1. Check the server name. It must be the address of your web workspace.
+2. Click **Sign in**.
+3. Sign in in the browser that opens. A passkey works. See [Signing in with a passkey](../passkeys.md). If you are still signed in to the web workspace, the browser may not ask again.
 
-Choose one of two ways.
+The app then shows "Setup done. KeyConnect is in the menu bar." and "Connected". While you sign in, it shows "Finish in your browser". Click **Cancel** to stop.
+
+### If the app asks for the address
+
+The app asks "Connect to your server" when the installer had no address in its name, for example because you downloaded it from GitHub or renamed it. To use a different server, click **Use another server**.
 
 === "Open in app link"
 
     1. On the **Desktop app** page, click **Open in app**.
     2. The app opens and asks "Connect to <host>?". Check the host name.
-    3. Confirm.
+    3. Click **Connect** and sign in in the browser.
 
     The link carries only the server address. It carries no code, token or user identity.
 
 === "Type the address"
 
     1. Type your server address, for example `keyconnect.example.com`.
-    2. Click **Continue**.
+    2. Click **Continue**, then **Sign in**.
 
     The app adds `https://` if you leave it out. It refuses `http://` addresses. It keeps the port and drops any path.
 
 If a KeyConnect server runs on your own computer at `kc.localhost`, the app can show "KeyConnect on this computer" with **Use it**. **Use it** only fills the address field.
 
-### Step 2: Sign in
+### Where the app looks for the address
 
-1. Click **Sign in**.
-2. The app opens your browser. Sign in there. A passkey works. See [Signing in with a passkey](../passkeys.md).
-3. The app shows "Finish in your browser" until you are done. Click **Cancel** to stop.
+Only on the first start, and only on your computer:
+
+| System | The app looks at |
+|---|---|
+| Linux | The name of the AppImage, then the newest KeyConnect installer in your Downloads folder |
+| Windows | The newest KeyConnect installer in your Downloads folder |
+| macOS | The name of the open disk image, then the download address macOS recorded for the app |
+
+The app only shows the address. It contacts the server when you click **Sign in**.
+
+### Signing in
 
 The app never sees your password.
 
@@ -84,13 +119,11 @@ The app asks you to sign in again only when your session has really ended:
 - the app did not run for 90 days;
 - the server was restored from a backup, or your server's address changed.
 
-On Linux without a keyring the app cannot remember you between starts (see Step 2).
+On Linux without a keyring the app cannot remember you between starts (see [Signing in](#signing-in)).
 
-### Steps 3 and 4
+### Notifications and Open at login
 
-**Notifications** lets you switch each notification type on or off. **Background** covers **Open at login**. Click **Done** to finish. The app then shows "Setup done. KeyConnect is in the menu bar."
-
-You can change both in **Settings**. **Run setup again** in **Settings** restarts the wizard.
+You can change both in **Settings**, under **General**. **Run setup again** starts again with the server address.
 
 ## Use the popover
 

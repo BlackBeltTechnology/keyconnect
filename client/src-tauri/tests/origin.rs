@@ -240,7 +240,10 @@ fn macos_real_disk_image() {
     use std::process::Command;
     let dir = tempfile::tempdir().unwrap();
     let hdiutil = |args: &[&str]| {
-        let out = Command::new("/usr/bin/hdiutil").args(args).output().unwrap();
+        let out = Command::new("/usr/bin/hdiutil")
+            .args(args)
+            .output()
+            .unwrap();
         assert!(out.status.success(), "{args:?}: {out:?}");
         out.stdout
     };
