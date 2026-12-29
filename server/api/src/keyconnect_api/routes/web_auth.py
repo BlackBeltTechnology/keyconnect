@@ -201,7 +201,8 @@ async def login(request: Request, return_to: str = "/metrics", create: bool = Fa
 # Passkeys: right after a fresh browser sign-in (the password entered for this login, not a silent sign-in through
 # an earlier Keycloak session, e.g. the gate's) Keycloak offers to register one (application-initiated action,
 # "Not now" cancels it, `skip_if_exists` skips it for a user who has one). Only when fresh: for an older sign-in
-# Keycloak would ask for the password again first (the action's max_auth_age, 5 minutes).
+# Keycloak would ask for the password again first (the action's max_auth_age, 5 minutes). A sign-up counts as a fresh
+# sign-in: the realm's `keyconnect registration` flow records level 1 for the password just chosen.
 PASSKEY_ACTION = "webauthn-register-passwordless"
 PASSKEY_OFFER_WINDOW_S = 60
 
@@ -238,8 +239,6 @@ async def callback(request: Request, state: str, code: str | None = None, error:
     claims = done.claims
     # D3: the user record is created or updated from `sub`, the verified email and the name; the first admin (D4).
     # No group needed to sign in: the web client then shows "You need an invite" or "Your access is suspended".
-    async with rt.db() as db:
-        known = await db.get(User, str(claims["sub"])) is not None
     await identity_service.membership().signed_in(
         str(claims["sub"]),
         email=claims.get("email"),
@@ -251,14 +250,12 @@ async def callback(request: Request, state: str, code: str | None = None, error:
     if (
         done.txn.get("step") != "passkey"
         and request.headers.get("sec-fetch-mode") == "navigate"  # only a browser can register a passkey
-        # someone new just signed up: Keycloak records no sign-in level for that, so the offer would ask for the
-        # password they just chose; it waits for their next sign-in
-        and known
         and time.time() - float(claims.get("auth_time") or 0) <= PASSKEY_OFFER_WINDOW_S
         # signed in during this login (auth_time in whole seconds), not silently through an earlier session
         and float(claims.get("auth_time") or 0) >= float(done.txn.get("wall") or 0) - 1
-        # Keycloak asks for the code before adding a credential to a user who has an authenticator app: no offer then
-        and not await second_check.has_authenticator_app(rt, str(claims["sub"]))
+        # Keycloak asks for level 2 first when the user has an authenticator app (a code) or a passkey (once more, also
+        # right after a passkey sign-in; `skip_if_exists` is looked at later): no offer then
+        and not await second_check.has_second_check(rt, str(claims["sub"]))
     ):
         return await start_login(
             request,
