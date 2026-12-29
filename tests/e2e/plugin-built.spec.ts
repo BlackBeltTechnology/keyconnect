@@ -334,6 +334,8 @@ test.describe("Accounts, Health, Models", () => {
     const drawer = dialogs(page);
     await expect(drawer).toContainText("Group account · platform · managed by Ana Kovacs");
     await expect(drawer).toContainText("platform's spare tokens only");
+    await expect(drawer).toContainText("48%");
+    await expect(drawer).not.toContainText("Usage not read yet");
     await expect(drawer).not.toContainText("Shared with all groups");
     await drawer.getByRole("button", { name: "Pause for everyone" }).click();
     await expect(dialogs(page)).toContainText("platform's group account Team Claude");

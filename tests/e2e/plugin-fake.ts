@@ -68,7 +68,7 @@ export function story(opts: { empty?: boolean } = {}) {
       { id: "a-shared-deepseek", label: "Company DeepSeek key", provider: "deepseek", plan: "metered", owner: null, group: null, shared: true, key_end: "7f2c", weekly_budget_usd: 200, spent_7d_usd: 41.5, status: "active", admin_paused: false, limit_pct: null, windows: [],
         group_caps: { platform: 33.33, design: 33.33, data: 33.33 }, group_spent: { platform: 30, data: 11.5 } },
       // a group account (D24): no owner, its group, the group admin who connected it
-      { id: "a-team-claude", label: "Team Claude", provider: "anthropic", plan: "subscription_window", owner: null, group: "g-platform", managed_by: "u-ana", status: "active", admin_paused: false, limit_pct: 100, windows: [] },
+      { id: "a-team-claude", label: "Team Claude", provider: "anthropic", plan: "subscription_window", owner: null, group: "g-platform", managed_by: "u-ana", status: "active", admin_paused: false, limit_pct: 100, windows: [{ window: "5h", used_pct: 35, reset_at: later(140), known: true }, { window: "7d", used_pct: 48, reset_at: later(5200), known: true }] },
     ] as Json[],
     gifts: [{ id: "gift-1", account: "a-johnny-max", giver: "u-johnny", receiver: "u-bob", group: "g-platform", amount: "20", unit: "pct" }] as Json[],
     keys: [
