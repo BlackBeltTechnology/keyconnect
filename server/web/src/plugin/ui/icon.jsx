@@ -2,7 +2,7 @@ import { cn } from "./cn.js";
 
 /** An icon of the shared Tabler sprite. */
 export const Icon = ({ name, className }) => (
-  <svg data-slot="icon" className={cn("tw:size-4 tw:shrink-0", className)} aria-hidden="true"><use href={`/kc-plugin/vendor/icons.svg#i-${name}`} /></svg>
+  <svg data-slot="icon" className={cn("tw:size-4 tw:shrink-0", className)} aria-hidden="true"><use href={`${import.meta.env.BASE_URL}vendor/icons.svg#i-${name}`} /></svg>
 );
 
 // Marks of vendor/providers.svg (LobeHub, MIT); the server's ids that differ from the mark's name.

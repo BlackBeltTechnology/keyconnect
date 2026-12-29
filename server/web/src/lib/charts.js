@@ -166,6 +166,9 @@ export function mountCharts() {
   live = live.filter((c) => (c.el.isConnected ? true : (c.u.destroy(), false)));
 }
 
+/** The window changed size: the drawn charts follow. */
+export function resizeCharts() { live.forEach((c) => c.u.setSize({ width: Math.max(240, c.el.clientWidth), height: c.u.height })); }
+
 /** `c.spec` is read at hover time, so a refreshed chart's tooltip shows the new values. */
 function tooltip(c) {
   let tip;

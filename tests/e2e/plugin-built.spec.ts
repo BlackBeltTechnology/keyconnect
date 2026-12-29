@@ -759,9 +759,8 @@ test.describe("Models (D28)", () => {
     await page.waitForTimeout(350); // the one open animation
   };
   const aboveFold = async (page: Page, sel: string) => {
-    const box = await page.locator(sel).first().boundingBox();
-    expect(box, `${sel} is rendered`).not.toBeNull();
-    expect(box!.y + box!.height, `${sel} sits above the fold`).toBeLessThanOrEqual(page.viewportSize()!.height);
+    // polled: the first frames are drawn before the styles and fonts are in
+    await expect.poll(async () => { const box = await page.locator(sel).first().boundingBox(); return box ? box.y + box.height : Infinity; }, { message: `${sel} sits above the fold` }).toBeLessThanOrEqual(page.viewportSize()!.height);
   };
 
   test("short names and prices sit above the fold with 120 models", async ({ page }) => {
@@ -931,4 +930,66 @@ test.describe("Models (D28)", () => {
 // Task 8.11: one named test per issue raised in review, shared with admin-mock.spec.ts.
 test.describe("review issues (task 8.11)", () => {
   reviewIssueTests(async (page, tab) => { await fakePlugin(page); await openPlugin(page, tab); });
+});
+
+// Every dropdown has a search field (user: "all selectors should have a search bar"): shadcn/ui Combobox (lib/select-search.jsx).
+test.describe("searchable dropdowns", () => {
+  const list = (page: Page) => page.locator("[data-slot=combobox-content]");
+  const search = (page: Page) => list(page).getByRole("combobox");
+
+  test("200 members: the one to appoint is found by name or email, nobody is chosen beforehand", async ({ page }) => {
+    const s = story(), one = s.people.find((p: any) => p.home === "platform" && !p.roles?.length) ?? s.people[1];
+    for (let i = 0; i < 200; i++) s.people.push({ ...one, user_id: `u-x${i}`, id: `u-x${i}`, name: `Person ${i}`, email: `mail${i}@northwind.test`, roles: [] });
+    await fakePlugin(page, s);
+    await openPlugin(page, "groups");
+    const field = page.locator("#new-admin");
+    await expect(field).toHaveValue("");
+    await field.click();
+    await expect(search(page)).toBeFocused();
+    expect((await list(page).boundingBox())!.height, "the list fits the window and scrolls").toBeLessThanOrEqual(360);
+    await search(page).fill("mail187@");
+    await expect(list(page).getByRole("option")).toHaveCount(1);
+    await invariants(page);
+    await page.keyboard.press("Enter");
+    await expect(list(page)).toHaveCount(0);
+    await expect(field).toHaveValue("u-x187");
+    await expect(field).toBeFocused();
+    await search(page).waitFor({ state: "detached" });
+    await field.press("p");
+    await expect(search(page)).toHaveValue("p");
+    await search(page).fill("nobody like this");
+    await expect(list(page)).toContainText("Nothing found.");
+    await page.keyboard.press("Escape");
+    await expect(list(page)).toHaveCount(0);
+    await expect(field).toHaveValue("u-x187");
+  });
+
+  test("every dropdown of every page opens with a focused search field; Escape closes only the list", async ({ page }) => {
+    test.slow();
+    await fakePlugin(page);
+    for (const tab of ["groups", "models", "pool", "people", "keys", "requests", "health", "audit"]) {
+      await openPlugin(page, tab);
+      await page.reload();
+      await expect(page.locator("h1")).toBeVisible();
+      const fields = page.locator("#main select, #main [data-slot=select]");
+      for (let i = 0; i < await fields.count(); i++) {
+        await fields.nth(i).click();
+        await expect(search(page), `${tab}, dropdown ${i + 1}`).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(list(page)).toHaveCount(0);
+      }
+    }
+    await openPlugin(page, "people");
+    await page.reload();
+    await page.locator('[data-action="addOpen"]').first().click();
+    await page.locator("#ad-group").click();
+    await search(page).fill("des");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#ad-group")).toHaveValue("design");
+    await page.locator("#ad-group").click();
+    await expect(search(page)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(list(page)).toHaveCount(0);
+    await expect(page.locator("#overlay-root [role=dialog]"), "the dialog stays").toBeVisible();
+  });
 });

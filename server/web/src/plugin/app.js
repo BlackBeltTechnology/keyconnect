@@ -106,7 +106,7 @@ function groupsPage() {
     </section>
     <section aria-labelledby="h-admins"><h2 id="h-admins" class="set-title">Group admins</h2><p class="muted text-sm">They manage ${name}'s members, invitations, whose quota is used first and the default share, in the web client.</p>
       ${admins.length ? admins.map((p) => html`<div class="set-row"><div class="row">${avatar(p.name, true)}<span>${p.name}</span></div>${button({ label: "Remove", size: "sm", variant: "ghost-danger", action: "rmAdmin", attrs: `data-id="${p.id}"` })}</div>`) : html`<p class="oe-empty mt-2">No group admin. Only you can change this group's settings.</p>`}
-      ${candidates.length ? html`<div class="set-row"><div class="grow">${select({ id: "new-admin", label: "Member to appoint", options: candidates.map((p) => [p.id, p.name]) })}</div>${button({ label: "Appoint", icon: "plus", size: "sm", action: "addAdmin" })}</div>` : ""}
+      ${candidates.length ? html`<div class="set-row"><div class="grow">${select({ id: "new-admin", label: "Member to appoint", options: [["", "Choose a member…"], ...candidates.map((p) => [p.id, p.name, p.email])] })}</div>${button({ label: "Appoint", icon: "plus", size: "sm", action: "addAdmin" })}</div>` : ""}
       ${S.grp.adminErr ? html`<p class="field-error" role="alert">${S.grp.adminErr}</p>` : ""}
     </section>
     <section aria-labelledby="h-links"><h2 id="h-links" class="set-title">Invite links</h2><p class="muted text-sm">Made by the group admin in the web client, or by you in Add people. Revoke one that leaked.</p>

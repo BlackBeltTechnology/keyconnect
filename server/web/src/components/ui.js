@@ -92,8 +92,8 @@ export const input = ({ id, value = "", placeholder = "", type = "text", invalid
   html`<input class="input ${mono ? "mono" : ""}" id="${id}" name="${id}" type="${type}" value="${value}" placeholder="${placeholder}" ${invalid ? html`aria-invalid="true" aria-describedby="${id}-err"` : ""} ${html([attrs])}>`;
 
 export const select = ({ id, options, value, label }) => html`<select class="select" id="${id}" name="${id}" ${label ? html`aria-label="${label}"` : ""}>${options.map((o) => {
-  const [v, l] = Array.isArray(o) ? o : [o, o];
-  return html`<option value="${v}" ${v === value ? "selected" : ""}>${l}</option>`;
+  const [v, l, hint] = Array.isArray(o) ? o : [o, o]; // hint: a second line, also searched
+  return html`<option value="${v}" ${v === value ? "selected" : ""} ${hint ? html`data-hint="${hint}"` : ""}>${l}</option>`;
 })}</select>`;
 
 export const toggle = ({ id, label, checked, action }) => html`<label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}" ${checked ? "checked" : ""} ${action ? html`data-action="${action}"` : ""}><span>${label}</span></label>`;

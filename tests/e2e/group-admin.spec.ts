@@ -141,6 +141,30 @@ test.describe("group admin pages (5.2-5.4)", () => {
     await expect(page.locator("main")).not.toContainText("on the left");
   });
 
+  test("dropdowns have a search field: a person to try first is found by typing", async ({ page }) => {
+    await go(page, "/group/order");
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel("Person to try first").click();
+    const list = page.locator("[data-slot=combobox-content]");
+    await expect(list.getByRole("combobox")).toBeFocused();
+    await list.getByRole("combobox").fill("mei");
+    await expect(list.getByRole("option")).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".oe-pins")).toContainText("Mei");
+    await expect(list).toHaveCount(0);
+  });
+
+  test("a resize (a phone's keyboard, a turned phone) keeps what was typed", async ({ page }) => {
+    await go(page, "/group/members");
+    await page.locator('[data-action="ga-add"]').click();
+    await page.locator("#add-email").fill("new.person@northwind.dev");
+    const { width, height } = page.viewportSize()!;
+    await page.setViewportSize({ width: width - 40, height: height - 250 });
+    await page.waitForTimeout(500);
+    await expect(page.locator("#add-email")).toHaveValue("new.person@northwind.dev");
+    await expect(page.locator("#add-email")).toBeFocused();
+  });
+
   test("spare order: a 409 asks to reload", async ({ page }) => {
     await go(page, "/group/order", { ...GA, "PUT /api/web/group/settings": () => ({ status: 409, body: { error: { type: "keyconnect_conflict", message: "Changed by someone else, reload", code: 409 } } }) });
     await page.waitForLoadState("networkidle"); // a click in the first milliseconds is overwritten by the loaded order
