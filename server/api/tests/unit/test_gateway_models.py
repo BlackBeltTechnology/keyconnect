@@ -176,6 +176,25 @@ def test_unreachable_model_is_404(client):
         assert r.json()["error"]["type"] == "keyconnect_model_not_available"
 
 
+def test_provider_shared_with_all_groups_is_listed_within_the_groups_cap(client, world):
+    """D18: a shared provider has no group of its own; a group with a cap above 0 may call it, so it lists it."""
+    r = world.sync
+    for aid, model, cap, status in (
+        ("all", "custom_openai/fake-chat", "100", "active"),
+        ("zero", "deepseek/deepseek-chat", "0", "active"),
+        ("dead", "openrouter/x", "100", "removed"),
+    ):
+        head = {"owner": "", "group": "", "shared_all": "1", "status": status}
+        r.hset(f"kc:acct:{aid}", mapping=head)
+        r.sadd(f"kc:acct:{aid}:models", model)
+        r.hset(f"kc:acct:{aid}:caps", "g1", cap)
+        r.sadd("kc:group:g1:accounts", aid)
+    listed = ids(client.get("/v1/models", headers=auth(GOOD)))
+    assert "custom_openai/fake-chat" in listed
+    assert "deepseek/deepseek-chat" not in listed and "openrouter/x" not in listed
+    assert client.get("/v1/models/custom_openai/fake-chat", headers=auth(GOOD)).status_code == 200
+
+
 @pytest.fixture
 def families_file(tmp_path, monkeypatch):
     f = tmp_path / "families.json"

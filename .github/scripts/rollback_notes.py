@@ -2,11 +2,12 @@
 
 Compares LiteLLM's Prisma migrations between the previous and the new pinned digest (directories of
 `<name>/migration.sql`, extracted from the images by the release workflow) and the Postgres and Keycloak major
-versions between releases. A destructive new migration or a Postgres/Keycloak major change means rollback is
+versions between releases. A destructive new migration, a Postgres/Keycloak major change, or a previous release
+below .github/rollback-floor (KeyConnect's own contract step) means rollback is
 "restore the pre-upgrade backup"; otherwise a version revert with `deploy.sh upgrade`.
 
 Usage: rollback_notes.py --old-migrations D --new-migrations D --old-postgres V --new-postgres V
-                         --old-keycloak V --new-keycloak V
+                         --old-keycloak V --new-keycloak V --previous X.Y.Z [--floor-file F]
 """
 
 import argparse
@@ -29,8 +30,20 @@ def major(version: str) -> str:
     return version.split(".")[0]
 
 
+def core(version: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in version.split("-")[0].split("."))
+
+
+def floor(path: Path) -> str:
+    lines = [ln.split("#")[0].strip() for ln in path.read_text().splitlines()]
+    return next(ln for ln in lines if ln)
+
+
 def reasons(a: argparse.Namespace) -> list[str]:
     out = []
+    lowest = floor(Path(a.floor_file))
+    if core(a.previous) < core(lowest):
+        out.append(f"KeyConnect {a.previous} cannot run on this release's database (oldest that can: {lowest})")
     for m in new_migrations(Path(a.old_migrations), Path(a.new_migrations)):
         for n, line in enumerate(m.read_text().splitlines(), 1):
             if DESTRUCTIVE.search(line.split("--")[0]):
@@ -55,6 +68,8 @@ def notes(a: argparse.Namespace) -> str:
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    for k in ("old-migrations", "new-migrations", "old-postgres", "new-postgres", "old-keycloak", "new-keycloak"):
+    keys = ("old-migrations", "new-migrations", "old-postgres", "new-postgres", "old-keycloak", "new-keycloak")
+    for k in (*keys, "previous"):
         p.add_argument(f"--{k}", required=True)
+    p.add_argument("--floor-file", default=Path(__file__).resolve().parents[1] / "rollback-floor")
     print(notes(p.parse_args()), end="")

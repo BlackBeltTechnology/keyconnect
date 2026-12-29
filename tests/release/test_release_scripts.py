@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -24,14 +25,15 @@ def _migrations(root: Path, **sql: str) -> Path:
     return root
 
 
-def notes(tmp_path: Path, new_sql: dict[str, str], pg=("16", "16"), kc=("26.0.5", "26.0.5")) -> str:
+def notes(tmp_path: Path, new_sql: dict[str, str], pg=("16", "16"), kc=("26.0.5", "26.0.5"), previous="9.0.0") -> str:
     base = {"20250101_init": 'CREATE TABLE "A" ("id" TEXT);\nALTER TABLE "A" DROP COLUMN "old";\n'}
     old = _migrations(tmp_path / "old", **base)
     new = _migrations(tmp_path / "new", **base, **new_sql)
     r = py(
         "rollback_notes.py",
         *("--old-migrations", str(old), "--new-migrations", str(new)),
-        *("--old-postgres", pg[0], "--new-postgres", pg[1], "--old-keycloak", kc[0], "--new-keycloak", kc[1]),
+        *("--old-postgres", pg[0], "--new-postgres", pg[1]),
+        *("--old-keycloak", kc[0], "--new-keycloak", kc[1], "--previous", previous),
     )
     assert r.returncode == 0, r.stderr
     return r.stdout
@@ -87,6 +89,77 @@ def test_audit_moderate_passes_high_and_critical_fail(tmp_path):
             r = py("audit_gate.py", _report(tmp_path, sev, eco))
             assert r.returncode == 1 and "GHSA-test" in r.stdout and eco in r.stdout
     assert py("audit_gate.py", _report(tmp_path, "", "npm")).returncode == 0
+
+
+def _orjson(tmp_path: Path, ident: str, version: str = "3.13.0", fixed: str | None = None) -> str:
+    events = [{"introduced": "2.0.10"}, {"fixed": fixed} if fixed else {"last_affected": "3.13.0"}]
+    vuln = {
+        "id": ident,
+        "affected": [{"package": {"name": "orjson"}, "ranges": [{"type": "ECOSYSTEM", "events": events}]}],
+    }
+    pkg = {
+        "package": {"name": "orjson", "version": version, "ecosystem": "PyPI"},
+        "groups": [{"ids": [ident], "max_severity": "9.8"}],
+        "vulnerabilities": [vuln],
+    }
+    f = tmp_path / f"orjson-{ident}-{version}-{fixed}.json"
+    f.write_text(json.dumps({"results": [{"packages": [pkg]}]}))
+    return str(f)
+
+
+def test_audit_exception_holds_only_while_upstream_has_no_fix(tmp_path):
+    """orjson 3.13.0 (from the pinned, unmodified LiteLLM): no fixed release exists. The exception is per advisory and
+    version, is printed with its reason, and ends by itself when the advisory names a fixed version."""
+    r = py("audit_gate.py", _orjson(tmp_path, "GHSA-x24x-6cph-g679"))
+    assert r.returncode == 0 and "GHSA-x24x-6cph-g679" in r.stdout and "no fixed release" in r.stdout
+    for report in (
+        _orjson(tmp_path, "GHSA-x24x-6cph-g679", fixed="3.13.1"),  # upstream fixed it
+        _orjson(tmp_path, "GHSA-x24x-6cph-g679", version="3.12.0"),  # another version
+        _orjson(tmp_path, "GHSA-new0-new0-new0"),  # another advisory
+    ):
+        assert py("audit_gate.py", report).returncode == 1
+
+
+# ---- minimum rollback version (.github/rollback-floor)
+
+FLOOR = ROOT / ".github/rollback-floor"
+
+
+def floor() -> str:
+    lines = [ln.split("#")[0].strip() for ln in FLOOR.read_text().splitlines()]
+    return next(ln for ln in lines if ln)
+
+
+def test_floor_is_this_or_the_next_minor():
+    """A floor far ahead would switch the previous-release check off for good."""
+    found = re.search(r'^version = "(\d+)\.(\d+)', (ROOT / "pyproject.toml").read_text(), re.M)
+    now = (int(found[1]), int(found[2]))
+    assert tuple(int(x) for x in floor().split(".")[:2]) <= (now[0], now[1] + 1)
+
+
+def test_previous_release_below_the_floor_means_restore(tmp_path):
+    out = notes(tmp_path, {}, previous="0.1.0")
+    assert RESTORE in out and "0.1.0" in out and floor() in out
+    assert RESTORE not in notes(tmp_path / "x", {}, previous=floor())
+
+
+def _compat(script: Path, version: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(script), "img", version], capture_output=True, text=True, check=False)
+
+
+def test_previous_api_check_is_skipped_only_below_a_declared_floor(tmp_path):
+    script = SCRIPTS / "previous-api-compat.sh"
+    r = _compat(script, "0.1.0")
+    assert r.returncode == 0 and "::notice::" in r.stdout and "restore the backup" in r.stdout
+    # no declaration (or a broken one): the job fails, it never skips silently
+    copy = tmp_path / ".github/scripts" / script.name
+    copy.parent.mkdir(parents=True)
+    copy.write_text(script.read_text())
+    for body in (None, "", "# nothing\n", "next\n"):
+        if body is not None:
+            (tmp_path / ".github/rollback-floor").write_text(body)
+        r = _compat(copy, "0.1.0")
+        assert r.returncode != 0 and "rollback-floor" in r.stderr, body
 
 
 # ---- release set (13.32, 13.33)

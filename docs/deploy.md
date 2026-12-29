@@ -314,11 +314,12 @@ checked like a release. Keep `KEYCONNECT_LOCAL_IMAGES` for machines where you bu
 A rollback is an upgrade to the previous release: set `KEYCONNECT_VERSION` back in `setup.toml` and run the
 previous release's `deploy.sh upgrade setup.toml` (or the current one: the modules are the same unless the release
 notes say otherwise). KeyConnect migrations are expand/contract: the previous **minor** version runs on the new
-schema. Read the release notes first:
+schema, except where a release sets a newer minimum rollback version. **0.5.0 sets it to 0.5.0:** you cannot go back to
+0.4 without restoring the backup. Read the release notes first:
 
 - "Set `KEYCONNECT_VERSION` back ...": upgrade to the previous version as above.
-- "**Rollback: restore the pre-upgrade backup**" (a destructive LiteLLM migration, or a Postgres or Keycloak major
-  change): restore the dump the upgrade took (section 7), then upgrade to the previous version.
+- "**Rollback: restore the pre-upgrade backup**" (a destructive LiteLLM migration, a Postgres or Keycloak major
+  change, or a previous release below the minimum rollback version): restore the dump the upgrade took (section 7), then upgrade to the previous version.
 
 Rolling back from the first `deploy.sh` release to 0.x: extract the previous bundle and run its `upgrade.sh`; it
 uses the same compose project and volumes.
@@ -390,14 +391,17 @@ restart keep every desktop session.
 
 ```bash
 P=keyconnect                                  # your KEYCONNECT_COMPOSE_PROJECT
+/opt/keyconnect/deploy.sh export /etc/keyconnect/single-host/setup.toml ~/kc-compose   # holds your secrets
+F=$(printf ' -f %s' ~/kc-compose/*.json)       # `run` needs these compose files
 docker compose -p $P stop proxy litellm keyconnect-api keycloak backup
 TS=<UTC time of the set, e.g. 20260301T020000Z>
-B=/var/backups/keyconnect                      # KEYCONNECT_BACKUP_PATH (or: docker volume inspect ${P}_backups)
+B=/var/backups/keyconnect                      # KEYCONNECT_BACKUP_PATH, or the folder you copied the files to
 for db in litellm keyconnect keycloak; do
-  docker compose -p $P run --rm --no-deps -T -v "$B:/restore:ro" -v ~/keyconnect-backup.key:/identity:ro \
+  docker compose -p $P $F run --rm --no-deps -T -v "$B:/restore:ro" -v ~/keyconnect-backup.key:/identity:ro \
     --entrypoint sh backup -c "set -o pipefail; age -d -i /identity /restore/$db-$TS.dump.age \
       | pg_restore -U postgres -d $db --clean --if-exists --exit-on-error"
 done
+rm -rf ~/kc-compose
 /opt/keyconnect/deploy.sh up /etc/keyconnect/single-host/setup.toml
 ```
 
@@ -413,12 +417,15 @@ docker compose -p keyconnect exec litellm sh -c 'curl -s -H "Authorization: Bear
 # LiteLLM UI through an SSH tunnel. The live LiteLLM never accepts the master key as a UI login
 # (disable_env_credential_login), so start a temporary second LiteLLM on the same database from the image's
 # break-glass config, published on the server's loopback only:
-docker compose -p keyconnect run --rm -d --no-deps --name litellm-breakglass -p 127.0.0.1:14000:4000 \
+/opt/keyconnect/deploy.sh export /etc/keyconnect/single-host/setup.toml ~/kc-compose   # holds your secrets
+F=$(printf ' -f %s' ~/kc-compose/*.json)       # `run` needs these compose files
+docker compose -p keyconnect $F run --rm -d --no-deps --name litellm-breakglass -p 127.0.0.1:14000:4000 \
   litellm --port 4000 --num_workers 1 --config /app/keyconnect-breakglass.yaml
 # on your workstation:
 ssh -L 4000:127.0.0.1:14000 <server>     # then open http://localhost:4000/fallback/login, user admin + master key
                                           # (/ui goes straight to Keycloak SSO: AUTO_REDIRECT_UI_LOGIN_TO_SSO)
 docker stop litellm-breakglass            # on the server, when done
+rm -rf ~/kc-compose
 ```
 
 The live proxy is never restarted for this, and LiteLLM's "Environment-credential login is enabled" warning does
@@ -439,10 +446,13 @@ first start. If it is gone (or you rotated it), create a new temporary one with 
 deployment's project (nothing is exposed):
 
 ```bash
-docker compose -p keyconnect run --rm -e PW='<new password>' keycloak bootstrap-admin user \
+/opt/keyconnect/deploy.sh export /etc/keyconnect/single-host/setup.toml ~/kc-compose   # holds your secrets
+F=$(printf ' -f %s' ~/kc-compose/*.json)       # `run` needs these compose files
+docker compose -p keyconnect $F run --rm -e PW='<new password>' keycloak bootstrap-admin user \
   --username temp-admin --password:env PW --optimized --no-prompt
 docker compose -p keyconnect exec keycloak /opt/keycloak/bin/kcadm.sh config credentials \
   --server http://localhost:8080/auth --realm master --user temp-admin
+rm -rf ~/kc-compose
 ```
 
 ## 9. Local staging

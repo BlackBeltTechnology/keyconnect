@@ -6,7 +6,8 @@ to its prefixed id when exactly one family has it, else 404 `keyconnect_model_am
 `/internal/model-cost-map.json` is `LITELLM_MODEL_COST_MAP_URL` (internal only), with `kc_map_version`.
 
 Reachable = the allow-lists of the group's usable accounts (status active or refresh_failing) that the
-caller owns, that share spare room, or that carry a live gift to the caller (redis-kc mirror).
+caller owns, that share spare room, or that carry a live gift to the caller, plus those of providers shared with all
+groups whose cap for the group is above 0 (redis-kc mirror).
 """
 
 import os
@@ -59,15 +60,21 @@ async def reachable(user_id: str, group_id: str) -> set[str]:
         p.hgetall(keys.account(account_id=a))
         p.smembers(keys.account_models(account_id=a))
         p.smembers(keys.account_gifts(account_id=a))
+        p.hget(keys.shared_caps(account_id=a), group_id)
     res = await p.execute()
     now_ms = int(time.time() * 1000)
     out: set[str] = set()
     gift_owner: dict[str, set[str]] = {}
     for i, _ in enumerate(ids):
-        head, models, gifts = res[i * 3 : i * 3 + 3]
-        if head.get("status", "active") not in USABLE or head.get("group") != group_id:
+        head, models, gifts, cap = res[i * 4 : i * 4 + 4]
+        if head.get("status", "active") not in USABLE:
             continue
-        if head.get("owner") == user_id or head.get("sharing") == "1":
+        if head.get("shared_all") == "1":  # D18: no group of its own, served within the group's cap (as routing)
+            if float(cap or 0) > 0:
+                out |= models
+        elif head.get("group") != group_id:
+            continue
+        elif head.get("owner") == user_id or head.get("sharing") == "1":
             out |= models
         elif gifts:
             for g in gifts:

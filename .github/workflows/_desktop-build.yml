@@ -99,7 +99,7 @@ jobs:
         with: { toolchain: "1.100.0", targets: "${{ matrix.target }}" }
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb
-      - run: npm ci --prefix client
+      - run: npm ci --prefix client --fetch-retries=5  # npm default 2; a registry DNS blip failed a leg
       - name: Signing material present
         id: keys
         env:

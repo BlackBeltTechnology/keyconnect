@@ -150,7 +150,7 @@ def test_tag_is_the_whole_release_stamp_first():
     names = [s.get("name", "") for s in desktop]
     i = names.index("Version stamp (a tag build is already stamped; dry run - this workspace only)")
     assert desktop[i]["if"] == "inputs.set_version" and i < next(
-        n for n, s in enumerate(desktop) if s.get("run") == "npm ci --prefix client"
+        n for n, s in enumerate(desktop) if s.get("run", "").startswith("npm ci --prefix client ")
     )
 
 

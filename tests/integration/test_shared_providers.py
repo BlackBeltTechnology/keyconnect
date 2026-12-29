@@ -13,8 +13,9 @@ Accounts overlay (`accounts_compose.yaml`): the deployments point at the fake pr
 import json
 import uuid
 
+import httpx
 import kcmembership as members
-from kcstack import wait_until
+from kcstack import PROXY, wait_until
 from test_accounts_inactive import _served_by, _turn, keycloak, rkc  # noqa: F401  (fixtures)
 from test_accounts_logins import _approve, _py, admin, ben, fo, group  # noqa: F401  (fixtures)
 from test_accounts_reasoning import FAKE, HI, POINT, _post, _upstream
@@ -88,6 +89,9 @@ def test_shared_key_serves_every_group_and_other_groups_accounts_stay_closed(ben
         served = _post(keys(dan), "/v1/chat/completions", body)
         assert served.status_code == 200, served.text
         assert _upstream(fake, "deepseek-chat")
+        # and Dan's model list (pi, Codex, ...) shows it, though nobody in his group has an account
+        listed = httpx.get(f"{PROXY}/v1/models", headers={"Authorization": f"Bearer {keys(dan)}"}, timeout=30).json()
+        assert "deepseek/deepseek-chat" in [m["id"] for m in listed["data"]], listed
         assert wait_until(lambda: (json.loads(_py(EVENT, dan)) or [None])[-1] == ["shared", other], timeout=30)
     finally:  # other tests expect no provider shared with all groups
         assert _py(GONE, added["id"], ben.uid) == "ok"

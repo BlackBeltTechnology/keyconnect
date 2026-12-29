@@ -4,6 +4,7 @@ import logging
 
 import pytest
 from keyconnect_api.security import logscrub
+from uvicorn.logging import AccessFormatter
 
 JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1In0.c2lnbmF0dXJl"
 
@@ -51,3 +52,15 @@ def test_access_log_drops_query_strings_and_any_logger_is_scrubbed(caplog):
         logging.getLogger("keyconnect.anything").warning("token endpoint said %s", f"Bearer {JWT}")
     text = caplog.text
     assert "/api/web/auth/callback" in text and "C1" not in text and "S1" not in text and JWT not in text
+
+
+@pytest.mark.parametrize("path", [f"/join/{'T' * 43}", f"/api/web/invite-links/{'T' * 43}?x=1"])
+def test_redacted_access_line_still_formats_with_uvicorns_formatter(path):
+    """uvicorn's AccessFormatter unpacks the five args: a redaction must not drop them ("--- Logging error ---")."""
+    logscrub.install()
+    args = ("1.2.3.4:0", "GET", path, "1.1", 200)
+    record = logging.getLogger("uvicorn.access").makeRecord(
+        "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d', args, None
+    )
+    line = AccessFormatter('%(client_addr)s - "%(request_line)s" %(status_code)s', use_colors=False).format(record)
+    assert "TTTT" not in line and "[redacted]" in line and line.endswith('HTTP/1.1" 200 OK')

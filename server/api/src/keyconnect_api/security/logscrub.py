@@ -49,9 +49,10 @@ def _strip_query(path: Any) -> Any:
 
 def scrub_record(record: logging.LogRecord) -> None:
     if record.name == "uvicorn.access" and isinstance(record.args, tuple) and len(record.args) >= 3:
+        # in place, one arg at a time: uvicorn's formatter unpacks all of them
         args = list(record.args)
         args[2] = _strip_query(args[2])
-        record.args = tuple(args)
+        record.args = tuple(scrub(a) if isinstance(a, str) else a for a in args)
     try:
         message = record.getMessage()
     except Exception:

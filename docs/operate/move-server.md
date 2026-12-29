@@ -73,7 +73,7 @@ If you use your own Postgres (`external-postgres`), KeyConnect makes no backups.
     ```
 
 4. Copy `keyconnect-backup.key` to the server.
-5. Restore with the commands under "Restore for real" in [Restore and restore check](../deploy.md#7-restore-and-restore-check). Set `B` to your `backups` folder and `TS` to the time in the newest file names.
+5. Restore with the commands under "Restore for real" in [Restore and restore check](../deploy.md#7-restore-and-restore-check). Set `B` to the full path of your `backups` folder and `TS` to the time in the newest file names (`ls backups`). Put your own project name and setup path in the commands if they differ.
 6. Delete `keyconnect-backup.key` from the server.
 7. Sign in and check **Health** in the KeyConnect workspace.
 
