@@ -198,11 +198,11 @@ test("E417 Windows ARM64 gets the x64 installer with an ARM64 link; Linux aarch6
   await open("/download");
   expect(byText("a", "Download for Windows")?.getAttribute("href")).toMatch(/^\/downloads\/0\.9\.0\/KeyConnect-Setup-0\.9\.0-x64\.exe\?/);
   expect(byText("a", "Download the ARM64 installer")?.getAttribute("href")).toContain("KeyConnect-Setup-0.9.0-arm64.exe");
-  expect(text()).toContain("KeyConnect-0.9.0-arm64-portable.zip");
+  expect(text()).toContain("KeyConnect-0.9.0-arm64-portable@keyconnect.example.com.zip");
   ua("Mozilla/5.0 (X11; Linux aarch64)");
   await open("/download");
   expect(byText("a", "Download for Linux")?.getAttribute("href")).toContain("KeyConnect-0.9.0-x64.AppImage");
-  for (const f of ["keyconnect_0.9.0_arm64.deb", "KeyConnect-0.9.0-arm64.AppImage"]) expect(text()).toContain(f);
+  for (const f of ["keyconnect_0.9.0_arm64@keyconnect.example.com.deb", "KeyConnect-0.9.0-arm64@keyconnect.example.com.AppImage"]) expect(text()).toContain(f);
   ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
   await open("/download");
   expect(byText("a", "Download for macOS")?.getAttribute("href")).toContain("KeyConnect-0.9.0-arm64.dmg");  // Safari reports "Intel" on Apple silicon too
@@ -218,6 +218,23 @@ test("E4012 unsupported OS: no OS selected, note above the table, all 10 install
   const table = document.getElementById("all-downloads")!;
   expect(note.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(table.querySelectorAll("tbody tr").length).toBe(10);
+});
+
+test("Desktop app page: download, install, sign in; the saved name carries the server, the URL does not", async () => {
+  ua("Mozilla/5.0 (X11; Linux x86_64)");
+  await open("/download");
+  const steps = () => [...document.querySelectorAll("ol.path > li h3")].map((h) => h.textContent);
+  expect(steps()).toEqual(["1. Download", "2. Install", "3. Open and sign in"]);
+  const main = byText("a", "Download for Linux")!;
+  expect(main.getAttribute("download")).toBe("KeyConnect-0.9.0-x64@keyconnect.example.com.AppImage");
+  expect(main.getAttribute("href")).not.toContain("@");
+  expect(byText("ol.path > li", /Open and sign in/)!.querySelector("a")!.textContent).toContain("Open in app");
+  expect(document.querySelector('#server-downloads a[download*="@"]')).toBeNull();
+  await click(byText('[data-action="dl-os"]', "macOS"));
+  expect(text()).toContain("drag KeyConnect to Applications");
+  ua("Mozilla/5.0 (Linux; Android 14; Pixel 8)");
+  await open("/download");
+  expect(steps()).toEqual([]);
 });
 
 test("E420 Open in app carries only the server address", async () => {

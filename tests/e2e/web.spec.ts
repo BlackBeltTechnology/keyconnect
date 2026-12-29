@@ -341,7 +341,7 @@ test.describe("download page by device", () => {
       await expect(main).toHaveAttribute("href", file);
       if (extra) await expect(page.getByRole("link", { name: extra })).toBeVisible();
       if (name.startsWith("Linux")) await page.getByRole("link", { name: "See all Linux downloads" }).click();
-      if (name.startsWith("Linux")) for (const f of ["keyconnect_0.9.0_arm64.deb", "KeyConnect-0.9.0-arm64.AppImage"]) await expect(page.getByText(f, { exact: true })).toBeVisible();
+      if (name.startsWith("Linux")) for (const f of ["keyconnect_0.9.0_arm64@keyconnect.example.com.deb", "KeyConnect-0.9.0-arm64@keyconnect.example.com.AppImage"]) await expect(page.getByText(f, { exact: true })).toBeVisible();
       await page.close();
     });
   }

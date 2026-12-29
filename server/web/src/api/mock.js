@@ -24,9 +24,10 @@ export const ME = { user_id: "u-ana", name: "Ana Lima", email: "ana@example.com"
 
 const iso = (minsAgo) => new Date((END - minsAgo * 60) * 1000).toISOString();
 const VERSION = "0.9.0";
-const inst = (os, arch, format, file_name, size_bytes) => ({ os, arch, format, file_name, size_bytes, sha256: "0".repeat(64),
-  url: `/downloads/${VERSION}/${file_name}?expires=1763380800&sig=test`,
-  signature_url: format === "deb" || format === "AppImage" ? `/downloads/${VERSION}/${file_name}.asc?expires=1763380800&sig=test` : null });
+// `file_name`: the release name plus this server's address, as the browser saves it; the URL keeps the release name.
+const inst = (os, arch, format, name, size_bytes) => ({ os, arch, format, file_name: name.replace(/\.(?=[^.]+$)/, "@keyconnect.example.com."), size_bytes, sha256: "0".repeat(64),
+  url: `/downloads/${VERSION}/${name}?expires=1763380800&sig=test`,
+  signature_url: format === "deb" || format === "AppImage" ? `/downloads/${VERSION}/${name}.asc?expires=1763380800&sig=test` : null });
 
 const GH = `https://github.com/BlackBeltTechnology/keyconnect/releases/download/v${VERSION}`;
 const imagesFile = (arch) => ({ kind: "images", arch, file_name: `keyconnect-server-images-${VERSION}-${arch}.tar.gz`, size_bytes: null, sha256: "",
