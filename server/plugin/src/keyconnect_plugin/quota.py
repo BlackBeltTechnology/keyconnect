@@ -98,12 +98,14 @@ class Account:
     pins: int = 0
     request_allowance: float = 0.0  # subscription_requests: monthly request allowance
     multipliers: dict[str, float] = field(default_factory=dict)  # provider definition: bare model id -> multiplier
-    # D18 provider shared with all groups (owner and group ""): the caller's group's cap (percent of the weekly
-    # budget, 0 = not listed), its 7-day spend on the account and the time of its oldest entry in the week
+    # Provider shared with all groups (owner and group ""): the caller's group's cap (0 = not listed), percent of the
+    # weekly budget for a key (D18: with the group's 7-day spend and the time of its oldest entry in the week) or of
+    # each limit window for a sign-in (D30: with the percent the group used in each window)
     shared_all: bool = False
     group_cap_pct: float = 0.0
     group_spend_7d: float = 0.0
     group_spend_oldest_ms: int = 0
+    group_used_pct: dict[str, float] = field(default_factory=dict)  # window -> percent used by the caller's group
 
     def request_pct(self, model: str) -> tuple[float, bool] | None:
         """Request plans: (percent of the allowance one request on `model` counts, estimate); None otherwise."""
@@ -366,15 +368,23 @@ def shared_lane(group_id: str) -> str:
 def shared_may(a: Account, group_id: str, resv: float, now_ms: int) -> bool:
     """A provider shared with all groups (D18), after own accounts and spare tokens: the group's 7-day spend on it
     plus its in-flight holds and the reservation stay within its cap (a share of the weekly budget), and the account
-    keeps room for twice the reservation overall. Dollar plans only (API keys)."""
-    if not a.shared_all or a.group_cap_pct <= 0 or a.plan not in DOLLAR_PLANS:
+    keeps room for twice the reservation overall. A sign-in (D30, percent plans): the same in every limit window, the
+    cap being percent points of the window; unknown usage closes it. Never a concurrency plan (nothing to cap)."""
+    if not a.shared_all or a.group_cap_pct <= 0 or a.plan in CONCURRENCY_PLANS:
         return False
-    if unroutable_reason(a, now_ms) or not last_room_ok(a, resv):
+    if unroutable_reason(a, now_ms) or usage_unknown(a, now_ms) or not last_room_ok(a, resv):
         return False
-    cap = a.weekly_budget_usd * a.group_cap_pct / 100
+    return shared_left(a, group_id) + EPS >= resv
+
+
+def shared_left(a: Account, group_id: str) -> float:
+    """What the group may still use under its cap after its in-flight holds: USD, or percent of the tightest window."""
     lane = shared_lane(group_id)
     inflight = sum(h.amount for h in a.holds if h.lane == lane)
-    return a.group_spend_7d + inflight + resv <= cap + EPS
+    if a.plan in DOLLAR_PLANS:
+        return a.weekly_budget_usd * a.group_cap_pct / 100 - a.group_spend_7d - inflight
+    used = max((a.group_used_pct.get(w.name, 0.0) for w in a.windows), default=100.0)
+    return a.group_cap_pct - used - inflight
 
 
 def pinned_may(a: Account, caller: str, resv: float, now_ms: int) -> bool:

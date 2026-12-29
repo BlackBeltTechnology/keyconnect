@@ -46,7 +46,7 @@ def window_view(name: str, wh: dict[str, str], attr: dict[str, str], now_ms: int
             own += float(v)
         elif k.startswith("gift:"):
             gifts += float(v)
-        elif k.startswith("spare:"):
+        elif k.startswith(("spare:", "shared:")):  # others: the group's people, or every group on a shared sign-in
             group += float(v)
     return {"window": name, "used_pct": w.used_pct, "reset_at": reset_at, **split(w.used_pct, own, gifts, group)}
 

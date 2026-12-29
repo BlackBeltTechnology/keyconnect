@@ -344,8 +344,9 @@ def _try_item(
 def _try_shared(
     pool: dict[str, q.Account], snap: Snapshot, now_ms: int, trace: list[dict[str, Any]] | None
 ) -> Choice | None:
-    """Providers shared with all groups, last (D18): the one with the most room left under the group's cap."""
-    best: tuple[float, str] | None = None
+    """Providers shared with all groups, last (D18): a sign-in before a pay-per-token key (D30:
+    its tokens expire anyway, the key costs money), then the one with the most room left under the group's cap."""
+    best: tuple[bool, float, str] | None = None
     pick = None
     seen: list[dict[str, Any]] = []
     for a in pool.values():
@@ -354,8 +355,7 @@ def _try_shared(
         resv = estimate(a, snap)
         ok = q.shared_may(a, snap.group_id, resv, now_ms)
         if ok:
-            left = a.weekly_budget_usd * a.group_cap_pct / 100 - a.group_spend_7d
-            rank = (-left, a.account_id)
+            rank = (a.plan in q.DOLLAR_PLANS, -q.shared_left(a, snap.group_id), a.account_id)
             if best is None or rank < best:
                 best, pick = rank, Choice(a, q.shared_lane(snap.group_id), resv)
         reason = "shared" if ok else (q.unroutable_reason(a, now_ms) or "group_cap")

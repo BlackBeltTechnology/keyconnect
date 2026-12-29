@@ -982,7 +982,8 @@ class KeyConnectHandler(CustomLogger):
             shared_group=choice.shared_group,
         )
         if pct:
-            field_name = "own" if choice.lane == "own" else choice.lane if choice.gift_id else f"spare:{ctx.user_id}"
+            by_lane = choice.lane == "own" or choice.gift_id or choice.shared_group is not None  # shared: per group
+            field_name = choice.lane if by_lane else f"spare:{ctx.user_id}"
             p = self.r.pipeline(transaction=False)
             for w in a.windows:
                 k = keys.attribution(account_id=a.account_id, window=w.name, reset_ms=str(w.reset_ms))

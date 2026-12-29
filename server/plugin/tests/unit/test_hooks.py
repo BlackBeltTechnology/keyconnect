@@ -1226,3 +1226,19 @@ async def test_shared_provider_lane_settles_the_group_spend_and_event_source(gw,
     assert await gw.r.zrange(group_spend, 0, -1) == ["req-sh|0.01"]
     (ev,) = await events(gw.r)
     assert (ev.source, ev.account_id, ev.group_id, ev.gift_id) == ("shared", "SH", "platform", None)
+
+
+async def test_shared_sign_in_attributes_the_window_percent_to_the_group(gw, seed):
+    """D30: a sign-in shared with all groups has no dollar budget; the settle records the group's percent of each
+    window, which its cap is checked against."""
+    await gw.r.hset(keys.account(account_id="A"), "status", "paused")
+    gw.router.deployments_.append(dep("dep-SL"))
+    await seed.account(gw.r, "SL", "", "platform", [CLAUDE], windows=(("5h", 10.0),))
+    await gw.r.hset(keys.account(account_id="SL"), mapping={"group": "", "shared_all": "1"})
+    await gw.r.hset(keys.shared_caps(account_id="SL"), mapping={"platform": "50"})
+    _, chosen = await call(gw, "req-sl")
+    assert chosen["model_info"]["id"] == "dep-SL"
+    await settle(gw, "req-sl")
+    reset = await gw.r.hget(keys.window(account_id="SL", window="5h"), "reset_ms")
+    attr = await gw.r.hgetall(keys.attribution(account_id="SL", window="5h", reset_ms=reset))
+    assert set(attr) == {"shared:platform"} and float(attr["shared:platform"]) > 0

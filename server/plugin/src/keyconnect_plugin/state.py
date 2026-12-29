@@ -198,6 +198,7 @@ async def _load(
             active={u: int(float(s)) for u, s in zip(act[::2], act[1::2], strict=True)},
             inflight={u: int(n) for u, n in _hash(infl).items()},
             pins=int(pins),
+            group_used_pct={w.name: _f(attrs[w.name], q.shared_lane(gid)) for w in windows} if shared else {},
             **_shared(shared),
         )
     weighted, usd = [], []
