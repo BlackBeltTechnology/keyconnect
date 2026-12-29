@@ -5,7 +5,7 @@ import { Button } from "./button.jsx";
 import { Icon } from "./icon.jsx";
 
 export const manager = Base.createToastManager();
-const ICONS = { success: "circle-check", warning: "alert-triangle" };
+const ICONS = { success: "circle-check", warning: "alert-triangle", error: "alert-circle" };
 const ROOT = cn(
     "tw:pointer-events-auto tw:absolute tw:right-0 tw:bottom-0 tw:z-[calc(1000-var(--toast-index))] tw:w-full tw:origin-bottom tw:rounded-lg tw:border tw:border-solid tw:border-input tw:bg-surface tw:text-foreground tw:shadow-lg tw:will-change-transform tw:select-none tw:focus-visible:outline-2 tw:focus-visible:outline-ring",
     "tw:[--gap:0.75rem] tw:[--height:var(--toast-frontmost-height,var(--toast-height))] tw:[--offset-y:calc(var(--toast-offset-y)*-1+calc(var(--toast-index)*var(--gap)*-1)+var(--toast-swipe-movement-y))] tw:[--peek:0.75rem] tw:[--scale:calc(max(0,1-(var(--toast-index)*0.1)))] tw:[--shrink:calc(1-var(--scale))]",
@@ -27,8 +27,12 @@ const ROOT = cn(
 const List = () => Base.useToastManager().toasts.map((t) => (
   <Base.Root key={t.id} toast={t} data-slot="toast" className={ROOT}>
     <Base.Content data-slot="toast-content" className="tw:flex tw:h-full tw:items-center tw:gap-3 tw:overflow-hidden tw:p-4 tw:transition-opacity tw:duration-250 tw:data-behind:opacity-0 tw:data-expanded:opacity-100">
-      <Icon name={ICONS[t.type] || "info-circle"} />
-      <Base.Title data-slot="toast-title" className="tw:m-0 tw:min-w-0 tw:flex-1 tw:text-sm tw:font-medium tw:wrap-anywhere" />
+      <Icon name={ICONS[t.type] || "info-circle"} className={t.type === "error" && "tw:text-destructive"} />
+      <div className="tw:flex tw:min-w-0 tw:flex-1 tw:flex-col tw:gap-1">
+        <Base.Title data-slot="toast-title" className="tw:m-0 tw:text-sm tw:font-medium tw:wrap-anywhere" />
+        <Base.Description data-slot="toast-description" className="tw:m-0 tw:text-sm tw:text-muted-foreground tw:wrap-anywhere" />
+      </div>
+      <Base.Action data-slot="toast-action" render={<Button size="sm" />} />
       <Base.Close render={<Button variant="ghost" size="icon" icon="x" aria-label="Close" />} />
     </Base.Content>
   </Base.Root>

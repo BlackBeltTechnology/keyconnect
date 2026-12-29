@@ -506,10 +506,35 @@ test.describe("Shared providers (D30)", () => {
     await expect.poll(() => s.calls.at(-1)).toMatchObject({ method: "DELETE", path: "/accounts/shared/logins/login-1" });
   });
 
+  const signedOutToast = (page: Page) => page.locator("[data-slot=toast]", { hasText: "signed out" });
+
+  test("the notification floats: it takes no space on the page and lies over everything, dialogs too", async ({ page }) => {
+    const layout = async (out: number) => {
+      await page.goto("about:blank");
+      await page.unrouteAll({ behavior: "wait" });
+      await fakePlugin(page, signedOut(out));
+      await openPlugin(page, "groups");
+      await expect(page.locator("h1")).toHaveText("Groups");
+      await expect(signedOutToast(page)).toHaveCount(out ? 1 : 0);
+      return page.locator("#main").evaluate((m) => ({ box: JSON.stringify(m.getBoundingClientRect()), height: m.scrollHeight }));
+    };
+    const without = await layout(0);
+    for (const n of [1, 10]) expect(await layout(n), `${n} signed out`).toEqual(without);
+    await nav(page, "pool");
+    await page.getByRole("button", { name: "Add shared provider" }).click();
+    await expect(dialogs(page)).toBeVisible();
+    await settled(page);
+    const onTop = await signedOutToast(page).evaluate((t) => { const r = t.getBoundingClientRect(); return [[4, 4], [r.width - 4, 4], [r.width / 2, r.height / 2], [4, r.height - 4]].every(([x, y]) => t.contains(document.elementFromPoint(r.left + x, r.top + y))); });
+    expect(onTop, "something covers the notification").toBe(true);
+    await signedOutToast(page).getByLabel("Close").click();
+    await expect(signedOutToast(page)).toHaveCount(0);
+    await expect(dialogs(page), "closing the notification leaves the dialog open").toBeVisible();
+  });
+
   test("signed out: said on every page, signed in again with a code, the window continues by itself", async ({ page }) => {
     await fakePlugin(page, signedOut(1));
     await openPlugin(page, "people");
-    const notice = page.locator(".notice");
+    const notice = signedOutToast(page);
     await expect(notice).toContainText("Company ChatGPT is signed out");
     await expect(page.locator("[data-sidebar=menu-badge]")).toContainText("1");
     await invariants(page);
@@ -550,7 +575,7 @@ test.describe("Shared providers (D30)", () => {
       await expect(row).toHaveCount(0);
       await expect(dialogs(page)).toHaveCount(0);
       const gone = name === "Company ChatGPT" ? 0 : 1; // the other shared account is still signed out
-      await expect(page.locator(".notice")).toHaveCount(gone);
+      if (!gone) await expect(signedOutToast(page)).toHaveCount(0);
       await expect(page.locator("[data-sidebar=menu-badge]")).toHaveCount(gone);
     });
   }
@@ -558,12 +583,14 @@ test.describe("Shared providers (D30)", () => {
   test("dismissing keeps the error on the row, the provider and the sidebar", async ({ page }) => {
     await fakePlugin(page, signedOut(1));
     await openPlugin(page, "people");
-    await page.locator(".notice").getByRole("button", { name: "Show account" }).click();
+    await signedOutToast(page).getByLabel("Close").click();
+    await expect(signedOutToast(page)).toHaveCount(0);
+    await nav(page, "pool");
+    await expandAll(page);
+    await page.getByRole("button", { name: /^Company ChatGPT/ }).click();
     await expect(dialogs(page)).toContainText("ChatGPT ended the sign-in.");
     await invariants(page);
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Dismiss" }).click();
-    await expect(page.locator(".notice")).toHaveCount(0);
     await expect(page.locator("[data-sidebar=menu-badge]")).toHaveCount(1);
     const row = page.locator("tr", { hasText: "Company ChatGPT" });
     await expect(row).toContainText("Signed out");
@@ -574,14 +601,14 @@ test.describe("Shared providers (D30)", () => {
     await expect(page.locator("main")).toContainText("Company ChatGPT signed out");
   });
 
-  test("ten signed out at once: one card, 'Show all' lists exactly those", async ({ page }) => {
+  test("ten signed out at once: one notification, 'Show all' lists exactly those", async ({ page }) => {
     await fakePlugin(page, signedOut(10));
     await openPlugin(page, "people");
-    const notice = page.locator(".notice");
+    const notice = signedOutToast(page);
     await expect(notice).toHaveCount(1);
     await expect(notice).toContainText("10 shared accounts are signed out");
-    await expect(notice.locator("li")).toHaveCount(3);
-    expect((await notice.boundingBox())!.height).toBeLessThan(300);
+    await expect(notice).toContainText("and 7 more");
+    expect((await notice.boundingBox())!.height).toBeLessThan(200);
     await notice.getByRole("button", { name: "Show all 10" }).click();
     await expect(notice).toHaveCount(0);
     await expect(page.locator("main tbody tr", { hasText: "Signed out" })).toHaveCount(10);
@@ -589,17 +616,20 @@ test.describe("Shared providers (D30)", () => {
     await invariants(page);
   });
 
-  test("one more signs out while the page is open: same card, marked New, the focus stays", async ({ page }) => {
+  test("the notification leaves by itself, the count stays; one that signs out later is told alone, the focus stays", async ({ page }) => {
     await page.clock.install();
     const s = await fakePlugin(page, signedOut(1));
     await openPlugin(page, "people");
-    const notice = page.locator(".notice");
+    const notice = signedOutToast(page);
     await expect(notice).toContainText("Company ChatGPT is signed out");
+    await page.clock.runFor(12_000);
+    await expect(notice).toHaveCount(0);
+    await expect(page.locator("[data-sidebar=menu-badge]")).toContainText("1");
     await page.locator("#pp-q").focus();
     s.accounts.push(sharedLogin("a-late", "Company Gemini", "gemini", true));
-    await page.clock.runFor(61_000);
-    await expect(notice).toContainText("2 shared accounts are signed out");
-    await expect(notice.locator("li").first()).toContainText("Company Gemini New");
+    await page.clock.runFor(50_000);
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toContainText("Company Gemini is signed out");
     await expect(page.locator("#pp-q")).toBeFocused();
     await expect(page.locator("[data-sidebar=menu-badge]")).toContainText("2");
   });

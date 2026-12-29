@@ -58,7 +58,7 @@ export const Shell = () => (
     <Nav />
     <PhoneBar />
     <SidebarInset id="main" className="pl-body" />
-    <Notices />
     <Toaster />
+    <Notices />
   </SidebarProvider>
 );

@@ -82,9 +82,13 @@ the realm admin who connected it SHALL NOT stop it.
 - **WHEN** 10 shared sign-ins end
 - **THEN** each realm admin gets one notification "10 shared accounts are signed out" listing 3, and "Show all 10" opens Accounts with exactly those 10
 
-#### Scenario: One more ends while the notification is open
-- **WHEN** another shared sign-in ends while a realm admin sees the notification
-- **THEN** the same notification counts it and lists it first as "New", without taking the focus; after a dismissal it shows only the new one
+#### Scenario: The notification leaves by itself
+- **WHEN** 10 seconds pass without the pointer on the notification
+- **THEN** it leaves, while the red count in the sidebar and the red row stay; it never moves the page and lies over dialogs
+
+#### Scenario: One more ends later
+- **WHEN** another shared sign-in ends while a plugin page is open
+- **THEN** a notification names only that one, without taking the focus, and the count in the sidebar includes both
 
 #### Scenario: Another realm admin signs in again
 - **WHEN** a realm admin other than the one who connected it signs in again

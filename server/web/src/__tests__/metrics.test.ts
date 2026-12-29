@@ -196,3 +196,12 @@ test("Performance with one bucket of data still draws, with no data says Not eno
   expect(text()).toContain("Not enough data yet");
   expect(text()).toContain("3.35"); // stat cards still show
 });
+
+test.each([[true, "all"], [false, "group"]])("?scope=all of the plugin's Usage link (admin: %s) opens with scope %s, also on the next tab", async (is_admin, scope) => {
+  const mock = await open("/metrics?scope=all", { me: { is_admin } });
+  expect(document.querySelector('[data-action="metrics-scope"][aria-pressed="true"]')?.getAttribute("data-value")).toBe(scope);
+  expect(mock.state.calls).toContain(`GET /api/web/kpi/overview?scope=${scope}&range=24h`);
+  expect(mock.state.calls.some((c: string) => c.includes("/kpi/overview?scope=me"))).toBe(false);
+  await click(document.querySelector('a[href="/metrics/cost"]'));
+  expect(mock.state.calls).toContain(`GET /api/web/kpi/cost?scope=${scope}&range=24h`);
+});

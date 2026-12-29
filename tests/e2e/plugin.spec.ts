@@ -193,7 +193,7 @@ test("a shared sign-in inside LiteLLM: added, capped, ended by the provider, sig
 
     expect(claude("end", id)).toBe("needs_login");
     await f.locator('[data-sidebar=sidebar] [data-value="people"]').click();
-    const notice = f.locator(".notice");
+    const notice = f.locator("[data-slot=toast]", { hasText: "is signed out" });
     await expect(notice).toContainText(`${name} is signed out`, { timeout: 90_000 }); // the open page notices by itself
     await notice.getByRole("button", { name: `Sign in again to ${name}` }).click();
     await signIn();
