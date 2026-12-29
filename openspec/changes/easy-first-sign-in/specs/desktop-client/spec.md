@@ -19,3 +19,7 @@ server, shown to the user before the browser opens, and never opening the browse
 #### Scenario: Hostile name
 - **WHEN** a file in Downloads is named `KeyConnect-9.9.9-x64@http,evil.exe` or names an address with a path or credentials
 - **THEN** the app ignores it and asks for the server address
+
+#### Scenario: Typed server address
+- **WHEN** the user types `keyconnect.example.com` on the Server step
+- **THEN** the app uses `https://keyconnect.example.com` for every server call
