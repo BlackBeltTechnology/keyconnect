@@ -61,3 +61,11 @@ test("providers show their logo, others two letters", async ({ page }) => {
   expect(await page.locator("#p-anthropic path").count()).toBeGreaterThan(0);
   await expect(page.locator('[data-arg="odd_ai"] .logo')).toHaveText("Od");
 });
+
+test("the header shows the product's key, as on the website", async ({ page }) => {
+  await open(page, fx(), signedIn);
+  const mark = page.locator(".app-head .brand-mark");
+  await expect(mark.locator("use")).toHaveAttribute("href", "#i-key");
+  await expect(mark).toHaveText("");
+  expect((await mark.boundingBox())!.width).toBe(26);
+});

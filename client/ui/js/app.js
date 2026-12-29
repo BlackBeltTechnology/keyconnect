@@ -236,7 +236,7 @@ function setup() {
 
 function head(title, back) {
   return html`<div class="app-head">
-    ${back ? btn({ ic: "chevron-left", kind: "ghost", action: "go", arg: back, title: "Back" }) : html`<span class="mark">K</span>`}
+    ${back ? btn({ ic: "chevron-left", kind: "ghost", action: "go", arg: back, title: "Back" }) : html`<span class="brand-mark" aria-hidden="true">${icon("key")}</span>`}
     <h1>${title}</h1>
     ${back ? "" : btn({ ic: "settings", kind: "ghost", action: "go", arg: "settings", title: "Settings" })}
   </div>`;
