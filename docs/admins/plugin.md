@@ -13,6 +13,8 @@ owns. It has eight pages in three sections, plus a link to the usage metrics.
 | **People and access** | [People](#people), [Keys](#keys) |
 | **Operations** | [Requests](#requests), [Health](#health), [Audit log](#audit-log) |
 
+On a phone or in a narrow window the sidebar is behind the menu button at the top left.
+
 **Usage** is a link in the sidebar. It opens the web client's metrics in a new tab (see [Usage](#usage)).
 
 Your name and role appear at the foot of the plugin's sidebar once LiteLLM's sign-in has been checked.

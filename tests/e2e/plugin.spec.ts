@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Frame, type Page } from "@playwright/test";
-import { invariants } from "./admin-invariants";
+import { dialogs, invariants } from "./admin-invariants";
 import { resetRateLimits } from "./fixtures";
 import { membership } from "./membership";
 
@@ -73,14 +73,14 @@ test("setup in a few clicks: first admin, Welcome to KeyConnect, a group and a p
   await click(f.getByRole("button", { name: "Create group" }));
   await expect(f.locator("h1")).toHaveText("People");
   await expect(f.locator('[data-action="addOpen"]')).toBeFocused();
-  await expect(f.locator("#toast-root .toast")).toHaveCount(0);
+  await expect(f.locator(".toast, [data-slot=toast]")).toHaveCount(0);
   await click(f.locator('[data-action="addOpen"]'));
   const email = `nina.berg.${Date.now()}@northwind.dev`;
   await f.locator("#ad-name").fill("Nina Berg");
   await f.locator("#ad-email").fill(email);
   await click(f.getByRole("button", { name: "Add person" }));
-  await expect(f.getByRole("dialog")).toContainText("Nina Berg was added to team");
-  await expect(f.getByRole("dialog").getByRole("button", { name: "Copy" })).toBeVisible();
+  await expect(dialogs(f)).toContainText("Nina Berg was added to team");
+  await expect(dialogs(f).getByRole("button", { name: "Copy" })).toBeVisible();
   const temp = (await f.locator(".secret").innerText()).trim();
   expect(temp.length).toBeGreaterThanOrEqual(14);
   expect(clicks).toBeLessThanOrEqual(4);
@@ -112,13 +112,13 @@ test("every plugin page inside LiteLLM, Usage link, banner scroll, and AI Gatewa
   const f = await openAdminSite(page, admin);
   for (const [tab, h1] of [["groups", "Groups"], ["models", "Models"], ["pool", "Accounts"], ["people", "People"], ["keys", "Keys"],
     ["requests", "Requests"], ["health", "Health"], ["audit", "Audit log"]]) {
-    await f.locator(`.pl-nav [data-action="tab"][data-value="${tab}"]`).click();
+    await f.locator(`[data-sidebar=sidebar] [data-action="tab"][data-value="${tab}"]`).click();
     await expect(f.locator("h1")).toHaveText(h1);
     await invariants(page, "iframe");
   }
   await expect(f.locator("a[data-usage]")).toHaveAttribute("href", `${BASE}/metrics?scope=all`);
   // LiteLLM's "Environment-credential login is enabled" banner sits above the frame: the page still reaches its end
-  await f.locator('.pl-nav [data-value="groups"]').click();
+  await f.locator('[data-sidebar=sidebar] [data-value="groups"]').click();
   const last = f.locator(".settings section").last();
   await last.scrollIntoViewIfNeeded();
   const box = await page.locator("iframe").boundingBox();
@@ -126,7 +126,7 @@ test("every plugin page inside LiteLLM, Usage link, banner scroll, and AI Gatewa
   expect(lastBox!.y + Math.min(lastBox!.height, 40)).toBeLessThanOrEqual(page.viewportSize()!.height);
   expect(lastBox!.y).toBeGreaterThanOrEqual(box!.y);
   // the realm admin's audit lists the plugin's own writes
-  await f.locator('.pl-nav [data-value="audit"]').click();
+  await f.locator('[data-sidebar=sidebar] [data-value="audit"]').click();
   await expect(f.locator("table")).toContainText("Person added");
   // D14: after choosing AI Gateway in LiteLLM's switcher, "/" stays in AI Gateway
   await page.evaluate(() => localStorage.setItem("litellm_plugin_mode", "ai-gateway"));
@@ -141,18 +141,18 @@ test("people drawer: suspend and restore the new person, a temporary password fo
   test.setTimeout(300_000);
   const admin = oneAdmin();
   const f = await openAdminSite(page, admin);
-  await f.locator('.pl-nav [data-value="people"]').click();
+  await f.locator('[data-sidebar=sidebar] [data-value="people"]').click();
   await f.locator("tr", { hasText: "Nina Berg" }).first().locator("td").nth(1).click();
   await expect(f.locator(".drawer")).toBeVisible();
   await f.getByRole("button", { name: "Suspend" }).click();
-  await f.getByRole("dialog").last().getByRole("button", { name: "Suspend" }).click();
+  await dialogs(f).last().getByRole("button", { name: "Suspend" }).click();
   await expect(f.getByRole("button", { name: "Restore access" })).toBeVisible();
   await f.getByRole("button", { name: "Restore access" }).click();
   await expect(f.getByRole("button", { name: "Suspend" })).toBeVisible();
   await f.getByRole("button", { name: "Set a temporary password" }).click();
   await expect(f.locator(".drawer .secret")).toBeVisible();
   await page.keyboard.press("Escape");
-  await f.locator('.pl-nav [data-value="health"]').click();
+  await f.locator('[data-sidebar=sidebar] [data-value="health"]').click();
   await expect(f.locator(".check-name").first()).toBeVisible({ timeout: 60_000 });
   await expect(f.locator("main")).toContainText("Postgres");
   await expect(f.locator("main")).not.toContainText("postgresql://");
@@ -163,8 +163,8 @@ test("a shared sign-in inside LiteLLM: added, capped, ended by the provider, sig
   test.setTimeout(300_000);
   const blocked: string[] = [];
   page.on("console", (m) => { if (/Content Security Policy/i.test(m.text()) && m.location().url.includes("/kc-plugin")) blocked.push(m.text()); });
-  const f = await openAdminSite(page, oneAdmin()), dialog = f.getByRole("dialog"), name = `Company Claude ${Date.now() % 10000}`;
-  await f.locator('.pl-nav [data-value="pool"]').click();
+  const f = await openAdminSite(page, oneAdmin()), dialog = dialogs(f), name = `Company Claude ${Date.now() % 10000}`;
+  await f.locator('[data-sidebar=sidebar] [data-value="pool"]').click();
   await f.getByRole("button", { name: "Add shared provider" }).click();
   await expect(f.locator("#sp-q")).toHaveAttribute("placeholder", /^Search 1\d\d providers$/); // the server's whole catalogue
   await invariants(page, "iframe");
@@ -192,7 +192,7 @@ test("a shared sign-in inside LiteLLM: added, capped, ended by the provider, sig
     await page.keyboard.press("Escape");
 
     expect(claude("end", id)).toBe("needs_login");
-    await f.locator('.pl-nav [data-value="people"]').click();
+    await f.locator('[data-sidebar=sidebar] [data-value="people"]').click();
     const notice = f.locator(".notice");
     await expect(notice).toContainText(`${name} is signed out`, { timeout: 90_000 }); // the open page notices by itself
     await notice.getByRole("button", { name: `Sign in again to ${name}` }).click();

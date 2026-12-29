@@ -3,16 +3,14 @@
 // invite link maximum, Groups writes and the quiet-page rules (admin-plugin; tasks 6.3, 6.15, 8.4, 8.7, 8.8, 8.10,
 // 8.12, 8.13). The stack L3 (plugin.spec.ts) drives the same pages through the real LiteLLM and keyconnect-api.
 import { expect, test, type Page } from "@playwright/test";
-import { expectDanger, expectHealthRows, expectPanelGaps, expectQuietDrawerEdit, expectSavebarClear, invariants, settled } from "./admin-invariants";
+import { dialogs, expectDanger, expectHealthRows, expectPanelGaps, expectQuietDrawerEdit, expectSavebarClear, invariants, pluginNav, settled } from "./admin-invariants";
 // @ts-expect-error a plain script: the scorer of the mocks
 import { CHECKS } from "../../mockups/admin-surfaces/score/score-admin.cjs";
 import { reviewIssueTests } from "./admin-quiet";
 import { fakePlugin, openPlugin, ORIGIN, sharedLogin, story } from "./plugin-fake";
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 640;
-const nav = async (page: Page, tab: string) => {
-  await page.locator(`.pl-nav [data-action="tab"][data-value="${tab}"]`).click();
-};
+const nav = pluginNav;
 
 test.describe("plugin shell", () => {
   test("every page opens from the nav and passes the invariants", async ({ page }) => {
@@ -23,7 +21,10 @@ test.describe("plugin shell", () => {
       ["requests", "Requests"], ["health", "Health"], ["audit", "Audit log"]]) {
       await nav(page, tab);
       await expect(page.locator("h1")).toHaveText(h1);
-      await expect(page.locator(`.pl-nav [data-value="${tab}"]`)).toHaveAttribute("aria-current", "page");
+      const menu = page.getByRole("button", { name: "Open menu" });
+      if (await menu.isVisible()) await menu.click();
+      await expect(page.locator(`[data-sidebar=sidebar] [data-value="${tab}"]`)).toHaveAttribute("aria-current", "page");
+      if (await menu.count() && isPhone(page)) { await invariants(page); await page.keyboard.press("Escape"); await expect(page.locator("[data-slot=sidebar][data-mobile]")).toHaveCount(0); }
       await invariants(page);
     }
     const usage = page.locator("a[data-usage]");
@@ -82,7 +83,7 @@ test.describe("claim from LiteLLM", () => {
   test("ignored from a page on another origin", async ({ page, context }) => {
     const s = await fakePlugin(page);
     const EVIL = "https://elsewhere.example.com";
-    await context.route(`${EVIL}/**`, (r) => r.fulfill({ status: 200, contentType: "text/html", body: `<!doctype html><iframe id="f" src="${ORIGIN}/kc-plugin/" title="x"></iframe><script>document.getElementById("f").addEventListener("load", e => e.target.contentWindow.postMessage({type: "litellm-auth", session_claim: "stolen"}, "*"));</script>` }));
+    await context.route(`${EVIL}/**`, (r) => r.fulfill({ status: 200, contentType: "text/html", body: `<!doctype html><iframe id="f" width="1200" height="600" src="${ORIGIN}/kc-plugin/" title="x"></iframe><script>document.getElementById("f").addEventListener("load", e => e.target.contentWindow.postMessage({type: "litellm-auth", session_claim: "stolen"}, "*"));</script>` }));
     await page.goto(`${EVIL}/x.html`);
     await expect(page.frameLocator("#f").locator(".pl-ident")).toContainText("waiting for LiteLLM");
     await page.waitForTimeout(500);
@@ -101,14 +102,14 @@ test.describe("first run and adding people", () => {
     await click(page.getByRole("button", { name: "Create group" }));
     await expect(page.locator("h1")).toHaveText("People");
     await expect(page.locator('[data-action="addOpen"]')).toBeFocused();
-    await expect(page.locator("#toast-root .toast")).toHaveCount(0);
+    await expect(page.locator(".toast, [data-slot=toast]")).toHaveCount(0);
     await click(page.locator('[data-action="addOpen"]'));
     await page.locator("#ad-name").fill("Nina Berg");
     await page.locator("#ad-email").fill("nina.berg@northwind.dev");
     await click(page.getByRole("button", { name: "Add person" }));
-    await expect(page.getByRole("dialog")).toContainText("Nina Berg was added to team");
+    await expect(dialogs(page)).toContainText("Nina Berg was added to team");
     await expect(page.locator(".secret")).toHaveText("Tq7mZr4KxPa2Wn9e");
-    await expect(page.getByRole("dialog").getByRole("button", { name: "Copy" })).toBeVisible();
+    await expect(dialogs(page).getByRole("button", { name: "Copy" })).toBeVisible();
     expect(clicks).toBeLessThanOrEqual(4);
     expect(s.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /groups", "POST /people"]);
     expect(s.calls[0].body).toEqual({ name: "team", make_home: true });
@@ -134,7 +135,7 @@ test.describe("first run and adding people", () => {
     await page.locator("#ad-name").fill("Bob");
     await page.locator("#ad-email").fill("bob.lindqvist@northwind.dev");
     await page.getByRole("button", { name: "Add person" }).click();
-    await expect(page.getByRole("dialog")).toContainText("Someone with this email is already in KeyConnect.");
+    await expect(dialogs(page)).toContainText("Someone with this email is already in KeyConnect.");
   });
 });
 
@@ -159,7 +160,7 @@ test.describe("Groups", () => {
     await page.locator("[data-grp-add]").click();
     await page.locator("#grp-name").fill("data");
     await page.getByRole("button", { name: "Create group" }).click();
-    await expect(page.getByRole("dialog")).toContainText("A group named data already exists.");
+    await expect(dialogs(page)).toContainText("A group named data already exists.");
     await page.locator("#grp-name").fill("research");
     await page.getByRole("button", { name: "Create group" }).click();
     await expect(tabs).toHaveText(["platform", "design", "data", "research"]);
@@ -172,7 +173,7 @@ test.describe("Groups", () => {
     await page.locator("#r-highestLimit").selectOption("60");
     await expect(page.locator(".savebar")).toBeVisible();
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("dialog")).toContainText("Johnny Reyes's Claude Max limit 70% to 60%");
+    await expect(dialogs(page)).toContainText("Johnny Reyes's Claude Max limit 70% to 60%");
     await page.getByRole("button", { name: "Save and clamp" }).click();
     await expect(page.locator(".savebar")).toHaveCount(0);
     expect(s.calls.at(-1)!.path).toBe("/groups/g-platform/rules");
@@ -192,7 +193,7 @@ test.describe("Groups", () => {
     await sw.uncheck();
     await expect(page.getByRole("region", { name: "Unsaved changes" })).toBeVisible();
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = dialogs(page);
     await expect(dialog).toContainText("Every member of platform gets the group's spare tokens back at the end of their queue.");
     await invariants(page);
     await dialog.locator('[data-action="commitRules"]').click();
@@ -202,7 +203,7 @@ test.describe("Groups", () => {
     // turning it on again needs no confirmation
     await sw.check();
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(dialogs(page)).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Unsaved changes" })).toHaveCount(0);
     await expect(sw).toBeChecked();
     expect(s.calls.at(-1)).toMatchObject({ path: "/groups/g-platform/rules", body: { rules: { spareMovable: true } } });
@@ -312,7 +313,7 @@ test.describe("Accounts, Health, Models", () => {
     await page.getByRole("button", { name: "Expand all" }).click();
     await expect(page.locator("[data-slot=provider-toggle][aria-expanded='false']")).toHaveCount(0);
     await page.getByRole("button", { name: "Pause Claude" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Pause Claude" }).click();
+    await dialogs(page).getByRole("button", { name: "Pause Claude" }).click();
     await expect(page.getByRole("button", { name: "Resume Claude" })).toBeVisible();
     expect(s.calls.at(-1)!.path).toBe("/providers/anthropic/pause");
   });
@@ -330,21 +331,21 @@ test.describe("Accounts, Health, Models", () => {
     await expect(page.locator(".page-head button")).toHaveText(["Add shared provider"]); // connecting one: the web client
     await expect(page.getByRole("button", { name: /^(add|connect)\b.*group account/i })).toHaveCount(0);
     await row.click();
-    const drawer = page.getByRole("dialog");
+    const drawer = dialogs(page);
     await expect(drawer).toContainText("Group account · platform · managed by Ana Kovacs");
     await expect(drawer).toContainText("platform's spare tokens only");
     await expect(drawer).not.toContainText("Shared with all groups");
     await drawer.getByRole("button", { name: "Pause for everyone" }).click();
-    await expect(page.getByRole("dialog")).toContainText("platform's group account Team Claude");
-    await page.getByRole("dialog").getByRole("button", { name: "Pause account" }).click();
+    await expect(dialogs(page)).toContainText("platform's group account Team Claude");
+    await dialogs(page).getByRole("button", { name: "Pause account" }).click();
     await expect.poll(() => s.calls.at(-1)?.path).toBe("/accounts/a-team-claude/pause");
     await row.click();
-    await page.getByRole("dialog").getByRole("button", { name: "Resume" }).click();
+    await dialogs(page).getByRole("button", { name: "Resume" }).click();
     await expect.poll(() => s.calls.at(-1)?.path).toBe("/accounts/a-team-claude/resume");
     await row.click();
     await expectDanger(page, '[data-slot="sheet"] [data-variant="ghost-danger"]');
-    await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
+    await dialogs(page).getByRole("button", { name: "Disconnect" }).click();
+    await dialogs(page).getByRole("button", { name: "Disconnect" }).click();
     await expect.poll(() => s.calls.at(-1)).toMatchObject({ method: "DELETE", path: "/accounts/a-team-claude" });
     await expect(row).toHaveCount(0);
     await invariants(page);
@@ -393,7 +394,7 @@ test.describe("Shared providers (D30)", () => {
     await fakePlugin(page, s);
     await openPlugin(page, "pool");
     await page.getByRole("button", { name: "Add shared provider" }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = dialogs(page);
     if (provider) await dialog.getByRole("button", { name: provider, exact: true }).click();
     return { s, dialog };
   };
@@ -448,7 +449,7 @@ test.describe("Shared providers (D30)", () => {
     expect(JSON.stringify(await page.evaluate(() => ({ ...localStorage, ...sessionStorage })))).not.toContain("sk-company");
     await expandAll(page);
     await page.getByRole("button", { name: /^DeepSeek \(shared\)/ }).click();
-    const drawer = page.getByRole("dialog");
+    const drawer = dialogs(page);
     await expect(drawer).toContainText("shared with all groups");
     await expect(drawer).toContainText("ends 91ab, stored encrypted");
     await expect(page.locator("#cap-platform")).toHaveValue("50");
@@ -508,20 +509,20 @@ test.describe("Shared providers (D30)", () => {
     await openPlugin(page, "people");
     const notice = page.locator(".notice");
     await expect(notice).toContainText("Company ChatGPT is signed out");
-    await expect(page.locator('.pl-nav [data-value="pool"] .nav-count')).toContainText("1");
+    await expect(page.locator("[data-sidebar=menu-badge]")).toContainText("1");
     await invariants(page);
     await notice.getByRole("button", { name: "Sign in again to Company ChatGPT" }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = dialogs(page);
     await expect(dialog).toContainText("KQ7M-4TZP");
     await expect(dialog.getByRole("link", { name: "Open the sign-in page" })).toHaveAttribute("href", "https://auth.openai.com/device");
     await expect(dialog).toHaveCount(0, { timeout: 6000 });
     await expect(notice).toHaveCount(0);
-    await expect(page.locator(".nav-count")).toHaveCount(0);
+    await expect(page.locator("[data-sidebar=menu-badge]")).toHaveCount(0);
     await nav(page, "pool");
     await expandAll(page);
     await page.getByRole("button", { name: /^Company ChatGPT/ }).click();
-    await expect(page.getByRole("dialog")).toContainText("renews by itself, last today");
-    await expect(page.getByRole("dialog")).toContainText("Even split: each group may use 33.33% of the weekly limit.");
+    await expect(dialogs(page)).toContainText("renews by itself, last today");
+    await expect(dialogs(page)).toContainText("Even split: each group may use 33.33% of the weekly limit.");
     await invariants(page);
   });
 
@@ -529,12 +530,12 @@ test.describe("Shared providers (D30)", () => {
     await fakePlugin(page, signedOut(1));
     await openPlugin(page, "people");
     await page.locator(".notice").getByRole("button", { name: "Show account" }).click();
-    await expect(page.getByRole("dialog")).toContainText("ChatGPT ended the sign-in.");
+    await expect(dialogs(page)).toContainText("ChatGPT ended the sign-in.");
     await invariants(page);
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Dismiss" }).click();
     await expect(page.locator(".notice")).toHaveCount(0);
-    await expect(page.locator(".nav-count")).toHaveCount(1);
+    await expect(page.locator("[data-sidebar=menu-badge]")).toHaveCount(1);
     const row = page.locator("tr", { hasText: "Company ChatGPT" });
     await expect(row).toContainText("Signed out");
     const over = await row.locator("td").evaluateAll((tds) => tds.filter((t) => t.scrollWidth > t.clientWidth + 1).length);
@@ -571,7 +572,7 @@ test.describe("Shared providers (D30)", () => {
     await expect(notice).toContainText("2 shared accounts are signed out");
     await expect(notice.locator("li").first()).toContainText("Company Gemini New");
     await expect(page.locator("#pp-q")).toBeFocused();
-    await expect(page.locator(".nav-count")).toContainText("2");
+    await expect(page.locator("[data-sidebar=menu-badge]")).toContainText("2");
   });
 
   // ---------------------------------------------------------------- caps (8.2a)
@@ -584,12 +585,12 @@ test.describe("Shared providers (D30)", () => {
     await page.waitForTimeout(350);
     return s;
   };
-  const bar = (page: Page) => page.getByRole("dialog").getByRole("region", { name: "Unsaved changes" });
+  const bar = (page: Page) => dialogs(page).getByRole("region", { name: "Unsaved changes" });
   const save = (page: Page) => bar(page).getByRole("button", { name: "Save", exact: true }).click();
 
   test("caps: the even split, one changed and saved quietly, reset goes back", async ({ page }) => {
     const s = await openCaps(page);
-    const drawer = page.getByRole("dialog"), caps = drawer.getByRole("region", { name: "Group caps" });
+    const drawer = dialogs(page), caps = drawer.getByRole("region", { name: "Group caps" });
     await expect(caps.locator("tbody tr")).toHaveCount(3);
     await expect(caps).toContainText("$30");
     await expect(drawer).toContainText("Even split: each group may use 33.33% ($66.66) a week.");
@@ -603,7 +604,7 @@ test.describe("Shared providers (D30)", () => {
     await save(page);
     await expect(bar(page)).toHaveCount(0);
     expect(s.calls.at(-1)).toEqual({ method: "PUT", path: "/accounts/a-shared-deepseek/caps", body: { caps: { "g-platform": 50 } } });
-    await expect(page.locator("#toast-root .toast")).toHaveCount(0);
+    await expect(page.locator(".toast, [data-slot=toast]")).toHaveCount(0);
     await drawer.getByRole("button", { name: "Reset to even split" }).click();
     await expect(page.locator("#cap-platform")).toHaveValue("33.33");
     await save(page);
@@ -652,9 +653,10 @@ test.describe("Shared providers (D30)", () => {
     test.setTimeout(240_000);
     const states: [string, number, (() => Promise<unknown>)?][] = [
       ["one signed out", 1], ["ten", 10], ["120", 120], ["none", 0],
+      ["menu", 1, async () => { const menu = page.getByRole("button", { name: "Open menu" }); if (await menu.isVisible()) { await menu.click(); await page.locator("[data-slot=sidebar][data-mobile]").waitFor(); } }],
       ["picker", 1, async () => { await page.getByRole("button", { name: "Add shared provider" }).click(); await page.locator("#sp-q").waitFor(); }],
-      ["key form", 0, async () => { await page.getByRole("button", { name: "Add shared provider" }).click(); await page.getByRole("dialog").getByRole("button", { name: "Amazon Bedrock" }).click(); }],
-      ["sign-in", 0, async () => { await page.getByRole("button", { name: "Add shared provider" }).click(); await page.getByRole("dialog").getByRole("button", { name: "Claude", exact: true }).click(); await page.getByRole("button", { name: "Sign in to Claude" }).click(); await page.locator("#signin-url").waitFor(); }],
+      ["key form", 0, async () => { await page.getByRole("button", { name: "Add shared provider" }).click(); await dialogs(page).getByRole("button", { name: "Amazon Bedrock" }).click(); }],
+      ["sign-in", 0, async () => { await page.getByRole("button", { name: "Add shared provider" }).click(); await dialogs(page).getByRole("button", { name: "Claude", exact: true }).click(); await page.getByRole("button", { name: "Sign in to Claude" }).click(); await page.locator("#signin-url").waitFor(); }],
       ["shared account", 1, async () => { await expandAll(page); await page.getByRole("button", { name: /^Company ChatGPT/ }).click(); await page.locator("#cap-data").waitFor(); }],
     ];
     const bad: string[] = [];
@@ -680,7 +682,7 @@ test.describe("Shared providers (D30)", () => {
     await page.keyboard.press("Escape");
     await choose(page, "Status", "Active");
     await page.getByRole("button", { name: "Add shared provider" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "DeepSeek", exact: true }).click();
+    await dialogs(page).getByRole("button", { name: "DeepSeek", exact: true }).click();
     await page.getByRole("combobox", { name: "Each group may use" }).click();
     expect(blocked).toEqual([]);
   });
@@ -769,7 +771,7 @@ test.describe("Models (D28)", () => {
     await page.locator('[data-action="aliasAdd"]').click();
     await expect(page.locator(".drawer")).toContainText("opus");
     expect(s.calls.at(-1)).toEqual({ method: "PUT", path: "/short-names/opus", body: { target: "anthropic/claude-opus-4-1" } });
-    await expect(page.locator("#toast-root .toast")).toHaveCount(0); // the drawer shows it
+    await expect(page.locator(".toast, [data-slot=toast]")).toHaveCount(0); // the drawer shows it
     await page.keyboard.press("Escape");
     await expect(page.locator('[data-id="anthropic/claude-opus-4-1"] .alias-chip')).toHaveText("opus");
     await expect(page.locator('[role="tab"][data-value="short"]')).toContainText("4");

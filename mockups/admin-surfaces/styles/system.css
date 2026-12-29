@@ -1,5 +1,5 @@
 /* KeyConnect system layer: the shared patterns every surface uses, taken from the sign-in page (ui-contract.md
-   "Reference surface"). Tokens only. Loaded last. */
+   "Style"). Tokens only. Loaded last. */
 
 /* Sidebar: one line per item, a filled row marks the current page (no edge marker). */
 .nav-link { white-space: nowrap; }

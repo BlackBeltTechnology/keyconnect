@@ -2,28 +2,14 @@
 
 /* ---- plugin chrome (inside the LiteLLM iframe). LiteLLM draws the top bar; the plugin draws a sidebar split by
    scope (like LiteLLM's AI Gateway sidebar) and the page. The shell is exactly the visible part of the frame
-   (--vis-h from js/plugin-boot.js) and each column scrolls on its own, so nothing hides under LiteLLM's clipped edge. */
+   (--vis-h from js/plugin-boot.js); the columns come from src/plugin/ui/sidebar.jsx. */
 html:has(.pl-shell) { --vis-h: 100dvh; }
 html:has(.pl-shell), html:has(.pl-shell) body { height: 100%; overflow: hidden; }
-.pl-shell { position: fixed; inset: 0 0 auto; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); height: var(--vis-h, 100vh); }
-.pl-nav { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3) var(--space-3);
-  overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); }
-.pl-nav .nav-section { text-transform: uppercase; letter-spacing: 0.06em; font-weight: var(--weight-semibold); }
-.pl-nav .nav-link { width: 100%; border: 0; background: none; font: inherit; font-size: var(--text-md); text-align: left; cursor: pointer; }
-.pl-nav .nav-link.is-later { color: var(--text-faint); cursor: default; }
-.pl-nav .nav-link.is-later:hover { background: none; color: var(--text-faint); }
-.pl-nav .later { margin-left: auto; font-size: var(--text-xs); }
 .pl-ident { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-1) var(--space-2); font-size: var(--text-sm); }
 .pl-ident span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .pl-ident small { color: var(--text-muted); font-size: var(--text-xs); }
-.pl-body { overflow-y: auto; padding: var(--space-6) var(--space-6) var(--space-12); }
+.pl-body { flex: 1; min-width: 0; min-height: 0; box-sizing: border-box; overflow-y: auto; padding: var(--space-6) var(--space-6) var(--space-12); }
 .pl-body > * { max-width: var(--content-max); }
-@media (max-width: 760px) {
-  .pl-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .pl-nav { flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border); padding: var(--space-2); }
-  .pl-nav .nav-section, .pl-nav .is-later, .pl-nav .sidebar-foot { display: none; }
-  .pl-nav .nav-link { width: auto; white-space: nowrap; }
-}
 
 /* account cells outside tables */
 .cell-main { display: flex; flex-direction: column; gap: 2px; }
@@ -280,7 +266,6 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
 .drawer { bottom: auto; height: var(--vis-h, 100vh); }
 .overlay { bottom: auto; height: var(--vis-h, 100vh); }
 .modal { top: calc(var(--vis-h, 100vh) * 0.12); max-height: calc(var(--vis-h, 100vh) * 0.8); overflow-y: auto; }
-.toasts { bottom: auto; top: calc(var(--vis-h, 100vh) - 6rem); }
 
 /* ---- visual-loop fixes (round 4) ---- */
 .table th .legend { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: var(--space-2); font-weight: var(--weight-regular); color: var(--text-faint); }
