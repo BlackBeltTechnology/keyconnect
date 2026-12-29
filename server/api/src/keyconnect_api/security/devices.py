@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import httpx
 from keyconnect_plugin.events import Channel, publish_payload
+from keyconnect_plugin.ledger import client as ledger_client
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import Device
@@ -36,7 +37,8 @@ async def revoke(rt: Runtime, db: AsyncSession, device: Device) -> None:
     await delete_offline_session(rt, device.keycloak_session_id)
     device.revoked_at = datetime.fromtimestamp(await rt.now(), UTC)
     await db.commit()
-    await rt.redis.publish(
+    await ledger_client.publish(
+        rt.redis,
         Channel.SESSIONS,
         publish_payload(session_id=device.keycloak_session_id, user_id=device.user_id, reason="revoked"),
     )
@@ -63,6 +65,6 @@ async def end_user(rt: Runtime, user_id: str) -> None:
                 await revoke(rt, db, device)
             except KeycloakUnavailable as e:
                 failed.append(f"{device.id}: {e}")
-    await rt.redis.publish(Channel.SESSIONS, publish_payload(user_id=user_id, reason="suspended"))
+    await ledger_client.publish(rt.redis, Channel.SESSIONS, publish_payload(user_id=user_id, reason="suspended"))
     if failed:
         raise KeycloakUnavailable("offline sessions not deleted: " + "; ".join(failed))

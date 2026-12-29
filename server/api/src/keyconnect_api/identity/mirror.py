@@ -11,6 +11,7 @@ from typing import Any
 
 import redis.asyncio as aioredis
 from keyconnect_plugin.events import Channel, publish_payload
+from keyconnect_plugin.ledger import client as ledger_client
 from keyconnect_plugin.ledger import keys
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,8 +43,8 @@ async def write_user(r: aioredis.Redis, u: User, state: State, old_group: str | 
         p.incr(keys.mirror_version())
         res = await p.execute()
     version = int(res[-1])
-    await r.publish(
-        Channel.MEMBERSHIP, publish_payload(user_id=u.id, group_id=fields["group_id"], mirror_version=version)
+    await ledger_client.publish(
+        r, Channel.MEMBERSHIP, publish_payload(user_id=u.id, group_id=fields["group_id"], mirror_version=version)
     )
     return version
 
@@ -53,7 +54,7 @@ async def write_rules(r: aioredis.Redis, group_id: str, rules: dict[str, Any]) -
         p.set(keys.group_rules(group_id=group_id), json.dumps(rules, sort_keys=True))
         p.incr(keys.mirror_version())
         res = await p.execute()
-    await r.publish(Channel.MEMBERSHIP, publish_payload(group_id=group_id, mirror_version=int(res[-1])))
+    await ledger_client.publish(r, Channel.MEMBERSHIP, publish_payload(group_id=group_id, mirror_version=int(res[-1])))
 
 
 async def drop_group(r: aioredis.Redis, group_id: str) -> None:
