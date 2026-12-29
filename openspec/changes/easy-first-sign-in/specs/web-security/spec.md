@@ -4,7 +4,8 @@
 
 ### Requirement: Passkey offer after sign-up
 After signing up on Keycloak's page a person SHALL be offered a passkey without typing the new password again; "Not now" SHALL
-continue to where they were going. A sign-up SHALL count as one check (level 1), never as an admin's second check (level 2).
+continue to where they were going. The page SHALL ask for no passkey name (browser, system and time make one) and SHALL NOT show
+"Sign out from other devices". A sign-up SHALL count as one check (level 1), never as an admin's second check (level 2).
 
 #### Scenario: Passkey added after sign-up
 - **WHEN** a new person opens an invite link, signs up and clicks "Add a passkey"

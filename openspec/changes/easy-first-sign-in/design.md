@@ -38,3 +38,13 @@ Keycloak asked for the password again because its registration flow records no s
 - Profile labels are plain text ("First name"), not `${firstName}`: `realm-sync` resolves every `${...}` and stops at an unknown one.
 Evidence (Keycloak 26.8.2, slot stack): `tests/e2e/signup-passkey.spec.ts`, `tests/integration/test_sync_realm.py`.
 "Not now" always works.
+- **Once in 30 days:** redis-kc key `kc:api:passkeyoffered:{user_id}` (`SET NX EX`), set when the offer is made. Not a cookie: a cookie
+  is per browser, is gone in a private window and would hide the offer from the next person at a shared computer. Not a database
+  column: it needs a migration, and losing the key costs one early offer.
+- **Name:** the theme's script submits "<browser> on <system>, <date, time>". The time is needed: Keycloak refuses a second passkey
+  with the same name. "Sign out from other devices" is gone from the passkey page for everyone (the theme cannot tell a new person
+  apart); unchecked was the default, so nothing is signed out silently. Security-key and password pages keep it.
+
+## D5. First page after joining
+`/join` knows that this tab signed up and that the person had no home group; only then it opens `/download?welcome`, where one alert
+line names the group and the next step. Everyone else lands on Usage as before.

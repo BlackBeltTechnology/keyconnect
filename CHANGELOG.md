@@ -10,6 +10,8 @@
   invites by email are gone.
 - feat(sign-in): someone who just created an account can add a passkey at once, without typing the new password again.
   `deploy.sh up` gives existing servers the new sign-up flow. A passkey sign-in no longer asks for the passkey twice.
+  The offer comes at most once every 30 days, and passkeys get their name by themselves ("Chrome on macOS, ...").
+- feat(web): someone who signs up through an invite link lands on the **Desktop app** page.
 - feat(seed): a new server can start from `config/seed.yaml`; `jobs settings-export` writes that file from a running
   server. New docs page "Move to a new server".
 - feat(web): metrics are Usage, Performance, Accounts and People; every table sorts and filters from its headings.

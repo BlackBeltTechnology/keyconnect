@@ -6,7 +6,7 @@ You use your own subscriptions first. When they run out, KeyConnect can use toke
 
 ## Your first 10 minutes
 
-1. **Sign in to the web workspace.** Open the address your admin gave you and sign in. See [Sign in](api-keys.md#sign-in-to-the-web-workspace). With an invite link, open the link and select **Create account**. KeyConnect then offers [a passkey](../passkeys.md): add it to sign in without your password next time, or select **Not now**.
+1. **Sign in to the web workspace.** Open the address your admin gave you and sign in. See [Sign in](api-keys.md#sign-in-to-the-web-workspace). With an invite link, open the link and select **Create account**. KeyConnect then offers [a passkey](../passkeys.md): add it to sign in without your password next time, or select **Not now**. You land on the **Desktop app** page.
 2. **Create an API key.** Open **API access** and create a key. The secret is shown once. See [Create an API key](api-keys.md#create-an-api-key).
 3. **Set up a tool.** Copy the snippet for pi, Codex, Claude Code or an SDK. See [Set up a tool](api-keys.md#set-up-a-tool).
 4. **Install the desktop app.** Download it from the **Desktop app** page. See [Install the app](desktop-app.md#download-and-install).

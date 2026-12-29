@@ -129,7 +129,7 @@ ask for a password or code. Members SHALL never be asked for a second check or a
 
 ### Requirement: Passkey offered after a password sign-in
 After a fresh password sign-in in the web client, KeyConnect SHALL offer to add a passkey ("Add a passkey") at most
-once every 30 days until the user has one; "Not now" SHALL continue the sign-in and hide the offer for 30 days. The offer SHALL also
+once every 30 days until the user has one; "Not now" SHALL continue the sign-in. The 30 days SHALL count per person, in every browser, from when the offer was shown. The offer SHALL also
 appear right after a sign-up, without asking for the new password again (easy-first-sign-in D4). The offer SHALL NOT appear on a silent sign-in through an existing Keycloak session, nor to a user with a passkey or an authenticator app (Keycloak asks for the code before adding
 a credential to such a user, which would put a code in the web client). The web client's account menu SHALL offer "Add a passkey" at any time; Keycloak
 asks for the sign-in again first when it is older than 5 minutes. Registration SHALL prefer this device or the browser's
