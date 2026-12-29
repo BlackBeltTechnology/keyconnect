@@ -11,4 +11,4 @@ general_settings:
       display_name: KeyConnect
       # absolute (LiteLLM uses it as the postMessage target origin). The tour proxy (tour_proxy.py, port 4620) serves
       # LiteLLM and /kc-plugin on one origin; open the tour at this same address on every device. Set by tour-up.sh.
-      url: "http://192.168.10.172:4620/kc-plugin"
+      url: "http://localhost:4620/kc-plugin"

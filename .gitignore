@@ -15,6 +15,10 @@ playwright-report/
 docs/vendor/
 /.kc-stack/
 
+# Screenshots of the mock review loops
+mockups/**/.shots/
+/.scratch/
+
 # MkDocs build output
 /site/
 

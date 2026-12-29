@@ -1276,5 +1276,5 @@ test.describe("nested surfaces", () => {
 
 // Task 8.11: one named test per issue raised in review, shared with plugin-built.spec.ts.
 test.describe("review issues (task 8.11)", () => {
-  reviewIssueTests((page, tab) => plugin(page, tab));
+  reviewIssueTests(async (page, tab) => { await plugin(page, tab); });
 });
