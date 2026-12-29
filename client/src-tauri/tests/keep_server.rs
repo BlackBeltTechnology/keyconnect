@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 fn onboarded_survives_sign_out() {
     let mut s = Settings::default();
     assert!(!s.onboarded && !s.setup_done);
-    s.finished_setup();
+    s.signed_in();
     assert!(s.onboarded && s.setup_done);
     s.signed_out();
     assert!(s.onboarded && !s.setup_done);
@@ -40,20 +40,6 @@ fn installs_that_finished_setup_count_as_onboarded() {
     .unwrap();
     assert!(Settings::load(&path).onboarded);
     let _ = std::fs::remove_dir_all(dir);
-}
-
-// 1.3: after a sign-in an onboarded app goes to Accounts; a first run continues the wizard.
-#[test]
-fn sign_in_finishes_setup_only_when_onboarded() {
-    let mut s = Settings {
-        onboarded: true,
-        ..Default::default()
-    };
-    s.signed_in();
-    assert!(s.setup_done);
-    let mut first = Settings::default();
-    first.signed_in();
-    assert!(!first.setup_done);
 }
 
 // 1.2: "Sign in as someone else" asks Keycloak for a fresh login; a normal sign-in does not.

@@ -59,6 +59,8 @@ struct Shared {
     /// One connection (and so one `Tokens`) per account resumed or signed in during this run (design.md decision 2):
     /// screens, notification actions and switches all reuse it.
     pool: HashMap<String, Conn>,
+    /// Server named by the installer's file (`origin`), offered while the app knows no server; memory only.
+    suggested: Option<String>,
     /// Server chosen for the next sign-in (wizard Server step, a link) before any account exists for it; memory only.
     target: Option<String>,
     /// A link's account whose sign-in ended: the next plain sign-in fills that row.
@@ -132,11 +134,13 @@ fn rows(s: &Shared, server: Option<&str>) -> Vec<AccountRow> {
 #[derive(Serialize)]
 struct Status {
     setup: bool,
-    /// A session is connected (the wizard then continues after its Sign in step).
+    /// A session is connected.
     signed_in: bool,
-    /// The wizard reached Done on this computer once: a sign-in needs no setup steps (keep-server-on-sign-in).
+    /// Someone signed in on this computer once: a sign-in needs no setup steps (keep-server-on-sign-in).
     onboarded: bool,
     server: Option<String>,
+    /// Address from the installer's name, only while no server is known (easy-first-sign-in).
+    suggested: Option<String>,
     host: String,
     footer: Footer,
     footer_text: String,
@@ -156,6 +160,10 @@ struct Status {
 /// Server the sign-in screens show: the one chosen for the next sign-in, else the active (else last used) one.
 fn shown_server(s: &Shared) -> Option<String> {
     s.target.clone().or_else(|| s.settings.server.clone())
+}
+
+fn knows_server(s: &Shared) -> bool {
+    shown_server(s).is_some() || !s.settings.accounts.is_empty()
 }
 
 fn status_of(app: &AppHandle, s: &Shared) -> Status {
@@ -195,6 +203,7 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
         signed_in: s.conn.is_some(),
         onboarded: s.settings.onboarded,
         server: shown_server(s),
+        suggested: s.suggested.clone().filter(|_| !knows_server(s)),
         footer_text: events::footer_text(footer, &host),
         host,
         footer,
@@ -901,6 +910,8 @@ async fn attach(app: &AppHandle, mut conn: Conn) {
         }
         s.pool.insert(account.clone(), conn.clone());
         s.conn = Some(conn);
+        s.settings.signed_in();
+        save(&s);
         s.footer = Some(Footer::Reconnecting);
         s.waiting = 0;
         s.settings
@@ -1685,7 +1696,6 @@ async fn sign_in(
             now(),
             &mut id_once,
         );
-        s.settings.signed_in();
         save(&s);
         up
     };
@@ -1801,17 +1811,6 @@ async fn sign_in_cancel(shell: State<'_, Shell>) -> Result<(), ()> {
     if let Some(t) = shell.lock().await.signin_task.take() {
         t.abort();
     }
-    Ok(())
-}
-
-#[tauri::command]
-async fn finish_setup(app: AppHandle, shell: State<'_, Shell>) -> Result<(), ()> {
-    {
-        let mut s = shell.lock().await;
-        s.settings.finished_setup();
-        save(&s);
-    }
-    push_status(&app).await;
     Ok(())
 }
 
@@ -2114,6 +2113,24 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
     });
 }
 
+/// First start: the server named by the installer. Shown only; nothing is contacted before the user's click.
+async fn suggest(app: &AppHandle) {
+    let shell = app.state::<Shell>().inner().clone();
+    if knows_server(&*shell.lock().await) {
+        return;
+    }
+    // Linux desktops without XDG user folders still download to ~/Downloads.
+    let path = app.path();
+    let downloads = path
+        .download_dir()
+        .or_else(|_| path.home_dir().map(|h| h.join("Downloads")))
+        .ok();
+    let find = tauri::async_runtime::spawn_blocking(move || crate::origin::find(downloads));
+    if let Ok(Ok(found)) = tokio::time::timeout(Duration::from_secs(5), find).await {
+        shell.lock().await.suggested = found;
+    }
+}
+
 /* ---------- app ---------- */
 
 /// Tray icon: the KeyConnect key (`assets/brand/generate.sh`); macOS a template image the menu bar tints.
@@ -2177,7 +2194,6 @@ pub fn run() {
             sign_in,
             sign_in_cancel,
             local_server,
-            finish_setup,
             rerun_setup,
             sign_out,
             switch_account,
@@ -2297,6 +2313,7 @@ pub fn run() {
             let h = handle.clone();
             tauri::async_runtime::spawn(async move {
                 resume(&h).await;
+                suggest(&h).await;
                 STARTED.store(true, Ordering::SeqCst);
                 push_status(&h).await;
                 let shell = h.state::<Shell>().inner().clone();
