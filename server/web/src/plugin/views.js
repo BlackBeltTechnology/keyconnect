@@ -1,7 +1,5 @@
 // View pieces of the plugin pages (ported from the approved mock: mockups/admin-surfaces/js/views.js, rank.js,
-// order-editor.js): window meters, account status, the binding limit, sort-key names and the order sentence.
-import { html } from "../lib/html.js";
-import { duration } from "../lib/format.js";
+// order-editor.js): account status, the binding limit, sort-key names and the order sentence.
 import { badge, status } from "../components/ui.js";
 import { person } from "./store.js";
 
@@ -49,17 +47,5 @@ export function binding(a) {
   const ws = windowRooms(a);
   return ws.length ? ws.reduce((m, w) => (w.room < m.room ? w : m), ws[0]) : { room: null, resetIn: null, name: "none" };
 }
-
-export const windowsCell = (a) => {
-  if (a.plan === "rate_limited" || a.plan === "unlimited") return html`<span class="muted text-xs">No time window</span>`;
-  if (a.plan === "metered") return html`<span class="muted text-xs">Pay per token: $${a.spent7d.toFixed(2)}${a.budget ? ` of $${a.budget}` : ""} spent this week</span>`;
-  if (!a.windows.length) return html`<span class="muted text-xs">Usage not read yet</span>`;
-  return html`<div class="wins">${a.windows.map((w) => {
-    const tone = a.limit != null && w.used >= a.limit ? "danger" : "";
-    return html`<div class="win" title="${w.name} window: ${w.used}% used${w.resetIn != null ? `, resets in ${duration(w.resetIn)}` : ""}."><span>${w.name}</span>
-      <span class="track"><span class="fill ${tone}" data-w="${w.used}"></span>${a.limit != null ? html`<span class="lim" data-left="${a.limit}"></span>` : ""}</span>
-      <span class="tnum nowrap">${w.used}%${w.resetIn != null ? html`<span class="faint"> · resets ${duration(w.resetIn)}</span>` : ""}</span></div>`;
-  })}</div>`;
-};
 
 export const accountStatus = (a) => (a.status === "admin_disabled" ? badge("Paused", "warn", "player-pause") : status(a.status));

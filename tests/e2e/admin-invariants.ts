@@ -18,7 +18,8 @@ export async function invariants(page: Page, frame?: string) {
     .filter((e) => ["aria-expanded", "aria-selected", "aria-pressed"].some((a) => e.hasAttribute(a) && !["true", "false"].includes(e.getAttribute(a)!)))
     .map((e) => e.outerHTML.slice(0, 80)));
   expect(empty, "aria booleans must be true or false").toEqual([]);
-  let axe = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]);
+  let axe = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .exclude("[data-base-ui-focus-guard]"); // Base UI's empty guards around an open list: they hand the focus on at once
   if (frame) axe = axe.include(frame);
   const res = await axe.analyze();
   expect(res.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`)).toEqual([]);

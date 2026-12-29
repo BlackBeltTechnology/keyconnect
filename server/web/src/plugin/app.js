@@ -3,21 +3,22 @@
 // actions; data from /kc-plugin/api through store.js. LiteLLM posts {type: "litellm-auth", session_claim} to this frame;
 // it is accepted only from the parent window on our own origin and exchanged for a plugin session.
 import { html } from "../lib/html.js";
-import { duration } from "../lib/format.js";
-import { icon, button, badge, quiet, panel, table, field, input, modal, drawer, kv, avatar, alert, emptyState, select, setSprite } from "../components/ui.js";
-import { mount, render, openOverlay, closeOverlay, toast } from "./kit.js";
+import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, emptyState, select, setSprite } from "../components/ui.js";
+import { mount, render, openOverlay, closeOverlay, toast, onRender } from "./kit.js";
+import { mountAccounts } from "./accounts/index.jsx";
+import { signedOut } from "./accounts/state.js";
 import { api, onSessionLost } from "./api.js";
 import * as store from "./store.js";
 import { S, act, reload, message } from "./ctx.js";
-import { ACCOUNTS, AUDIT, GROUPS, PEOPLE, PROVIDERS, RULES, TOKENS, INVITE_LINKS, INVITE, REALM_DEFAULT_ORDER, GIFTS, ME, person, gid } from "./store.js";
-import { KEY_INFO, ALL_KEYS, binding, windowsCell, accountStatus, orderSentence } from "./views.js";
+import { AUDIT, GROUPS, PEOPLE, RULES, TOKENS, INVITE_LINKS, INVITE, REALM_DEFAULT_ORDER, ME, person, gid } from "./store.js";
+import { KEY_INFO, ALL_KEYS, orderSentence } from "./views.js";
 import { keysPage, pageActions } from "./pages.js";
-import { peoplePage, requestsPage, healthPage, adminActions, providerHead } from "./admin.js";
+import { peoplePage, requestsPage, healthPage, adminActions } from "./admin.js";
 import { modelsPage, modelActions } from "./models.js";
 
 setSprite("/kc-plugin/vendor/icons.svg");
 const NAV = [
-  ["Setup", [["groups", "Groups", "users-group"], ["models", "Models", "list-details"], ["pool", "Accounts and providers", "server"]]],
+  ["Setup", [["groups", "Groups", "users-group"], ["models", "Models", "list-details"], ["pool", "Accounts", "server"]]],
   ["People and access", [["people", "People", "users"], ["keys", "Keys", "key"]]],
   ["Operations", [["requests", "Requests", "route"], ["health", "Health", "activity"], ["audit", "Audit log", "history"]]],
 ];
@@ -57,8 +58,8 @@ const ident = () => {
 };
 
 // ---------------------------------------------------------------- shell
-const navItem = ([id, label, ic]) => html`<button class="nav-link" data-action="tab" data-value="${id}" aria-current="${S.tab === id ? "page" : "false"}">${icon(ic, "icon-sm")}${label}</button>`;
-const PAGES = () => ({ groups: groupsPage, models: modelsPage, people: peoplePage, keys: keysPage, pool: poolPage, requests: requestsPage, health: healthPage, audit: auditPage });
+const navItem = ([id, label, ic]) => html`<button class="nav-link" data-action="tab" data-value="${id}" aria-current="${S.tab === id ? "page" : "false"}">${icon(ic, "icon-sm")}${label}${id === "pool" && signedOut().length ? html`<span class="nav-count" title="Signed out">${signedOut().length > 99 ? "99+" : signedOut().length}<span class="sr-only"> signed out</span></span>` : ""}</button>`;
+const PAGES = () => ({ groups: groupsPage, models: modelsPage, people: peoplePage, keys: keysPage, pool: () => html`<div data-island="accounts"></div>`, requests: requestsPage, health: healthPage, audit: auditPage });
 const body = () => {
   if (S.auth.state === "bad") return emptyState({ icon: "lock", title: "Open KeyConnect from the LiteLLM admin site", body: S.auth.reason });
   if (!S.ready) return html`<p class="muted" role="status">Loading…</p>`;
@@ -66,96 +67,14 @@ const body = () => {
 };
 const view = () => html`<div class="pl-shell">
   <nav class="pl-nav" aria-label="KeyConnect">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">${icon("key", "icon-sm")}</span>KeyConnect</div>
     ${NAV.map(([title, items]) => html`<div class="nav-section">${title}</div>${items.map(navItem)}`)}
     <a class="nav-link" href="${ME.web}/metrics?scope=all" target="_blank" rel="noopener" data-usage>${icon("chart-bar", "icon-sm")}Usage<span class="sr-only"> (opens the web client in a new tab)</span>${icon("external-link", "icon-sm nav-ext")}</a>
     <div class="sidebar-foot">${ident()}</div>
   </nav>
   <main class="pl-body" id="main">${body()}</main>
+  <div data-island="notices"></div>
 </div>`;
-
-// ---------------------------------------------------------------- Accounts and providers
-function tightestCell(a) {
-  if (a.plan === "rate_limited" || a.plan === "unlimited") return html`<span class="muted text-xs">No time window</span>`;
-  if (a.plan === "metered") return html`<div class="cell-main"><span class="tnum">${a.price ? html`$${a.price.in.toFixed(2)} in · $${a.price.out.toFixed(2)} out <span class="muted">per 1M tokens</span>` : html`<span class="muted">Pay per token</span>`}</span><small>$${a.spent7d.toFixed(2)}${a.budget ? ` of $${a.budget}` : ""} spent this week</small></div>`;
-  if (!a.windows.length) return html`<span class="muted text-xs">Usage not read yet</span>`;
-  const w = a.windows.reduce((m, x) => (x.used > m.used ? x : m), a.windows[0]);
-  const tone = a.limit != null && w.used >= a.limit ? "danger" : "";
-  return html`<div class="win" title="${w.name} window: ${w.used}% used${w.resetIn != null ? `, resets in ${duration(w.resetIn)}` : ""}."><span>${w.name}</span>
-    <span class="track"><span class="fill ${tone}" data-w="${w.used}"></span>${a.limit != null ? html`<span class="lim" data-left="${a.limit}"></span>` : ""}</span>
-    <span class="tnum nowrap">${w.used}% used${tone ? html` <b class="text-danger">over the share</b>` : ""}${w.resetIn != null ? html`<span class="faint"> · resets ${duration(w.resetIn)}</span>` : ""}</span></div>`;
-}
-/** Whose account: a person, a group account (D24: no owner, its group, who manages it) or a shared provider (D18). */
-const whose = (a) => (a.shared ? "Shared with all groups" : a.groupAccount ? `Group account · ${a.group}${a.managedBy ? ` · managed by ${a.managedBy}` : ""}` : `${person(a.owner).name} · ${a.group}`);
-function poolPage() {
-  const f = S.pool;
-  const inGroup = (a) => f.group === "all" || a.group === f.group || a.shared;
-  const gifts = GIFTS.filter((g) => f.group === "all" || g.group.name === f.group);
-  const rows = ACCOUNTS.filter((a) => inGroup(a) && (f.provider === "all" || a.provider === f.provider) && (f.status === "all" || a.status === f.status));
-  const provs = Object.keys(PROVIDERS).filter((p) => rows.some((a) => a.provider === p));
-  const opt = (id, label, cur, opts) => field({ id, label, control: html`<select class="select" id="${id}" data-change="poolFilter" data-key="${id.slice(2)}">${opts.map(([v, l]) => html`<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`)}</select>` });
-  const cols = [
-    { label: "Account", render: (a) => html`<button class="link-cell" data-row-main data-action="poolDetail" data-id="${a.id}" title="Details of ${a.name}"><span>${a.name}</span><small>${whose(a)}${a.shared ? (a.keyEnd ? ` · key ends ${a.keyEnd}` : "") : !a.groupAccount && a.tier ? ` · ${a.tier}` : ""}</small></button>` },
-    { label: "Status", render: accountStatus },
-    { label: "Quota, or price per token", render: tightestCell },
-    { label: "Others may use", align: "right", render: (a) => (a.shared ? html`<span class="muted text-sm">each group up to its cap</span>` : a.limit == null ? html`<span class="muted">all, when shared</span>` : html`<span class="tnum">${a.plan === "metered" && a.budget ? `$${(a.budget * a.limit) / 100}` : `${a.limit}%`}</span>`) },
-  ];
-  return html`<div class="page-head"><div><h1>Accounts and providers</h1><p>Every connected account, grouped by provider, with how full it is or what it costs. Pause one account or a whole provider for everyone. Keys, passwords and provider emails are never shown.</p></div>
-    ${button({ label: "Add shared provider", icon: "plus", variant: "primary", action: "sharedAdd" })}</div>
-  <div class="toolbar-row">
-    ${opt("f-group", "Group", f.group, [["all", "All groups"], ...GROUPS.map((g) => [g.name, g.name])])}
-    ${opt("f-provider", "Provider", f.provider, [["all", "All providers"], ...Object.entries(PROVIDERS).map(([k, v]) => [k, v.name])])}
-    ${opt("f-status", "Status", f.status, [["all", "Any status"], ["active", "Active"], ["refresh_failing", "Refresh failing"], ["needs_login", "Needs a new sign-in"], ["admin_disabled", "Paused by an admin"]])}
-    <span class="muted text-sm ml-auto">${rows.length} accounts</span>
-  </div>
-  ${provs.length ? html`<div class="pool-sub"><p class="muted text-sm">Bars show the limit that runs out first; the mark is where others must stop.</p><div class="tool-actions">${button({ label: "Expand all", size: "sm", variant: "ghost", action: "provAll", attrs: 'data-open="1"' })}${button({ label: "Collapse all", size: "sm", variant: "ghost", action: "provAll", attrs: 'data-open="0"' })}</div></div>
-  <div class="stack prov-stack">${provs.map((p) => provPanel(p, table({ caption: `${PROVIDERS[p].name} accounts`, rowMain: true, columns: cols, rows: rows.filter((a) => a.provider === p) }), rows.filter((a) => a.provider === p)))}</div>`
-    : emptyState({ icon: "filter", title: ACCOUNTS.length ? "No account matches" : "No accounts yet", body: ACCOUNTS.length ? "Clear a filter to see more." : "People connect their accounts in the desktop app." })}
-  ${provs.length ? html`<p class="muted text-sm mt-2">Select an account to see every limit window and to pause it.</p>` : ""}
-  <div class="mt-6">${panel({ title: "Gifts", sub: "Tokens one person gives another from their account.", flush: true, body: gifts.length ? table({ caption: "Gifts", columns: [
-    { label: "From", render: (g) => html`<div class="cell-main"><span>${g.giver.name}</span><small>${g.account.label} · ${g.group.name}</small></div>` },
-    { label: "To", render: (g) => g.receiver.name },
-    { label: "Amount", render: (g) => html`<span class="tnum">${g.unit === "usd" ? `$${g.amount}` : `${g.amount}%`}</span> <span class="muted text-sm">${g.unit === "usd" ? "per 7 days" : "of every window"}</span>` },
-    { label: "Action", align: "right", render: (g) => button({ label: "End gift", size: "sm", variant: "ghost-danger", action: "endGiftAsk", attrs: `data-id="${g.id}"` }) },
-  ], rows: gifts }) : emptyState({ icon: "share", title: "No gifts", body: "Nobody is giving tokens right now." }) })}</div>`;
-}
-
-const sharedBody = (a) => html`${kv([["Status", accountStatus(a)], ["Key", `${a.keyEnd ? `ends ${a.keyEnd}, ` : ""}stored encrypted`], ["Price", a.price ? `$${a.price.in.toFixed(2)} in, $${a.price.out.toFixed(2)} out per 1M tokens` : "from the price list"], ["Weekly budget", `$${a.budget}, $${a.spent7d.toFixed(2)} spent`], ["Tried", "after own accounts and the group's spare tokens"]])}
-  <h3 class="text-sm">Each group's cap this week</h3>
-  ${table({ caption: "Group caps", columns: [
-    { label: "Group", render: (g) => g },
-    { label: "Cap", align: "right", render: (g) => html`<span class="tnum">${a.groupCap[g]}% · $${((a.budget * a.groupCap[g]) / 100).toFixed(0)}</span>` },
-    { label: "Spent", align: "right", render: (g) => html`<span class="tnum">$${(a.groupSpent[g] || 0).toFixed(2)}</span>` },
-  ], rows: Object.keys(a.groupCap) })}`;
-const detailDrawer = (id) => () => {
-  const a = ACCOUNTS.find((x) => x.id === id);
-  if (!a) return drawer({ title: "Account", body: html`<p class="muted">This account is gone.</p>` });
-  const pname = PROVIDERS[a.provider]?.name || a.provider, b = binding(a);
-  const pause = a.status === "admin_disabled" ? button({ label: "Resume", variant: "primary", action: "resume", attrs: `data-id="${a.id}"` }) : button({ label: "Pause for everyone", action: "pause", attrs: `data-id="${a.id}"` });
-  if (a.groupAccount) return drawer({ title: a.name, sub: `${pname}${a.tier ? ` · ${a.tier}` : ""} · ${whose(a)}`, body: html`
-  ${kv([["Status", accountStatus(a)], ["Plan", a.plan.replace("_", " ")], ["Belongs to", `${a.group}, as a group account`], ["Managed by", a.managedBy || "no one now"],
-    ["Used by", `${a.group}'s spare tokens only`], ["Others stop at", a.limit == null ? "on / off" : `${a.limit}%`],
-    ["Limit that runs out first", b.resetIn == null ? "none" : `${b.name}, resets in ${duration(b.resetIn)}`]])}
-  <h3 class="text-sm">Limit windows</h3>${windowsCell(a)}
-  <p class="muted text-sm">A group admin of ${a.group} connects, renames and signs in again to group accounts in the web client (My group, Group accounts).</p>`,
-    foot: html`${pause}${button({ label: "Disconnect", variant: "ghost-danger", action: "gaDisconnect", attrs: `data-id="${a.id}"` })}` });
-  return drawer({ title: a.name, sub: a.shared ? `${pname} · shared with all groups` : `${pname}${a.tier ? ` · ${a.tier}` : ""} · ${person(a.owner).name} · ${a.group}`, body: a.shared ? sharedBody(a) : html`
-  ${kv([["Status", accountStatus(a)], ["Plan", a.plan.replace("_", " ")], ["Sharing", a.sharing ? "Group may use it" : "Owner only"], ["Others stop at", a.limit == null ? "on / off" : `${a.limit}%`],
-    ["Limit that runs out first", b.resetIn == null ? "none" : `${b.name}, resets in ${duration(b.resetIn)}`]])}
-  <h3 class="text-sm">Limit windows</h3>${windowsCell(a)}
-  <h3 class="text-sm">Gifts</h3>${a.gifts.length ? a.gifts.map((g) => html`<div class="text-sm">${g.toName} · ${g.pct}${g.unit === "usd" ? " USD" : "%"} · approved ${g.approved}</div>`) : html`<p class="muted text-sm">No gifts.</p>`}
-  <h3 class="text-sm">Cooldowns and refusals</h3>${a.status === "refresh_failing" ? alert({ tone: "warn", body: "Token refresh failing. Closed to others; the owner keeps being retried." }) : html`<p class="muted text-sm">None.</p>`}`,
-  foot: pause });
-};
-
-const provPanel = (p, panelBody, accts) => {
-  const h = providerHead(p), open = !S.provClosed.has(p), id = `prov-${p}`;
-  const attention = accts.filter((a) => a.status !== "active").length;
-  return html`<section class="panel prov-panel" aria-labelledby="${id}-h">
-    <header class="panel-head prov-head"><h3 id="${id}-h"><button class="prov-toggle" data-action="provToggle" data-id="${p}" aria-expanded="${String(open)}" aria-controls="${id}-body">${icon("chevron-right", "icon-sm prov-chev")}<span>${h.title}</span></button></h3>
-      <div class="panel-sub">${h.sub}${!open && attention ? html` · <b class="text-warn">${attention} need${attention === 1 ? "s" : ""} attention</b>` : ""}</div>
-      <div class="row prov-actions">${h.actions}</div></header>
-    <div class="panel-body flush" id="${id}-body" ${open ? "" : "hidden"}>${panelBody}</div></section>`;
-};
 
 // ---------------------------------------------------------------- Groups
 const grpForm = () => { const f = S.grp.form; return modal({ title: f.mode === "new" ? "New group" : `Rename ${S.grp.sel}`, body: html`
@@ -261,24 +180,13 @@ let auditTimer = null;
 const reloadAudit = () => { clearTimeout(auditTimer); auditTimer = setTimeout(async () => { await store.loadAudit(auditParams()).catch(() => {}); render(); }, 250); };
 
 // ---------------------------------------------------------------- actions
-const acct = (el) => ACCOUNTS.find((a) => a.id === el.dataset.id);
 const NAME_RX = /^[a-z0-9][a-z0-9 -]{1,30}$/;
+onRender(mountAccounts());
 mount(view, {
   tab: (el) => { S.tab = el.dataset.value; if (el.dataset.group) { S.grp.sel = el.dataset.group; S.grp.draft = null; }
     history.replaceState(null, "", `${location.search}#${S.tab}`); render(); reload(S.tab).then(render);
     const to = el.dataset.focus && document.getElementById(el.dataset.focus);
     if (to) { to.scrollIntoView({ block: "start" }); to.setAttribute("tabindex", "-1"); to.focus({ preventScroll: true }); } else document.getElementById("main")?.scrollTo(0, 0); },
-  poolFilter: (el) => { S.pool[el.dataset.key] = el.value; render(); },
-  poolDetail: (el) => openOverlay(detailDrawer(el.dataset.id)),
-  pause: (el) => { const a = acct(el); openOverlay(() => modal({ title: `Pause ${a.name}?`, body: html`<p>${a.groupAccount ? `KeyConnect stops routing to ${a.group}'s group account ${a.name} at once, for everyone in ${a.group}. Its group admins see "Paused by an admin" and can't resume it.` : `KeyConnect stops routing to ${person(a.owner).name}'s ${a.name} at once, for everyone including ${person(a.owner).name}. The owner sees "Paused by an admin". Active gifts on it are skipped, not ended.`}</p>${S.err ? alert({ tone: "danger", body: S.err }) : ""}`,
-    foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Pause account", variant: "danger", action: "confirmPause", attrs: `data-id="${a.id}"` })}` })); },
-  confirmPause: async (el) => { const a = acct(el); const r = await act(() => api.pause(a.id), "pool");
-    if (r?.error) return toast(r.error, "warn"); closeOverlay(); toast(`${a.name} is paused. ${a.groupAccount ? `${a.group}'s group admins see` : `${person(a.owner).name} sees`} "Paused by an admin".`); },
-  gaDisconnect: (el) => { const a = acct(el); openOverlay(() => modal({ title: `Disconnect ${a.name}?`, body: html`<p>${a.group}'s spare tokens stop using it at once, and KeyConnect deletes its sign-in or key. A group admin of ${a.group} can connect it again in the web client.</p>`,
-    foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Disconnect", variant: "danger", action: "gaDisconnectOk", attrs: `data-id="${a.id}"` })}` })); },
-  gaDisconnectOk: async (el) => { const a = acct(el); const r = await act(() => api.disconnect(a.id), "pool"); closeOverlay();
-    if (r?.error) return toast(r.error, "warn"); toast(`${a.name} is disconnected. ${a.group}'s spare tokens no longer use it.`); },
-  resume: async (el) => { const a = acct(el); const r = await act(() => api.resume(a.id), "pool"); if (r?.error) return toast(r.error, "warn"); closeOverlay(); toast(`${a.name} routes again.`); },
   linkRevokeAdmin: async (el) => { const l = INVITE_LINKS.find((x) => x.id === el.dataset.id); const r = await act(() => api.revokeLink(l.id), "groups");
     if (r?.error) return toast(r.error, "warn"); render(); toast(`${l.byName || person(l.by).name}'s link revoked. It stops working at once.`); },
   linkMax: async (el) => { const r = await act(() => api.setInviteMax(Number(el.value)), "groups"); if (r?.error) toast(r.error, "warn"); render(); },
@@ -307,8 +215,6 @@ mount(view, {
       foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: `Delete ${n}`, variant: "danger", action: "grpDeleteOk" })}` })); },
   grpDeleteOk: async () => { const n = S.grp.sel; const r = await act(() => api.deleteGroup(gid(n)), null);
     if (r?.error) return toast(r.error, "warn"); S.grp.sel = GROUPS[0]?.name || null; S.grp.draft = null; closeOverlay(); toast(`${n} deleted.`); },
-  provToggle: (el) => { const p = el.dataset.id; S.provClosed.has(p) ? S.provClosed.delete(p) : S.provClosed.add(p); render(); document.querySelector(`[data-action="provToggle"][data-id="${p}"]`)?.focus(); },
-  provAll: (el) => { S.provClosed = el.dataset.open === "1" ? new Set() : new Set(Object.keys(PROVIDERS)); render(); },
   pickGroup: (el) => { S.grp.sel = el.dataset.value; S.grp.draft = null; S.grp.saveErr = ""; S.grp.adminErr = ""; render(); },
   rule: (el) => {
     const d = draft(); d[el.dataset.key] = Number(el.value);

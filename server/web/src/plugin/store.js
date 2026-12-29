@@ -79,6 +79,7 @@ const ACTION_WORDS = {
   "user.suspend": "Person suspended", "user.restore": "Person restored", "user.add": "Person added",
   "user.temporary_password": "Temporary password set", "account.admin_disable": "Account paused",
   "account.admin_enable": "Account resumed", "provider.pause": "Provider paused", "provider.resume": "Provider resumed",
+  "account.connect": "Account connected", "account.relogin": "Signed in again", "account.shared_caps": "Shared caps changed",
   "gift.end": "Gift ended", "key.revoke": "Key revoked", "keys.revoke_all": "All keys revoked",
   "short_name.set": "Short name set", "short_name.remove": "Short name removed",
   "gate.refused": "Edit refused on LiteLLM's pages", "sharing.clamp": "Limit lowered by new bounds",
@@ -97,6 +98,7 @@ const show = (k, v) => {
   if (k === "home_group" || k === "group_admin_of") return gname(v) || String(v);
   if (k === "ask_groups" && Array.isArray(v)) return v.map(gname).join(", ");
   if (k === "spareOrder" && Array.isArray(v)) return v.map((e) => e.key).join(", then ");
+  if (k === "caps") return Object.entries(v).map(([g, pct]) => `${g === "*" ? "every group" : gname(g) || "a deleted group"} ${pct}%`).join(", ") || "an even split";
   if (typeof v === "object") return Array.isArray(v) ? v.join(", ") : Object.entries(v).map(([a, b]) => `${a} ${b}`).join(", ");
   return String(v);
 };
@@ -161,6 +163,7 @@ async function loadAccounts() {
     gifts: gifts.filter((g) => g.account.id === a.id).map((g) => ({ id: g.id, to: g.receiver.user_id, toName: g.receiver.name, pct: Number(g.amount), unit: g.unit, used: 0, approved: when(g.approved_at), every: "week" })),
     budget: a.weekly_budget_usd || 0, spent7d: a.spent_7d_usd || 0, price: a.price || null, models: a.models,
     slots: a.slots || 0, inflight: 0, pins: 0, groupCap: a.group_caps || {}, groupSpent: a.group_spent || {},
+    groupUsed: a.group_used_pct || {}, signedOut: !!a.signed_out && !a.admin_paused, renewed: a.renewed_at ? when(a.renewed_at) : "",
   })));
 }
 

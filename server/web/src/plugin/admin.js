@@ -5,42 +5,12 @@ import { icon, button, badge, quiet, panel, table, field, input, modal, drawer, 
 import { openOverlay, refreshOverlay, closeOverlay, render, toast } from "./kit.js";
 import { api } from "./api.js";
 import { S, act, message } from "./ctx.js";
-import { ACCOUNTS, GROUPS, PEOPLE, PROVIDERS, PROVIDER_STATE, PROVIDER_STATS, CHECKS, REFUSED,
-  VERSIONS, ROUTER_SETTINGS, REQUESTS, REQUEST_COUNTS, INVITE, INVITE_USES, ME, person, gid, inviteDays, lifetimeOf } from "./store.js";
+import { GROUPS, PEOPLE, PROVIDERS, CHECKS, REFUSED, VERSIONS, ROUTER_SETTINGS, REQUESTS, REQUEST_COUNTS, INVITE, INVITE_USES, ME, person, gid, inviteDays, lifetimeOf } from "./store.js";
 import { accountStatus } from "./views.js";
 
 export const A = { add: null, people: { q: "" }, pd: null, menu: null, roleErr: null, req: { q: "", kind: "all" }, pw: null, detail: null };
 
 const head = (title, desc, actions = "") => html`<div class="page-head"><div><h1>${title}</h1><p>${desc}</p></div>${actions}</div>`;
-
-// ---------------------------------------------------------------- Accounts and providers: provider header
-export function providerHead(id) {
-  const st = PROVIDER_STATS[id] || {};
-  const accts = ACCOUNTS.filter((a) => a.provider === id), paused = PROVIDER_STATE[id]?.paused;
-  const failing = accts.filter((a) => a.status === "refresh_failing").length;
-  const state = paused ? "Paused for everyone" : failing ? `${failing} refresh failing` : "Working";
-  const name = PROVIDERS[id]?.name || id;
-  return {
-    title: name,
-    sub: `${accts.length} ${accts.length === 1 ? "account" : "accounts"} · ${state} · errors last hour ${((st.error_rate_1h || 0) * 100).toFixed(1)}% · ${st.slow_1h || 0} slow requests`,
-    actions: paused ? button({ label: "Resume", size: "sm", icon: "player-play", action: "provResume", attrs: `data-id="${id}" aria-label="Resume ${name}"` })
-      : button({ label: "Pause", size: "sm", icon: "player-pause", action: "provPause", attrs: `data-id="${id}" aria-label="Pause ${name}"` }),
-  };
-}
-
-// pay-per-token API-key providers (D18; ids of the shipped definitions, server/api accounts/providers)
-const SHARED_PROVIDERS = [["deepseek", "DeepSeek"], ["openai_api", "OpenAI API"], ["mistral", "Mistral"], ["anthropic_api", "Anthropic API"]];
-const sharedForm = () => modal({ title: "Add a provider shared with all groups", body: html`
-  <p class="text-sm">A pay-per-token key the company pays for. Every group can use it after their own accounts and their group's spare tokens, each group up to its cap. Subscription sign-ins (Claude, ChatGPT and the like) can't be shared with all groups: their terms are for one person.</p>
-  ${A.sharedErr ? alert({ tone: "danger", body: A.sharedErr }) : ""}
-  <div class="stack mt-4">
-    ${field({ id: "sp-prov", label: "Provider", control: html`<select class="select" id="sp-prov">${SHARED_PROVIDERS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select>` })}
-    ${field({ id: "sp-name", label: "Name", optional: true, hint: "Shown in the list and to every group. Empty: the provider with \"(shared)\", e.g. \"DeepSeek (shared)\".", control: input({ id: "sp-name", value: A.sharedName || "", placeholder: "Company DeepSeek key", attrs: 'maxlength="40" autocomplete="off"' }) })}
-    ${field({ id: "sp-key", label: "API key", hint: "Checked with one call, stored encrypted, never shown again.", control: html`<input class="input" id="sp-key" type="password" autocomplete="off" placeholder="sk-...">` })}
-    ${field({ id: "sp-budget", label: "Weekly budget", control: input({ id: "sp-budget", value: "200", attrs: 'inputmode="decimal"' }) })}
-    ${field({ id: "sp-cap", label: "Each group may use", hint: "An even split by default. Change it per group in the provider's caps later.", control: html`<select class="select" id="sp-cap"><option value="even">An even share</option><option value="50">Up to half each</option><option value="100">No cap</option></select>` })}
-  </div>`,
-  foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Check and add", variant: "primary", action: "sharedAddOk" })}` });
 
 // ---------------------------------------------------------------- People and access: People
 export function peoplePage() {
@@ -214,20 +184,6 @@ const HOME_EFFECTS = (p, to, imp) => {
   return [`${what.length ? `${what.join(", ")} move` : "Nothing moves"} to ${to}`, `${imp.gifts ? `${n(imp.gifts, "gift")} and open asks end` : "open asks end"}`, ...(p.roles.includes("group-admin") ? [`they stop being group admin of ${p.home}`] : [])];
 };
 export const adminActions = {
-  provPause: (el) => { const id = el.dataset.id, cnt = ACCOUNTS.filter((a) => a.provider === id).length, name = PROVIDERS[id].name; openOverlay(() => modal({ title: `Pause ${name} for everyone?`,
-    body: html`<p>KeyConnect stops sending requests to all ${cnt} ${name} ${cnt === 1 ? "account" : "accounts"} at once and uses other providers. Ongoing conversations on them move and keep their thinking. Owners see "Paused by an admin".</p>`,
-    foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: `Pause ${name}`, variant: "danger", action: "provPauseOk", attrs: `data-id="${id}"` })}` })); },
-  provPauseOk: async (el) => { const r = await act(() => api.pauseProvider(el.dataset.id), "pool"); if (r?.error) toast(r.error, "warn"); closeOverlay(); },
-  provResume: async (el) => { const r = await act(() => api.resumeProvider(el.dataset.id), "pool"); if (r?.error) toast(r.error, "warn"); render(); },
-  sharedAdd: () => { A.sharedErr = ""; A.sharedName = ""; openOverlay(sharedForm); },
-  sharedAddOk: async () => {
-    const val = (id) => document.getElementById(id)?.value || "";
-    const cap = val("sp-cap"), budget = Number(val("sp-budget"));
-    A.sharedName = val("sp-name"); // kept when the dialog shows an error; empty: "<Provider> (shared)" (server)
-    const r = await act(() => api.addShared({ provider: val("sp-prov"), label: A.sharedName.trim() || null, api_key: val("sp-key"), weekly_budget_usd: budget, group_cap_pct: cap === "even" ? null : Number(cap) }), "pool");
-    if (r?.error) { A.sharedErr = r.error; return refreshOverlay(sharedForm); }
-    closeOverlay(); toast("The provider is shared with all groups.");
-  },
   pdHome: async (el) => { const p = person(el.dataset.id), to = el.value; A.pd = { id: p.id, to };
     let imp; try { imp = await api.homeImpact(p.id, gid(to)); } catch (e) { A.pdErr = message(e); return refreshOverlay(personDrawer(p.id)); }
     confirmChange(p.home ? `Move ${p.name} to ${to}?` : `Add ${p.name} to ${to}?`, HOME_EFFECTS(p, to, imp), p.home ? "Move" : "Add", "pdHomeOk", `data-id="${p.id}"`, false); },

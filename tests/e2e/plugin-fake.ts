@@ -9,6 +9,9 @@ import type { Page, Route } from "@playwright/test";
 
 export const ORIGIN = "https://gateway.northwind.test";
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "../../server/web/dist/kc-plugin");
+// The plugin page's policy (server/api security/headers.py): the built page is served with it, so a blocked style or
+// script shows up here and not first in production.
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://elsewhere.example.com";
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".ico": "image/x-icon" };
 
 type Json = Record<string, any>;
@@ -22,6 +25,23 @@ const iso = (minsAgo = 0) => new Date(Date.now() - minsAgo * 60000).toISOString(
 const later = (mins: number) => new Date(Date.now() + mins * 60000).toISOString();
 const DEFAULT_ORDER = [{ key: "reset", dir: "asc" }, { key: "headroom", dir: "desc" }];
 const RULES = { highestLimit: 80, defaultLimit: 50, biggestGift: 50, leftoverMargin: 10, askExpiryDays: 7, providerHighestLimit: {}, sortKeys: ["reset", "headroom", "planType", "provider", "capacity", "owner"], spareOrder: DEFAULT_ORDER };
+
+// "Add shared provider" (D30): the picker's catalogue in the shape of GET /providers/catalogue
+const key = { name: "api_key", label: "API key", kind: "secret", required: true, hint: null, options: null };
+const CATALOGUE: Json[] = [
+  ...([["anthropic", "Claude", "paste"], ["chatgpt", "ChatGPT", "device"], ["copilot", "GitHub Copilot", "device"], ["gemini", "Gemini", "paste"], ["kimi", "Kimi", "device"]] as const)
+    .map(([id, name, sign_in]) => ({ id, name, sign_in, terms: true, needs_weekly_budget: false, popular: null, fields: [] })),
+  ...["Anthropic API", "OpenAI API", "DeepSeek", "Mistral", "OpenRouter", "Google AI Studio", "xAI", "Groq", "Azure", "Amazon Bedrock", "Z.ai GLM", "Moonshot"].map((name, i) => ({
+    id: { "Google AI Studio": "gemini_api", "Amazon Bedrock": "bedrock" }[name] || name.toLowerCase().replace(/[^a-z0-9]+/g, "_"), name, sign_in: "api_key", terms: name === "Z.ai GLM", needs_weekly_budget: name !== "Z.ai GLM", popular: i + 1,
+    fields: name === "Azure" ? [{ name: "api_base", label: "API Base", kind: "url", required: true, hint: "For example https://...", options: null }, { ...key, required: false, label: "Azure API Key", hint: "For example Enter your Azure API Key" },
+      ...["Tenant ID", "Client ID", "API Version", "Base Model"].map((l) => ({ name: l.toLowerCase().replace(" ", "_"), label: l, kind: "text", required: false, hint: null, options: null }))] : [key] })),
+  ...Array.from({ length: 80 }, (_, i) => ({ id: `provider_${i}`, name: i ? `provider_${i}` : "Cohere", sign_in: "api_key", terms: false, needs_weekly_budget: true, popular: null, fields: [key] })),
+  { id: "custom_openai", name: "Custom Openai", sign_in: "api_key", terms: false, needs_weekly_budget: true, popular: null, fields: [{ name: "api_base", label: "API Base", kind: "url", required: true, hint: null, options: null }, { ...key, required: false }] },
+];
+/** A sign-in shared with all groups; `out`: the provider ended it. */
+export const sharedLogin = (id: string, label: string, provider: string, out = false): Json => ({ id, label, provider, plan: "subscription_window", owner: null, group: null, shared: true, managed_by: "u-ben", key_end: "",
+  status: out ? "needs_login" : "active", signed_out: out, renewed_at: iso(200), admin_paused: false, limit_pct: null, windows: [{ window: "5h", used_pct: 40, reset_at: later(100), known: true }, { window: "7d", used_pct: 22, reset_at: later(4000), known: true }],
+  group_caps: { platform: 33.33, design: 33.33, data: 33.33 }, group_spent: {}, group_used_pct: { platform: 12, data: 4.5 } });
 
 export function story(opts: { empty?: boolean } = {}) {
   const p = (id: string, name: string, home: string | null, extra: Json = {}) => ({ id, name, email: `${name.toLowerCase().replace(/ /g, ".").normalize("NFD").replace(/[\u0300-\u036f]/g, "")}@northwind.dev`, home, ask: [] as string[], roles: [] as string[], status: "active", ...extra });
@@ -68,6 +88,7 @@ export function story(opts: { empty?: boolean } = {}) {
       { id: "postgres", name: "Postgres", status: "healthy", reason: "Answering", code: "ok", latency_ms: 3, last_success: iso(0), last_failure: null, correlation_id: null, details: [] },
       { id: "refused-edits", name: "Edits refused on LiteLLM's pages", status: "issue", reason: "1 edit refused in the last 24 hours", code: "drift", details: [{ when: iso(60), who: "Sofia Brandt", method: "POST", path: "/key/update" }] },
     ] as Json[],
+    logins: {} as Record<string, Json>,
     calls: [] as { method: string; path: string; body: any }[],
     authCalls: 0,
   };
@@ -161,22 +182,52 @@ function api(s: Story, method: string, path: string, body: any): { status?: numb
   }
   if (path === "/accounts") {
     const provs = [...new Set(s.accounts.map((a) => a.provider))];
-    const pname: Record<string, string> = { anthropic: "Claude", chatgpt: "ChatGPT", deepseek: "DeepSeek" };
+    const pname: Record<string, string> = Object.fromEntries(CATALOGUE.map((c) => [c.id, c.name]));
     return { body: { accounts: s.accounts.map((a) => ({ id: a.id, label: a.label, provider: a.provider, provider_name: pname[a.provider], family: a.provider, plan: a.plan, status: a.admin_paused ? "paused" : a.status, sharing_enabled: true, limit_pct: a.limit_pct, windows: a.windows,
       tier: "", owner: a.owner ? { user_id: a.owner, name: name(a.owner) } : null, group: a.group ? { id: a.group, name: gname(a.group) } : null, shared: !!a.shared, managed_by: a.managed_by ? { user_id: a.managed_by, name: name(a.managed_by) } : null, admin_paused: a.admin_paused, needs_attention: a.admin_paused, weekly_budget_usd: a.weekly_budget_usd ?? null, spent_7d_usd: a.spent_7d_usd ?? 0, models: [],
-      ...(a.shared ? { key_end: a.key_end, group_caps: a.group_caps, group_spent: a.group_spent } : {}) })),
+      ...(a.shared ? { key_end: a.key_end, group_caps: a.group_caps, group_spent: a.group_spent, ...(a.group_used_pct && { group_used_pct: a.group_used_pct, renewed_at: a.renewed_at, signed_out: a.signed_out }) } : {}) })),
       providers: provs.map((pr) => { const as = s.accounts.filter((a) => a.provider === pr); return { id: pr, name: pname[pr], accounts: as.length, attention: as.filter((a) => a.admin_paused).length, paused: as.every((a) => a.admin_paused), requests_1h: 40, error_rate_1h: 0.002, slow_1h: 1 }; }) } };
   }
   if (path === "/accounts/shared" && method === "POST") { // D18: API keys only, checked with one call
-    const label = String(body.label ?? "").trim() || `${({ deepseek: "DeepSeek" } as Record<string, string>)[body.provider] ?? body.provider} (shared)`;
+    const label = String(body.label ?? "").trim() || `${CATALOGUE.find((c) => c.id === body.provider)!.name} (shared)`;
     if (label.length > 40) return err(400, "Enter a name of 1 to 40 characters.");
     const dup = s.accounts.find((a) => a.shared && a.label.toLowerCase() === label.toLowerCase());
     if (dup) return err(409, `You already have an account named '${dup.label}'.`);
-    if (!String(body.api_key).startsWith("sk-")) return err(400, "This doesn't look like a key for this provider.");
+    if (!/^(sk|gsk)-/.test(String(body.api_key))) return err(400, "This doesn't look like a key for this provider.");
     const even = Math.round(10000 / live().length) / 100, cap = body.group_cap_pct ?? even;
     s.accounts.push({ id: `a-shared-${s.accounts.length}`, label, provider: body.provider, plan: "metered", owner: null, group: null, shared: true, key_end: String(body.api_key).slice(-4), weekly_budget_usd: body.weekly_budget_usd, spent_7d_usd: 0, status: "active", admin_paused: false, limit_pct: null, windows: [],
       group_caps: Object.fromEntries(live().map((x) => [x.name, cap])), group_spent: {} });
     return { status: 201, body: { id: s.accounts.at(-1)!.id } };
+  }
+  if (path === "/providers/catalogue") return { body: CATALOGUE };
+  // sign-ins shared with all groups (D30): a device code, or the address of the last page
+  const started = (provider: string, extra: Json) => {
+    const id = `login-${Object.keys(s.logins).length + 1}`, device = CATALOGUE.find((c) => c.id === provider)!.sign_in === "device";
+    s.logins[id] = { provider, polls: 0, ...extra };
+    return { status: 201, body: { login_id: id, kind: device ? "device" : "paste", authorize_url: device ? null : "https://claude.ai/oauth/authorize?state=x", verification_uri: device ? "https://auth.openai.com/device" : null, user_code: device ? "KQ7M-4TZP" : null, interval_s: 1, expires_in_s: 600 } };
+  };
+  const finish = (l: Json) => {
+    if (l.account) { const a = s.accounts.find((x) => x.id === l.account)!; Object.assign(a, { status: "active", signed_out: false, renewed_at: iso(0) }); return { body: { status: "done", account_id: a.id, message: null } }; }
+    const cap = l.cap ?? Math.round(10000 / live().length) / 100, a = sharedLogin(`a-shared-${s.accounts.length}`, l.label, l.provider);
+    s.accounts.push({ ...a, group_caps: Object.fromEntries(live().map((x) => [x.name, cap])), group_used_pct: {}, renewed_at: iso(0) });
+    return { body: { status: "done", account_id: a.id, message: null } };
+  };
+  if (path === "/accounts/shared/logins" && method === "POST") {
+    if (!body.terms_confirmed) return err(400, "Confirm the provider-terms warning first.");
+    const label = String(body.label ?? "").trim() || `${CATALOGUE.find((c) => c.id === body.provider)!.name} (shared)`;
+    const dup = s.accounts.find((a) => a.shared && a.label.toLowerCase() === label.toLowerCase());
+    if (dup) return err(409, `You already have an account named '${dup.label}'.`);
+    return started(body.provider, { label, cap: body.group_cap_pct });
+  }
+  if ((r = m(/^\/accounts\/([^/]+)\/relogin$/))) return started(s.accounts.find((a) => a.id === r![1])!.provider, { account: r[1] });
+  if ((r = m(/^\/accounts\/shared\/logins\/([^/]+)\/redirect$/))) return body.redirect_url.includes("code=") ? finish(s.logins[r[1]]) : { body: { status: "failed", account_id: null, message: "Sign-in failed. Try again." } };
+  if ((r = m(/^\/accounts\/shared\/logins\/([^/]+)$/)) && method === "GET") { const l = s.logins[r[1]]; return ++l.polls < 2 ? { body: { status: "pending", account_id: null, message: null } } : finish(l); }
+  if ((r = m(/^\/accounts\/shared\/logins\/([^/]+)$/)) && method === "DELETE") return { status: 204, body: null };
+  if ((r = m(/^\/accounts\/([^/]+)\/caps$/))) {
+    const a = s.accounts.find((x) => x.id === r![1])!, even = Math.round(10000 / live().length) / 100;
+    for (const [id, v] of Object.entries<number | null>(body.caps)) { if (v != null && !Number.isInteger(v)) return err(400, "Use a whole percent from 0 to 100."); if (id !== "*") a.group_caps[gname(id)] = v ?? even; }
+    s.audit.unshift({ id: 9, when: iso(0), who: "Ben Okafor", actor: "u-ben", source: "LiteLLM plugin", action: "account.shared_caps", object: { type: "account", id: a.id }, group: null, outcome: "done", before: { caps: {} }, after: { caps: { "g-platform": 50 } } });
+    return { body: { caps: body.caps } };
   }
   if ((r = m(/^\/accounts\/([^/]+)$/)) && method === "DELETE") { // group accounts only: personal 404, shared 403
     const a = s.accounts.find((x) => x.id === r![1] && !x.owner);
@@ -261,7 +312,7 @@ export async function fakePlugin(page: Page, s: Story = story()) {
       const rel = normalize(url.pathname.replace(/^\/kc-plugin\/?/, "") || "plugin.html");
       const file = join(DIST, rel);
       if (!file.startsWith(DIST) || !existsSync(file)) return route.fulfill({ status: 404, body: "" });
-      return route.fulfill({ status: 200, contentType: TYPES[extname(file)] || "application/octet-stream", body: readFileSync(file) });
+      return route.fulfill({ status: 200, contentType: TYPES[extname(file)] || "application/octet-stream", body: readFileSync(file), headers: { "content-security-policy": CSP } });
     }
     if (url.pathname === "/frame.html") { // a stand-in for LiteLLM: frames the plugin and posts the claim
       return route.fulfill({ status: 200, contentType: "text/html", body: '<!doctype html><html><body><iframe id="f" src="/kc-plugin/" title="KeyConnect" style="width:1200px;height:800px"></iframe><script>document.getElementById("f").addEventListener("load", e => e.target.contentWindow.postMessage({type: "litellm-auth", session_claim: "claim-1"}, location.origin));</script></body></html>' });
