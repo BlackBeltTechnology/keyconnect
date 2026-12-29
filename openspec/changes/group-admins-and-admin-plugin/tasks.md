@@ -250,9 +250,9 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 
 - Desktop "Sign in again" on the account row (9.11) approved (badge "Signed out", sheet "Sign in again to <name>", "Not signed in" on a different account, Disconnect in the opened row); fix: the badge and button go on the line under the name so the row is not crowded. Done in the mock with a check.
 - Group accounts page (9.10) approved with both fixes (aligned row actions, note spacing); verified in the mock.
-- Group accounts row actions (user report: buttons overlapped by 4px): even gaps, one line for Rename / Pause / Disconnect;
-  Sign in again sits above them up to 1200px and on phones; "Others stop at" lines up with its short dropdown. Verify:
-  `group-admin.spec.ts` (no touching buttons on any page it checks, one line, inside the panel, heading alignment).
+- Group accounts row actions (user report, twice): each row has one More menu (Rename, Pause or Resume, Disconnect; shadcn/ui
+  Dropdown Menu, `lib/row-menu.js`); Sign in again is the only visible button, shown only when needed. Verify:
+  `group-admin.spec.ts` (More menu: mouse, keyboard, Escape, outside press; dots end where the heading ends).
 - User decision: KeyConnect sends no invite emails. Add person shows the personal link to copy, in one step. Verify:
   `test_group_routes.py` (`mail.send` never called), `group.test.ts`, `group-admin.spec.ts`.
 - Spare order layout (user report): one left edge, choices in one list, no step numbers or dashed box, shorter text, room

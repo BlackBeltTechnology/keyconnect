@@ -28,7 +28,7 @@ async function invariants(page: Page) {
     return p.width && q.width && b.matches(".btn") && n.matches(".btn") && p.top < q.bottom && q.top < p.bottom && q.left - p.right < 3 ? [`${b.textContent!.trim()} | ${n.textContent!.trim()}: ${q.left - p.right}px`] : [];
   }));
   expect(touching, "buttons side by side keep a gap").toEqual([]);
-  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).exclude("[data-base-ui-focus-guard]").analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`)).toEqual([]);
 }
 async function expectDanger(page: Page, selector: string) {
@@ -300,34 +300,52 @@ test.describe("group accounts (9.10)", () => {
     await expect(first).toContainText("Team Claude");
     await expect(first.locator('[data-action="ga-acct-relogin"]')).toHaveText("Sign in again");
     await expect(page.locator("main")).toContainText("Managed by");
-    await expectDanger(page, '[data-action="ga-acct-disconnect"]');
     await invariants(page);
   });
 
-  test("actions line up across rows; Pause and Resume one width (review fix)", async ({ page }) => {
-    await open(page);
-    for (const a of ["ga-acct-rename", "ga-acct-pause", "ga-acct-disconnect"]) {
-      const xs = await page.locator(`[data-action="${a}"]`).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().x)));
-      expect(xs.length).toBeGreaterThan(1);
-      expect(new Set(xs).size, `${a} x per row: ${xs}`).toBe(1);
-    }
-    const widths = await page.locator('[data-action="ga-acct-pause"]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
-    expect(new Set(widths).size, `Pause/Resume widths: ${widths}`).toBe(1);
-  });
-
-  test("row actions stay on one line; a heading starts where its column does", async ({ page }) => {
+  test("a row shows one More button, Sign in again only when needed; they line up inside the panel", async ({ page }) => {
     await open(page);
     const wide = page.viewportSize()!.width;
     for (const width of wide > 640 ? [1440, 1210, 1024] : [wide]) {
       await page.setViewportSize({ width, height: 800 });
-      const tops = await page.locator("tbody tr").evaluateAll((rows) => rows.map((r) => new Set(["rename", "pause", "disconnect"].map((a) => Math.round(r.querySelector(`[data-action="ga-acct-${a}"]`)!.getBoundingClientRect().top))).size));
-      expect(new Set(tops), `lines of actions at ${width}`).toEqual(new Set([1]));
-      const over = await page.locator('[data-action="ga-acct-disconnect"]').evaluateAll((els) => Math.max(...els.map((e) => e.getBoundingClientRect().right - e.closest(".panel")!.getBoundingClientRect().right)));
-      expect(over, `actions inside the panel at ${width}`).toBeLessThanOrEqual(0);
+      await expect(page.locator("tbody .ga-actions .btn:visible")).toHaveCount(await page.locator("tbody tr").count() + 1);
+      const r = await page.locator("tbody [data-row-menu]").evaluateAll((els) => els.map((e) => { const b = e.getBoundingClientRect(); return { x: Math.round(b.x), over: b.right - e.closest(".panel")!.getBoundingClientRect().right }; }));
+      expect(new Set(r.map((b) => b.x)).size, `More x per row at ${width}`).toBe(1);
+      expect(Math.max(...r.map((b) => b.over)), `inside the panel at ${width}`).toBeLessThanOrEqual(0);
       if (width <= 640) continue;
-      const [head, sel] = await page.evaluate(() => { const th = [...document.querySelectorAll("th")].find((t) => t.textContent!.includes("Others stop at"))!; const r = document.createRange(); r.selectNodeContents(th); return [r.getBoundingClientRect().left, document.querySelector("tbody .select-sm")!.getBoundingClientRect().left]; });
+      const flush = await page.evaluate(() => { const th = [...document.querySelectorAll("th")].at(-1)!, g = document.createRange(); g.selectNodeContents(th); return g.getBoundingClientRect().right - document.querySelector("tbody [data-row-menu] svg")!.getBoundingClientRect().right; });
+      expect(Math.abs(flush), "the dots end where the heading ends").toBeLessThanOrEqual(1);
+      const [head, sel] = await page.evaluate(() => { const th = [...document.querySelectorAll("th")].find((t) => t.textContent!.includes("Others stop at"))!; const g = document.createRange(); g.selectNodeContents(th); return [g.getBoundingClientRect().left, document.querySelector("tbody .select-sm")!.getBoundingClientRect().left]; });
       expect(Math.abs(head - sel)).toBeLessThanOrEqual(1);
     }
+  });
+
+  test("the More menu: opens, closes on a second press, Escape and outside; keyboard; Disconnect last and red", async ({ page }) => {
+    await open(page);
+    const more = page.getByRole("button", { name: "More actions for Team OpenAI key" }), menu = page.getByRole("menu");
+    await more.click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Rename", "Pause", "Disconnect"]);
+    await expectDanger(page, '[role="menuitem"]:last-of-type');
+    const axe = await new AxeBuilder({ page }).include('[role="menu"]').withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(axe.violations.map((v) => v.id)).toEqual([]);
+    await more.click();
+    await expect(menu).toHaveCount(0);
+    await more.click();
+    await expect(menu).toBeFocused(); // one frame after it opens
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeFocused(); // one frame after it opens
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#ga-rename")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    await more.click();
+    await page.locator("h1").click();
+    await expect(menu).toHaveCount(0);
   });
 
   test("the note under the table keeps the --space-4 spacing (review fix)", async ({ page }) => {
@@ -390,8 +408,9 @@ test.describe("group accounts (9.10)", () => {
   test("phone: row actions keep the touch size", async ({ page }) => {
     test.skip(!isPhone(page), "phone only");
     await open(page);
-    for (const sel of ["ga-acct-relogin", "ga-acct-rename", "ga-acct-pause", "ga-acct-disconnect"]) {
-      expect((await page.locator(`[data-action="${sel}"]`).first().boundingBox())!.height, sel).toBeGreaterThanOrEqual(44);
+    await page.locator("[data-row-menu]").first().click();
+    for (const sel of ['[data-action="ga-acct-relogin"]', "[data-row-menu]", '[role="menuitem"]']) {
+      expect((await page.locator(sel).first().boundingBox())!.height, sel).toBeGreaterThanOrEqual(44);
     }
   });
 
@@ -403,13 +422,14 @@ test.describe("group accounts (9.10)", () => {
     await expect(dialog(page)).toContainText("Team Claude is signed in again");
     await dialog(page).getByRole("button", { name: "Done" }).click();
     const row = page.locator("tbody tr", { hasText: "Team OpenAI key" });
-    await row.locator('[data-action="ga-acct-pause"]').click();
+    const pick = async (r: typeof row, name: string) => { await r.locator("[data-row-menu]").click(); await page.getByRole("menuitem", { name }).click(); };
+    await pick(row, "Pause");
     await expect(row).toContainText("Paused");
-    await row.locator('[data-action="ga-acct-rename"]').click();
+    await pick(row, "Rename");
     await page.locator("#ga-rename").fill("Team GPT");
     await page.locator('[data-action="ga-acct-rename-ok"]').click();
     const renamed = page.locator("tbody tr", { hasText: "Team GPT" });
-    await renamed.locator('[data-action="ga-acct-disconnect"]').click();
+    await pick(renamed, "Disconnect");
     await expect(dialog(page)).toContainText("Disconnect Team GPT?");
     await page.locator('[data-action="ga-acct-disconnect-ok"]').click();
     await expect(page.locator("tbody tr", { hasText: "Team GPT" })).toHaveCount(0);

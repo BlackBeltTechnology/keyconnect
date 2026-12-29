@@ -192,8 +192,8 @@ Each change saves on its own and is written to the audit log with you as the act
 |---|---|
 | Change the limit | Choose a value in **Others stop at**, from 10% to 100%. |
 | Stop it for a while | Select **Pause**. New requests stop using it at once. Select **Resume** to use it again. |
-| Rename it | Select **Rename**, enter the new name, then **Save name**. |
-| Remove it | Select **Disconnect** and confirm. Your group's spare tokens stop using it now, and conversations on it move to another account. |
+| Rename it | Open the row's **⋯** menu, select **Rename**, enter the new name, then **Save name**. |
+| Remove it | Open the row's **⋯** menu, select **Disconnect** and confirm. Your group's spare tokens stop using it now, and conversations on it move to another account. |
 
 If a realm admin paused the account in the plugin, **Resume** answers "A realm admin paused this account." Ask a
 realm admin. Realm admins see your group accounts in the plugin as "Group account · \<group\> · managed by \<name\>"

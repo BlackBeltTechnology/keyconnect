@@ -468,22 +468,16 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
 .text-warn { color: var(--warn-text, var(--warn)); font-weight: var(--weight-medium); }
 @media (prefers-reduced-motion: reduce) { .prov-chev { transition: none; } }
 @media (max-width: 720px) { .prov-head { grid-template-areas: "t" "s" "a"; grid-template-columns: minmax(0, 1fr); } .prov-actions { justify-self: start; margin-top: var(--space-2); } }
-/* Group accounts (task 9.10, approved mock): actions right-aligned in a fixed order, so Rename, Pause and Disconnect
-   sit at the same x in every row whether or not "Sign in again" is shown; Pause and Resume one width. */
+/* Group accounts (task 9.10): Sign in again only when needed; Rename, Pause and Disconnect in the row's More menu. */
 .ga-actions { justify-content: flex-end; flex-wrap: nowrap; }
+.table .ga-actions > [data-row-menu] { margin-inline-end: calc((1rem - var(--control-h-sm)) / 2); } /* the dots, not their box, end at the column edge */
 .table td:has(> .select-sm) { white-space: nowrap; }
 .table td > .select-sm { width: 6rem; } /* a percentage, never a full-width bar */
-.ga-actions [data-action="ga-acct-pause"] { min-width: 5.5rem; justify-content: center; }
-@media (min-width: 641px) and (max-width: 1200px) { /* no room for four: Sign in again sits above the other three */
-  .ga-actions { display: grid; grid-template-columns: repeat(3, max-content); justify-content: end; }
-  .ga-actions .btn-primary { grid-column: 1 / -1; justify-self: end; margin-inline-end: 0; }
-}
-@media (max-width: 640px) { /* one line of actions under the row, touch size; Sign in again on its own line */
-  .content .table:not(.ranked) td:last-child:has(> .ga-actions) { position: static; display: block; padding-top: var(--space-3); }
+@media (max-width: 640px) { /* the menu sits in the card's corner; Sign in again on its own line, touch size */
+  .content .table:not(.ranked) td:last-child:has(> .ga-actions) { position: static; display: block; padding: 0; }
+  .content .table:not(.ranked) td:last-child:has(> .ga-actions .btn-primary) { padding: var(--space-3) 0 var(--space-1); }
   .content .table:not(.ranked) td:last-child:has(> .ga-actions)::before { display: none; }
-  .ga-actions { justify-content: flex-start; flex-wrap: wrap; }
-  .content .ga-actions .btn { min-height: 44px; }
-  .ga-actions .btn-primary { flex: 1 0 100%; }
-  .ga-actions .btn:not(.btn-primary) { margin-inline: 0; }
-  .ga-actions .btn-primary + .btn, .ga-actions .btn:first-child:not(.btn-primary) { margin-inline-start: calc(-1 * var(--space-2)); }
+  .ga-actions .btn { min-height: 44px; }
+  .ga-actions .btn-primary { flex: 1; }
+  .table .ga-actions > [data-row-menu] { position: absolute; top: var(--space-1); right: var(--space-1); min-width: 44px; margin: 0; }
 }

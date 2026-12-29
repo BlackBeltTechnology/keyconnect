@@ -6,6 +6,7 @@ import { html } from "../lib/html.js";
 import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, kv, emptyState, errorState, skeletonPanels, copyButton } from "../components/ui.js";
 import { api } from "../api/client.js";
 import { state, render, openOverlay, closeOverlay, refreshOverlay, toast } from "../app.js";
+import { rowMenu } from "../lib/row-menu.js";
 import { orderEditor, orderActions, orderPreview, orderSentence, parts, same, KEY_INFO } from "./order-editor.js";
 
 const LIFETIME_LABEL = { "1h": "1 hour", "1d": "1 day", "7d": "7 days", "14d": "14 days", "30d": "30 days" };
@@ -132,11 +133,9 @@ export const accountsView = page(() => {
     { label: "Status", render: gaStatus },
     { label: "Others stop at", render: limitCell },
     { label: "Managed by", render: (a) => html`<span class="text-sm">${a.managed_by?.name || ""}</span>` },
-    { label: "Action", align: "right", render: (a) => html`<div class="row gap-1 ga-actions">
-      ${NEEDS_SIGN_IN.has(a.status) ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "ga-acct-relogin", attrs: `data-id="${a.id}"` }) : ""}
-      ${button({ label: "Rename", size: "sm", variant: "ghost", action: "ga-acct-rename", attrs: `data-id="${a.id}"` })}
-      ${button({ label: a.status === "paused" ? "Resume" : "Pause", size: "sm", variant: "ghost", action: "ga-acct-pause", attrs: `data-id="${a.id}"` })}
-      ${button({ label: "Disconnect", size: "sm", variant: "ghost-danger", action: "ga-acct-disconnect", attrs: `data-id="${a.id}"` })}</div>` },
+    { label: "Action", align: "right", render: (a) => { const attrs = `data-id="${a.id}"`; return html`<div class="row gap-2 ga-actions">
+      ${NEEDS_SIGN_IN.has(a.status) ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "ga-acct-relogin", attrs }) : ""}
+      ${rowMenu(a.label, [button({ label: "Rename", action: "ga-acct-rename", attrs }), button({ label: a.status === "paused" ? "Resume" : "Pause", action: "ga-acct-pause", attrs }), button({ label: "Disconnect", variant: "ghost-danger", action: "ga-acct-disconnect", attrs })])}</div>`; } },
   ], rows: g().accounts, empty: emptyState({ icon: "plug", title: "No group accounts", body: `Connect an API key or a subscription login that all of ${group} can use.` }) }) })}
   ${state.ui.gaError ? html`<p class="field-error mt-2" role="alert">${state.ui.gaError}</p>` : ""}
   <p class="faint text-sm mt-4">A group account needing a new sign-in tells every group admin of ${group}. The first one to sign in again fixes it for everyone; the group's other accounts keep working meanwhile.</p>`;
