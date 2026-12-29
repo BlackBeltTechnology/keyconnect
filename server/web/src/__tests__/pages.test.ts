@@ -1,6 +1,6 @@
 // L1: API access and Desktop app pages (spec web-frontend).
 import { afterEach, expect, test, vi } from "vitest";
-import { detectOS } from "../views/download.js";
+import { detectArch, detectOS, pickInstaller } from "../views/download.js";
 import { DOWNLOADS } from "../api/mock.js";
 import { open, text, click, byText } from "./harness";
 
@@ -193,20 +193,35 @@ test("E417/E4012 OS detection: macOS both CPUs, Windows ARM64, Linux aarch64, ph
 
 const ua = (s: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(s);
 
-test("E417 Windows ARM64 gets the x64 installer with an ARM64 link; Linux aarch64 gets the x86_64 AppImage; macOS Apple silicon with an Intel link", async () => {
+test("E417 Windows ARM64 gets the ARM64 installer with an x64 link; Linux aarch64 gets the arm64 AppImage; macOS Apple silicon with an Intel link", async () => {
   ua("Mozilla/5.0 (Windows NT 10.0; ARM64)");
   await open("/download");
-  expect(byText("a", "Download for Windows")?.getAttribute("href")).toMatch(/^\/downloads\/0\.9\.0\/KeyConnect-Setup-0\.9\.0-x64\.exe\?/);
-  expect(byText("a", "Download the ARM64 installer")?.getAttribute("href")).toContain("KeyConnect-Setup-0.9.0-arm64.exe");
+  expect(byText("a", "Download for Windows")?.getAttribute("href")).toMatch(/^\/downloads\/0\.9\.0\/KeyConnect-Setup-0\.9\.0-arm64\.exe\?/);
+  expect(byText("a", "Download the x64 installer")?.getAttribute("href")).toContain("KeyConnect-Setup-0.9.0-x64.exe");
   expect(text()).toContain("KeyConnect-0.9.0-arm64-portable@keyconnect.example.com.zip");
   ua("Mozilla/5.0 (X11; Linux aarch64)");
   await open("/download");
-  expect(byText("a", "Download for Linux")?.getAttribute("href")).toContain("KeyConnect-0.9.0-x64.AppImage");
+  expect(byText("a", "Download for Linux")?.getAttribute("href")).toContain("KeyConnect-0.9.0-arm64.AppImage");
   for (const f of ["keyconnect_0.9.0_arm64@keyconnect.example.com.deb", "KeyConnect-0.9.0-arm64@keyconnect.example.com.AppImage"]) expect(text()).toContain(f);
   ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
   await open("/download");
   expect(byText("a", "Download for macOS")?.getAttribute("href")).toContain("KeyConnect-0.9.0-arm64.dmg");  // Safari reports "Intel" on Apple silicon too
   expect(byText("a", "Download the Intel .dmg")?.getAttribute("href")).toContain("KeyConnect-0.9.0-x64.dmg");
+});
+
+test("the offered installer fits the processor; a server with only ARM files still offers one", async () => {
+  const nav = (userAgent: string, architecture?: string) => ({ userAgent, userAgentData: architecture && { getHighEntropyValues: async () => ({ architecture }) } });
+  expect(await detectArch(nav("X11; Linux x86_64", "arm") as any)).toBe("arm64"); // Chrome's fixed user agent
+  expect(await detectArch(nav("X11; Linux aarch64") as any)).toBe("arm64");
+  expect(await detectArch(nav("Windows NT 10.0", "x86") as any)).toBe("x64");
+  expect(await detectArch(nav("Macintosh; Intel Mac OS X 10_15_7") as any)).toBeNull();
+  const f = (os: string, format: string, arch: string) => ({ os, format, arch });
+  const all = [f("macos", "dmg", "x64"), f("macos", "dmg", "arm64"), f("linux", "deb", "arm64"), f("linux", "AppImage", "x64"), f("linux", "AppImage", "arm64")];
+  expect(pickInstaller(all, "macos", null)).toEqual(all[1]);
+  expect(pickInstaller(all, "macos", "x64")).toEqual(all[0]);
+  expect(pickInstaller(all, "linux", "arm64")).toEqual(all[4]);
+  expect(pickInstaller([all[2]], "linux", "x64")).toEqual(all[2]);
+  expect(pickInstaller(all, null, null)).toBeUndefined();
 });
 
 test("E4012 unsupported OS: no OS selected, note above the table, all 10 installers", async () => {

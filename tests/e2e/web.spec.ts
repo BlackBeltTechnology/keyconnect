@@ -329,8 +329,8 @@ test.describe("download page by device", () => {
     // Safari reports "Intel Mac OS X" on Apple silicon too: Apple silicon .dmg first, the Intel one linked
     ["macOS Intel", MAC, /KeyConnect-0\.9\.0-arm64\.dmg/, "Download the Intel .dmg"],
     ["macOS Apple silicon", MAC.replace("Intel ", ""), /KeyConnect-0\.9\.0-arm64\.dmg/, "Download the Intel .dmg"],
-    ["Windows 11 ARM64", "Mozilla/5.0 (Windows NT 10.0; ARM64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-Setup-0\.9\.0-x64\.exe/, "Download the ARM64 installer"],
-    ["Linux aarch64", "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-0\.9\.0-x64\.AppImage/, "See all Linux downloads"],
+    ["Windows 11 ARM64", "Mozilla/5.0 (Windows NT 10.0; ARM64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-Setup-0\.9\.0-arm64\.exe/, "Download the x64 installer"],
+    ["Linux aarch64", "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", /KeyConnect-0\.9\.0-arm64\.AppImage/, "See all Linux downloads"],
   ];
   for (const [name, ua, file, extra] of cases) {
     test(`E417 ${name}`, async ({ browser }) => {

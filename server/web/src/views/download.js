@@ -9,9 +9,9 @@ import { state, render } from "../app.js";
 import { serverOf } from "./api.js";
 
 const OS = {
-  macos: { name: "macOS", req: "macOS 12+, Apple silicon. Intel is linked below.", install: "Open the file and drag KeyConnect to Applications." },
-  windows: { name: "Windows", req: "Windows 10 or 11, x64. ARM64 is linked below; a portable .zip is under All downloads.", install: "Open the file and follow the installer." },
-  linux: { name: "Linux", req: "AppImage for x64. Other formats and ARM64 are listed below.", install: "Allow the AppImage to run as a program. A .deb opens in your software installer." },
+  macos: { name: "macOS", req: "macOS 12 or newer.", install: "Open the file and drag KeyConnect to Applications." },
+  windows: { name: "Windows", req: "Windows 10 or 11. A portable .zip is under All downloads.", install: "Open the file and follow the installer." },
+  linux: { name: "Linux", req: "Other formats are under All downloads.", install: "Allow the AppImage to run as a program. A .deb opens in your software installer." },
 };
 const ARCH = { x64: "x64", arm64: "ARM64" };
 const MAC = { arm64: "Apple silicon", x64: "Intel" };
@@ -35,8 +35,13 @@ const serverPanel = (files) => {
     { label: "", align: "right", render: (f) => dl(f, { size: "sm" }) },
   ], rows: files }) });
 };
-/** The OS default: macOS Apple silicon .dmg, Windows x64 installer, Linux x86_64 AppImage (whatever the CPU). */
-const DEFAULT = { macos: (i) => i.format === "dmg" && i.arch === "arm64", windows: (i) => i.format === "exe" && i.arch === "x64", linux: (i) => i.format === "AppImage" && i.arch === "x64" };
+/** What a system installs from, and its processor when the browser doesn't say (Apple silicon, else x64). */
+const DEFAULT = { macos: ["dmg", "arm64"], windows: ["exe", "x64"], linux: ["AppImage", "x64"] };
+/** The offered installer: the system's format for this processor, else its usual one, else any file for it. */
+export const pickInstaller = (files, os, arch) => {
+  const [format, usual] = DEFAULT[os] ?? [], of = (a) => files.find((i) => i.os === os && i.format === format && i.arch === a);
+  return of(arch) ?? of(usual) ?? files.find((i) => i.os === os);
+};
 
 /** macos | windows | linux, or null on phones, tablets and ChromeOS (no installer for them). */
 export const detectOS = (ua = navigator.userAgent) => {
@@ -48,9 +53,15 @@ export const detectOS = (ua = navigator.userAgent) => {
   return null;
 };
 
+/** arm64 | x64, or null when the browser doesn't say (Safari and Firefox on a Mac): then each system's usual one. */
+export const detectArch = async (nav = navigator) => {
+  const { architecture } = (await nav.userAgentData?.getHighEntropyValues(["architecture"]).catch(() => null)) ?? {};
+  return architecture === "arm" || /aarch64|arm64/i.test(nav.userAgent) ? "arm64" : architecture === "x86" ? "x64" : null;
+};
+
 export const load = async () => {
-  const [downloads, access] = await Promise.all([api.downloads(), api.access()]);
-  return { downloads, access };
+  const [downloads, access, arch] = await Promise.all([api.downloads(), api.access(), detectArch()]);
+  return { downloads, access, arch };
 };
 
 const dl = (i, opts = {}) => html`<a class="${["btn", opts.variant && `btn-${opts.variant}`, opts.size && `btn-${opts.size}`, opts.cls].filter(Boolean).join(" ")}" href="${i.url}" download="${i.file_name}">${icon("download", opts.size === "sm" ? "icon-sm" : "")}<span>${opts.label || "Download"}</span></a>`;
@@ -62,13 +73,14 @@ export const view = ({ page }) => {
   const h = pageHead({ title: "Desktop app", desc: "Your accounts, share requests and expiring sign-ins, in the menu bar or tray." });
   if (page.status === "loading") return html`${h}${skeletonPanels(2)}`;
   if (page.status === "error") return html`${h}${panel({ body: errorState({}) })}`;
-  const { downloads: d, access } = page.data;
+  const { downloads: d, access, arch } = page.data;
   const server = serverOf(access);
   const os = state.ui.os === undefined ? detectOS() : state.ui.os;
   const p = os && OS[os];
   const files = d.installers.filter((i) => i.os === os);
-  const main = files.find(DEFAULT[os] || (() => false));
-  const alt = os === "windows" ? files.find((i) => i.arch === "arm64" && i.format === "exe") : os === "macos" ? files.find((i) => i.arch === "x64") : null;
+  const main = pickInstaller(files, os, arch);
+  const alt = main && os !== "linux" ? files.find((i) => i.format === main.format && i.arch !== main.arch) : null;
+  const other = alt && { macos: { arm64: ["On an Apple silicon Mac?", "Apple silicon .dmg"], x64: ["On an Intel Mac?", "Intel .dmg"] }, windows: { arm64: ["On an ARM64 PC?", "ARM64 installer"], x64: ["On an x64 PC?", "x64 installer"] } }[os][alt.arch];
   const updates = os === "linux" ? "AppImage: Automatic, from this server. .deb: Download new versions from this page."
     : os ? "Automatic, from this server" : "macOS, Windows and AppImage: Automatic, from this server. .deb: Download new versions from this page.";
   const openInApp = button({ label: "Open in app", icon: "external-link", href: `keyconnect://open?server=${server}` });
@@ -78,9 +90,9 @@ export const view = ({ page }) => {
       ${segmented(Object.entries(OS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system")}
       ${main ? html`<ol class="stack-lg path">
       ${step(1, "Download", html`${dl(main, { label: `Download for ${p.name}`, variant: "primary", cls: "btn-tall" })}
-      <p class="faint text-xs">${p.req}</p>
-      ${alt ? html`<p class="text-sm">${os === "macos" ? "On an Intel Mac?" : "On an ARM64 PC?"} <a href="${alt.url}" download="${alt.file_name}">Download the ${os === "macos" ? "Intel .dmg" : "ARM64 installer"}</a></p>` : ""}
-      ${os === "linux" ? html`<p class="text-sm">Need .deb or ARM64? <a href="#all-downloads" data-action="dl-all">See all Linux downloads</a></p>` : ""}`)}
+      <p class="faint text-xs">${label(main)}. ${p.req}</p>
+      ${alt ? html`<p class="text-sm">${other[0]} <a href="${alt.url}" download="${alt.file_name}">Download the ${other[1]}</a></p>` : ""}
+      ${os === "linux" ? html`<p class="text-sm">Need .deb or another processor? <a href="#all-downloads" data-action="dl-all">See all Linux downloads</a></p>` : ""}`)}
       ${step(2, "Install", html`<p class="muted text-sm">${p.install}</p>`)}
       ${step(3, "Open and sign in", html`<p class="muted text-sm">The app shows this server. Click <b>Sign in</b>.</p>
       ${openInApp}<p class="faint text-xs">Already installed, or the app asks for an address? Use Open in app.</p>`)}</ol>`
