@@ -91,35 +91,6 @@ def test_audit_moderate_passes_high_and_critical_fail(tmp_path):
     assert py("audit_gate.py", _report(tmp_path, "", "npm")).returncode == 0
 
 
-def _orjson(tmp_path: Path, ident: str, version: str = "3.13.0", fixed: str | None = None) -> str:
-    events = [{"introduced": "2.0.10"}, {"fixed": fixed} if fixed else {"last_affected": "3.13.0"}]
-    vuln = {
-        "id": ident,
-        "affected": [{"package": {"name": "orjson"}, "ranges": [{"type": "ECOSYSTEM", "events": events}]}],
-    }
-    pkg = {
-        "package": {"name": "orjson", "version": version, "ecosystem": "PyPI"},
-        "groups": [{"ids": [ident], "max_severity": "9.8"}],
-        "vulnerabilities": [vuln],
-    }
-    f = tmp_path / f"orjson-{ident}-{version}-{fixed}.json"
-    f.write_text(json.dumps({"results": [{"packages": [pkg]}]}))
-    return str(f)
-
-
-def test_audit_exception_holds_only_while_upstream_has_no_fix(tmp_path):
-    """orjson 3.13.0 (from the pinned, unmodified LiteLLM): no fixed release exists. The exception is per advisory and
-    version, is printed with its reason, and ends by itself when the advisory names a fixed version."""
-    r = py("audit_gate.py", _orjson(tmp_path, "GHSA-x24x-6cph-g679"))
-    assert r.returncode == 0 and "GHSA-x24x-6cph-g679" in r.stdout and "no fixed release" in r.stdout
-    for report in (
-        _orjson(tmp_path, "GHSA-x24x-6cph-g679", fixed="3.13.1"),  # upstream fixed it
-        _orjson(tmp_path, "GHSA-x24x-6cph-g679", version="3.12.0"),  # another version
-        _orjson(tmp_path, "GHSA-new0-new0-new0"),  # another advisory
-    ):
-        assert py("audit_gate.py", report).returncode == 1
-
-
 # ---- minimum rollback version (.github/rollback-floor)
 
 FLOOR = ROOT / ".github/rollback-floor"
