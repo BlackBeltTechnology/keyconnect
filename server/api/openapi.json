@@ -5439,10 +5439,6 @@
             "title": "File Name",
             "type": "string"
           },
-          "install": {
-            "title": "Install",
-            "type": "string"
-          },
           "kind": {
             "enum": [
               "bundle",
@@ -5489,8 +5485,7 @@
           "size_bytes",
           "sha256",
           "url",
-          "signature_url",
-          "install"
+          "signature_url"
         ],
         "title": "ServerFile",
         "type": "object"

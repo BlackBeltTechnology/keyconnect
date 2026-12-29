@@ -29,7 +29,7 @@ The sidebar SHALL show the KeyConnect brand, API access, Desktop app, a "Metrics
 ### Requirement: Desktop app download page
 The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch and a "Download
 for <OS>" button with system requirements. Every installer of the current version and the server files SHALL sit below it in
-two closed sections, "All downloads" and "Server", with file name, size and Download. Installer downloads on this page MUST
+two closed sections, "All downloads" and "Server", with file name, size and Download, and no commands. Installer downloads on this page MUST
 use short-lived signed URLs from this server under `/downloads/<version>/`.
 
 #### Scenario: Windows visitor

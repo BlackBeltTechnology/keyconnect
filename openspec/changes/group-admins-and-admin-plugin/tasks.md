@@ -256,7 +256,7 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - Tables line up on every page (user report): one status look (mark, then text), status columns start at the left, row
   actions end under their heading; rules in `ui-contract.md`. Verify: `tests/e2e/table-align.ts` in both built suites.
 - Desktop app page (user decisions): "All downloads" and "Server" start closed (`foldPanel`), their tables share columns,
-  commands wrap instead of being cut; "Verify your download" is removed (files still served, commands in the docs). Verify:
+  no commands under them (`install` left the API); "Verify your download" is removed (files still served, commands in the docs). Verify:
   `group-admin.spec.ts` "Desktop app", `pages.test.ts`, `web.spec.ts` E417/E419/E4012.
 - User decision: KeyConnect sends no invite emails. Add person shows the personal link to copy, in one step. Verify:
   `test_group_routes.py` (`mail.send` never called), `group.test.ts`, `group-admin.spec.ts`.

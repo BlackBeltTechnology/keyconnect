@@ -105,7 +105,6 @@ class ServerFile(BaseModel):
     sha256: str  # "" when not in this server's SHA256SUMS (image sets: the release's SHA256SUMS lists them)
     url: str
     signature_url: str | None
-    install: str  # one-line instruction
 
 
 class Downloads(BaseModel):
@@ -211,8 +210,6 @@ def _server_files(d: Path, v: str, sums: dict[str, str], now: float) -> list[Ser
             sha256=sums.get(name, ""),
             url=_signed_url(v, name, now),
             signature_url=_signed_url(v, f"{name}.asc", now) if signed else None,
-            install=f"mkdir -p /opt/keyconnect && tar -xzf {name} -C /opt/keyconnect --strip-components=1 "
-            "&& cd /opt/keyconnect && less docs/deploy/examples/README.md  # pick a setup, then ./deploy.sh up <it>",
         )
     ]
     base_file = d / "release-url.txt"
@@ -229,7 +226,6 @@ def _server_files(d: Path, v: str, sums: dict[str, str], now: float) -> list[Ser
                     sha256=sums.get(f, ""),
                     url=f"{base}/{f}",
                     signature_url=f"{base}/{f}.asc" if signed else None,
-                    install="Offline servers: set KEYCONNECT_OFFLINE_IMAGES to this file in your setup",
                 )
             )
     return out

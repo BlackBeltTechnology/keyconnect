@@ -104,7 +104,6 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .panel-head .panel-sub { font-size: var(--text-xs); color: var(--text-muted); }
 .panel-body { padding: 0 var(--space-4) var(--space-4); flex: 1; min-width: 0; }
 .panel-body.flush { padding: 0; }
-.pad { padding: var(--space-4); } /* what follows a table in a flush panel starts under its first column */
 .panel-fold { display: block; }
 .panel-fold > summary { cursor: pointer; list-style: none; padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); }
 .panel-fold > summary::-webkit-details-marker { display: none; }

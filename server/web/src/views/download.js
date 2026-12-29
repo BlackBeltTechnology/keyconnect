@@ -28,15 +28,11 @@ document.addEventListener("click", (e) => { const d = e.target.closest?.(".panel
 /** Server release artifacts: the bundle and the offline image sets (absent when the release has none). */
 const serverPanel = (files) => {
   if (!files?.length) return "";
-  const bundle = files.find((f) => f.kind === "bundle");
-  const images = files.find((f) => f.kind === "images");
-  return foldPanel({ id: "server-downloads", open: isOpen("server-downloads"), title: "Server", sub: "Run your own KeyConnect server: Docker Compose on Linux, amd64 or arm64.", icon: "server", flush: true, body: html`${table({ caption: "Server downloads", columns: [
+  return foldPanel({ id: "server-downloads", open: isOpen("server-downloads"), title: "Server", sub: "Run your own KeyConnect server: Docker Compose on Linux, amd64 or arm64.", icon: "server", flush: true, body: table({ caption: "Server downloads", columns: [
     { label: "Package", render: serverLabel }, { label: "File", render: (f) => html`<code>${f.file_name}</code>` },
     { label: "Size", align: "right", render: (f) => (f.size_bytes == null ? html`<span class="faint">Large</span>` : html`<span title="${f.size_bytes} bytes">${size(f.size_bytes)}</span>`) },
     { label: "", align: "right", render: (f) => dl(f, { size: "sm" }) },
-  ], rows: files })}
-    <div class="stack gap-2 pad">${bundle ? copyable(bundle.install, "Copy install command") : ""}
-      ${images ? html`<p class="faint text-sm">${images.install}. See docs/deploy.md in the bundle.</p>` : ""}</div>` });
+  ], rows: files }) });
 };
 /** The OS default: macOS Apple silicon .dmg, Windows x64 installer, Linux x86_64 AppImage (whatever the CPU). */
 const DEFAULT = { macos: (i) => i.format === "dmg" && i.arch === "arm64", windows: (i) => i.format === "exe" && i.arch === "x64", linux: (i) => i.format === "AppImage" && i.arch === "x64" };

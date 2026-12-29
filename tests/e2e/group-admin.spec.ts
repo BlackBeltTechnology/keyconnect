@@ -189,7 +189,7 @@ test.describe("group admin pages (5.2-5.4)", () => {
     }
   });
 
-  test("Desktop app: both download tables share columns; the commands are whole and start under the first column", async ({ page }) => {
+  test("Desktop app: the lower sections start closed, stay open, and share columns; no commands", async ({ page }) => {
     await go(page, "/download");
     const folds = page.locator(".panel-fold");
     if (!(await page.locator('[data-action="dl-os"][aria-pressed="true"]').count())) await page.locator('[data-action="dl-os"]').first().click();
@@ -206,13 +206,11 @@ test.describe("group admin pages (5.2-5.4)", () => {
     const r = await page.evaluate(() => {
       const left = (e: Element) => { const g = document.createRange(); g.selectNodeContents(e); return Math.round(g.getBoundingClientRect().left); };
       const col = (id: string, name: string) => left([...document.querySelectorAll(`#${id} th`)].find((t) => t.textContent!.trim() === name)!);
-      const box = document.querySelector("#server-downloads .copyable")!, note = document.querySelector("#server-downloads p")!;
       return { file: [col("all-downloads", "File"), col("server-downloads", "File")], size: [col("all-downloads", "Size"), col("server-downloads", "Size")],
-        starts: [left(document.querySelector("#server-downloads .panel-sub")!), Math.round(box.getBoundingClientRect().left), left(note)],
         cut: [...document.querySelectorAll(".copyable code")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent) };
     });
     expect(r.cut, "commands cut off").toEqual([]);
-    expect(Math.max(...r.starts) - Math.min(...r.starts), `starts: ${r.starts}`).toBeLessThanOrEqual(1);
+    await expect(page.locator(".panel-fold .copyable")).toHaveCount(0);
     if (isPhone(page)) return;
     expect(Math.abs(r.file[0] - r.file[1])).toBeLessThanOrEqual(1);
     expect(Math.abs(r.size[0] - r.size[1])).toBeLessThanOrEqual(1);
