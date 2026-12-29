@@ -31,7 +31,7 @@ const inst = (os, arch, format, file_name, size_bytes) => ({ os, arch, format, f
 const GH = `https://github.com/BlackBeltTechnology/keyconnect/releases/download/v${VERSION}`;
 const imagesFile = (arch) => ({ kind: "images", arch, file_name: `keyconnect-server-images-${VERSION}-${arch}.tar.gz`, size_bytes: null, sha256: "",
   url: `${GH}/keyconnect-server-images-${VERSION}-${arch}.tar.gz`, signature_url: `${GH}/keyconnect-server-images-${VERSION}-${arch}.tar.gz.asc`,
-  install: "Offline servers: set KEYCONNECT_OFFLINE_IMAGES to this file in your setup; deploy.sh checks it against SHA256SUMS and loads it" });
+  install: "Offline servers: set KEYCONNECT_OFFLINE_IMAGES to this file in your setup" });
 const SERVER = [
   { kind: "bundle", arch: null, file_name: `keyconnect-server-${VERSION}.tar.gz`, size_bytes: 412_000, sha256: "0".repeat(64),
     url: `/downloads/${VERSION}/keyconnect-server-${VERSION}.tar.gz?expires=1763380800&sig=test`,

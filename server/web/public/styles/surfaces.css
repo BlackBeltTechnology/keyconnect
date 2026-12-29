@@ -481,3 +481,13 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
   .ga-actions .btn-primary { flex: 1; }
   .table .ga-actions > [data-row-menu] { position: absolute; top: var(--space-1); right: var(--space-1); min-width: 44px; margin: 0; }
 }
+/* Desktop app page: the two download tables share their File, Size and Download columns. */
+@media (min-width: 1200px) {
+  #all-downloads .table, #server-downloads .table { table-layout: fixed; }
+  #all-downloads th:nth-child(1) { width: 9%; }
+  #all-downloads th:nth-child(2) { width: 16%; }
+  #server-downloads th:nth-child(1) { width: 25%; }
+  #all-downloads th:nth-child(3), #server-downloads th:nth-child(2) { width: 31%; }
+  #all-downloads th:nth-child(4), #server-downloads th:nth-child(3) { width: 9%; }
+  #all-downloads th:nth-child(6) { width: 12%; }
+}

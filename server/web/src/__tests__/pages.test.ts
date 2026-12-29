@@ -1,6 +1,6 @@
 // L1: API access and Desktop app pages (spec web-frontend).
 import { afterEach, expect, test, vi } from "vitest";
-import { detectOS, verifyCommands } from "../views/download.js";
+import { detectOS } from "../views/download.js";
 import { DOWNLOADS } from "../api/mock.js";
 import { open, text, click, byText } from "./harness";
 
@@ -220,35 +220,15 @@ test("E4012 unsupported OS: no OS selected, note above the table, all 10 install
   expect(table.querySelectorAll("tbody tr").length).toBe(10);
 });
 
-test("E419 Linux verify commands and E420 Open in app carries only the server address", async () => {
-  expect(verifyCommands(DOWNLOADS.installers)).toEqual([
-    "gpg --verify KeyConnect-0.9.0-x64.AppImage.asc KeyConnect-0.9.0-x64.AppImage",
-    "gpg --verify KeyConnect-0.9.0-arm64.AppImage.asc KeyConnect-0.9.0-arm64.AppImage",
-    "gpg --verify keyconnect_0.9.0_amd64.deb.asc keyconnect_0.9.0_amd64.deb",
-    "gpg --verify keyconnect_0.9.0_arm64.deb.asc keyconnect_0.9.0_arm64.deb",
-  ]);
+test("E420 Open in app carries only the server address", async () => {
   ua("Mozilla/5.0 (X11; Linux x86_64)");
   await open("/download", { access: { base_url: "https://kc.test.example/v1", key_prefix: "sk-kc-", chat_completions_families: [] } });
-  expect(text()).toContain(DOWNLOADS.gpg_fingerprint);
   expect(byText("a", "Open in app")?.getAttribute("href")).toBe("keyconnect://open?server=https://kc.test.example");
 });
 
-test("Verify panel of an unsigned release (v0.1.1): no signing claims, no empty fingerprint or key, a SHA256SUMS check", async () => {
-  const unsigned = { ...DOWNLOADS, gpg_fingerprint: "", installers: DOWNLOADS.installers.map((i) => ({ ...i, signature_url: null })) };
-  await open("/download", { downloads: unsigned });
-  expect(text()).not.toMatch(/are signed|carry GPG signatures/);
-  expect(text()).not.toContain("GPG key fingerprint");
-  expect(byText("a", "Public key")).toBeFalsy();
-  expect(text()).toContain("sha256sum -c --ignore-missing SHA256SUMS");
-  expect(text()).toContain("shasum -a 256 -c --ignore-missing SHA256SUMS");
-});
-
-test("Verify panel of a GPG-signed release: fingerprint, public key and gpg commands", async () => {
+test("no checksums, keys or verify commands on the page (they are in the docs)", async () => {
   await open("/download");
-  expect(text()).not.toMatch(/macOS and Windows installers are signed/);
-  expect(text()).toContain("GPG key fingerprint");
-  expect(byText("a", "Public key")).toBeTruthy();
-  expect(text()).toContain("gpg --verify keyconnect_0.9.0_amd64.deb.asc keyconnect_0.9.0_amd64.deb");
+  expect(text()).not.toMatch(/SHA256SUMS|gpg|fingerprint|Verify your download/i);
 });
 
 test("Server section: bundle through a signed URL with its install line, offline image sets per CPU from the release", async () => {

@@ -52,6 +52,13 @@ export const panel = ({ title, sub, actions, body, foot, flush, icon: ic, id, sp
     ${foot ? html`<footer class="panel-foot">${foot}</footer>` : ""}
   </section>`;
 
+/** A panel that starts closed (`<details>`): for what few visitors need. `open`: whether it is open now. */
+export const foldPanel = ({ title, sub, body, flush, icon: ic, id, open }) => html`
+  <details class="panel panel-fold" id="${id}" ${open ? "open" : ""}>
+    <summary class="panel-head"><div><h3>${ic ? icon(ic, "icon-sm") : ""}${title}</h3>${sub ? html`<div class="panel-sub">${sub}</div>` : ""}</div>${icon("chevron-down", "icon-sm fold-chev")}</summary>
+    <div class="${cls("panel-body", flush && "flush")}">${body}</div>
+  </details>`;
+
 export const stat = ({ label, value, unit, delta, deltaTone, sub, help }) => html`
   <div class="stat"><span class="stat-label">${label}${help ? html`<span title="${help}" class="faint">${icon("info-circle", "icon-sm")}</span>` : ""}</span>
   <span class="stat-value">${value}${unit ? html`<small>${unit}</small>` : ""}</span>

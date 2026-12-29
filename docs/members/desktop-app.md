@@ -17,9 +17,16 @@ The app holds no API keys and sets up no tools. Do that in the [web workspace](a
 | Windows | x64 and ARM64 `Setup.exe`, and a portable `.zip` |
 | Linux | x86_64 and arm64 AppImage and `.deb` |
 
-**All downloads** lists every installer of the current version with its size. On macOS the page offers the Apple silicon `.dmg` first. Choose the Intel `.dmg` if you have an Intel Mac. If your system is not macOS, Windows or Linux, the page shows a "not available for this device" note.
+Pick your system at the top and select **Download**. Other files are further down, closed until you select them. **All downloads** lists every installer of the current version with its size. On macOS the page offers the Apple silicon `.dmg` first. Choose the Intel `.dmg` if you have an Intel Mac. If your system is not macOS, Windows or Linux, the page shows a "not available for this device" note.
 
-Linux installers are signed. The page shows the GPG key fingerprint and a `gpg --verify` command for each `.deb` and AppImage.
+??? note "Check a file you downloaded (optional)"
+    Your server also has the checksums and, for a signed release, the Linux signatures. Replace `<version>` with the
+    version shown on the page, and run this in the download folder:
+
+    ```bash
+    curl -O https://<server>/updates/<version>/SHA256SUMS
+    sha256sum -c --ignore-missing SHA256SUMS       # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
+    ```
 
 ### Updates
 

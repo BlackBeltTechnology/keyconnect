@@ -229,8 +229,7 @@ def _server_files(d: Path, v: str, sums: dict[str, str], now: float) -> list[Ser
                     sha256=sums.get(f, ""),
                     url=f"{base}/{f}",
                     signature_url=f"{base}/{f}.asc" if signed else None,
-                    install="Offline servers: set KEYCONNECT_OFFLINE_IMAGES to this file in your setup; deploy.sh "
-                    "checks it against SHA256SUMS and loads it",
+                    install="Offline servers: set KEYCONNECT_OFFLINE_IMAGES to this file in your setup",
                 )
             )
     return out

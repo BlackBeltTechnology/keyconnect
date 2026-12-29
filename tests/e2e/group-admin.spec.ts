@@ -182,10 +182,40 @@ test.describe("group admin pages (5.2-5.4)", () => {
 
   test("every table lines up", async ({ page }) => {
     test.skip(isPhone(page), "stacked rows on a phone");
-    for (const path of ["/group/members", "/group/accounts", "/group/sharing", "/group/audit", "/api-access", "/metrics/accounts", "/metrics/people"]) {
+    for (const path of ["/group/members", "/group/accounts", "/group/sharing", "/group/audit", "/api-access", "/download", "/metrics/accounts", "/metrics/people"]) {
       await go(page, path); await page.waitForTimeout(300);
+      for (const s of await page.locator(".panel-fold > summary").all()) await s.click();
       await tablesAlign(page);
     }
+  });
+
+  test("Desktop app: both download tables share columns; the commands are whole and start under the first column", async ({ page }) => {
+    await go(page, "/download");
+    const folds = page.locator(".panel-fold");
+    if (!(await page.locator('[data-action="dl-os"][aria-pressed="true"]').count())) await page.locator('[data-action="dl-os"]').first().click();
+    await expect(folds).toHaveCount(2);
+    await expect(page.locator("#all-downloads table, #server-downloads table")).toHaveCount(2);
+    await expect(page.locator("#all-downloads table:visible, #server-downloads table:visible, .panel-fold .copyable:visible"), "closed at first").toHaveCount(0);
+    await invariants(page);
+    await folds.first().locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await folds.nth(1).locator("summary").click();
+    await page.locator('[data-action="dl-os"][data-value="linux"]').click();
+    await expect(page.locator(".panel-fold[open]"), "another system keeps them open").toHaveCount(2);
+    await invariants(page);
+    const r = await page.evaluate(() => {
+      const left = (e: Element) => { const g = document.createRange(); g.selectNodeContents(e); return Math.round(g.getBoundingClientRect().left); };
+      const col = (id: string, name: string) => left([...document.querySelectorAll(`#${id} th`)].find((t) => t.textContent!.trim() === name)!);
+      const box = document.querySelector("#server-downloads .copyable")!, note = document.querySelector("#server-downloads p")!;
+      return { file: [col("all-downloads", "File"), col("server-downloads", "File")], size: [col("all-downloads", "Size"), col("server-downloads", "Size")],
+        starts: [left(document.querySelector("#server-downloads .panel-sub")!), Math.round(box.getBoundingClientRect().left), left(note)],
+        cut: [...document.querySelectorAll(".copyable code")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent) };
+    });
+    expect(r.cut, "commands cut off").toEqual([]);
+    expect(Math.max(...r.starts) - Math.min(...r.starts), `starts: ${r.starts}`).toBeLessThanOrEqual(1);
+    if (isPhone(page)) return;
+    expect(Math.abs(r.file[0] - r.file[1])).toBeLessThanOrEqual(1);
+    expect(Math.abs(r.size[0] - r.size[1])).toBeLessThanOrEqual(1);
   });
 
   test("a resize (a phone's keyboard, a turned phone) keeps what was typed", async ({ page }) => {

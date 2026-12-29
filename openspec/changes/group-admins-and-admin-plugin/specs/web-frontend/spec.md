@@ -26,12 +26,44 @@ The sidebar SHALL show the KeyConnect brand, API access, Desktop app, a "Metrics
 - **WHEN** the user clicks Sign out in the web client while the desktop app on "work-laptop" is signed in
 - **THEN** the desktop app stays signed in, because its offline session is independent of the browser session
 
+### Requirement: Desktop app download page
+The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch and a "Download
+for <OS>" button with system requirements. Every installer of the current version and the server files SHALL sit below it in
+two closed sections, "All downloads" and "Server", with file name, size and Download. Installer downloads on this page MUST
+use short-lived signed URLs from this server under `/downloads/<version>/`.
+
+#### Scenario: Windows visitor
+- **WHEN** a user on Windows opens the Desktop app page
+- **THEN** Windows is preselected, "Download for Windows" downloads the x64 Setup.exe and a link offers the ARM64 Setup.exe
+- **AND** "All downloads" and "Server" are closed
+
+#### Scenario: Linux visitor
+- **WHEN** a user on Linux opens the Desktop app page and selects "See all Linux downloads"
+- **THEN** "Download for Linux" downloads the x86_64 AppImage and "All downloads" opens with the .deb and arm64 files
+
+#### Scenario: Mac visitor
+- **WHEN** a user on macOS opens the Desktop app page (browsers report "Intel" on Apple silicon too)
+- **THEN** "Download for macOS" downloads the Apple silicon (arm64) .dmg and a link offers the Intel (x64) .dmg
+
+#### Scenario: Every installer listed
+- **WHEN** the user opens "All downloads"
+- **THEN** the table lists the macOS .dmg for arm64 and x64, the Windows Setup.exe and portable .zip for x64 and ARM64, and the AppImage and .deb for both x86_64 and arm64 (10 files)
+
+#### Scenario: System not recognized
+- **WHEN** no system can be preselected (a phone or ChromeOS)
+- **THEN** "All downloads" is open from the start
+
+#### Scenario: Signed download link
+- **WHEN** a signed-in user clicks Download for the 0.9.0 macOS .dmg
+- **THEN** the link points under `/downloads/0.9.0/` and carries `sig` and `exp` query parameters
+
 ## ADDED Requirements
 
 ### Requirement: One visual system
 The sign-in page, web client, LiteLLM plugin and desktop app SHALL use the same design tokens, brand mark and icon set, as
-`ui-contract.md` describes them with the sign-in page as the reference. The key mark SHALL head every sidebar and window.
-Amber SHALL fill only the mark, the main action, the current page, focus and counts that wait for the user.
+`ui-contract.md` and the written style in the `keyconnect-design` skill describe them. The key mark SHALL head every sidebar and window.
+Amber SHALL fill only the mark, the main action, the current page, focus, counts that wait for the user and small
+underlined text links.
 
 #### Scenario: From sign-in to the plugin
 - **WHEN** a realm admin signs in and opens KeyConnect in the LiteLLM admin site
@@ -94,3 +126,11 @@ SHALL never see this page.
 #### Scenario: Member never sees the step
 - **WHEN** a member signs in with a password
 - **THEN** the web client opens with no "Two-step verification" page
+
+## REMOVED Requirements
+
+### Requirement: Linux signature verification on the download page
+**Reason**: user decision: checksums, keys and verify commands are not something the people on this page need; the desktop
+app checks its own updates.
+**Migration**: the server still serves `SHA256SUMS`, the public key and the `.asc` files under `/updates/<version>/`; the
+commands are in `docs/members/desktop-app.md` and `docs/deploy.md`.

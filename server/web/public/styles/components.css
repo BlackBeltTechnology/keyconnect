@@ -104,6 +104,14 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .panel-head .panel-sub { font-size: var(--text-xs); color: var(--text-muted); }
 .panel-body { padding: 0 var(--space-4) var(--space-4); flex: 1; min-width: 0; }
 .panel-body.flush { padding: 0; }
+.pad { padding: var(--space-4); } /* what follows a table in a flush panel starts under its first column */
+.panel-fold { display: block; }
+.panel-fold > summary { cursor: pointer; list-style: none; padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); }
+.panel-fold > summary::-webkit-details-marker { display: none; }
+.panel-fold > summary:hover { background: var(--surface-2); }
+.panel-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.panel-fold > summary .fold-chev { flex: none; color: var(--text-muted); }
+.panel-fold[open] > summary .fold-chev { transform: rotate(180deg); }
 .panel-foot { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); font-size: var(--text-sm); }
 .stat { display: flex; flex-direction: column; gap: var(--space-1); }
 .stat-label { font-size: var(--text-sm); color: var(--text-muted); display: flex; align-items: center; gap: var(--space-1); }
@@ -213,7 +221,7 @@ fieldset { border: 0; padding: 0; margin: 0; } legend { padding: 0; }
 .code { font-family: var(--font-mono); font-size: var(--text-sm); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4); overflow-x: auto; white-space: pre; color: var(--text); line-height: 1.6; }
 .copyable { display: flex; align-items: center; gap: var(--space-2); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); }
-.copyable code { flex: 1; overflow-x: auto; white-space: nowrap; }
+.copyable code { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; } /* a command is read whole, never cut or scrolled */
 /* copy feedback in place: both states stacked in one grid cell (width = the wider one), only visibility flips */
 .copy-swap { display: inline-grid; place-items: center; }
 .copy-swap > * { grid-area: 1 / 1; }

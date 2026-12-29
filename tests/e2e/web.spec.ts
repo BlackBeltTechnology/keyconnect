@@ -3,10 +3,7 @@
 import { expect, expectAccessible, resetRateLimits, signInAs, test } from "./fixtures";
 import { mockApi, PAGES } from "./web-api";
 import type { Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
 
 const KPI_MOCK_NUMBERS = ["1,906", "214.60", "41.8"];
 
@@ -339,6 +336,7 @@ test.describe("download page by device", () => {
       const main = page.locator("main a.btn-primary");
       await expect(main).toHaveAttribute("href", file);
       if (extra) await expect(page.getByRole("link", { name: extra })).toBeVisible();
+      if (name.startsWith("Linux")) await page.getByRole("link", { name: "See all Linux downloads" }).click();
       if (name.startsWith("Linux")) for (const f of ["keyconnect_0.9.0_arm64.deb", "KeyConnect-0.9.0-arm64.AppImage"]) await expect(page.getByText(f, { exact: true })).toBeVisible();
       await page.close();
     });
@@ -361,23 +359,6 @@ test.describe("download page by device", () => {
     });
   }
 
-  test("E419 Linux verification: 4 commands with the 0.9.0 names, fingerprint, key and SHA256SUMS links", async ({ browser }) => {
-    const page = await (await browser.newContext({ userAgent: cases[3][1] })).newPage();
-    await mockApi(page);
-    await page.goto("/download");
-    await expect(page.getByText("Verify your download")).toBeVisible();
-    const cmds = await page.locator(".copyable code").allInnerTexts();
-    const verify = cmds.filter((c) => /^gpg /.test(c));
-    expect(verify).toHaveLength(4);
-    expect(verify.filter((c) => /^gpg --verify (\S+)\.asc \1$/.test(c))).toHaveLength(4);
-    await expect(page.getByText("7A3C 91E2 4B0D 5F68 C1A9  2E47 D803 6B5F 19C4 E2A0")).toBeVisible();
-    for (const name of ["SHA256SUMS", "Public key"]) {
-      const href = (await page.getByRole("link", { name }).getAttribute("href"))!;
-      expect(href).toMatch(/^\/updates\/0\.9\.0\//); // served for real: "release 0.9.0 on the stack" below
-    }
-    await page.close();
-  });
-
   test("E421 Connect to this server per OS", async ({ page }) => {
     await mockApi(page);
     await page.goto("/download");
@@ -397,20 +378,10 @@ test.describe("release 0.9.0 on the stack", () => {
   test.skip(process.env.KC_E2E_RELEASE !== "1", "needs KC_E2E_RELEASE=1 (real 0.9.0 installer set on the stack)");
   test.use({ userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36" });
 
-  test("E419 Linux verification: 4 commands with the 0.9.0 file names, fingerprint of the served key, links 200", async ({ page, request }) => {
+  test("E419 the files to check a download are served, and the page does not show them", async ({ page, request }) => {
     await signInAs(page, undefined, "/download");
-    await expect(page.getByText("Verify your download")).toBeVisible();
-    const verify = (await page.locator(".copyable code").allInnerTexts()).filter((c) => /^gpg /.test(c));
-    const gpg = ["KeyConnect-0.9.0-x64.AppImage", "KeyConnect-0.9.0-arm64.AppImage", "keyconnect_0.9.0_amd64.deb", "keyconnect_0.9.0_arm64.deb"];
-    expect(verify.sort()).toEqual(gpg.map((f) => `gpg --verify ${f}.asc ${f}`).sort());
-    const key = await request.get((await page.getByRole("link", { name: "Public key" }).getAttribute("href"))!);
-    expect(key.status()).toBe(200);
-    const cols = execFileSync("gpg", ["--homedir", mkdtempSync(join(tmpdir(), "kc-gpg-")), "--batch", "--with-colons", "--import-options", "show-only", "--import"], { input: await key.body() });
-    const fpr = cols.toString().split("\n").find((l) => l.startsWith("fpr:"))!.split(":")[9];
-    const shown = await page.locator("dt:text-is('GPG key fingerprint') + dd").innerText();
-    expect(shown.replace(/\s/g, "")).toBe(fpr);
-    const sums = await request.get((await page.getByRole("link", { name: "SHA256SUMS" }).getAttribute("href"))!);
-    expect(sums.status()).toBe(200);
-    expect(await sums.text()).toContain("KeyConnect-Setup-0.9.0-x64.exe");
+    await expect(page.locator("main")).not.toContainText(/gpg|fingerprint|Verify your download/i);
+    expect(await (await request.get("/updates/0.9.0/SHA256SUMS")).text()).toContain("KeyConnect-Setup-0.9.0-x64.exe");
+    expect(await (await request.get("/updates/0.9.0/keyconnect-gpg.asc")).text()).toContain("BEGIN PGP PUBLIC KEY BLOCK");
   });
 });
