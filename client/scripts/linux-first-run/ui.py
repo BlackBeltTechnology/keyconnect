@@ -42,7 +42,7 @@ def shown():
             text = re.sub(r"[\s\ufffc]+", " ", text).strip()
             if text:
                 yield n, n.get_role_name(), text
-        except Exception:  # noqa: BLE001 - the view is redrawn while it is read
+        except Exception:  # the view is redrawn while it is read
             continue
 
 
@@ -52,7 +52,7 @@ def until(seconds, find):
         try:
             if (hit := find()) is not None:
                 return hit
-        except Exception:  # noqa: BLE001 - as above
+        except Exception:  # as above
             pass
         time.sleep(0.3)
     print("not shown; on screen:", *(f"  [{r}] {t}" for _, r, t in shown()), sep="\n")

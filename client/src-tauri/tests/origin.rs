@@ -173,11 +173,11 @@ fn hdiutil(images: &[String]) -> Vec<u8> {
 #[test]
 fn macos_disk_image_the_app_came_from() {
     let a = image(
-        "/Users/ana/Downloads/KeyConnect-0.5.0-arm64@a.example.com.dmg",
+        "/tmp/downloads/KeyConnect-0.5.0-arm64@a.example.com.dmg",
         "/Volumes/KeyConnect",
     );
     let b = image(
-        "/Users/ana/Downloads/KeyConnect-0.5.0-arm64@b.example.com,8443 (1).dmg",
+        "/tmp/downloads/KeyConnect-0.5.0-arm64@b.example.com,8443 (1).dmg",
         "/Volumes/KeyConnect 1",
     );
     let other = image("/tmp/Xcode.dmg", "/Volumes/Xcode");
@@ -278,6 +278,8 @@ fn macos_real_disk_image() {
         &info,
         &mount.join("KeyConnect.app/Contents/MacOS/keyconnect-desktop"),
     );
+    let found = keyconnect_desktop::origin::find(None); // the whole lookup, as the installed app runs it
     hdiutil(&["detach", "-quiet", "-force", mount_s]);
+    assert_eq!(found.as_deref(), Some("https://kc.example.com"));
     assert_eq!(from.as_deref(), Some("https://kc.example.com"));
 }
