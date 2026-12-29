@@ -772,6 +772,9 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
 - **Decision:** the page opens `keyconnect://signin?server=…&login=…`. The desktop app, signed in as the same person, asks
   for confirmation, listens on the provider's port (`loopback.rs`, as for a member's own account) and posts the redirect; the
   page polls the login's state. Used for shared providers and group accounts.
+- **Server address (user, 2026-12-29):** `server=` is the server's configured public address (`KEYCONNECT_PUBLIC_URL`, else
+  built from `KEYCONNECT_DOMAIN`; `settings.origin`), never taken from the request, DNS or the browser's address. The app
+  posts the redirect only to the server it is signed in to; a link naming another one asks to switch first.
 - **Fallback:** "Paste the address instead", always visible because a page can't tell whether the app is installed.
 - **Unchanged:** device codes for ChatGPT, GitHub Copilot and Kimi, which need neither the app nor pasting.
 - **Security:** the link holds no secret; the login is single-use, 10 minutes, bound to the person who started it; the app
