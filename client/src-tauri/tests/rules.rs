@@ -233,6 +233,31 @@ fn open_in_app_link() {
     );
 }
 
+// 8.22 A sign-in started on a page: the server (https origin only) and the sign-in's uuid, nothing else.
+#[test]
+fn sign_in_link() {
+    const ID: &str = "7f0c8a52-1d2e-4c55-9a51-0d5b3e3c9a10";
+    let q = "server=https%3A%2F%2Fkc.example.com%3A8443";
+    let link = deeplink::parse_signin(&format!("keyconnect://signin?{q}&login={ID}&code=abc"));
+    assert_eq!(
+        link.unwrap(),
+        deeplink::SignIn {
+            server: "https://kc.example.com:8443".into(),
+            login: ID.into()
+        }
+    );
+    for bad in [
+        format!("keyconnect://signin?{q}"),
+        format!("keyconnect://signin?{q}&login=../../accounts/7f0c8a52-1d2e-4c55-9a51"),
+        format!("keyconnect://signin?server=http://kc.example.com&login={ID}"),
+        format!("keyconnect://signin?login={ID}"),
+        format!("keyconnect://open?{q}&login={ID}"),
+    ] {
+        assert!(deeplink::parse_signin(&bad).is_err(), "{bad}");
+    }
+    assert!(deeplink::parse(&format!("keyconnect://signin?{q}&login={ID}")).is_err());
+}
+
 // 12.5 (#E439) Tray menu model.
 #[test]
 fn tray_menu_has_seven_items_in_order() {

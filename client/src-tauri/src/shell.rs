@@ -55,6 +55,10 @@ struct Shared {
     events_task: Option<JoinHandle<()>>,
     signin_task: Option<tokio::task::AbortHandle>,
     pending_link: Option<String>,
+    /// A `keyconnect://signin` link waiting for "Continue", and when it came (the sign-in lives 10 minutes).
+    signin_link: Option<(deeplink::SignIn, std::time::Instant)>,
+    /// The page's sign-in in flight: it holds the provider's port.
+    page_login: Option<tokio::task::AbortHandle>,
     notices: Vec<String>,
     /// One connection (and so one `Tokens`) per account resumed or signed in during this run (design.md decision 2):
     /// screens, notification actions and switches all reuse it.
@@ -149,6 +153,8 @@ struct Status {
     os_name: String,
     autostart: bool,
     pending_link: Option<Value>,
+    /// Id of the page's sign-in to confirm; only while signed in to the server its link names.
+    signin_link: Option<String>,
     placed: Placed,
     accounts: Vec<AccountRow>,
 }
@@ -211,9 +217,17 @@ fn status_of(app: &AppHandle, s: &Shared) -> Status {
         os_name: device::os_name(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         pending_link,
+        signin_link: signin_here(s).map(|(l, _)| l.login),
         placed: base_look(),
         accounts: rows(s, None),
     }
+}
+
+/// The waiting sign-in link and the connection to the server it names; None for another server or an old link.
+fn signin_here(s: &Shared) -> Option<(deeplink::SignIn, Arc<Api>)> {
+    let (link, at) = s.signin_link.as_ref()?;
+    let conn = s.conn.as_ref().filter(|c| c.server == link.server)?;
+    (at.elapsed() < login::REDIRECT_WAIT).then(|| (link.clone(), conn.api.clone()))
 }
 
 async fn push_status(app: &AppHandle) {
@@ -1916,6 +1930,7 @@ async fn connect_login(
         .as_ref()
         .map(|c| c.api.clone())
         .ok_or(json!({"status": 401}))?;
+    stop_page_login(&shell).await;
     let _flow = BrowserFlow::start(&app);
     let open = |url: &str| {
         // The view offers "Open browser" again and "Copy sign-in link" (a private window for another account).
@@ -1926,16 +1941,64 @@ async fn connect_login(
     };
     login::provider_login(&api, body, open)
         .await
-        .map_err(|e| match e {
-            login::ProviderLoginError::Api(e) => err_text(&e),
-            login::ProviderLoginError::CouldNotStart => json!({"message": login::COULD_NOT_START}),
-            login::ProviderLoginError::PortBusy(busy) => {
-                login::port_busy_state(&busy, device_code.unwrap_or(false))
-            }
-            login::ProviderLoginError::TimedOut => {
-                json!({"message": "Sign-in timed out, start again"})
-            }
-        })
+        .map_err(|e| login_error(e, device_code.unwrap_or(false)))
+}
+
+fn login_error(e: login::ProviderLoginError, device_code: bool) -> Value {
+    match e {
+        login::ProviderLoginError::Api(e) => err_text(&e),
+        login::ProviderLoginError::CouldNotStart => json!({"message": login::COULD_NOT_START}),
+        login::ProviderLoginError::PortBusy(busy) => login::port_busy_state(&busy, device_code),
+        login::ProviderLoginError::TimedOut => {
+            json!({"message": "Sign-in timed out, start again"})
+        }
+    }
+}
+
+/// End the page's sign-in in flight and wait until its port is free.
+async fn stop_page_login(shell: &Shell) {
+    let Some(task) = shell.lock().await.page_login.take() else {
+        return;
+    };
+    task.abort();
+    while !task.is_finished() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Answer to "Sign in to <provider>?" (desktop-client "Sign-in started on the website"). Yes: the provider's page
+/// opens, its redirect goes to the server this app is signed in to, which is the one the link names. The browser page
+/// and the website show the result, so the popover stays away.
+#[tauri::command]
+async fn answer_signin(app: AppHandle, shell: State<'_, Shell>, yes: bool) -> Result<Value, Value> {
+    let here = {
+        let mut s = shell.lock().await;
+        let here = signin_here(&s);
+        s.signin_link = None;
+        here
+    };
+    push_status(&app).await;
+    if !yes {
+        return Ok(json!({}));
+    }
+    let (link, api) =
+        here.ok_or(json!({"message": "This sign-in expired. Start again on the website."}))?;
+    stop_page_login(&shell).await;
+    let task = tokio::spawn(async move {
+        let open = |url: &str| {
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|e| e.to_string())?;
+            dismiss(&app);
+            Ok(())
+        };
+        login::page_login(&api, &link.login, open).await
+    });
+    shell.lock().await.page_login = Some(task.abort_handle());
+    match task.await {
+        Ok(r) => r.map_err(|e| login_error(e, false)),
+        Err(_) => Ok(json!({"status": "cancelled"})), // a newer sign-in took its place
+    }
 }
 
 #[tauri::command]
@@ -2004,6 +2067,7 @@ async fn answer_link(
         return Ok(json!({}));
     };
     if !yes {
+        shell.lock().await.signin_link = None;
         push_status(&app).await;
         return Ok(json!({}));
     }
@@ -2048,6 +2112,23 @@ fn quit(app: AppHandle) {
 /// Start-up conversion and resume are done: links (also the one that launched the app) act only after them.
 static STARTED: AtomicBool = AtomicBool::new(false);
 
+/// Remember a sign-in link until it is answered (a plain "Open in app" link replaces it). False: it names a server
+/// this app never signed in to; it is dropped with a note and that server is never contacted.
+async fn keep_signin(shell: &Shell, link: Option<deeplink::SignIn>) -> bool {
+    let mut s = shell.lock().await;
+    s.signin_link = None;
+    let Some(link) = link else { return true };
+    if !s.settings.used_servers.contains(&link.server) {
+        let host = address::host(&link.server);
+        s.notices.push(format!(
+            "This sign-in link is for {host}. You never used that server here, so nothing was opened."
+        ));
+        return false;
+    }
+    s.signin_link = Some((link, std::time::Instant::now()));
+    true
+}
+
 fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
     let shell = app.state::<Shell>().inner().clone();
     let app = app.clone();
@@ -2056,9 +2137,19 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         for u in urls {
-            let Ok(server) = deeplink::parse(u.as_str()) else {
-                continue;
+            let signin = deeplink::parse_signin(u.as_str()).ok();
+            let server = match &signin {
+                Some(l) => l.server.clone(),
+                None => match deeplink::parse(u.as_str()) {
+                    Ok(server) => server,
+                    Err(_) => continue,
+                },
             };
+            if !keep_signin(&shell, signin).await {
+                push_status(&app).await;
+                show_placed(&app).await;
+                continue;
+            }
             let next = {
                 let s = shell.lock().await;
                 deeplink::decide(
@@ -2068,6 +2159,7 @@ fn on_link(app: &AppHandle, urls: Vec<url::Url>) {
                 )
             };
             if next == deeplink::Next::Nothing {
+                push_status(&app).await;
                 show(&app, None);
                 continue;
             }
@@ -2191,6 +2283,7 @@ pub fn run() {
             open_page,
             dismiss_notice,
             answer_link,
+            answer_signin,
             quit
         ])
         .setup(|app| {
