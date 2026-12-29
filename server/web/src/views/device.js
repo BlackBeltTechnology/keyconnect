@@ -14,7 +14,7 @@ export const load = async () => { state.ui.device = {}; return null; };
 
 export const view = () => {
   const d = state.ui.device || {};
-  const head = pageHead({ title: "Approve a sign-in", desc: "A tool on your computer asks to use your KeyConnect account. It gets its own API key, which you can revoke on the API access page." });
+  const head = pageHead({ title: "Approve a sign-in", desc: "A tool on your computer asks for its own API key to your account." });
   if (d.done) {
     const body = d.done === "approved"
       ? alert({ tone: "ok", title: "Approved", body: `Approved. Go back to ${d.request.client}: it finishes signing in on its own.` })

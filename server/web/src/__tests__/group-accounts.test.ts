@@ -7,6 +7,10 @@ import { open, text, click, byText, settle } from "./harness";
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); localStorage.clear(); });
 const GA = { me: { name: "Ana Kovacs", is_group_admin: true } };
 const overlay = () => document.querySelector("#overlay-root")?.textContent ?? "";
+// the provider sign-in dialog is React (lib/sign-in.jsx), shared with the plugin
+const signIn = () => document.querySelector("[data-slot=dialog]")?.textContent ?? "";
+const signInShows = (t: string) => vi.waitFor(() => expect(signIn()).toContain(t), { timeout: 5000 });
+const typeUrl = (v: string) => { const el = document.getElementById("signin-url") as HTMLInputElement; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); };
 const rows = () => [...document.querySelectorAll("tbody tr")];
 const row = (name: string) => rows().find((r) => r.textContent?.includes(name)) ?? null;
 const change = async (el: Element | null, value: string) => {
@@ -65,16 +69,19 @@ test("subscription login: provider-terms warning first, then paste the address",
   await click(byText("#overlay-root button", "Continue"));
   expect(overlay()).toContain("A personal plan used by a whole group may break Claude's terms and get the plan blocked.");
   await click(byText("#overlay-root button", "Continue"));
-  expect(overlay()).toContain("Paste the address you end up on");
-  const link = document.querySelector("#overlay-root a.btn") as HTMLAnchorElement;
+  await signInShows("Continue with Claude");
+  await click(byText("[data-slot=dialog] button", "Paste the address instead"));
+  await signInShows("Copy its address.");
+  const link = document.querySelector("[data-slot=dialog] a") as HTMLAnchorElement;
   expect(link.getAttribute("href")).toMatch(/^https:\/\//);
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel")).toContain("noopener");
-  await click(byText("#overlay-root button", "Connect"));
-  expect(overlay()).toContain("Paste the whole address from the address bar");
-  type("ga-url", "http://localhost:54545/callback?code=abc&state=xyz");
-  await click(byText("#overlay-root button", "Connect"));
-  expect(overlay()).toContain("Team Claude 2 is connected");
+  await click(byText("[data-slot=dialog] button", "Connect"));
+  await signInShows("Paste the address first.");
+  typeUrl("http://localhost:54545/callback?code=abc&state=xyz");
+  await settle();
+  await click(byText("[data-slot=dialog] button", "Connect"));
+  await vi.waitFor(() => expect(overlay()).toContain("Team Claude 2 is connected"));
 });
 
 test("cancel on the terms warning starts no login", async () => {
@@ -92,18 +99,40 @@ test("device code login shows the code and finishes on its own", async () => {
   await change(document.getElementById("ga-provider"), "copilot");
   await click(byText("#overlay-root button", "Continue"));
   await click(byText("#overlay-root button", "Continue"));
-  expect(overlay()).toContain("KQ7M-4TZP");
-  expect((document.querySelector("#overlay-root a.btn") as HTMLAnchorElement).getAttribute("href")).toBe("https://github.com/login/device");
+  await signInShows("KQ7M-4TZP");
+  expect((document.querySelector("[data-slot=dialog] a") as HTMLAnchorElement).getAttribute("href")).toBe("https://github.com/login/device");
   await vi.waitFor(() => expect(overlay()).toContain("is connected"), { timeout: 4000, interval: 100 });
+});
+
+test("through the desktop app: the link of the server, then the page finishes by itself", async () => {
+  await open("/group/accounts", { ...GA, groupAppFinishes: true });
+  await click(row("Team Claude")!.querySelector('[data-action="ga-acct-relogin"]'));
+  await signInShows("Continue with Claude");
+  const link = document.querySelector("[data-slot=dialog] a") as HTMLAnchorElement;
+  expect(link.getAttribute("href")).toBe("keyconnect://signin?server=https%3A%2F%2Fkc.example.com&login=gl-1");
+  await vi.waitFor(() => expect(overlay()).toContain("Team Claude is signed in again"), { timeout: 7000, interval: 100 });
+}, 10_000);
+
+test("cancel ends the sign-in on the server", async () => {
+  const mock = await open("/group/accounts", GA);
+  await click(row("Team Claude")!.querySelector('[data-action="ga-acct-relogin"]'));
+  await signInShows("Continue with Claude");
+  await click(byText("[data-slot=dialog] button", "Cancel"));
+  await vi.waitFor(() => expect(mock.state.calls.some((c: string) => c.startsWith("DELETE") && c.includes("/api/web/group/logins/gl-1"))).toBe(true));
+  expect(signIn()).toBe("");
 });
 
 test("sign in again: the account routes again and its row shows Active", async () => {
   await open("/group/accounts", GA);
   await click(row("Team Claude")!.querySelector('[data-action="ga-acct-relogin"]'));
-  expect(overlay()).toContain("Paste the address you end up on");
-  type("ga-url", "http://localhost:54545/callback?code=abc&state=xyz");
-  await click(byText("#overlay-root button", "Connect"));
-  expect(overlay()).toContain("Team Claude is signed in again");
+  await signInShows("Continue with Claude");
+  expect(signIn()).toContain("Sign in again to Claude");
+  await click(byText("[data-slot=dialog] button", "Paste the address instead"));
+  await signInShows("Copy its address.");
+  typeUrl("http://localhost:54545/callback?code=abc&state=xyz");
+  await settle();
+  await click(byText("[data-slot=dialog] button", "Connect"));
+  await vi.waitFor(() => expect(overlay()).toContain("Team Claude is signed in again"));
   await click(byText("#overlay-root button", "Done"));
   expect(row("Team Claude")?.textContent).toContain("Active");
 });

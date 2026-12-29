@@ -56,7 +56,7 @@ const dl = (i, opts = {}) => html`<a class="${["btn", opts.variant && `btn-${opt
 
 export const view = ({ page }) => {
   const me = state.me;
-  const h = pageHead({ title: "Desktop app", desc: "Runs quietly in the background: notifies you about share requests and expiring logins, with quick actions for your accounts and requests. Tools connect through API access, not the app." });
+  const h = pageHead({ title: "Desktop app", desc: "Your accounts, share requests and expiring sign-ins, in the menu bar or tray." });
   if (page.status === "loading") return html`${h}${skeletonPanels(2)}`;
   if (page.status === "error") return html`${h}${panel({ body: errorState({}) })}`;
   const { downloads: d, access } = page.data;

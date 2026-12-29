@@ -3,7 +3,7 @@
 // Sharing (default limit + read-only bounds, accounts, gifts, asks) and Audit (in words). Quiet pages: an edit the
 // page already shows gets no notification; a dialog that changes step updates in place (refreshOverlay).
 import { html } from "../lib/html.js";
-import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, emptyState, errorState, skeletonPanels, copyButton } from "../components/ui.js";
+import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, providerMark, emptyState, errorState, skeletonPanels, copyButton } from "../components/ui.js";
 import { api } from "../api/client.js";
 import { state, render, openOverlay, closeOverlay, refreshOverlay, toast } from "../app.js";
 import { rowMenu } from "../lib/row-menu.js";
@@ -88,7 +88,7 @@ const reloadMembers = async () => { try { state.page.data = { ...g(), ...(await 
 // ------------------------------------------------------------------ group accounts (D24, task 9.10)
 // Owned by the group, used only through its spare tokens up to the limit; every group admin keeps them signed in.
 // Each change saves on its own. Subscription logins: provider-terms warning, then a device code where the provider
-// has one, else the sign-in link and "Paste the address you end up on" (the browser cannot catch the loopback).
+// has one, else the desktop app catches the callback, or the address is pasted (lib/sign-in.jsx, design D32).
 
 export async function loadAccounts(signal) {
   const [settings, accounts, providers, sharing] = await Promise.all([api.group(signal), api.groupAccounts(signal), api.groupProviders(signal), api.groupSharing(signal)]);
@@ -110,7 +110,7 @@ export const accountsView = page(() => {
   return html`<div class="page-head"><div><h1>Accounts</h1><p>Whose tokens ${group} can use, and who gives what to whom.</p></div>
     <div class="row">${button({ label: "Connect account", icon: "plus", variant: "primary", action: "ga-acct-connect" })}</div></div>
   ${panel({ title: "Group accounts", sub: `They belong to ${group}. Anyone in it can use them up to the limit.`, flush: true, body: table({ caption: "Group accounts", columns: [
-    { label: "Account", render: (a) => html`<div class="cell-main"><span>${a.label}</span><small>${planLine(a)}</small></div>` },
+    { label: "Account", render: (a) => html`<div class="row">${providerMark(a.provider, a.provider_name)}<div class="cell-main"><span>${a.label}</span><small>${planLine(a)}</small></div></div>` },
     { label: "Status", filter: "choice", render: gaStatus },
     { label: "Others stop at", filter: "number", value: (a) => a.limit_pct, render: limitCell },
     { label: "Managed by", render: (a) => html`<span class="text-sm">${a.managed_by?.name || ""}</span>` },
@@ -120,7 +120,7 @@ export const accountsView = page(() => {
   ], rows: g().accounts, empty: emptyState({ icon: "plug", title: "No group accounts", body: `Connect an API key or a subscription login that all of ${group} can use.` }) }) })}
   ${state.ui.gaError ? html`<p class="field-error mt-2" role="alert">${state.ui.gaError}</p>` : ""}
   <div class="mt-4">${panel({ title: "Members' accounts", sub: "Each owner decides in the desktop app how much others can use.", flush: true, body: table({ caption: "Members' accounts", columns: [
-    { label: "Account", render: (a) => html`<div class="row">${avatar(a.owner.name, true)}<div class="cell-main"><span>${a.label}</span><small>${a.provider_name} · ${a.owner.name}</small></div></div>` },
+    { label: "Account", render: (a) => html`<div class="row">${providerMark(a.provider, a.provider_name)}<div class="cell-main"><span>${a.label}</span><small>${a.provider_name} · ${a.owner.name}</small></div></div>` },
     { label: "Status", filter: "choice", render: statusCell },
     { label: "Others stop at", filter: "number", value: (a) => a.limit_pct, render: (a) => (a.limit_pct == null ? html`<span class="muted">on / off</span>` : html`<span class="num">${a.limit_pct}%</span>`) },
     { label: "Limit windows", render: windowsCell },
@@ -136,8 +136,6 @@ export const accountsView = page(() => {
 });
 
 const prov = (id) => g().providers.find((p) => p.id === id);
-const newTab = (href, label, size = "") => html`<a class="btn ${size ? `btn-${size}` : ""}" href="${href}" target="_blank" rel="noopener noreferrer">${icon("external-link", size === "sm" ? "icon-sm" : "")}<span>${label}</span></a>`;
-const NO_LINK = html`<span class="field-error" role="alert">The provider sent no safe sign-in page. Cancel and try again later.</span>`;
 const gaDialog = () => {
   const c = state.ui.ga, group = groupName(), p = prov(c.provider) || { name: c.providerName, fields: [] };
   const err = c.error ? html`<p class="field-error" role="alert">${c.error}</p>` : "";
@@ -155,43 +153,27 @@ const gaDialog = () => {
     ${alert({ tone: "warn", body: `A personal plan used by a whole group may break ${p.name}'s terms and get the plan blocked.` })}
     <p class="text-sm mt-2">Only continue if your company's agreement with ${p.name} allows it.</p>${err}`,
     foot: foot(button({ label: "Continue", variant: "primary", action: "ga-acct-terms-ok", disabled: c.busy })) });
-  if (c.step === "device") return modal({ title: `Sign in to ${p.name}`, body: html`
-    <p class="text-sm">Open the sign-in page in a new tab and enter this code. This page updates when you are done.</p>
-    <div class="copyable copy-wrap mt-2"><code tabindex="0" class="secret">${c.login.user_code}</code>${copyButton({ text: c.login.user_code, label: "Copy", title: "Copy the code" })}</div>
-    <p class="mt-2">${c.login.verification_uri ? newTab(c.login.verification_uri, "Open the sign-in page") : NO_LINK}</p>${err}`,
-    foot: button({ label: "Cancel", variant: "ghost", action: "close-overlay" }) });
-  if (c.step === "paste") return modal({ title: `Sign in to ${p.name}`, body: html`
-    <ol class="stack text-sm"><li>${c.login.authorize_url ? html`${newTab(c.login.authorize_url, "Open the sign-in page", "sm")} It opens in a new tab.` : NO_LINK}</li>
-      <li>After you sign in, the browser shows an address that does not load. Copy it from the address bar.</li></ol>
-    ${field({ id: "ga-url", label: "Paste the address you end up on", error: c.error, control: input({ id: "ga-url", invalid: !!c.error, attrs: 'autocomplete="off" placeholder="http://localhost/callback?code=…"' }) })}`,
-    foot: foot(button({ label: "Connect", variant: "primary", action: "ga-acct-paste", disabled: c.busy })) });
   if (c.step === "done") return modal({ title: c.relogin ? `${c.name} is signed in again` : `${c.name} is connected`, body: html`<p>${group}'s spare tokens can use it now, up to ${c.relogin ? "its limit" : "100%"}.</p>`,
     foot: button({ label: "Done", variant: "primary", action: "close-overlay" }) });
   return "";
 };
 
 const reloadAccounts = async () => { try { g().accounts = await api.groupAccounts(); } catch { /* keep what is shown */ } render(); };
-const openGa = (c) => { state.ui.ga = c; openOverlay(gaDialog, () => { c.closed = true; if (c.changed) reloadAccounts(); }); };
-const loginDone = (c, st) => { c.step = "done"; c.name = st.account_label || c.name; c.changed = true; refreshOverlay(gaDialog); reloadAccounts(); };
-const loginFailed = (c, st) => { c.error = st.message || "The sign-in did not finish. Start again."; refreshOverlay(gaDialog); };
+const openGa = (c) => { state.ui.ga = c; c.closed = false; openOverlay(gaDialog, () => { c.closed = true; if (c.changed) reloadAccounts(); }); };
 
 async function startLogin(c, call) {
   c.busy = true; c.error = null; refreshOverlay(gaDialog);
-  try { c.login = await call(); } catch (e) { c.busy = false; c.error = msg(e); refreshOverlay(gaDialog); return; }
-  c.busy = false; c.step = c.login.kind === "device" ? "device" : "paste"; refreshOverlay(gaDialog);
-  if (c.step === "device") pollLogin(c);
-}
-
-function pollLogin(c) {
-  setTimeout(async () => {
-    if (c.closed || state.ui.ga !== c || c.step !== "device") return;
-    let st;
-    try { st = await api.groupLoginStatus(c.login.login_id); } catch { pollLogin(c); return; }
-    if (c.closed || state.ui.ga !== c) return;
-    if (st.status === "done") loginDone(c, st);
-    else if (st.status === "pending") pollLogin(c);
-    else loginFailed(c, st);
-  }, Math.max(1, c.login.interval_s || 5) * 1000);
+  let login, dialog;
+  try { [login, dialog] = await Promise.all([call(), import("../lib/sign-in.jsx")]); } catch (e) { c.busy = false; c.error = msg(e); if (!c.closed) refreshOverlay(gaDialog); return; }
+  c.busy = false;
+  const calls = { status: api.groupLoginStatus, redirect: api.groupLoginRedirect, cancel: api.groupLoginCancel };
+  if (c.closed) { calls.cancel(login.login_id).catch(() => {}); return; } // cancelled while it started
+  const name = prov(c.provider)?.name || c.providerName;
+  closeOverlay();
+  dialog.open({ login, name, title: `Sign in${c.relogin ? " again" : ""} to ${name}`, calls, onDone: (st) => {
+    c.step = "done"; c.name = st.account_label || c.name;
+    openGa(c); reloadAccounts();
+  } });
 }
 
 const account = (id) => g().accounts.find((a) => a.id === id);
@@ -223,15 +205,6 @@ const accountActions = {
     if (c.changed) reloadAccounts();
   },
   "ga-acct-terms-ok": () => { const c = state.ui.ga; startLogin(c, () => api.groupLoginStart({ provider_id: c.provider, label: c.name, terms_confirmed: true })); },
-  "ga-acct-paste": async () => {
-    const c = state.ui.ga, url = document.getElementById("ga-url").value.trim();
-    if (!url) { c.error = "Paste the whole address from the address bar"; refreshOverlay(gaDialog); return; }
-    c.busy = true; c.error = null; refreshOverlay(gaDialog);
-    let st;
-    try { st = await api.groupLoginRedirect(c.login.login_id, url); } catch (e) { c.busy = false; c.error = msg(e); refreshOverlay(gaDialog); return; }
-    c.busy = false;
-    if (st.status === "done") loginDone(c, st); else loginFailed(c, st);
-  },
   "ga-acct-relogin": (el) => {
     const a = account(el.dataset.id), c = { step: "start", provider: a.provider, providerName: a.provider_name, name: a.label, relogin: a.id };
     openGa(c);
