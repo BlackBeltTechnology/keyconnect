@@ -752,7 +752,7 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   for gifts. Unknown usage closes the account to all groups. A shared sign-in is tried before a shared pay-per-token key.
 - **Told outside the page:** one operator alert and one email per realm admin for all signed-out shared accounts
   (`shared_signed_out`); a new one sends again with the full list. Not yet a desktop notification (8.22).
-- **State:** the mock (8.18) is approved and the server is built (8.19); the plugin page follows (8.23).
+- **State:** the mock (8.18) is approved and the server (8.19) and the plugin page (8.23) are built.
 
 ### D31. One visual system, the sign-in page is its reference
 - **User feedback:** the sign-in page with the orange key "looks perfect"; the admin pages drifted from it.
@@ -780,6 +780,10 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
 - Dialog, menu, select, collapsible and combobox of `@base-ui/react` 1.10.0 with React 19 and Tailwind 4 were built and run
   with `script-src 'self'; style-src 'self'` in Chromium and Firefox: 0 violations with `CSPProvider disableStyleElements`,
   positions correct. WebKit was not tested. Licences MIT and Apache-2.0. Size about 142 kB gzipped for all five.
+- **Trial (8.23):** the Accounts page is a React island in the plugin (`data-island`, `kit.js`); the other pages stay as they
+  are. Controls are shadcn/ui on Base UI with Tailwind classes under the `tw:` prefix, no reset and only our tokens as values;
+  the page frame (header, panel, table) stays the shared CSS. The plugin's script grows to 170 kB gzipped. Moving the other
+  pages is the user's decision after seeing this one.
 
 ## Open Questions
 - **Our own admin agent (later, separate change; admins only).** KeyConnect would expose its admin operations (route

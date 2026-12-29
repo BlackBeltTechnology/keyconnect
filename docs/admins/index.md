@@ -39,9 +39,9 @@ There is no `kcadmin` host.
 | I want to | Go to |
 |---|---|
 | Find out why someone's request was refused | KeyConnect > [Requests](plugin.md#requests) |
-| Stop an account from being used | KeyConnect > [Accounts and providers](plugin.md#accounts-and-providers), **Pause for everyone** |
+| Stop an account from being used | KeyConnect > [Accounts](plugin.md#accounts), **Pause for everyone** |
 | Revoke a lost key | KeyConnect > [Keys](plugin.md#keys), or [People](plugin.md#people) to revoke all of one person's keys |
-| Pause a provider during an outage | KeyConnect > [Accounts and providers](plugin.md#accounts-and-providers), **Pause** next to the provider |
+| Pause a provider during an outage | KeyConnect > [Accounts](plugin.md#accounts), **Pause** next to the provider |
 | Change a group's sharing limits | KeyConnect > [Groups](plugin.md#groups) |
 | Make someone a group admin | KeyConnect > [Groups](plugin.md#groups), **Group admins** |
 | Check whether the gateway is healthy | KeyConnect > [Health](plugin.md#health) |

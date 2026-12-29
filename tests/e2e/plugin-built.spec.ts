@@ -493,7 +493,7 @@ test.describe("Shared providers (D30)", () => {
     await nav(page, "pool");
     await expandAll(page);
     await page.getByRole("button", { name: /^Company ChatGPT/ }).click();
-    await expect(page.getByRole("dialog")).toContainText("renews by itself, last Today");
+    await expect(page.getByRole("dialog")).toContainText("renews by itself, last today");
     await expect(page.getByRole("dialog")).toContainText("Even split: each group may use 33.33% of the weekly limit.");
     await invariants(page);
   });
@@ -633,9 +633,9 @@ test.describe("Shared providers (D30)", () => {
     const bad: string[] = [];
     for (const [w, h] of [[375, 812], [768, 1024], [1024, 768], [1440, 900]]) for (const [name, out, open] of states) {
       await page.setViewportSize({ width: w, height: h });
-      await page.unrouteAll();
+      await page.goto("about:blank"); // first: a request of the old page must not meet half-changed routes
+      await page.unrouteAll({ behavior: "wait" });
       await fakePlugin(page, signedOut(out));
-      await page.goto("about:blank");
       await openPlugin(page, "pool");
       await expect(page.locator("h1")).toHaveText("Accounts");
       await open?.();

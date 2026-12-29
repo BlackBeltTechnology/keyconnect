@@ -103,7 +103,7 @@ export type Story = ReturnType<typeof story>;
 const lifetimesFor = (max: number) => [["1h", 0], ["1d", 1], ["7d", 7], ["14d", 14], ["30d", 30]].filter(([, d]) => (d as number) <= max).map(([l]) => l);
 const err = (status: number, message: string, extra: Json = {}) => ({ status, body: { error: { type: "keyconnect_x", message, code: status, ...extra } } });
 
-function api(s: Story, method: string, path: string, body: any): { status?: number; body: any } {
+export function api(s: Story, method: string, path: string, body: any): { status?: number; body: any } {
   const live = () => s.groups.filter((g) => !g.deleted);
   const g = (id: string) => live().find((x) => x.id === id);
   const name = (uid: string) => s.people.find((x) => x.id === uid)?.name || uid;

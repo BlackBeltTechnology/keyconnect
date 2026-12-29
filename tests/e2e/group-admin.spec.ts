@@ -143,6 +143,7 @@ test.describe("group admin pages (5.2-5.4)", () => {
 
   test("spare order: a 409 asks to reload", async ({ page }) => {
     await go(page, "/group/order", { ...GA, "PUT /api/web/group/settings": () => ({ status: 409, body: { error: { type: "keyconnect_conflict", message: "Changed by someone else, reload", code: 409 } } }) });
+    await page.waitForLoadState("networkidle"); // a click in the first milliseconds is overwritten by the loaded order
     await page.locator("#go-s-expiring").evaluate((e: HTMLElement) => e.click());
     await page.locator('[data-action="ga-order-save"]').click();
     await expect(page.getByText("Someone else changed the order. Reload to see it, then make your change again.")).toBeVisible();

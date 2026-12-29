@@ -4,6 +4,8 @@
 # Usage: eval "$(ops/test-stack.sh env 2)"; ops/test-stack.sh 2 up --build
 #   N up [--build] [-d] [--wait]   build the images if asked or missing, then `deploy.sh up` (ends with verify)
 #   N up <flags> <service...>      compose `up` of single services of the running stack (e.g. api-b)
+#   N web                          build server/web here and put it into the running slot (seconds, no image, no restart)
+#   N api                          rebuild the api image and restart only both keyconnect-api
 #   N down [-v]                    compose down of the slot and its overlays, `deploy.sh down`; -v also the volumes
 #   N restore-check <dir> <identity>  ops/restore-check.sh with the slot's setup
 #   N deploy <command>             deploy.sh <command> on the slot's setup (upgrade, verify, status, ...)
@@ -112,6 +114,18 @@ case "${1:-}" in
     done
     # shellcheck disable=SC2086 # one word per service
     compose up -d --wait --no-deps $services
+    ;;
+  web)
+    npm run build --prefix server/web --silent > /dev/null
+    for c in keyconnect-api api-b; do
+      docker cp -q server/web/dist/. "$COMPOSE_PROJECT_NAME-$c-1:/web"
+    done
+    echo "test-stack: the web client and the plugin of slot $n are replaced (older hashed files stay)"
+    ;;
+  api)
+    docker build -q -f ops/api/Dockerfile -t "keyconnect-local/keyconnect-api:$KC_IMAGE_TAG" . > /dev/null
+    docker tag "keyconnect-local/keyconnect-api:$KC_IMAGE_TAG" "keyconnect/api:$KC_IMAGE_TAG"
+    compose up -d --wait --no-deps keyconnect-api api-b
     ;;
   deploy)
     # ops/test-stack.sh N deploy <command>: deploy.sh <command> on the slot's setup (e.g. upgrade, verify)

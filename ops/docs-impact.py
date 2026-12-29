@@ -19,6 +19,7 @@ APP_CONCEPTS = ["docs/members/desktop-app.md", "docs/get-started/concepts.md"]
 
 # (source path prefix, doc pages that describe it). Keep in step with docs/AGENTS.md.
 MAP: list[tuple[str, list[str]]] = [
+    ("server/web/src/plugin/", ["docs/admins/plugin.md"]),
     ("mockups/admin-surfaces/js/plugin", ["docs/admins/plugin.md", "docs/group-admins/index.md"]),
     ("server/plugin/src/keyconnect_plugin/routing.py", ["docs/get-started/concepts.md", "docs/members/sharing.md"]),
     ("server/plugin/src/keyconnect_plugin/quota.py", ["docs/get-started/concepts.md", "docs/members/sharing.md"]),

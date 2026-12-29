@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { FAST, WORKERS, local } from "./speed";
 
 // L3 on the built web client's group admin pages, invitation card and join page with the shared mock API (`mockApi`):
 // the Vite dev server only, no stack (change group-admins-and-admin-plugin, tasks 5.x, 6.14, 8.1, 8.13).
@@ -9,15 +10,16 @@ export default defineConfig({
   testDir: ".",
   testMatch: /group-admin\.spec\.ts$/,
   fullyParallel: true,
+  workers: WORKERS,
   webServer: {
     command: `npm run dev --prefix ../../server/web -- --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}/`,
     reuseExistingServer: true,
   },
-  use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
-  projects: [
+  use: { baseURL: `http://localhost:${PORT}`, ...FAST },
+  projects: local([
     { name: "desktop-light", use: { viewport: { width: 1440, height: 900 }, colorScheme: "light" } },
     { name: "desktop-dark", use: { viewport: { width: 1440, height: 900 }, colorScheme: "dark" } },
     { name: "phone", use: { ...devices["iPhone 13"], browserName: "chromium", colorScheme: "light" } },
-  ],
+  ], "desktop-dark", "phone"),
 });

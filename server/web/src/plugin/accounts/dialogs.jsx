@@ -32,6 +32,7 @@ function Confirm({ title, ok, danger = true, run, done, children }) {
 const Title = ({ children }) => <h3 className="tw:mt-2 tw:mb-0 tw:text-sm tw:font-semibold">{children}</h3>;
 const Text = ({ children }) => <p className="tw:m-0 tw:text-sm tw:text-muted-foreground">{children}</p>;
 const firstLimit = (a) => { const b = binding(a); return b.resetIn == null ? "none" : `${b.name}, resets in ${duration(b.resetIn)}`; };
+const lower = (when) => when.replace("Today", "today");
 const TRIED = ["Tried", "after own accounts and the group's spare tokens"];
 
 function Body({ account: a, provider }) {
@@ -39,7 +40,7 @@ function Body({ account: a, provider }) {
   if (a.shared && isPlan(a)) return <>
     {a.signedOut && <Alert tone="danger" title="Signed out">{provider} ended the sign-in. No group can use it until a realm admin signs in again.</Alert>}
     <Details rows={[["Status", <Status account={a} />], ["Managed by", `${a.managedBy || "no one now"}; any realm admin can sign in again`],
-      ...(a.keyEnd ? [["Key", `ends ${a.keyEnd}, stored encrypted`]] : [["Sign-in", a.signedOut ? (a.renewed ? `last renewed ${a.renewed}` : "ended") : `renews by itself${a.renewed ? `, last ${a.renewed}` : ""}`]]), TRIED]} />
+      ...(a.keyEnd ? [["Key", `ends ${a.keyEnd}, stored encrypted`]] : [["Sign-in", a.signedOut ? (a.renewed ? `last renewed ${lower(a.renewed)}` : "ended") : `renews by itself${a.renewed ? `, last ${lower(a.renewed)}` : ""}`]]), TRIED]} />
     <Title>Limit windows</Title><Windows account={a} /><Caps account={a} /></>;
   if (a.shared) return <>
     <Details rows={[["Status", <Status account={a} />], ["Key", `${a.keyEnd ? `ends ${a.keyEnd}, ` : ""}stored encrypted`], ["Price", a.price ? `$${a.price.in.toFixed(2)} in, $${a.price.out.toFixed(2)} out per 1M tokens` : "from the price list"],
@@ -63,7 +64,7 @@ export function AccountSheet({ id }) {
   const provider = PROVIDERS[a.provider]?.name || a.provider;
   const resume = async () => { const r = await save(() => api.resume(a.id)); if (r?.error) { toast(r.error, "warn"); return; } close(); toast(`${a.name} routes again.`); };
   return (
-    <Sheet title={a.name} sub={[provider, a.tier, a.shared ? "shared with all groups" : whose(a)].filter(Boolean).join(" · ")} onClose={close} foot={<>
+    <Sheet title={a.name} sub={[provider, a.tier !== provider && a.tier, a.shared ? "shared with all groups" : whose(a)].filter(Boolean).join(" · ")} onClose={close} foot={<>
       {a.status === "admin_disabled" ? <Button variant="default" onClick={resume}>Resume</Button> : <Button onClick={() => show("pause", { id })}>Pause for everyone</Button>}
       {a.groupAccount && <Button variant="ghost-danger" onClick={() => show("disconnect", { id })}>Disconnect</Button>}
       {a.signedOut && <Button variant="default" onClick={() => show("relogin", { id })}>Sign in again</Button>}</>}>
