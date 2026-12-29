@@ -146,11 +146,10 @@ async def test_anonymous_lookup_and_generic_404(client, ga, db, redis):
     assert r.status_code == 200
     assert r.json() == {
         "group": "design",
-        "kind": "link",
         "inviter": "Kenji Sato",
         "signed_in": False,
         "already_member": None,
-        "email_matches": None,
+        "has_home": None,
     }
     bodies = [(await client.get("/api/web/invite-links/" + "x" * 43)).json()]
     async with db() as s:
@@ -240,19 +239,32 @@ async def test_accept_without_csrf_token_is_403(client, ga, db):
         assert await s.get(Membership, ("ana", "g-design")) is None
 
 
-async def test_personal_link_for_another_email(client, ga, db):
-    """ "Link used with another email": nobody joins; the matching verified email joins as home."""
-    url = (
-        await client.post("/api/web/group/people", json={"email": "lone@example.com"}, headers=ga.as_user("kenji"))
-    ).json()["join_url"]
-    token = _token(url)
-    info = (await client.get(f"/api/web/invite-links/{token}", headers=ga.as_user("ben"))).json()
-    assert info["kind"] == "personal" and info["email_matches"] is False
-    r = await client.post(f"/api/web/invite-links/{token}/accept", headers=ga.as_user("ben"))
-    assert r.status_code == 403 and r.json()["error"]["message"] == "This invite is for another email address"
+async def test_one_person_link_names_who_used_it(client, ga, db):
+    """ "Invite person": one use; the list then names who joined; a second person gets the generic answer. A team
+    link names nobody."""
+    token = _token((await _create(client, ga, max_uses=1)).json()["url"])
+    info = (await client.get(f"/api/web/invite-links/{token}", headers=ga.as_user("lone"))).json()
+    assert info["has_home"] is False  # new here: the join page joins without a second question
+    assert (await client.get(f"/api/web/invite-links/{token}", headers=ga.as_user("ben"))).json()["has_home"] is True
     r = await client.post(f"/api/web/invite-links/{token}/accept", headers=ga.as_user("lone"))
     assert r.json() == {"group": {"id": "g-design", "name": "design"}, "membership": "home"}
-    assert (await client.post(f"/api/web/invite-links/{token}/accept", headers=ga.as_user("lone"))).status_code == 404
+    row = (await client.get("/api/web/invite-links", headers=ga.as_user("kenji"))).json()["links"][0]
+    assert (row["status"], row["used_by"]) == ("used_up", "Lone Wolf")
+    r = await client.post(f"/api/web/invite-links/{token}/accept", headers=ga.as_user("ben"))
+    assert r.status_code == 404 and r.json()["error"]["message"] == INVALID
+    team = _token((await _create(client, ga)).json()["url"])
+    await client.post(f"/api/web/invite-links/{team}/accept", headers=ga.as_user("ben"))
+    row = (await client.get("/api/web/invite-links", headers=ga.as_user("kenji"))).json()["links"][0]
+    assert (row["uses"], row["used_by"]) == (1, None)
+
+
+async def test_opening_a_link_does_not_use_it(client, ga, db):
+    """Chat apps open links for their previews: only joining counts."""
+    token = _token((await _create(client, ga, max_uses=1)).json()["url"])
+    for _ in range(3):
+        assert (await client.get(f"/api/web/invite-links/{token}")).status_code == 200
+    async with db() as s:
+        assert (await s.execute(select(InviteLink))).scalar_one().uses == 0
 
 
 async def test_signed_out_hold_then_join_without_a_return_url(client, ga, db):

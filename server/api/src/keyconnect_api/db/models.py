@@ -76,13 +76,15 @@ class Group(Base):
 
 
 class User(Base):
-    """A person, keyed by Keycloak's subject id, created at first sign-in (membership). Email only when verified.
+    """A person, keyed by Keycloak's subject id, created at first sign-in (membership). `email` is only shown unless
+    `email_verified`: a sign-up is not confirmed by mail, so it never grants anything.
     Home group = the `memberships` row of kind `home`; roles in `roles`."""
 
     __tablename__ = "users"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)  # Keycloak subject
     username: Mapped[str] = mapped_column(String(255))
     email: Mapped[str | None] = mapped_column(String(320))
+    email_verified: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     display_name: Mapped[str] = mapped_column(String(255))
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")  # active|suspended
     suspended_at: Mapped[datetime | None]
@@ -149,44 +151,9 @@ class GroupSharingRules(Base):
     updated_at: Mapped[datetime] = _now()
 
 
-class GroupInvite(Base):
-    """Group invite (group-administration, D4): ask-only invite of a user, or an email invite with a personal join
-    link (`token_hash` = SHA-256 hex; the token is never stored). Status pending|accepted|declined|withdrawn;
-    expired = pending past `expires_at`."""
-
-    __tablename__ = "group_invites"
-    id: Mapped[uuid.UUID] = _uuid_pk()
-    group_id: Mapped[str] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), index=True)
-    invitee_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    invitee_email: Mapped[str | None] = mapped_column(String(320))  # lower case
-    inviter_id: Mapped[str] = mapped_column(String(64))
-    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
-    token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
-    created_at: Mapped[datetime] = _now()
-    expires_at: Mapped[datetime]
-    answered_at: Mapped[datetime | None]
-    __table_args__ = (
-        CheckConstraint("invitee_user_id IS NOT NULL OR invitee_email IS NOT NULL", name="invitee"),
-        Index(
-            "uq_group_invites_pending_user",
-            "group_id",
-            "invitee_user_id",
-            unique=True,
-            postgresql_where=text("status = 'pending' AND invitee_user_id IS NOT NULL"),
-        ),
-        Index(
-            "uq_group_invites_pending_email",
-            "group_id",
-            func.lower(invitee_email),
-            unique=True,
-            postgresql_where=text("status = 'pending' AND invitee_email IS NOT NULL"),
-        ),
-    )
-
-
 class InviteLink(Base):
     """Shareable join link of a group (D17): token hash only; `max_uses` NULL = no limit; `uses` counted atomically
-    on accept. Deleted 30 days after expiry."""
+    on accept; `used_by` = who used a one-person link. Deleted 30 days after expiry."""
 
     __tablename__ = "invite_links"
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -199,6 +166,7 @@ class InviteLink(Base):
     uses: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     revoked_at: Mapped[datetime | None]
     revoked_by: Mapped[str | None] = mapped_column(String(64))
+    used_by: Mapped[str | None] = mapped_column(String(64))
 
 
 class ApiKey(Base):

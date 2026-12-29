@@ -2,9 +2,9 @@
 once per period"): the record, and the notice when an admin set up a new one.
 
 Keycloak keeps the credentials; KeyConnect keeps when each realm admin last passed a level-2 gate sign-in
-(`users.second_check_at`). A lost second check is recovered through "Forgot password?" (email) and a new
-authenticator or passkey, so control of the mailbox reaches the admin host: every other active realm admin is told
-by email and the event is audited ("Lost second check"). A Keycloak or mail failure never blocks the sign-in.
+(`users.second_check_at`). A lost second check is recovered on the server (`jobs admin-password
+--lost-second-check`) and a new authenticator or passkey: every other active realm admin is told by email (where a
+mail server is set) and the event is audited ("Lost second check"). A Keycloak or mail failure never blocks the sign-in.
 """
 
 import logging
@@ -65,11 +65,17 @@ def new_kinds(creds: list[dict], previous: datetime | None, now: float) -> list[
 
 
 async def admin_emails(db: AsyncSession, but: str | None = None) -> list[str]:
-    """The email addresses of the active realm admins, without `but`."""
+    """The confirmed email addresses of the active realm admins, without `but`."""
     q = (
         select(User.email)
         .join(Role, Role.user_id == User.id)
-        .where(Role.role == ADMIN, Role.group_id.is_(None), User.status == ACTIVE, User.id != (but or ""))
+        .where(
+            Role.role == ADMIN,
+            Role.group_id.is_(None),
+            User.status == ACTIVE,
+            User.email_verified,
+            User.id != (but or ""),
+        )
     )
     return sorted({e for e in (await db.execute(q)).scalars() if e})
 
@@ -99,7 +105,7 @@ async def announce_if_new(rt: Runtime, user_id: str, previous: datetime | None, 
             when = datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%d %H:%M UTC")
             body = (
                 f"{name} set up a new second check (an authenticator app or a passkey) for the KeyConnect admin site"
-                f' {origin} on {when}.\n\nThis happens after a lost phone or laptop, through "Forgot password?".'
+                f" {origin} on {when}.\n\nThis happens after a lost phone or laptop."
                 f" If {name} did not expect it, suspend {name} in KeyConnect (People) and check the audit log."
             )
             for to in others:

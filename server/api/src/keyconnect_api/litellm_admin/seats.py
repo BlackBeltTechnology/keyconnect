@@ -67,7 +67,11 @@ async def sync_seats(session: AsyncSession, ll: LiteLLM) -> list[str]:
             continue
         if len(live) >= MAX_SEATS:
             break  # a removal is still pending; seat on the next sync
-        await ll.new_user(session, uid, {"user_role": "proxy_admin", "user_email": u.email, "auto_create_key": False})
+        await ll.new_user(
+            session,
+            uid,
+            {"user_role": "proxy_admin", "user_email": u.email if u.email_verified else None, "auto_create_key": False},
+        )
         live.add(uid)
         u.litellm_user_id = uid
         audit.record(

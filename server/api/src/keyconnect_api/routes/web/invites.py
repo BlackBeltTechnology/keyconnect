@@ -1,6 +1,5 @@
-"""Browser class: invitations and invite links (group-administration, web-security "Invite link routes", D4, D17).
+"""Browser class: invite links (group-administration, web-security "Invite link routes", D17).
 
-- `/api/web/invites*`: the signed-in user's invitation cards, Join and No thanks.
 - `/api/web/invite-links*` (admin side): list, create (shown once), revoke; a group admin for their home group, a
   realm admin for any group; `settings` = the realm maximum lifetime (realm admins).
 - `/api/web/invite-links/{token}` (join side): the anonymous lookup, `hold` (a signed-out visitor: the token hash is
@@ -20,7 +19,7 @@ from pydantic import BaseModel
 from ...auth import MaybeWebUser, Principal, WebUser, web_csrf
 from ...db.models import Group
 from ...errors import Code, KeyConnectError, forbidden
-from ...groupadmin import invites, join, links, tokens
+from ...groupadmin import join, links, tokens
 from ...identity import service
 from ...identity.membership import Actor
 from ...security import ratelimit, runtime
@@ -43,42 +42,9 @@ def _held_key(nonce: str) -> str:
     return f"kc:api:join:{nonce}"
 
 
-# ------------------------------------------------------------------ my invitations
-
-
-class InvitationCard(BaseModel):
-    id: uuid.UUID
-    group: dict[str, str]
-    inviter: str
-    home_group: str | None
-    expires_at: str
-
-
 class Joined(BaseModel):
     group: dict[str, str]
     membership: Literal["home", "ask_only"]
-
-
-@router.get("/api/web/invites")
-async def my_invites(who: WebUser) -> list[InvitationCard]:
-    async with runtime.get().db() as db:
-        return [InvitationCard.model_validate(i) for i in await invites.pending_for_user(db, who.user_id, await _now())]
-
-
-@router.post("/api/web/invites/{invite_id}/accept", dependencies=[Depends(web_csrf)])
-async def accept_invite(invite_id: uuid.UUID, who: WebUser) -> Joined:
-    rt = runtime.get()
-    await ratelimit.hit(rt, "joinuser", who.user_id)
-    return Joined.model_validate(
-        await join.accept_invite(service.membership(), rt.db, who.user_id, invite_id, await _now())
-    )
-
-
-@router.post("/api/web/invites/{invite_id}/decline", status_code=204, dependencies=[Depends(web_csrf)])
-async def decline_invite(invite_id: uuid.UUID, who: WebUser) -> None:
-    async with runtime.get().db() as db:
-        await invites.decline(db, who.user_id, invite_id, await _now())
-        await db.commit()
 
 
 # ------------------------------------------------------------------ invite links: admin side
@@ -98,6 +64,7 @@ class LinkOut(BaseModel):
     max_uses: int | None
     uses: int
     status: Literal["live", "revoked", "expired", "used_up"]
+    used_by: str | None  # who used a one-person link
 
 
 class Links(BaseModel):
@@ -216,11 +183,10 @@ async def revoke_link(link_id: uuid.UUID, who: WebUser) -> None:
 
 class JoinInfo(BaseModel):
     group: str
-    kind: Literal["link", "personal"]
-    inviter: str  # who made the link or invite ("Ana Kovacs invited you to the platform group")
+    inviter: str  # who made the link ("Ana Kovacs invited you to the platform group")
     signed_in: bool
     already_member: bool | None = None
-    email_matches: bool | None = None  # personal links only
+    has_home: bool | None = None  # False: new here, joins right after signing up
 
 
 class Held(BaseModel):
@@ -232,10 +198,10 @@ async def _info(request: Request, who: Principal | None, h: str) -> JoinInfo:
     rt = runtime.get()
     await ratelimit.hit(rt, "join", ratelimit.client_ip(request))
     async with rt.db() as db:
-        t = await join.target(db, h, await _now())
-        if t is None:
+        link = await links.find(db, h, await _now())
+        if link is None:
             raise links.invalid()
-        return JoinInfo.model_validate(await join.describe(db, t, who.user_id if who else None))
+        return JoinInfo.model_validate(await join.describe(db, link, who.user_id if who else None))
 
 
 async def _held_hash(request: Request) -> str:
@@ -250,7 +216,7 @@ async def _accept(request: Request, who: Principal, h: str) -> Joined:
     rt = runtime.get()
     await ratelimit.hit(rt, "join", ratelimit.client_ip(request))
     await ratelimit.hit(rt, "joinuser", who.user_id)
-    return Joined.model_validate(await join.accept_token(service.membership(), rt.db, who.user_id, h, await _now()))
+    return Joined.model_validate(await join.accept(service.membership(), rt.db, who.user_id, h, await _now()))
 
 
 @router.get("/api/web/invite-links/held")
@@ -269,7 +235,7 @@ async def held_accept(request: Request, response: Response, who: WebUser) -> Joi
 
 @router.get("/api/web/invite-links/{token}")
 async def link_info(request: Request, token: str, who: MaybeWebUser) -> JoinInfo:
-    """Anonymous lookup of a join link (invite link or personal link): the group name, or the generic 404."""
+    """Anonymous lookup of an invite link: the group name, or the generic 404."""
     return await _info(request, who, tokens.token_hash(token))
 
 

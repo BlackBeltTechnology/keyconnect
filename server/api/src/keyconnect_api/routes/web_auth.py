@@ -238,6 +238,8 @@ async def callback(request: Request, state: str, code: str | None = None, error:
     claims = done.claims
     # D3: the user record is created or updated from `sub`, the verified email and the name; the first admin (D4).
     # No group needed to sign in: the web client then shows "You need an invite" or "Your access is suspended".
+    async with rt.db() as db:
+        known = await db.get(User, str(claims["sub"])) is not None
     await identity_service.membership().signed_in(
         str(claims["sub"]),
         email=claims.get("email"),
@@ -249,6 +251,9 @@ async def callback(request: Request, state: str, code: str | None = None, error:
     if (
         done.txn.get("step") != "passkey"
         and request.headers.get("sec-fetch-mode") == "navigate"  # only a browser can register a passkey
+        # someone new just signed up: Keycloak records no sign-in level for that, so the offer would ask for the
+        # password they just chose; it waits for their next sign-in
+        and known
         and time.time() - float(claims.get("auth_time") or 0) <= PASSKEY_OFFER_WINDOW_S
         # signed in during this login (auth_time in whole seconds), not silently through an earlier session
         and float(claims.get("auth_time") or 0) >= float(done.txn.get("wall") or 0) - 1

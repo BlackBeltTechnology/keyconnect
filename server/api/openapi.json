@@ -548,20 +548,6 @@
         "title": "AskCreate",
         "type": "object"
       },
-      "AskOnlyInvite": {
-        "properties": {
-          "invite_id": {
-            "format": "uuid",
-            "title": "Invite Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "invite_id"
-        ],
-        "title": "AskOnlyInvite",
-        "type": "object"
-      },
       "AskOut": {
         "properties": {
           "account_id": {
@@ -1433,52 +1419,6 @@
         "title": "Downloads",
         "type": "object"
       },
-      "EmailBody": {
-        "additionalProperties": false,
-        "properties": {
-          "email": {
-            "maxLength": 320,
-            "minLength": 3,
-            "title": "Email",
-            "type": "string"
-          },
-          "group_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Group Id"
-          }
-        },
-        "required": [
-          "email"
-        ],
-        "title": "EmailBody",
-        "type": "object"
-      },
-      "EmailInvite": {
-        "properties": {
-          "invite_id": {
-            "format": "uuid",
-            "title": "Invite Id",
-            "type": "string"
-          },
-          "join_url": {
-            "title": "Join Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "invite_id",
-          "join_url"
-        ],
-        "title": "EmailInvite",
-        "type": "object"
-      },
       "ErrorDetail": {
         "properties": {
           "code": {
@@ -1557,6 +1497,31 @@
           "resync"
         ],
         "title": "EventPage",
+        "type": "object"
+      },
+      "Filters": {
+        "description": "Choices of the Models and People filters for a scope and range.",
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models",
+          "people"
+        ],
+        "title": "Filters",
         "type": "object"
       },
       "GiftGiven": {
@@ -2332,6 +2297,24 @@
         "title": "HomeBody",
         "type": "object"
       },
+      "HourRequests": {
+        "properties": {
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "t": {
+            "title": "T",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "requests"
+        ],
+        "title": "HourRequests",
+        "type": "object"
+      },
       "Impact": {
         "properties": {
           "accounts": {
@@ -2499,127 +2482,6 @@
         "title": "Installer",
         "type": "object"
       },
-      "InvitationCard": {
-        "properties": {
-          "expires_at": {
-            "title": "Expires At",
-            "type": "string"
-          },
-          "group": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Group",
-            "type": "object"
-          },
-          "home_group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Home Group"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "inviter": {
-            "title": "Inviter",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "group",
-          "inviter",
-          "home_group",
-          "expires_at"
-        ],
-        "title": "InvitationCard",
-        "type": "object"
-      },
-      "InviteOut": {
-        "properties": {
-          "expires_at": {
-            "title": "Expires At",
-            "type": "string"
-          },
-          "home_group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Home Group"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "invite_again_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Invite Again At"
-          },
-          "kind": {
-            "enum": [
-              "ask_only",
-              "email"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "made_by": {
-            "$ref": "#/components/schemas/MadeBy"
-          },
-          "person": {
-            "title": "Person",
-            "type": "string"
-          },
-          "sent_at": {
-            "title": "Sent At",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "pending",
-              "declined",
-              "expired",
-              "withdrawn"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "person",
-          "home_group",
-          "status",
-          "sent_at",
-          "expires_at",
-          "invite_again_at",
-          "made_by"
-        ],
-        "title": "InviteOut",
-        "type": "object"
-      },
       "JoinInfo": {
         "properties": {
           "already_member": {
@@ -2633,7 +2495,11 @@
             ],
             "title": "Already Member"
           },
-          "email_matches": {
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "has_home": {
             "anyOf": [
               {
                 "type": "boolean"
@@ -2642,22 +2508,10 @@
                 "type": "null"
               }
             ],
-            "title": "Email Matches"
-          },
-          "group": {
-            "title": "Group",
-            "type": "string"
+            "title": "Has Home"
           },
           "inviter": {
             "title": "Inviter",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "link",
-              "personal"
-            ],
-            "title": "Kind",
             "type": "string"
           },
           "signed_in": {
@@ -2667,7 +2521,6 @@
         },
         "required": [
           "group",
-          "kind",
           "inviter",
           "signed_in"
         ],
@@ -2925,6 +2778,17 @@
             "title": "Status",
             "type": "string"
           },
+          "used_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used By"
+          },
           "uses": {
             "title": "Uses",
             "type": "integer"
@@ -2937,7 +2801,8 @@
           "expires_at",
           "max_uses",
           "uses",
-          "status"
+          "status",
+          "used_by"
         ],
         "title": "LinkOut",
         "type": "object"
@@ -3260,61 +3125,6 @@
         "title": "LogoutResult",
         "type": "object"
       },
-      "Lookup": {
-        "properties": {
-          "email": {
-            "title": "Email",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "new",
-              "existing"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "person": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LookupPerson"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "kind",
-          "email"
-        ],
-        "title": "Lookup",
-        "type": "object"
-      },
-      "LookupPerson": {
-        "properties": {
-          "home_group": {
-            "title": "Home Group",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "user_id": {
-            "title": "User Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "user_id",
-          "name",
-          "home_group"
-        ],
-        "title": "LookupPerson",
-        "type": "object"
-      },
       "MadeBy": {
         "properties": {
           "former": {
@@ -3477,6 +3287,10 @@
             ],
             "title": "Email"
           },
+          "email_verified": {
+            "title": "Email Verified",
+            "type": "boolean"
+          },
           "home_group": {
             "anyOf": [
               {
@@ -3533,6 +3347,7 @@
           "user_id",
           "name",
           "email",
+          "email_verified",
           "kind",
           "home_group",
           "role",
@@ -3544,13 +3359,6 @@
       },
       "Members": {
         "properties": {
-          "invites": {
-            "items": {
-              "$ref": "#/components/schemas/InviteOut"
-            },
-            "title": "Invites",
-            "type": "array"
-          },
           "members": {
             "items": {
               "$ref": "#/components/schemas/Member"
@@ -3560,8 +3368,7 @@
           }
         },
         "required": [
-          "members",
-          "invites"
+          "members"
         ],
         "title": "Members",
         "type": "object"
@@ -3909,6 +3716,49 @@
           "room"
         ],
         "title": "ModelPerf",
+        "type": "object"
+      },
+      "ModelUsage": {
+        "properties": {
+          "cache_read": {
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "number"
+          },
+          "estimate": {
+            "title": "Estimate",
+            "type": "boolean"
+          },
+          "input": {
+            "title": "Input",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output": {
+            "title": "Output",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "input",
+          "output",
+          "cache_read",
+          "cost",
+          "model",
+          "estimate"
+        ],
+        "title": "ModelUsage",
         "type": "object"
       },
       "NewGroup": {
@@ -4481,6 +4331,19 @@
       },
       "Performance": {
         "properties": {
+          "by_model": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "items": {
+                  "$ref": "#/components/schemas/Point"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            "title": "By Model",
+            "type": "object"
+          },
           "latency_over_time": {
             "items": {
               "$ref": "#/components/schemas/PctPoint"
@@ -4570,6 +4433,7 @@
           "output_speed_p50_tps",
           "latency_over_time",
           "ttft_over_time",
+          "by_model",
           "models"
         ],
         "title": "Performance",
@@ -5827,6 +5691,140 @@
           "url"
         ],
         "title": "UpdatePlatform",
+        "type": "object"
+      },
+      "Usage": {
+        "description": "Everything on the Usage page, for the chosen models only (`models` lists every model of the range).",
+        "properties": {
+          "hours": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HourRequests"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/UsageSums"
+          },
+          "series": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/UsagePoint"
+              },
+              "type": "array"
+            },
+            "title": "Series",
+            "type": "object"
+          },
+          "sources": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/UsageSums"
+            },
+            "title": "Sources",
+            "type": "object"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageSums"
+          }
+        },
+        "required": [
+          "meta",
+          "totals",
+          "previous",
+          "series",
+          "sources",
+          "hours",
+          "models"
+        ],
+        "title": "Usage",
+        "type": "object"
+      },
+      "UsagePoint": {
+        "properties": {
+          "cache_read": {
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "number"
+          },
+          "input": {
+            "title": "Input",
+            "type": "integer"
+          },
+          "output": {
+            "title": "Output",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "t": {
+            "title": "T",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requests",
+          "input",
+          "output",
+          "cache_read",
+          "cost",
+          "t"
+        ],
+        "title": "UsagePoint",
+        "type": "object"
+      },
+      "UsageSums": {
+        "properties": {
+          "cache_read": {
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "number"
+          },
+          "input": {
+            "title": "Input",
+            "type": "integer"
+          },
+          "output": {
+            "title": "Output",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "input",
+          "output",
+          "cache_read",
+          "cost"
+        ],
+        "title": "UsageSums",
         "type": "object"
       },
       "UserCode": {
@@ -8616,120 +8614,6 @@
         ]
       }
     },
-    "/api/web/group/invites": {
-      "post": {
-        "description": "Ask-only invite of an existing user (exact email); they join only after they accept.",
-        "operationId": "invite_api_web_group_invites_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EmailBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AskOnlyInvite"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* refusal"
-          },
-          "5XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* error"
-          }
-        },
-        "summary": "Invite",
-        "tags": [
-          "web"
-        ]
-      }
-    },
-    "/api/web/group/invites/{invite_id}": {
-      "delete": {
-        "operationId": "withdraw_api_web_group_invites__invite_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "invite_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Invite Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "group_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Group Id"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* refusal"
-          },
-          "5XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* error"
-          }
-        },
-        "summary": "Withdraw",
-        "tags": [
-          "web"
-        ]
-      }
-    },
     "/api/web/group/logins": {
       "post": {
         "operationId": "start_login_api_web_group_logins_post",
@@ -8914,58 +8798,6 @@
         ]
       }
     },
-    "/api/web/group/lookup": {
-      "post": {
-        "description": "\"Add person\" step 1: new person (personal join link) or existing user (ask-only invite). Audited (D5).",
-        "operationId": "lookup_api_web_group_lookup_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EmailBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Lookup"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* refusal"
-          },
-          "5XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* error"
-          }
-        },
-        "summary": "Lookup",
-        "tags": [
-          "web"
-        ]
-      }
-    },
     "/api/web/group/members": {
       "get": {
         "operationId": "members_api_web_group_members_get",
@@ -9133,58 +8965,6 @@
           }
         },
         "summary": "Change Home",
-        "tags": [
-          "web"
-        ]
-      }
-    },
-    "/api/web/group/people": {
-      "post": {
-        "description": "Invite bound to an email (D5): the personal join link is returned once; KeyConnect sends no email.",
-        "operationId": "add_person_api_web_group_people_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EmailBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EmailInvite"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* refusal"
-          },
-          "5XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* error"
-          }
-        },
-        "summary": "Add Person",
         "tags": [
           "web"
         ]
@@ -9773,7 +9553,7 @@
     },
     "/api/web/invite-links/{token}": {
       "get": {
-        "description": "Anonymous lookup of a join link (invite link or personal link): the group name, or the generic 404.",
+        "description": "Anonymous lookup of an invite link: the group name, or the generic 404.",
         "operationId": "link_info_api_web_invite_links__token__get",
         "parameters": [
           {
@@ -9924,150 +9704,6 @@
           }
         },
         "summary": "Hold",
-        "tags": [
-          "web"
-        ]
-      }
-    },
-    "/api/web/invites": {
-      "get": {
-        "operationId": "my_invites_api_web_invites_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/InvitationCard"
-                  },
-                  "title": "Response My Invites Api Web Invites Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* refusal"
-          },
-          "5XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* error"
-          }
-        },
-        "summary": "My Invites",
-        "tags": [
-          "web"
-        ]
-      }
-    },
-    "/api/web/invites/{invite_id}/accept": {
-      "post": {
-        "operationId": "accept_invite_api_web_invites__invite_id__accept_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "invite_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Invite Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Joined"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* refusal"
-          },
-          "5XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* error"
-          }
-        },
-        "summary": "Accept Invite",
-        "tags": [
-          "web"
-        ]
-      }
-    },
-    "/api/web/invites/{invite_id}/decline": {
-      "post": {
-        "operationId": "decline_invite_api_web_invites__invite_id__decline_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "invite_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Invite Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "4XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* refusal"
-          },
-          "5XX": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "keyconnect_* error"
-          }
-        },
-        "summary": "Decline Invite",
         "tags": [
           "web"
         ]
@@ -10254,6 +9890,38 @@
               ],
               "title": "Group Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "models",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Models"
+            }
+          },
+          {
+            "in": "query",
+            "name": "people",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "People"
+            }
           }
         ],
         "responses": {
@@ -10333,6 +10001,38 @@
               ],
               "title": "Group Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "models",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Models"
+            }
+          },
+          {
+            "in": "query",
+            "name": "people",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "People"
+            }
           }
         ],
         "responses": {
@@ -10368,6 +10068,85 @@
           }
         },
         "summary": "Cost",
+        "tags": [
+          "kpi"
+        ]
+      }
+    },
+    "/api/web/kpi/filters": {
+      "get": {
+        "operationId": "filters_api_web_kpi_filters_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "me",
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "24h",
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Filters"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Filters",
         "tags": [
           "kpi"
         ]
@@ -10454,6 +10233,38 @@
               ],
               "title": "Group Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "models",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Models"
+            }
+          },
+          {
+            "in": "query",
+            "name": "people",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "People"
+            }
           }
         ],
         "responses": {
@@ -10534,6 +10345,38 @@
               ],
               "title": "Group Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "models",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Models"
+            }
+          },
+          {
+            "in": "query",
+            "name": "people",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "People"
+            }
           }
         ],
         "responses": {
@@ -10612,6 +10455,38 @@
                 }
               ],
               "title": "Group Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "models",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Models"
+            }
+          },
+          {
+            "in": "query",
+            "name": "people",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "People"
             }
           }
         ],
@@ -10692,6 +10567,38 @@
               ],
               "title": "Group Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "models",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Models"
+            }
+          },
+          {
+            "in": "query",
+            "name": "people",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "People"
+            }
           }
         ],
         "responses": {
@@ -10727,6 +10634,117 @@
           }
         },
         "summary": "Reliability",
+        "tags": [
+          "kpi"
+        ]
+      }
+    },
+    "/api/web/kpi/usage": {
+      "get": {
+        "operationId": "usage_api_web_kpi_usage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "me",
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "24h",
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "models",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Models"
+            }
+          },
+          {
+            "in": "query",
+            "name": "people",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "People"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Usage",
         "tags": [
           "kpi"
         ]
@@ -13437,6 +13455,61 @@
           }
         },
         "summary": "Pause Accounts",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/people/{user_id}/remove-passkeys": {
+      "post": {
+        "description": "Scenario \"Lost device\": every passkey and authenticator app goes, every browser and desktop app is signed out;\nnever for a realm admin. Safe to repeat after a 503.",
+        "operationId": "remove_passkeys_kc_plugin_api_people__user_id__remove_passkeys_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Remove Passkeys Kc Plugin Api People  User Id  Remove Passkeys Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Remove Passkeys",
         "tags": [
           "plugin"
         ]

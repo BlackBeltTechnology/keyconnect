@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from keyconnect_plugin.events import AppEventType, Channel, publish_payload
+from keyconnect_plugin.ledger import client as ledger_client
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -185,7 +186,9 @@ class MembershipService:
             async with self.sessions() as session:
                 await self.sync.mirror_user(session, t.user_id, t.old_group)
             if t.group_changed or t.old_enabled != t.new_enabled or t.old_admin != t.new_admin:
-                await self.sync.redis.publish(Channel.SESSIONS, publish_payload(user_id=t.user_id, reason="membership"))
+                await ledger_client.publish(
+                    self.sync.redis, Channel.SESSIONS, publish_payload(user_id=t.user_id, reason="membership")
+                )
                 await api_keys.bust(self.sync.redis, user_id=t.user_id)
         except Exception as e:  # redis-kc down: rehydrated at start, rewritten by reconcile
             log.error("redis-kc mirror of %s failed after commit: %s", t.user_id, e)
@@ -273,9 +276,9 @@ class MembershipService:
     async def join(
         self, actor: Actor, user_id: str, group_id: str, claim: Claim | None = None, note: dict[str, Any] | None = None
     ) -> store.Transition:
-        """Accept an invite or invite link (group-administration D4, D17): the group becomes the home group when the
-        user has none, else an ask-only membership. `claim` (the invite's status or the link's use count, one atomic
-        UPDATE that raises when the invite is gone) runs in the same transaction, after the membership checks, so a
+        """Accept an invite link (group-administration D17): the group becomes the home group when the
+        user has none, else an ask-only membership. `claim` (the link's use count, one atomic
+        UPDATE that raises when the link is gone) runs in the same transaction, after the membership checks, so a
         member never uses a slot. Suspended: refused, nothing changes."""
 
         async def mutate(session: AsyncSession, u: User) -> None:
@@ -511,7 +514,16 @@ class MembershipService:
             await self._live_group(session, home)
             if await session.get(User, user_id) is not None:
                 raise _conflict("Someone with this email is already in KeyConnect.")
-            session.add(User(id=user_id, username=email, email=email, display_name=name, synced_at=store.now()))
+            session.add(
+                User(
+                    id=user_id,
+                    username=email,
+                    email=email,
+                    email_verified=True,
+                    display_name=name,
+                    synced_at=store.now(),
+                )
+            )
             await session.flush()
             before = store.State()
             session.add(Membership(user_id=user_id, group_id=home, kind="home"))
@@ -545,10 +557,12 @@ class MembershipService:
         username: str | None,
         first_admin_email: str | None = None,
     ) -> store.Transition | None:
-        """OIDC callback (D3): upsert the user from `sub`; the email only when verified. Then the first admin (D4):
+        """OIDC callback (D3): upsert the user from `sub`; the email with whether Keycloak
+        verified it (a sign-up is not). Then the first admin (D4):
         while no active realm admin exists, a verified email equal (case-insensitive) to the setting gets
         `keyconnect-admin` (and is restored if suspended), audited with source "configuration"."""
-        verified = (email or "").strip() if email_verified else ""
+        address = (email or "").strip()
+        verified = address if email_verified else ""
         async with self.sessions() as session:
             u = await session.get(User, user_id)
             if u is None:
@@ -559,7 +573,7 @@ class MembershipService:
             if name:
                 u.display_name = name
             if email is not None:  # no email claim (scope not granted): the stored one stays
-                u.email = verified or None
+                u.email, u.email_verified = address or None, bool(verified)
             u.synced_at = store.now()
             await session.commit()
         if not (verified and first_admin_email and verified.lower() == first_admin_email.strip().lower()):

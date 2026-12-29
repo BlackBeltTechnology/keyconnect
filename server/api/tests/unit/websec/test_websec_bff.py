@@ -494,10 +494,14 @@ async def test_first_sign_in_creates_the_user_without_a_group(ws, client, keyclo
     )
 
 
-async def test_unverified_email_is_not_stored(ws, client, keycloak, db):
+async def test_unverified_email_is_shown_but_marked(ws, client, keycloak, db):
     await ws.add_user(db, "u-eve")
     sid = await _sign_in_with(ws, client, keycloak, "u-eve", email="eve@example.com", email_verified=False)
-    assert (await client.get("/api/web/me", headers=ws.web(sid))).json()["email"] is None
+    assert (await client.get("/api/web/me", headers=ws.web(sid))).json()["email"] == "eve@example.com"
+    async with db() as s:
+        from keyconnect_api.db.models import User
+
+        assert (await s.get(User, "u-eve")).email_verified is False
 
 
 async def test_email_changed_in_keycloak_keeps_the_user(ws, client, keycloak, db):
@@ -591,6 +595,15 @@ async def test_sso_sign_in_and_scripted_clients_get_no_passkey_offer(ws, client,
     assert sso.status_code == 302 and sso.headers["location"] == "/metrics"
     assert ws.cookie_of(sso, sessions.SESSION_COOKIE)
     assert await ws.sign_in(client, keycloak)  # no Sec-Fetch-Mode: signed in at once
+
+
+async def test_no_passkey_offer_right_after_a_sign_up(ws, client, keycloak, db):
+    """Keycloak records no sign-in level for a registration, so the offer would ask a new person (first sign-in, no
+    record yet) for the password they just chose."""
+    start = await client.get("/api/web/auth/login", params={"return_to": "/join", "create": "1"})
+    done = await _callback(client, keycloak, ws, start)
+    assert done.status_code == 302 and done.headers["location"] == "/join"
+    assert ws.cookie_of(done, sessions.SESSION_COOKIE)
 
 
 async def test_silent_sign_in_right_after_another_sign_in_gets_no_passkey_offer(ws, client, keycloak, db):

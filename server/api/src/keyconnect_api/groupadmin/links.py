@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
@@ -102,10 +102,13 @@ async def _admins_of(session: AsyncSession, group_id: str) -> set[str]:
 
 
 async def list_links(session: AsyncSession, group_id: str, now: datetime) -> list[dict[str, Any]]:
-    """A group's links, newest first, with creator ("former" when they lost the right), expiry, uses, status."""
+    """A group's links, newest first, with creator ("former" when they lost the right), expiry, uses, status and
+    who used a one-person link."""
+    joined = User.__table__.alias("joined")
     q = (
-        select(InviteLink, User.display_name)
+        select(InviteLink, User.display_name, joined.c.display_name)
         .join(User, User.id == InviteLink.created_by, isouter=True)
+        .join(joined, joined.c.id == InviteLink.used_by, isouter=True)
         .where(InviteLink.group_id == group_id)
         .order_by(InviteLink.created_at.desc())
     )
@@ -119,8 +122,9 @@ async def list_links(session: AsyncSession, group_id: str, now: datetime) -> lis
             "max_uses": link.max_uses,
             "uses": link.uses,
             "status": status_of(link, now),
+            "used_by": used_by,
         }
-        for link, name in (await session.execute(q)).all()
+        for link, name, used_by in (await session.execute(q)).all()
     ]
 
 
@@ -230,7 +234,7 @@ async def find(session: AsyncSession, h: str, now: datetime) -> Found | None:
     return Found(row[0].id, row[0].group_id, row[1], row[0].created_by)
 
 
-def claim(link_id: uuid.UUID, now: datetime):  # type: ignore[no-untyped-def]
+def claim(link_id: uuid.UUID, user_id: str, now: datetime):  # type: ignore[no-untyped-def]
     """The accept's use check (D17): one statement in the membership transaction; raises `invalid()` when the link
     was revoked, expired or used up in between (two accepts on the last slot: one wins)."""
 
@@ -243,7 +247,7 @@ def claim(link_id: uuid.UUID, now: datetime):  # type: ignore[no-untyped-def]
                 InviteLink.expires_at > now,
                 (InviteLink.max_uses.is_(None)) | (InviteLink.uses < InviteLink.max_uses),
             )
-            .values(uses=InviteLink.uses + 1)
+            .values(uses=InviteLink.uses + 1, used_by=case((InviteLink.max_uses == 1, user_id)))
             .returning(InviteLink.id)
         )
         if (await session.execute(q)).first() is None:

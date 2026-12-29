@@ -53,6 +53,7 @@ async def members(session: AsyncSession, group_id: str) -> list[dict[str, Any]]:
                 "user_id": u.id,
                 "name": u.display_name,
                 "email": u.email if kind == store.HOME else None,
+                "email_verified": u.email_verified,
                 "kind": "home" if kind == store.HOME else "ask_only",
                 "home_group": names.get(home) if home else None,
                 "role": role,
@@ -123,10 +124,6 @@ def order_words(order: list[dict[str, Any]] | None, people: dict[str, str]) -> s
 # ------------------------------------------------------------------ audit in words
 
 ACTIONS = {
-    "invite.create": "Invite sent",
-    "invite.email": "Email invite sent",
-    "invite.withdraw": "Invite withdrawn",
-    "invite.decline": "Invite declined",
     "membership.join": "Joined",
     "membership.ask_only.add": "Ask-only member added",
     "membership.ask_only.remove": "Ask-only member removed",
@@ -202,7 +199,7 @@ async def audit(
             lk = linkrows[str(lid)]
             link = {"made_by": people.get(lk.created_by, ""), "created_at": lk.created_at.isoformat()}
         if r.action == "membership.join":
-            words = "Joined through invite link" if link else "Invite accepted"
+            words = "Joined through invite link"
             b, a = "", ""
         if r.action in ("group.spare_order", "group.rules") and ("spareOrder" in before or "spareOrder" in after):
             b, a = order_words(before.get("spareOrder"), people), order_words(after.get("spareOrder"), people)
@@ -216,9 +213,6 @@ async def audit(
             a = f"up to {uses} {'person' if uses == 1 else 'people'}" if uses else "no limit on people"
         elif r.action == "membership.join":
             pass
-        elif r.action in ("invite.create", "invite.email"):
-            subject = after.get("person") or after.get("email") or ""
-            b, a = "", "ask-only, pending" if r.action == "invite.create" else "joins as home group, pending"
         elif refused:
             b, a = "", "Refused"
         else:

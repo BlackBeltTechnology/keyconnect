@@ -34,7 +34,7 @@ from ..common import StrictBody
 from .groups import SOURCE
 
 router = APIRouter()
-SHORT_NAMES = "plugin.short_names"
+SHORT_NAMES = route_settings.SHORT_NAMES
 LIVE = ("active", "refresh_failing")
 MAKERS = {
     "anthropic": "Anthropic",

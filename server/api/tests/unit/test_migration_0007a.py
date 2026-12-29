@@ -1,7 +1,7 @@
-"""0007a (group-admins-and-admin-plugin D4, D17): `group_invites` and `invite_links`, expand only.
+"""0007a (group-admins-and-admin-plugin D4, D17): `invite_links`, expand only.
 
-Up and down on an empty and on a populated 0006 database; the populated rows survive both ways. Constraints: an
-invite names a user or an email, one pending invite per person and group, token hashes are unique.
+Up and down on an empty and on a populated 0006 database; the populated rows survive both ways. Token
+hashes are unique. 0022e: emails stored so far count as confirmed; `group_invites` of unreleased builds goes.
 """
 
 import pytest
@@ -41,46 +41,28 @@ def test_0007a_up_and_down(url, populated):
     command.upgrade(migrate.config(url), "0006")
     if populated:
         _seed(engine)
-    assert not {"group_invites", "invite_links"} & _tables(engine)
+    assert not {"invite_links"} & _tables(engine)
     migrate.upgrade_head(url)
-    assert {"group_invites", "invite_links"} <= _tables(engine)
+    assert {"invite_links"} <= _tables(engine)
     if populated:
-        _ex(
-            engine,
-            "insert into group_invites (id, group_id, invitee_user_id, inviter_id, status, expires_at)"
-            " values (gen_random_uuid(), 'g-design', 'u-ana', 'u-kenji', 'pending', now() + interval '7 days')",
-        )
         _ex(
             engine,
             "insert into invite_links (id, group_id, token_hash, created_by, expires_at, max_uses)"
             " values (gen_random_uuid(), 'g-design', repeat('a', 64), 'u-kenji', now() + interval '7 days', 10)",
         )
     command.downgrade(migrate.config(url), "0006")
-    assert not {"group_invites", "invite_links"} & _tables(engine)
+    assert not {"invite_links"} & _tables(engine)
     if populated:
         assert _ex(engine, "select count(*) from memberships").scalar() == 1
     migrate.upgrade_head(url)  # and up again
-    assert {"group_invites", "invite_links"} <= _tables(engine)
+    assert {"invite_links"} <= _tables(engine)
     engine.dispose()
 
 
-def test_invite_constraints(url):
+def test_invite_link_tokens_are_unique(url):
     migrate.upgrade_head(url)
     engine = sa.create_engine(sync_url(url))
     _seed(engine)
-    ins = (
-        "insert into group_invites (id, group_id, invitee_user_id, invitee_email, inviter_id, status, expires_at)"
-        " values (gen_random_uuid(), 'g-design', :u, :e, 'u-kenji', :s, now() + interval '7 days')"
-    )
-    with pytest.raises(sa.exc.IntegrityError):  # neither a user nor an email
-        _ex(engine, ins, u=None, e=None, s="pending")
-    _ex(engine, ins, u="u-ana", e=None, s="pending")
-    with pytest.raises(sa.exc.IntegrityError):  # a second pending invite for the same person and group
-        _ex(engine, ins, u="u-ana", e=None, s="pending")
-    _ex(engine, ins, u="u-ana", e=None, s="declined")  # answered ones do not count
-    _ex(engine, ins, u=None, e="lea@example.com", s="pending")
-    with pytest.raises(sa.exc.IntegrityError):
-        _ex(engine, ins, u=None, e="LEA@example.com", s="pending")
     link = (
         "insert into invite_links (id, group_id, token_hash, created_by, expires_at)"
         " values (gen_random_uuid(), 'g-design', repeat('b', 64), 'u-kenji', now())"
@@ -88,4 +70,20 @@ def test_invite_constraints(url):
     _ex(engine, link)
     with pytest.raises(sa.exc.IntegrityError):
         _ex(engine, link)
+    engine.dispose()
+
+
+def test_0022e_marks_known_emails_and_drops_unreleased_invites(url):
+    engine = sa.create_engine(sync_url(url))
+    command.upgrade(migrate.config(url), "0021e")
+    _seed(engine)
+    _ex(engine, "create table group_invites (id int)")
+    migrate.upgrade_head(url)
+    assert "group_invites" not in _tables(engine)
+    assert _ex(engine, "select bool_and(email_verified) from users").scalar() is True
+    new = "insert into users (id, username, email, display_name, notification_prefs) values "
+    _ex(engine, new + "('u-lea', 'lea', 'lea@example.com', 'Lea', '{}')")
+    assert _ex(engine, "select email_verified from users where id = 'u-lea'").scalar() is False
+    command.downgrade(migrate.config(url), "0021e")  # 0021e and older read every stored email as confirmed
+    assert _ex(engine, "select email from users where id = 'u-lea'").scalar() is None
     engine.dispose()

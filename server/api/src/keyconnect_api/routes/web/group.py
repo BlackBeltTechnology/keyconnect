@@ -2,13 +2,12 @@
 
 Scope first, from KeyConnect's records on every call (`auth.resolve`): the caller's `keyconnect-group-admin` role of
 their home group. No home group: 403 "You need an invite..."; a member, or a request naming another group
-(`group_id` in the query or body): 403, written to the audit as refused. Then the rate limit (`ga_invite`: new users
-and invites; `ga_write`: other writes), then the change as a membership-service call or one audited row change.
+(`group_id` in the query or body): 403, written to the audit as refused. Then the rate limit
+(`ga_write`), then the change as a membership-service call or one audited row change.
 Source "web (group admin)". Never a Keycloak call.
 """
 
 import logging
-import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -17,9 +16,9 @@ from pydantic import BaseModel, Field
 
 from ... import audit
 from ...auth import Principal, WebUser, web_csrf
-from ...db.models import Group, GroupInvite, Membership
+from ...db.models import Group, Membership
 from ...errors import Code, KeyConnectError, forbidden
-from ...groupadmin import invites, links, views
+from ...groupadmin import links, views
 from ...identity import rules as sharing_rules
 from ...identity import service
 from ...identity.membership import Actor, rules_token
@@ -102,15 +101,11 @@ class SettingsUpdate(StrictBody):
     group_id: str | None = None
 
 
-class EmailBody(StrictBody):
-    email: str = Field(min_length=3, max_length=320)
-    group_id: str | None = None
-
-
 class Member(BaseModel):
     user_id: str
     name: str
     email: str | None
+    email_verified: bool
     kind: Literal["home", "ask_only"]
     home_group: str | None
     role: Literal["realm_admin", "group_admin", "member"]
@@ -118,48 +113,8 @@ class Member(BaseModel):
     last_active_at: str | None
 
 
-class MadeBy(BaseModel):
-    user_id: str
-    name: str
-    former: bool  # "Made by a former group admin"
-
-
-class InviteOut(BaseModel):
-    id: uuid.UUID
-    kind: Literal["ask_only", "email"]
-    person: str
-    home_group: str | None
-    status: Literal["pending", "declined", "expired", "withdrawn"]
-    sent_at: str
-    expires_at: str
-    invite_again_at: str | None
-    made_by: MadeBy
-
-
 class Members(BaseModel):
     members: list[Member]
-    invites: list[InviteOut]
-
-
-class LookupPerson(BaseModel):
-    user_id: str
-    name: str
-    home_group: str
-
-
-class Lookup(BaseModel):
-    kind: Literal["new", "existing"]
-    email: str
-    person: LookupPerson | None = None
-
-
-class EmailInvite(BaseModel):
-    invite_id: uuid.UUID
-    join_url: str  # shown once to the group admin, who passes it on; never stored readable
-
-
-class AskOnlyInvite(BaseModel):
-    invite_id: uuid.UUID
 
 
 class PreviewBody(StrictBody):
@@ -243,68 +198,14 @@ async def preview(body: PreviewBody, who: WebUser) -> dict[str, Any]:
         )
 
 
-# ------------------------------------------------------------------ members and invites
+# ------------------------------------------------------------------ members
 
 
 @router.get("/api/web/group/members")
 async def members(who: WebUser, group_id: str | None = None) -> Members:
     gid = await scope(who, "group.read", group_id)
     async with runtime.get().db() as db:
-        return Members(
-            members=[Member.model_validate(m) for m in await views.members(db, gid)],
-            invites=[InviteOut.model_validate(i) for i in await invites.list_for_group(db, gid, await _now())],
-        )
-
-
-@router.post("/api/web/group/lookup", dependencies=[Depends(web_csrf)])
-async def lookup(body: EmailBody, who: WebUser) -> Lookup:
-    """ "Add person" step 1: new person (personal join link) or existing user (ask-only invite). Audited (D5)."""
-    gid = await scope(who, "group.lookup", body.group_id)
-    await _limit(who, "ga_write")
-    async with runtime.get().db() as db:
-        found = await invites.lookup(db, gid, body.email, await _now())
-        audit.record(
-            db, actor=who.user_id, action="group.lookup", source=SOURCE, group_id=gid, after={"email": found["email"]}
-        )
-        await db.commit()
-    return Lookup.model_validate(found)
-
-
-@router.post("/api/web/group/people", status_code=201, dependencies=[Depends(web_csrf)])
-async def add_person(body: EmailBody, who: WebUser) -> EmailInvite:
-    """Invite bound to an email (D5): the personal join link is returned once; KeyConnect sends no email."""
-    gid = await scope(who, "invite.email", body.group_id)
-    await _limit(who, "ga_invite")
-    rt = runtime.get()
-    async with rt.db() as db:
-        inv, url = await invites.invite_email(db, _actor(who), gid, body.email, await _now(), rt.settings.origin)
-        await db.commit()
-    return EmailInvite(invite_id=inv.id, join_url=url)
-
-
-@router.post("/api/web/group/invites", status_code=201, dependencies=[Depends(web_csrf)])
-async def invite(body: EmailBody, who: WebUser) -> AskOnlyInvite:
-    """Ask-only invite of an existing user (exact email); they join only after they accept."""
-    gid = await scope(who, "invite.create", body.group_id)
-    await _limit(who, "ga_invite")
-    async with runtime.get().db() as db:
-        inv = await invites.invite_existing(db, _actor(who), gid, body.email, await _now())
-        await db.commit()
-    return AskOnlyInvite(invite_id=inv.id)
-
-
-@router.delete("/api/web/group/invites/{invite_id}", status_code=204, dependencies=[Depends(web_csrf)])
-async def withdraw(invite_id: uuid.UUID, who: WebUser, group_id: str | None = None) -> None:
-    gid = await scope(who, "invite.withdraw", group_id)
-    async with runtime.get().db() as db:
-        inv = await db.get(GroupInvite, invite_id)
-    if inv is not None and inv.group_id != gid:
-        await _refused(who, "invite.withdraw", inv.group_id, NOT_GROUP_ADMIN)
-        raise forbidden(NOT_GROUP_ADMIN)
-    await _limit(who, "ga_write")
-    async with runtime.get().db() as db:
-        await invites.withdraw(db, _actor(who), gid, invite_id, await _now())
-        await db.commit()
+        return Members(members=[Member.model_validate(m) for m in await views.members(db, gid)])
 
 
 @router.delete("/api/web/group/members/{user_id}", status_code=204, dependencies=[Depends(web_csrf)])

@@ -477,8 +477,9 @@ async def test_first_admin_from_configuration(svc, sessions, email):
 async def test_unverified_email_does_not_match(svc, sessions):
     assert await _sign_in(svc, "alice", FIRST, verified=False) is None
     r = await _resolve(sessions, "alice")
-    assert not r.is_admin
-    assert (await _get(sessions, User, "alice")).email is None
+    assert not r.is_admin  # anyone can sign up with any email: it proves nothing until confirmed
+    u = await _get(sessions, User, "alice")
+    assert (u.email, u.email_verified) == (FIRST, False)
 
 
 async def test_setting_ignored_while_an_active_admin_exists(svc, people, sessions):

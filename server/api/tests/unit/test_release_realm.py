@@ -1,5 +1,5 @@
 """The shipped realm export (release-deployment): Keycloak only authenticates (keyconnect-owns-membership 3.3): no
-KeyConnect roles, no `kc-sync`, no event listener; sign-up with verified email and SMTP from settings; `kc-sessions`
+KeyConnect roles, no `kc-sync`, no event listener; sign-up without mails; `kc-sessions`
 holds only manage-users, view-users and view-events. Password policy, brute force and passkeys as before. Both realm
 files (image import and realm-sync) are the same."""
 
@@ -27,13 +27,12 @@ def test_keycloak_only_authenticates():
     assert realm["eventsEnabled"] is True and "LOGIN_ERROR" in realm["enabledEventTypes"]
 
 
-def test_sign_up_with_verified_email_and_smtp_from_settings():
+def test_sign_up_needs_no_mail_server():
+    """group-admins-and-admin-plugin D5: no confirmation or reset mails; an invite link admits people."""
     realm = json.loads(REALM.read_text())
-    assert realm["registrationAllowed"] is True and realm["verifyEmail"] is True
+    assert realm["registrationAllowed"] is True and realm["verifyEmail"] is False
     assert realm["registrationEmailAsUsername"] is False and realm["duplicateEmailsAllowed"] is False
-    smtp = realm["smtpServer"]
-    assert smtp["host"] == "${KEYCLOAK_SMTP_HOST}" and smtp["from"] == "${KEYCLOAK_SMTP_FROM}"
-    assert smtp["port"] == "${KEYCLOAK_SMTP_PORT}" and smtp["starttls"] == "${KEYCLOAK_SMTP_STARTTLS}"
+    assert realm["resetPasswordAllowed"] is False and "smtpServer" not in realm
 
 
 def test_image_import_and_realm_sync_ship_the_same_realm():

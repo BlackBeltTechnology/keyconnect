@@ -3,7 +3,7 @@ the plugin", "Temporary passwords are guarded"; tasks 6.15, 8.7, 8.10).
 
 Membership changes are membership-service calls with source "LiteLLM plugin". "Add people" and "Set a temporary
 password" are the only Keycloak admin writes (`plugin.kc_users`, kc-sessions); both need a gate sign-in younger than
-15 minutes, are refused for realm admins (they use "Forgot password?") and email the person when mail is set up.
+15 minutes, are refused for realm admins (theirs is reset on the server) and email the person when mail is set up.
 """
 
 import importlib
@@ -28,7 +28,7 @@ from ...litellm_admin import keys as api_keys
 from ...litellm_admin.client import LiteLLMError
 from ...plugin import auth as pauth
 from ...plugin import kc_users
-from ...security import runtime
+from ...security import devices, runtime
 from ...security.oidc import KeycloakUnavailable
 from ..common import StrictBody
 from .accounts import LISTED, _commit_and_mirror, set_paused
@@ -73,6 +73,7 @@ def _person(u: User, ms: list[Membership], roles: list[str], names: dict[str, st
         "id": u.id,
         "name": u.display_name,
         "email": u.email or "",
+        "email_verified": u.email_verified,
         "home": {"id": home, "name": names.get(home, "")} if home else None,
         "ask_only": sorted(
             ({"id": m.group_id, "name": names.get(m.group_id, "")} for m in ms if m.kind == "ask_only"),
@@ -389,7 +390,9 @@ async def temporary_password(user_id: str, who: pauth.Writer) -> dict:
         if u is None:
             raise _not_found()
         if await session.get(Role, (user_id, store.ADMIN)) is not None:
-            raise KeyConnectError(403, Code.FORBIDDEN, "Admins reset their own password with Forgot password?")
+            raise KeyConnectError(
+                403, Code.FORBIDDEN, "An admin's password is reset on the server (see the deploy guide)"
+            )
     password = kc_users.temporary_password()
     try:
         await kc_users.set_temporary_password(rt, user_id, password)
@@ -408,7 +411,7 @@ async def temporary_password(user_id: str, who: pauth.Writer) -> dict:
         )
         await session.commit()
     mailed = False
-    if u.email:
+    if u.email and u.email_verified:
         mailed = await _notify_mail(
             u.email,
             "An admin set a new password for your KeyConnect account",
@@ -416,3 +419,46 @@ async def temporary_password(user_id: str, who: pauth.Writer) -> dict:
             "password at the next sign-in. If you did not expect this, tell your admin.",
         )
     return {"temporary_password": password, "mailed": mailed, "at": datetime.now(UTC).isoformat()}
+
+
+@router.post("/people/{user_id}/remove-passkeys")
+async def remove_passkeys(user_id: str, who: pauth.Writer) -> dict:
+    """Scenario "Lost device": every passkey and authenticator app goes, every browser and desktop app is signed out;
+    never for a realm admin. Safe to repeat after a 503."""
+    await _fresh(who)
+    rt = runtime.get()
+    async with rt.db() as session:
+        u = await session.get(User, user_id)
+        if u is None:
+            raise _not_found()
+        if await session.get(Role, (user_id, store.ADMIN)) is not None:
+            raise KeyConnectError(
+                403, Code.FORBIDDEN, "An admin's passkeys are removed on the server (see the deploy guide)"
+            )
+    try:
+        await kc_users.remove_second_checks(rt, user_id)
+        await kc_users.sign_out(rt, user_id)
+        await devices.end_user(rt, user_id)
+    except KeycloakUnavailable:
+        raise unavailable("The sign-in server did not answer, so not everything is removed. Try again.") from None
+    async with rt.db() as session:
+        audit.record(
+            session,
+            actor=who.user_id,
+            action="user.passkeys_removed",
+            source=SOURCE,
+            object_type="user",
+            object_id=user_id,
+            group_id=await store.home_group(session, user_id),
+            after={"signed_out": True},
+        )
+        await session.commit()
+    mailed = False
+    if u.email and u.email_verified:
+        mailed = await _notify_mail(
+            u.email,
+            "An admin removed the passkeys of your KeyConnect account",
+            "An admin removed every passkey of your KeyConnect account and signed you out everywhere. Sign in with "
+            "your password; you can add a new passkey then. If you did not expect this, tell your admin.",
+        )
+    return {"ok": True, "mailed": mailed}

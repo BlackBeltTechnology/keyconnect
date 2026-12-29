@@ -42,6 +42,7 @@ class FakeKC:
 
     def __init__(self, existing=()):
         self.existing, self.created, self.reset = set(existing), [], []
+        self.calls, self.down = [], False
 
     temporary_password = staticmethod(__import__("keyconnect_api.plugin.kc_users").plugin.kc_users.temporary_password)
 
@@ -54,6 +55,14 @@ class FakeKC:
 
     async def set_temporary_password(self, rt, user_id, password):
         self.reset.append((user_id, password))
+
+    async def remove_second_checks(self, rt, user_id):
+        self.calls.append(("passkeys", user_id))
+
+    async def sign_out(self, rt, user_id):
+        if self.down:
+            raise people_mod.KeycloakUnavailable("down")
+        self.calls.append(("sign out", user_id))
 
 
 class FakeMail:
@@ -208,7 +217,9 @@ async def test_add_person_needs_a_fresh_sign_in(db, client, keycloak, msvc, pl, 
     assert r.status_code == 401 and "fresh=1" in r.json()["error"]["sign_in_url"]
     r = await old.send("POST", "/people/u-boss/temporary-password")
     assert r.status_code == 401
-    assert kc.created == [] and kc.reset == []
+    r = await old.send("POST", "/people/u-boss/remove-passkeys")
+    assert r.status_code == 401
+    assert kc.created == [] and kc.reset == [] and kc.calls == []
 
 
 async def test_temporary_password_for_a_member_not_an_admin(db, boss, kc, mail):
@@ -216,11 +227,34 @@ async def test_temporary_password_for_a_member_not_an_admin(db, boss, kc, mail):
     await boss.send("POST", "/people/u-ana/roles", {"role": "admin"})
     r = await boss.send("POST", "/people/u-ana/temporary-password")
     assert r.status_code == 403
-    assert r.json()["error"]["message"] == "Admins reset their own password with Forgot password?"
+    assert r.json()["error"]["message"] == "An admin's password is reset on the server (see the deploy guide)"
     r = await boss.send("POST", "/people/u-bob/temporary-password")
     assert r.status_code == 200 and kc.reset == [("u-bob", r.json()["temporary_password"])]
     assert mail.sent[-1][1] == "An admin set a new password for your KeyConnect account"
     assert len(await audit_rows(db, "user.temporary_password")) == 1
+
+
+async def test_lost_device_removes_passkeys_and_signs_out(db, boss, kc, mail, monkeypatch):
+    """Scenario "Lost device"; never for a realm admin; a failed step is not reported as done."""
+    ended = []
+
+    async def end_user(rt, user_id):
+        ended.append(user_id)
+
+    monkeypatch.setattr(people_mod.devices, "end_user", end_user)
+    await boss.send("POST", "/people/u-ana/roles", {"role": "admin"})
+    r = await boss.send("POST", "/people/u-ana/remove-passkeys")
+    assert r.status_code == 403 and kc.calls == [] and ended == []
+    kc.down = True
+    r = await boss.send("POST", "/people/u-bob/remove-passkeys")
+    assert r.status_code == 503 and ended == []
+    assert await audit_rows(db, "user.passkeys_removed") == []
+    kc.down, kc.calls = False, []
+    r = await boss.send("POST", "/people/u-bob/remove-passkeys")
+    assert r.status_code == 200 and kc.calls == [("passkeys", "u-bob"), ("sign out", "u-bob")] and ended == ["u-bob"]
+    assert mail.sent[-1][1] == "An admin removed the passkeys of your KeyConnect account"
+    assert len(await audit_rows(db, "user.passkeys_removed")) == 1
+    assert (await boss.send("POST", "/people/u-nobody/remove-passkeys")).status_code == 404
 
 
 async def test_first_group_becomes_the_admins_home(db, client, keycloak, msvc, pl):
