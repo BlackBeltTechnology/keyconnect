@@ -1,5 +1,6 @@
-// Copy of Keycloak 26 base theme login/resources/js/webauthnRegister.js (Apache-2.0). Only change: rfc4648 is
-// imported by relative URL instead of through the inline import map, so the page needs no inline script.
+// Copy of Keycloak 26 base theme login/resources/js/webauthnRegister.js (Apache-2.0). Changes: rfc4648 is
+// imported by relative URL instead of through the inline import map, so the page needs no inline script; without
+// `initLabelPrompt` the label is used as it is, no browser prompt.
 import { base64url } from "../../../common/keycloak/vendor/rfc4648/rfc4648.js";
 
 export async function registerByWebAuthn(input) {
@@ -140,7 +141,7 @@ function returnSuccess(result, initLabel, initLabelPrompt) {
         document.getElementById("authenticatorAttachment").value = result.authenticatorAttachment;
     }
 
-    let labelResult = window.prompt(initLabelPrompt, initLabel);
+    let labelResult = initLabelPrompt ? window.prompt(initLabelPrompt, initLabel) : initLabel;
     if (labelResult === null) {
         labelResult = initLabel;
     }

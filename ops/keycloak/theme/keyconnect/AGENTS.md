@@ -25,7 +25,7 @@ PatternFly markup); the `theme.properties` class hooks only cover base pages the
 | `login/resources/js/passwordVisibility.js` | Empty override of the base theme's toggle script (login.js toggles; two would cancel out). |
 | `login/resources/js/webauthn.js` | Calls `authenticateByWebAuthn` with the button's data-* inputs. |
 | `login/resources/js/passkeys.js`, `passkeysConditionalAuth.js` | Sign-in form passkeys: autofill (conditional mediation) on load and the "Use a passkey" button; the second is the Keycloak 26.8 base copy (Apache-2.0). Re-check on Keycloak upgrades. |
-| `login/resources/js/webauthn-register.js`, `webauthnRegister.js` | Register button (data-* inputs) and the Keycloak 26 base copy (Apache-2.0, `rfc4648` by relative URL). Re-check on Keycloak upgrades. |
+| `login/resources/js/webauthn-register.js`, `webauthnRegister.js` | Register button (data-* inputs) and the Keycloak 26 base copy (Apache-2.0, `rfc4648` by relative URL). Re-check on Keycloak upgrades. Passkeys (`data-auto-label`) get "<browser> on <system>, <date, time>" (names must be unique), no `prompt`. See change: easy-first-sign-in. |
 | `login/resources/js/webauthnAuthenticate.js` | Keycloak 26 base copy (Apache-2.0); imports `rfc4648` by relative URL instead of the inline import map. Re-check on Keycloak upgrades. |
 | `login/resources/img/favicon.ico` | KeyConnect key favicon (16/32/48) from `assets/brand/generate.sh`. Linked from `template.ftl` (`<link rel="icon">`; the head is ours, not the base theme's). |
 | `login/resources/vendor/`, `login/resources/assets/` | Geist fonts (OFL), Tabler sprite (MIT), app screenshots: copied from the mockup. |
