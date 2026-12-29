@@ -194,6 +194,7 @@ function capEditor(a) {
 /** Whose account: a person, a group account (D24: no owner, its group, who manages it) or a shared provider (D18). */
 const whose = (a) => (a.shared ? "Shared with all groups" : a.groupAccount ? `Group account · ${a.group}${a.managedBy ? ` · managed by ${person(a.managedBy).name}` : ""}` : `${person(a.owner).name} · ${a.group}`);
 const pauseBtn = (a) => (a.status === "admin_disabled" ? button({ label: "Resume", variant: "primary", action: "resume", attrs: `data-id="${a.id}"` }) : button({ label: "Pause for everyone", action: "pause", attrs: `data-id="${a.id}"` }));
+const disconnectBtn = (a) => button({ label: "Disconnect", variant: "ghost-danger", action: "gaDisconnect", attrs: `data-id="${a.id}"` });
 // A group account: realm admins pause, resume and disconnect it here; connecting, renaming and signing in again stay
 // with its group admins in the web client (My group, Group accounts), so there is no add button on this page.
 const groupDrawer = (a) => drawer({ title: a.name, sub: `${PROVIDERS[a.provider].name} · ${a.tier} · ${whose(a)}`, body: html`
@@ -201,14 +202,14 @@ const groupDrawer = (a) => drawer({ title: a.name, sub: `${PROVIDERS[a.provider]
     ["Used by", `${a.group}'s spare tokens only`], ["Others stop at", `${a.limit}%`], ["Limit that runs out first", binding(a).resetIn == null ? "none" : `${binding(a).name}, resets in ${duration(binding(a).resetIn)}`]])}
   <h3 class="text-sm">Limit windows</h3>${windowsCell(a)}
   <p class="muted text-sm">A group admin of ${a.group} connects, renames and signs in again to group accounts in the web client (My group, Group accounts).</p>`,
-  foot: html`${pauseBtn(a)}${button({ label: "Disconnect", variant: "ghost-danger", action: "gaDisconnect", attrs: `data-id="${a.id}"` })}` });
+  foot: html`${pauseBtn(a)}${disconnectBtn(a)}` });
 const detailDrawer = (a) => () => a.groupAccount ? groupDrawer(a) : drawer({ title: a.name, sub: a.shared ? `${PROVIDERS[a.provider].name} · ${a.tier} · shared with all groups` : `${PROVIDERS[a.provider].name} · ${a.tier} · ${person(a.owner).name} · ${a.group}`, body: a.shared ? sharedBody(a) : html`
   ${kv([["Status", accountStatus(a)], ["Plan", a.plan.replace("_", " ")], ["Sharing", a.sharing ? "Group may use it" : "Owner only"], ["Others stop at", a.limit == null ? "on / off" : `${a.limit}%`],
     ["Give away what I won't use", a.leftovers ? "On" : "Off"], ["Limit that runs out first", binding(a).resetIn == null ? "none" : `${binding(a).name}, resets in ${duration(binding(a).resetIn)}`], ["Ongoing conversations", a.pins], ["Requests running now", a.inflight]])}
   <h3 class="text-sm">Limit windows</h3>${windowsCell(a)}
   <h3 class="text-sm">Gifts</h3>${a.gifts.length ? a.gifts.map((g) => html`<div class="text-sm">${person(g.to).name} · ${g.pct}% every ${g.every} · ${g.used}% used · approved ${g.approved}</div>`) : html`<p class="muted text-sm">No gifts.</p>`}
   <h3 class="text-sm">Cooldowns and refusals</h3>${a.status === "refresh_failing" ? alert({ tone: "warn", body: `Token refresh failing since ${a.failingSince}. Closed to others; Priya keeps being retried.` }) : html`<p class="muted text-sm">None.</p>`}`,
-  foot: a.shared && isLogin(a) ? html`${a.status === "refresh_failing" ? button({ label: "Sign in again", variant: "primary", action: "sharedRelogin", attrs: `data-id="${a.id}"` }) : ""}${pauseBtn(a)}` : pauseBtn(a) });
+  foot: a.shared && isLogin(a) ? html`${a.status === "refresh_failing" ? button({ label: "Sign in again", variant: "primary", action: "sharedRelogin", attrs: `data-id="${a.id}"` }) : ""}${pauseBtn(a)}${disconnectBtn(a)}` : a.shared ? html`${pauseBtn(a)}${disconnectBtn(a)}` : pauseBtn(a) });
 
 // One collapsible panel per provider. The header button toggles; Pause/Resume stays a separate button. A collapsed
 // panel keeps the summary line and flags accounts that need attention, so nothing urgent hides behind the fold.
@@ -351,9 +352,9 @@ mount(view, {
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Pause account", variant: "danger", action: "confirmPause", attrs: `data-id="${a.id}"` })}` })); },
   confirmPause: (el) => { const a = acct(el); a.status = "admin_disabled"; audit("Account paused", `${whose(a)} · ${a.name}`, "active", "paused by an admin", a.group); closeOverlay(); toast(`${a.name} is paused. ${a.groupAccount ? `${a.group}'s group admins see` : `${person(a.owner).name} sees`} "Paused by an admin".`); },
   resume: (el) => { const a = acct(el); a.status = "active"; audit("Account resumed", `${whose(a)} · ${a.name}`, "paused by an admin", "active", a.group); render(); toast(`${a.name} routes again.`); },
-  gaDisconnect: (el) => { const a = acct(el); openOverlay(() => modal({ title: `Disconnect ${a.name}?`, body: html`<p>${a.group}'s spare tokens stop using it at once, and KeyConnect deletes its sign-in or key. A group admin of ${a.group} can connect it again in the web client.</p>`,
+  gaDisconnect: (el) => { const a = acct(el); openOverlay(() => modal({ title: `Disconnect ${a.name}?`, body: html`<p>${a.shared ? `No group can use it any more; requests go to their next choice. KeyConnect deletes its ${isLogin(a) ? "sign-in" : "key"}. To use it again, add it again and set its caps.` : `${a.group}'s spare tokens stop using it at once, and KeyConnect deletes its sign-in or key. A group admin of ${a.group} can connect it again in the web client.`}</p>`,
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: "Disconnect", variant: "danger", action: "gaDisconnectOk", attrs: `data-id="${a.id}"` })}` })); },
-  gaDisconnectOk: (el) => { const i = ACCOUNTS.findIndex((x) => x.id === el.dataset.id), a = ACCOUNTS[i]; ACCOUNTS.splice(i, 1); audit("Group account disconnected", `${whose(a)} · ${a.name}`, "connected", "disconnected", a.group); closeOverlay(); toast(`${a.name} is disconnected. ${a.group}'s spare tokens no longer use it.`); },
+  gaDisconnectOk: (el) => { const i = ACCOUNTS.findIndex((x) => x.id === el.dataset.id), a = ACCOUNTS[i]; ACCOUNTS.splice(i, 1); audit("Account disconnected", `${whose(a)} · ${a.name}`, "connected", "disconnected", a.group); closeOverlay(); toast(`${a.name} is disconnected. ${a.shared ? "No group uses it any more." : `${a.group}'s spare tokens no longer use it.`}`); },
   linkRevokeAdmin: (el) => { const l = INVITE_LINKS.find((x) => x.id === el.dataset.id); l.status = "revoked"; l.expires = "revoked just now"; audit("Invite link revoked", l.id, "live", "revoked", l.group); render(); toast(`${person(l.by).name}'s link revoked. It stops working at once.`); },
   firstName: (el) => { S.first.name = el.value; },
   firstCreate: () => { const n = S.first.name.trim().toLowerCase();

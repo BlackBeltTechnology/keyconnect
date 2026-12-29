@@ -526,6 +526,33 @@ test.describe("Shared providers (D30)", () => {
     await invariants(page);
   });
 
+  for (const [what, name, deletes] of [["an API key", "Company DeepSeek key", "deletes its key"], ["a sign-in that ended", "Company ChatGPT", "deletes its sign-in"]] as const) {
+    test(`disconnecting ${what}: asked first, then gone from the list, the notification and the sidebar`, async ({ page }) => {
+      const s = await fakePlugin(page, signedOut(1));
+      const account = s.accounts.find((a) => a.label === name)!;
+      await openPlugin(page, "pool");
+      await expandAll(page);
+      const row = page.getByRole("button", { name: new RegExp(`^${name}`) });
+      await row.click();
+      await expectDanger(page, '[data-slot="sheet"] [data-variant="ghost-danger"]');
+      await dialogs(page).getByRole("button", { name: "Disconnect" }).click();
+      await expect(dialogs(page)).toContainText(`Disconnect ${name}?`);
+      await expect(dialogs(page)).toContainText(deletes);
+      await invariants(page);
+      await dialogs(page).getByRole("button", { name: "Cancel" }).click();
+      expect(s.calls.filter((c) => c.method === "DELETE")).toEqual([]);
+      await row.click();
+      await dialogs(page).getByRole("button", { name: "Disconnect" }).click();
+      await dialogs(page).getByRole("button", { name: "Disconnect" }).click();
+      await expect.poll(() => s.calls.filter((c) => c.method === "DELETE").at(-1)?.path).toBe(`/accounts/${account.id}`);
+      await expect(row).toHaveCount(0);
+      await expect(dialogs(page)).toHaveCount(0);
+      const gone = name === "Company ChatGPT" ? 0 : 1; // the other shared account is still signed out
+      await expect(page.locator(".notice")).toHaveCount(gone);
+      await expect(page.locator("[data-sidebar=menu-badge]")).toHaveCount(gone);
+    });
+  }
+
   test("dismissing keeps the error on the row, the provider and the sidebar", async ({ page }) => {
     await fakePlugin(page, signedOut(1));
     await openPlugin(page, "people");

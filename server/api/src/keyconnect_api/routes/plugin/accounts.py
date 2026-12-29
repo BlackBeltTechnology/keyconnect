@@ -10,8 +10,8 @@ providers"; tasks 6.2, 6.9, 6.15, 8.2).
 - Providers shared with all groups (D18, D30): the picker's catalogue, a key (`shared.connect`) or a sign-in
   (`shared.start_login`, "Sign in again"), per-group caps; listed with the key's last 4 characters or who manages the
   sign-in and when it was renewed, and with each group's cap and what it used (USD of 7 days, or percent of a window).
-- Group accounts (D24, task 9.10): listed with their group and `managed_by`; realm admins pause, resume and
-  disconnect them (`groupaccounts.delete`); connecting one is the group admin's job in the web client.
+- Group accounts (D24, task 9.10): listed with their group and `managed_by`; connecting one is the group admin's job in
+  the web client. Realm admins pause, resume and disconnect them and shared providers here.
 """
 
 import uuid
@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import audit
 from ...accounts import deployments as acc_dep
+from ...accounts import disconnect as disconnect_mod
 from ...accounts import groupaccounts, logins, scope, shared, views
 from ...accounts import service as accounts_service
 from ...db.models import Account, AccountCredential, Gift, Group, RequestEventRow, User
@@ -243,10 +244,14 @@ async def resume_account(account_id: uuid.UUID, who: pauth.Writer) -> dict:
 
 
 @router.delete("/accounts/{account_id}", status_code=204)
-async def disconnect_group_account(account_id: uuid.UUID, who: pauth.Writer) -> None:
-    """Disconnect a group account (D24) as a realm admin; personal accounts 404, shared providers 403. Connecting
-    one stays the group admin's job in the web client."""
-    await groupaccounts.delete(accounts_service.get(), _actor(who), account_id)
+async def disconnect_account(account_id: uuid.UUID, who: pauth.Writer) -> None:
+    """Disconnect a group account (D24) or a provider shared with all groups (D18, D30) as a realm admin. A person's
+    account is 404, also the admin's own: its owner disconnects it in the desktop app."""
+    async with runtime.get().db() as session:
+        a = await session.get(Account, account_id)
+        if a is None or a.owner_id is not None:
+            raise _not_found("Account")
+    await disconnect_mod.disconnect(accounts_service.get(), _actor(who), account_id)
 
 
 async def _exists(account_id: uuid.UUID) -> bool:

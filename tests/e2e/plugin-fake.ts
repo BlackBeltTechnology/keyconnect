@@ -229,10 +229,9 @@ export function api(s: Story, method: string, path: string, body: any): { status
     s.audit.unshift({ id: 9, when: iso(0), who: "Ben Okafor", actor: "u-ben", source: "LiteLLM plugin", action: "account.shared_caps", object: { type: "account", id: a.id }, group: null, outcome: "done", before: { caps: {} }, after: { caps: { "g-platform": 50 } } });
     return { body: { caps: body.caps } };
   }
-  if ((r = m(/^\/accounts\/([^/]+)$/)) && method === "DELETE") { // group accounts only: personal 404, shared 403
+  if ((r = m(/^\/accounts\/([^/]+)$/)) && method === "DELETE") { // group and shared accounts; personal 404
     const a = s.accounts.find((x) => x.id === r![1] && !x.owner);
     if (!a) return err(404, "Account not found");
-    if (a.shared) return err(403, "Only a realm admin changes a provider shared with all groups.");
     s.accounts = s.accounts.filter((x) => x !== a); return { status: 204, body: null };
   }
   if ((r = m(/^\/accounts\/([^/]+)\/(pause|resume)$/))) { s.accounts.find((a) => a.id === r![1])!.admin_paused = r[2] === "pause"; return { body: { ok: true } }; }

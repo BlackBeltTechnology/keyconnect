@@ -199,8 +199,19 @@ test("a shared sign-in inside LiteLLM: added, capped, ended by the provider, sig
     await signIn();
     await expect(notice).toHaveCount(0);
     expect(psql(`select status, shared_caps from accounts where id = '${id}'`)).toMatch(/^active\|.*40/);
+
+    await f.locator('[data-sidebar=sidebar] [data-value="pool"]').click();
+    await row.click();
+    await dialog.getByRole("button", { name: "Disconnect" }).click();
+    await expect(dialog).toContainText(`Disconnect ${name}?`);
+    await dialog.getByRole("button", { name: "Disconnect" }).click();
+    await expect(row).toHaveCount(0);
+    expect(psql(`select status from accounts where id = '${id}'`).trim()).toBe("disconnected");
+    await expect.poll(() => psql(`select count(*) from account_credentials where account_id = '${id}'`).trim(), { timeout: 60_000 }).toBe("0");
+    await f.locator('[data-sidebar=sidebar] [data-value="audit"]').click();
+    await expect(f.locator("tbody tr").first()).toContainText("Account disconnected");
     expect(blocked).toEqual([]);
   } finally {
-    claude("gone", id);
+    if (psql(`select status from accounts where id = '${id}'`).trim() !== "disconnected") claude("gone", id);
   }
 });

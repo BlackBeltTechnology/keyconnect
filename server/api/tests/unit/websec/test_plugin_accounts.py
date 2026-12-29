@@ -4,6 +4,7 @@ provider pause, gifts with "End gift"."""
 
 import datetime as dt
 import types
+import uuid
 from decimal import Decimal
 
 import pytest
@@ -192,24 +193,45 @@ async def test_group_account_listed_with_its_group_and_manager(db, boss, pl):
     assert rows["Claude Pro"]["managed_by"] is None and rows["Company DeepSeek key"]["managed_by"] is None
 
 
-async def test_realm_admin_disconnects_a_group_account(db, boss, pl, monkeypatch):
-    """Disconnect from Accounts and providers: `groupaccounts.delete` with the realm-admin actor, source "LiteLLM
-    plugin" (scope: personal accounts 404, shared providers 403, there); CSRF required."""
-    from keyconnect_api.accounts import groupaccounts
+@pytest.mark.parametrize("shared", [False, True])
+async def test_realm_admin_disconnects_a_group_account_or_shared_provider(db, boss, pl, monkeypatch, shared):
+    """Disconnect on Accounts with the realm-admin actor, source "LiteLLM plugin"; CSRF required."""
+    from keyconnect_api.accounts import disconnect
 
     calls = []
 
-    async def delete(deps, actor, account_id):
+    async def fake(deps, actor, account_id):
         calls.append((actor, account_id))
 
-    monkeypatch.setattr(groupaccounts, "delete", delete)
+    monkeypatch.setattr(disconnect, "disconnect", fake)
     monkeypatch.setattr("keyconnect_api.accounts.service.get", lambda: None)
-    aid = await pl.account(db, None, "g-platform", "Team Claude", limit_pct=100, managed_by="u-priya")
+    if shared:
+        aid = await _shared(db, pl)
+    else:
+        aid = await pl.account(db, None, "g-platform", "Team Claude", limit_pct=100, managed_by="u-priya")
     assert (await boss.send("DELETE", f"/accounts/{aid}", csrf=False)).status_code == 403
+    assert calls == []
     r = await boss.send("DELETE", f"/accounts/{aid}")
     assert r.status_code == 204, r.text
     ((actor, account_id),) = calls
     assert (actor.user_id, actor.is_admin, actor.source, account_id) == ("u-boss", True, "LiteLLM plugin", aid)
+
+
+@pytest.mark.parametrize("owner", ["u-derek", "u-boss"])
+async def test_a_persons_account_is_not_disconnected_here(db, boss, pl, monkeypatch, owner):
+    """404 for every personal account, the admin's own too: its owner disconnects it in the desktop app."""
+    from keyconnect_api.accounts import disconnect
+
+    calls = []
+
+    async def fake(*a):
+        calls.append(a)
+
+    monkeypatch.setattr(disconnect, "disconnect", fake)
+    aid = await pl.account(db, owner, "g-platform", "Claude Pro")
+    assert (await boss.send("DELETE", f"/accounts/{aid}")).status_code == 404
+    assert (await boss.send("DELETE", f"/accounts/{uuid.uuid4()}")).status_code == 404
+    assert calls == []
 
 
 async def test_add_shared_provider(db, boss, pl, monkeypatch):

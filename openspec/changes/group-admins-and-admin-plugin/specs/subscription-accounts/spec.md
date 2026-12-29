@@ -17,6 +17,23 @@ create, edit, pause or disconnect it.
 - **WHEN** group admin Ana calls the pause API for the shared DeepSeek account
 - **THEN** the server answers 403 and the account stays active
 
+### Requirement: Realm admin disconnects a shared provider
+A realm admin SHALL be able to disconnect a provider shared with all groups, key or sign-in, on the plugin's Accounts page
+after confirming. Routing to it SHALL stop at once for every group, and its credential and LiteLLM deployment SHALL be
+deleted. The name SHALL be free again, and past usage SHALL stay. The page SHALL offer no disconnect for a person's account.
+
+#### Scenario: Wrongly added key
+- **WHEN** a realm admin opens "Company DeepSeek key", chooses Disconnect and confirms
+- **THEN** no group is served by it any more, its key is deleted, it leaves the list, and the audit log records "Account disconnected" with source "LiteLLM plugin"
+
+#### Scenario: Signed-out account disconnected
+- **WHEN** a realm admin disconnects the signed-out "Company ChatGPT"
+- **THEN** it leaves the notification and the count in the sidebar
+
+#### Scenario: A person's account
+- **WHEN** a realm admin calls the disconnect API of the plugin for Ben's Claude Pro
+- **THEN** the server answers 404 and the account stays connected
+
 ### Requirement: Shared providers are last in the order and capped per group
 A shared provider SHALL be tried only after the member's own accounts and the group's spare tokens. Each group SHALL be
 capped at a share of the shared account's weekly budget, default 100% divided by the number of groups and set per
