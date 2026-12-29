@@ -597,11 +597,15 @@ async def test_sso_sign_in_and_scripted_clients_get_no_passkey_offer(ws, client,
     assert await ws.sign_in(client, keycloak)  # no Sec-Fetch-Mode: signed in at once
 
 
-async def test_no_passkey_offer_right_after_a_sign_up(ws, client, keycloak, db):
-    """Keycloak records no sign-in level for a registration, so the offer would ask a new person (first sign-in, no
-    record yet) for the password they just chose."""
+async def test_a_new_person_is_offered_a_passkey_right_after_the_sign_up(ws, client, keycloak, db):
+    """First sign-in (no record yet): the realm's registration flow records level 1, so Keycloak does not ask for the
+    password they just chose; "Not now" or registered lands them on the page they came from."""
     start = await client.get("/api/web/auth/login", params={"return_to": "/join", "create": "1"})
-    done = await _callback(client, keycloak, ws, start)
+    offer = await _callback(client, keycloak, ws, start)
+    assert offer.status_code == 302 and ws.cookie_of(offer, sessions.SESSION_COOKIE) is None
+    q = {k: v[0] for k, v in parse_qs(urlparse(offer.headers["location"]).query).items()}
+    assert q["kc_action"] == PASSKEY_OFFER and "prompt" not in q
+    done = await _callback(client, keycloak, ws, offer)
     assert done.status_code == 302 and done.headers["location"] == "/join"
     assert ws.cookie_of(done, sessions.SESSION_COOKIE)
 
@@ -618,14 +622,14 @@ async def test_silent_sign_in_right_after_another_sign_in_gets_no_passkey_offer(
     assert ws.cookie_of(sso, sessions.SESSION_COOKIE)
 
 
-@pytest.mark.parametrize("down", [False, True])
-async def test_no_passkey_offer_for_a_user_with_an_authenticator_app(ws, client, keycloak, db, down):
-    """Keycloak asks for the authenticator code before registering a credential for a user who has one, so the offer
-    would put a code in the web client (8.3: only the admin host asks for a second check): a user with an OTP
-    credential (a realm admin) is signed in at once; the menu's "Add a passkey" stays. Credentials unreadable: no
-    offer either."""
+@pytest.mark.parametrize(("kind", "down"), [("otp", False), ("webauthn-passwordless", False), ("otp", True)])
+async def test_no_passkey_offer_for_a_user_with_an_authenticator_app_or_a_passkey(ws, client, keycloak, db, kind, down):
+    """Keycloak asks for level 2 before the action for a user who has a code or a passkey, and looks at
+    `skip_if_exists` only after that: the offer would ask a realm admin for a code in the web client (8.3) and someone
+    who just used their passkey for the passkey again. They are signed in at once; the menu's "Add a passkey" stays.
+    Credentials unreadable: no offer either."""
     await ws.add_user(db)
-    keycloak.credentials["u-ana"] = [{"id": "c1", "type": "otp", "createdDate": 0}, {"id": "c2", "type": "password"}]
+    keycloak.credentials["u-ana"] = [{"id": "c1", "type": kind, "createdDate": 0}, {"id": "c2", "type": "password"}]
     keycloak.credentials_down = down
     start = await client.get("/api/web/auth/login", params={"return_to": "/metrics/cost"})
     done = await _callback(client, keycloak, ws, start)

@@ -8,6 +8,8 @@
 - feat(invites): **Invite person** gives one link that works once, with no email address; **Team link** is for several
   people; **Used by** shows who joined. Emails typed at sign-up are marked "(not confirmed)". Invitation cards and
   invites by email are gone.
+- feat(sign-in): someone who just created an account can add a passkey at once, without typing the new password again.
+  `deploy.sh up` gives existing servers the new sign-up flow. A passkey sign-in no longer asks for the passkey twice.
 - feat(seed): a new server can start from `config/seed.yaml`; `jobs settings-export` writes that file from a running
   server. New docs page "Move to a new server".
 - feat(web): metrics are Usage, Performance, Accounts and People; every table sorts and filters from its headings.

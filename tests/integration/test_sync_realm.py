@@ -12,7 +12,7 @@ import re
 import secrets
 import subprocess
 import uuid
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import httpx
 import pytest
@@ -212,10 +212,10 @@ def test_desktop_access_token_carries_sub(kc):
 CHECKSUM = "de.adorsys.keycloak.config.import-checksum-default"
 
 
-def _tree(kc: httpx.Client) -> list[tuple]:
-    """The `keyconnect browser` flow: (depth, authenticator or sub-flow, requirement, config) in order."""
+def _tree(kc: httpx.Client, flow: str = "keyconnect browser") -> list[tuple]:
+    """A flow of the realm: (depth, authenticator or sub-flow, requirement, config) in order."""
     out = []
-    for e in kc.get("/authentication/flows/keyconnect%20browser/executions").json():
+    for e in kc.get(f"/authentication/flows/{quote(flow)}/executions").json():
         cfg = e.get("authenticationConfig")
         conf = kc.get(f"/authentication/config/{cfg}").json()["config"] if cfg else None
         out.append((e["level"], e.get("providerId") or e["displayName"], e["requirement"], conf))
@@ -258,6 +258,77 @@ def test_passkeys_on_with_the_step_up_flow(kc):
     ]
 
 
+def _sign_up_records_level_1(kc: httpx.Client) -> bool:
+    """easy-first-sign-in D4: sign-up is the form (password required), then level 1 only."""
+    level_1 = {"loa-condition-level": "1", "loa-max-age": "36000"}
+    flow = kc.get("").json()["registrationFlow"]
+    return flow == "keyconnect registration" and _tree(kc, flow) == [
+        (0, "registration-page-form", "REQUIRED", None),
+        (1, "registration-user-creation", "REQUIRED", None),
+        (1, "registration-password-action", "REQUIRED", None),
+        (0, "keyconnect registration level 1", "CONDITIONAL", None),
+        (1, "conditional-level-of-authentication", "REQUIRED", level_1),
+        (1, "allow-access-authenticator", "REQUIRED", None),
+    ]
+
+
+def test_sign_up_records_level_1(kc):
+    assert _sign_up_records_level_1(kc)
+
+
+def test_sign_up_is_never_a_second_check(kc):
+    """A sign-up through a sign-in that asks for level 2 (`acr_values=mfa`, as the admin gate) ends at level 1, and the
+    new session does not reach level 2 silently: Keycloak sets up an authenticator app first, no code for the client."""
+    name, password = f"realm-up-{uuid.uuid4().hex[:6]}", uuid.uuid4().hex
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    redirect = "http://127.0.0.1:5123/callback"
+    base = f"{PROXY}/auth/realms/{REALM}/protocol/openid-connect"
+    query = {
+        "client_id": "kc-desktop",
+        "response_type": "code",
+        "scope": "openid",
+        "redirect_uri": redirect,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "state": "s",
+        "acr_values": "mfa",
+    }
+    with httpx.Client(timeout=30) as b:
+
+        def cookies() -> dict[str, str]:  # Secure cookies over http in tests
+            return {"Cookie": "; ".join(f"{c.name}={c.value}" for c in b.cookies.jar)}
+
+        page = b.get(f"{base}/auth", params={**query, "prompt": "create"}, follow_redirects=True)
+        m = re.search(r'id="kc-register-form"[^>]*action="([^"]+)"', page.text)
+        assert m, page.text[:500]
+        form = {
+            "username": name,
+            "email": f"{name}@example.com",
+            "firstName": "Nora",
+            "lastName": "Test",
+            "password": password,
+            "password-confirm": password,
+        }
+        done = b.post(html.unescape(m.group(1)), data=form, headers=cookies())
+        assert done.status_code == 302 and done.headers["Location"].startswith(redirect), done.text[-500:]
+        tok = b.post(
+            f"{base}/token",
+            data={
+                "grant_type": "authorization_code",
+                "client_id": "kc-desktop",
+                "code": parse_qs(urlsplit(done.headers["Location"]).query)["code"][0],
+                "redirect_uri": redirect,
+                "code_verifier": verifier,
+            },
+        )
+        tok.raise_for_status()
+        payload = tok.json()["id_token"].split(".")[1]
+        assert json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["acr"] == "pwd"
+        again = b.get(f"{base}/auth", params=query, headers=cookies())
+        assert "execution=CONFIGURE_TOTP" in again.headers["Location"], again.headers["Location"]
+
+
 def _realm_sync() -> None:
     subprocess.run([*COMPOSE, "run", "--rm", "--no-deps", "realm-sync"], check=True, cwd=ROOT, capture_output=True)
 
@@ -273,9 +344,9 @@ def _snapshot(kc: httpx.Client, uid: str) -> dict:
 
 
 def test_realm_sync_updates_an_existing_realm_and_keeps_its_users(stack):
-    """An existing realm (Keycloak imports the file only on its first start) from before passkeys, with a user in a
-    group: realm-sync (keycloak-config-cli, run on every `up`) brings the policy and flow, the user, its password and
-    group stay; a second run changes nothing."""
+    """An existing realm (Keycloak imports the file only on its first start) from before passkeys and with Keycloak's
+    own registration flow, with a user in a group: realm-sync (keycloak-config-cli, run on every `up`) brings the policy
+    and flows, the user, its password and group stay; a second run changes nothing."""
     kc = _admin(stack)
     name = f"realm-sync-{uuid.uuid4().hex[:6]}"
     made = kc.post(
@@ -297,7 +368,10 @@ def test_realm_sync_updates_an_existing_realm_and_keeps_its_users(stack):
     # the realm as an older release left it: passkeys off, no level 2 passkey step, another file's checksum
     realm = kc.get("").json()
     realm["attributes"][CHECKSUM] = "an-older-realm-file"
-    kc.put("", json={**realm, "webAuthnPolicyPasswordlessPasskeysEnabled": False}).raise_for_status()
+    older = {"webAuthnPolicyPasswordlessPasskeysEnabled": False, "registrationFlow": "registration"}
+    kc.put("", json={**realm, **older}).raise_for_status()
+    sign_up = next(f for f in kc.get("/authentication/flows").json() if f["alias"] == "keyconnect registration")
+    kc.delete(f"/authentication/flows/{sign_up['id']}").raise_for_status()
     flow = kc.get("/authentication/flows/keyconnect%20browser/executions").json()
     step = next(e for e in flow if e["displayName"] == "keyconnect level 2 factor")
     kc.delete(f"/authentication/executions/{step['id']}").raise_for_status()
@@ -311,6 +385,7 @@ def test_realm_sync_updates_an_existing_realm_and_keeps_its_users(stack):
     after = _snapshot(kc, uid)
     assert after["realm"]["webAuthnPolicyPasswordlessPasskeysEnabled"] is True
     assert (2, "keyconnect level 2 factor", "CONDITIONAL", None) in _tree(kc)
+    assert _sign_up_records_level_1(kc)
     assert not [t for t in _tree(kc) if t[1] == "keyconnect level 1 otp"]  # a realm from before 8.3 loses the code
     assert after["user"] == before["user"] and after["credentials"] == before["credentials"]
     assert [g["id"] for g in after["groups"]] == [gid]

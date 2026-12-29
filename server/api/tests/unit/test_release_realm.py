@@ -119,6 +119,42 @@ def test_one_check_signs_in_and_level_2_is_a_passkey_or_a_code():
     assert conf["keyconnect-loa2"] == {"loa-condition-level": "2", "loa-max-age": "0"}
 
 
+def test_sign_up_counts_as_a_level_1_sign_in():
+    """easy-first-sign-in D4: Keycloak's own registration flow records no level, so "Add a passkey" right after it asked
+    for the new password again. Ours is that flow (same form, password required) plus level 1, never level 2, with the
+    sign-in's max age."""
+    realm = json.loads(REALM.read_text())
+    assert realm["registrationFlow"] == "keyconnect registration"
+    flows, conf = _flows(realm), {c["alias"]: c["config"] for c in realm["authenticatorConfig"]}
+    assert _steps(flows["keyconnect registration"]) == [
+        ("registration-page-form", "REQUIRED", None),
+        ("keyconnect registration level 1", "CONDITIONAL", None),
+    ]
+    assert _steps(flows["keyconnect registration form"]) == [
+        ("registration-user-creation", "REQUIRED", None),
+        ("registration-password-action", "REQUIRED", None),
+    ]
+    assert _steps(flows["keyconnect registration level 1"]) == [
+        ("conditional-level-of-authentication", "REQUIRED", "keyconnect-registration-loa1"),
+        ("allow-access-authenticator", "REQUIRED", None),
+    ]
+    assert conf["keyconnect-registration-loa1"] == conf["keyconnect-loa1"]
+
+
+def test_sign_up_fields_have_readable_labels():
+    """Without a display name Keycloak's form shows the raw attribute name ("firstName"). Plain text, not Keycloak's
+    `${firstName}`: realm-sync resolves every `${...}` in the file and stops at an unknown one."""
+    realm = json.loads(REALM.read_text())
+    profile = realm["components"]["org.keycloak.userprofile.UserProfileProvider"][0]["config"]["kc.user.profile.config"]
+    names = {a["name"]: a.get("displayName") for a in json.loads(profile[0])["attributes"]}
+    assert [names[f] for f in ("username", "email", "firstName", "lastName")] == [
+        "Username",
+        "Email",
+        "First name",
+        "Last name",
+    ]
+
+
 def test_authenticator_entry_names_the_install():
     """The TOTP issuer is the realm display name: "KeyConnect (<domain>)", so one authenticator app holds several
     installs side by side (web-security "Two installs in one authenticator")."""

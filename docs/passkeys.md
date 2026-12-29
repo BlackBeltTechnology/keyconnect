@@ -7,6 +7,8 @@ A passkey is the quickest way: no password to type. Your device unlocks it with 
 
 ## Add a passkey
 
+- **When you create your account.** Right after you sign up, KeyConnect offers "Add a passkey". You do not type your new
+  password again. Click **Add a passkey** and confirm on your device, or **Not now** to go on without one.
 - **After signing in with your password.** Until you have a passkey, KeyConnect offers "Add a passkey" right after
   a sign-in with email and password. Click **Add a passkey** and confirm on your device, or **Not now** to go on (it
   is offered again next time). Admins who use an authenticator app get no offer here, because Keycloak would ask for

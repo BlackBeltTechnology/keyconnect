@@ -24,5 +24,17 @@ the browser; after sign-in the app is connected. The browser never opens by itse
 send someone to a sign-in page they did not ask for.
 
 ## D4. Passkey right after sign-up
-Keycloak asks for the password again because the registration flow records no sign-in level. If a realm-only change (flows, no custom
-Java) makes the offer work without asking again, use it; else the offer stays at the next password sign-in. "Not now" always works.
+Keycloak asked for the password again because its registration flow records no sign-in level. Realm-only fix, no custom Java:
+- The realm's `registrationFlow` is `keyconnect registration`: the same form and steps as Keycloak's (create user, password, both
+  required), then a conditional sub-flow with `conditional-level-of-authentication` level 1 and the same max age as the sign-in.
+  Keycloak writes that level to the session, so "Add a passkey" (which asks for level 1 while the user has no second check) runs at once.
+- `realm-sync` brings the flow to existing installs. Steps an admin enabled in the built-in `registration` flow (reCAPTCHA, terms)
+  no longer apply.
+- Only level 1: a sign-up that asks for level 2 (`acr_values=mfa`) ends with `acr` `pwd`, and the same session is then sent to the
+  authenticator app setup. The admin gate is unchanged.
+- The API offers the passkey on the first sign-in too. Someone who has a passkey or an authenticator app gets no offer: Keycloak asks
+  for level 2 before it looks at `skip_if_exists`, so a passkey sign-in was asked for the passkey twice.
+- A sign-up is now a full sign-in: a person suspended right after it sees "Your access is suspended" without typing the password.
+- Profile labels are plain text ("First name"), not `${firstName}`: `realm-sync` resolves every `${...}` and stops at an unknown one.
+Evidence (Keycloak 26.8.2, slot stack): `tests/e2e/signup-passkey.spec.ts`, `tests/integration/test_sync_realm.py`.
+"Not now" always works.

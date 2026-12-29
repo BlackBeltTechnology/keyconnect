@@ -100,7 +100,7 @@ test("setup in a few clicks: first admin, Welcome to KeyConnect, a group and a p
   await nina.locator("#password-new").fill("Nina-own-password-2026!");
   await nina.locator("#password-confirm").fill("Nina-own-password-2026!");
   await nina.locator("#password-confirm").press("Enter");
-  if (await nina.locator("#cancelWebAuthnAIA").isVisible({ timeout: 5_000 }).catch(() => false)) await nina.locator("#cancelWebAuthnAIA").click();
+  await nina.locator("#cancelWebAuthnAIA").click(); // "Add a passkey": Not now
   await nina.waitForURL((u) => u.pathname === "/metrics");
   await expect(nina.locator("main h1")).toBeVisible();
   await ctx.close();

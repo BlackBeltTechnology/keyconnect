@@ -120,9 +120,6 @@ test("a suspended person sees Your access is suspended", async ({ page }) => {
   await signUp(page, email, `leaver-${Date.now()}`);
   const me = await (await page.request.get("/api/web/me")).json();
   membership("suspend", me.user_id as string);
-  await page.goto("/metrics"); // the session has ended: signing in again says why
-  await page.locator("#password").fill(PASSWORD);
-  await page.locator("#kc-login").click();
-  await intoTheApp(page);
+  await page.goto("/metrics"); // the session has ended; Keycloak still knows the browser (a sign-up is a full sign-in), so no password
   await expect(page.getByText("Your access is suspended")).toBeVisible();
 });

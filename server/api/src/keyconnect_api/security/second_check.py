@@ -41,11 +41,11 @@ async def _credentials(rt: Runtime, user_id: str) -> list[dict]:
     return [c for c in r.json() if isinstance(c, dict)]
 
 
-async def has_authenticator_app(rt: Runtime, user_id: str) -> bool:
-    """The user has an OTP credential (a realm admin's second check), or their credentials cannot be read (then the
-    caller skips what would need it)."""
+async def has_second_check(rt: Runtime, user_id: str) -> bool:
+    """The user has an authenticator app or a passkey, or their credentials cannot be read (then the caller skips what
+    Keycloak would ask it for)."""
     try:
-        return any(c.get("type") == "otp" for c in await _credentials(rt, user_id))
+        return any(c.get("type") in SECOND_CHECK_TYPES for c in await _credentials(rt, user_id))
     except UNREADABLE as e:
         log.warning("could not read the credentials of user %s: %s", user_id, e)
         return True
