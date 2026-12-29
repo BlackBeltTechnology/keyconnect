@@ -2,12 +2,13 @@
 Sign-in, users and groups come from test_web_session's fixtures."""
 
 import statistics
+import subprocess
 import threading
 import time
 import uuid
 
 import httpx
-from kcstack import LITELLM, PROXY
+from kcstack import COMPOSE, LITELLM, PROXY
 from test_web_session import _kpi, _psql, admin, desktop_token, groups, make_user, signed_in  # noqa: F401  (fixtures)
 
 
@@ -83,6 +84,14 @@ def test_p402_device_revoke_closes_the_app_stream_within_5_min(groups, make_user
         time.sleep(1)
 
 
+def _reset_api_limit() -> None:
+    """The 120 calls per minute of one user are web-security's test, not ours."""
+    script = "for _, k in ipairs(redis.call('KEYS', 'kc:api:rate:*')) do redis.call('DEL', k) end"
+    subprocess.run(
+        [*COMPOSE, "exec", "-T", "redis-kc", "redis-cli", "EVAL", script, "0"], check=True, capture_output=True
+    )
+
+
 def test_p407_kpi_overview_p95_under_500ms_with_1m_rows(groups, make_user):  # noqa: F811
     """11.34 (P407): 1,000,000 request_events in the group over 30 days; repeated Overview loads (My group,
     30d): KPI API p95 < 500 ms."""
@@ -115,5 +124,28 @@ def test_p407_kpi_overview_p95_under_500ms_with_1m_rows(groups, make_user):  # n
                 break
         p95 = statistics.quantiles(took, n=20)[-1] if len(took) > 1 else took[0]
         assert p95 < 500, f"p95 {p95:.0f} ms over {[round(ms) for ms in took]}"
+        # the metrics pages of today, plain and with one busy person ticked: 40,000 requests (12.10, 12.13)
+        base = {"scope": "group", "range": "30d"}
+        slow = {}
+        for name in ("usage", "performance", "reliability", "accounts", "people", "filters"):
+            for people in (None, "peer-1"):
+                q = base | ({"people": people} if people else {})
+                _reset_api_limit()
+                assert _kpi(b, name, **q).status_code == 200  # cold, not measured
+                took = []
+                for _ in range(60):
+                    t = time.monotonic()
+                    assert _kpi(b, name, **q).status_code == 200
+                    took.append((time.monotonic() - t) * 1000)
+                p95 = statistics.quantiles(took, n=20)[-1]
+                print(f"KPI {name} people={bool(people)} p95={p95:.0f} median={statistics.median(took):.0f}")
+                if p95 >= 500:
+                    slow[f"{name} people={bool(people)}"] = round(p95)
+        # three of them read 120,000 raw rows at once: no budget, only reported
+        _reset_api_limit()
+        t = time.monotonic()
+        assert _kpi(b, "performance", **base, people="peer-1,peer-2,peer-3").status_code == 200
+        print(f"KPI performance three people: {(time.monotonic() - t) * 1000:.0f}")
+        assert not slow, slow
     finally:
         _psql("keyconnect", f"DELETE FROM request_events WHERE request_id LIKE '{tag}-%'")

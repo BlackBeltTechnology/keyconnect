@@ -2,12 +2,16 @@
 
 Query: `scope` me|group|all (all and `group_id` admin only, else 403), `range` 1h|24h|7d|30d (else 400,
 validated in the handler, not by FastAPI's 422). Buckets: 1h->1 min, 24h->15 min, 7d->1 h, 30d->1 day,
-UTC-aligned, half-open, partial edges marked. Data: `request_events` and the ledger only.
+UTC-aligned, half-open, partial edges marked. Every tab also takes `models` and `people` (ids separated by commas; empty
+= all): the rows of the scope that match both, so they never show more than the scope does. Data: `request_events`
+and the ledger only.
 """
 
+import dataclasses
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from ..auth import Principal, WebUser
@@ -19,6 +23,7 @@ from .common import AccountStatus, Person, Plan
 
 router = APIRouter(prefix="/api/web/kpi", tags=["kpi"], responses=ERROR_RESPONSES)
 SCOPES = ("me", "group", "all")
+MAX_CHOSEN = 50
 
 
 class Meta(BaseModel):
@@ -101,6 +106,47 @@ class Cost(BaseModel):
     cost_cross_check: CostCrossCheck | None = None  # admin, scope all only
 
 
+class UsageSums(BaseModel):
+    requests: int
+    input: int
+    output: int
+    cache_read: int
+    cost: float  # USD at list price
+
+
+class UsagePoint(UsageSums):
+    t: str
+
+
+class ModelUsage(UsageSums):
+    model: str
+    estimate: bool
+
+
+class HourRequests(BaseModel):
+    t: str
+    requests: int
+
+
+class Usage(BaseModel):
+    """Everything on the Usage page, for the chosen models only (`models` lists every model of the range)."""
+
+    meta: Meta
+    totals: UsageSums
+    previous: UsageSums  # the same length of time before the range
+    series: dict[str, list[UsagePoint]]  # model -> one point per bucket
+    sources: dict[str, UsageSums]  # own|gift|spare
+    hours: list[HourRequests] | None  # 7d and 30d
+    models: list[ModelUsage]
+
+
+class Filters(BaseModel):
+    """Choices of the Models and People filters for a scope and range."""
+
+    models: list[str]
+    people: list[Person]  # empty for scope me
+
+
 class Room(BaseModel):
     account_id: uuid.UUID
     label: str
@@ -126,6 +172,7 @@ class Performance(BaseModel):
     output_speed_p50_tps: float | None
     latency_over_time: list[PctPoint]  # v = p50, p95; null where no successful request
     ttft_over_time: list[PctPoint]
+    by_model: dict[str, dict[str, list[Point]]]  # latency|ttft|speed -> the 5 most expensive models -> p50 per bucket
     models: list[ModelPerf]
 
 
@@ -201,7 +248,32 @@ class ModelInsight(BaseModel):
     models: list[Insight]  # mapped models the caller can use only
 
 
-async def _ctx(who: Principal, scope: str, range_: str, group_id: str | None) -> tuple[queries.Scope, Window]:
+class Chosen(BaseModel):
+    models: tuple[str, ...]
+    people: tuple[str, ...]
+
+
+def _chosen(models: str | None = None, people: str | None = None) -> Chosen:
+    def ids(text: str | None, what: str) -> tuple[str, ...]:
+        out = tuple(x for x in dict.fromkeys((text or "").split(",")) if x)
+        if len(out) > MAX_CHOSEN or any(len(x) > 255 for x in out):
+            raise KeyConnectError(400, Code.BAD_REQUEST, f"Choose at most {MAX_CHOSEN} {what}")
+        return out
+
+    return Chosen(models=ids(models, "models"), people=ids(people, "people"))
+
+
+Pick = Annotated[Chosen, Depends(_chosen)]
+
+
+async def _ctx(
+    who: Principal, scope: str, range_: str, group_id: str | None, pick: Chosen
+) -> tuple[queries.Scope, Window]:
+    sc, w = await _scope(who, scope, range_, group_id)
+    return dataclasses.replace(sc, models=pick.models, people=pick.people), w
+
+
+async def _scope(who: Principal, scope: str, range_: str, group_id: str | None) -> tuple[queries.Scope, Window]:
     """Validate in the handler (400/403 as specified, never 422); group and role come from `who` only."""
     if scope not in SCOPES:
         raise KeyConnectError(400, Code.BAD_REQUEST, "Unsupported scope, use one of me, group, all")
@@ -224,15 +296,17 @@ async def _ctx(who: Principal, scope: str, range_: str, group_id: str | None) ->
 
 
 @router.get("/overview")
-async def overview(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Overview:
-    sc, w = await _ctx(who, scope, range, group_id)
+async def overview(
+    who: WebUser, pick: Pick, scope: str = "me", range: str = "24h", group_id: str | None = None
+) -> Overview:
+    sc, w = await _ctx(who, scope, range, group_id, pick)
     async with kpi_service.read_session() as s:
         return Overview.model_validate(await queries.overview(s, sc, w))
 
 
 @router.get("/cost")
-async def cost(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Cost:
-    sc, w = await _ctx(who, scope, range, group_id)
+async def cost(who: WebUser, pick: Pick, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Cost:
+    sc, w = await _ctx(who, scope, range, group_id, pick)
     async with kpi_service.read_session() as s:
         out = Cost.model_validate(await queries.cost(s, sc, w))
         if sc.kind == "all":
@@ -241,9 +315,25 @@ async def cost(who: WebUser, scope: str = "me", range: str = "24h", group_id: st
         return out
 
 
+@router.get("/usage")
+async def usage(who: WebUser, pick: Pick, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Usage:
+    sc, w = await _ctx(who, scope, range, group_id, pick)
+    async with kpi_service.read_session() as s:
+        return Usage.model_validate(await queries.usage(s, sc, w))
+
+
+@router.get("/filters")
+async def filters(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Filters:
+    sc, w = await _scope(who, scope, range, group_id)
+    async with kpi_service.read_session() as s:
+        return Filters.model_validate(await queries.filters(s, sc, w))
+
+
 @router.get("/performance")
-async def performance(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Performance:
-    sc, w = await _ctx(who, scope, range, group_id)
+async def performance(
+    who: WebUser, pick: Pick, scope: str = "me", range: str = "24h", group_id: str | None = None
+) -> Performance:
+    sc, w = await _ctx(who, scope, range, group_id, pick)
     async with kpi_service.read_session() as s:
         rooms = None
         if who.group_state == "one" and who.group_id:
@@ -252,25 +342,31 @@ async def performance(who: WebUser, scope: str = "me", range: str = "24h", group
 
 
 @router.get("/reliability")
-async def reliability(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Reliability:
-    sc, w = await _ctx(who, scope, range, group_id)
+async def reliability(
+    who: WebUser, pick: Pick, scope: str = "me", range: str = "24h", group_id: str | None = None
+) -> Reliability:
+    sc, w = await _ctx(who, scope, range, group_id, pick)
     async with kpi_service.read_session() as s:
         return Reliability.model_validate(await queries.reliability(s, sc, w, kpi_service.redis()))
 
 
 @router.get("/accounts")
-async def accounts(who: WebUser, scope: str = "me", range: str = "24h", group_id: str | None = None) -> Accounts:
-    sc, w = await _ctx(who, scope, range, group_id)
+async def accounts(
+    who: WebUser, pick: Pick, scope: str = "me", range: str = "24h", group_id: str | None = None
+) -> Accounts:
+    sc, w = await _ctx(who, scope, range, group_id, pick)
     async with kpi_service.read_session() as s:
         return Accounts.model_validate(await queries.accounts(s, kpi_service.redis(), sc, w, w.end))
 
 
 @router.get("/people")
-async def people(who: WebUser, scope: str = "group", range: str = "24h", group_id: str | None = None) -> People:
+async def people(
+    who: WebUser, pick: Pick, scope: str = "group", range: str = "24h", group_id: str | None = None
+) -> People:
     """Not available for scope me (400)."""
     if scope == "me":
         raise KeyConnectError(400, Code.BAD_REQUEST, "People KPIs need a group scope (group or all)")
-    sc, w = await _ctx(who, scope, range, group_id)
+    sc, w = await _ctx(who, scope, range, group_id, pick)
     async with kpi_service.read_session() as s:
         return People.model_validate(await queries.people(s, sc, w))
 
