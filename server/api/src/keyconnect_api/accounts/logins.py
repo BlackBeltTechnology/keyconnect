@@ -16,6 +16,7 @@ from decimal import Decimal
 from typing import Any
 
 from keyconnect_plugin.ledger import keys
+from keyconnect_plugin.quota import DOLLAR_PLANS, PERCENT_PLANS
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,8 +44,7 @@ from .definitions import Definition
 from .service import Deps
 
 GROUP_LIMIT_PCT = 100  # a group account's limit for its group (D24), settable down to 10%
-SHARED_LOGIN_REFUSED = "Subscription logins can't be shared with all groups"  # D18: provider terms
-SHARED_PLANS = ("metered", "prepaid")  # pay-per-token keys with a weekly budget: a per-group cap is a share of it
+SHARED_PLANS = DOLLAR_PLANS | PERCENT_PLANS  # a per-group cap is a share of the weekly budget or of the limit windows
 log = logging.getLogger("keyconnect.accounts")
 
 LOGIN_TTL_S = 600
@@ -131,16 +131,20 @@ async def start(
     use_device_code: bool = False,
     label: str | None = None,
     for_group: str | None = None,
+    shared: dict[str, Any] | None = None,
 ) -> Started:
     """`user_id` may be a `scope.Actor`: re-login of a group account by its group's admins, or `for_group` = a new
-    group account of that group (D24; 403 unless realm admin or that group's admin)."""
+    group account of that group (D24; 403 unless realm admin or that group's admin). `shared`: options of a new
+    sign-in shared with all groups (D30, `shared.start_login`; realm admins only)."""
     now = deps.now()
     who = scope.actor(user_id)
     user_id = who.user_id
     if for_group is not None:
         scope.check_group(who, for_group)
         group_id = for_group
-    owner = None if for_group is not None else user_id
+    if shared is not None:
+        scope.check_realm_admin(who)
+    owner = None if for_group is not None or shared is not None else user_id
     name = None if label is None else naming.clean(label)
     async with deps.sessions() as session, session.begin():
         d = await _definition(session, provider_id)
@@ -157,9 +161,9 @@ async def start(
         if await _pending_count(session, user_id, _dt(now)) >= MAX_PENDING:
             raise _bad("You already have 3 sign-ins in progress. Finish or cancel one first.", 409, Code.CONFLICT)
         if name is not None:
-            await naming.check_free(session, owner, name, group_id=group_id)
-        options: dict[str, Any] = {"group_id": group_id}
-        if owner is None:
+            await naming.check_free(session, owner, name, group_id=group_id if shared is None else None)
+        options: dict[str, Any] = {"group_id": group_id} if shared is None else {**shared, "shared_all": True}
+        if owner is None and shared is None:
             options["group_account"] = True
         if who.source != "app":
             options["source"] = who.source
@@ -422,10 +426,14 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
         log.warning("login completion failed for %s: %s", d.id, e.kind)
         _fail(login, FAILED)
         return
+    shared_all = bool(login.options.get("shared_all"))
+    if shared_all and login.user_id not in await scope.realm_admins(session):  # the role was lost meanwhile
+        _fail(login, FAILED)
+        return
     if login.account_id is not None:
         await _relogin(deps, session, d, login, provider_account_id, payload, deploy_key, expires_at, t, email)
         return
-    owner = None if login.options.get("group_account") else login.user_id
+    owner = None if login.options.get("group_account") or shared_all else login.user_id
     if owner is not None:
         await _retire_removed(deps, session, d, owner, provider_account_id)
     taken = await _taken(session, d, provider_account_id)
@@ -441,7 +449,9 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
     plan_name, fee = await plans.detect(deps, d, t.access, t.raw.get("id_token"))
     group_id = login.options.get("group_id")
     await naming.lock_owner(session, owner, group_id)
-    label = await naming.free(session, owner, login.options.get("label") or d.name, group_id)
+    label = await naming.free(
+        session, owner, login.options.get("label") or (f"{d.name} (shared)" if shared_all else d.name), group_id
+    )
     try:
         async with session.begin_nested():
             acc = await create_account(
@@ -462,8 +472,12 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
                 budget=None,
                 label=label,
                 plan_name=plan_name,
+                shared_all=shared_all,
+                audit_extra={"terms_confirmed": True} if shared_all else None,
             )
             acc.provider_email = email
+            if login.options.get("group_cap_pct") is not None:
+                acc.shared_caps = {"*": login.options["group_cap_pct"]}
     except IntegrityError:  # the same provider account finished at the same moment elsewhere
         await _duplicate(deps, session, login, d)
         return
@@ -471,6 +485,11 @@ async def complete(deps: Deps, session: AsyncSession, d: Definition, login: Pend
         log.warning("deployment create failed: %s", e.status)
         _fail(login, FAILED)
         return
+    if shared_all:
+        from .shared import mirror_caps  # `shared` builds on this module
+
+        await session.flush()
+        await mirror_caps(session, deps.redis)
     _done(login, acc)
 
 
@@ -545,6 +564,7 @@ async def create_account(
     managed_by: str | None = None,
     source: str = "app",
     shared_all: bool = False,
+    audit_extra: dict[str, Any] | None = None,
 ) -> Account:
     """`owner_id` None = a group account (D24): `managed_by` connected it; shared with its group at 100% at once.
     `shared_all`: a provider shared with all groups (D18), no owner and no group, capped per group instead."""
@@ -626,6 +646,7 @@ async def create_account(
             "plan": d.plan,
             **({"group_account": True} if group_account else {}),
             **({"shared_all": True} if shared_all else {}),
+            **(audit_extra or {}),
         },
     )
     return acc
@@ -686,6 +707,17 @@ async def _relogin(
     await store.mirror(deps.redis, acc, cred)
     if was != acc.status:
         await refresh.notify_status(session, acc)
+    if acc.shared_all:  # several realm admins keep it: the log says who did (D30)
+        audit.record(
+            session,
+            actor=login.user_id,
+            action="account.relogin",
+            source=login.options.get("source", "app"),
+            object_type="account",
+            object_id=str(acc.id),
+            before={"status": was},
+            after={"status": acc.status},
+        )
     _done(login, acc)
 
 
@@ -705,7 +737,7 @@ async def connect_api_key(
     """A pasted credential: the provider's form fields (one API key, or LiteLLM's credential params), checked with
     one cheap call through LiteLLM (`keycheck`), then one wildcard deployment like every API-key account.
     `for_group`: a group account of that group (D24; `user_id` a `scope.Actor`, 403 unless its admin).
-    `shared_all`: a provider shared with all groups (D18; realm admins only, pay-per-token keys only, no group)."""
+    `shared_all`: a provider shared with all groups (D18; realm admins only, no group)."""
     who = scope.actor(user_id)
     user_id = who.user_id
     if shared_all and for_group is not None:
@@ -719,12 +751,10 @@ async def connect_api_key(
     owner = None if for_group is not None or shared_all else user_id
     async with deps.sessions() as session:
         d = await _definition(session, provider_id)
-    if shared_all and d.login != "api_key":
-        raise _bad(SHARED_LOGIN_REFUSED, 422)
     if d.login != "api_key":
         raise _bad("This provider connects by signing in.")
     if shared_all and d.plan not in SHARED_PLANS:
-        raise _bad("Only pay-per-token keys can be shared with all groups.", 422)
+        raise _bad("This provider has no budget or limit to share between groups.", 422)
     budget = validate_budget(d, weekly_budget_usd)  # `fee_usd` ignored (older apps)
     name = None if label is None else naming.clean(label)
     if name is not None:
