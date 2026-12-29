@@ -314,11 +314,12 @@ checked like a release. Keep `KEYCONNECT_LOCAL_IMAGES` for machines where you bu
 A rollback is an upgrade to the previous release: set `KEYCONNECT_VERSION` back in `setup.toml` and run the
 previous release's `deploy.sh upgrade setup.toml` (or the current one: the modules are the same unless the release
 notes say otherwise). KeyConnect migrations are expand/contract: the previous **minor** version runs on the new
-schema. Read the release notes first:
+schema, except where a release sets a newer minimum rollback version. **0.5.0 sets it to 0.5.0:** you cannot go back to
+0.4 without restoring the backup. Read the release notes first:
 
 - "Set `KEYCONNECT_VERSION` back ...": upgrade to the previous version as above.
-- "**Rollback: restore the pre-upgrade backup**" (a destructive LiteLLM migration, or a Postgres or Keycloak major
-  change): restore the dump the upgrade took (section 7), then upgrade to the previous version.
+- "**Rollback: restore the pre-upgrade backup**" (a destructive LiteLLM migration, a Postgres or Keycloak major
+  change, or a previous release below the minimum rollback version): restore the dump the upgrade took (section 7), then upgrade to the previous version.
 
 Rolling back from the first `deploy.sh` release to 0.x: extract the previous bundle and run its `upgrade.sh`; it
 uses the same compose project and volumes.

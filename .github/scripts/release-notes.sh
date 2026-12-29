@@ -26,7 +26,7 @@ if [ -z "$prev" ]; then
 else
   migrations "$prev" "$work/old"; migrations "$tag" "$work/new"
   python3 "$(dirname "$0")/rollback_notes.py" --old-migrations "$work/old" --new-migrations "$work/new" \
-    --old-postgres "$(pg "$prev")" --new-postgres "$(pg "$tag")" --old-keycloak "$(kc "$prev")" --new-keycloak "$(kc "$tag")"
+    --old-postgres "$(pg "$prev")" --new-postgres "$(pg "$tag")" --old-keycloak "$(kc "$prev")" --new-keycloak "$(kc "$tag")" --previous "${prev#v}"
   since=$(git log -1 --format=%cI "$prev")
   outage=$(gh pr list --state merged --label provider-outage --search "merged:>=$since" --json number,title \
     --jq '.[] | "- #\(.number) \(.title)"')
