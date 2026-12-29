@@ -1,17 +1,13 @@
 # The KeyConnect plugin
 
 The **KeyConnect** workspace in the LiteLLM admin site is where realm admins see and change everything KeyConnect
-owns. It has eight pages in three sections, plus a link to the usage metrics.
+owns. Its menu is one short list: [Groups](#groups), [People](#people), [Accounts](#accounts), [Models](#models),
+[Health](#health), [Audit log](#audit-log) and [Usage](#usage). API keys are on **People**. Moved and refused requests
+are on **Health**.
 
 !!! note "New in this release"
     The plugin is where you change KeyConnect data. LiteLLM's own Virtual Keys, Teams, Internal Users, Models, Access
     Groups and Budgets pages stay visible, but saving there is refused. See [LiteLLM and KeyConnect](litellm.md).
-
-| Section | Pages |
-|---|---|
-| **Setup** | [Groups](#groups), [Models](#models), [Accounts](#accounts) |
-| **People and access** | [People](#people), [Keys](#keys) |
-| **Operations** | [Requests](#requests), [Health](#health), [Audit log](#audit-log) |
 
 On a phone or in a narrow window the sidebar is behind the menu button at the top left.
 
@@ -23,7 +19,7 @@ Every change you make in the plugin is written to the [audit log](#audit-log) wi
 plugin". Writes are limited to 60 per admin per minute.
 
 The realm admin does not edit the order in which shared accounts are tried. Each group admin sets that in the web
-client, under **My group > Spare order**. The Groups page shows the current order and can reset it to the default.
+client, under **My group > Sharing rules**. The Groups page shows the current order and can reset it to the default.
 See [For group admins](../group-admins/index.md#spare-order).
 
 ---
@@ -32,9 +28,8 @@ See [For group admins](../group-admins/index.md#spare-order).
 
 ### Groups
 
-The sharing rules for each group and who runs it. Choose a group from the list on the left, which shows each group's
-member count and group admin (on a narrow screen, pick it from the menu at the top). Rules are stored in KeyConnect,
-on the group.
+Who is in each group, and how much they can share. Pick a group from the tabs at the top. The page has three cards:
+**Members**, **Sharing limits** and **Invite links**.
 
 **New group.** Creates a group with no members. Its name must be unique: a second group named the same is refused
 with "A group named <name> already exists". LiteLLM gets a team for it within 10 seconds.
@@ -47,36 +42,40 @@ confirm.
 
 ![Groups](../assets/screens/plugin-groups.png){ loading=lazy }
 
-**Sharing limits.** The outer limits. Owners and group admins can only choose values inside them.
+**Members.** Lists the group's people, including people from other groups who can only ask for tokens here (marked
+**Guest**). Choose **Member** or **Group admin** on a person's row. Only people whose home group is this group can be
+its group admin. To move people, use the **People** page.
+
+**Sharing limits.** The outer limits. Owners and group admins can only choose values inside them. Two are shown:
 
 | Setting | Meaning |
 |---|---|
-| **Highest share** | The most any owner can share an account up to. |
-| **Highest share for Claude accounts** | The same, for Claude accounts only. |
-| **Biggest gift** | The largest gift one person can give another. |
-| **Safety margin for leftovers** | Safety added to the owner's pace before leftovers are given away. |
-| **Asks expire after** | Days before an unanswered ask lapses. |
-| **Members can move the group's spare tokens in their queue** | On by default. Turning it off asks you to confirm, then puts the group's spare tokens back at the end of every member's queue. |
+| **Share of one account** | The most any owner can let others use of an account. |
+| **One gift** | The largest gift one person can give another. |
 
-**Whose quota is used first.** The page states the group's current order as one sentence, for example "Now: Expiring
-tokens first (the default)". It does not show an order editor: the group admin sets the order. You can:
+Select **More rules** for the others:
 
-- Tick the **Options the group admin may use**: **Resets first**, **Most room left**, **Plan type**, **Provider**,
-  **Biggest plan** and **Try first**. An unticked option is locked for the group.
+| Setting | Meaning |
+|---|---|
+| **Share of a Claude account** | The same as the first limit, for Claude accounts only. |
+| **Reserve when sharing leftovers** | Safety added to the owner's pace before leftovers are given away. |
+| **Unanswered asks end after** | Days before an unanswered ask lapses. |
+| **Members may use shared tokens before their own** | On by default. Turning it off asks you to confirm, then puts the group's spare tokens back at the end of every member's queue. |
+
+**More rules** also opens by itself when a rule in it stops you from saving.
+
+**Whose tokens are used first.** Under **More rules**, the page states the group's current order as one sentence. It
+does not show an order editor: the group admin sets the order. You can:
+
+- Tick the sorting options under **Sorting the group admin may use**: **Resets first**, **Most room left**,
+  **Plan type**, **Provider**, **Biggest plan** and **Try first**. An unticked option is locked for the group.
 - Select **Reset the group's order to the default**.
 
 If the group's order uses an option, you cannot untick it. Reset the order first.
 
-**Group admins.** Lists the group's group admins. Only people whose home group is this group can be its group admin.
-
-- To appoint one, choose a member and select **Appoint**.
-- To remove the role, select **Remove** next to their name.
-
-**Members.** Lists the people whose home group this is. To move people, use the **People** page.
-
-**Invite links.** The links that group admins create for their group are listed here too. Select **Revoke** to end a
-link at once. The revoke is audited. **Longest lifetime of a link** (1, 7, 14 or 30 days; 7 by default) holds for
-every group and for both admin types; it saves as soon as you pick it, and links made earlier keep their expiry.
+**Invite links.** The links that group admins made for this group. Select **Revoke** to end a link at once. The revoke
+is audited. **A link works for** (1, 7, 14 or 30 days; 7 by default) holds for every group and for both admin types. It
+saves as soon as you pick it, and links made earlier keep their expiry.
 
 **To save:** after any change, a bar appears at the bottom with **Discard** and **Save**.
 
@@ -146,7 +145,7 @@ order, and prices. Each has one sentence in the drawer saying why. Every change 
 
 ### People
 
-Everyone in KeyConnect, with their home group and any groups they can ask in. Search by name, email or group.
+Everyone in KeyConnect, with their home group and any groups they can ask in. Sort by a column heading, or filter with its funnel.
 
 **Add people** has two ways:
 
@@ -155,13 +154,18 @@ Everyone in KeyConnect, with their home group and any groups they can ask in. Se
 - **Invite link.** Pick the group, how long it lasts and how many people can use it. Share the link (shown once); each
   person makes their own account and joins that group.
 
+If someone loses a device with their passkey, open them and select **Remove passkeys**. It also signs them out everywhere. They then sign in with their password.
+
 If someone loses their password, open them and select **Set a temporary password**. After the first sign-in, names,
 emails and passwords are the person's own, in Keycloak's account pages.
 
-Temporary passwords are guarded: you cannot set one for another realm admin (they use **Forgot password?**), nor add
+Temporary passwords are guarded: you cannot set one for another realm admin (the server operator uses
+[`jobs admin-password`](../get-started/first-admin.md#lost-password-or-second-check) for that), nor add
 someone whose email already has an account (send them an invite link instead). Both need a sign-in from the last 15
-minutes: if yours is older, the dialog offers **Sign in again**. When mail is set up, the person also gets an email that
-an admin set a new password.
+minutes: if yours is older, the dialog offers **Sign in again**. When mail is set up, the person also gets a security
+notice that an admin set a new password.
+
+An email marked **(not confirmed)** was typed at sign-up. Nobody checked it.
 
 ![People](../assets/screens/plugin-people.png){ loading=lazy }
 
@@ -187,16 +191,16 @@ change is audited.
 
 ![A person drawer with Revoke all keys and Pause all accounts](../assets/screens/plugin-person.png){ loading=lazy }
 
-### Keys
+### API keys { #api-keys }
 
-Every API key people use. People create their own keys in the web workspace; here you can only revoke one. Secrets
+The **API keys** list is on the **People** page. It shows every API key people use. People create their own keys in the web workspace; here you can only revoke one. Secrets
 are never shown.
 
 ![Keys](../assets/screens/plugin-keys.png){ loading=lazy }
 
 **To revoke a key** (for example, for a lost laptop):
 
-1. Search by person, key name or group.
+1. Filter by person, key name or group (the funnel on a column).
 2. Select **Revoke** and confirm.
 
 The key stops working at once on every server, the owner is notified, and the revoke is audited. It cannot be
@@ -295,7 +299,7 @@ deletes its key or sign-in. Past usage stays. To use it again, add it again and 
 admins and members see "Only a realm admin can change a provider shared with all groups."
 
 **Group accounts** belong to a group, not a person. Group admins connect them for their own group in the web
-workspace (**My group > Group accounts**, see [For group admins](../group-admins/index.md#group-accounts)); every
+workspace (**My group > Accounts**, see [For group admins](../group-admins/index.md#group-accounts)); every
 group admin of that group gets their sign-in reminders. Here they show as "Group account · \<group\> · managed by
 \<name\>". Select one to pause it for everyone (its group admins can't resume it until you do), to resume it, or to
 **Disconnect** it after confirming: the group's spare tokens stop using it at once and its sign-in or key is deleted.
@@ -305,25 +309,9 @@ This page has no button to add a group account; a group admin connects it again 
 **Used** shows how much has gone. To end a gift given by mistake, select **End gift** and confirm. Both people are
 notified.
 
-### Requests
-
-Every request in the last 7 days that moved to another account or was refused. Counts show requests **moved**,
-**refused** and **lost**. A lost request must always be 0.
-
-![Requests page](../assets/screens/plugin-requests.png){ loading=lazy }
-
-Search by **Person or group**. Use the **Show** filter to see only moved or only refused requests.
-
-| Column | Meaning |
-|---|---|
-| **When** | When the request happened. |
-| **Person** | Who made the request. |
-| **What happened** | For example "Refused: every Claude account at its limit for others". |
-| **Result** | **Moved** (answered by another account) or **Refused**. For a refusal, the page shows when the person can retry. |
-
 ### Health
 
-Is everything up? Check here first when people report errors.
+Is everything up, and were requests moved or refused? Check here first when people report errors.
 
 ![Health](../assets/screens/plugin-health.png){ loading=lazy }
 
@@ -340,6 +328,22 @@ reconcile, running versions, router settings and edits refused on LiteLLM's own 
 
 Checks run every 30 seconds. **Refresh failing** on an account means its sign-in expired: its owner must reconnect it
 in the desktop app.
+
+### Requests in the last 7 days { #requests }
+
+This list is on the **Health** page. It shows every request in the last 7 days that moved to another account or was refused. Counts show requests **moved**,
+**refused** and **lost**. A lost request must always be 0.
+
+![Requests page](../assets/screens/plugin-requests.png){ loading=lazy }
+
+Click a column heading to sort, or use its funnel to filter.
+
+| Column | Meaning |
+|---|---|
+| **When** | When the request happened. |
+| **Person** | Who made the request. |
+| **What happened** | For example "Refused: every Claude account at its limit for others". |
+| **Result** | **Moved** (answered by another account) or **Refused**. For a refusal, the page shows when the person can retry. |
 
 ### Audit log
 

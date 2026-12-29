@@ -192,7 +192,8 @@ fail at use (`Settings.require`). keyconnect-api reads:
 | `KEYCONNECT_MIN_APP_VERSION` | `0.0.0` | Desktop apps below it get 426 |
 | `KEYCONNECT_WEB_DIST` | `/web` | Built web client |
 | `KEYCONNECT_DOWNLOADS_DIR` | `/downloads` | Installers and update files volume |
-| `KEYCONNECT_CONFIG_FILE` | `/etc/keyconnect/config.yaml` | Git-managed config: realm default sharing rules, `catalog.acceptNext`, `compat.claudeCode` |
+| `KEYCONNECT_CONFIG_FILE` | `/etc/keyconnect/config.yaml` | Git-managed config: realm default sharing rules, `catalog.acceptNext` |
+| `KEYCONNECT_DEFAULT_SEED_FILE` | `/usr/share/keyconnect/seed.yaml` | Settings of a new server without its own `seed.yaml` (which lies next to `KEYCONNECT_CONFIG_FILE`) |
 | `KEYCONNECT_CHAT_FAMILIES_FILE` | `/usr/share/keyconnect/chat-completions-families.json` | JSON list of the conformance families on the chat completions fallback (`/api/web/access`, `/v1/models` `recommended_api`); baked into the image. Keep it outside a config directory mounted over `/etc/keyconnect` (the old path is used with a warning if only it exists) |
 | `KEYCONNECT_DATABASE_URL` | secret | `postgresql://` URL of the keyconnect database |
 | `KEYCONNECT_REDIS_URL` | required | redis-kc URL (no default; start fails without it) |

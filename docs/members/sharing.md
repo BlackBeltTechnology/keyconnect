@@ -154,15 +154,12 @@ When the item before the spare tokens with the most left has 15% or less left, *
 
 ## Ask-only membership in another group
 
-Your admin can make you an ask-only member of another group. Your keys, accounts and queue stay in your home group.
+You can be an ask-only member of another group. A realm admin can set this, or a group admin of that group can send you an invite link. Open the link, sign in and select **Join \<group\>**. Your keys, accounts and queue stay in your home group.
 
 - You can ask members of that group for tokens. Their accounts appear in the ask picker under "<group> · ask only".
 - Their members can ask you for your accounts.
 - Gifts work as usual.
 - Neither group's spare tokens are shared with the other.
-
-!!! note "New in this release"
-    A group admin can invite you. A card appears at the top of the web workspace: "<name> invites you to join <group> as an ask-only member. You can ask <group> members for tokens; your keys and accounts stay in <home group>." Click **Join** or **No thanks**. The text of the card and the whole invitation flow are being built.
 
 If you leave an ask-only group, the gifts and asks between you and its members end. Your home group's gifts stay.
 

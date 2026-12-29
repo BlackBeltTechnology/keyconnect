@@ -22,7 +22,11 @@ After that, decide how much of each account others may use. See [Share and ask f
 | Copy a tool snippet or the base URL | Web workspace, **API access** |
 | Approve a tool's sign-in (pi's browser sign-in) | `https://<domain>/device`, see [Approve a tool sign-in](api-keys.md#approve-a-tool-sign-in) |
 | Download the desktop app | Web workspace, **Desktop app** |
-| See your usage, cost and group | Web workspace, **Metrics** |
+| See your usage, cost and group | Web workspace, **Metrics**: **Usage**, **Performance**, **Accounts**, **People** |
+| See only some models or people | **Metrics**: tick them in **All models** or **All people**. The choice stays while you move between the pages |
+| Compare cost, tokens or requests | **Usage**: **Cost**, **Tokens** or **Requests** above the chart |
+| Compare how smart, fast and expensive models are | **Metrics**, **Performance**: **Compare models** (your own speeds, plus intelligence and prices from Artificial Analysis) |
+| Sort or filter a table | Click a column heading to sort, or its funnel to filter |
 | See your signed-in devices | Account menu in the web workspace |
 | Connect a subscription account | Desktop app, **Connect** |
 | Share an account, give or stop a gift | Desktop app, **Accounts** tab |

@@ -24,64 +24,42 @@ no group-admin rights. Group admin rights SHALL NOT extend to ask-only groups or
 - **WHEN** a user with `keyconnect-group-admin` has no home group
 - **THEN** every group-admin route answers 403 "You need an invite to join KeyConnect. Ask a group admin for an invite link."
 
-### Requirement: Group admin adds a new user
-A group admin SHALL be able to add a person by email. KeyConnect SHALL show the admin a personal join link for their group
-once, with "Copy", valid 7 days or the realm's maximum if shorter. KeyConnect SHALL NOT email invites, and SHALL NOT create
-a Keycloak user: the person signs up or signs in with that email, and joins when the verified email matches.
+### Requirement: Group admin invites a person with one link
+"Invite person" on Members SHALL create, in one click, an invite link that works once, for 7 days or the realm's maximum if
+shorter, and show it once with "Copy". No email address SHALL be asked. KeyConnect SHALL NOT send email, and a group admin
+SHALL NOT create a Keycloak user. "Team link" SHALL create a link for several people.
 
-#### Scenario: New user
-- **WHEN** group admin Ana of "platform" enters "lea@example.com" in "Add person" and nobody in KeyConnect uses that email
-- **THEN** Ana sees Lea's personal join link with "Copy" and "Copy it now and send it to lea@example.com. It is not shown again."
-- **AND** no email is sent, and the link is never shown again or stored readable
+#### Scenario: Invite one person
+- **WHEN** group admin Ana of "platform" selects "Invite person"
+- **THEN** a dialog shows a link with "Copy", its last day, and "Whoever opens it first can join, so send it privately."
+- **AND** the links list has a row "One person" with "Nobody yet"
 
-#### Scenario: Email already used
-- **WHEN** Ana adds "ben@example.com" and a KeyConnect user with that verified email has a home group
-- **THEN** no join link is made and Ana is offered "Invite Ben as an ask-only member" instead
+#### Scenario: The invited person joined
+- **WHEN** Lea opens that link, creates an account and joins
+- **THEN** the row reads "Joined" and "Used by Lea", and the link no longer works
 
-#### Scenario: Link used with another email
-- **WHEN** someone signed in as "mallory@example.com" opens Lea's personal join link
-- **THEN** they see "This invite is for another email address" and nobody joins
-
-### Requirement: Group admin invites an existing user as ask-only member
-A group admin SHALL be able to invite an existing user, found by exact email, to their group as an ask-only member.
-The invited user SHALL be added only after they accept. An invite SHALL expire after 7 days. A user who is already a
-member of the group SHALL NOT be invited.
-
-#### Scenario: Invite sent
-- **WHEN** group admin Kenji of "design" invites "ana@example.com", whose home group is "platform"
-- **THEN** Ana's web client shows "Kenji invites you to join design as an ask-only member" with "Join" and "No thanks"
-- **AND** Kenji's member list shows Ana as "Invited"
-
-#### Scenario: Invite accepted
-- **WHEN** Ana clicks "Join"
-- **THEN** Ana is a member of "design", her home group stays "platform", and her keys, accounts and gifts are unchanged
-
-#### Scenario: Invite declined or expired
-- **WHEN** Ana clicks "No thanks", or 7 days pass without an answer
-- **THEN** Ana is not added and Kenji sees the invite as "Declined" or "Expired" and may invite again after 24 hours
-
-#### Scenario: Already a member
-- **WHEN** Kenji invites a user who is already in "design"
-- **THEN** the server rejects it with "Already in design"
+#### Scenario: Person from another group
+- **WHEN** Ben, whose home group is "design", opens a "platform" link and selects "Join"
+- **THEN** he is an ask-only member of "platform" and his home group stays "design"
 
 ### Requirement: Accepting an invite never leaves a user without a home group
-When an invited user without a home group accepts an invite, the invite's group SHALL become their home group; a user
+When a user without a home group joins through an invite link, the link's group SHALL become their home group; a user
 with a home group SHALL join as an ask-only member. Both SHALL be one KeyConnect transaction with the audit event.
 
 #### Scenario: Home group set before joining
-- **WHEN** Ben, home group "platform", accepts an invite to "design"
+- **WHEN** Ben, home group "platform", joins "design" through a link
 - **THEN** he is an ask-only member of "design", his home group stays "platform", and his routes never answer 403
 
 #### Scenario: User in no group
-- **WHEN** a user without a home group accepts an invite to "design"
+- **WHEN** a user without a home group joins "design" through a link
 - **THEN** "design" becomes their home group
 
 #### Scenario: Broken membership blocks accepting
-- **WHEN** a suspended user tries to accept an invite
+- **WHEN** a suspended user tries to join through a link
 - **THEN** the accept is refused with "Your access is suspended" and no membership changes
 
-### Requirement: Group admin removes ask-only members and withdraws invites
-A group admin SHALL be able to remove an ask-only member from their group and withdraw a pending invite. Removing an
+### Requirement: Group admin removes ask-only members
+A group admin SHALL be able to remove an ask-only member from their group. Removing an
 ask-only member SHALL end only the gifts and asks between that user and the group's members (share-requests "Group
 change ends sharing ties"). A group admin MUST NOT remove a member whose home group is their group.
 
@@ -95,7 +73,7 @@ change ends sharing ties"). A group admin MUST NOT remove a member whose home gr
 
 ### Requirement: Group admin cannot change home groups
 A group admin MUST NOT set, change or clear any user's home group, and MUST NOT add a user to any group except by an
-accepted invite or invite link.
+invite link the user opened.
 
 #### Scenario: Home group change refused
 - **WHEN** a client of group admin Kenji submits a home group change for Ana
@@ -124,13 +102,12 @@ decision; "Reset to default" SHALL restore the default with nobody tried first.
 - **THEN** the server rejects it and the stored order is unchanged
 
 ### Requirement: Spare order preview shows people tried first
-The spare order editor SHALL show, for each person tried first, the accounts they share, and its live preview SHALL
-name each person tried first who was skipped, with the reason.
+The spare order editor SHALL show, for each person tried first, the accounts they share, and "Who answers" SHALL say which of
+them share no account.
 
 #### Scenario: Person shares nothing
 - **WHEN** Ana adds Mei, who shares no account, to "Try first"
 - **THEN** Mei's row says "Shares no account, so this changes nothing"
-
 
 ### Requirement: Group admin sets the default limit within bounds
 A group admin SHALL be able to set their group's `defaultLimit` within the group's bounds (litellm-admin "Sharing rules
@@ -158,13 +135,22 @@ The group admin's Audit page SHALL describe each change in words a member uses: 
 - **THEN** the audit row shows "Most room left first" struck through and "Expiring tokens first"
 
 ### Requirement: Spare order preview
-The group settings SHALL show, for a chosen member and model, which account the member's next new conversation would
-use from the spare tokens under the order being edited, and the ranked list of allowed accounts with each sort key's
-value.
+The spare order page SHALL show "Who answers": for a chosen person and model, the numbered list of accounts that would be
+tried for their next conversation under the order being edited. The first SHALL carry the badge "Answers". Each row SHALL show
+the owner and what the order compares (time to reset, percent left); accounts that cannot answer SHALL come last with the
+reason. It SHALL follow every change of person, model and order without a button.
 
 #### Scenario: Preview follows the edit
-- **WHEN** Ana moves `reset` above `headroom` in the editor without saving
-- **THEN** the preview for Bob on `anthropic/claude-sonnet-4-5` re-ranks to put Derek's account (resets in 6 hours) above Johnny's (resets in 2 days)
+- **WHEN** Ana switches the order from "Most room left first" to "Expiring tokens first" without saving
+- **THEN** for Bob on `anthropic/claude-sonnet-4-5` Derek's account ("resets in 6 h") moves above Johnny's ("resets in 2 days") and takes the badge "Answers"
+
+#### Scenario: Other model
+- **WHEN** Ana picks an OpenAI model
+- **THEN** the list shows only accounts that serve it
+
+#### Scenario: Account at its limit
+- **WHEN** Bob's own shared account is at its limit for others
+- **THEN** it is listed last, dimmed, with "At its limit for others"
 
 ### Requirement: Group admin reads the group's sharing state
 A group admin SHALL see their group's accounts (name, owner, provider, plan, status, limit, each window's use and
@@ -229,18 +215,20 @@ role.
 
 ### Requirement: Joining through an invite link
 Opening a link SHALL show the group name and "Join". A signed-in user SHALL join with one click. A person without an
-account SHALL create one on Keycloak's sign-up page and come back to the join page.
+account SHALL create one on Keycloak's sign-up page, in the KeyConnect login theme, and SHALL then be in the group without
+pressing "Join" again. The email typed at sign-up is not confirmed: member lists SHALL mark it "(not confirmed)", and it SHALL
+NOT grant any right.
 
 #### Scenario: Signed-in user joins
 - **WHEN** a signed-in user opens a valid link and clicks "Join design"
 - **THEN** they are a member of "design" and the web client opens on "design"
 
 #### Scenario: New person joins
-- **WHEN** Lea, who has no account, opens a valid link and selects "Create an account"
-- **THEN** Keycloak's sign-up page opens, and after she verifies her email she is back on the join page and joins "design" with one click
+- **WHEN** Lea, who has no account, opens a valid link and selects "Create account"
+- **THEN** Keycloak's sign-up page opens in the KeyConnect look, and after she submits it she is in "design" and the web client opens
 
 #### Scenario: Link opened while signed out
-- **WHEN** an existing user opens a valid link while signed out and clicks "Sign in to join"
+- **WHEN** an existing user opens a valid link while signed out and clicks "I already have an account"
 - **THEN** after Keycloak's sign-in they are back on the join page with "Join design", and no return URL from the request was used
 
 ### Requirement: Invite link use is atomic and checked

@@ -83,7 +83,7 @@ networks, run `ops/test-containers.sh --clean`, and stop one-off containers you 
 ## UI
 
 Before any UI work (page, component, CSS, icon, visible text, mock) load the skill `keyconnect-design`; rules in
-`ui-contract.md`. The sign-in page is the reference look.
+`ui-contract.md`. The skill describes the look in words; no page is the reference.
 
 ## Docs
 

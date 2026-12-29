@@ -15,11 +15,10 @@ unused while accounts with days left get drained.
   admins never create accounts.
 - **New group admin role** (`keyconnect-group-admin`, a KeyConnect role), scoped to the holder's home group. Group
   admins can:
-  - add people to their group by email invite (they sign up or sign in with that email and join);
-  - invite existing users as ask-only members (the user must accept);
+  - invite a person with a link that works once (they sign up or sign in and are in the group; no email is sent);
   - share invite links for their group (Discord-style: one link, a lifetime up to the realm maximum, an optional
     number of uses, revocable), which also bring in people without an account;
-  - remove ask-only members and withdraw invites;
+  - remove ask-only members and revoke links;
   - set their group's spare-token order and default limit, within bounds the realm admin sets;
   - read their group's accounts, gifts, asks and audit log.
 
@@ -43,8 +42,8 @@ unused while accounts with days left get drained.
   the realm/group admin split and 29 operational scenarios, merged into the fewest pages that cover every scenario.
 - **"My group" section in the web client** for group admins: members, add person, invitations, spare-token order with a
   live preview, group accounts, gifts and asks (read-only), and bounds set by the realm admin (shown locked).
-- **Invitations for existing users.** The web client shows the invited user "Join <group> as ask-only?". Accepting
-  makes the group the home group when the user has none, else an ask-only membership, in one transaction.
+- **A new server is set up from a file.** `seed.yaml` in the setup folder holds groups, sharing rules, model names and timeouts and shared
+  providers; it is applied once on the first start. No admin page. Moving to new hardware is documented (D34).
 - **Realm admins manage people and groups in the plugin:** create, rename and delete groups; set home groups, ask-only
   groups and roles; suspend and restore people (membership capability of the prerequisite change).
 - **Providers shared with all groups.** A realm admin can connect a pay-per-token key (for example a company DeepSeek

@@ -6,9 +6,9 @@ Create an API key in the web workspace, then point your coding tool at KeyConnec
 
 1. Open your KeyConnect address in a browser: `https://<domain>`.
 2. Sign in on the Keycloak page. You can use your email and password or a passkey.
-3. The workspace opens on **Overview** under **Metrics**.
+3. The workspace opens on **Usage** under **Metrics**.
 
-Every page needs a signed-in session. There is no separate sign-up form. To add a passkey, see [Signing in](../passkeys.md).
+Every page needs a signed-in session. A new person gets an account through an [invite link](../group-admins/index.md#invite-a-person) or from a realm admin. To add a passkey, see [Signing in](../passkeys.md).
 
 ## Create an API key
 

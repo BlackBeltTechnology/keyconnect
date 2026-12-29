@@ -40,10 +40,12 @@ every 30 days (the deploy setting `KEYCONNECT_ADMIN_CHECK_DAYS`, 1 to 90), in an
   setup with one code. After that, a password sign-in to the admin site asks for one code about once a month, and in
   between none, also in a new browser.
 
-## Lost your passkey or authenticator app
+## Lost your password, passkey or authenticator app
 
-If you lost every passkey (or, as an admin, your authenticator app), select **Forgot password?** on the sign-in page
-and follow the link in the email. Keycloak then asks you to add a passkey or set up an authenticator app on the new
-device. When an admin sets up a new second check, every other realm admin gets an email (for example "Ana set up a new
-second check") and the audit log records it, so a stolen mailbox cannot open the admin site unnoticed. To remove a passkey
-from a lost device, ask an admin to sign you out and reset your sign-in; admins do this from the KeyConnect workspace.
+KeyConnect sends no reset mail, and the sign-in page has no **Forgot password?** link.
+
+- **Members and group admins:** ask a realm admin for a temporary password. The realm admin opens you under **People** in the KeyConnect workspace and selects **Set a temporary password**. You choose your own password at the next sign-in.
+- **Lost a device that has your passkey?** Tell a realm admin at once. They open you under **People** and select **Remove passkeys**. Every passkey stops working and you are signed out in all browsers and desktop apps. Then sign in with your password and add a new passkey.
+- **Realm admins:** ask the server operator to run [`jobs admin-password`](get-started/first-admin.md#lost-password-or-second-check). With `--lost-second-check` it also removes your old passkeys and authenticator app, so you set up a new one.
+
+When an admin sets up a new second check, the audit log records it. If SMTP is set up, every other realm admin also gets an email (for example "Ana set up a new second check").

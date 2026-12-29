@@ -41,3 +41,79 @@ The gate SHALL use Keycloak's step-up level mapping: level 1 is one check (passk
 #### Scenario: Password and code
 - **WHEN** an admin with an authenticator app whose last second check is 31 days old signs in with a password
 - **THEN** Keycloak asks for one code, the gate records the check, and for the next 30 days no code is asked
+
+## ADDED Requirements
+
+### Requirement: Settings file seeds a new server
+A new server SHALL take its settings from `seed.yaml` in the setup's config folder (`KEYCONNECT_CONFIG_DIR`), so nobody sets it
+up by hand in the admin site. Without that file it SHALL use the default file in the image. The admin site and web client
+SHALL have no page or button for it.
+
+#### Scenario: New server with a file
+- **WHEN** an operator writes groups "platform" and "design" with their rules in `seed.yaml` and runs `deploy.sh up` on a new server
+- **THEN** both groups exist with these rules before the first sign-in, and "Welcome to KeyConnect" is not shown
+
+#### Scenario: No file
+- **WHEN** an operator starts a new server without a `seed.yaml`
+- **THEN** it starts with the default file from the image, and the first admin creates the first group
+
+### Requirement: What the settings file holds
+The file SHALL hold the invite link maximum, groups with their sharing rules, model short names and timeouts, and API-key
+providers shared with all groups. Every deployment example, except the two for tests and staging, SHALL ship an editable copy with a comment on each field.
+
+#### Scenario: Copied example
+- **WHEN** an operator copies the `single-host` example
+- **THEN** `config/seed.yaml` is there, every field has a comment, and it starts a server without being edited
+
+### Requirement: Seed runs once and never overwrites
+Until the server has its first group, each start SHALL read the file and apply it when it changed since it was last applied, in one
+database transaction, by exactly one keyconnect-api replica, with one audit row "Settings loaded from file". An unchanged file SHALL
+NOT be applied again. Once a group exists or existed, starts SHALL ignore the file and log that they did.
+
+#### Scenario: First start with an unedited file
+- **WHEN** an operator starts a new server with the shipped `seed.yaml`, then writes two groups into it and restarts before anyone made a group
+- **THEN** both groups exist
+
+#### Scenario: Restart after an admin's change
+- **WHEN** an admin changes "platform"'s highest limit from 70% to 80% and the server restarts with `seed.yaml` still saying 70%
+- **THEN** the limit stays 80%
+
+#### Scenario: Upgrade of a running server
+- **WHEN** a server with groups is upgraded to the first release with seeding
+- **THEN** nothing changes and the log says the settings file was ignored because the server is already set up
+
+### Requirement: A wrong settings file stops the first start
+The file SHALL be checked completely before anything is written, with the same rules as the admin site. An unknown field, a wrong
+value or a missing key file SHALL stop the first start with the field's path and the reason, and leave the database unchanged.
+
+#### Scenario: Limit out of range
+- **WHEN** `groups[0].rules.defaultLimit` is 90 and `highestLimit` is 70
+- **THEN** keyconnect-api does not start, its log names `groups[0].rules.defaultLimit` and the allowed range, and no group exists
+
+### Requirement: Settings file holds no secrets
+`seed.yaml` SHALL NOT accept a key, password or token as a value. A shared provider SHALL name a `keyFile` in the same folder; a path
+outside the folder SHALL be refused. Keys SHALL NOT appear in logs, errors or the audit log.
+
+#### Scenario: Shared provider from the file
+- **WHEN** `seed.yaml` lists DeepSeek with `keyFile: deepseek.key` and a weekly budget of 100 USD
+- **THEN** the provider is connected for all groups with that budget, stored encrypted, once LiteLLM is reachable
+
+#### Scenario: Key pasted into the file
+- **WHEN** a provider entry has the field `key`
+- **THEN** the first start stops with "put the key in a file and name it in keyFile" and does not print the value
+
+### Requirement: Operator writes the settings file from a running server
+`jobs settings-export` in a keyconnect-api container SHALL print the running server's settings as a `seed.yaml`, with the names of the
+key files to provide and without people, accounts, keys or usage.
+
+#### Scenario: Second server with the same settings
+- **WHEN** the operator runs the export on one server and uses the file on a new one with the named key files
+- **THEN** the new server has the same groups, rules, short names, timeouts and shared providers
+
+### Requirement: Moving to new hardware is documented
+The docs site SHALL have a page "Move to a new server", linked from the README, with two ways: a full copy (backup, `.env`, backup key and
+setup folder; people keep their sign-in, keys and accounts) and settings only (`seed.yaml`), and a table of what each keeps.
+
+#### Scenario: Full copy
+- **WHEN** an operator follows the full copy steps on new hardware with the same public URL
+- **THEN** people sign in with their existing passkeys and passwords, and API keys and connected accounts work unchanged

@@ -129,8 +129,8 @@ ask for a password or code. Members SHALL never be asked for a second check or a
 
 ### Requirement: Passkey offered after a password sign-in
 After a fresh password sign-in in the web client, KeyConnect SHALL offer to add a passkey ("Add a passkey") at most
-once every 30 days until the user has one; "Not now" SHALL continue the sign-in and hide the offer for 30 days. The offer SHALL NOT appear on a silent sign-in
-through an existing Keycloak session, nor to a user with an authenticator app (Keycloak asks for the code before adding
+once every 30 days until the user has one; "Not now" SHALL continue the sign-in and hide the offer for 30 days. The offer SHALL NOT appear on someone's very first sign-in
+(they just chose a password; the next sign-in offers it), on a silent sign-in through an existing Keycloak session, nor to a user with an authenticator app (Keycloak asks for the code before adding
 a credential to such a user, which would put a code in the web client). The web client's account menu SHALL offer "Add a passkey" at any time; Keycloak
 asks for the sign-in again first when it is older than 5 minutes. Registration SHALL prefer this device or the browser's
 password manager, so the user does not need a phone.
@@ -138,6 +138,10 @@ password manager, so the user does not need a phone.
 #### Scenario: Passkey offer skipped
 - **WHEN** a user without a passkey signs in with email and password and clicks "Not now" on "Add a passkey"
 - **THEN** the web client opens signed in, and password sign-ins in the next 30 days show no offer
+
+#### Scenario: No offer on the first sign-in
+- **WHEN** a new user signs in to the web client for the first time
+- **THEN** the web client opens without a passkey offer, and their next password sign-in shows it
 
 #### Scenario: No offer for an admin with an authenticator app
 - **WHEN** a realm admin with an authenticator app signs in to the web client with a password
@@ -156,8 +160,9 @@ older than the period, else level 1. A browser the admin host has not seen befor
 and, when the record is due, sent to Keycloak once more for level 2 within the same Keycloak session. Sign-in clients
 SHALL default to level 1, so no other sign-in runs level 2. A passkey sign-in SHALL count as the check. Setting up an
 authenticator app SHALL ask for one code once. The authenticator entry SHALL name the install ("KeyConnect
-(<domain>)"), so several installs sit side by side in one app. An admin who lost every passkey and authenticator SHALL
-recover through "Forgot password?" (an email link) and set up a new check.
+(<domain>)"), so several installs sit side by side in one app. KeyConnect sends no
+reset mail: an admin who lost their password, passkeys or authenticator SHALL get a temporary password from the operator
+(`jobs admin-password`, with `--lost-second-check` to remove the old checks) and set up a new one.
 
 #### Scenario: Two-step verification
 - **WHEN** an admin opens `https://gateway.<domain>/` and signs in with a passkey
@@ -193,8 +198,8 @@ recover through "Forgot password?" (an email link) and set up a new check.
 - **THEN** the authenticator lists "KeyConnect (kc.example.com)" and "KeyConnect (kc.other.org)" side by side
 
 #### Scenario: Lost second check
-- **WHEN** an admin whose laptop and phone were stolen uses "Forgot password?" and the email link on a new laptop
-- **THEN** Keycloak asks them to set up a passkey or an authenticator app, the admin site opens after that, every other realm admin gets an email "Ana set up a new second check", and the audit log records it
+- **WHEN** an admin whose laptop and phone were stolen gets a temporary password from the operator's `jobs admin-password --lost-second-check` and signs in on a new laptop
+- **THEN** Keycloak asks them to set up a passkey or an authenticator app, the admin site opens after that, and the audit log records the operator's command
 
 ### Requirement: Admin hosts use their own admin session
 `gateway.<domain>` SHALL use its own host-scoped session from OIDC client `kc-gate`, issued only
@@ -238,11 +243,11 @@ passkey on this computer" once, so the next sign-in needs no phone.
 - **THEN** their next sign-in on that laptop uses Touch ID or the laptop's PIN and shows no QR code
 
 ### Requirement: Group-admin writes are rate-limited
-Group-admin writes SHALL be limited per group admin, with operator-configurable defaults of 20 new users or invites per hour and 60 other group-admin writes per hour. A request over the limit SHALL get 429 with `Retry-After` and no effect.
+Group-admin writes SHALL be limited per group admin, with operator-configurable defaults of 20 new invite links per hour and 60 other group-admin writes per hour. A request over the limit SHALL get 429 with `Retry-After` and no effect.
 
 #### Scenario: Too many invites
-- **WHEN** group admin Kenji sends 20 invites within an hour and then a 21st
-- **THEN** the 21st gets 429 with `Retry-After` and no invite is created
+- **WHEN** group admin Kenji creates 20 invite links within an hour and then a 21st
+- **THEN** the 21st gets 429 with `Retry-After` and no link is created
 
 ### Requirement: Invite link routes
 `GET /join/<token>` SHALL be a public web client page and `/api/web/invite-links/*` browser routes with session and

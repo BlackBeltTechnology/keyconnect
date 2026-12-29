@@ -234,6 +234,46 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
   port 8490 with no other setting.
   Done: `env N` exports `KC_BASE_URL`; the runs above set nothing else.
 
+## 12. Links that work once, seeded settings, clearer pages (D5, D34, D35)
+
+State 2026-12-29: 12.3 to 12.7 and 12.10 to 12.17 are built and type-checked, not tested; they are ticked after 12.8.
+
+Order set by the user: look first, then this spec, then approval, then build; all tests at the end, when the user says so.
+
+- [x] 12.1 Mock in the web client: Members with "Invite person" and "Team link", "Who answers" list, People without "Me", provider rows with
+  badges. Shown on the preview; the "Move server" page is removed (user). Groups page as three cards with the rare rules folded and the role
+  set on the person (user: "confusing"). Every table sorts and filters by column, menus shortened, date changes in place (D36).
+- [x] 12.2 User approves the look (12.1) and this spec. Approved 2026-12-29 ("Perfect", with: every table is the Data Table).
+- [x] 12.3 Merge the mock into the branch, with the server side of one-use links already written (`0022e_one_time_invites`, `used_by`,
+  `email_verified`, `jobs admin-password`). The preview API returns each account's reset time and percent left. Verify: 12.8.
+- [x] 12.10 `GET /api/web/kpi/usage` (usage-kpis "Usage KPIs filtered by model"): the Usage page of the preview runs on made-up data, the server has
+  no such route. Verify: L2 for the three scenarios, and p95 under 500 ms with 1 million rows for 30d.
+- [x] 12.11 Every table is the one Data Table (user): rule in `ui-contract.md` and the design skill, guard in `test_design_system.py`.
+- [x] 12.13 Models and People filters (several ticks) on all metrics pages, ticks in the Usage legend and table, chart switch Cost / Tokens /
+  Requests. Verify: L1 `test_kpi_usage.py`, `metrics.test.ts`; performance of a 30 day People filter on a large group.
+- [x] 12.14 Performance compares the models in graphs, with model insight in them (user tried a page of its own first and took it back).
+  Verify: L1 `metrics.test.ts`, `test_kpi_usage.py`.
+- [x] 12.15 The settings file is read until the first group exists (user approved 2026-12-29). Verify: L1 `test_file_without_groups_is_read_again_until_the_first_group`.
+- [x] 12.16 "Remove passkeys" for a lost device in the person drawer (user approved). Verify: L1 `test_plugin_people.py`, L3 `plugin-built.spec.ts`, once on a real Keycloak.
+- [x] 12.17 Members on the plugin's Groups page is the Data Table (user approved). Verify: L3 `plugin-built.spec.ts`.
+- [x] 12.12 Short names and model timeouts are written back to an empty redis-kc (found while planning the move: a new server would have ignored
+  them until the next save). Verify: L1 `test_empty_redis_gets_short_names_and_timeouts_back`.
+- [x] 12.4 `seed.yaml`: parser and full check with field paths; default file in the image; apply once under a lock; audit. Verify: L1 for each
+  refusal (range, unknown field, `key` pasted, path outside the folder) and L2 "New server with a file", "Restart after an admin's change",
+  two replicas started together apply it once.
+- [x] 12.5 Shared providers from `keyFile`, retried until LiteLLM answers. Verify: L2 with LiteLLM started later than the API; no key in any log.
+- [x] 12.6 `jobs settings-export`. Verify: L2 export, seed a new empty server, export again: same file.
+- [x] 12.7 Deployment examples ship `config/seed.yaml` with a comment per field; `docs/operate/move-server.md` "Move to a new server" in the site
+  menu, README row, `install.md` step "Write your settings". Docs for one-use links, sign-up and first admin. Verify: `test_docs_site.py`,
+  `test_examples.py`, `ops/docs-impact.py`.
+- [x] 12.9 Docs: the compat section and its setting are out of `docs/deploy.md` and `docs/architecture.md`; "Subscriptions and provider terms" says why plans
+  can be connected and that a provider may block the account. The code is unchanged.
+- [x] 12.8 When the user says "test": the full L1, L2 and L3 suites, the restore drill as a full move, stacks removed. Verify: green run.
+  Done 2026-12-29: L1 2,503, L2 on two slots, conformance, all browser suites, the `single_host` example, and the settings move (export, seed an
+  empty two-server stack, export again: identical). Found and fixed on the way: a revoke answered 500 on a dead Redis connection
+  (`ledger.client.publish` retries once); a second server without the settings folder gave the shared providers up (`seed.start`); 30-day pages with one
+  busy person took 3.3 s, now 0.35 s (`queries.source` reads raw rows once); "System" and "Size" headings overlapped on Desktop app.
+
 ## 7. Integration
 
 - [x] 7.1 Full L2 and conformance suites on slot 1, plus L3 for both UIs, the admin-mock suite against the built pages (8.11) and the few-click setup (8.12). Verify: green run, and slot 1 down with leftover containers cleaned (`ops/test-containers.sh --clean`).

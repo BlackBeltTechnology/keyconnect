@@ -8,6 +8,15 @@ requests, health and the audit log.
 
 ## ADDED Requirements
 
+### Requirement: Six pages in one short menu
+The plugin's menu SHALL be one list without section headings: Groups, People, Accounts, Models, Health, Audit log, and the link
+Usage. API keys SHALL be on People and moved or refused requests on Health. The old addresses `#keys` and `#requests` SHALL open
+the page that holds them.
+
+#### Scenario: Revoke a leaked key
+- **WHEN** a realm admin opens People and selects Revoke on Bob's key under "API keys"
+- **THEN** the confirmation names the key and Bob, and after it the key stops working
+
 ### Requirement: KeyConnect plugin registered in the LiteLLM admin site
 The LiteLLM configuration SHALL register one UI plugin named `keyconnect` with display name "KeyConnect" and URL
 `https://<LiteLLM admin host>/kc-plugin`, without a plugin key, through LiteLLM's plugin setting and with no change to
@@ -100,9 +109,17 @@ KeyConnect's records (`keyconnect-admin`, membership); the claim's role SHALL NO
 
 ### Requirement: Groups page
 The Groups page SHALL show one group at a time, chosen from a one-row tab strip of the groups with a "+" tab ("New
-group") at its end, and let a realm admin create, rename and delete groups (membership), set the group's sharing
-limits, the options the group admin may use for whose quota is used first, and its group admins, and list its members.
-Neither the tab strip nor a panel SHALL scroll vertically by itself; header actions SHALL align with the panel edge.
+group") at its end, and let a realm admin create, rename and delete groups (membership). Under it SHALL be three cards:
+"Members", "Sharing limits" and "Invite links". "Sharing limits" SHALL show only "Share of one account" and "One gift"; the
+other rules SHALL be under "More rules", closed at first, and open by itself when one of them blocks saving.
+
+#### Scenario: No inner scroll bars
+- **WHEN** a realm admin opens Groups
+- **THEN** neither the tab strip nor a card scrolls vertically by itself, and header actions align with the card edge
+
+#### Scenario: Rare rules are folded
+- **WHEN** a realm admin opens "platform"
+- **THEN** two limits are shown, and Claude accounts, leftovers, asks, use before own accounts and sorting appear after "More rules"
 
 #### Scenario: Save bar
 - **WHEN** an admin changes a limit
@@ -149,7 +166,7 @@ account" action.
 - **THEN** design's spare tokens stop using it at once, its credentials are deleted, and the audit log records the disconnect with source "LiteLLM plugin"
 
 ### Requirement: Spare tokens movable switch
-The Groups page's sharing limits SHALL include "Members can move the group's spare tokens in their queue" (on by
+"More rules" on the Groups page SHALL include "Members may use shared tokens before their own" (on by
 default), saved with the other limits. Turning it off SHALL say in the confirmation that every member's spare tokens go
 back to the end of their queue.
 
@@ -163,7 +180,7 @@ default", and SHALL NOT edit the order itself; the group admin sets it in the we
 
 #### Scenario: Order belongs to the group admin
 - **WHEN** a realm admin opens Groups for "platform"
-- **THEN** the page shows "Now: Expiring tokens first (the default)" and the allowed options, and no order editor
+- **THEN** "More rules" shows "Now: Expiring tokens first" and the allowed sorting, and no order editor
 
 #### Scenario: Option in use cannot be removed
 - **WHEN** the group's order uses "Try first" and the realm admin unticks it
@@ -178,15 +195,16 @@ and SHALL save only after "Save and clamp".
 - **THEN** the dialog lists "Johnny Reyes's Claude Max limit 70% to 60%" before saving
 
 ### Requirement: Appoint group admins from the plugin
-The Groups page SHALL list each group's group admins and let a realm admin grant or remove the
-`keyconnect-group-admin` role for members whose home group is that group. Both SHALL be audited.
+"Members" on the Groups page SHALL be a table that sorts and filters by name and role. Each home member's row SHALL have a role choice, "Member" or "Group admin", that grants or removes the
+`keyconnect-group-admin` role at once. Realm admins and people from other groups ("Guest") SHALL have no choice. Both SHALL be
+audited.
 
 #### Scenario: Group admin appointed
-- **WHEN** a realm admin appoints Ana in "platform"
+- **WHEN** a realm admin sets Ana's role in "platform" to "Group admin"
 - **THEN** Ana gets the role, an audit row "Group admin appointed" is written, and Ana sees "My group" in the web client
 
 #### Scenario: Not a home member
-- **WHEN** a realm admin tries to appoint Kenji, ask-only in "platform", as its group admin
+- **WHEN** a client of a realm admin asks the API to make Kenji, ask-only in "platform", its group admin
 - **THEN** the plugin refuses with "Kenji's home group is design"
 
 ### Requirement: Models page
@@ -301,8 +319,14 @@ transport header or is set by KeyConnect or LiteLLM. A name SHALL be a header to
 ### Requirement: People page
 The People page SHALL list every KeyConnect member with name, email, home group, groups they can ask in, role, status,
 and key and account counts, searchable by name, email or group. It SHALL NOT list signed-up people without a group.
+
+#### Scenario: Someone without a group
+- **WHEN** a person signed up but was never placed in a group
+- **THEN** the People page does not list them
+
+### Requirement: Person drawer
 Opening a person SHALL show a drawer with their keys, accounts and gifts and the actions "Revoke all keys", "Pause all
-accounts" and "Set a temporary password". After the first sign-in, names, emails and passwords SHALL be the person's own.
+accounts", "Set a temporary password" and, for anyone but a realm admin, "Remove passkeys". After the first sign-in, names, emails and passwords SHALL be the person's own.
 
 #### Scenario: Stolen laptop
 - **WHEN** an admin opens Bob and selects "Revoke all keys"
@@ -311,6 +335,14 @@ accounts" and "Set a temporary password". After the first sign-in, names, emails
 #### Scenario: Lost temporary password
 - **WHEN** a realm admin opens Bob and selects "Set a temporary password"
 - **THEN** the drawer shows a new temporary password once, in place, Bob's old password stops working, and he must choose his own at the next sign-in
+
+#### Scenario: Lost device
+- **WHEN** a realm admin opens Bob, selects "Remove passkeys" and confirms, with a sign-in from the last 15 minutes
+- **THEN** every passkey and authenticator app of Bob's is deleted in Keycloak, his browser and desktop sessions end, one audit row "Passkeys removed" is written, and he signs in with his password
+
+#### Scenario: Passkeys of a realm admin
+- **WHEN** a client asks the API to remove another realm admin's passkeys
+- **THEN** it answers 403 and removes nothing; the operator does it on the server
 
 ### Requirement: Add people from the plugin
 "Add people" on the People page SHALL add one person (name, email, home group, optionally group admin) with a temporary
@@ -345,7 +377,7 @@ account" when mail is configured, and the action SHALL be audited.
 
 #### Scenario: Another realm admin
 - **WHEN** realm admin Ben selects "Set a temporary password" for realm admin Ana
-- **THEN** the plugin refuses with "Admins reset their own password with Forgot password?" and nothing changes
+- **THEN** the plugin refuses with "Admins get a new password from the server's operator." and nothing changes
 
 #### Scenario: Email already has an account
 - **WHEN** a realm admin adds a person whose email already has a Keycloak account but no KeyConnect membership
@@ -395,8 +427,8 @@ show only "Realm admin"; "Group admin of <home group>" needs a home group. The l
 - **WHEN** a realm admin selects "Remove Realm admin" on Ben, the only realm admin
 - **THEN** the drawer says "Appoint another realm admin first." and Ben keeps the role
 
-### Requirement: Keys page
-The Keys page SHALL list every API key with owner, group, last use and status, searchable by person, key name or
+### Requirement: Keys on the People page
+"API keys" on the People page SHALL list every API key with owner, group, last use and status, searchable by person, key name or
 group, and SHALL let a realm admin revoke a key after confirming. Revoking SHALL take the same path as a user's own
 revoke and notify the owner.
 
@@ -443,12 +475,13 @@ sign-in it SHALL show the terms warning, then the provider's sign-in.
 
 ### Requirement: Provider groups start collapsed
 Each provider group on Accounts SHALL be collapsible and SHALL start collapsed, showing its name, summary
-line and pause action. A collapsed group SHALL say how many of its accounts need attention. "Expand all" and "Collapse
+account count and pause action. A collapsed group SHALL show a badge for accounts that need attention ("1 needs attention") and for
+signed-out ones ("1 signed out"). "Expand all" and "Collapse
 all" SHALL open or close every group.
 
 #### Scenario: Collapsed by default
 - **WHEN** a realm admin opens Accounts while one Claude account is paused
-- **THEN** every provider group is collapsed, Claude's summary line ends with "1 needs attention", and Expand all opens every group
+- **THEN** every provider group is collapsed, Claude's row has the badge "1 needs attention", and Expand all opens every group
 
 ### Requirement: Pausing accounts and providers
 A realm admin SHALL be able to pause and resume one account or a whole provider, after confirming. A paused account or
@@ -467,8 +500,8 @@ signatures. The page SHALL list gifts below the accounts with "End gift", confir
 - **WHEN** an admin ends Ben's gift to Priya and confirms
 - **THEN** Priya can no longer use Ben's account through the gift and both are notified
 
-### Requirement: Requests page
-The Requests page SHALL list, for the last 7 days, every request that moved to another account or was refused, with
+### Requirement: Requests on the Health page
+"Requests in the last 7 days" on the Health page SHALL list, for the last 7 days, every request that moved to another account or was refused, with
 when, who, what happened and the retry time for refusals, with counts for moved, refused and lost (always 0), and
 SHALL be searchable by person or group and filterable to moved or refused.
 

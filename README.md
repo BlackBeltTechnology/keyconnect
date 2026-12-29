@@ -17,6 +17,7 @@ account in the group that has room, with quota sharing, gifts and a queue, insid
 | Administer KeyConnect | [For admins](docs/admins/index.md), [The KeyConnect plugin](docs/admins/plugin.md) |
 | Know what LiteLLM still does | [LiteLLM and KeyConnect](docs/admins/litellm.md) |
 | Upgrade, back up, restore, use my own proxy | [Deploy and operate](docs/deploy.md), [Deployment examples](docs/deploy/examples/README.md) |
+| Move KeyConnect to a new server | [Move to a new server](docs/operate/move-server.md) |
 
 ## Install
 

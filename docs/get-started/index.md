@@ -4,10 +4,12 @@ This section takes you from nothing to a working KeyConnect server with its firs
 
 1. **Learn the words.** [Concepts](concepts.md) explains groups, accounts, gifts, spare tokens and the queue in five
    minutes.
-2. **Install a server.** [Install](install.md) walks through the `single-host` setup: one Linux server, Docker, three
+2. **Install a server.** [Install](install.md) walks through the `single-host` setup: one Linux server, Docker, two
    DNS names.
 3. **Create the first admin.** [First admin](first-admin.md) creates your own admin account and the first group.
 4. **Invite your team.** Point members to [For members](../members/index.md).
+
+Already running KeyConnect on another server? See [Move to a new server](../operate/move-server.md).
 
 !!! tip "Just trying it out?"
     Developers can run a full local stack with one command: see

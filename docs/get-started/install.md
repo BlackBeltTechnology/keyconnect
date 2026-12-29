@@ -59,6 +59,7 @@ cp .env.example .env && chmod 600 .env
     ```toml
     KEYCONNECT_PUBLIC_URL = "https://<domain>"
     KEYCONNECT_VERSION = "0.9.0"            # the bundle's release.env names it
+    KEYCONNECT_FIRST_ADMIN_EMAIL = "alice@example.org"   # the first admin's email
     ```
 
 === ".env"
@@ -86,10 +87,24 @@ cp .env.example .env && chmod 600 .env
     `KEYCONNECT_ENCRYPTION_KEY` encrypts every connected provider account. If you lose `.env`, every member must
     reconnect their accounts. Store a copy somewhere safe, off the server.
 
+SMTP is optional. KeyConnect uses it only for security notices.
+
+## 4. Write your settings (optional)
+
+A new server can start with your groups, their sharing limits, model short names, timeouts and API keys shared with all groups. Write them in `config/seed.yaml` in your setup folder. Every field in the shipped file has a comment. There is no admin page for this.
+
+1. Edit `config/seed.yaml` before the first `deploy.sh up`.
+2. For each shared provider, put only the API key in the file named by `keyFile`, in the same folder.
+3. Make the key files readable for the container user id 10001 (`sudo chown 10001 deepseek.key && chmod 400 deepseek.key`).
+
+The file is read at each start until the server has its first group. After that the admin site owns the values and changes to the file do nothing. A mistake stops the start. The keyconnect-api log names it (`docker compose -p keyconnect logs keyconnect-api`).
+
+Coming from another server? See [Move to a new server](../operate/move-server.md).
+
 Optional settings (alerts webhook, backup path, minimum desktop app version, config directory) are listed in
 [Deploy and operate: settings reference](../deploy.md#11-settings-reference-addresses-edge-trust).
 
-## 4. Check and start
+## 5. Check and start
 
 ```bash
 /opt/keyconnect/deploy.sh check setup.toml    # setup, modules, settings, free ports, Docker Compose
@@ -105,7 +120,7 @@ stays reachable, and the failing rule is named.
     `deploy.sh plan setup.toml` lists every module, setting (secrets masked) and published port without starting
     anything.
 
-## 5. Open KeyConnect
+## 6. Open KeyConnect
 
 Open `https://<domain>`. You see the KeyConnect sign-in page. Nobody can sign in yet: create the first admin next.
 

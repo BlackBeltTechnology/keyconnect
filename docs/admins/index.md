@@ -38,12 +38,12 @@ There is no `kcadmin` host.
 
 | I want to | Go to |
 |---|---|
-| Find out why someone's request was refused | KeyConnect > [Requests](plugin.md#requests) |
+| Find out why someone's request was refused | KeyConnect > [Health](plugin.md#requests), **Requests in the last 7 days** |
 | Stop an account from being used | KeyConnect > [Accounts](plugin.md#accounts), **Pause for everyone** |
-| Revoke a lost key | KeyConnect > [Keys](plugin.md#keys), or [People](plugin.md#people) to revoke all of one person's keys |
+| Revoke a lost key | KeyConnect > [People](plugin.md#api-keys), **API keys**, or [People](plugin.md#people) to revoke all of one person's keys |
 | Pause a provider during an outage | KeyConnect > [Accounts](plugin.md#accounts), **Pause** next to the provider |
 | Change a group's sharing limits | KeyConnect > [Groups](plugin.md#groups) |
-| Make someone a group admin | KeyConnect > [Groups](plugin.md#groups), **Group admins** |
+| Make someone a group admin | KeyConnect > [Groups](plugin.md#groups), the role on the person's row |
 | Check whether the gateway is healthy | KeyConnect > [Health](plugin.md#health) |
 | Add a person or a group | KeyConnect > [People](plugin.md#people) (place them in a group) or [Groups](plugin.md#groups), **New group** |
 | Suspend someone who left | KeyConnect > [People](plugin.md#people), **Suspend access** |

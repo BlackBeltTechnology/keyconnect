@@ -52,11 +52,11 @@ Your setup lives outside the bundle (`/etc/keyconnect` here), so a newer bundle 
 |---|---|
 | `setup.toml` `KEYCONNECT_PUBLIC_URL` | `https://<domain>`. Nothing in the images is tied to a domain. |
 | `setup.toml` `KEYCONNECT_VERSION` | `<version>` (the bundle's `release.env` names it). |
-| `setup.toml` `KEYCONNECT_FIRST_ADMIN_EMAIL` | The email you will sign in with. The first verified sign-in with it becomes the realm admin (section 2). |
+| `setup.toml` `KEYCONNECT_FIRST_ADMIN_EMAIL` | The first admin's email. You make that account with `jobs admin-password` (section 2). |
 | `.env` every `CHANGE-ME` | `openssl rand -hex 32` each; `KEYCONNECT_ENCRYPTION_KEY=k1:$(openssl rand -base64 32)`. |
 | `.env` `LITELLM_SALT_KEY` | `openssl rand -hex 32` on a new install. LiteLLM encrypts its stored deployments with it, so it can never change later (see "Upgrading to the release with the KeyConnect plugin" below for an existing install). |
 | `.env` `BACKUP_AGE_RECIPIENT` | The public key printed by `age-keygen -o keyconnect-backup.key` **on your workstation**. Keep `keyconnect-backup.key` off the server. |
-| `setup.toml` optional | `KEYCONNECT_ALERT_WEBHOOK_URL` (section 6), `KEYCONNECT_BACKUP_PATH` (dumps to a host directory), `KEYCONNECT_MIN_APP_VERSION` (desktop apps below it must update), `KEYCONNECT_CONFIG_DIR` (`config.yaml`). |
+| `setup.toml` optional | `KEYCONNECT_ALERT_WEBHOOK_URL` (section 6), `KEYCONNECT_BACKUP_PATH` (dumps to a host directory), `KEYCONNECT_MIN_APP_VERSION` (desktop apps below it must update), `KEYCONNECT_CONFIG_DIR` (folder with `seed.yaml` and `config.yaml`, see section 11). |
 
 `KEYCONNECT_ENCRYPTION_KEY` encrypts provider tokens, so losing `.env` loses every connected account: keep a copy
 off the server. `deploy.sh plan setup.toml` shows every module, setting (secrets masked) and published port.
@@ -90,13 +90,19 @@ Keycloak. Set the first admin's email in `setup.toml` before `up`:
 KEYCONNECT_FIRST_ADMIN_EMAIL = "alice@example.org"
 ```
 
-Then sign up or sign in at `https://<domain>` with that email (sign-up sends a verification mail: configure SMTP,
-`KEYCLOAK_SMTP_HOST` and `KEYCLOAK_SMTP_FROM`), verify it and add a passkey (the admin hosts require a passkey and
-no one-time codes are used; see `docs/passkeys.md`). The first verified sign-in with that email gets the realm admin
-role, and the grant is audited with source "configuration". The setting works only while no *active* realm admin
-exists: if every admin is gone or suspended (for example after a database restore), the same email signing in again
-becomes an active realm admin. `deploy.sh check` warns while it is empty. An operator can also create that person
-in Keycloak's console (internal network, "email verified" set) instead of a sign-up.
+Keycloak sends no confirmation or reset mail. After `up`, make the account on the server:
+
+```bash
+docker compose -p keyconnect exec keyconnect-api /venv/bin/python -m keyconnect_api.jobs admin-password
+```
+
+It prints the sign-in address, the email and a temporary password. Sign in, choose your own password, then add a
+passkey if you like (see [Signing in](passkeys.md)). The first sign-in with that email gets the realm admin role, and
+the grant is audited with source "configuration". The setting works only while no *active* realm admin exists: if
+every admin is gone or suspended (for example after a database restore), the same email signing in again becomes an
+active realm admin. `deploy.sh check` warns while it is empty. A lost password or second check: run the same command,
+with `--lost-second-check` when the passkey or authenticator app is lost too
+([details](get-started/first-admin.md#lost-password-or-second-check)).
 
 From now on, realm admins manage people, groups and roles in the **KeyConnect** workspace of the LiteLLM admin site at
 `https://gateway.<domain>`, behind KeyConnect's admin gate (second factor, at most 5 LiteLLM admin seats in grant
@@ -127,9 +133,13 @@ home group and ask-only groups in the plugin. Changing a home group ends gifts a
 person's own accounts, after a confirmation that lists those effects. Removing someone from an ask-only group ends
 only the gifts and asks with that group's members.
 
-### Group accounts and provider terms
+### Subscriptions and provider terms
 
-Group admins can connect accounts that belong to their group (web workspace, **My group > Group accounts**): API keys
+People can connect the plan they already pay for (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi) and use it in every
+tool, instead of paying again for API use. A provider may allow its plan only in its own apps: using it through
+KeyConnect can break the provider's terms and get the account blocked. An API key has no such limit.
+
+Group admins can connect accounts that belong to their group (web workspace, **My group > Accounts**): API keys
 and subscription logins (Claude, ChatGPT, GitHub Copilot, Gemini, Kimi). Everyone in the group can then use them
 through the group's spare tokens, up to 100%.
 
@@ -167,40 +177,6 @@ same 4-turn conversation sent directly and through KeyConnect (`tests/integratio
 KeyConnect 0.4.0 and earlier did not add Anthropic's breakpoint: clients that talk to KeyConnect in the OpenAI style
 (the pi package does) paid the whole conversation on every turn, about 10 times the Claude quota per turn, and could
 drain a 5-hour window in minutes. Upgrade to a release with this fix.
-
-### Claude Code compat (config file)
-
-On a Claude Pro/Max subscription Anthropic serves some models (e.g. `claude-haiku-5-5`) only to Claude Code: any
-other client gets 429 `rate_limit_error` "Error". So KeyConnect, **by default**, makes requests on Claude
-subscription (OAuth) accounts look like Claude Code: it puts Claude Code's identity line before the client's system
-prompt (as its own first block; the client's prompt is unchanged) and sends Claude Code's user agent, `x-app: cli`
-and the `claude-code-20250219` beta. Anthropic API-key and Z.ai accounts, and Claude Code itself, are left alone.
-
-**Risk:** presenting other clients as Claude Code may breach Anthropic's consumer terms and can get the
-subscription account banned. Leaving compat on means the operator accepts that risk; turn it off to stop it (those
-models then answer 429 again on subscriptions).
-
-Settings live in the git-managed config file (`$KEYCONNECT_CONFIG_DIR/config.yaml`, mounted at
-`/etc/keyconnect/config.yaml`); every key is optional:
-
-```yaml
-compat:
-  claudeCode:
-    enabled: true          # false turns compat off
-    identity: "You are Claude Code, Anthropic's official CLI for Claude."
-    version: "2.1.327"     # Claude Code version in the user agent; bump it by hand, nothing updates it
-    headers:               # optional extra headers; anthropic-beta values are added to the others
-      anthropic-beta: "some-beta-2025-01-01"
-```
-
-keyconnect-api checks the file at start and every 30 s and the gateway picks a change up within seconds: no
-restart, no reconnecting accounts. An invalid section (a line break in a value, an `authorization`/`x-api-key`
-header, a beta value that is not a plain beta name, an unknown key) is refused with an error in the keyconnect-api
-log (`compat.claudeCode in ... refused`) and the last valid settings stay in force.
-
-A model that Anthropic still refuses on one subscription cools down only for that account and model (30 s, doubling
-up to 5 min); the account keeps serving other models, and when no account can serve it the client gets Anthropic's
-own status and message.
 
 ## 3. Upgrade
 
@@ -242,19 +218,15 @@ database already holds a copy of every group, membership, home group, admin and 
 from Keycloak). The upgrade turns that copy into KeyConnect's own records with one database migration (the `migrate`
 step); it reads nothing from Keycloak. Before you upgrade:
 
-1. Set an SMTP server in `setup.toml` (`KEYCLOAK_SMTP_HOST`, `KEYCLOAK_SMTP_FROM`, and `KEYCLOAK_SMTP_PORT`,
-   `KEYCLOAK_SMTP_AUTH`/`KEYCLOAK_SMTP_USER` with `KEYCLOAK_SMTP_PASSWORD` in `.env` if your server needs them):
-   people now sign up themselves and verify their email. `check` refuses without it.
-2. Set `KEYCONNECT_FIRST_ADMIN_EMAIL` (recovery when no active admin is left).
-3. Stop changing people, groups and roles in Keycloak and wait 5 minutes (one 0.4 sync), then upgrade.
+1. Set `KEYCONNECT_FIRST_ADMIN_EMAIL` (recovery when no active admin is left).
+2. Stop changing people, groups and roles in Keycloak and wait 5 minutes (one 0.4 sync), then upgrade.
 
 What the upgrade does: group ids, members, home groups and sharing rules stay; admins keep their role and their
 LiteLLM seat order; people disabled in Keycloak become **suspended**; a person in several groups without a home
 group gets none (they see "You need an invite to join KeyConnect"; set their home group in the plugin). The
 `migrate` output lists those people, groups with invalid sharing rules and the suspended people. `realm-sync` then
 removes the `keyconnect-admin` and `keyconnect-group-admin` realm roles and the `kc-sync` client from Keycloak,
-marks the email of every existing user as verified (they were vetted by you, so no one gets a verify-email step) and
-turns sign-up on. The Keycloak event listener, the 5-minute sync and the `kcadmin.<domain>` host are gone. From now
+marks the email of every existing user as verified (you had already vetted them) and turns sign-up on. The Keycloak event listener, the 5-minute sync and the `kcadmin.<domain>` host are gone. From now
 on change people and groups only in the KeyConnect workspace; disabling a user in Keycloak no longer blocks their
 keys (suspend them in the plugin).
 
@@ -378,7 +350,8 @@ rollback (section 4) on any failure.
   prompts, tokens or query strings. Join links carry their secret in the path: every shipped edge writes
   `/join/[redacted]` and `/api/web/invite-links/[redacted]`, and an edge of your own must mask the part after these
   prefixes too (`deploy.sh verify` checks it, rule `log-redaction`).
-- Mail: KeyConnect never emails invites; group admins copy the join link and send it themselves.
+- Mail is optional. With SMTP set up, KeyConnect sends security notices. It never emails invites or password resets;
+  group admins copy the join link and send it themselves.
 - A LiteLLM replica is healthy (and gets traffic from Caddy) only once the KeyConnect plugin has loaded its first
   copy of the ledger from `redis-kc`: its readiness listener `http://<replica>:4001/ready` (Docker network only,
   never published or proxied) answers 503 until then. A replica started while `redis-kc` is down stays out of
@@ -396,6 +369,8 @@ example), and the edge lists each one as an inference upstream:
    ready replicas.
 
 ## 7. Restore and restore check
+
+Moving to another server? See [Move to a new server](operate/move-server.md).
 
 Check that your latest backup restores (monthly; maintainers run the same drill on a test stack monthly):
 
@@ -494,14 +469,10 @@ ops/staging.sh ca            # prints the path of the edge's root CA (~/.keyconn
 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$(ops/staging.sh ca)"
 ```
 
-Create the first admin as in section 2, with `ops/staging.sh` in place of `docker compose -p keyconnect` and the
-password from `~/.keyconnect-staging/setup/staging/.env`:
+Make the first admin's account:
 
 ```bash
-kc() { ops/staging.sh exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
-kc config credentials --server http://localhost:8080/auth --realm master \
-  --user bootstrap-admin --password "$(sed -n 's/^KC_BOOTSTRAP_ADMIN_PASSWORD=//p' ~/.keyconnect-staging/setup/staging/.env)"
-# then the remaining `kc ...` lines of section 2 unchanged
+ops/staging.sh exec keyconnect-api /venv/bin/python -m keyconnect_api.jobs admin-password
 ```
 
 Sign in at `https://kc.localhost:8443`, create a key under API access and point a tool at
@@ -592,12 +563,21 @@ Every setting the images and the edge read. The full keyconnect-api list is `doc
 | `LITELLM_REPLICAS_HOST` | keyconnect-api | `litellm` (DNS name of every replica) |
 | `KEYCLOAK_INTERNAL_URL` | keyconnect-api | `http://keycloak:8080/auth` |
 
+### `seed.yaml` and `config.yaml`
+
+Both live in the folder `KEYCONNECT_CONFIG_DIR` names (`config` in the examples). `seed.yaml` holds the settings of a
+new server and is read until the server has its first group ([Install](get-started/install.md#4-write-your-settings-optional)).
+`config.yaml` holds realm default sharing rules and model catalog settings that you keep in git; keyconnect-api reads
+it as long as the server runs.
+
 ### Mail and first admin
+
+Mail is optional. Without `KEYCLOAK_SMTP_HOST` nothing is sent.
 
 | Setting | Read by | Default |
 |---|---|---|
-| `KEYCLOAK_SMTP_HOST` | Keycloak (realm file, via `keycloak` and `realm-sync`) | required: sign-up sends a verification mail |
-| `KEYCLOAK_SMTP_FROM` | Keycloak | required |
+| `KEYCLOAK_SMTP_HOST` | Keycloak (realm file, via `keycloak` and `realm-sync`) | empty: no mail (security notices only) |
+| `KEYCLOAK_SMTP_FROM` | Keycloak | empty |
 | `KEYCLOAK_SMTP_PORT` | Keycloak | `587` |
 | `KEYCLOAK_SMTP_STARTTLS` / `KEYCLOAK_SMTP_SSL` | Keycloak | `true` / `false` |
 | `KEYCLOAK_SMTP_AUTH`, `KEYCLOAK_SMTP_USER`, `KEYCLOAK_SMTP_PASSWORD` (`.env`) | Keycloak | `false`, empty, empty |

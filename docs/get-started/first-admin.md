@@ -10,14 +10,35 @@ Before you start the stack, set the email you will sign in with in `setup.toml`:
 KEYCONNECT_FIRST_ADMIN_EMAIL = "alice@example.org"
 ```
 
-## 2. Sign up and verify
+## 2. Make your account
 
-1. Open `https://<domain>` and sign up with that email.
-2. Verify the email from the message Keycloak sends.
+Keycloak sends no mail, so you make the first admin's account on the server. Run this after `deploy.sh up`:
+
+```bash
+docker compose -p keyconnect exec keyconnect-api /venv/bin/python -m keyconnect_api.jobs admin-password
+```
+
+It uses the email in `KEYCONNECT_FIRST_ADMIN_EMAIL` and prints the address to sign in at, the email and a temporary password. The password is not shown again.
+
+1. Open the printed address and sign in with the email and temporary password.
+2. Choose your own password.
 3. Optionally add a passkey when KeyConnect offers it (**Not now** skips it). See [Signing in](../passkeys.md).
 
-The first verified sign-in with `KEYCONNECT_FIRST_ADMIN_EMAIL` gets the realm admin role, once. The grant is audited.
-No Keycloak console steps are needed: KeyConnect owns people, groups and roles.
+The first sign-in with that email gets the realm admin role while there is no active realm admin. The grant is audited. No Keycloak console steps are needed.
+
+### Lost password or second check
+
+Run the same command again. It prints a new temporary password for that admin. Passkeys and the authenticator app stay.
+
+If the passkey or authenticator app is lost too, add `--lost-second-check`. It removes them, and the next sign-in sets up a new one:
+
+```bash
+docker compose -p keyconnect exec keyconnect-api /venv/bin/python -m keyconnect_api.jobs admin-password --lost-second-check
+```
+
+For another realm admin, give their email: `... jobs admin-password bob@example.org`.
+
+If someone signed up with that email and it is not confirmed, the command stops. Add `--replace` to delete that account and make a new one.
 
 ## 3. Create the first group
 
@@ -27,7 +48,7 @@ No Keycloak console steps are needed: KeyConnect owns people, groups and roles.
 3. **People** opens. Select **Add people**: add one person with their email and a temporary password, or make an
    invite link for the whole team.
 
-Later, appoint group admins on **Groups**; they add their own people from the web client's **My group** page.
+Later, appoint group admins on **Groups**. They invite their own people from the web client's **My group** pages.
 
 ## 4. Sign in
 
@@ -50,6 +71,6 @@ authenticator app (entry "KeyConnect (&lt;domain&gt;)", one code). After that th
 
 ## Next steps
 
-- Make group admins from the **Groups** page, then ask them to add their own people. See
+- Make group admins from the **Groups** page, then ask them to invite their own people. See
   [For group admins](../group-admins/index.md).
 - Send members to [For members](../members/index.md).

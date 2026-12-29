@@ -90,6 +90,7 @@ nav:
       - LiteLLM and KeyConnect: admins/litellm.md
   - Operations:
       - Deploy and operate: deploy.md
+      - Move to a new server: operate/move-server.md
       - Deployment examples: deploy/examples/README.md
   - Reference:
       - Architecture: architecture.md

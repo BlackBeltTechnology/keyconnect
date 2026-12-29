@@ -1,5 +1,23 @@
 # Spec Delta
 
+## MODIFIED Requirements
+
+### Requirement: Claude Code compat risk and switch
+Presenting requests as Claude Code may breach Anthropic's consumer terms and risk a ban of the subscription account. The user docs SHALL say why plans can be connected and that using a plan outside the provider's own apps can get the account blocked; they SHALL NOT describe compat or its settings, which are documented in the code only. The admin SHALL be able to turn compat off in the git-managed config file (`compat.claudeCode.enabled: false`). The Claude Code version compat sends SHALL be set by hand; KeyConnect MUST NOT update it automatically.
+
+#### Scenario: Compat turned off
+- **WHEN** the admin sets `compat.claudeCode.enabled: false` and pi sends a Messages request routed to a Claude Pro account
+- **THEN** the upstream request carries the client's system prompt, tools and headers unchanged apart from the OAuth token and LiteLLM's OAuth beta header
+- **AND** no account is reconnected and LiteLLM is not restarted for the change to apply
+
+#### Scenario: Anthropic rejects the request
+- **WHEN** Anthropic answers a request on a Claude Max account with HTTP 400 and its own error message
+- **THEN** the client receives that status and message unchanged
+
+#### Scenario: Docs name the risk, not the mechanism
+- **WHEN** someone reads the published docs
+- **THEN** they find that a connected plan can be blocked by its provider, and no description of compat
+
 ## ADDED Requirements
 
 ### Requirement: Realm admin connects a provider shared with all groups

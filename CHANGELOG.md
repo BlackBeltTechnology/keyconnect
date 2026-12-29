@@ -2,12 +2,22 @@
 
 ## Unreleased
 
+- **BREAKING** feat(sign-in): Keycloak sends no confirmation or password reset mail, and the sign-in page has no
+  **Forgot password?**. SMTP is optional (security notices only). Make the first admin's account with
+  `jobs admin-password`; a lost password or second check is the same command (`--lost-second-check`).
+- feat(invites): **Invite person** gives one link that works once, with no email address; **Team link** is for several
+  people; **Used by** shows who joined. Emails typed at sign-up are marked "(not confirmed)". Invitation cards and
+  invites by email are gone.
+- feat(seed): a new server can start from `config/seed.yaml`; `jobs settings-export` writes that file from a running
+  server. New docs page "Move to a new server".
+- feat(web): metrics are Usage, Performance, Accounts and People; every table sorts and filters from its headings.
+- feat(plugin): menu is Groups, People, Accounts, Models, Health, Audit log and Usage; API keys are on People, moved
+  and refused requests on Health; group admins are chosen on the person's row.
 - **BREAKING** feat(membership): KeyConnect owns people, groups, memberships and roles; Keycloak only signs people
   in. Keycloak groups, the `keyconnect-admin`/`keyconnect-group-admin` realm roles and the `keyconnect.homeGroup` /
   `keyconnect.sharing` attributes are no longer read; changes made in Keycloak's console have no effect.
 - **BREAKING** The upgrade imports the existing records once (a database migration; no Keycloak read). Before
-  upgrading: stop changing people in Keycloak and wait 5 minutes; set an SMTP server (`KEYCLOAK_SMTP_HOST`,
-  `KEYCLOAK_SMTP_FROM`; now required: people sign up and verify their email) and `KEYCONNECT_FIRST_ADMIN_EMAIL`.
+  upgrading: stop changing people in Keycloak and wait 5 minutes, and set `KEYCONNECT_FIRST_ADMIN_EMAIL`.
 - **BREAKING** Disabling a user in Keycloak no longer blocks their keys: suspend them in the KeyConnect plugin.
   Users disabled before the upgrade become suspended.
 - fix(alerts): the "Admin host sign-in failures" alert reads Keycloak's stored login errors through `kc-sessions`
@@ -16,13 +26,13 @@
   unpaused, alert) needs 2 or more missing and more than 20%.
 - **BREAKING** The Keycloak admin host (`kcadmin.<domain>`, `KEYCONNECT_KC_ADMIN_HOST`), the `keyconnect-events`
   event listener, the 5-minute Keycloak sync and the `kc-sync` service account are removed; two hosts remain.
-- feat(group-admins): group admins run their own group in the web client ("My group": members, invites, invite
-  links, spare order, sharing, audit); realm admins work in the KeyConnect plugin inside LiteLLM. Ships in the same
+- feat(group-admins): group admins run their own group in the web client ("My group": Members, Accounts,
+  Sharing rules and Activity); realm admins work in the KeyConnect plugin inside LiteLLM. Ships in the same
   release as the membership change above: neither is released alone (the plugin pages replace Keycloak's people
   management).
 - feat(sharing): the default spare order is now "Expiring tokens first": the group's spare tokens come from the
   account whose window resets first, then the one with the most room left (0.4 took the most room left only).
-  Rollback config: a group admin selects **Most room left first** in My group > Spare order (needs the realm admin
+  Rollback config: a group admin selects **Most room left first** in My group > Sharing rules (needs the realm admin
   to keep **Most room left** ticked on the plugin's Groups page); no server setting changes.
 - fix(accounts): with several api replicas, a failed account removal in LiteLLM is retried once per wait instead of by
   every replica at the same moment.

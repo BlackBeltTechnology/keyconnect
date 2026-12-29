@@ -67,21 +67,18 @@ home group change the membership service removes it and audits it.
 - **Superseded:** the earlier plan to write Keycloak users and memberships through `kc-sessions` (removed by
   `keyconnect-owns-membership`).
 
-### D4. Invites are a KeyConnect table; accept is one transaction
-- `group_invites` holds id, group id, invitee (user id, or a verified email for people without an account yet),
-  inviter, status (`pending` / `accepted` / `declined` / `expired` / `withdrawn`), token hash for email invites,
-  created, expires and answered.
-- Accept is one membership-service call under a row lock: the invite's group becomes the home group when the user has
-  none, else an ask-only membership; the invite is marked accepted; audit; `redis-kc` updated. No ordering across two
-  systems is needed any more.
+### D4. Joining is one transaction
+- Accepting a link is one membership-service call: the link's group becomes the home group when the user has none, else an ask-only
+  membership; the use is counted; audit; `redis-kc` updated. The table `group_invites` (invites by email or to a person) is gone.
 
-### D5. New people are invited by a personal link, never created
-- "Add person" makes a personal join link bound to the email, valid 7 days, shown once to the group admin, who sends it
-  (user decision: no email service is run, so invites are never emailed).
-- The person signs up (Keycloak registration with verified email, membership) or signs in, opens the link, and joins
-  when the verified email matches. Group admins create no Keycloak user (realm admins can, D21).
-- Email existence is revealed to group admins (they are offered an ask-only invite instead). Accepted: group admins are
-  trusted, writes are rate-limited (web-security) and every lookup is audited.
+### D5. New people join through a link that works once
+- **User decision:** no email service and no address to type. "Invite person" makes a one-use link (7 days or the realm maximum);
+  "Team link" makes one for several people. Both are the same `invite_links` row (D17); `used_by` names who used a one-person link.
+- **Sign-up is Keycloak's own registration** (its registration flow, our login theme), not our own form. The person comes back signed in and
+  joined; the click on "Create account" was the consent, kept in the tab's session storage.
+- **The trade-off:** whoever opens the link first joins, so the dialog says to send it privately. Emails typed at sign-up are not confirmed:
+  shown as "(not confirmed)", never used to find or match a person.
+- **First admin and lost passwords:** `jobs admin-password` on the server (`KEYCONNECT_FIRST_ADMIN_EMAIL`), since Keycloak sends no mail.
 
 ### D6. Spare order data path
 - **Storage:** `sortKeys` and `spareOrder` in the group's KeyConnect rules.
@@ -337,8 +334,8 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
 
 ### D17. Invite links: a thin KeyConnect table
 - **What:** `invite_links(id, group_id, token_hash, created_by, created_at, expires_at, max_uses, uses, revoked_at)`.
-  Create, list and revoke for the group admin (own group) and realm admin (any group); `/join/<token>` page; accept
-  reuses D4. New people sign up on Keycloak's page (verified email) and return to the join page; nothing is created in
+  `used_by` names who used a one-person link. Create, list and revoke for the group admin (own group) and realm admin (any group); `/join/<token>` page; accept
+  reuses D4. New people sign up on Keycloak's page and are joined on return (D5); nothing is created in
   Keycloak by KeyConnect.
 - **Why not reuse:** LiteLLM `/invitation/new` creates a LiteLLM user with a password (forbidden by identity: members
   are not LiteLLM users), one person per link, fixed 7 days. Keycloak Organizations invites are per email and join an
@@ -399,7 +396,7 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
   Admins without a passkey get "Add a passkey" (`webauthn-register-passwordless`) before the gate opens. Passkeys from
   password managers (KeePassXC, 1Password, iCloud, Google) work because the policy does not restrict authenticator
   attachment. After a cross-device sign-in, the web client offers a passkey on this computer once.
-- **Recovery:** "Forgot password?" by email, then "Add a passkey". No recovery codes (they would be a second secret to
+- **Recovery (superseded by D5: the operator's `jobs admin-password`):** "Forgot password?" by email, then "Add a passkey". No recovery codes (they would be a second secret to
   keep).
 - **Trade-off:** members may still use a password alone (level 1); a password is phishable, but members cannot reach
   admin hosts. Making passkeys mandatory for members is one realm switch later.
@@ -411,9 +408,8 @@ need LiteLLM's MCP registry, an internal touchpoint, for a rare tool shape.
   right to change the Keycloak realm and should not get one. Keycloak's level-of-authentication max age lives only
   within one SSO session, so the 30 days are kept by KeyConnect (`users.second_check_at`, written on each `acr` 2 gate
   sign-in); the gate asks Keycloak for level 2 only when that record is older than the period.
-- **Recovery trade-off:** a lost second check is reset through "Forgot password?" (email). Control of the mailbox
-  therefore reaches the admin host. Accepted to keep recovery simple; every other realm admin is emailed when an admin
-  sets up a new second check, and it is audited. The TOTP issuer names the install so one authenticator
+- **Recovery trade-off:** a lost second check is reset by the operator on the server (`jobs admin-password --lost-second-check`, audited).
+  No mailbox can reach the admin host. The TOTP issuer names the install so one authenticator
   app holds several KeyConnect installs.
 
 - **Implementation (task 8.3):**
@@ -754,11 +750,15 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   (`shared_signed_out`); a new one sends again with the full list. Not yet a desktop notification (8.22).
 - **State:** the mock (8.18) is approved and the server (8.19) and the plugin page (8.23) are built.
 
-### D31. One visual system, the sign-in page is its reference
+### D31. One visual system, described in words
 - **User feedback:** the sign-in page with the orange key "looks perfect"; the admin pages drifted from it.
-- **Decision:** `ui-contract.md` names the sign-in page as the reference and holds the rules; the project skill
-  `keyconnect-design` holds the working loop and turns each piece of feedback into a rule and a check;
+- **Later feedback:** the sign-in page itself must not be the guidance; its style is written down as text.
+- **Decision:** the project skill `keyconnect-design` describes the style in words and `ui-contract.md` holds the rules; no
+  page is the reference. The skill also holds the working loop and turns each piece of feedback into a rule and a check;
   `mockups/admin-surfaces/style.html` shows it live; `tests/release/test_design_system.py` guards tokens and icons.
+- **Loop, from published research:** the component map is printed from the code before every page (agents duplicate code
+  otherwise, arXiv 2609.35357), one repair per round and the best version is kept (2608.24138, 2604.05839), a separate critic
+  judges the screenshots, every interaction is tried in a browser (2411.03292).
 - **Assets:** Tabler icons (kept) and LobeHub provider logos, both MIT, as local one-colour SVG sprites (CSP unchanged).
 - **Patterns:** from shadcn/ui on Base UI (MIT), which LiteLLM's admin site also uses. Moving our components to it is a
   separate change, decided after a trial.
@@ -789,6 +789,50 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   official shadcn/ui Sidebar and Toast, cut to the parts in use (`plugin/ui/sidebar.jsx`, `toast.jsx`), so own code is not
   written where a maintained component exists (user, after a resize broke the hand-made shell). The plugin's script grows to 170 kB gzipped. Moving the other
   pages is the user's decision after seeing this one.
+
+### D34. A new server is set up from a file, not in the admin site
+- **User decision:** settings are seeded when the server is deployed; the admin site gets nothing for it (a mocked "Move server" page was
+  refused and removed).
+- **What:** `seed.yaml` next to `config.yaml` in `KEYCONNECT_CONFIG_DIR`. The default lies in the image at `/usr/share/keyconnect/seed.yaml`,
+  because the operator's folder is mounted over `/etc/keyconnect`. Examples ship `config/seed.yaml` and set `KEYCONNECT_CONFIG_DIR`.
+- **Two files, two meanings:** `config.yaml` is read again all the time and always wins; `seed.yaml` counts until the first group exists, then the admin site owns the
+  values. In one file nobody could tell which edit has an effect. This is how Keycloak's realm import works (skip when it exists).
+- **When:** keyconnect-api start, after the migrations, under a Postgres advisory lock, at each start until the first group exists,
+  and only when the file changed since then (`seed.applied` holds its SHA-256), so an unedited first start does no harm. Database part in one transaction through the same services as the admin site (same checks, audit actor `seed`). Shared
+  providers follow through the normal connect path, retried until LiteLLM answers.
+- **Shape:**
+  ```yaml
+  version: 1
+  inviteLinkMaxDays: 7
+  groups:
+    - name: platform
+      rules: {highestLimit: 70, defaultLimit: 50}   # fields left out take KeyConnect's defaults
+  models:
+    shortNames: {sonnet: anthropic/claude-sonnet-4-5}
+    timeouts: {anthropic/claude-sonnet-4-5: {timeout: 600, streamTimeout: 120}}
+  sharedProviders:
+    - {provider: deepseek, name: Company DeepSeek, keyFile: deepseek.key, weeklyBudgetUsd: 100}
+  ```
+- **Not in the file:** people, roles, sign-ins and personal accounts. The first admin comes from `KEYCONNECT_FIRST_ADMIN_EMAIL`. Everything else moves
+  with a full copy: the existing encrypted backup plus `.env`, the backup key and the setup folder. That already works and is only undocumented as a move.
+- **Not done:** attaching a database file to the image (it would carry secrets and a schema version), and re-applying the file to a running
+  server (it would silently undo admins' changes).
+
+### D35. People compares people, and "Who answers" shows a list
+- **User reports:** "Me" on People only led to "Switch to your group"; the spare order preview looked dead.
+- **Decision:** People drops "Me" and uses the group; other tabs keep it. The preview shows the ranked accounts with the facts the order compares, so
+  every change of person, model or order is visible. The old one-line answer often stayed the same after a change.
+
+### D36. One table component, fewer pages, numbers that change in place
+- **User:** every table needs sorting and filters on its headings ("MUI or similar"), too many tabs, a new date range must change the table seamlessly.
+- **Table:** TanStack Table (MIT) in shadcn/ui's Data Table look, already in the bundle for the metrics. MUI was not taken: it brings Material's own look and
+  runtime styles, which our CSP (`style-src 'self'`) refuses. `table()` in `components/ui.js` keeps its form; `lib/tables.js` puts the real table in place.
+- **Fewer pages:** web client metrics 6 to 4, My group 5 to 3, plugin 8 to 6. Nothing is lost; old addresses lead to the new page.
+- **Filters on every page (user):** Models and People, several ticks each, also in the legend and the models table (a click there used to leave only
+  one). The rollup histograms hold no person, so speed filtered by people reads the raw rows of the range, as scope "Me" does; the group and time
+  index keeps that to one group. Watch it in the performance test (12.8).
+- **One chart library (user: Performance like Usage):** the metrics pages draw everything with Recharts in shadcn/ui's look; uPlot and its vendored copy are gone.
+- **In place:** `swap()` in `app.js` keeps the page, aborts the request before it, and patches the DOM once the answer is there.
 
 ## Open Questions
 - **Our own admin agent (later, separate change; admins only).** KeyConnect would expose its admin operations (route
