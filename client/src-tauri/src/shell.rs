@@ -362,6 +362,11 @@ static NSPOPOVER: AtomicBool = AtomicBool::new(false);
 /// Linux start-up decision (GNOME panel, X11 backend), made before GTK starts.
 static LINUX_LOOK: OnceLock<placement::LinuxLook> = OnceLock::new();
 
+/// Where the GNOME panel was placed last: the window manager places a window anew each time it is shown (issue #4), so
+/// `front` moves it back there.
+#[cfg(not(target_os = "macos"))]
+static GNOME_SPOT: std::sync::Mutex<Option<(f64, f64)>> = std::sync::Mutex::new(None);
+
 fn gnome() -> bool {
     LINUX_LOOK.get().is_some_and(|l| l.gnome)
 }
@@ -383,7 +388,7 @@ fn base_look() -> Placed {
 }
 
 /// Windows: flyout at the tray icon (positioner `TrayCenter`; bottom right before the first tray click), kept off
-/// the taskbar. GNOME: positioner `TopRight`, under the top bar. Other Linux desktops, or GNOME on Wayland without
+/// the taskbar. GNOME: `placement::gnome_spot`, under the top bar. Other Linux desktops, or GNOME on Wayland without
 /// XWayland: centred.
 #[cfg(not(target_os = "macos"))]
 fn place(w: &WebviewWindow, from_tray: bool) {
@@ -395,8 +400,15 @@ fn place(w: &WebviewWindow, from_tray: bool) {
         placement::WIN_GAP
     } else if gnome() && LINUX_LOOK.get().is_some_and(|l| l.can_position) {
         // Opened from the tray menu: under the tray icon (the pointer is on its menu). Any other open (a link, a
-        // second start) or no usable pointer: top right of the window's monitor.
-        if let (Ok(s), Ok(ms)) = (w.outer_size(), w.available_monitors()) {
+        // second start, the first run) or no usable pointer: top right of the primary monitor.
+        // The size comes from the window's config: GTK reports a wrong one until the window was shown once (issue #4).
+        let config = w.app_handle().config().app.windows.first();
+        if let (Some(c), Ok(scale), Ok(mut ms)) = (config, w.scale_factor(), w.available_monitors())
+        {
+            let size = (c.width * scale, c.height * scale);
+            if let Ok(Some(p)) = w.primary_monitor() {
+                ms.sort_by_key(|m| m.position() != p.position());
+            }
             let area = |a: &tauri::PhysicalRect<i32, u32>| {
                 placement::Rect::new(
                     a.position.x as f64,
@@ -418,15 +430,12 @@ fn place(w: &WebviewWindow, from_tray: bool) {
                 })
                 .collect();
             let pointer = w.cursor_position().ok().map(|c| (c.x, c.y));
-            if let Some((x, y)) =
-                placement::gnome_spot(from_tray, pointer, &mons, (s.width as f64, s.height as f64))
-            {
-                let _ = w.set_position(PhysicalPosition::new(x, y));
-                return;
+            if let Some((x, y)) = placement::gnome_spot(from_tray, pointer, &mons, size) {
+                let _ = w.set_position(PhysicalPosition::new(x, y)); // the view's transparent padding is the margin
+                *GNOME_SPOT.lock().unwrap_or_else(|e| e.into_inner()) = Some((x, y));
             }
         }
-        let _ = w.move_window(Position::TopRight);
-        0.0 // the view's transparent padding is the margin
+        return;
     } else {
         let _ = w.center();
         return;
@@ -478,6 +487,10 @@ fn front(app: &AppHandle) {
     }
     if let Some(w) = popover(app) {
         let _ = w.show();
+        #[cfg(not(target_os = "macos"))]
+        if let Some((x, y)) = *GNOME_SPOT.lock().unwrap_or_else(|e| e.into_inner()) {
+            let _ = w.set_position(PhysicalPosition::new(x, y));
+        }
         let _ = w.set_focus();
     }
 }

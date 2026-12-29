@@ -6,18 +6,21 @@ format=$1
 here=/scripts
 if [ "$(id -u)" = 0 ]; then
   cp /ca.crt /usr/local/share/ca-certificates/kc-test.crt && update-ca-certificates > /dev/null 2>&1
-  printf '#!/bin/sh\nexec %s --user-data-dir="$HOME/.chromium" --no-sandbox --no-first-run --password-store=basic --window-position=0,0 --window-size=760,780 --remote-debugging-port=9222 "$@"\n' \
+  printf '#!/bin/sh\nexec %s --user-data-dir="$HOME/.chromium" --no-sandbox --no-first-run --password-store=basic --disable-infobars --window-position=0,0 --window-size=760,780 --remote-debugging-port=9222 "$@"\n' \
     "$(find /opt/browsers -type f -name chrome | head -1)" > /usr/local/bin/kc-browser
   chmod +x /usr/local/bin/kc-browser
   printf '[Desktop Entry]\nType=Application\nName=Browser\nExec=/usr/local/bin/kc-browser %%U\nMimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n' \
     > /usr/share/applications/kc-browser.desktop
   printf '[Default Applications]\nx-scheme-handler/http=kc-browser.desktop\nx-scheme-handler/https=kc-browser.desktop\n' > /etc/xdg/mimeapps.list
   update-desktop-database
-  # kc.localhost is this container; the stack listens on the host.
+  # kc.localhost is this container (Ubuntu's systemd-resolved says so on a real machine); the stack listens on the host.
+  echo '127.0.0.1 kc.localhost' >> /etc/hosts
   socat "TCP-LISTEN:$PORT,bind=127.0.0.1,fork,reuseaddr" "TCP:host.docker.internal:$PORT" &
-  printf 'ana ALL=(root) NOPASSWD: /usr/bin/apt-get\n' > /etc/sudoers.d/ana
+  printf 'ana ALL=(root) NOPASSWD:SETENV: /usr/bin/apt-get\n' > /etc/sudoers.d/ana
+  mkdir -p /etc/chromium/policies/managed /etc/opt/chrome_for_testing/policies/managed
+  echo '{"PasswordManagerEnabled":false}' | tee /etc/chromium/policies/managed/kc.json > /etc/opt/chrome_for_testing/policies/managed/kc.json
   mkdir -p /shots && chmod 777 /shots /dev/fuse 2> /dev/null || true
-  exec sudo -u ana -H --preserve-env=ORIGIN,PORT,VERSION,KC_USER,KC_PASSWORD,LOOK dbus-launch --exit-with-session "$0" "$format"
+  exec sudo -u ana -H --preserve-env=ORIGIN,PORT,VERSION,KC_USER,KC_PASSWORD,LOOK dbus-run-session -- "$0" "$format"
 fi
 
 cd ~
@@ -45,12 +48,12 @@ for _ in $(seq 100); do curl -fs http://127.0.0.1:9222/json/version > /dev/null 
 file=$(node $here/browser.mjs download "$ORIGIN" "$format") || fail "download"
 shot downloaded
 host=${ORIGIN#https://}
-case $file in *"@${host/:/,}.$format") ok "saved as $file" ;; *) fail "saved as $file" ;; esac
+case $file in *"@${host/:/_}.$format") ok "saved as $file" ;; *) fail "saved as $file" ;; esac
 
 # 2. The check in docs/members/desktop-app.md, then install and start like a person.
 cd ~/Downloads
 curl -fsSO "$ORIGIN/updates/$VERSION/SHA256SUMS"
-sha256sum KeyConnect-* keyconnect_* 2> /dev/null | cut -d' ' -f1 | grep -Ff - SHA256SUMS || fail "checksum"
+sha256sum "$file" | cut -d' ' -f1 | grep -f - SHA256SUMS || fail "checksum"
 ok "checksum listed"
 rm SHA256SUMS
 cd ~
@@ -59,6 +62,8 @@ if [ "$format" = deb ]; then
   app=keyconnect-desktop
   ok "installed $(dpkg-query -W -f '${Package} ${Version}' key-connect 2> /dev/null || dpkg-query -W -f '${Package} ${Version}' keyconnect)"
 else
+  # What every desktop has and the AppImage takes from it (as in .github/scripts/linux-package-smoke.sh).
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgtk-3-0t64 libgbm1 libegl1 libgl1 libgles2 > apt.log 2>&1 || fail "desktop libraries"
   chmod +x "Downloads/$file"
   app="$HOME/Downloads/$file"
 fi
@@ -68,18 +73,27 @@ start
 # 3. First screen: the server's name, no browser tab opened, nothing contacted.
 ui wait 40 "Sign in to KeyConnect" || fail "first screen"
 ui wait 5 "$host" || fail "server name"
+for _ in $(seq 40); do [ -n "$(xdotool search --onlyvisible --name '^KeyConnect$')" ] && break; sleep 0.25; done
 sleep 1; shot first-screen
 tabs() { curl -fs http://127.0.0.1:9222/json/list | grep -c '"type": "page"'; }
 [ "$(tabs)" = 1 ] || fail "a browser tab opened by itself"
-win=$(xdotool search --onlyvisible --name KeyConnect | tail -1)
-xwininfo -id "$win" | grep -E "Absolute|Width|Height" | tr -s ' ' | tr '\n' ' '; echo
+# Issue 4: GNOME shows the panel at the top right; other desktops centre it.
+place() {
+  local win x y w h
+  win=$(xdotool search --onlyvisible --name '^KeyConnect$' | tail -1)
+  read -r x y w h < <(xwininfo -id "$win" | awk '/Absolute/{print $NF} /Width|Height/{print $2}' | tr '\n' ' '; echo)
+  echo "window ${w}x$h at $x,$y ($1)"
+  case $LOOK in *GNOME*) [ "$((x + w))" = 1280 ] && [ "$y" -lt 40 ] || fail "window is not top right ($1)" ;; esac
+}
+place "first screen"
 
 # 4. One click, the browser signs in, the app is connected.
 ui click "Sign in"
 node $here/browser.mjs signin || fail "browser sign-in"
-ui wait 30 "Connected · ${host%:*}" || fail "not connected"
+ui wait 30 "Connected · ${host%:*}" || { ui dump; fail "not connected"; }
 ok "connected with one click in the app"
-shot connected
+sleep 1; shot connected
+place "after the sign-in"
 
 # 5. Issue 3: the token is in gnome-keyring, nothing panicked; a second start needs no sign-in.
 sleep 2
@@ -89,10 +103,10 @@ grep -E '"(setup_done|onboarded|server)"' "$settings"
 grep -q '"pending_revokes": *{}' "$settings" || fail "pending revokes left"
 if grep -niE "panick|Cannot start a runtime" app.log; then fail "panic in the log"; fi
 ok "token stored, no panic"
-pkill -f keyconnect-desktop || pkill -f KeyConnect; sleep 2
-start
+pkill -f '[k]eyconnect-desktop'; sleep 2
+start; sleep 4
+start  # signed in, it waits in the tray; starting it again opens the window
 ui wait 40 "Connected · ${host%:*}" || fail "second start"
 sleep 1; shot second-start
-win=$(xdotool search --onlyvisible --name KeyConnect | tail -1 || true)
-[ -z "$win" ] || { echo "second start, window:"; xwininfo -id "$win" | grep -E "Absolute|Width|Height" | tr -s ' ' | tr '\n' ' '; echo; }
+place "second start"
 ok "second start is connected without a sign-in"

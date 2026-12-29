@@ -80,6 +80,10 @@ match sys.argv[1:]:
         print(f"shown: {text}")
     case ["click", name]:
         click(name)
+    case ["dump"]:
+        for n in screen():
+            t = Atspi.Text.get_text(n, 0, -1) if n.get_text_iface() else None
+            print(n.get_role_name(), repr(n.get_name()), repr(t), n.get_state_set().contains(Atspi.StateType.SHOWING))
     case ["texts"]:
         print(*(f"[{r}] {t}" for _, r, t in shown()), sep="\n")
     case _:

@@ -170,7 +170,7 @@ function firstScreen(server) {
       <div class="actions"><span></span>${btn({ label: "Cancel", kind: "ghost", action: "signin-cancel" })}</div></div>`;
   }
   return html`<div class="setup"><div class="setup-body"><h1>Sign in to KeyConnect</h1>
-    <div class="card"><div class="row"><span class="logo" aria-hidden="true">${icon("server")}</span><span class="grow"><span class="u-host">${new URL(server).host}</span></span></div></div>
+    <div class="card"><div class="row"><span class="logo" aria-hidden="true">${icon("server")}</span><p class="grow u-host">${new URL(server).host}</p></div></div>
     <p class="muted">Opens in your browser.</p>${state.setupError ? html`<p class="hint error" role="alert">${state.setupError}</p>` : ""}${notices()}</div>
     <div class="actions">${btn({ label: "Use another server", kind: "ghost", action: "other-first" })}${btn({ label: "Sign in", ic: "login", kind: "primary", action: "signin-first" })}</div></div>`;
 }
@@ -604,7 +604,7 @@ function windowView() {
   return html`<div class="window popover app" role="application" aria-label="KeyConnect">
     ${head(title || "KeyConnect", back)}${title ? "" : tabs()}
     <main class="body" id="body" tabindex="0" aria-label="${state.screen === "requests" ? "Asks" : state.screen === "settings" ? "Settings" : "Accounts"}">${main}</main>
-    <div class="foot ${s.footer || ""}"><span class="dot" aria-hidden="true"></span><span class="u-ellipsis" data-testid="footer">${s.footer_text || ""}</span></div>
+    <div class="foot ${s.footer || ""}"><span class="dot" aria-hidden="true"></span><p class="u-ellipsis" data-testid="footer">${s.footer_text || ""}</p></div>
     ${sheet()}
     ${state.toast ? html`<div class="toast" role="status">${icon("circle-check")}${state.toast}</div>` : ""}
   </div>`;

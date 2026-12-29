@@ -125,7 +125,7 @@ def test_downloads_lists_the_ten_installers_with_signed_urls(env):
     ("public_url", "tail"),
     [
         ("https://kc.test", "@kc.test"),
-        ("https://KC.test:8443", "@kc.test,8443"),
+        ("https://KC.test:8443", "@kc.test_8443"),
         ("http://localhost:8480", ""),  # test stacks: the app takes https servers only
         ("https://[::1]:8443", ""),  # not a file name every system accepts
     ],

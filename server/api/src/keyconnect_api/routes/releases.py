@@ -15,7 +15,7 @@ image). Names are set by the release workflow (product-prefixed, versioned, arch
 AppImage); `SHA256SUMS`, `keyconnect-gpg.asc`, `gpg-fingerprint.txt`.
 
 Browsers save an installer under its release name plus this server's address (`offered_name`,
-`KeyConnect-<v>-arm64@kc.example.com,8443.dmg`): the app reads it on first start (easy-first-sign-in D1).
+`KeyConnect-<v>-arm64@kc.example.com_8443.dmg`): the app reads it on first start (easy-first-sign-in D1).
 """
 
 import base64
@@ -74,14 +74,15 @@ def _installer(name: str) -> tuple[str, str, str] | None:
 
 
 def offered_name(name: str) -> str:
-    """`<release name>@<host>[,<port>].<ext>` of an installer (or its .asc) from the configured public origin; the
-    release name for anything else, for an http origin (test stacks) and for a host that is not a plain DNS name."""
+    """`<release name>@<host>[_<port>].<ext>` of an installer (or its .asc) from the configured public origin; the
+    release name for anything else, for an http origin (test stacks) and for a host that is not a plain DNS name.
+    `_` before the port: Windows forbids `:`, a `,` keeps an AppImage from starting (FUSE reads it as an option)."""
     base, asc = (name[:-4], ".asc") if name.endswith(".asc") else (name, "")
     u = urlsplit(runtime.get().settings.origin)
     if not _installer(base) or u.scheme != "https" or not _HOST.match(u.hostname or ""):
         return name
     stem, ext = base.rsplit(".", 1)
-    return f"{stem}@{u.hostname}{f',{u.port}' if u.port else ''}.{ext}{asc}"
+    return f"{stem}@{u.hostname}{f'_{u.port}' if u.port else ''}.{ext}{asc}"
 
 
 class UpdatePlatform(BaseModel):

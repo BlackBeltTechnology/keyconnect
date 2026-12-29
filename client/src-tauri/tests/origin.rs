@@ -16,7 +16,7 @@ fn every_installer_name_gives_the_address() {
             "https://kc.example.com",
         ),
         (
-            "KeyConnect-Setup-0.5.0-x64@kc.example.com,8443.exe",
+            "KeyConnect-Setup-0.5.0-x64@kc.example.com_8443.exe",
             "https://kc.example.com:8443",
         ),
         (
@@ -28,7 +28,7 @@ fn every_installer_name_gives_the_address() {
             "https://kc.example.com",
         ),
         (
-            "keyconnect_0.5.0_amd64@kc.example.com,8443.deb",
+            "keyconnect_0.5.0_amd64@kc.example.com_8443.deb",
             "https://kc.example.com:8443",
         ),
         (
@@ -36,7 +36,7 @@ fn every_installer_name_gives_the_address() {
             "https://xn--bcher-kva.example",
         ),
         ("KeyConnect-0.5.0-x64@10.0.0.7.dmg", "https://10.0.0.7"),
-        ("KeyConnect-0.5.0-x64@kc,443.dmg", "https://kc"),
+        ("KeyConnect-0.5.0-x64@kc_443.dmg", "https://kc"),
     ] {
         assert_eq!(from_name(name, ALL).as_deref(), Some(server), "{name}");
     }
@@ -47,7 +47,7 @@ fn a_numbered_browser_copy_counts() {
     for copy in [" (1)", "(2)", "-1", " (12)"] {
         for (address, server) in [
             ("kc.example.com", "https://kc.example.com"),
-            ("kc.example.com,8443", "https://kc.example.com:8443"),
+            ("kc.example.com_8443", "https://kc.example.com:8443"),
         ] {
             let name = format!("KeyConnect-0.5.0-arm64@{address}{copy}.dmg");
             assert_eq!(from_name(&name, ALL).as_deref(), Some(server), "{name}");
@@ -65,6 +65,8 @@ fn unusual_names_give_nothing() {
     for name in [
         "KeyConnect-9.9.9-x64@http,evil.exe",
         "KeyConnect-Setup-9.9.9-x64@http,evil.exe",
+        "KeyConnect-Setup-9.9.9-x64@http_evil.exe",
+        "KeyConnect-0.5.0-arm64@kc.example.com,8443.dmg",
         "KeyConnect-0.5.0-arm64.dmg",
         "KeyConnect-0.5.0-arm64@.dmg",
         "KeyConnect-0.5.0-arm64@kc.example.com",
@@ -79,11 +81,11 @@ fn unusual_names_give_nothing() {
         "KeyConnect-0.5.0-arm64@kc.example.com%2eevil.example.dmg",
         "KeyConnect-0.5.0-arm64@kc.example.com?x=1.dmg",
         "KeyConnect-0.5.0-arm64@kc.example.com#x.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com,.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com,0.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com,+443.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com,99999.dmg",
-        "KeyConnect-0.5.0-arm64@kc.example.com,84,43.dmg",
+        "KeyConnect-0.5.0-arm64@kc.example.com_.dmg",
+        "KeyConnect-0.5.0-arm64@kc.example.com_0.dmg",
+        "KeyConnect-0.5.0-arm64@kc.example.com_+443.dmg",
+        "KeyConnect-0.5.0-arm64@kc.example.com_99999.dmg",
+        "KeyConnect-0.5.0-arm64@kc.example.com_84_43.dmg",
         "KeyConnect-0.5.0-arm64@kc..example.com.dmg",
         "KeyConnect-0.5.0-arm64@-kc.example.com.dmg",
         "KeyConnect-0.5.0-arm64@kc example.com.dmg",
@@ -177,7 +179,7 @@ fn macos_disk_image_the_app_came_from() {
         "/Volumes/KeyConnect",
     );
     let b = image(
-        "/tmp/downloads/KeyConnect-0.5.0-arm64@b.example.com,8443 (1).dmg",
+        "/tmp/downloads/KeyConnect-0.5.0-arm64@b.example.com_8443 (1).dmg",
         "/Volumes/KeyConnect 1",
     );
     let other = image("/tmp/Xcode.dmg", "/Volumes/Xcode");
@@ -282,4 +284,58 @@ fn macos_real_disk_image() {
     hdiutil(&["detach", "-quiet", "-force", mount_s]);
     assert_eq!(found.as_deref(), Some("https://kc.example.com"));
     assert_eq!(from.as_deref(), Some("https://kc.example.com"));
+
+    // No image left: the download macOS recorded for the .app bundle this program runs from (own HOME, own record).
+    let home = dir.path().join("home");
+    let app = dir.path().join("Test.app");
+    let exe = app.join("Contents/MacOS/keyconnect-desktop");
+    let db = home.join("Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+    let id = "0C9A1C1B-6C2E-4B0B-9C55-1F2E3D4C5B6A";
+    let run = |program: &str, args: &[&str]| {
+        assert!(Command::new(program).args(args).status().unwrap().success());
+    };
+    run("/usr/bin/sqlite3", &[db.to_str().unwrap(), &format!(
+        "create table LSQuarantineEvent (LSQuarantineEventIdentifier text, LSQuarantineDataURLString text); \
+         insert into LSQuarantineEvent values ('{id}', 'https://dl.example.com:8443/downloads/0.5.0/KeyConnect-0.5.0-arm64.dmg?expires=1&sig=x')"
+    )]);
+    // Marked only once it runs ("ready"): macOS would ask the person before starting a quarantined program.
+    let mut child = Command::new(&exe)
+        .args([
+            "--exact",
+            "print_what_this_program_finds",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("HOME", &home)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()))
+        .map(Result::unwrap);
+    assert!(lines.any(|l| l.contains("ready")));
+    let mark = format!("0083;65f0c0de;Safari;{id}");
+    run(
+        "/usr/bin/xattr",
+        &["-w", "com.apple.quarantine", &mark, app.to_str().unwrap()],
+    );
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"go\n").unwrap();
+    let found = lines.find(|l| l.contains("found:")).unwrap();
+    child.wait().unwrap();
+    assert!(
+        found.contains("Some(\"https://dl.example.com:8443\")"),
+        "{found}"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "started by macos_real_disk_image from a .app bundle"]
+fn print_what_this_program_finds() {
+    println!("ready");
+    std::io::stdin().read_line(&mut String::new()).unwrap();
+    println!("found: {:?}", keyconnect_desktop::origin::find(None));
 }

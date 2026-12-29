@@ -38,9 +38,7 @@ stack() { ops/test-stack.sh "$slot" "$@"; }
 eval "$(ops/test-stack.sh env "$slot")"
 [ -n "${KC_KEEP:-}" ] || trap 'stack down -v > /dev/null 2>&1' EXIT
 if ! docker ps --format '{{.Names}}' | grep -q "^$COMPOSE_PROJECT_NAME-proxy-1$"; then stack up; fi
-stack cp "$out/." "keyconnect-api:/tmp/installers" > /dev/null
-stack exec -T -u 0 keyconnect-api sh -c "mkdir -p /downloads/$version && cp /tmp/installers/* /downloads/$version/" \
-  || stack run --rm --no-deps -T -v "$out:/new:ro" installers-init sh -c "mkdir -p /downloads/$version && cp /new/* /downloads/$version/"
+stack run --rm --no-deps -T -v "$out:/new:ro" installers-init sh -c "mkdir -p /downloads/$version && cp /new/* /downloads/$version/" 2> /dev/null
 
 # Ana's account: Keycloak admin REST on the test-only port, home group through the membership job.
 pw=$(sed -n 's/^KC_BOOTSTRAP_ADMIN_PASSWORD=//p' ops/.env)

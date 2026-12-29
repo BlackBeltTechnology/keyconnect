@@ -1,5 +1,5 @@
 //! Server address from the installer's file name (desktop-client "Generic installer, server from the user"):
-//! the website offers `KeyConnect-0.5.0-arm64@kc.example.com,8443.dmg`. File names are untrusted input: the address
+//! the website offers `KeyConnect-0.5.0-arm64@kc.example.com_8443.dmg`. File names are untrusted input: the address
 //! is only a suggestion the view shows before anything is contacted, and anything unusual is no suggestion.
 
 use crate::address;
@@ -57,15 +57,15 @@ fn without_copy_mark(address: &str) -> &str {
         }
     }
     match address.rsplit_once('-') {
-        Some((a, n)) if number(n) && a.contains(['.', ',']) => a,
+        Some((a, n)) if number(n) && a.contains(['.', '_']) => a,
         _ => address,
     }
 }
 
-/// `host[,port]` -> `https://host[:port]`: a plain host name only, and the URL parser must read the same host (it
+/// `host[_port]` -> `https://host[:port]`: a plain host name only, and the URL parser must read the same host (it
 /// would turn `0x7f.1` into an IP address).
 fn suggested(address: &str) -> Option<String> {
-    let (host, port) = match address.split_once(',') {
+    let (host, port) = match address.split_once('_') {
         Some((h, p)) => (h, Some(p)),
         None => (address, None),
     };

@@ -1,8 +1,9 @@
 # Design
 
 ## D1. The address travels in the installer's file name
-- `<release name without extension>@<host>[,<port>].<ext>`, for example `keyconnect_0.5.0_amd64@kc.example.com,8443.deb`. Host and
-  port come from `settings.origin`, never from the request. `,` because `:` is not allowed in Windows file names. An http
+- `<release name without extension>@<host>[_<port>].<ext>`, for example `keyconnect_0.5.0_amd64@kc.example.com_8443.deb`. Host and
+  port come from `settings.origin`, never from the request. `_` because `:` is not allowed in Windows file names, host names
+  have no `_`, and an AppImage with a `,` in its name does not start (`fuse: unknown option`, found on Ubuntu 24.04). An http
   origin (test stacks) and a host that is no plain DNS name (IPv6) add nothing.
 - `/api/web/downloads` returns that name as `file_name`, and `/downloads/...` sends it in Content-Disposition (also for the `.asc`). Paths, signatures of the
   URL, `/updates/*` and `SHA256SUMS` keep the release names. Server bundles keep their names.

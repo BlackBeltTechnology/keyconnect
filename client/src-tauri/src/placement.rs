@@ -41,15 +41,22 @@ pub fn gnome_panel_at(
 }
 
 /// Where the GNOME panel opens: under the pointer (`gnome_panel_at`) only when opened from the tray menu, whose
-/// pointer is on the icon; `None` (top right) for any other open (a link, a second start, the first run) or without a
-/// usable pointer position.
+/// pointer is on the icon. Any other open (a link, a second start, the first run), or no usable pointer position: top
+/// right of the first of `monitors` (the primary one, which has the top bar). Asked of the monitors, not of the
+/// window: a window that was never shown has no monitor yet and stayed at the top left (issue #4).
 pub fn gnome_spot(
     from_tray: bool,
     pointer: Option<(f64, f64)>,
     monitors: &[(Rect, Rect)],
     size: (f64, f64),
 ) -> Option<(f64, f64)> {
-    gnome_panel_at(pointer.filter(|_| from_tray)?, monitors, size)
+    pointer
+        .filter(|_| from_tray)
+        .and_then(|p| gnome_panel_at(p, monitors, size))
+        .or_else(|| {
+            let (_, work) = monitors.first()?;
+            Some(fit_in(*work, work.x + work.w, work.y, size.0, size.1, 0.0))
+        })
 }
 
 /// Linux start-up decision for the GNOME panel.
