@@ -141,7 +141,8 @@ shared_caps = _spec(
     "api (WP-accounts)",
     "strategy, api",
     True,
-    "Provider shared with all groups (D18): group id -> effective cap, percent of the weekly budget. The same groups "
+    "Provider shared with all groups (D18): group id -> effective cap, percent of the weekly budget (a key) or of each "
+    "limit window (a sign-in, D30). The same groups "
     "list the account in `group_accounts` (explicit, never a wildcard); a group not here is not served.",
 )
 account_models = _spec(
@@ -235,7 +236,8 @@ attribution = _spec(
     "hooks",
     "api (WP-kpi)",
     False,
-    "Estimated window percent per source in this window: fields `own`, `spare:<user_id>`, `gift:<gift_id>`.",
+    "Estimated window percent per source in this window: fields `own`, `spare:<user_id>`, `gift:<gift_id>`, "
+    "`shared:<group_id>` (a sign-in shared with all groups: its cap is checked against it).",
 )
 pace = _spec(
     "pace",

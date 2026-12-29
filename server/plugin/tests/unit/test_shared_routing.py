@@ -198,3 +198,58 @@ async def test_degraded_mode_never_uses_the_shared_key(redis_kc, seed):
     snap, deps = await snapshot(redis_kc, seed, "dan")
     d = routing.decide(snap, CLAUDE, deps, seed.NOW, degraded=True)
     assert d.choice is None
+
+
+# ---- a sign-in shared with all groups (D30): the cap is a share of each limit window, not of a dollar budget
+async def shared_login(r, seed, caps=None, windows=(("5h", 10.0), ("7d", 20.0)), observed=None, **fields):
+    dep = await shared(r, seed, "SL", caps, plan="subscription_window", weekly_budget_usd="", **fields)
+    for name, used in windows:
+        await r.sadd(keys.account_windows(account_id="SL"), name)
+        w = {"used_pct": used, "reset_ms": seed.NOW + DAY, "observed_ms": observed or seed.NOW, "length_s": 18000}
+        await r.hset(keys.window(account_id="SL", window=name), mapping=w)
+    return dep
+
+
+async def used(r, seed, window, group, pct):
+    k = keys.attribution(account_id="SL", window=window, reset_ms=str(seed.NOW + DAY))
+    await r.hset(k, f"shared:{group}", str(pct))
+
+
+async def test_shared_login_serves_within_the_groups_share_of_every_window(redis_kc, seed):
+    """Scenario "Company Claude for everyone": 25% of each window per group; the other groups' use does not count."""
+    await seed.user(redis_kc, "dan", "data")
+    await seed.user(redis_kc, "bob", "platform")
+    await shared_login(redis_kc, seed)
+    await used(redis_kc, seed, "7d", "data", 24.8)
+    d = await route(redis_kc, seed, "bob")
+    assert d.choice.account.account_id == "SL" and d.choice.lane == "shared:platform" and d.choice.unit == "pct"
+    d = await route(redis_kc, seed, "dan")  # 24.8 + 0.5 estimated is over 25 in one window
+    assert d.choice is None and d.refusal.status == 429
+    assert d.refusal.retry_after_s == DAY // 1000  # its window reset
+
+
+async def test_shared_login_counts_in_flight_requests_of_the_group(redis_kc, seed, ledger):
+    await seed.user(redis_kc, "dan", "data")
+    await shared_login(redis_kc, seed)
+    await used(redis_kc, seed, "5h", "data", 24.0)
+    await ledger.reserve("r-eve", "SL", "eve", "shared:data", 0.8, "pct", seed.NOW)
+    snap, _ = await snapshot(redis_kc, seed, "dan")
+    assert q.shared_may(snap.accounts["SL"], "data", 0.2, seed.NOW)
+    assert not q.shared_may(snap.accounts["SL"], "data", 0.5, seed.NOW)
+
+
+async def test_shared_login_with_unknown_or_full_usage_is_closed(redis_kc, seed):
+    await seed.user(redis_kc, "dan", "data")
+    await shared_login(redis_kc, seed, observed=seed.NOW - 3 * 3_600_000)
+    assert (await route(redis_kc, seed, "dan")).choice is None  # stale snapshot: nobody else's usage is known
+    await shared_login(redis_kc, seed, caps={"data": 100}, windows=(("5h", 99.5),))
+    assert (await route(redis_kc, seed, "dan")).choice is None  # no room for twice the reservation
+
+
+async def test_shared_login_before_a_pay_per_token_key(redis_kc, seed):
+    """Both shared: the paid plan's tokens expire anyway, so they are used before money is spent."""
+    await seed.user(redis_kc, "dan", "data")
+    await shared(redis_kc, seed)
+    await shared_login(redis_kc, seed)
+    d = await route(redis_kc, seed, "dan")
+    assert d.choice.account.account_id == "SL"
