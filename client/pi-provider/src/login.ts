@@ -5,11 +5,11 @@
 // pi-agent-dashboard's package sign-in and a headless terminal run the same steps.
 import { hostname } from "node:os";
 import { getModelList } from "./models.ts";
-import { DEVICE_DENIED, DEVICE_EXPIRED, LOGIN_REFUSED, NO_SERVER, noServerAt, normaliseServer } from "./settings.ts";
+import { DEVICE_DENIED, DEVICE_EXPIRED, LOGIN_REFUSED, NO_SERVER, noServerAt, normaliseServer, tryResolveServer } from "./settings.ts";
 
 /** pi's legacy OAuth login callbacks, the part this sign-in uses. */
 export type LoginCallbacks = {
-  onPrompt(prompt: { message: string; placeholder?: string; allowEmpty?: boolean }): Promise<string>;
+  onPrompt(prompt: { message: string; placeholder?: string; allowEmpty?: boolean; type?: "secret" }): Promise<string>;
   onSelect?(prompt: { message: string; options: { id: string; label: string }[] }): Promise<string | undefined>;
   onDeviceCode?(info: { userCode: string; verificationUri: string; intervalSeconds?: number; expiresInSeconds?: number }): void;
   onProgress?(message: string): void;
@@ -26,8 +26,14 @@ const WAYS = [
 
 export async function login(callbacks: LoginCallbacks): Promise<KeyConnectCredential> {
   const signal = callbacks.signal ?? new AbortController().signal;
+  // hosts have no prefilled value: a known address is shown, and an empty answer takes it
+  const known = tryResolveServer();
   const answer = (
-    await callbacks.onPrompt({ message: "KeyConnect server address", placeholder: "KEYCONNECT_BASE_URL", allowEmpty: true })
+    await callbacks.onPrompt({
+      message: known ? `KeyConnect server address (leave empty for ${known})` : "KeyConnect server address",
+      placeholder: known ?? "https://keyconnect.example.com",
+      allowEmpty: known !== undefined,
+    })
   ).trim();
   signal.throwIfAborted();
   const raw = answer || process.env.KEYCONNECT_BASE_URL?.trim();
@@ -52,7 +58,8 @@ export async function login(callbacks: LoginCallbacks): Promise<KeyConnectCreden
 }
 
 async function pastedKey(callbacks: LoginCallbacks, signal: AbortSignal): Promise<string> {
-  const key = (await callbacks.onPrompt({ message: "KeyConnect API key (from the API access page)" })).trim();
+  // pi's adapter keeps `type: "secret"`: the pi-agent-dashboard masks the field; pi's terminal shows it as before
+  const key = (await callbacks.onPrompt({ type: "secret", message: "KeyConnect API key (from the API access page)" })).trim();
   signal.throwIfAborted();
   if (!key) throw new Error(LOGIN_REFUSED);
   return key;

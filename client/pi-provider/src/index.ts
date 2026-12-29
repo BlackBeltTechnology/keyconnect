@@ -6,9 +6,13 @@ import { fetchModels, offlineModels } from "./models.ts";
 import { createStreamSimple } from "./stream.ts";
 
 export default function keyconnect(pi: ExtensionAPI): void {
+  // The environment way only when a variable is set: an `apiKey` also gives pi (and the pi-agent-dashboard) a generic
+  // "API key" sign-in that stores a key without the server address.
+  const fromEnv = process.env.KEYCONNECT_API_KEY || process.env.KEYCONNECT_BASE_URL;
   pi.registerProvider("keyconnect", {
+    name: "KeyConnect",
     api: "keyconnect",
-    apiKey: "$KEYCONNECT_API_KEY",
+    ...(fromEnv ? { apiKey: "$KEYCONNECT_API_KEY" } : {}),
     streamSimple: createStreamSimple() as any,
     async refreshModels(ctx) {
       if (!ctx.allowNetwork) return offlineModels(ctx as any) as any;

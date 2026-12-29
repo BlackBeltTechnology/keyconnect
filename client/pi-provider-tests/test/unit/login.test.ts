@@ -10,7 +10,7 @@ let fake: Fake;
 beforeEach(async () => { fake = await startFake({ models: JSON.parse(wireModels) }); fake.validKey = "kc-good"; });
 afterEach(async () => { await fake.close(); });
 
-type Prompt = { message: string; placeholder?: string; allowEmpty?: boolean };
+type Prompt = { message: string; placeholder?: string; allowEmpty?: boolean; type?: string };
 /** Callbacks answering the prompts in order; records prompts and progress. */
 function callbacks(answers: string[], signal?: AbortSignal) {
   const prompts: Prompt[] = [];
@@ -30,14 +30,25 @@ const login = (cb: any) => provider().oauth.login(cb);
 const loginRequests = () => fake.requests.filter((r) => r.path === "/v1/models");
 
 describe("sign in", () => {
-  it("asks for the server (placeholder KEYCONNECT_BASE_URL, empty allowed), then the key; returns the credential", () => withEnv({}, async () => {
+  it("with KEYCONNECT_BASE_URL the server prompt shows that address and takes an empty answer", () => withEnv({}, async () => {
+    process.env.KEYCONNECT_BASE_URL = `${fake.url}/v1`;
+    const { cb, prompts } = callbacks(["", "kc-good"]);
+    await login(cb);
+    assert.equal(prompts[0].message, `KeyConnect server address (leave empty for ${fake.url})`);
+    assert.equal(prompts[0].placeholder, fake.url);
+    assert.equal(prompts[0].allowEmpty, true);
+  }));
+
+  it("asks for the server, then the key as a secret; returns the credential", () => withEnv({}, async () => {
     const { cb, prompts, progress } = callbacks([fake.url, "kc-good"]);
     const before = Date.now();
     const cred = await login(cb);
     assert.equal(prompts.length, 2);
-    assert.equal(prompts[0].placeholder, "KEYCONNECT_BASE_URL");
-    assert.equal(prompts[0].allowEmpty, true);
+    assert.equal(prompts[0].message, "KeyConnect server address");
+    assert.equal(prompts[0].placeholder, "https://keyconnect.example.com");
+    assert.equal(prompts[0].allowEmpty, false);
     assert.equal(prompts[1].allowEmpty, undefined);
+    assert.equal(prompts[1].type, "secret", "masked where the host masks secrets");
     assert.deepEqual(progress, [`Signed in to KeyConnect at ${fake.url}`]);
     assert.deepEqual({ ...cred, expires: 0 }, { access: "kc-good", refresh: "", expires: 0, server: fake.url });
     assert.ok(cred.expires >= before + 99 * 365 * 24 * 3600 * 1000);
