@@ -115,6 +115,8 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - [x] 8.26 Disconnect for shared providers (key and sign-in) on the plugin's Accounts page, asked first; personal accounts
   stay 404. Verify: L1 `test_plugin_accounts.py`, L3 plugin-built "disconnecting ...", stack L3 "a shared sign-in inside
   LiteLLM" ends with it.
+- [x] 8.27 The signed-out notification is shadcn/ui's Toast (own card removed): takes no space, lies over dialogs, leaves
+  after 10 s; count and row stay (user: "use default notification solution"). Verify: L3 "the notification floats ...".
 - [x] 8.20 Design system (D31): `ui-contract.md`, skill `keyconnect-design`, live style guide `style.html`, `system.css`,
   provider logos, guard test, scorer `score-admin.cjs` for all 12 admin pages and 9 states. Score 57.6% on the shared
   provider states before, 100% on everything after, axe 0.

@@ -613,7 +613,7 @@ The plugin sidebar SHALL offer a Usage link that opens the web client's metrics 
 
 #### Scenario: Usage opened
 - **WHEN** an admin selects Usage
-- **THEN** the web client's metrics open in a new tab, signed in with the same Keycloak session
+- **THEN** the web client's metrics open in a new tab with "All groups" selected, signed in with the same Keycloak session
 
 ### Requirement: Documentation site checks
 The documentation site SHALL be checked in CI: `mkdocs build --strict` passes, every published page is in the

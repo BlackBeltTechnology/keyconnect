@@ -744,10 +744,9 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   app's Connect sheet. The plugin reads the catalogue from the server.
 - **Sign-in:** the group accounts' flow (device code or pasted address). KeyConnect renews; when the provider ends it, every
   realm admin is notified and any of them signs in again.
-- **Signed out (user review):** no banner. A notification card in the corner on every page, a red count in the sidebar, and
-  the account's row in red with "Sign in again". Always one card: several
-  accounts are one count with the first 3 and "Show all N" (the page filtered to them). Dismissing hides only the card
-  (one that ends later shows it again, alone); a new one joins the open card first in the list, marked "New"; dialogs and the Unsaved changes bar win.
+- **Signed out (user review):** no banner and no own card. shadcn/ui's Toast on every page, over everything and moving
+  nothing, for 10 seconds; the red count in the sidebar and the account's red row with "Sign in again" stay. Several
+  accounts are one toast with the first 3 names and "Show all N" (the page filtered to them); a later one is told alone.
 - **Caps:** a sign-in has no dollar budget, so a cap is a share of the plan's limit windows. `shared_caps` stays percent;
   the router checks it in every window against the group's attributed percent (`kc:attr`, field `shared:<group>`), as
   for gifts. Unknown usage closes the account to all groups. A shared sign-in is tried before a shared pay-per-token key.

@@ -12,34 +12,12 @@
   background: var(--accent); color: var(--accent-fg); font-size: var(--text-xs); font-weight: var(--weight-semibold); line-height: 1; font-variant-numeric: tabular-nums; }
 .nav-count { background: var(--danger); }
 
-/* Notification: one card, whatever the number. */
-.notices { position: fixed; right: var(--space-6); bottom: calc(100dvh - var(--vis-h, 100dvh) + var(--space-6)); z-index: var(--z-dropdown); width: min(22.5rem, calc(100vw - 2 * var(--space-4))); }
-.pl-shell:has(.savebar) .notices { display: none; }
-.pl-shell:has(.notices) .pl-body { padding-bottom: 12rem; scroll-padding-bottom: 12rem; }
-.pl-shell:has(.notice-list) .pl-body { padding-bottom: 20rem; scroll-padding-bottom: 20rem; }
-.notice { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: center; padding: var(--space-4); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow); font-size: var(--text-sm); }
-.notice b { font-weight: var(--weight-semibold); }
-.notice-ic { display: flex; color: var(--danger); }
-.notice > .btn-icon { margin: calc(-1 * var(--space-1)) 0; }
-.notice > p, .notice > ul, .notice > .row, .notice > [data-act] { grid-column: 1 / -1; }
-.notice > p { margin: var(--space-1) 0 var(--space-3); color: var(--text-muted); }
-.notice > [data-act] { width: 100%; }
-.notice-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; border-top: 1px solid var(--border); }
-.notice-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
-.notice-list li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notice-new { margin-left: var(--space-1); color: var(--danger); font-size: var(--text-xs); }
-
 /* Provider marks */
 .provider-logo { flex: none; }
 .provider-logo svg { width: 18px; height: 18px; display: block; fill: currentColor; }
 .prov-toggle .provider-logo { color: var(--text); }
 .prov-stats { margin: 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); color: var(--text-muted); font-size: var(--text-xs); }
 
-@media (max-width: 767px) { /* no free corner: the card takes its own place under the page and covers nothing */
-  .notices { position: static; width: auto; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
-  .pl-shell:has(.notices) .pl-body, .pl-shell:has(.notice-list) .pl-body { padding-bottom: var(--space-12); scroll-padding-bottom: 0; }
-  .nav-count { margin-left: var(--space-1); }
-}
 @media (max-width: 640px) { /* touch: 44px, as on the sign-in page */
   .btn, .btn-sm, .nav-link, .input:not(.cap-input), .cap-input, .select, .prov-toggle { min-height: 44px; }
   .btn-icon, .btn-sm.btn-icon { min-width: 44px; }
@@ -51,7 +29,6 @@
 .avatar { background: var(--surface-3); color: var(--text-muted); }
 .pick-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-h-sm); margin-bottom: var(--space-2); }
 .pick-head h3 { margin: 0; }
-@media (max-width: 640px) { .notice-list li:nth-child(n + 3) { display: none; } .notice-list li { padding: var(--space-1) 0; } }
 
 small, code, .badge { font-size: var(--text-xs); } /* the browser's own "smaller" sizes are off the scale */
 .avatar-sm { width: 26px; height: 26px; font-size: var(--text-xs); }

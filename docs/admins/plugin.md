@@ -288,7 +288,7 @@ A group at its cap is refused with a retry time. The other groups are still serv
 When a provider ends a shared sign-in, KeyConnect shows a notification on every plugin page and a red number at
 **Accounts**. The row says **Signed out**. Every realm admin gets one email listing all signed-out shared accounts, and
 the operator alert webhook gets one message. Any realm admin can select **Sign in again**. The name and caps stay.
-Dismissing the notification keeps the number and the row.
+The notification leaves after 10 seconds. The number and the row stay until someone signs in again.
 
 To remove a shared account, open it, select **Disconnect** and confirm. No group can use it any more, and KeyConnect
 deletes its key or sign-in. Past usage stays. To use it again, add it again and set its caps. To stop it only for a while, select **Pause for everyone** instead. Only realm admins pause, change or disconnect it. Group

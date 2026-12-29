@@ -8,10 +8,12 @@ import { api } from "../api/client.js";
 import { state, load } from "../app.js";
 import { splitBar } from "./accounts.js";
 
-/** Effective scope. Members can never leave their own group; "all" is admin-only. */
+/** Effective scope: the one picked, first the address's `?scope=` (the plugin's Usage link). Members can never leave
+ * their own group; "all" is admin-only. */
 export const scopeOf = () => {
-  const s = state.ui.metricsScope || "me";
-  return s === "all" && !state.me?.is_admin ? "group" : s;
+  const asked = new URLSearchParams(location.search).get("scope");
+  const s = (state.ui.metricsScope ||= ["group", "all"].includes(asked) ? asked : "me");
+  return s === "all" && state.me && !state.me.is_admin ? "group" : s;
 };
 const groupName = () => state.me.group?.name;
 const groupFilter = () => state.ui.metricsGroup || "all";
@@ -27,6 +29,8 @@ export const query = () => {
 export const page = (tab) => ({
   view: (ctx) => VIEWS[tab](ctx),
   load: async (signal) => {
+    // the first load runs beside /me: ask who this is before asking for every group's numbers
+    if (scopeOf() === "all" && !state.me && !(await api.me()).is_admin) state.ui.metricsScope = "group";
     if (tab === "people" && scopeOf() === "me") return null;
     if (tab !== "performance") return api.kpi(tab, query(), signal);
     const [kpi, insight] = await Promise.all([api.kpi(tab, query(), signal), api.modelInsight(signal).catch(() => null)]);
