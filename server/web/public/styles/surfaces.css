@@ -483,6 +483,8 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
   .ga-actions .btn-primary { flex: 1; }
   .table .ga-actions > [data-row-menu] { position: absolute; top: var(--space-1); right: var(--space-1); min-width: 44px; margin: 0; }
 }
+/* Installer names end in the server address and have no spaces: they wrap anywhere, or a phone page gets too wide. */
+#all-downloads td code, #server-downloads td code { overflow-wrap: anywhere; white-space: normal; }
 /* Desktop app page: the two download tables share their File, Size and Download columns. A heading holds its sort and
    filter buttons: at 1200px "System" needs 13% and "Size" 11%, or they cover the next column. */
 @media (min-width: 1200px) {

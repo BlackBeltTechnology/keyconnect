@@ -21,6 +21,8 @@ export async function invariants(page: Page, frame?: string) {
   const root = frame ? page.frameLocator(frame) : null;
   const target = root ? (page.frames().find((f) => f.url().includes("/kc-plugin/")) ?? page.mainFrame()) : page.mainFrame();
   expect(await target.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  // a phone zooms out to fit content that is too wide, and innerWidth grows with it: compare with the screen as well
+  if (!frame) expect(await target.evaluate(() => document.documentElement.scrollWidth), "page wider than the screen").toBeLessThanOrEqual((page.viewportSize()?.width ?? Infinity) + 1);
   const empty = await target.evaluate(() => [...document.querySelectorAll("[aria-expanded], [aria-selected], [aria-pressed]")]
     .filter((e) => ["aria-expanded", "aria-selected", "aria-pressed"].some((a) => e.hasAttribute(a) && !["true", "false"].includes(e.getAttribute(a)!)))
     .map((e) => e.outerHTML.slice(0, 80)));

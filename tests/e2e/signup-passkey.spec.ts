@@ -121,7 +121,7 @@ test("invite link, sign up, Not now: signed in, in the group", async ({ page, br
   await shot(page, "7-not-now-signed-in");
   expect((await credentials(username)).map((c) => c.type)).toEqual(["password"]);
   // the same page on a phone: no installer there, so the line names a computer
-  const phone = await (await browser.newContext({ ...devices["iPhone 13"], defaultBrowserType: undefined, storageState: await page.context().storageState() })).newPage();
+  const phone = await (await browser.newContext({ viewport: devices["iPhone 13"].viewport, userAgent: devices["iPhone 13"].userAgent, isMobile: true, hasTouch: true, storageState: await page.context().storageState() })).newPage();
   await phone.goto("/download?welcome");
   await expect(phone.getByText(`You're in ${group}. Next: open this page on your computer to get the desktop app.`)).toBeVisible();
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
