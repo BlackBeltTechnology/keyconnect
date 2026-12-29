@@ -209,6 +209,17 @@ test("E417 Windows ARM64 gets the x64 installer with an ARM64 link; Linux aarch6
   expect(byText("a", "Download the Intel .dmg")?.getAttribute("href")).toContain("KeyConnect-0.9.0-x64.dmg");
 });
 
+test("just signed up through an invite link: one welcome line with the next step, only then; on a phone it names a computer", async () => {
+  ua("Mozilla/5.0 (X11; Linux x86_64)");
+  await open("/download?welcome");
+  expect(byText(".alert", /You're in platform\./)?.textContent).toContain("Next: get the desktop app.");
+  await open("/download");
+  expect(text()).not.toContain("You're in platform");
+  ua("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)");
+  await open("/download?welcome");
+  expect(byText(".alert", /You're in platform\./)?.textContent).toContain("Next: open this page on your computer to get the desktop app.");
+});
+
 test("E4012 unsupported OS: no OS selected, note above the table, all 10 installers", async () => {
   ua("Mozilla/5.0 (Linux; Android 14; Pixel 8)");
   await open("/download");

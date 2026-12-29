@@ -2,12 +2,12 @@
 // Keycloak's passkeys (passwordless WebAuthn policy, passkeys on): autofill in the email field and "Use a passkey" on
 // the sign-in form; a passkey sign-in reaches level 2 (acr) on its own; level 1 is one check (never a code) and
 // level 2 needs OTP or a passkey (asked by the admin gate once per period: second-check.spec.ts). After a fresh
-// password sign-in the web client has Keycloak offer a passkey ("Add a passkey", skippable, offered again next time). Admin parts on the gateway host: light project only (LiteLLM
+// password sign-in the web client has Keycloak offer a passkey ("Add a passkey", skippable, once in 30 days). Admin parts on the gateway host: light project only (LiteLLM
 // admin seats are stack-wide, tests/integration/websec_seats.py).
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import type { CDPSession, Page } from "@playwright/test";
-import { expect, expectAccessible, resetRateLimits, skipPasskeyOffer, test } from "./fixtures";
+import { expect, expectAccessible, passkeyOfferDue, resetRateLimits, skipPasskeyOffer, test } from "./fixtures";
 import { GROUP, REALM } from "./global-setup";
 import { admin, type Api, totp } from "./keycloak-admin";
 import { place } from "./membership";
@@ -99,7 +99,7 @@ test("sign-in page: passkey autofill on the email field, a Use a passkey button 
   expect(violations).toEqual([]);
 });
 
-test("Add a passkey is offered after a password sign-in, can be skipped, and is offered again next time", async ({ page }) => {
+test("Add a passkey is offered after a password sign-in, can be skipped, and comes again 30 days later", async ({ page }) => {
   const api = await admin();
   const user = await newMember(api);
   await toOffer(page, user);
@@ -111,6 +111,13 @@ test("Add a passkey is offered after a password sign-in, can be skipped, and is 
   await expect(page.locator("main h1")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/auth\/realms\//);
+  await resetRateLimits();
+  await page.goto("/metrics");
+  await password(page, user);
+  await page.waitForURL((u) => u.pathname === "/metrics"); // straight in: "Not now" holds for 30 days
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL(/\/auth\/realms\//);
+  await passkeyOfferDue(await userId(api, user.username));
   await toOffer(page, user); // offered again
   await page.getByRole("button", { name: "Not now" }).click();
   await page.waitForURL((u) => u.pathname === "/metrics");
@@ -126,7 +133,7 @@ test.describe("passkey sign-in and the admin gate (light project only)", { tag: 
     const user = newAdmin();
     await authenticator(page);
     await toOffer(page, user);
-    await page.getByRole("button", { name: "Add a passkey" }).click(); // the label prompt is dismissed: default label
+    await page.getByRole("button", { name: "Add a passkey" }).click();
     await page.waitForURL((u) => u.pathname === "/metrics");
     expect(await credentialTypes(api, user.username)).toEqual(["password", "webauthn-passwordless"]);
 

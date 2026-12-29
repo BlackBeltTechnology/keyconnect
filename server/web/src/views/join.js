@@ -7,7 +7,7 @@ import { icon, button, alert } from "../components/ui.js";
 import { api, browser, setCsrf } from "../api/client.js";
 import { applyStyles } from "../lib/dom.js";
 
-const J = { token: null, info: null, me: null, view: "ask", error: null, busy: false };
+const J = { token: null, info: null, me: null, view: "ask", error: null, busy: false, signedUp: false };
 const NEW = "kc-join-new"; // this tab pressed "Create account" (sessionStorage): the join was already asked for
 const INVALID = "This invite link is invalid or has expired";
 
@@ -45,14 +45,14 @@ function render() {
 export async function start() {
   const m = location.pathname.match(/^\/join\/([^/]+)$/);
   if (m) { J.token = decodeURIComponent(m[1]); history.replaceState(null, "", "/join"); }
-  J.view = "loading"; J.error = null; render();
+  J.view = "loading"; J.error = null; J.busy = false; render();
   try {
     const [me, info] = await Promise.all([api.meMaybe(), api.joinInfo(J.token)]);
     J.me = me; J.info = info; J.view = "ask";
     if (me) {
       setCsrf(me.csrf_token);
-      const signedUp = sessionStorage.getItem(NEW); sessionStorage.removeItem(NEW);
-      if (signedUp && info.has_home === false && !info.already_member) return await accept();
+      J.signedUp = !!sessionStorage.getItem(NEW) && info.has_home === false; sessionStorage.removeItem(NEW);
+      if (J.signedUp && !info.already_member) return await accept();
     }
   } catch {
     J.view = "invalid";
@@ -65,7 +65,7 @@ async function accept() {
   try {
     await api.joinAccept(J.token);
     J.view = "joined"; render();
-    browser.go("/metrics");
+    browser.go(J.signedUp ? "/download?welcome" : "/metrics"); // a new person's next step is the desktop app
   } catch (e) {
     J.busy = false;
     if (e.status === 404) J.view = "invalid";
