@@ -7,26 +7,27 @@ providers"; tasks 6.2, 6.9, 6.15, 8.2).
   the deployment's `kc_status` written in the same transaction (a failed LiteLLM write changes nothing, else
   reconcile would read the live `active` as an admin re-enable), the owner notified, redis-kc rewritten.
 - Gifts with "End gift" (`sharing.gifts.end`: both people notified).
-- Providers shared with all groups (D18): "Add shared provider" (`accounts.shared.connect`: API key only, 422 for a
-  subscription login) and per-group caps; listed with the key's last 4 characters, each group's cap and 7-day spend.
+- Providers shared with all groups (D18, D30): the picker's catalogue, a key (`shared.connect`) or a sign-in
+  (`shared.start_login`, "Sign in again"), per-group caps; listed with the key's last 4 characters or who manages the
+  sign-in and when it was renewed, and with each group's cap and what it used (USD of 7 days, or percent of a window).
 - Group accounts (D24, task 9.10): listed with their group and `managed_by`; realm admins pause, resume and
   disconnect them (`groupaccounts.delete`); connecting one is the group admin's job in the web client.
 """
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ... import audit
 from ...accounts import deployments as acc_dep
-from ...accounts import groupaccounts, scope, shared, views
+from ...accounts import groupaccounts, logins, scope, shared, views
 from ...accounts import service as accounts_service
-from ...db.models import Account, Gift, Group, RequestEventRow, User
+from ...db.models import Account, AccountCredential, Gift, Group, RequestEventRow, User
 from ...errors import Code, KeyConnectError, unavailable
 from ...identity import service as identity_service
 from ...identity import tenancy
@@ -100,10 +101,13 @@ async def list_accounts(who: pauth.Admin) -> dict[str, Any]:
         spent = await _spent_7d(session, now - timedelta(days=7))
         live = await shared.live_groups(session)
         by_group = await shared.group_spend(session, [a.id for a in accounts if a.shared_all], now - timedelta(days=7))
+        logins_ = [a.id for a in accounts if a.shared_all and a.weekly_budget_usd is None]
+        renewed = {i: await session.get(AccountCredential, i) for i in logins_}
+    used = await shared.group_window_pct(identity_service.get().redis, logins_)
     rows: list[dict[str, Any]] = []
     providers: dict[str, dict[str, Any]] = {}
     for a in accounts:
-        extra = {}
+        extra: dict[str, Any] = {}
         if a.shared_all:  # D18: the key's last 4 only; each group's cap and spend this week, by group name
             caps = shared.effective(a.shared_caps or {}, live)
             extra = {
@@ -111,6 +115,12 @@ async def list_accounts(who: pauth.Admin) -> dict[str, Any]:
                 "group_caps": {groups.get(g, g): v for g, v in caps.items()},
                 "group_spent": {groups.get(g, g): round(v, 2) for g, v in by_group.get(a.id, {}).items()},
             }
+            if a.id in used:  # a sign-in or plan key: capped by its limit windows, no dollars
+                cred = renewed[a.id]
+                at = cred.last_refresh_at if cred else None
+                extra["group_used_pct"] = {groups.get(g, g): round(v, 1) for g, v in used[a.id].items()}
+                extra["renewed_at"] = at.isoformat() if at else None
+                extra["signed_out"] = a.status in groupaccounts.NEEDS_SIGN_IN
         rows.append(
             {
                 **views._base(a, windows.get(a.id, []), pnames),
@@ -119,9 +129,9 @@ async def list_accounts(who: pauth.Admin) -> dict[str, Any]:
                 "owner": {"user_id": a.owner_id, "name": people.get(a.owner_id, a.owner_id)} if a.owner_id else None,
                 "group": {"id": a.group_id, "name": groups.get(a.group_id, "")} if a.group_id else None,
                 "shared": a.shared_all,
-                # a group account (D24): no owner, its group, the admin who connected it
+                # a group account (D24) or a shared provider: no owner, the admin who connected it
                 "managed_by": {"user_id": a.managed_by, "name": people.get(a.managed_by, a.managed_by)}
-                if a.owner_id is None and a.managed_by and not a.shared_all
+                if a.owner_id is None and a.managed_by
                 else None,
                 "admin_paused": a.admin_disabled,
                 "needs_attention": _needs_attention(a),
@@ -258,12 +268,28 @@ async def resume_provider(provider_id: str, who: pauth.Writer) -> dict:
 
 
 # ---------------------------------------------------------------- providers shared with all groups (D18)
+Label = Annotated[str | None, Field(max_length=200)]
+
+
 class SharedIn(BaseModel):
-    provider: str
-    api_key: str
+    provider: str = Field(max_length=100)
+    api_key: str | None = Field(default=None, max_length=4096)
+    fields: dict[str, str] = Field(default_factory=dict, max_length=20)  # the provider's other form fields
     weekly_budget_usd: Any = None
     group_cap_pct: Any = None  # None: an even split; else the cap of every group, percent of the weekly budget
-    label: str | None = None  # the account name; empty: "<Provider> (shared)"
+    label: Label = None  # the account name; empty: "<Provider> (shared)"
+    terms_confirmed: bool = False  # needed for a plan key
+
+
+class SharedLoginIn(BaseModel):
+    provider: str = Field(max_length=100)
+    group_cap_pct: Any = None  # percent of every limit window
+    label: Label = None
+    terms_confirmed: bool = False
+
+
+class RedirectIn(BaseModel):
+    redirect_url: str = Field(max_length=8192)
 
 
 class CapsIn(BaseModel):
@@ -281,12 +307,71 @@ async def add_shared(body: SharedIn, who: pauth.Writer) -> dict:
         accounts_service.get(),
         _actor(who),
         body.provider,
-        {"api_key": body.api_key},
+        {**body.fields, **({"api_key": body.api_key} if body.api_key is not None else {})},
         body.weekly_budget_usd,
         body.group_cap_pct,
         body.label,
+        body.terms_confirmed,
     )
     return {"id": str(a.id)}
+
+
+@router.get("/providers/catalogue")
+async def catalogue(who: pauth.Admin) -> list[dict[str, Any]]:
+    """ "Add shared provider": every provider the server can share."""
+    async with accounts_service.get().sessions() as s:
+        return await shared.catalogue(s)
+
+
+def _login(st: logins.Started) -> dict[str, Any]:
+    return {
+        "login_id": str(st.login_id),
+        "kind": "device" if st.kind == "device" else "paste",
+        "authorize_url": st.authorize_url,
+        "verification_uri": st.verification_uri,
+        "user_code": st.user_code,
+        "interval_s": st.interval_s,
+        "expires_in_s": st.expires_in_s,
+    }
+
+
+def _login_status(st: logins.Status) -> dict[str, Any]:
+    return {"status": st.status, "account_id": str(st.account_id) if st.account_id else None, "message": st.message}
+
+
+@router.post("/accounts/shared/logins", status_code=201)
+async def start_shared_login(body: SharedLoginIn, who: pauth.Writer) -> dict[str, Any]:
+    st = await shared.start_login(
+        accounts_service.get(),
+        _actor(who),
+        body.provider,
+        terms_confirmed=body.terms_confirmed,
+        group_cap_pct=body.group_cap_pct,
+        label=body.label,
+    )
+    return _login(st)
+
+
+@router.post("/accounts/{account_id}/relogin", status_code=201)
+async def relogin_shared(account_id: uuid.UUID, who: pauth.Writer) -> dict[str, Any]:
+    """ "Sign in again" on a shared sign-in, by any realm admin."""
+    return _login(await shared.relogin(accounts_service.get(), _actor(who), account_id))
+
+
+@router.get("/accounts/shared/logins/{login_id}")
+async def shared_login_status(login_id: uuid.UUID, who: pauth.Admin) -> dict[str, Any]:
+    return _login_status(await shared.login_status(accounts_service.get(), _actor(who), login_id))
+
+
+@router.post("/accounts/shared/logins/{login_id}/redirect")
+async def shared_login_redirect(login_id: uuid.UUID, body: RedirectIn, who: pauth.Writer) -> dict[str, Any]:
+    st = await shared.login_redirect(accounts_service.get(), _actor(who), login_id, body.redirect_url)
+    return _login_status(st)
+
+
+@router.delete("/accounts/shared/logins/{login_id}", status_code=204)
+async def cancel_shared_login(login_id: uuid.UUID, who: pauth.Writer) -> None:
+    await shared.login_cancel(accounts_service.get(), _actor(who), login_id)
 
 
 @router.put("/accounts/{account_id}/caps")

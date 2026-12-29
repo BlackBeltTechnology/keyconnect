@@ -5149,6 +5149,20 @@
         "title": "Redirect",
         "type": "object"
       },
+      "RedirectIn": {
+        "properties": {
+          "redirect_url": {
+            "maxLength": 8192,
+            "title": "Redirect Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_url"
+        ],
+        "title": "RedirectIn",
+        "type": "object"
+      },
       "Reliability": {
         "properties": {
           "accounts_in_cooldown": {
@@ -5554,8 +5568,24 @@
       "SharedIn": {
         "properties": {
           "api_key": {
-            "title": "Api Key",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "title": "Fields",
+            "type": "object"
           },
           "group_cap_pct": {
             "title": "Group Cap Pct"
@@ -5563,6 +5593,7 @@
           "label": {
             "anyOf": [
               {
+                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -5572,18 +5603,57 @@
             "title": "Label"
           },
           "provider": {
+            "maxLength": 100,
             "title": "Provider",
             "type": "string"
+          },
+          "terms_confirmed": {
+            "default": false,
+            "title": "Terms Confirmed",
+            "type": "boolean"
           },
           "weekly_budget_usd": {
             "title": "Weekly Budget Usd"
           }
         },
         "required": [
-          "provider",
-          "api_key"
+          "provider"
         ],
         "title": "SharedIn",
+        "type": "object"
+      },
+      "SharedLoginIn": {
+        "properties": {
+          "group_cap_pct": {
+            "title": "Group Cap Pct"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "provider": {
+            "maxLength": 100,
+            "title": "Provider",
+            "type": "string"
+          },
+          "terms_confirmed": {
+            "default": false,
+            "title": "Terms Confirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "title": "SharedLoginIn",
         "type": "object"
       },
       "SharingSettings": {
@@ -11025,6 +11095,223 @@
         ]
       }
     },
+    "/kc-plugin/api/accounts/shared/logins": {
+      "post": {
+        "operationId": "start_shared_login_kc_plugin_api_accounts_shared_logins_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedLoginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Start Shared Login Kc Plugin Api Accounts Shared Logins Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Start Shared Login",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/accounts/shared/logins/{login_id}": {
+      "delete": {
+        "operationId": "cancel_shared_login_kc_plugin_api_accounts_shared_logins__login_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Login Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Cancel Shared Login",
+        "tags": [
+          "plugin"
+        ]
+      },
+      "get": {
+        "operationId": "shared_login_status_kc_plugin_api_accounts_shared_logins__login_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Login Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Shared Login Status Kc Plugin Api Accounts Shared Logins  Login Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Shared Login Status",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/accounts/shared/logins/{login_id}/redirect": {
+      "post": {
+        "operationId": "shared_login_redirect_kc_plugin_api_accounts_shared_logins__login_id__redirect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Login Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedirectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Shared Login Redirect Kc Plugin Api Accounts Shared Logins  Login Id  Redirect Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Shared Login Redirect",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
     "/kc-plugin/api/accounts/{account_id}": {
       "delete": {
         "description": "Disconnect a group account (D24) as a realm admin; personal accounts 404, shared providers 403. Connecting\none stays the group admin's job in the web client.",
@@ -11187,6 +11474,62 @@
           }
         },
         "summary": "Pause Account",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/accounts/{account_id}/relogin": {
+      "post": {
+        "description": "\"Sign in again\" on a shared sign-in, by any realm admin.",
+        "operationId": "relogin_shared_kc_plugin_api_accounts__account_id__relogin_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Relogin Shared Kc Plugin Api Accounts  Account Id  Relogin Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Relogin Shared",
         "tags": [
           "plugin"
         ]
@@ -13561,6 +13904,53 @@
           }
         },
         "summary": "Plugin Manifest",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/kc-plugin/api/providers/catalogue": {
+      "get": {
+        "description": "\"Add shared provider\": every provider the server can share.",
+        "operationId": "catalogue_kc_plugin_api_providers_catalogue_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Catalogue Kc Plugin Api Providers Catalogue Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Catalogue",
         "tags": [
           "plugin"
         ]

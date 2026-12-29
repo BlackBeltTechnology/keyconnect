@@ -263,6 +263,21 @@ async def set_caps(
     return caps
 
 
+async def group_window_pct(r: redis.asyncio.Redis, account_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, float]]:
+    """Per shared sign-in: percent each group used, in the window where it used most (its cap holds in every one)."""
+    out: dict[uuid.UUID, dict[str, float]] = {}
+    for aid in account_ids:
+        used = out.setdefault(aid, {})
+        for w in await r.smembers(keys.account_windows(account_id=str(aid))):
+            reset = await r.hget(keys.window(account_id=str(aid), window=w), "reset_ms")
+            attr = await r.hgetall(keys.attribution(account_id=str(aid), window=w, reset_ms=reset or "0"))
+            for field, v in attr.items():
+                lane, _, group = str(field).partition(":")
+                if lane == "shared":
+                    used[group] = max(used.get(group, 0.0), float(v))
+    return out
+
+
 async def group_spend(session: AsyncSession, account_ids: list[uuid.UUID], since: datetime) -> dict[uuid.UUID, dict]:
     """Per shared provider: each group's spend (list price, or the actual cost when known) since `since`."""
     if not account_ids:
