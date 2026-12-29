@@ -586,6 +586,24 @@ async def test_fresh_browser_sign_in_is_offered_a_passkey_then_signed_in(ws, cli
     assert ws.cookie_of(done, sessions.SESSION_COOKIE)
 
 
+async def test_the_passkey_offer_comes_at_most_once_in_30_days_per_person(ws, client, keycloak, db, redis):
+    """After an offer ("Not now", or the tab was closed) the person's sign-ins show none for 30 days, in any browser;
+    then it comes again."""
+    await ws.add_user(db)
+
+    async def offered() -> bool:
+        start = await client.get("/api/web/auth/login")
+        r = await _callback(client, keycloak, ws, start)
+        return "kc_action=" in r.headers["location"]
+
+    assert await offered()
+    assert not await offered()
+    key = "kc:api:passkeyoffered:u-ana"
+    assert 30 * 86400 - 60 < await redis.ttl(key) <= 30 * 86400
+    await redis.delete(key)  # 30 days later
+    assert await offered()
+
+
 async def test_sso_sign_in_and_scripted_clients_get_no_passkey_offer(ws, client, keycloak, db):
     """No offer on a silent SSO sign-in (Keycloak would ask for the password again before the action: its
     max_auth_age is 5 minutes) nor outside a browser navigation (only a browser can register a passkey)."""
