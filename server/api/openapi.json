@@ -1883,6 +1883,17 @@
       },
       "GroupLogin": {
         "properties": {
+          "app_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Url"
+          },
           "authorize_url": {
             "anyOf": [
               {
@@ -1956,6 +1967,7 @@
           "login_id",
           "kind",
           "authorize_url",
+          "app_url",
           "verification_uri",
           "user_code",
           "interval_s",
@@ -4214,6 +4226,103 @@
           "gifts_given"
         ],
         "title": "OwnAccount",
+        "type": "object"
+      },
+      "PageLogin": {
+        "properties": {
+          "account_name": {
+            "title": "Account Name",
+            "type": "string"
+          },
+          "authorize_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorize Url"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeviceCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
+          },
+          "kind": {
+            "enum": [
+              "browser",
+              "device"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "login_id": {
+            "format": "uuid",
+            "title": "Login Id",
+            "type": "string"
+          },
+          "loopback_port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loopback Port"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
+          "redirect_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redirect Path"
+          },
+          "sign_in_again": {
+            "title": "Sign In Again",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "login_id",
+          "kind",
+          "authorize_url",
+          "loopback_port",
+          "redirect_path",
+          "device",
+          "provider_name",
+          "account_name",
+          "group_name",
+          "sign_in_again"
+        ],
+        "title": "PageLogin",
         "type": "object"
       },
       "Patch": {
@@ -6804,6 +6913,60 @@
         ]
       }
     },
+    "/api/app/logins/{login_id}/page": {
+      "get": {
+        "description": "A sign-in started in the web client or the plugin and opened here by `keyconnect://signin` (D32): what the app\nasks the person to confirm, and where it listens. 403: somebody else started it; 409: used, cancelled or expired.",
+        "operationId": "page_login_api_app_logins__login_id__page_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Login Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageLogin"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Page Login",
+        "tags": [
+          "app"
+        ]
+      }
+    },
     "/api/app/logins/{login_id}/redirect": {
       "post": {
         "operationId": "finish_login_api_app_logins__login_id__redirect_post",
@@ -8666,6 +8829,51 @@
       }
     },
     "/api/web/group/logins/{login_id}": {
+      "delete": {
+        "description": "Cancel in the dialog: nothing connects later, also when the desktop app or a provider page is still open.",
+        "operationId": "cancel_login_api_web_group_logins__login_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Login Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* refusal"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "keyconnect_* error"
+          }
+        },
+        "summary": "Cancel Login",
+        "tags": [
+          "web"
+        ]
+      },
       "get": {
         "operationId": "login_status_api_web_group_logins__login_id__get",
         "parameters": [

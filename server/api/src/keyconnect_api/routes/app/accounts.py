@@ -108,6 +108,13 @@ class LoginStarted(BaseModel):
     device: DeviceCode | None
 
 
+class PageLogin(LoginStarted):
+    provider_name: str
+    account_name: str  # the account signed in again, or the new one's name
+    group_name: str | None  # None: shared with all groups
+    sign_in_again: bool
+
+
 class LoginStatus(BaseModel):
     login_id: uuid.UUID
     status: Literal["pending", "done", "expired", "denied", "failed", "cancelled"]
@@ -264,9 +271,23 @@ async def login_status(login_id: uuid.UUID, who: AppUser) -> LoginStatus:
     return _status(await logins.status(service.get(), who.user_id, login_id))
 
 
+@router.get("/api/app/logins/{login_id}/page")
+async def page_login(login_id: uuid.UUID, who: AppUser) -> PageLogin:
+    """A sign-in started in the web client or the plugin and opened here by `keyconnect://signin` (D32): what the app
+    asks the person to confirm, and where it listens. 403: somebody else started it; 409: used, cancelled or expired."""
+    p = await logins.page_login(service.get(), scope.Actor.of(who), login_id)
+    return PageLogin(
+        **_started(p.started).model_dump(),
+        provider_name=p.provider_name,
+        account_name=p.account_name,
+        group_name=p.group_name,
+        sign_in_again=p.sign_in_again,
+    )
+
+
 @router.post("/api/app/logins/{login_id}/redirect")
 async def finish_login(login_id: uuid.UUID, body: LoginRedirect, who: AppUser) -> LoginStatus:
-    return _status(await logins.finish_redirect(service.get(), who.user_id, login_id, body.redirect_url))
+    return _status(await logins.finish_from_app(service.get(), scope.Actor.of(who), login_id, body.redirect_url))
 
 
 @router.delete("/api/app/logins/{login_id}", status_code=204)

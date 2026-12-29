@@ -21,6 +21,7 @@ from ...accounts.definitions import Definition
 from ...auth import Principal, WebUser, web_csrf
 from ...db.models import Account
 from ...errors import Code, KeyConnectError, forbidden
+from ...security import runtime
 from ..common import AccountStatus, Person, Plan, StrictBody, Window
 from .group import NOT_GROUP_ADMIN, SOURCE, _limit, _refused
 from .group import scope as group_scope
@@ -90,6 +91,7 @@ class GroupLogin(BaseModel):
     login_id: uuid.UUID
     kind: Literal["device", "paste"]
     authorize_url: str | None  # paste: open in a new tab
+    app_url: str | None  # paste: the desktop app catches the redirect instead (D32)
     verification_uri: str | None  # device
     user_code: str | None
     interval_s: int | None
@@ -146,6 +148,7 @@ def _login(st: logins.Started) -> GroupLogin:
         login_id=st.login_id,
         kind="device" if st.kind == "device" else "paste",
         authorize_url=_https(st.authorize_url),
+        app_url=logins.app_url(st, runtime.get().settings.origin),
         verification_uri=_https(st.verification_uri),
         user_code=st.user_code,
         interval_s=st.interval_s,
@@ -264,3 +267,10 @@ async def login_redirect(login_id: uuid.UUID, body: Redirect, who: WebUser) -> G
     """ "Paste the address you end up on": the full address the provider sent the browser to."""
     gid = await group_scope(who, "group.account.connect")
     return _status(await groupaccounts.login_redirect(service.get(), _actor(who, gid), login_id, body.redirect_url))
+
+
+@router.delete("/api/web/group/logins/{login_id}", status_code=204, dependencies=[Depends(web_csrf)])
+async def cancel_login(login_id: uuid.UUID, who: WebUser) -> None:
+    """Cancel in the dialog: nothing connects later, also when the desktop app or a provider page is still open."""
+    gid = await group_scope(who, "group.account.connect")
+    await groupaccounts.login_cancel(service.get(), _actor(who, gid), login_id)

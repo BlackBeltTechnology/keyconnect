@@ -170,6 +170,15 @@ If you sign in with a different provider account, the sheet shows "Not signed in
 
 Clicking the "needs login" notification opens the same sheet. **Disconnect** is still inside the opened row.
 
+## Finish a sign-in started on the website
+
+Admins and group admins connect shared accounts on the website. For Claude and Gemini the website hands the sign-in to this app, which asks "Sign in to <provider>?" and shows the account, the group and the server.
+
+1. Click **Continue** only if you just started this sign-in yourself. Otherwise click **Cancel**: nothing is opened.
+2. Sign in with the provider in the browser that opens. The website finishes by itself.
+
+If someone else started the sign-in, the app says so and opens nothing. A link to another server you use asks "Switch to <host>?" first. A link to a server you never used here is refused. The link works once and for 10 minutes.
+
 ## Switch server or account
 
 The app uses one account at a time. Open **Settings** to see your accounts. Each row shows your name and the server's host. Click a row to switch to it. A row that shows **Sign in** needs a new browser sign-in.
