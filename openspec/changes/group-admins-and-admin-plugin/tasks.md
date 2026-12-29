@@ -96,10 +96,14 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - [x] 8.18 Mock: provider picker and shared sign-ins (D30), `mockups/admin-surfaces/js/plugin-shared.js`: search, sign-ins,
   API keys, "Show all", "Other (OpenAI-compatible)", terms warning, sign-in, "signed out" notification, sidebar count and red row with
   "Sign in again", caps as a share of the limit. Built, L3 admin-mock tests added. Approved by the user with the look of D31, the notification and the cap editor (8.2a).
-- [ ] 8.19 Build D30 after 8.18 is approved: catalogue endpoint for the plugin, all fields of a provider (not only
-  `api_key`) on `POST /kc-plugin/api/accounts/shared`, shared sign-in start/finish/again (realm admins, terms confirmed),
-  caps against limit windows in the ledger, notification to realm admins, plugin pages, docs. Verify: L1, L2 routing with
-  a shared login, L3 plugin-built, security-hardening review.
+- [x] 8.19 D30 on the server: caps of a sign-in per limit window in the router (`shared_may`, a sign-in before a pay-per-token
+  key), shared sign-in start / finish / cancel / again (realm admins, terms confirmed, role re-checked at the end),
+  provider catalogue, all fields of a key provider, group use per window, one alert and one email per realm admin for all
+  signed-out shared accounts. Done: L1 server, ops/deploy and release 2440 passed, `openapi.json` regenerated and its test
+  green; L2 `test_shared_providers.py` and `test_group_accounts.py` on the accounts overlay 3 passed. Self-review of the
+  sign-in paths found and fixed the role check on the app's "sign in again" (L1 after the L2 build).
+- [ ] 8.23 Accounts page of the plugin for D30 and the cap editor (8.2a), in shadcn/ui on Base UI as the trial of D33, with
+  the look of D31: picker, sign-in, notification, caps. Verify: L3 plugin-built, scorer 100%, docs and screenshots.
 - [x] 8.20 Design system (D31): `ui-contract.md`, skill `keyconnect-design`, live style guide `style.html`, `system.css`,
   provider logos, guard test, scorer `score-admin.cjs` for all 12 admin pages and 9 states. Score 57.6% on the shared
   provider states before, 100% on everything after, axe 0.
