@@ -4,7 +4,7 @@
 // admin pages' own tests stay in admin-mock.spec.ts: "edits that are already visible raise no notification",
 // "dialog steps and validation re-render in place").
 import { expect, test, type Page } from "@playwright/test";
-import { expectHealthRows, expectQuietDrawerEdit, invariants } from "./admin-invariants";
+import { expectHealthRows, expectQuietDrawerEdit, invariants, pluginNav } from "./admin-invariants";
 
 type Open = (page: Page, tab: string) => Promise<void>;
 
@@ -37,7 +37,7 @@ export function reviewIssueTests(open: Open) {
     await page.locator('.drawer [data-action="pdMenu"][data-menu="ask"]').click();
     await page.getByRole("menuitem", { name: "design" }).click();
     await expect(page.locator('.drawer [data-tagset="ask"] .tag')).toContainText("design");
-    await expect(page.locator("#toast-root .toast, .toast")).toHaveCount(0);
+    await expect(page.locator(".toast, [data-slot=toast]")).toHaveCount(0);
   });
 
   test("8.11 drawer stays open without replaying its animation on update", async ({ page }) => {
@@ -125,7 +125,7 @@ export function reviewIssueTests(open: Open) {
       await expect(page.locator(".drawer, [data-slot=sheet]")).toHaveCount(0);
       expect(await main.evaluate((e) => e.scrollTop), `${tab}, after the drawer`).toBe(top);
       // another page still starts at its top
-      await page.locator('.pl-nav [data-action="tab"][data-value="people"]').click();
+      await pluginNav(page, "people");
       expect(await main.evaluate((e) => e.scrollTop)).toBe(0);
     }
   });

@@ -6,7 +6,6 @@ import { html } from "../lib/html.js";
 import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, emptyState, select, setSprite } from "../components/ui.js";
 import { mount, render, openOverlay, closeOverlay, toast, onRender } from "./kit.js";
 import { mountAccounts } from "./accounts/index.jsx";
-import { signedOut } from "./accounts/state.js";
 import { api, onSessionLost } from "./api.js";
 import * as store from "./store.js";
 import { S, act, reload, message } from "./ctx.js";
@@ -17,12 +16,6 @@ import { peoplePage, requestsPage, healthPage, adminActions } from "./admin.js";
 import { modelsPage, modelActions } from "./models.js";
 
 setSprite("/kc-plugin/vendor/icons.svg");
-const NAV = [
-  ["Setup", [["groups", "Groups", "users-group"], ["models", "Models", "list-details"], ["pool", "Accounts", "server"]]],
-  ["People and access", [["people", "People", "users"], ["keys", "Keys", "key"]]],
-  ["Operations", [["requests", "Requests", "route"], ["health", "Health", "activity"], ["audit", "Audit log", "history"]]],
-];
-
 // ---------------------------------------------------------------- auth via LiteLLM claim
 async function boot(claim) {
   try {
@@ -49,33 +42,13 @@ window.addEventListener("message", (e) => { const c = claimOf(e); if (c) boot(c)
 onSessionLost(() => { if (window.parent !== window) location.reload(); }); // LiteLLM posts a fresh claim on load
 
 
-const ident = () => {
-  const a = S.auth;
-  if (a.state === "ok") return html`<div class="pl-ident" title="Signed in through LiteLLM">${icon("shield-check", "icon-sm ok")}<span><b>${a.user}</b><small>Signed in through LiteLLM as ${a.user}</small></span></div>`;
-  if (a.state === "bad") return html`<div class="pl-ident">${icon("alert-triangle", "icon-sm warn")}<span>Not signed in<small>${a.reason}</small></span></div>`;
-  if (a.state === "waiting") return html`<div class="pl-ident">${icon("hourglass", "icon-sm")}<span>Signing in<small>waiting for LiteLLM</small></span></div>`;
-  return html`<div class="pl-ident">${icon("info-circle", "icon-sm")}<span>Standalone preview<small>no LiteLLM sign-in</small></span></div>`;
-};
-
-// ---------------------------------------------------------------- shell
-const navItem = ([id, label, ic]) => html`<button class="nav-link" data-action="tab" data-value="${id}" aria-current="${S.tab === id ? "page" : "false"}">${icon(ic, "icon-sm")}${label}${id === "pool" && signedOut().length ? html`<span class="nav-count" title="Signed out">${signedOut().length > 99 ? "99+" : signedOut().length}<span class="sr-only"> signed out</span></span>` : ""}</button>`;
+// ---------------------------------------------------------------- the page in the frame (shell/shell.jsx)
 const PAGES = () => ({ groups: groupsPage, models: modelsPage, people: peoplePage, keys: keysPage, pool: () => html`<div data-island="accounts"></div>`, requests: requestsPage, health: healthPage, audit: auditPage });
-const body = () => {
+const view = () => {
   if (S.auth.state === "bad") return emptyState({ icon: "lock", title: "Open KeyConnect from the LiteLLM admin site", body: S.auth.reason });
   if (!S.ready) return html`<p class="muted" role="status">Loading…</p>`;
   return html`${S.loadError ? alert({ tone: "warn", body: `Some data could not be loaded: ${S.loadError}` }) : ""}${PAGES()[S.tab]()}`;
 };
-const view = () => html`<div class="pl-shell">
-  <nav class="pl-nav" aria-label="KeyConnect">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">${icon("key", "icon-sm")}</span>KeyConnect</div>
-    ${NAV.map(([title, items]) => html`<div class="nav-section">${title}</div>${items.map(navItem)}`)}
-    <a class="nav-link" href="${ME.web}/metrics?scope=all" target="_blank" rel="noopener" data-usage>${icon("chart-bar", "icon-sm")}Usage<span class="sr-only"> (opens the web client in a new tab)</span>${icon("external-link", "icon-sm nav-ext")}</a>
-    <div class="sidebar-foot">${ident()}</div>
-  </nav>
-  <main class="pl-body" id="main">${body()}</main>
-  <div data-island="notices"></div>
-</div>`;
-
 // ---------------------------------------------------------------- Groups
 const grpForm = () => { const f = S.grp.form; return modal({ title: f.mode === "new" ? "New group" : `Rename ${S.grp.sel}`, body: html`
   ${field({ id: "grp-name", label: "Group name", error: f.err, control: input({ id: "grp-name", value: f.name, invalid: !!f.err, attrs: 'data-input="grpName" autocomplete="off"' }) })}

@@ -1,8 +1,8 @@
 // Tiny app kit of the plugin (from the approved mock's kit.js): one render function, event delegation by data-action, overlays, toasts, theme.
-import { toString, html } from "../lib/html.js";
+import { toString } from "../lib/html.js";
 import { applyStyles } from "../lib/dom.js";
 import { morphChildren } from "../lib/morph.js";
-import { icon } from "../components/ui.js";
+import { manager } from "./ui/toast.jsx";
 
 let view = () => "";
 let overlay = null;
@@ -71,7 +71,7 @@ function clearOfSavebar(el) {
 }
 
 export function render() {
-  const app = document.getElementById("app");
+  const app = document.getElementById("main");
   const focusId = document.activeElement?.id;
   patch(app, view());
   placeIslands(app);
@@ -100,11 +100,5 @@ export function refreshOverlay(fn) {
 export function openOverlay(fn) { document.getElementById("overlay-root")?.classList.remove("no-anim"); overlay = fn; render(); document.querySelector("#overlay-root [role=dialog] button, #overlay-root [role=dialog] input")?.focus(); }
 export function closeOverlay() { overlay = null; render(); }
 
-export function toast(text, tone = "ok") {
-  const root = document.getElementById("toast-root");
-  const el = document.createElement("div");
-  el.className = "toast";
-  el.innerHTML = toString(html`${icon(tone === "ok" ? "circle-check" : "info-circle")}<div class="grow">${text}</div>`);
-  root.appendChild(el);
-  setTimeout(() => el.remove(), 4200);
-}
+/** A short message at the bottom right (ui/toast.jsx). */
+export const toast = (title, tone = "ok") => { manager.add({ title, type: tone === "ok" ? "success" : "warning" }); };

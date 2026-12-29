@@ -1,9 +1,9 @@
 /* KeyConnect system layer: the shared patterns every surface uses, taken from the sign-in page (ui-contract.md
-   "Reference surface"). Tokens only. Loaded last. */
+   "Style"). Tokens only. Loaded last. */
 
 /* Sidebar: one line per item, a filled row marks the current page (no edge marker). */
 .nav-link { white-space: nowrap; }
-.nav-link[aria-current="page"], .pl-nav .nav-link[aria-current="page"] { background: var(--accent-soft); color: var(--text); box-shadow: none; }
+.nav-link[aria-current="page"] { background: var(--accent-soft); color: var(--text); box-shadow: none; }
 .nav-link[aria-current="page"] .icon { color: var(--accent); }
 .nav-link:not([aria-current="page"]):hover { background: var(--surface-2); color: var(--text); }
 
@@ -13,7 +13,7 @@
 .nav-count { background: var(--danger); }
 
 /* Notification: one card, whatever the number. */
-.notices { position: fixed; right: var(--space-6); bottom: var(--space-6); z-index: var(--z-dropdown); width: min(22.5rem, calc(100vw - 2 * var(--space-4))); }
+.notices { position: fixed; right: var(--space-6); bottom: calc(100dvh - var(--vis-h, 100dvh) + var(--space-6)); z-index: var(--z-dropdown); width: min(22.5rem, calc(100vw - 2 * var(--space-4))); }
 .pl-shell:has(.savebar) .notices { display: none; }
 .pl-shell:has(.notices) .pl-body { padding-bottom: 12rem; scroll-padding-bottom: 12rem; }
 .pl-shell:has(.notice-list) .pl-body { padding-bottom: 20rem; scroll-padding-bottom: 20rem; }
@@ -35,7 +35,7 @@
 .prov-toggle .provider-logo { color: var(--text); }
 .prov-stats { margin: 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); color: var(--text-muted); font-size: var(--text-xs); }
 
-@media (max-width: 760px) { /* no free corner: the card takes its own place under the page and covers nothing */
+@media (max-width: 767px) { /* no free corner: the card takes its own place under the page and covers nothing */
   .notices { position: static; width: auto; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
   .pl-shell:has(.notices) .pl-body, .pl-shell:has(.notice-list) .pl-body { padding-bottom: var(--space-12); scroll-padding-bottom: 0; }
   .nav-count { margin-left: var(--space-1); }
@@ -46,13 +46,11 @@
 }
 
 /* Section titles: sentence case everywhere, like the sign-in page and the web client. */
-.nav-section, .pl-nav .nav-section, .sc-nav .nav-section { text-transform: none; letter-spacing: 0; font-weight: var(--weight-medium); }
-.pl-nav .brand { flex: none; margin-bottom: 0; }
+.nav-section, .sc-nav .nav-section { text-transform: none; letter-spacing: 0; font-weight: var(--weight-medium); }
 /* Amber is for the key mark, the main action, the current page, focus and "waiting for you". People are neutral. */
 .avatar { background: var(--surface-3); color: var(--text-muted); }
 .pick-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-h-sm); margin-bottom: var(--space-2); }
 .pick-head h3 { margin: 0; }
-@media (max-width: 760px) { .pl-nav .brand { display: none; } }
 @media (max-width: 640px) { .notice-list li:nth-child(n + 3) { display: none; } .notice-list li { padding: var(--space-1) 0; } }
 
 small, code, .badge { font-size: var(--text-xs); } /* the browser's own "smaller" sizes are off the scale */

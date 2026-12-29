@@ -109,6 +109,9 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - [x] 8.24 Faster L3: `tests/e2e/speed.ts` (no trace and three of six projects locally, all in CI, 15 s per action),
   `ops/test-stack.sh N web` (1 s) and `N api` (16 s) into a running slot. plugin-built 99 s to 33 s, admin-mock 67 s to
   35 s, a stuck click fails after 15 s instead of 300 s.
+- [x] 8.25 Broken layout after a window resize: the height comes from CSS (`100dvh`), the frame observer acts only while
+  LiteLLM cuts the frame off; shell and toasts are shadcn/ui's Sidebar and Toast. L3: "the page fills the window after
+  every resize", the same inside a cut-off frame; plugin-built 369 on six screens and themes, stack L3 4.
 - [x] 8.20 Design system (D31): `ui-contract.md`, skill `keyconnect-design`, live style guide `style.html`, `system.css`,
   provider logos, guard test, scorer `score-admin.cjs` for all 12 admin pages and 9 states. Score 57.6% on the shared
   provider states before, 100% on everything after, axe 0.

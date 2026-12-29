@@ -8,6 +8,7 @@
   --*: initial;
   --spacing: 0.25rem;
   --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
   --breakpoint-lg: 64rem;
   --color-transparent: transparent;
   --color-current: currentColor;
@@ -25,6 +26,7 @@
   --color-primary-foreground: var(--accent-fg);
   --color-primary-soft: var(--accent-soft);
   --color-ring: var(--focus);
+  --color-success: var(--ok);
   --color-warning: var(--warn);
   --color-warning-soft: var(--warn-soft);
   --color-destructive: var(--danger);

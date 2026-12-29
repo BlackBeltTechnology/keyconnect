@@ -122,7 +122,7 @@ export async function expectDanger(page: Page, selector: string) {
 export async function expectQuietDrawerEdit(page: Page) {
   const running = await page.locator(".drawer").evaluate((d) => d.getAnimations().filter((a) => a.playState === "running").length);
   expect(running, "drawer must not re-animate on an edit").toBe(0);
-  await expect(page.locator("#toast-root .toast")).toHaveCount(0);
+  await expect(page.locator(".toast, [data-slot=toast]")).toHaveCount(0);
 }
 
 /** The floating "Unsaved changes" bar never hides content (user review of the 9.2 mock): on each of 375/768/1440,
@@ -143,3 +143,14 @@ export async function expectSavebarClear(page: Page, open: () => Promise<unknown
     expect(await bottom(last), `${width}px: the last content ends above the bar`).toBeLessThanOrEqual(await top());
   }
 }
+
+/** Opens a page of the plugin from its menu: a column, on a phone a sheet behind "Open menu" (shadcn/ui Sidebar), in the mock a strip. */
+export async function pluginNav(page: Page, tab: string) {
+  const menu = page.getByRole("button", { name: "Open menu" });
+  if (await menu.isVisible()) await menu.click();
+  await page.locator(`:is(.pl-nav, [data-sidebar=sidebar]) [data-action="tab"][data-value="${tab}"]`).click();
+  await expect(page.locator("[data-slot=sidebar][data-mobile]")).toHaveCount(0);
+}
+
+/** The open dialogs or drawers. A toast has the dialog role too (Base UI), and is none. */
+export const dialogs = (root: Pick<Page, "locator">) => root.locator("[role=dialog]:not([data-slot=toast], [data-slot=sidebar])");

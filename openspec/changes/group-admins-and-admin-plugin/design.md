@@ -128,7 +128,8 @@ Layout (from reviewing the mock inside LiteLLM):
 - **Scrolling.** LiteLLM gives the frame `min-height: calc(100vh - 56px)` inside a container with `overflow: hidden`,
   so any banner above it (e.g. "Environment-credential login is enabled") pushes the frame's bottom out of view and the
   page cannot reach its last controls. The plugin sizes its shell to the visible height (an `IntersectionObserver`
-  reports the frame's rect clipped by the embedding page) and scrolls the sidebar and page separately.
+  reports the frame's rect clipped by the embedding page) and scrolls the sidebar and page separately. The height is
+  `100dvh` in CSS; the script sets it only while the frame is cut off, so a resized window can never keep an old height.
 
 ### D8. Claim verification
 - keyconnect-api holds `KC_PLUGIN_AUTH_KEY`, the derived Fernet key `HMAC-SHA256(LITELLM_SALT_KEY, "keyconnect")`. It
@@ -782,7 +783,9 @@ pre-call hook (headers would need plaintext secrets in redis-kc and could reach 
   positions correct. WebKit was not tested. Licences MIT and Apache-2.0. Size about 142 kB gzipped for all five.
 - **Trial (8.23):** the Accounts page is a React island in the plugin (`data-island`, `kit.js`); the other pages stay as they
   are. Controls are shadcn/ui on Base UI with Tailwind classes under the `tw:` prefix, no reset and only our tokens as values;
-  the page frame (header, panel, table) stays the shared CSS. The plugin's script grows to 170 kB gzipped. Moving the other
+  the page frame (header, panel, table) stays the shared CSS. The shell (sidebar, on a phone a sheet) and the toasts are the
+  official shadcn/ui Sidebar and Toast, cut to the parts in use (`plugin/ui/sidebar.jsx`, `toast.jsx`), so own code is not
+  written where a maintained component exists (user, after a resize broke the hand-made shell). The plugin's script grows to 170 kB gzipped. Moving the other
   pages is the user's decision after seeing this one.
 
 ## Open Questions
