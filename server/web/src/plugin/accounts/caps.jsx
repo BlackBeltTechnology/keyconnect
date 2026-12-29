@@ -51,7 +51,7 @@ export function Caps({ account: a }) {
         {!isEven && <Button size="sm" variant="ghost" className="tw:max-sm:-ml-2" onClick={reset}>Reset to even split</Button>}
       </div>
       <Table caption="Group caps" rows={GROUPS} columns={[
-        { label: "Group", render: (g) => g.name },
+        { label: "Group", value: (g) => g.name, render: (g) => g.name },
         { label: "Cap a week", width: "tw:sm:w-1/2", render: ({ name: g }) => (
           <div className="tw:flex tw:flex-col tw:gap-1">
             <span className="tw:flex tw:items-center tw:gap-2 tw:whitespace-nowrap">

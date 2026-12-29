@@ -6,14 +6,10 @@ import { Notices } from "../accounts/notices.jsx";
 import { signedOut } from "../accounts/state.js";
 import { Icon } from "../ui/icon.jsx";
 import { Toaster } from "../ui/toast.jsx";
-import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton,
+import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton,
   SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar } from "../ui/sidebar.jsx";
 
-const NAV = [
-  ["Setup", [["groups", "Groups", "users-group"], ["models", "Models", "list-details"], ["pool", "Accounts", "server"]]],
-  ["People and access", [["people", "People", "users"], ["keys", "Keys", "key"]]],
-  ["Operations", [["requests", "Requests", "route"], ["health", "Health", "activity"], ["audit", "Audit log", "history"]]],
-];
+const NAV = [["groups", "Groups", "users-group"], ["people", "People", "users"], ["pool", "Accounts", "server"], ["models", "Models", "list-details"], ["health", "Health", "activity"], ["audit", "Audit log", "history"]];
 
 const Brand = () => <div className="brand tw:m-0"><span className="brand-mark" aria-hidden="true"><Icon name="key" /></span>KeyConnect</div>;
 
@@ -38,12 +34,10 @@ function Nav() {
   return (
     <Sidebar label="KeyConnect">
       <SidebarHeader><Brand /></SidebarHeader>
-      <SidebarContent>{NAV.map(([title, items]) => (
-        <SidebarGroup key={title}><SidebarGroupLabel>{title}</SidebarGroupLabel>
-          <SidebarMenu>{items.map(([id, label, icon]) => (
-            <SidebarMenuItem key={id}><SidebarMenuButton isActive={S.tab === id} data-action="tab" data-value={id} onClick={close}><Icon name={icon} />{label}{id === "pool" && <SignedOutCount />}</SidebarMenuButton></SidebarMenuItem>))}
-            {title === "Operations" && <SidebarMenuItem><SidebarMenuButton href={`${ME.web || ""}/metrics?scope=all`} target="_blank" rel="noopener" data-usage=""><Icon name="chart-bar" />Usage<span className="sr-only"> (opens the web client in a new tab)</span><Icon name="external-link" className="nav-ext tw:ml-auto" /></SidebarMenuButton></SidebarMenuItem>}
-          </SidebarMenu></SidebarGroup>))}</SidebarContent>
+      <SidebarContent><SidebarGroup><SidebarMenu>{NAV.map(([id, label, icon]) => (
+        <SidebarMenuItem key={id}><SidebarMenuButton isActive={S.tab === id} data-action="tab" data-value={id} onClick={close}><Icon name={icon} />{label}{id === "pool" && <SignedOutCount />}</SidebarMenuButton></SidebarMenuItem>))}
+        <SidebarMenuItem><SidebarMenuButton href={`${ME.web || ""}/metrics?scope=all`} target="_blank" rel="noopener" data-usage=""><Icon name="chart-bar" />Usage<span className="sr-only"> (opens the web client in a new tab)</span><Icon name="external-link" className="nav-ext tw:ml-auto" /></SidebarMenuButton></SidebarMenuItem>
+      </SidebarMenu></SidebarGroup></SidebarContent>
       <SidebarFooter><Identity /></SidebarFooter>
     </Sidebar>
   );

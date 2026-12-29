@@ -207,6 +207,8 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
 .oe-card-d { display: block; color: var(--text-muted); font-size: var(--text-sm); margin-top: 2px; }
 .oe-pin-name { display: block; color: var(--text); }
 .oe-pin-meta { display: block; font-size: var(--text-xs); color: var(--text-muted); }
+.oe-pins li.oe-out { color: var(--text-muted); background: var(--surface-2); } .oe-out .oe-pin-name { color: inherit; }
+.oe-tried { margin-top: var(--space-3); }
 .oe-pins li.oe-pin-none .oe-pin-meta { color: var(--warn, var(--text-muted)); }
 .oe-pv { display: grid; gap: var(--space-3); margin-bottom: var(--space-4); }
 .oe-pv label { display: grid; gap: var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-medium); }
@@ -481,13 +483,14 @@ details.adv[open] summary { margin-bottom: var(--space-2); }
   .ga-actions .btn-primary { flex: 1; }
   .table .ga-actions > [data-row-menu] { position: absolute; top: var(--space-1); right: var(--space-1); min-width: 44px; margin: 0; }
 }
-/* Desktop app page: the two download tables share their File, Size and Download columns. */
+/* Desktop app page: the two download tables share their File, Size and Download columns. A heading holds its sort and
+   filter buttons: at 1200px "System" needs 13% and "Size" 11%, or they cover the next column. */
 @media (min-width: 1200px) {
   #all-downloads .table, #server-downloads .table { table-layout: fixed; }
-  #all-downloads th:nth-child(1) { width: 9%; }
-  #all-downloads th:nth-child(2) { width: 16%; }
-  #server-downloads th:nth-child(1) { width: 25%; }
+  #all-downloads th:nth-child(1) { width: 13%; }
+  #all-downloads th:nth-child(2) { width: 14%; }
+  #server-downloads th:nth-child(1) { width: 27%; }
   #all-downloads th:nth-child(3), #server-downloads th:nth-child(2) { width: 31%; }
-  #all-downloads th:nth-child(4), #server-downloads th:nth-child(3) { width: 9%; }
+  #all-downloads th:nth-child(4), #server-downloads th:nth-child(3) { width: 11%; }
   #all-downloads th:nth-child(6) { width: 12%; }
 }

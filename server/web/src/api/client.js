@@ -56,18 +56,10 @@ export const api = {
   logout: () => request("POST", "/api/web/auth/logout"),
   /** The join page: the user if signed in, else null (no sign-in redirect). */
   meMaybe: () => request("GET", "/api/web/me", { anonymous: true }).catch((e) => { if (e.status === 401) return null; throw e; }),
-  // invitations (web-frontend "Invitations on the home page")
-  invites: () => get("/api/web/invites"),
-  acceptInvite: (id) => request("POST", `/api/web/invites/${encodeURIComponent(id)}/accept`),
-  declineInvite: (id) => request("POST", `/api/web/invites/${encodeURIComponent(id)}/decline`),
   // group admins ("My group"; group-administration)
   group: (signal) => get("/api/web/group", { signal }),
   groupSettings: (body) => request("PUT", "/api/web/group/settings", { body }),
   groupMembers: (signal) => get("/api/web/group/members", { signal }),
-  groupLookup: (email) => request("POST", "/api/web/group/lookup", { body: { email } }),
-  groupAddPerson: (email) => request("POST", "/api/web/group/people", { body: { email } }),
-  groupInvite: (email) => request("POST", "/api/web/group/invites", { body: { email } }),
-  groupWithdraw: (id) => request("DELETE", `/api/web/group/invites/${encodeURIComponent(id)}`),
   groupRemove: (userId) => request("DELETE", `/api/web/group/members/${encodeURIComponent(userId)}`),
   groupSharing: (signal) => get("/api/web/group/sharing", { signal }),
   groupAudit: (signal) => get("/api/web/group/audit", { signal }),

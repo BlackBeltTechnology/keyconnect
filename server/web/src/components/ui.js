@@ -1,6 +1,7 @@
 // Reusable UI components. Each is a pure function (props) => template, matching the
 // React component it becomes in the live app (see ui-contract.md "Component inventory").
 import { html, cls } from "../lib/html.js";
+import { note } from "../lib/tables.js";
 import { initials } from "../lib/format.js";
 
 let sprite = "/vendor/icons.svg"; // the plugin is served under /kc-plugin/ (its own sprite copy): setSprite()
@@ -64,7 +65,6 @@ export const stat = ({ label, value, unit, delta, deltaTone, sub, help }) => htm
   <span class="stat-value">${value}${unit ? html`<small>${unit}</small>` : ""}</span>
   ${delta ? html`<span class="stat-delta ${deltaTone || "muted"}">${delta}</span>` : ""}${sub ? html`<span class="stat-delta muted">${sub}</span>` : ""}</div>`;
 
-export const statPanel = (props) => panel({ body: html`<div class="pt-4">${stat(props)}</div>` });
 
 /** segments: [{pct, kind:'owner'|'grant'|'public'|'me'|'used'|'warn'|'danger', label}] */
 export const quotaBar = ({ label, right, segments, marker, meta, aria }) => html`
@@ -79,11 +79,13 @@ export const quotaKey = (items, free) => html`<span class="quota-key">${items.fi
 
 export const usageTone = (used) => (used >= 90 ? "danger" : used >= 75 ? "warn" : "used");
 
-export const table = ({ columns, rows, empty, caption, rowMain }) => html`
-  <div class="table-wrap" tabindex="0" role="region" aria-label="${caption || "Table"}"><table class="table">${caption ? html`<caption class="sr-only">${caption}</caption>` : ""}
+/** A table of a page. `columns`: { label, render, align?, value?(row), filter? }: `value` is what sorting and filtering use
+ *  (default: the cell's text); filter and kinds: plugin/ui/data-table.jsx. lib/tables.js makes it sortable. */
+export const table = ({ columns, rows, empty = emptyState({ title: "Nothing here yet" }), caption, rowMain }) => html`
+  <div data-island="${note({ caption, columns, rows, empty, rowMain })}"><div class="table-wrap" tabindex="0" role="region" aria-label="${caption}"><table class="table"><caption class="sr-only">${caption}</caption>
     <thead><tr>${columns.map((c) => html`<th scope="col" class="${c.align === "right" ? "r" : ""}">${c.label}</th>`)}</tr></thead>
-    <tbody>${rows.length ? rows.map((r) => html`<tr class="${rowMain ? "row-link" : ""}" ${r._href ? html`data-href="${r._href}" tabindex="0"` : ""}>${columns.map((c) => html`<td class="${c.align === "right" ? "r" : ""}" data-label="${c.labelText ?? (typeof c.label === "string" ? c.label : "")}">${c.render ? c.render(r) : r[c.key]}</td>`)}</tr>`)
-      : html`<tr><td colspan="${columns.length}">${empty || emptyState({ title: "Nothing here yet" })}</td></tr>`}</tbody></table></div>`;
+    <tbody>${rows.length ? rows.map((r) => html`<tr class="${rowMain ? "row-link" : ""}">${columns.map((c) => html`<td class="${c.align === "right" ? "r" : ""}" data-label="${c.labelText ?? (typeof c.label === "string" ? c.label : "")}">${c.render ? c.render(r) : r[c.key]}</td>`)}</tr>`)
+      : html`<tr><td colspan="${columns.length}">${empty}</td></tr>`}</tbody></table></div></div>`;
 
 export const tabs = (items, current, action) => html`<div class="tabs" role="tablist">${items.map((t) => html`
   <button class="tab" role="tab" aria-selected="${String(t.id === current)}" data-action="${action}" data-value="${t.id}">${t.label}${t.count != null ? html` <span class="badge">${t.count}</span>` : ""}</button>`)}</div>`;

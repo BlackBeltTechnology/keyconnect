@@ -133,7 +133,10 @@ export function orderSentence(order, people = []) {
   return first.length ? `${first.join(", ")} first, then ${how}` : how[0].toUpperCase() + how.slice(1);
 }
 
-/** The server's preview in the "Who answers?" wording: one person, one model, the answer and the order it used. */
+const left = (ms) => { const m = Math.max(1, Math.round((ms - Date.now()) / 60_000)); return m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`; };
+/** Why an account has its place: what the chosen order compares ("resets in 2 h · 40% left"). */
+const facts = (v) => [v?.reset != null ? `resets in ${left(v.reset)}` : "", v?.headroom != null ? `${Math.round(v.headroom)}% left` : ""].filter(Boolean).join(" · ");
+/** The accounts that would answer one person's next request to one model, in the order they are tried. */
 export function orderPreview({ result, options, pv, group, prefix = "oe" }) {
   const person = options.people.find((p) => p.user_id === pv.user);
   const first = (person?.name || "They").split(" ")[0];
@@ -142,15 +145,14 @@ export function orderPreview({ result, options, pv, group, prefix = "oe" }) {
   if (!options.models.length) return html`<div class="oe-preview">${html`<p class="muted text-sm">Nobody in ${group} shares an account yet, so there is nothing to preview.</p>`}</div>`;
   if (!result) return html`<div class="oe-preview">${select}<div class="skeleton sk-line w-40 mt-2"></div></div>`;
   if (result.error) return html`<div class="oe-preview">${select}<p class="muted text-sm mt-2">${result.error}</p></div>`;
-  const c = result.choice;
-  const answer = c ? html`<div class="answer" role="status"><div><div class="answer-t"><b>${c.label}</b>, owned by ${c.owner}, answers.</div>
-      <div class="answer-d">Shared in ${group}: it comes first in this order.</div></div></div>`
-    : html`<div class="answer answer-no" role="status"><div><div class="answer-t"><b>No account can answer.</b> ${first} would be told there is no room.</div></div></div>`;
-  const skipped = result.tried_first.flatMap((t) => [...t.skipped.map((s) => `${t.name.split(" ")[0]}'s ${s.label} (${s.reason.toLowerCase()})`),
-    ...(t.note ? [`${t.name.split(" ")[0]} (shares nothing)`] : [])]);
-  const next = result.ranked.filter((r) => r.ok && !r.picked);
-  return html`<div class="oe-preview">${select}${answer}
-    ${skipped.length ? html`<p class="oe-skip text-sm mt-2">${icon("info-circle", "icon-sm")}<span>Tried first but skipped: ${skipped.join("; ")}.</span></p>` : ""}
-    ${next.length ? html`<p class="muted text-sm mt-2">Then, if it is full: ${next.map((a) => `${a.label} (${a.owner.split(" ")[0]})`).join(", then ")}.</p>` : ""}
+  const ok = result.ranked.filter((r) => r.ok), no = result.ranked.filter((r) => !r.ok);
+  const row = (a, n) => html`<li class="${a.ok ? "" : "oe-out"}"><span class="oe-n" aria-hidden="true">${n || icon("circle-x", "icon-sm")}</span>
+    <span class="grow"><span class="oe-pin-name">${a.label}</span><span class="oe-pin-meta">${[a.owner || "Group account", a.ok ? facts(a.values) : a.reason].filter(Boolean).join(" · ")}</span></span>
+    ${n === 1 ? html`<span class="badge badge-accent">Answers</span>` : ""}</li>`;
+  return html`<div class="oe-preview">${select}<div role="status">
+    ${ok.length ? html`<ol class="oe-pins oe-tried">${ok.map((a, k) => row(a, k + 1))}${no.map((a) => row(a))}</ol>
+      <p class="muted text-sm mt-2">${ok.length > 1 ? "If the first one is full, the next one answers." : "If it is full, nobody else can answer."}</p>`
+    : html`<div class="answer answer-no"><div><div class="answer-t"><b>No account can answer.</b> ${first} would be told there is no room.</div></div></div>${no.length ? html`<ol class="oe-pins oe-tried">${no.map((a) => row(a))}</ol>` : ""}`}</div>
+    ${result.tried_first.filter((t) => t.note).map((t) => html`<p class="oe-skip text-sm mt-2">${icon("info-circle", "icon-sm")}<span>${t.name.split(" ")[0]} is tried first but shares no account.</span></p>`)}
   </div>`;
 }

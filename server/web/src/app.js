@@ -1,9 +1,10 @@
 // KeyConnect web client: history router, app state, shell, event delegation (ported from mockups/web/js/app.js).
 // Every page needs a session: GET /api/web/me first; a 401 sends the browser to Keycloak (client.signIn).
 import { html, toString } from "./lib/html.js";
-import { mountCharts, resizeCharts, destroyCharts, keepCharts } from "./lib/charts.js";
 import { applyStyles } from "./lib/dom.js";
 import { morphChildren } from "./lib/morph.js";
+import { placeMetrics } from "./lib/metrics-island.js";
+import { placeTables } from "./lib/tables.js";
 import { icon, button, avatar, errorState, modal, table, emptyState, alert } from "./components/ui.js";
 import { api, setCsrf, browser } from "./api/client.js";
 import * as metrics from "./views/metrics.js";
@@ -29,31 +30,27 @@ const routes = () => (ROUTES ??= {
   "/download": { view: download.view, load: download.load, title: "Desktop app" },
   "/api-access": { view: apiAccess.view, load: apiAccess.load, title: "API access", live: true },
   "/device": { view: device.view, load: device.load, title: "Approve a sign-in" }, // tool sign-in (no nav entry)
-  "/metrics": { ...metrics.page("overview"), title: "Overview", section: "Metrics", live: true },
-  "/metrics/cost": { ...metrics.page("cost"), title: "Cost and tokens", section: "Metrics", live: true },
+  "/metrics": { ...metrics.page("usage"), title: "Usage", section: "Metrics", live: true },
   "/metrics/performance": { ...metrics.page("performance"), title: "Performance", section: "Metrics", live: true },
-  "/metrics/reliability": { ...metrics.page("reliability"), title: "Reliability", section: "Metrics", live: true },
   "/metrics/accounts": { ...metrics.page("accounts"), title: "Accounts", section: "Metrics", live: true },
   "/metrics/people": { ...metrics.page("people"), title: "People", section: "Metrics", live: true },
   // My group: group admins only (others get "Page not found")
   "/group/members": { view: group.membersView, load: group.loadMembers, title: "Members", section: "My group", groupAdmin: true },
-  "/group/accounts": { view: group.accountsView, load: group.loadAccounts, title: "Group accounts", section: "My group", groupAdmin: true },
-  "/group/order": { view: group.orderView, load: group.loadOrder, title: "Spare order", section: "My group", groupAdmin: true },
-  "/group/sharing": { view: group.sharingView, load: group.loadSharing, title: "Sharing", section: "My group", groupAdmin: true },
-  "/group/audit": { view: group.auditView, load: group.loadAudit, title: "Audit", section: "My group", groupAdmin: true },
+  "/group/accounts": { view: group.accountsView, load: group.loadAccounts, title: "Accounts", section: "My group", groupAdmin: true },
+  "/group/sharing": { view: group.sharingView, load: group.loadOrder, title: "Sharing rules", section: "My group", groupAdmin: true },
+  "/group/audit": { view: group.auditView, load: group.loadAudit, title: "Activity", section: "My group", groupAdmin: true },
 });
-const REDIRECTS = { "/": "/metrics", "/api": "/api-access" }; // `/api`: old mockup path (the server also answers 301)
+const REDIRECTS = { "/": "/metrics", "/api": "/api-access", "/metrics/cost": "/metrics", "/metrics/overview": "/metrics", "/metrics/reliability": "/metrics/performance", "/group/order": "/group/sharing" }; // `/api`: old mockup path (the server also answers 301)
 const NOT_FOUND = {
   title: "Not found",
-  view: () => html`<div class="empty"><h3>Page not found</h3><p>This address does not exist.</p><a class="btn" href="/metrics">Go to overview</a></div>`,
+  view: () => html`<div class="empty"><h3>Page not found</h3><p>This address does not exist.</p><a class="btn" href="/metrics">Go to Usage</a></div>`,
 };
 
 const NAV_USER = [
-  ["/metrics", "Overview", "layout-dashboard"], ["/metrics/cost", "Cost and tokens", "coins"], ["/metrics/performance", "Performance", "bolt"],
-  ["/metrics/reliability", "Reliability", "shield-check"], ["/metrics/accounts", "Accounts", "gauge"], ["/metrics/people", "People", "users"],
+  ["/metrics", "Usage", "chart-bar"], ["/metrics/performance", "Performance", "bolt"], ["/metrics/accounts", "Accounts", "gauge"], ["/metrics/people", "People", "users"],
 ];
 
-const NAV_GROUP = [["/group/members", "Members", "users-group"], ["/group/accounts", "Group accounts", "plug"], ["/group/order", "Spare order", "arrows-exchange"], ["/group/sharing", "Sharing", "share"], ["/group/audit", "Audit", "history"]];
+const NAV_GROUP = [["/group/members", "Members", "users-group"], ["/group/accounts", "Accounts", "plug"], ["/group/sharing", "Sharing rules", "arrows-exchange"]];
 
 export const path = () => location.pathname.replace(/\/+$/, "") || "/";
 const route = () => { const r = routes()[path()]; return r && (!r.groupAdmin || !state.me || state.me.is_group_admin) ? r : NOT_FOUND; };
@@ -90,21 +87,9 @@ function shell(meta, body) {
         <div class="crumbs">${crumbs}</div>
         <div class="demo-bar">${themeButton()}</div>
       </header>
-      <main id="main" class="content" tabindex="-1">${invitationCard()}${body}</main>
+      <main id="main" class="content" tabindex="-1" aria-busy="${String(!!state.page.busy)}">${body}</main>
     </div>
   </div>`;
-}
-
-/** web-frontend "Invitations on the home page": a card on every page until answered or expired. */
-function invitationCard() {
-  const inv = (state.invites || [])[0];
-  if (state.ui.joined) return alert({ tone: "ok", title: `You joined ${state.ui.joined} as an ask-only member`, body: `Your home group is still ${state.me.group?.name || ""}. Open the desktop app to ask ${state.ui.joined} members for tokens.` });
-  if (!inv) return "";
-  const g = inv.group.name;
-  return html`<section class="invite" aria-label="Invitation">${avatar(inv.inviter)}
-    <div class="grow"><strong>${inv.inviter} invites you to join ${g} as an ask-only member.</strong>
-      <p>You can ask ${g} members for tokens; your keys and accounts stay in ${inv.home_group || "your group"}.</p></div>
-    <div class="invite-actions">${button({ label: "No thanks", variant: "ghost", action: "invite-decline", attrs: `data-id="${inv.id}"` })}${button({ label: "Join", variant: "primary", action: "invite-accept", attrs: `data-id="${inv.id}"` })}</div></section>`;
 }
 
 const THEME_ORDER = ["system", "light", "dark", "contrast"];
@@ -120,7 +105,6 @@ export function themeButton() {
 
 let shownOverlay = null;
 export function render() {
-  destroyCharts();
   document.documentElement.dataset.theme = resolveTheme(state.theme);
   const root = document.getElementById("app");
   if (!state.me) { root.innerHTML = ""; return; } // nothing before the session is known
@@ -131,25 +115,25 @@ export function render() {
   if (state.overlay && state.overlay === shownOverlay) overlayRoot.classList.add("no-anim"); // the same dialog: no replay
   shownOverlay = state.overlay;
   overlayRoot.innerHTML = state.overlay ? toString(state.overlay()) : "";
+  placeMetrics(metrics.parts());
+  placeTables();
   renderToasts();
   applyStyles(document.body);
-  requestAnimationFrame(mountCharts);
   if (state.overlay) document.querySelector(".modal, .drawer")?.querySelector("input, select, button:not([data-action='close-overlay'])")?.focus();
 }
 
-/** Quiet redraw of the page (auto refresh): the live DOM is patched to the new render, so nodes, focus, scroll and
- * drawn charts stay (charts get the new values in place). Dialogs and toasts are not touched. */
+/** Quiet redraw of the page (auto refresh): the live DOM is patched to the new render, so nodes, focus and
+ * scroll stay. Dialogs and toasts are not touched. */
 export function patch() {
   const root = document.getElementById("app");
   if (!state.me || !root.firstElementChild) { render(); return; }
   const r = route();
   const tpl = document.createElement("template");
   tpl.innerHTML = toString(shell(r, r.view({ state, page: state.page })));
-  const kept = new Map();
-  morphChildren(root, tpl.content, (old, now) => kept.set(now.id, old));
-  keepCharts(kept);
+  morphChildren(root, tpl.content);
+  placeMetrics(metrics.parts());
+  placeTables();
   applyStyles(document.body);
-  requestAnimationFrame(mountCharts);
 }
 
 /** A whole-page notice instead of any data (no home group, suspended: keyconnect-owns-membership). */
@@ -168,9 +152,8 @@ export async function load() {
   const my = ++seq;
   state.page = { status: "loading" };
   render();
-  const [me, data, invites] = await Promise.allSettled([api.me(), r.load ? r.load(ctrl.signal) : Promise.resolve(null), api.invites()]);
+  const [me, data] = await Promise.allSettled([api.me(), r.load ? r.load(ctrl.signal) : Promise.resolve(null)]);
   if (my !== seq) return;
-  state.invites = invites.status === "fulfilled" ? invites.value : [];
   if (me.status === "rejected") {
     if (me.reason.status === 401) return; // on its way to Keycloak
     if (me.reason.code === "keyconnect_suspended") { notice("lock", "Your access is suspended"); return; }
@@ -187,6 +170,22 @@ export async function load() {
   state.page = data.status === "fulfilled" ? { status: "ok", data: data.value, updatedAt: Date.now() } : { status: "error", error: data.reason };
   render();
   failures = 0;
+  schedule(REFRESH_MS);
+}
+
+/** Another time range, scope or group on the same page: what is shown stays, dimmed only when the answer takes a moment,
+ * and changes in place once the new numbers are in (no skeleton; sorting, filters and scroll stay). */
+export async function swap() {
+  if (state.page.status !== "ok") return load();
+  ctrl?.abort(); quiet?.abort(); ctrl = new AbortController();
+  const my = ++seq;
+  state.page = { ...state.page, busy: true };
+  patch();
+  let page;
+  try { page = { status: "ok", data: await route().load(ctrl.signal), updatedAt: Date.now() }; } catch (e) { if (e?.status === 401) return; page = { status: "error", error: e }; }
+  if (my !== seq) return;
+  state.page = page; failures = 0;
+  patch();
   schedule(REFRESH_MS);
 }
 
@@ -260,7 +259,7 @@ export function refreshOverlay(fn) {
   const top = root.querySelector(".drawer-body, .modal-body")?.scrollTop || 0;
   const focused = root.contains(document.activeElement) ? document.activeElement : null;
   const key = focused ? `${focused.id}|${focused.dataset.action || ""}|${focused.dataset.change || ""}` : "";
-  state.overlay = fn; root.classList.add("no-anim"); root.innerHTML = toString(fn()); applyStyles(root);
+  state.overlay = fn; root.classList.add("no-anim"); root.innerHTML = toString(fn()); placeTables(); applyStyles(root);
   const body = root.querySelector(".drawer-body, .modal-body"); if (body) body.scrollTop = top;
   const again = key && [...root.querySelectorAll("button, select, input")].find((e) => `${e.id}|${e.dataset.action || ""}|${e.dataset.change || ""}` === key);
   (again || root.querySelector("input, select, button:not([data-action='close-overlay'])"))?.focus();
@@ -298,7 +297,7 @@ const devicesModal = () => modal({ title: "Signed-in devices", wide: true, body:
   <p class="muted text-sm">Desktop apps signed in to your account. Revoke one you don't recognise or no longer use; it must sign in again.</p>
   ${state.ui.devices === undefined ? html`<div class="skeleton sk-line w-40"></div>` : state.ui.devices === null ? errorState({ retry: "devices" }) : table({ caption: "Signed-in devices", columns: [
     { label: "Device", render: (d) => html`<span>${d.label}</span>` },
-    { label: "Last active", render: (d) => ago(d.last_seen_at) },
+    { label: "Last active", filter: "date", value: (d) => Date.parse(d.last_seen_at), render: (d) => ago(d.last_seen_at) },
     { label: "", align: "right", render: (d) => button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "device-revoke", attrs: `data-id="${d.id}"` }) },
   ], rows: state.ui.devices, empty: emptyState({ icon: "device-desktop", title: "No signed-in devices", body: "Sign in from the desktop app to see it here.", action: html`<a class="btn" href="/download">Get the desktop app</a>` }) })}</div>` });
 
@@ -318,20 +317,11 @@ const ACTIONS = {
   "cycle-theme": () => { state.theme = THEME_ORDER[(THEME_ORDER.indexOf(state.theme) + 1) % THEME_ORDER.length]; localStorage.setItem("kc-theme-pref", state.theme); render(); },
   // the 2nd click of a double click that opened a dialog lands on its backdrop: keep the dialog open
   "close-overlay": (el, e) => { if (e?.detail > 1 && el.classList.contains("overlay")) return; closeOverlay(); },
-  range: (el) => { state.range = el.dataset.value; load(); },
+  range: (el) => { state.range = el.dataset.value; swap(); },
   refresh: () => (route().live && state.page.status === "ok" ? refresh() : load()),
   retry: () => load(),
   copy,
   "sign-out": async () => { const r = await api.logout(); browser.go(r.end_session_url); },
-  "invite-accept": async (el) => {
-    let r;
-    try { r = await api.acceptInvite(el.dataset.id); } catch (e) { toast("Could not join", e.message, "alert-triangle"); return; }
-    state.invites = state.invites.filter((i) => i.id !== el.dataset.id); state.ui.joined = r.group.name; render();
-  },
-  "invite-decline": async (el) => {
-    try { await api.declineInvite(el.dataset.id); } catch (e) { toast("Could not answer", e.message, "alert-triangle"); return; }
-    state.invites = state.invites.filter((i) => i.id !== el.dataset.id); render();
-  },
 };
 
 /** Same-origin page links are handled by the router; API, download and update paths load normally. */
@@ -364,7 +354,6 @@ document.addEventListener("change", (e) => {
   if (fn) fn(el, e);
 });
 window.addEventListener("popstate", () => { if (path() === loaded) return; state.nav = "closed"; state.overlay = null; start(); }); // same path: in-page #anchor
-let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(resizeCharts, 200); }); // no render: a phone's keyboard resizes too
 
 /** Boot: loads the current page. Returns when the first load settles (tests await it). */
 export const boot = () => start();

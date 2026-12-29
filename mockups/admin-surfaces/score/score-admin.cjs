@@ -17,7 +17,7 @@ const STATES = [...PAGES,
   { id: "signin-paste", q: "", open: async (p) => { await pick("anthropic", "login")(p); await p.click('[data-action="sharedAddOk"]'); await p.click('[data-action="spPaste"]'); } },
   { id: "drawer", q: "", open: async (p) => { await p.click('[data-action="provToggle"][data-id="chatgpt"]'); await p.click('[data-action="poolDetail"][data-id="a-shared-chatgpt"]'); } },
 ];
-const rect = "const R=(e)=>e.getBoundingClientRect(), V=(e)=>e&&R(e).width>0&&R(e).height>0, D=(q,r=document)=>[...r.querySelectorAll(q)].filter(V);";
+const rect = "const R=(e)=>e.getBoundingClientRect(), V=(e)=>e&&R(e).width>0&&R(e).height>0&&getComputedStyle(e).visibility!=='hidden', D=(q,r=document)=>[...r.querySelectorAll(q)].filter(V);";
 const js = (body) => (p) => p.evaluate(`(()=>{${rect}${body}})()`);
 // [id, rule cited, check => true | "reason"]
 const CHECKS = [

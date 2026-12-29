@@ -1,4 +1,4 @@
-// L1: My group "Group accounts" (group-administration "Group accounts page for group admins"; subscription-accounts
+// L1: My group "Accounts" (group-administration "Group accounts page for group admins"; subscription-accounts
 // "Group accounts managed by admins", "Subscription logins as group accounts carry the provider-terms risk", "Group
 // account login from the web client"; task 9.10). Approved mock: mockups/admin-surfaces/group.html "Group accounts".
 import { afterEach, expect, test, vi } from "vitest";
@@ -16,22 +16,22 @@ const change = async (el: Element | null, value: string) => {
 };
 const type = (id: string, v: string) => { (document.getElementById(id) as HTMLInputElement).value = v; };
 
-test("sidebar: Group accounts sits between Members and Spare order", async () => {
+test("sidebar: My group has Members, Accounts and Sharing rules", async () => {
   await open("/metrics", GA);
-  const links = [...document.querySelectorAll("a.nav-link")].map((a) => a.textContent?.trim());
-  const i = links.indexOf("Members");
-  expect(links.slice(i, i + 3)).toEqual(["Members", "Group accounts", "Spare order"]);
-  expect(byText("a.nav-link", "Group accounts")?.getAttribute("href")).toBe("/group/accounts");
+  const links = [...document.querySelectorAll("a.nav-link")].map((a) => a.getAttribute("href")).filter((h) => h?.startsWith("/group/"));
+  expect(links).toEqual(["/group/members", "/group/accounts", "/group/sharing"]);
+  expect(document.querySelector('a.nav-link[href="/group/accounts"]')?.textContent?.trim()).toBe("Accounts");
 });
 
-test("a member opening Group accounts sees Page not found", async () => {
+test("a member opening the group Accounts page sees Page not found", async () => {
   await open("/group/accounts");
   expect(text()).toContain("Page not found");
 });
 
 test("lists group accounts, the one needing a sign-in first, with status, limit and Managed by", async () => {
   await open("/group/accounts", GA);
-  expect(document.querySelector("h1")?.textContent).toBe("Group accounts");
+  expect(document.querySelector("h1")?.textContent).toBe("Accounts");
+  expect([...document.querySelectorAll("main caption")].map((c) => c.textContent)).toEqual(["Group accounts", "Members' accounts", "Gifts", "Asks"]);
   expect(rows()[0].textContent).toContain("Team Claude");
   expect(rows()[0].textContent).toContain("Needs sign-in");
   expect(row("Team Claude")?.querySelector('[data-action="ga-acct-relogin"]')).not.toBeNull();
@@ -40,7 +40,6 @@ test("lists group accounts, the one needing a sign-in first, with status, limit 
   expect((row("DeepSeek for builds")?.querySelector("select") as HTMLSelectElement).value).toBe("60");
   // the Sign in again slot is kept (hidden) in rows that do not need it: actions line up
   expect(row("Team OpenAI key")?.textContent).not.toContain("Sign in again");
-  expect(text()).toContain("The first one to sign in again fixes it for everyone");
 });
 
 test("connect an API key: name and key, saved at 100%, Managed by Ana", async () => {
@@ -134,4 +133,13 @@ test("a failed change keeps the row and says why", async () => {
   await click(row("DeepSeek for builds")!.querySelector('[data-action="ga-acct-pause"]'));
   expect(text()).toContain("A realm admin paused this account.");
   expect(row("DeepSeek for builds")?.textContent).toContain("Paused");
+});
+
+// moved from the old Sharing page: what members share, the gifts between them, the asks waiting
+test("members' accounts, gifts and asks are listed, without provider emails", async () => {
+  await open("/group/accounts", GA);
+  expect(text()).toContain("Each owner decides in the desktop app how much others can use.");
+  expect(text()).toContain("Ben Okafor → Mei Tanaka");
+  expect(text()).toContain("Bob Meyer → Ben Okafor");
+  expect(text()).not.toMatch(/@northwind\.dev/); // no provider emails or credentials
 });

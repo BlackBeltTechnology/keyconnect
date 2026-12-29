@@ -74,6 +74,7 @@ export const api = {
   revokeKeys: (id) => send("POST", `/people/${enc(id)}/revoke-keys`),
   pauseAccounts: (id) => send("POST", `/people/${enc(id)}/pause-accounts`),
   addPerson: (body) => send("POST", "/people", body),
+  removePasskeys: (id) => send("POST", `/people/${enc(id)}/remove-passkeys`),
   tempPassword: (id) => send("POST", `/people/${enc(id)}/temporary-password`),
   accounts: () => get("/accounts"),
   pause: (id) => send("POST", `/accounts/${enc(id)}/pause`),

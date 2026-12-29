@@ -77,7 +77,7 @@ const ACTION_WORDS = {
   "membership.ask_only.add": "Ask-only group added", "membership.ask_only.remove": "Ask-only group removed",
   "membership.group_deleted": "Left with a deleted group", "role.grant": "Role granted", "role.remove": "Role removed",
   "user.suspend": "Person suspended", "user.restore": "Person restored", "user.add": "Person added",
-  "user.temporary_password": "Temporary password set", "account.admin_disable": "Account paused",
+  "user.temporary_password": "Temporary password set", "user.passkeys_removed": "Passkeys removed", "account.admin_disable": "Account paused",
   "account.admin_enable": "Account resumed", "provider.pause": "Provider paused", "provider.resume": "Provider resumed",
   "account.connect": "Account connected", "account.relogin": "Signed in again", "account.shared_caps": "Shared caps changed",
   "account.disconnect": "Account disconnected",
@@ -124,7 +124,7 @@ function subject(r) {
 }
 const auditRow = (r) => {
   const [b, a] = change(r.before, r.after);
-  return { id: r.id, t: when(r.when), actor: r.who, source: r.source, group: r.group?.name || "realm",
+  return { id: r.id, at: Date.parse(r.when), t: when(r.when), actor: r.who, source: r.source, group: r.group?.name || "realm",
     action: actionWords(r.action), subject: subject(r), before: b, after: a, outcome: r.outcome };
 };
 
@@ -145,7 +145,7 @@ async function loadGroups() {
 
 async function loadPeople() {
   const rows = await api.people();
-  replace(PEOPLE, rows.map((p) => ({ id: p.id, name: p.name, email: p.email, home: p.home?.name || null,
+  replace(PEOPLE, rows.map((p) => ({ id: p.id, name: p.name, email: p.email, emailVerified: p.email_verified !== false, home: p.home?.name || null,
     askOnly: p.ask_only.map((g) => g.name), roles: p.roles, suspended: p.status === "suspended", keys: p.keys, accounts: p.accounts })));
 }
 
@@ -170,7 +170,7 @@ async function loadAccounts() {
 
 async function loadKeys() {
   replace(KEYS, (await api.keys()).map((k) => ({ id: k.id, name: k.name, owner: k.owner.user_id, ownerName: k.owner.name,
-    group: k.group?.name || "", created: when(k.created_at), lastUsed: k.last_used_at ? when(k.last_used_at) : "never", status: k.status })));
+    group: k.group?.name || "", created: when(k.created_at), lastUsedAt: k.last_used_at ? Date.parse(k.last_used_at) : null, lastUsed: k.last_used_at ? when(k.last_used_at) : "never", status: k.status })));
 }
 
 const CAP_LETTERS = { vision: "v", tools: "t", reasoning: "r", prompt_caching: "c", pdf: "p" };
@@ -194,7 +194,7 @@ async function loadModels() {
 async function loadRequests() {
   const r = await api.requests();
   Object.assign(REQUEST_COUNTS, r.counts);
-  replace(REQUESTS, r.rows.map((x) => ({ t: when(x.when), who: x.user.name, group: x.group.name, kind: x.kind, what: x.what, model: x.model, account: x.account })));
+  replace(REQUESTS, r.rows.map((x) => ({ at: Date.parse(x.when), t: when(x.when), who: x.user.name, group: x.group.name, kind: x.kind, what: x.what, model: x.model, account: x.account })));
 }
 
 async function loadHealth() {
@@ -204,7 +204,7 @@ async function loadHealth() {
   replace(CHECKS, rows.map((c) => ({ id: c.id, name: c.name, ok: c.status === "healthy", line: c.reason, code: c.code,
     refused: c.id === "refused-edits", versions: c.id === "versions", router: c.id === "router", diag: diag(c) })));
   const refused = rows.find((c) => c.id === "refused-edits");
-  replace(REFUSED, (refused?.details || []).map((d) => ({ t: when(d.when), who: d.who, method: d.method, path: d.path, page: "LiteLLM admin site" })));
+  replace(REFUSED, (refused?.details || []).map((d) => ({ at: Date.parse(d.when), t: when(d.when), who: d.who, method: d.method, path: d.path, page: "LiteLLM admin site" })));
   const router = rows.find((c) => c.id === "router");
   replace(ROUTER_SETTINGS, (router?.details || []).map((d) => [d.name, String(d.value)]));
   replace(VERSIONS, rows.filter((c) => ["versions", "litellm"].includes(c.id)).map((c) => ({ name: c.name, v: c.reason, note: "" })));
@@ -215,7 +215,7 @@ export async function loadAudit(params = {}) {
 }
 
 const PAGES = { groups: [loadGroups, loadPeople], people: [loadPeople, loadGroups, loadKeys, loadAccounts], keys: [loadKeys],
-  pool: [loadAccounts], models: [loadModels], requests: [loadRequests], health: [loadHealth], audit: [loadAudit] };
+  pool: [loadAccounts], models: [loadModels], requests: [loadRequests], health: [loadHealth, loadRequests], audit: [loadAudit] };
 
 /** Everything (first load), or the data of one page after a change. Failures of one part leave its last copy. */
 export async function load(tab = null) {

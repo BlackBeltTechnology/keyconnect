@@ -4,7 +4,9 @@
 /* 1. Type scale: section titles must outrank row labels (Aesthetic-Usability Effect; Nielsen H8). */
 .set-title, .panel-head h3 { font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .set-row .set-label, .settings .set-row > div:first-child > div:first-child { font-size: var(--text-md); font-weight: var(--weight-medium); }
-.table th { font-size: var(--text-xs); font-weight: var(--weight-medium); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.table th { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--text-muted); }
+.data-table.fixed .table { table-layout: fixed; }
+.panel-body.flush:first-child .table-wrap { border-radius: calc(var(--radius-lg) - 1px); }
 .table .cell-main > span:first-child, .link-cell span { font-weight: var(--weight-medium); }
 
 /* 2. Fewer hairlines: row dividers lighter than the card edge, so the card groups and rows only separate
@@ -58,9 +60,11 @@
 
 /* 9. Lower grids don't stretch short cards (Gestalt continuity). */
 .grid { align-items: start; }
+.grid-4 { align-items: stretch; } /* number cards in a row are equally tall */
 
 /* 10. Reflow: below 640px every data table becomes stacked rows with labels (WCAG 1.4.10; NN/g mobile tables). */
 @media (max-width: 640px) {
+  .data-table .table:not(.ranked) thead { visibility: hidden; } /* "Sort by" and "Filter" above the rows instead: no hidden buttons to tab to */
   .table:not(.ranked) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .table:not(.ranked), .table:not(.ranked) tbody { display: block; width: 100%; }
   .table:not(.ranked) tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding: var(--space-3) var(--space-4); border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
@@ -327,3 +331,7 @@ body:has(.mock-top) .modal-foot { position: sticky; bottom: 0; background: var(-
 .tagset .ask-menu { left: auto; right: 0; }
 .pd-err { margin: 0; padding-left: calc(7.5rem + var(--space-3)); } @media (max-width: 720px) { .pd-err { padding-left: 0; } }
 .pd-err { display: flex; align-items: center; gap: var(--space-1); color: var(--danger); font-size: var(--text-sm); }
+
+/* New numbers on the way (app.js `swap`): dim only when they take a moment, never a flash. */
+.content :is(.table-wrap, .stat, [data-island="usage"], [data-island="performance"]) { transition: opacity 120ms; }
+.content[aria-busy="true"] :is(.table-wrap, .stat, [data-island="usage"], [data-island="performance"]):not([data-island="usage"] *, [data-island="performance"] *) { opacity: 0.55; transition-delay: 250ms; }

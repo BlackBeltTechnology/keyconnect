@@ -11,8 +11,8 @@ import * as store from "./store.js";
 import { S, act, reload, message } from "./ctx.js";
 import { AUDIT, GROUPS, PEOPLE, RULES, TOKENS, INVITE_LINKS, INVITE, REALM_DEFAULT_ORDER, ME, person, gid } from "./store.js";
 import { KEY_INFO, ALL_KEYS, orderSentence } from "./views.js";
-import { keysPage, pageActions } from "./pages.js";
-import { peoplePage, requestsPage, healthPage, adminActions } from "./admin.js";
+import { pageActions } from "./pages.js";
+import { peoplePage, healthPage, adminActions } from "./admin.js";
 import { modelsPage, modelActions } from "./models.js";
 
 setSprite("/kc-plugin/vendor/icons.svg");
@@ -43,7 +43,7 @@ onSessionLost(() => { if (window.parent !== window) location.reload(); }); // Li
 
 
 // ---------------------------------------------------------------- the page in the frame (shell/shell.jsx)
-const PAGES = () => ({ groups: groupsPage, models: modelsPage, people: peoplePage, keys: keysPage, pool: () => html`<div data-island="accounts"></div>`, requests: requestsPage, health: healthPage, audit: auditPage });
+const PAGES = () => ({ groups: groupsPage, models: modelsPage, people: peoplePage, pool: () => html`<div data-island="accounts"></div>`, health: healthPage, audit: auditPage });
 const view = () => {
   if (S.auth.state === "bad") return emptyState({ icon: "lock", title: "Open KeyConnect from the LiteLLM admin site", body: S.auth.reason });
   if (!S.ready) return html`<p class="muted" role="status">Loading…</p>`;
@@ -75,50 +75,52 @@ function groupsPage() {
   const askOnly = PEOPLE.filter((p) => p.askOnly.includes(name));
   const links = INVITE_LINKS.filter((l) => l.group === name);
   const admins = members.filter((p) => p.roles.includes("group-admin"));
-  const candidates = members.filter((p) => !p.roles.includes("group-admin"));
   const pct = (from, to) => Array.from({ length: (to - from) / 5 + 1 }, (_, i) => from + i * 5);
   const sel = (key, opts, label, fmt = (v) => `${v}%`) => html`<select class="select" id="r-${key}" aria-label="${label}" data-change="rule" data-key="${key}">${opts.map((v) => html`<option value="${v}" ${v === d[key] ? "selected" : ""}>${fmt(v)}</option>`)}</select>`;
   const row = (label, hint, control) => html`<div class="set-row"><div><div class="set-label">${label}</div>${hint ? html`<div class="muted text-xs">${hint}</div>` : ""}</div><div>${control}</div></div>`;
   const order = d.spareOrder || REALM_DEFAULT_ORDER;
   const orderBad = order.filter((e) => !d.sortKeys.includes(e.key));
   const keyLabel = (k) => (k === "owner" ? "Try first" : KEY_INFO[k].label);
-  return html`<div class="grp-page"><div class="page-head"><div><h1>Groups</h1><p>Create groups, set the limits each works within, and choose who runs it. Place people in a group on the People page.</p></div></div>
+  const more = S.grp.more || orderBad.length > 0;
+  const roleOf = (p) => (p.roles.includes("admin") ? quiet("Realm admin", false)
+    : html`<select class="select" id="role-${p.id}" aria-label="Role of ${p.name}" data-change="groupRole" data-id="${p.id}">${[["member", "Member"], ["group-admin", "Group admin"]].map(([v, l]) => html`<option value="${v}" ${(v === "group-admin") === p.roles.includes("group-admin") ? "selected" : ""}>${l}</option>`)}</select>`);
+  const roleText = (p) => (p.home !== name ? "Guest" : p.roles.includes("admin") ? "Realm admin" : p.roles.includes("group-admin") ? "Group admin" : "Member");
+  const people = table({ caption: "Members of the group", rows: [...members, ...askOnly], columns: [
+    { label: "Name", value: (p) => `${p.name} ${p.email}`, render: (p) => html`<div class="row">${avatar(p.name, true)}<span class="cell-main"><span>${p.name}</span><small>${p.home === name ? p.email : `From ${p.home}. Can only ask for tokens here.`}</small></span></div>` },
+    { label: "Role", filter: "choice", value: roleText, render: (p) => (p.home === name ? roleOf(p) : quiet("Guest", false)) }] });
+  return html`<div class="grp-page"><div class="page-head"><div><h1>Groups</h1><p>Who is in each group, and how much they can share.</p></div></div>
   <div class="grp-tabs"><div class="grp-tablist" role="tablist" aria-label="Groups">${GROUPS.map((g) => html`<button class="tab" role="tab" aria-selected="${String(g.name === name)}" data-action="pickGroup" data-value="${g.name}">${g.name}</button>`)}</div>
     ${button({ icon: "plus", size: "sm", variant: "ghost", title: "New group", action: "grpNew", attrs: "data-grp-add" })}</div>
   <div class="grp-detail">
-  <div class="grp-head"><div class="grp-title"><h2>${name}</h2><span class="muted text-sm">${members.length} ${members.length === 1 ? "member" : "members"}${askOnly.length ? ` · ${askOnly.length} from other groups can ask` : ""} · ${admins.length ? `group admin ${admins.map((p) => p.name).join(", ")}` : "no group admin yet"}</span></div>
+  <div class="grp-head"><div class="grp-title"><h2>${name}</h2></div>
     <div class="grp-actions">${button({ label: "Rename", size: "sm", variant: "ghost", action: "grpRename" })}${button({ label: "Delete group", size: "sm", variant: "ghost-danger", action: "grpDelete" })}</div></div>
-  <div class="settings">
-    <section aria-labelledby="h-bounds"><h2 id="h-bounds" class="set-title">Sharing limits</h2><p class="muted text-sm">Account owners and the group admin choose within these. They protect owners, so only you set them.</p>
-      ${row("Highest share", "Owners can't let others use more of an account than this", sel("highestLimit", pct(10, 100), "Highest share"))}
-      ${row("Highest share for Claude accounts", "A lower limit for one provider", html`<select class="select" id="r-prov" aria-label="Highest share for Claude accounts" data-change="ruleProv">${[["", "Same as above"], ...pct(10, d.highestLimit).map((v) => [v, `${v}%`])].map(([v, l]) => html`<option value="${v}" ${String(v) === String(d.providerHighestLimit.anthropic ?? "") ? "selected" : ""}>${l}</option>`)}</select>`)}
-      ${row("Biggest gift", "The most one person can give another", sel("biggestGift", pct(5, d.highestLimit), "Biggest gift"))}
-      ${row("Safety margin for leftovers", "Kept back when an owner gives away what they won't use", sel("leftoverMargin", pct(0, 50), "Safety margin for leftovers"))}
-      ${row("Asks expire after", "An unanswered ask for tokens lapses", sel("askExpiryDays", Array.from({ length: 30 }, (_, i) => i + 1), "Asks expire after", (v) => `${v} ${v === 1 ? "day" : "days"}`))}
-      ${row("Members can move the group's spare tokens in their queue", "For example to use the group's leftovers before their own accounts. Off: the spare tokens are always tried last", html`<label class="switch" for="r-spareMovable"><input type="checkbox" role="switch" id="r-spareMovable" data-change="ruleMovable" ${d.spareMovable !== false ? "checked" : ""}><span class="sr-only">Members can move the group's spare tokens in their queue</span></label>`)}
-    </section>
-    <section aria-labelledby="h-order"><h2 id="h-order" class="set-title">Whose quota is used first</h2>
-      <p class="muted text-sm">The group admin decides this for the group. Now: <b class="text-strong">${orderSentence(order)}</b>${d.spareOrder ? " (set by the group admin)" : " (the default)"}.</p>
-      <div class="set-sub">Options the group admin may use</div>
-      <fieldset class="chips mt-2"><legend class="sr-only">Options the group admin may use</legend>${ALL_KEYS.map((k) => html`<label class="chip-toggle" for="sk-${k}"><input type="checkbox" id="sk-${k}" data-change="sortKey" data-key="${k}" ${d.sortKeys.includes(k) ? "checked" : ""}><span>${keyLabel(k)}</span></label>`)}</fieldset>
-      ${orderBad.length ? html`<div class="mt-3">${alert({ tone: "danger", title: "Can't save", body: html`The group's current order uses ${orderBad.map((e) => keyLabel(e.key)).join(", ")}. Keep it allowed, or reset the order to the default.` })}</div>` : ""}
-      ${d.spareOrder ? html`<div class="mt-3">${button({ label: "Reset the group's order to the default", size: "sm", variant: "ghost", action: "resetGroupOrder" })}</div>` : ""}
-    </section>
-    <section aria-labelledby="h-admins"><h2 id="h-admins" class="set-title">Group admins</h2><p class="muted text-sm">They manage ${name}'s members, invitations, whose quota is used first and the default share, in the web client.</p>
-      ${admins.length ? admins.map((p) => html`<div class="set-row"><div class="row">${avatar(p.name, true)}<span>${p.name}</span></div>${button({ label: "Remove", size: "sm", variant: "ghost-danger", action: "rmAdmin", attrs: `data-id="${p.id}"` })}</div>`) : html`<p class="oe-empty mt-2">No group admin. Only you can change this group's settings.</p>`}
-      ${candidates.length ? html`<div class="set-row"><div class="grow">${select({ id: "new-admin", label: "Member to appoint", options: [["", "Choose a member…"], ...candidates.map((p) => [p.id, p.name, p.email])] })}</div>${button({ label: "Appoint", icon: "plus", size: "sm", action: "addAdmin" })}</div>` : ""}
+  <div class="settings"><section aria-labelledby="h-members"><h2 id="h-members" class="set-title">Members</h2>
+      <p class="muted text-sm">${admins.length ? "A group admin invites people and decides whose tokens are used first." : "Nobody runs this group yet. Make one member its group admin."}</p>
+      ${members.length + askOnly.length ? people : html`<p class="oe-empty mt-2">Nobody yet. Add people on the People page.</p>`}
       ${S.grp.adminErr ? html`<p class="field-error" role="alert">${S.grp.adminErr}</p>` : ""}
-    </section>
-    <section aria-labelledby="h-links"><h2 id="h-links" class="set-title">Invite links</h2><p class="muted text-sm">Made by the group admin in the web client, or by you in Add people. Revoke one that leaked.</p>
-      ${row("Longest lifetime of a link", "For every group; links made earlier keep their expiry", html`<select class="select" id="r-linkmax" aria-label="Longest lifetime of a link" data-change="linkMax">${DAY_CHOICES.map((v) => html`<option value="${v}" ${v === INVITE.maxDays ? "selected" : ""}>${v} ${v === 1 ? "day" : "days"}</option>`)}</select>`)}
-      ${links.length ? html`<ul class="plain-list members mt-2">${links.map((l) => html`<li><span class="row"><span class="cell-main"><span>Link by ${l.byName || person(l.by).name}</span><small>${l.expires} · used ${l.uses}${l.max ? ` of ${l.max}` : ""}</small></span></span>
-        ${l.status === "live" ? button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "linkRevokeAdmin", attrs: `data-id="${l.id}"` }) : badge(l.status === "revoked" ? "Revoked" : "Expired")}</li>`)}</ul>` : html`<p class="muted text-sm mt-2">No invite links.</p>`}
-    </section>
-    <section aria-labelledby="h-members"><h2 id="h-members" class="set-title">Members</h2><p class="muted text-sm">${members.length} in ${name}${askOnly.length ? `, ${askOnly.length} from other groups who can ask for tokens` : ""}.</p>
-      <ul class="plain-list members mt-2">${members.map((p) => html`<li><span class="row">${avatar(p.name, true)}<span class="cell-main"><span>${p.name}</span><small>${p.email}</small></span></span>${p.roles.includes("group-admin") ? badge("Group admin", "outline") : p.roles.includes("admin") ? badge("Realm admin", "accent") : quiet("Member", false)}</li>`)}
-        ${askOnly.map((p) => html`<li><span class="row">${avatar(p.name, true)}<span class="cell-main"><span>${p.name}</span><small>member of ${p.home}, can ask for tokens here</small></span></span>${badge("Can ask", "outline")}</li>`)}</ul>
-    </section>
-  </div>
+  </section></div>
+  <div class="settings"><section aria-labelledby="h-bounds"><h2 id="h-bounds" class="set-title">Sharing limits</h2>
+      <p class="muted text-sm">The most anyone in ${name} can share. Each owner decides how much, up to this.</p>
+      ${row("Share of one account", "How much of an account others can use", sel("highestLimit", pct(10, 100), "Share of one account", (v) => `up to ${v}%`))}
+      ${row("One gift", "What one person can give another", sel("biggestGift", pct(5, d.highestLimit), "One gift", (v) => `up to ${v}%`))}
+      <div class="set-row grp-more"><button type="button" class="btn btn-ghost btn-sm" data-action="grpMore" aria-expanded="${String(!!more)}" aria-controls="grp-more">${icon(more ? "chevron-down" : "chevron-right", "icon-sm")}More rules</button></div>
+      ${more ? html`<div id="grp-more">
+      ${row("Share of a Claude account", "If Claude accounts need a lower limit", html`<select class="select" id="r-prov" aria-label="Share of a Claude account" data-change="ruleProv">${[["", "Same as above"], ...pct(10, d.highestLimit).map((v) => [v, `up to ${v}%`])].map(([v, l]) => html`<option value="${v}" ${String(v) === String(d.providerHighestLimit.anthropic ?? "") ? "selected" : ""}>${l}</option>`)}</select>`)}
+      ${row("Reserve when sharing leftovers", "Near a reset, owners can share more than the limit. This much stays theirs", sel("leftoverMargin", pct(0, 50), "Reserve when sharing leftovers"))}
+      ${row("Unanswered asks end after", "", sel("askExpiryDays", Array.from({ length: 30 }, (_, i) => i + 1), "Unanswered asks end after", (v) => `${v} ${v === 1 ? "day" : "days"}`))}
+      ${row("Members may use shared tokens before their own", "Off: their own accounts always come first", html`<label class="switch" for="r-spareMovable"><input type="checkbox" role="switch" id="r-spareMovable" data-change="ruleMovable" ${d.spareMovable !== false ? "checked" : ""}><span class="sr-only">Members may use shared tokens before their own</span></label>`)}
+      <div class="grp-order"><div class="set-label">Whose tokens are used first</div>
+      <p class="muted text-xs">Now: ${orderSentence(order)}. The group admin decides, using the sorting you allow here.</p>
+      <fieldset class="chips mt-3"><legend class="sr-only">Sorting the group admin may use</legend>${ALL_KEYS.map((k) => html`<label class="chip-toggle" for="sk-${k}"><input type="checkbox" id="sk-${k}" data-change="sortKey" data-key="${k}" ${d.sortKeys.includes(k) ? "checked" : ""}><span>${keyLabel(k)}</span></label>`)}</fieldset>
+      ${orderBad.length ? html`<div class="mt-3">${alert({ tone: "danger", title: "Can't save", body: html`The group's current order uses ${orderBad.map((e) => keyLabel(e.key)).join(", ")}. Keep it allowed, or reset the order to the default.` })}</div>` : ""}
+      ${d.spareOrder ? html`<div class="mt-3">${button({ label: "Reset the group's order to the default", size: "sm", variant: "ghost", action: "resetGroupOrder" })}</div>` : ""}</div></div>` : ""}
+  </section></div>
+  <div class="settings"><section aria-labelledby="h-links"><h2 id="h-links" class="set-title">Invite links</h2>
+      <p class="muted text-sm">Anyone who opens a working link can join ${name}.</p>
+      ${links.length ? links.map((l) => html`<div class="set-row"><div class="cell-main"><span>${l.max === 1 ? "One person" : l.max ? `Up to ${l.max} people` : "Any number of people"}</span><small>by ${l.byName || person(l.by).name} · ${l.uses} joined${l.status === "live" ? ` · ends ${l.expires}` : ""}</small></div>
+        ${l.status === "live" ? button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "linkRevokeAdmin", attrs: `data-id="${l.id}"` }) : quiet(l.status === "revoked" ? "Revoked" : "Ended", false)}</div>`) : html`<p class="oe-empty mt-2">No invite links.</p>`}
+      ${row("A link works for", "Every group. Links made earlier keep their end date", html`<select class="select" id="r-linkmax" aria-label="A link works for" data-change="linkMax">${DAY_CHOICES.map((v) => html`<option value="${v}" ${v === INVITE.maxDays ? "selected" : ""}>up to ${v} ${v === 1 ? "day" : "days"}</option>`)}</select>`)}
+  </section></div>
   ${dirty ? html`<div class="savebar" role="region" aria-label="Unsaved changes"><span class="dirty">${icon("alert-circle", "icon-sm")}Unsaved changes to ${name}</span>
     ${S.grp.saveErr ? html`<span class="field-error" role="alert">${S.grp.saveErr}</span>` : ""}
     <div class="row">${button({ label: "Discard", variant: "ghost", action: "discard" })}${button({ label: "Save", variant: "primary", action: "saveRules", disabled: orderBad.length > 0 })}</div></div>` : ""}
@@ -139,10 +141,10 @@ function auditPage() {
     ${field({ id: "a-outcome", label: "Outcome", control: html`<select class="select" id="a-outcome" data-change="auditFilter" data-key="outcome">${[["all", "Any outcome"], ["done", "Done"], ["refused", "Refused"]].map(([v, l]) => html`<option value="${v}" ${v === f.outcome ? "selected" : ""}>${l}</option>`)}</select>` })}
   </div>
   ${panel({ flush: true, body: table({ caption: "Audit events", columns: [
-    { label: "When", render: (e) => html`<span class="nowrap text-sm">${e.t}</span>` },
-    { label: "Who", render: (e) => html`<div class="cell-main"><span>${e.actor}</span><small>via ${e.source}</small></div>` },
-    { label: "What", render: (e) => html`<div class="cell-main"><span>${e.action}${e.outcome === "refused" ? html` ${badge("Refused", "danger", "circle-x")}` : ""}</span><small>${e.subject}${e.group ? ` · ${e.group}` : ""}</small></div>` },
-    { label: "Change", render: (e) => html`<span class="change">${e.before ? html`<span class="b">${e.before}</span>` : ""}<span class="a">${e.before ? icon("arrow-right", "icon-sm") : ""}${e.after || (e.before ? "removed" : "")}</span></span>` },
+    { label: "When", filter: false, value: (e) => e.at, render: (e) => html`<span class="nowrap text-sm">${e.t}</span>` },
+    { label: "Who", filter: false, render: (e) => html`<div class="cell-main"><span>${e.actor}</span><small>via ${e.source}</small></div>` },
+    { label: "What", filter: false, render: (e) => html`<div class="cell-main"><span>${e.action}${e.outcome === "refused" ? html` ${badge("Refused", "danger", "circle-x")}` : ""}</span><small>${e.subject}${e.group ? ` · ${e.group}` : ""}</small></div>` },
+    { label: "Change", filter: false, render: (e) => html`<span class="change">${e.before ? html`<span class="b">${e.before}</span>` : ""}<span class="a">${e.before ? icon("arrow-right", "icon-sm") : ""}${e.after || (e.before ? "removed" : "")}</span></span>` },
   ], rows: AUDIT, empty: emptyState({ icon: "history", title: "No events match", body: "Widen the filters." }) }) })}`;
 }
 function auditParams() {
@@ -197,7 +199,7 @@ mount(view, {
   },
   ruleMovable: (el) => { draft().spareMovable = el.checked; render(); },
   ruleProv: (el) => { const d = draft(); if (el.value) d.providerHighestLimit.anthropic = Number(el.value); else delete d.providerHighestLimit.anthropic; render(); },
-  sortKey: (el) => { const d = draft(), k = el.dataset.key; d.sortKeys = el.checked ? [...d.sortKeys, k] : d.sortKeys.filter((x) => x !== k); render(); },
+  sortKey: (el) => { S.grp.more = true; const d = draft(), k = el.dataset.key; d.sortKeys = el.checked ? [...d.sortKeys, k] : d.sortKeys.filter((x) => x !== k); render(); },
   discard: () => { S.grp.draft = null; S.grp.saveErr = ""; render(); },
   resetGroupOrder: () => { draft().spareOrder = null; render(); },
   saveRules: async () => {
@@ -219,11 +221,10 @@ mount(view, {
       foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: clamps.length ? "Save and clamp" : "Save", variant: clamps.length ? "danger" : "primary", action: "commitRules" })}` }));
   },
   commitRules: () => S._commit(),
-  addAdmin: async () => { const id = document.getElementById("new-admin")?.value; const p = person(id); if (!id) return;
-    const r = await act(() => api.appoint(gid(S.grp.sel), id), "groups"); S.grp.adminErr = r?.error || ""; render();
-    if (!r?.error) toast(`${p.name} is now group admin of ${S.grp.sel}. "My group" appears in their web client.`); },
-  rmAdmin: async (el) => { const p = person(el.dataset.id); const r = await act(() => api.unappoint(gid(S.grp.sel), p.id), "groups"); S.grp.adminErr = r?.error || ""; render();
-    if (!r?.error) toast(`${p.name} is no longer a group admin.`); },
+  grpMore: () => { S.grp.more = !S.grp.more; render(); document.querySelector('[data-action="grpMore"]')?.focus(); },
+  groupRole: async (el) => { const p = person(el.dataset.id), up = el.value === "group-admin";
+    const r = await act(() => (up ? api.appoint(gid(S.grp.sel), p.id) : api.unappoint(gid(S.grp.sel), p.id)), "groups"); S.grp.adminErr = r?.error || ""; render();
+    if (!r?.error) toast(up ? `${p.name} is now group admin of ${S.grp.sel}.` : `${p.name} is no longer a group admin.`); },
   auditFilter: (el) => { S.audit[el.dataset.key] = el.value; reloadAudit(); },
   auditQ: (el) => { S.audit.q = el.value; reloadAudit(); },
   ...pageActions,
@@ -231,8 +232,9 @@ mount(view, {
   ...modelActions,
 });
 
-// Deep link: #keys opens Keys (docs screenshots). LiteLLM itself loads the frame without a hash.
-const fromHash = () => { const t = location.hash.slice(1); if (t && t !== S.tab && PAGES()[t]) { S.tab = t; render(); } };
+// Deep link: #people opens People (docs screenshots). LiteLLM itself loads the frame without a hash.
+const MOVED = { keys: "people", requests: "health" }; // pages that became a part of another one
+const fromHash = () => { const h = location.hash.slice(1), t = MOVED[h] || h; if (t && t !== S.tab && PAGES()[t]) { S.tab = t; render(); } };
 addEventListener("hashchange", fromHash);
 fromHash();
 if (S.auth.state === "standalone") boot(null); // outside LiteLLM: only useful with an existing plugin session (tests)

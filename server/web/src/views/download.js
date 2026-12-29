@@ -30,7 +30,7 @@ const serverPanel = (files) => {
   if (!files?.length) return "";
   return foldPanel({ id: "server-downloads", open: isOpen("server-downloads"), title: "Server", sub: "Run your own KeyConnect server: Docker Compose on Linux, amd64 or arm64.", icon: "server", flush: true, body: table({ caption: "Server downloads", columns: [
     { label: "Package", render: serverLabel }, { label: "File", render: (f) => html`<code>${f.file_name}</code>` },
-    { label: "Size", align: "right", render: (f) => (f.size_bytes == null ? html`<span class="faint">Large</span>` : html`<span title="${f.size_bytes} bytes">${size(f.size_bytes)}</span>`) },
+    { label: "Size", align: "right", value: (f) => f.size_bytes, render: (f) => (f.size_bytes == null ? html`<span class="faint">Large</span>` : html`<span title="${f.size_bytes} bytes">${size(f.size_bytes)}</span>`) },
     { label: "", align: "right", render: (f) => dl(f, { size: "sm" }) },
   ], rows: files }) });
 };
@@ -84,8 +84,8 @@ export const view = ({ page }) => {
   </div>
   ${os ? "" : alert({ tone: "info", title: "The desktop app is not available for this device", body: "It runs on macOS, Windows and Linux. Every installer is listed below." })}
   ${foldPanel({ id: "all-downloads", open: isOpen("all-downloads", !os), icon: "file-text", title: "All downloads", sub: "Every installer for macOS, Windows and Linux.", flush: true, body: table({ caption: "All installers", columns: [
-    { label: "System", render: (i) => OS[i.os].name }, { label: "Package", render: label }, { label: "File", render: (i) => html`<code>${i.file_name}</code>` },
-    { label: "Size", align: "right", render: (i) => html`<span title="${i.size_bytes} bytes">${size(i.size_bytes)}</span>` }, { label: "Updates", render: updateNote },
+    { label: "System", filter: "choice", value: (i) => OS[i.os].name, render: (i) => OS[i.os].name }, { label: "Package", render: label }, { label: "File", render: (i) => html`<code>${i.file_name}</code>` },
+    { label: "Size", align: "right", value: (i) => i.size_bytes, render: (i) => html`<span title="${i.size_bytes} bytes">${size(i.size_bytes)}</span>` }, { label: "Updates", render: updateNote },
     { label: "", align: "right", render: (i) => dl(i, { size: "sm" }) },
   ], rows: d.installers }) })}
   ${serverPanel(d.server)}</div>`;

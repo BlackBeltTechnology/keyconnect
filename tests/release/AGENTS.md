@@ -5,7 +5,7 @@ files. Run by `ci.yml` job `release`: `uv run pytest tests/release` (`test_relea
 
 | File | Purpose |
 |---|---|
-| `test_design_system.py` | One look: `tokens.css` copies identical, one icon id draws one icon, `system.css` tokens only (ui-contract.md). See change: group-admins-and-admin-plugin (D31). |
+| `test_design_system.py` | One look: `tokens.css` copies identical, one icon id draws one icon, `system.css` tokens only, no hand-written `<table>` (ui-contract.md). See change: group-admins-and-admin-plugin (D31). |
 | `test_docker_clean.py` | `ops/docker-clean.sh` with a fake `docker` on PATH: removes only `keyconnect(-local)/*:sN` images of slots without containers, exited `kcex-*`, dangling images, build cache older than 72 h, anonymous volumes; never named volumes, `prune -a` or `system prune`; `--dry-run` changes nothing. |
 | `test_litellm_breakglass_config.py` | `ops/litellm/config.yaml` sets `disable_env_credential_login: true` (YAML bool; LiteLLM checks `is True`); Dockerfile derives `/app/keyconnect-breakglass.yaml` flipping only that line; `docs/deploy.md` section 8 documents the loopback break-glass instance. |
 | `test_release_caddy_snippet.py` | 6.1: `keyconnect.caddy` holds only `(keyconnect_*)` snippets; each Caddyfile's global error-log field list == `keyconnect_log_fields`, global block first; both `caddy fmt` clean.; also the edge-caddy module Caddyfile |

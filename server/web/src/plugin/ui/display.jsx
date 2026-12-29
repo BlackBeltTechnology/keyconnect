@@ -1,5 +1,6 @@
 // Badge, alert, details list and the table frame shared with the other pages (public/styles/components.css `.table`).
 import { cn } from "./cn.js";
+import { DataTable } from "./data-table.jsx";
 import { Icon } from "./icon.jsx";
 
 const TONE = { danger: "tw:bg-destructive-tint tw:text-destructive", warn: "tw:bg-warning-tint tw:text-warning" };
@@ -15,17 +16,6 @@ export const Alert = ({ tone = "warn", title, children }) => (
 export const Details = ({ rows }) => <dl className="tw:m-0 tw:grid tw:grid-cols-[9rem_1fr] tw:gap-x-6 tw:gap-y-2 tw:text-sm tw:max-sm:grid-cols-1 tw:max-sm:gap-y-0">{rows.flatMap(([k, v]) => [
   <dt key={k} className="tw:text-muted-foreground">{k}</dt>, <dd key={`${k}-v`} className="tw:m-0 tw:wrap-anywhere tw:max-sm:mb-3">{v}</dd>])}</dl>;
 
-/** columns: [{ label, right, render(row), width }] */
-export function Table({ caption, columns, rows, rowKey = (r) => r.id, onRow }) {
-  // a click anywhere in a row opens it; the name stays the keyboard and screen-reader target
-  const open = (row) => (e) => { if (!e.target.closest("a, button, input, label")) onRow(row); };
-  return (
-    <div className="table-wrap" tabIndex={0} role="region" aria-label={caption}>
-      <table className="table tw:w-full tw:table-fixed">
-        <caption className="sr-only">{caption}</caption>
-        <thead><tr>{columns.map((c) => <th key={c.label} scope="col" className={cn(c.right && "r", c.width)}>{c.label}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => <tr key={rowKey(r)} className={onRow && "row-link"} onClick={onRow && open(r)}>{columns.map((c) => <td key={c.label} className={c.right ? "r" : undefined} data-label={c.label}>{c.render(r)}</td>)}</tr>)}</tbody>
-      </table>
-    </div>
-  );
-}
+/** columns: [{ label, right, render(row), width, value?(row), filter? }]; sorted and filtered where `value` is given. */
+export const Table = ({ caption, columns, rows, rowKey = (r) => r.id, onRow }) => <DataTable caption={caption} rows={rows} rowKey={(r) => String(rowKey(r))} onRow={onRow} className="fixed"
+  columns={columns.map((c) => ({ ...c, id: c.label, header: c.label, cell: c.render }))} />;

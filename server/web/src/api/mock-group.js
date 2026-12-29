@@ -1,4 +1,4 @@
-// Mock of the group admin routes (/api/web/group/*, /api/web/invite-links*, /api/web/invites*) for vitest and the
+// Mock of the group admin routes (/api/web/group/*, /api/web/invite-links*) for vitest and the
 // Playwright `mockApi` pages. Shapes follow server/api/openapi.json (routes/web/group.py, routes/web/invites.py).
 // One story (the approved mock mockups/admin-surfaces): Ana Kovacs is group admin of platform.
 const T0 = Date.UTC(2025, 10, 17, 12, 0, 0);
@@ -20,18 +20,15 @@ export function groupState(overrides = {}) {
     rev: 1,
     maxDays: overrides.maxDays ?? 7,
     members: overrides.groupMembers || [
-      { user_id: "u-ana", name: "Ana Kovacs", email: "ana.kovacs@northwind.dev", kind: "home", home_group: "platform", role: "group_admin", status: "active", last_active_at: at(-2) },
-      { user_id: "u-ben", name: "Ben Okafor", email: "ben.okafor@northwind.dev", kind: "home", home_group: "platform", role: "member", status: "active", last_active_at: at(-90) },
-      { user_id: "u-bob", name: "Bob Meyer", email: "bob.meyer@northwind.dev", kind: "home", home_group: "platform", role: "member", status: "active", last_active_at: null },
-      { user_id: "u-mei", name: "Mei Tanaka", email: "mei.tanaka@northwind.dev", kind: "home", home_group: "platform", role: "member", status: "active", last_active_at: at(-3000) },
-      { user_id: "u-sofia", name: "Sofia Brandt", email: null, kind: "ask_only", home_group: "design", role: "member", status: "active", last_active_at: at(-400) },
-    ],
-    invites: overrides.groupInvites || [
-      { id: "inv-1", kind: "ask_only", person: "Tomás Silva", home_group: "data", status: "pending", sent_at: at(-1440), expires_at: at(6 * 1440),
-        invite_again_at: null, made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false } },
+      { user_id: "u-ana", name: "Ana Kovacs", email: "ana.kovacs@northwind.dev", email_verified: true, kind: "home", home_group: "platform", role: "group_admin", status: "active", last_active_at: at(-2) },
+      { user_id: "u-ben", name: "Ben Okafor", email: "ben.okafor@northwind.dev", email_verified: true, kind: "home", home_group: "platform", role: "member", status: "active", last_active_at: at(-90) },
+      { user_id: "u-bob", name: "Bob Meyer", email: "bob.meyer@northwind.dev", email_verified: false, kind: "home", home_group: "platform", role: "member", status: "active", last_active_at: null },
+      { user_id: "u-mei", name: "Mei Tanaka", email: "mei.tanaka@northwind.dev", email_verified: true, kind: "home", home_group: "platform", role: "member", status: "active", last_active_at: at(-3000) },
+      { user_id: "u-sofia", name: "Sofia Brandt", email: null, email_verified: false, kind: "ask_only", home_group: "design", role: "member", status: "active", last_active_at: at(-400) },
     ],
     links: overrides.groupLinks || [
-      { id: "il-1", made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false }, created_at: at(-2000), expires_at: at(8000), max_uses: 10, uses: 3, status: "live" },
+      { id: "il-1", made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false }, created_at: at(-2000), expires_at: at(8000), max_uses: 10, uses: 3, status: "live", used_by: null },
+      { id: "il-0", made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false }, created_at: at(-4000), expires_at: at(6000), max_uses: 1, uses: 1, status: "used_up", used_by: "Bob Meyer" },
     ],
     audit: overrides.groupAudit || [
       { at: at(-60), actor: "Ana Kovacs", source: "web (group admin)", action: "Spare order changed", subject: "", before: "Expiring tokens first", after: "Most room left first", link: null, outcome: "done" },
@@ -48,14 +45,13 @@ export function groupState(overrides = {}) {
     },
     options: overrides.previewOptions || {
       people: [person("u-ana", "Ana Kovacs"), person("u-ben", "Ben Okafor"), person("u-bob", "Bob Meyer"), person("u-mei", "Mei Tanaka")]
-        .map((p) => ({ ...p, shares: p.user_id === "u-ben" ? ["Claude Max 20x"] : p.user_id === "u-mei" ? [] : p.user_id === "u-ana" ? ["Ana's ChatGPT Pro"] : [] })),
+        .map((p) => ({ ...p, shares: p.user_id === "u-ben" ? ["Claude Max 20x", "Codex seat"] : p.user_id === "u-mei" ? ["Claude Pro"] : p.user_id === "u-bob" ? ["Work Claude"] : p.user_id === "u-ana" ? ["Ana's ChatGPT Pro"] : [] })),
       models: ["anthropic/claude-sonnet-4-5", "openai/gpt-5.1"],
     },
     accounts: overrides.groupAccounts || structuredClone(GROUP_ACCOUNTS),
     accountFail: overrides.groupAccountFail || null, // status every account change answers (tests)
     noLink: overrides.groupLoginNoLink || false, // the server dropped a non-https sign-in link (tests)
     logins: {},
-    cards: overrides.invitationCards || [],
     join: overrides.join || null, // { token, info, accept }
   };
 }
@@ -159,10 +155,15 @@ const words = (order) => (JSON.stringify(order) === JSON.stringify(DEFAULT_ORDER
 
 /** Ranks the fixture accounts like the server's preview (enough for the UI: owner first, then reset or room). */
 function preview(g, body) {
+  const at = (m) => Date.now() + m * 60_000;
   const accts = [
-    { label: "Claude Max 20x", owner: "Ben Okafor", owner_id: "u-ben", ok: !body.full, reset: 90, room: 20 },
-    { label: "Ana's ChatGPT Pro", owner: "Ana Kovacs", owner_id: "u-ana", ok: true, reset: 3000, room: 55 },
-  ].filter((a) => a.owner_id !== body.user_id);
+    { label: "Claude Max 20x", owner: "Ben Okafor", owner_id: "u-ben", serves: "anthropic", ok: !body.full, reset: 90, room: 20 },
+    { label: "Claude Pro", owner: "Mei Tanaka", owner_id: "u-mei", serves: "anthropic", ok: true, reset: 260, room: 64 },
+    { label: "Team Claude", owner: "", owner_id: null, serves: "anthropic", ok: true, reset: 1900, room: 41 },
+    { label: "Work Claude", owner: "Bob Meyer", owner_id: "u-bob", serves: "anthropic", ok: false, reset: 50, room: 0 },
+    { label: "Ana's ChatGPT Pro", owner: "Ana Kovacs", owner_id: "u-ana", serves: "openai", ok: true, reset: 3000, room: 55 },
+    { label: "Codex seat", owner: "Ben Okafor", owner_id: "u-ben", serves: "openai", ok: true, reset: 140, room: 12 },
+  ].filter((a) => (!a.owner_id || a.owner_id !== body.user_id) && body.model.startsWith(a.serves));
   const order = body.spareOrder || [];
   const first = order[0]?.key === "owner" ? order[0].rank || [] : [];
   const rest = first.length ? order.slice(1) : order;
@@ -177,7 +178,7 @@ function preview(g, body) {
   return {
     choice: ok[0] ? { label: ok[0].label, owner: ok[0].owner, owner_id: ok[0].owner_id } : null,
     no_room: !ok[0],
-    ranked: ranked.map(({ label, owner, owner_id, ok: o, picked, reason }) => ({ label, owner, owner_id, ok: o, picked, reason, values: null })),
+    ranked: ranked.map(({ label, owner, owner_id, ok: o, picked, reason, reset, room }) => ({ label, owner, owner_id, ok: o, picked, reason, values: { reset: at(reset), headroom: room } })),
     tried_first: first.map((uid) => {
       const p = g.options.people.find((x) => x.user_id === uid);
       const row = { user_id: uid, name: p?.name || "", accounts: p?.shares || [], skipped: ranked.filter((r) => r.owner_id === uid && !r.ok).map((r) => ({ label: r.label, reason: r.reason })) };
@@ -189,14 +190,7 @@ function preview(g, body) {
 
 /** Returns a response, or undefined when the route is not one of these. */
 export function handleGroup(g, me, method, p, body) {
-  if (p === "/api/web/invites" && method === "GET") return json(200, g.cards);
-  let m = p.match(/^\/api\/web\/invites\/([^/]+)\/(accept|decline)$/);
-  if (m && method === "POST") {
-    const card = g.cards.find((c) => c.id === decodeURIComponent(m[1]));
-    if (!card) return err(404, "keyconnect_not_found", "This invitation is no longer open");
-    g.cards = g.cards.filter((c) => c !== card);
-    return m[2] === "accept" ? json(200, { group: card.group, membership: "ask_only" }) : json(204, null);
-  }
+  let m;
   // join page
   m = p.match(/^\/api\/web\/invite-links\/([^/]+)(\/hold|\/accept)?$/);
   if (m && (m[1] === "held" || (g.join && m[1] === g.join.token))) {
@@ -221,28 +215,7 @@ export function handleGroup(g, me, method, p, body) {
     if (body.spareOrder && JSON.stringify(body.spareOrder) !== JSON.stringify(g.rules.spareOrder)) { audit(g, "Spare order changed", words(g.rules.spareOrder), words(body.spareOrder)); g.rules.spareOrder = sortedKeys(body.spareOrder); g.rev++; }
     return json(200, settings(g));
   }
-  if (method === "GET" && p === "/api/web/group/members") return json(200, { members: g.members, invites: g.invites });
-  if (method === "POST" && p === "/api/web/group/lookup") {
-    const email = body.email.trim().toLowerCase();
-    if (email === "ben.okafor@northwind.dev") return err(409, "keyconnect_conflict", "Already in platform");
-    if (email === "tomas.silva@northwind.dev") return err(409, "keyconnect_conflict", "Tomás Silva is already invited");
-    if (email === "sofia.brandt@northwind.dev" || email === "priya.nair@northwind.dev") {
-      return json(200, { kind: "existing", email, person: { user_id: "u-priya", name: email.startsWith("sofia") ? "Sofia Brandt" : "Priya Nair", home_group: "design" } });
-    }
-    return json(200, { kind: "new", email, person: null });
-  }
-  if (method === "POST" && p === "/api/web/group/people") {
-    const inv = { id: `inv-${g.invites.length + 2}`, kind: "email", person: body.email, home_group: null, status: "pending", sent_at: at(0), expires_at: at(7 * 1440), invite_again_at: null, made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false } };
-    g.invites.unshift(inv); audit(g, "Email invite sent", "", "joins as home group, pending", body.email);
-    return json(201, { invite_id: inv.id, join_url: "https://keyconnect.example.com/join/Rk2vXq8LmT0pZc4NwHy7sAb3Rk2vXq8LmT0pZc4NwHy" });
-  }
-  if (method === "POST" && p === "/api/web/group/invites") {
-    const inv = { id: `inv-${g.invites.length + 2}`, kind: "ask_only", person: "Priya Nair", home_group: "design", status: "pending", sent_at: at(0), expires_at: at(7 * 1440), invite_again_at: null, made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false } };
-    g.invites.unshift(inv); audit(g, "Invite sent", "", "ask-only, pending", "Priya Nair");
-    return json(201, { invite_id: inv.id });
-  }
-  m = p.match(/^\/api\/web\/group\/invites\/([^/]+)$/);
-  if (m && method === "DELETE") { const i = g.invites.find((x) => x.id === decodeURIComponent(m[1])); if (i) { i.status = "withdrawn"; audit(g, "Invite withdrawn", "pending", "withdrawn", i.person); } return json(204, null); }
+  if (method === "GET" && p === "/api/web/group/members") return json(200, { members: g.members });
   m = p.match(/^\/api\/web\/group\/members\/([^/]+)$/);
   if (m && method === "DELETE") {
     const mem = g.members.find((x) => x.user_id === decodeURIComponent(m[1]));
@@ -258,8 +231,8 @@ export function handleGroup(g, me, method, p, body) {
   if (method === "POST" && p === "/api/web/invite-links") {
     if (!lifetimes(g.maxDays).includes(body.lifetime)) return err(422, "keyconnect_bad_request", `Your admin allows invite links of at most ${g.maxDays} days`);
     const days = LIFETIMES.find(([k]) => k === body.lifetime)[1];
-    const link = { id: `il-${g.links.length + 2}`, made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false }, created_at: at(0), expires_at: at(days * 1440), max_uses: body.max_uses, uses: 0, status: "live" };
-    g.links.unshift(link); audit(g, "Invite link created", "", body.max_uses ? `up to ${body.max_uses} people` : "no limit on people", "");
+    const link = { id: `il-${g.links.length + 2}`, made_by: { user_id: "u-ana", name: "Ana Kovacs", former: false }, created_at: at(0), expires_at: at(days * 1440), max_uses: body.max_uses, uses: 0, status: "live", used_by: null };
+    g.links.unshift(link); audit(g, "Invite link created", "", body.max_uses ? `up to ${body.max_uses} ${body.max_uses === 1 ? "person" : "people"}` : "no limit on people", "");
     return json(201, { link, url: "https://keyconnect.example.com/join/q8Zt3VnR0mKa7xYc2LwP5eJh9sGd1BfU4oNiTyE6Hk" });
   }
   m = p.match(/^\/api\/web\/invite-links\/([^/]+)$/);

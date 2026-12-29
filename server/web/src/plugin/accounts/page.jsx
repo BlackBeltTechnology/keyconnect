@@ -6,7 +6,7 @@ import { cn } from "../ui/cn.js";
 import { Button } from "../ui/button.jsx";
 import { Icon, ProviderMark } from "../ui/icon.jsx";
 import { Select } from "../ui/select.jsx";
-import { Table } from "../ui/display.jsx";
+import { Badge, Table } from "../ui/display.jsx";
 import { Quota, SignInAgain, Status } from "./parts.jsx";
 import { bump, isPlan, save, show, signedOut, whose } from "./state.js";
 import { api } from "../api.js";
@@ -18,12 +18,12 @@ const MUTED = "tw:text-sm tw:text-muted-foreground";
 const second = (a) => (a.shared ? `Shared with all groups${isPlan(a) && a.managedBy ? ` · managed by ${a.managedBy}` : a.keyEnd ? ` · key ends ${a.keyEnd}` : ""}` : `${whose(a)}${!a.groupAccount && a.tier ? ` · ${a.tier}` : ""}`);
 const open = (a) => show("account", { id: a.id });
 const COLUMNS = [
-  { label: "Account", width: "tw:sm:w-[30%] tw:lg:w-[32%]", render: (a) => (
+  { label: "Account", value: (a) => `${a.name} ${second(a)}`, width: "tw:sm:w-[30%] tw:lg:w-[32%]", render: (a) => (
     <button type="button" data-row-main onClick={() => open(a)} className="tw:flex tw:cursor-pointer tw:flex-col tw:items-start tw:gap-0.5 tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:text-foreground tw:hover:text-primary tw:focus-visible:rounded-sm tw:focus-visible:outline-2 tw:focus-visible:outline-offset-2 tw:focus-visible:outline-ring">
       <span className="tw:text-md tw:font-medium tw:wrap-anywhere">{a.name}</span><small className="tw:text-xs tw:text-muted-foreground tw:wrap-anywhere">{second(a)}</small></button>) },
-  { label: "Status", width: "tw:sm:w-[24%] tw:lg:w-[16%]", render: (a) => <Status account={a} /> },
-  { label: "Quota, or price per token", width: "tw:sm:w-[28%] tw:lg:w-[34%]", render: (a) => (a.signedOut ? <SignInAgain account={a} /> : <Quota account={a} />) },
-  { label: "Others may use", right: true, width: "tw:sm:w-[18%]", render: (a) => (a.shared ? <span className={MUTED}>each group's cap</span> : a.limit == null ? <span className={MUTED}>all, when shared</span>
+  { label: "Status", filter: "choice", value: (a) => (a.signedOut ? "Signed out" : STATUSES.find(([v]) => v === a.status)?.[1] || a.status), width: "tw:sm:w-[24%] tw:lg:w-[16%]", render: (a) => <Status account={a} /> },
+  { label: "Quota, or price per token", filter: false, value: (a) => a.spent7d, width: "tw:sm:w-[28%] tw:lg:w-[34%]", render: (a) => (a.signedOut ? <SignInAgain account={a} /> : <Quota account={a} />) },
+  { label: "Others may use", right: true, value: (a) => a.limit, width: "tw:sm:w-[18%]", render: (a) => (a.shared ? <span className={MUTED}>each group's cap</span> : a.limit == null ? <span className={MUTED}>all, when shared</span>
     : <span className="tnum">{a.plan === "metered" && a.budget ? `$${(a.budget * a.limit) / 100}` : `${a.limit}%`}</span>) },
 ];
 
@@ -44,11 +44,12 @@ function Provider({ id, rows }) {
         <h3 id={`prov-${id}`} className="tw:m-0 tw:min-w-0 tw:flex-1 tw:text-md">
           <Collapsible.Trigger data-slot="provider-toggle" className="tw:group tw:-mx-1.5 tw:flex tw:min-h-9 tw:max-w-full tw:cursor-pointer tw:items-center tw:gap-2 tw:rounded-sm tw:border-0 tw:bg-transparent tw:px-1.5 tw:text-left tw:text-md tw:font-semibold tw:text-foreground tw:hover:bg-muted tw:focus-visible:outline-2 tw:focus-visible:outline-ring tw:max-sm:min-h-11">
             <Icon name="chevron-right" className="tw:text-muted-foreground tw:transition-transform tw:group-aria-expanded:rotate-90 tw:motion-reduce:transition-none" />
-            <ProviderMark id={id} name={name} /><span className="tw:wrap-anywhere">{name}</span></Collapsible.Trigger>
+            <ProviderMark id={id} name={name} />
+            <span className="tw:flex tw:min-w-0 tw:flex-col"><span className="tw:wrap-anywhere">{name}</span><small className="tw:text-xs tw:font-normal tw:text-muted-foreground">{total} {total === 1 ? "account" : "accounts"}</small></span></Collapsible.Trigger>
         </h3>
-        <span className={cn(MUTED, "tw:text-right tw:max-sm:order-last tw:max-sm:w-full tw:max-sm:text-left")}>{total} {total === 1 ? "account" : "accounts"}{paused && " · Paused for everyone"}
-          {!isOpen && attention > 0 && <> · <b className="text-warn">{attention} need{attention === 1 ? "s" : ""} attention</b></>}
-          {!isOpen && out.length > 0 && <> · <b className="text-danger">{out.length === 1 ? out[0].name : out.length} signed out</b></>}</span>
+        <span className="tw:flex tw:flex-wrap tw:gap-2 tw:max-sm:order-last tw:max-sm:basis-full tw:empty:hidden">{paused && <Badge>Paused for everyone</Badge>}
+          {!isOpen && attention > 0 && <Badge tone="warn" icon="alert-triangle">{attention} need{attention === 1 ? "s" : ""} attention</Badge>}
+          {!isOpen && out.length > 0 && <Badge tone="danger" icon="alert-circle">{out.length} signed out</Badge>}</span>
         {paused ? <Button size="sm" variant="ghost" icon="player-play" aria-label={`Resume ${name}`} onClick={resume}>Resume</Button>
           : <Button size="sm" variant="ghost" icon="player-pause" aria-label={`Pause ${name}`} onClick={() => show("pauseProvider", { id })}>Pause</Button>}
       </header>
@@ -63,9 +64,9 @@ function Provider({ id, rows }) {
 const Empty = ({ icon, title, children }) => <div className="empty"><Icon name={icon} className="tw:size-6" /><h3>{title}</h3><p>{children}</p></div>;
 
 const GIFT_COLUMNS = [
-  { label: "From", render: (g) => <div className="cell-main"><span>{g.giver.name}</span><small>{g.account.label} · {g.group.name}</small></div> },
-  { label: "To", render: (g) => g.receiver.name },
-  { label: "Amount", render: (g) => <><span className="tnum">{g.unit === "usd" ? `$${g.amount}` : `${g.amount}%`}</span> <span className={MUTED}>{g.unit === "usd" ? "per 7 days" : "of every window"}</span></> },
+  { label: "From", value: (g) => `${g.giver.name} ${g.account.label} ${g.group.name}`, render: (g) => <div className="cell-main"><span>{g.giver.name}</span><small>{g.account.label} · {g.group.name}</small></div> },
+  { label: "To", value: (g) => g.receiver.name, render: (g) => g.receiver.name },
+  { label: "Amount", filter: "number", value: (g) => Number(g.amount), render: (g) => <><span className="tnum">{g.unit === "usd" ? `$${g.amount}` : `${g.amount}%`}</span> <span className={MUTED}>{g.unit === "usd" ? "per 7 days" : "of every window"}</span></> },
   { label: "Action", right: true, render: (g) => <Button size="sm" variant="ghost-danger" onClick={() => show("endGift", { id: g.id })}>End gift</Button> },
 ];
 

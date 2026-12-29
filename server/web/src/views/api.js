@@ -68,8 +68,8 @@ export const view = ({ page }) => {
       <p class="faint text-sm">The model list at <code>GET /v1/models</code> is served by KeyConnect with provider-prefixed ids such as <code>anthropic/claude-sonnet-4-5</code>. A bare id works when exactly one provider has it. The list follows your group's accounts and new releases within the hour, so tools that read it stay current on their own. pi does not read it unless you use the KeyConnect pi package: its <code>models.json</code> lists models by hand, so add new ids there yourself.</p></div>` })}
     ${panel({ title: "Your API keys", sub: "Shown once when created. Revoking deletes a key you no longer use.", icon: "key", flush: true, body: table({ caption: "Your API keys", columns: [
       { label: "Name", key: "name" }, { label: "Key", render: (k) => html`<code>${k.prefix}…</code>` }, { label: "Models", key: "models" },
-      { label: "Last used", render: (k) => (k.last_used_at ? ago(k.last_used_at) : "Never") },
-      { label: "Status", render: (k) => (k.status === "suspended" ? badge("Suspended", "warn", "clock") : quiet("Active")) },
+      { label: "Last used", filter: "date", value: (k) => (k.last_used_at ? Date.parse(k.last_used_at) : null), render: (k) => (k.last_used_at ? ago(k.last_used_at) : "Never") },
+      { label: "Status", filter: "choice", value: (k) => (k.status === "suspended" ? "Suspended" : "Active"), render: (k) => (k.status === "suspended" ? badge("Suspended", "warn", "clock") : quiet("Active")) },
       { label: "", align: "right", render: (k) => button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "api-revoke", attrs: `data-id="${k.id}"` }) },
     ], rows: keys }) })}
     ${panel({ title: "Set up a tool", sub: "Copy this into the tool yourself. KeyConnect never edits files on your computer.", icon: "terminal-2", body: html`<div class="stack-lg">

@@ -2,6 +2,7 @@
 import { toString } from "../lib/html.js";
 import { applyStyles } from "../lib/dom.js";
 import { morphChildren } from "../lib/morph.js";
+import { placeTables } from "../lib/tables.js";
 import { manager } from "./ui/toast.jsx";
 
 let view = () => "";
@@ -43,7 +44,7 @@ const islands = {};
 /** The node React draws into (accounts/index.jsx). It outlives the pages: `placeIslands` puts it into the element
  *  marked `data-island="<name>"` whenever the page has one; morph.js leaves those elements' content alone. */
 export const island = (name) => (islands[name] ??= Object.assign(document.createElement("div"), { className: "island" }));
-const placeIslands = (root) => root.querySelectorAll("[data-island]").forEach((slot) => { const node = island(slot.dataset.island); if (node.parentNode !== slot) slot.replaceChildren(node); });
+const placeIslands = (root) => root.querySelectorAll('[data-island]:not([data-island^="table:"])').forEach((slot) => { const node = island(slot.dataset.island); if (node.parentNode !== slot) slot.replaceChildren(node); });
 
 /** Updates `root` in place to the new markup: unchanged nodes stay, so nothing flashes and scroll is kept. */
 function patch(root, markup) {
@@ -79,6 +80,7 @@ export function render() {
   if (overlay && overlay === shown) patch(root, overlay());
   else { root.innerHTML = overlay ? toString(overlay()) : ""; applyStyles(root); }
   shown = overlay;
+  placeTables();
   // The Unsaved changes bar's height: while it shows, focus and scrolling keep content clear of it (scroll-padding).
   document.documentElement.style.setProperty("--savebar-h", `${app.querySelector(".savebar")?.offsetHeight ?? 0}px`);
   const field = focusId && document.getElementById(focusId);
@@ -91,7 +93,7 @@ export function refreshOverlay(fn) {
   const root = document.getElementById("overlay-root");
   const top = root.querySelector(".drawer-body, .modal-body")?.scrollTop || 0;
   const key = root.contains(document.activeElement) ? focusKey(document.activeElement) : "";
-  overlay = shown = fn; root.classList.add("no-anim"); patch(root, overlay());
+  overlay = shown = fn; root.classList.add("no-anim"); patch(root, overlay()); placeTables();
   const body = root.querySelector(".drawer-body, .modal-body"); if (body) body.scrollTop = top;
   const to = key && ([...root.querySelectorAll("button, select, input")].find((e) => focusKey(e) === key) || root.querySelector("[role=dialog]"));
   if (to) { to.focus(); clearOfSavebar(to); }

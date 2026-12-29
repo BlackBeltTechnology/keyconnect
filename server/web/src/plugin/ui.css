@@ -4,6 +4,7 @@
 @import "tailwindcss/utilities.css" prefix(tw) source(none);
 @source "./**/*.jsx";
 @source "../lib/*.jsx";
+@source "../metrics/*.jsx";
 
 @theme inline {
   --*: initial;

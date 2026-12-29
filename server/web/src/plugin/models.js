@@ -85,10 +85,10 @@ const COLS = [
   { label: "Model", render: (m) => { const d = dated(m).length, s = shortsOf(m), set = Object.keys(settingsOf(m)).length;
     return html`<button class="link-cell" data-row-main data-action="modelOpen" data-id="${m.id}" title="Details of ${m.id}"><span class="mono-id">${m.name}</span>
       ${d || s.length || set ? html`<small class="model-meta">${s.map((a) => html`<span class="alias-chip" title="Short name">${a.alias}</span>`)}${d ? html`<span>${d} dated version${d > 1 ? "s" : ""}</span>` : ""}${set ? html`<span>Own timeouts</span>` : ""}</small>` : ""}</button>`; } },
-  { label: "Context", align: "right", render: (m) => html`<span class="tnum">${tok(m.ctx)}</span>` },
-  { label: "Max output", align: "right", render: (m) => html`<span class="tnum">${tok(m.out)}</span>` },
-  { label: "Per 1M tokens", labelText: "Per 1M tokens (in / out)", align: "right", render: (m) => html`<span class="tnum nowrap">${usd(m.price.in)} / ${usd(m.price.out)}</span>` },
-  { label: "Groups", render: (m) => { const g = groupsOf(m); return g.length ? html`<span class="text-sm">${g.join(", ")}</span>` : html`<span class="muted text-sm" title="No active account serves this model">No group yet</span>`; } },
+  { label: "Context", align: "right", value: (m) => m.ctx, render: (m) => html`<span class="tnum">${tok(m.ctx)}</span>` },
+  { label: "Max output", align: "right", value: (m) => m.out, render: (m) => html`<span class="tnum">${tok(m.out)}</span>` },
+  { label: "Per 1M tokens", labelText: "Per 1M tokens (in / out)", align: "right", value: (m) => m.price.in, render: (m) => html`<span class="tnum nowrap">${usd(m.price.in)} / ${usd(m.price.out)}</span>` },
+  { label: "Groups", filter: "choice", value: (m) => { const g = groupsOf(m); return g.length ? g : ["No group yet"]; }, render: (m) => { const g = groupsOf(m); return g.length ? html`<span class="text-sm">${g.join(", ")}</span>` : html`<span class="muted text-sm" title="No active account serves this model">No group yet</span>`; } },
 ];
 
 function makerPanel(k, shown, all) {

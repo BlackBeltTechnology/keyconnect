@@ -29,3 +29,21 @@ def test_an_icon_id_draws_one_icon() -> None:
 def test_shared_patterns_use_tokens_only() -> None:
     css = re.sub(r"/\*.*?\*/", "", (ROOT / "mockups/admin-surfaces/styles/system.css").read_text(), flags=re.S)
     assert not re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl)a?\(", css)
+
+
+# The one Data Table, its placeholder until React has loaded, and a chart drawn as a grid (web-frontend "Every table
+# sorts and filters by column").
+TABLE_FILES = {"plugin/ui/data-table.jsx", "components/ui.js", "metrics/usage.jsx"}
+
+
+def test_every_table_is_the_data_table() -> None:
+    web = ROOT / "server/web/src"
+    written = {
+        f.relative_to(web).as_posix(): len(re.findall(r"<table\b", f.read_text()))
+        for f in web.rglob("*.js*")
+        if "vendor" not in f.parts
+    }
+    assert {name for name, n in written.items() if n} == TABLE_FILES
+    assert all(written[name] == 1 for name in TABLE_FILES)
+    client = [f for f in (ROOT / "client/ui").rglob("*") if f.suffix in {".js", ".html"} and "<table" in f.read_text()]
+    assert not client, f"hand-written tables: {client}"

@@ -6,10 +6,10 @@ import { splitBar, splitWindow } from "../views/accounts.js";
 import { toString } from "../lib/html.js";
 import { open, text } from "./harness";
 
-test("signed-in user on / lands on the metrics Overview", async () => {
+test("signed-in user on / lands on the metrics Usage page", async () => {
   await open("/");
   expect(location.pathname).toBe("/metrics");
-  expect(document.querySelector("h1")?.textContent).toBe("Overview");
+  expect(document.querySelector("h1")?.textContent).toBe("Usage");
   expect(text()).toContain("Ana Lima");
 });
 

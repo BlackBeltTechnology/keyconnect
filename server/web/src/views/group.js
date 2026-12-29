@@ -1,9 +1,9 @@
 // "My group" for group admins (web-frontend, group-administration; approved mock mockups/admin-surfaces/group.html):
-// Members (members, invitations, Add person, invite links), Spare order (editor + live preview, design D15),
+// Members (members, Invite person = a one-person link, team links), Spare order (editor + live preview, design D15),
 // Sharing (default limit + read-only bounds, accounts, gifts, asks) and Audit (in words). Quiet pages: an edit the
 // page already shows gets no notification; a dialog that changes step updates in place (refreshOverlay).
 import { html } from "../lib/html.js";
-import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, kv, emptyState, errorState, skeletonPanels, copyButton } from "../components/ui.js";
+import { icon, button, badge, quiet, panel, table, field, input, modal, avatar, alert, emptyState, errorState, skeletonPanels, copyButton } from "../components/ui.js";
 import { api } from "../api/client.js";
 import { state, render, openOverlay, closeOverlay, refreshOverlay, toast } from "../app.js";
 import { rowMenu } from "../lib/row-menu.js";
@@ -13,7 +13,6 @@ const LIFETIME_LABEL = { "1h": "1 hour", "1d": "1 day", "7d": "7 days", "14d": "
 const usesLabel = (n) => (n == null ? "No limit" : n === 1 ? "1 person" : `${n} people`);
 const fmtDate = (iso) => new Date(iso).toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 const fmtDay = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-const inDays = (iso) => { const d = Math.round((Date.parse(iso) - Date.now()) / 86_400_000); return d <= 0 ? "today" : d === 1 ? "in 1 day" : `in ${d} days`; };
 const lastSeen = (iso) => { if (!iso) return "Not signed in yet"; const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
   return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
 const first = (name) => (name || "").split(" ")[0];
@@ -31,77 +30,59 @@ export async function loadMembers(signal) {
 }
 
 const roleBadge = (m) => (m.role === "realm_admin" ? badge("Realm admin", "accent") : m.role === "group_admin" && m.kind === "home" ? badge("Group admin", "outline") : "");
-const inviteStatus = (i) => html`<div class="cell-main">${{ pending: badge("Invited", "accent", "hourglass"), declined: badge("Declined", "", "circle-x"),
-  expired: badge("Expired", "", "clock"), withdrawn: badge("Withdrawn", "", "circle-x") }[i.status]}${i.invite_again_at ? html`<small>Can invite again after 24 h</small>` : ""}</div>`;
 const linkStatus = (l) => (l.status === "live" ? badge("Live", "ok", "link") : l.status === "revoked" ? badge("Revoked", "", "circle-x")
-  : l.status === "used_up" ? badge("Used up", "", "users") : badge("Expired", "", "clock"));
+  : l.status === "used_up" ? badge(l.max_uses === 1 ? "Joined" : "Used up", "", "users") : badge("Expired", "", "clock"));
 const madeBy = (b) => (b.former ? "Made by a former group admin" : b.name);
 
 export const membersView = page(() => {
   const { members, links } = g();
   const group = groupName();
-  const invites = members.invites;
-  return html`<div class="page-head"><div><h1>Members of ${group}</h1><p>Home members use ${group}'s accounts and spare tokens. Ask-only members belong to another group and can only ask and give. Only a realm admin can remove a home member.</p></div>
-    <div class="row">${button({ label: "Add person", icon: "plus", variant: "primary", action: "ga-add" })}</div></div>
+  return html`<div class="page-head"><div><h1>Members of ${group}</h1><p>Who can use ${group}'s tokens.</p></div>
+    <div class="row gap-2">${button({ label: "Activity", icon: "history", variant: "ghost", href: "/group/audit" })}${button({ label: "Team link", icon: "link", action: "ga-link-new" })}${button({ label: "Invite person", icon: "plus", variant: "primary", action: "ga-invite" })}</div></div>
   ${panel({ flush: true, body: table({ caption: "Members", columns: [
-    { label: "Name", render: (m) => html`<div class="row">${avatar(m.name, true)}<div class="cell-main"><span>${m.name}</span><small>${m.kind === "home" ? m.email || "" : `Can ask for tokens · member of ${m.home_group}`}</small></div></div>` },
-    { label: "Role", render: roleBadge },
-    { label: "Last active", render: (m) => html`<span class="text-sm muted">${lastSeen(m.last_active_at)}</span>` },
+    { label: "Name", render: (m) => html`<div class="row">${avatar(m.name, true)}<div class="cell-main"><span>${m.name}</span><small>${m.kind === "home" ? html`${m.email || ""}${m.email && !m.email_verified ? html` <span class="faint" title="They typed this email when signing up. Nobody checked it.">(not confirmed)</span>` : ""}` : `Can ask for tokens · member of ${m.home_group}`}</small></div></div>` },
+    { label: "Role", filter: "choice", value: (m) => (m.role === "realm_admin" ? "Realm admin" : m.kind !== "home" ? "Can ask" : m.role === "group_admin" ? "Group admin" : "Member"), render: roleBadge },
+    { label: "Last active", filter: "date", value: (m) => (m.last_active_at ? Date.parse(m.last_active_at) : null), render: (m) => html`<span class="text-sm muted">${lastSeen(m.last_active_at)}</span>` },
     { label: "Action", align: "right", render: (m) => (m.kind === "home"
       ? (m.user_id === state.me.user_id ? html`<span class="faint text-xs">You</span>` : "")
       : button({ label: "Remove", size: "sm", variant: "ghost-danger", action: "ga-remove", attrs: `data-id="${m.user_id}"` })) },
   ], rows: members.members }) })}
-  <div class="mt-4"></div>${panel({ title: "Invitations", sub: "Existing users join only after they accept. Invites expire after 7 days.", flush: true, body: invites.length ? table({ caption: "Invitations", columns: [
-    { label: "Person", render: (i) => html`<div class="cell-main"><span>${i.person}</span><small>${i.home_group ? `home: ${i.home_group}` : "joins as a home member"}</small></div>` },
-    { label: "Status", render: inviteStatus },
-    { label: "Invited", render: (i) => html`<div class="cell-main"><span class="cell-plain">${fmtDay(i.sent_at)}</span>${i.status === "pending" ? html`<small>expires ${inDays(i.expires_at)}</small>` : ""}${i.made_by.former ? html`<small>${madeBy(i.made_by)}</small>` : ""}</div>` },
-    { label: "Action", align: "right", render: (i) => (i.status === "pending" ? button({ label: "Withdraw", size: "sm", variant: "ghost-danger", action: "ga-withdraw", attrs: `data-id="${i.id}"` }) : "") },
-  ], rows: invites }) : emptyState({ icon: "users", title: "No open invitations", body: "Invite someone from another group to let them ask for tokens here." }) })}
-  <div class="mt-4"></div>${panel({ title: "Invite links", sub: "Share one link in your team chat. Anyone with it can join until it expires or is used up.", flush: true,
-    actions: button({ label: "New invite link", size: "sm", icon: "link", action: "ga-link-new" }),
-    body: links.links.length ? table({ caption: "Invite links", columns: [
-    { label: "Made by", render: (l) => html`<div class="cell-main"><span>${madeBy(l.made_by)}</span><small>${fmtDate(l.created_at)}</small></div>` },
-    { label: "Status", render: linkStatus },
-    { label: "Expires", render: (l) => html`<span class="text-sm">${l.status === "revoked" ? "revoked" : fmtDay(l.expires_at)}</span>` },
-    { label: "Used", align: "right", render: (l) => html`<span class="tnum">${l.uses}${l.max_uses ? ` of ${l.max_uses}` : ""}</span>` },
+  <div class="mt-4"></div>${panel({ title: "Invite links", flush: true, body: links.links.length ? table({ caption: "Invite links", columns: [
+    { label: "For", render: (l) => html`<div class="cell-main"><span>${l.max_uses === 1 ? "One person" : l.max_uses ? `Up to ${l.max_uses} people` : "Any number of people"}</span><small>${l.made_by.former ? madeBy(l.made_by) : `by ${madeBy(l.made_by)}, ${fmtDate(l.created_at)}`}</small></div>` },
+    { label: "Status", filter: "choice", value: (l) => ({ live: "Live", revoked: "Revoked", used_up: l.max_uses === 1 ? "Joined" : "Used up" })[l.status] || "Expired", render: linkStatus },
+    { label: "Expires", filter: false, value: (l) => Date.parse(l.expires_at), render: (l) => html`<span class="text-sm">${l.status === "live" || l.status === "expired" ? fmtDay(l.expires_at) : ""}</span>` },
+    { label: "Used by", render: (l) => html`<span class="tnum text-sm">${l.max_uses === 1 ? l.used_by || (l.uses ? "Someone who left" : html`<span class="muted">Nobody yet</span>`) : `${l.uses}${l.max_uses ? ` of ${l.max_uses}` : ""}`}</span>` },
     { label: "Action", align: "right", render: (l) => (l.status === "live" ? button({ label: "Revoke", size: "sm", variant: "ghost-danger", action: "ga-link-revoke", attrs: `data-id="${l.id}"` }) : "") },
-  ], rows: links.links }) : emptyState({ icon: "link", title: "No invite links", body: "Create one to let people join without adding them one by one." }) })}`;
+  ], rows: links.links }) : emptyState({ icon: "link", title: "No invite links", body: "Invite someone to get a link to send them." }) })}`;
 });
 
 const foot = (primary) => html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${primary}`;
-const addDialog = () => {
-  const a = state.ui.add, group = groupName();
-  if (a.step === "email") return modal({ title: "Add person", body: html`<p class="muted text-sm">You get a link to send them. People already in another group are asked in KeyConnect instead.</p>
-    ${field({ id: "add-email", label: "Email", error: a.error, control: input({ id: "add-email", type: "email", value: a.email, invalid: !!a.error, attrs: 'autocomplete="off"' }) })}`,
-    foot: foot(button({ label: "Continue", variant: "primary", action: "ga-lookup", disabled: a.busy })) });
-  if (a.step === "invite") return modal({ title: `Invite ${a.person.name}?`, body: html`
-    ${kv([["Email", a.email], ["Home group", a.person.home_group], [`Joins ${group} as`, "Ask-only member"]])}
-    ${alert({ tone: "info", body: html`${first(a.person.name)} keeps ${a.person.home_group} as home group: keys, accounts and gifts stay there. In ${group} they can only ask and give. They join after they accept, on their next visit.` })}
-    ${a.error ? html`<p class="field-error" role="alert">${a.error}</p>` : ""}`,
-    foot: foot(button({ label: "Invite", variant: "primary", action: "ga-send-invite", disabled: a.busy })) });
-  if (a.step === "link") return modal({ title: "Invite link", body: html`<p class="text-sm">Copy it now and send it to <b class="break-all">${a.email}</b>. It is not shown again.</p>
-      <div class="copyable copy-wrap mt-3"><code tabindex="0" class="secret">${a.url}</code>${copyButton({ text: a.url, label: "Copy", title: "Copy the join link" })}</div>
-      <p class="muted text-sm mt-3">Works once, only for this email, for ${Math.min(7, g().links.max_days)} ${Math.min(7, g().links.max_days) === 1 ? "day" : "days"}. They join ${group} after signing in.</p>`,
+const inviteDialog = () => {
+  const l = state.ui.link, group = groupName();
+  return modal({ title: `Invite someone to ${group}`, body: l.error ? html`<p class="field-error" role="alert">${l.error}</p>` : html`
+    <p class="text-sm">Send this link to one person. They open it, create an account and are in ${group}.</p>
+    ${l.url ? html`<div class="copyable copy-wrap mt-3"><code tabindex="0" class="secret">${l.url}</code>${copyButton({ text: l.url, label: "Copy", title: "Copy the invite link" })}</div>
+    <p class="muted text-sm mt-3">It works once, until ${fmtDay(l.expires)}, and is not shown again. Whoever opens it first can join, so send it privately.</p>` : html`<div class="skeleton sk-line mt-3"></div>`}`,
     foot: button({ label: "Done", variant: "primary", action: "close-overlay" }) });
-  return "";
 };
 
 const linkDialog = () => {
   const l = state.ui.link, group = groupName(), links = g().links;
-  if (l.url) return modal({ title: "Invite link created", body: html`
+  if (l.url) return modal({ title: "Team link created", body: html`
     <p class="text-sm">Anyone with this link can join ${group} until it expires${l.uses ? ` or ${usesLabel(l.uses)} ${l.uses === 1 ? "has" : "have"} used it` : ""}. People who already have an account join as ask-only members if they belong to another group; new people sign up and join ${group}.</p>
     <div class="copyable copy-wrap mt-3"><code tabindex="0" class="secret">${l.url}</code>${copyButton({ text: l.url, label: "Copy", title: "Copy the invite link" })}</div>
     <p class="muted text-sm mt-2">This is the only time the link is shown. If it leaks, revoke it and make a new one.</p>`,
     foot: button({ label: "Done", variant: "primary", action: "close-overlay" }) });
   const max = links.max_days;
-  return modal({ title: `New invite link for ${group}`, body: html`<div class="stack">
+  return modal({ title: `Team link for ${group}`, body: html`<div class="stack">
     ${field({ id: "ln-days", label: "Expires after", hint: `Your admin allows at most ${max} ${max === 1 ? "day" : "days"}.`, control: html`<select class="select" id="ln-days" data-change="ga-link-days">${links.lifetimes.map((v) => html`<option value="${v}" ${v === l.days ? "selected" : ""}>${LIFETIME_LABEL[v]}</option>`)}</select>` })}
-    ${field({ id: "ln-uses", label: "How many people can use it", control: html`<select class="select" id="ln-uses" data-change="ga-link-uses">${links.uses.map((v) => html`<option value="${v ?? ""}" ${v === l.uses ? "selected" : ""}>${usesLabel(v)}</option>`)}</select>` })}
+    ${field({ id: "ln-uses", label: "How many people can use it", control: html`<select class="select" id="ln-uses" data-change="ga-link-uses">${links.uses.filter((v) => v !== 1).map((v) => html`<option value="${v ?? ""}" ${v === l.uses ? "selected" : ""}>${usesLabel(v)}</option>`)}</select>` })}
     <p class="muted text-sm">People who join through a link become members, never group admins.</p>
     ${l.error ? html`<p class="field-error" role="alert">${l.error}</p>` : ""}</div>`,
     foot: foot(button({ label: "Create link", variant: "primary", action: "ga-link-create", disabled: l.busy })) });
 };
 
+const linkDays = () => { const ls = g().links.lifetimes; return ls.includes("7d") ? "7d" : ls.at(-1); };
 const reloadMembers = async () => { try { state.page.data = { ...g(), ...(await loadMembers()) }; } catch { /* keep what is shown */ } render(); };
 
 // ------------------------------------------------------------------ group accounts (D24, task 9.10)
@@ -110,8 +91,8 @@ const reloadMembers = async () => { try { state.page.data = { ...g(), ...(await 
 // has one, else the sign-in link and "Paste the address you end up on" (the browser cannot catch the loopback).
 
 export async function loadAccounts(signal) {
-  const [settings, accounts, providers] = await Promise.all([api.group(signal), api.groupAccounts(signal), api.groupProviders(signal)]);
-  return { settings, accounts, providers };
+  const [settings, accounts, providers, sharing] = await Promise.all([api.group(signal), api.groupAccounts(signal), api.groupProviders(signal), api.groupSharing(signal)]);
+  return { settings, accounts, providers, sharing };
 }
 
 const NEEDS_SIGN_IN = new Set(["needs_login", "refresh_failing"]);
@@ -125,20 +106,33 @@ const limitCell = (a) => (a.limit_pct == null ? html`<span class="muted">on / of
     [...new Set([...LIMITS, a.limit_pct])].sort((x, y) => x - y).map((v) => html`<option value="${v}" ${v === a.limit_pct ? "selected" : ""}>${v}%</option>`)}</select>`);
 
 export const accountsView = page(() => {
-  const group = groupName();
-  return html`<div class="page-head"><div><h1>Group accounts</h1><p>Accounts that belong to ${group}, not to one person. Only ${group}'s spare tokens use them, so anyone in ${group} can use them up to the limit. Every group admin of ${group} keeps them signed in.</p></div>
+  const group = groupName(), { sharing } = g();
+  return html`<div class="page-head"><div><h1>Accounts</h1><p>Whose tokens ${group} can use, and who gives what to whom.</p></div>
     <div class="row">${button({ label: "Connect account", icon: "plus", variant: "primary", action: "ga-acct-connect" })}</div></div>
-  ${panel({ flush: true, body: table({ caption: "Group accounts", columns: [
+  ${panel({ title: "Group accounts", sub: `They belong to ${group}. Anyone in it can use them up to the limit.`, flush: true, body: table({ caption: "Group accounts", columns: [
     { label: "Account", render: (a) => html`<div class="cell-main"><span>${a.label}</span><small>${planLine(a)}</small></div>` },
-    { label: "Status", render: gaStatus },
-    { label: "Others stop at", render: limitCell },
+    { label: "Status", filter: "choice", render: gaStatus },
+    { label: "Others stop at", filter: "number", value: (a) => a.limit_pct, render: limitCell },
     { label: "Managed by", render: (a) => html`<span class="text-sm">${a.managed_by?.name || ""}</span>` },
     { label: "Action", align: "right", render: (a) => { const attrs = `data-id="${a.id}"`; return html`<div class="row gap-2 ga-actions">
       ${NEEDS_SIGN_IN.has(a.status) ? button({ label: "Sign in again", size: "sm", variant: "primary", action: "ga-acct-relogin", attrs }) : ""}
       ${rowMenu(a.label, [button({ label: "Rename", action: "ga-acct-rename", attrs }), button({ label: a.status === "paused" ? "Resume" : "Pause", action: "ga-acct-pause", attrs }), button({ label: "Disconnect", variant: "ghost-danger", action: "ga-acct-disconnect", attrs })])}</div>`; } },
   ], rows: g().accounts, empty: emptyState({ icon: "plug", title: "No group accounts", body: `Connect an API key or a subscription login that all of ${group} can use.` }) }) })}
   ${state.ui.gaError ? html`<p class="field-error mt-2" role="alert">${state.ui.gaError}</p>` : ""}
-  <p class="faint text-sm mt-4">A group account needing a new sign-in tells every group admin of ${group}. The first one to sign in again fixes it for everyone; the group's other accounts keep working meanwhile.</p>`;
+  <div class="mt-4">${panel({ title: "Members' accounts", sub: "Each owner decides in the desktop app how much others can use.", flush: true, body: table({ caption: "Members' accounts", columns: [
+    { label: "Account", render: (a) => html`<div class="row">${avatar(a.owner.name, true)}<div class="cell-main"><span>${a.label}</span><small>${a.provider_name} · ${a.owner.name}</small></div></div>` },
+    { label: "Status", filter: "choice", render: statusCell },
+    { label: "Others stop at", filter: "number", value: (a) => a.limit_pct, render: (a) => (a.limit_pct == null ? html`<span class="muted">on / off</span>` : html`<span class="num">${a.limit_pct}%</span>`) },
+    { label: "Limit windows", render: windowsCell },
+  ], rows: sharing.accounts, empty: emptyState({ title: "No accounts", body: `Nobody in ${group} has connected an account yet.` }) }) })}</div>
+  <div class="grid grid-2 mt-4">
+    ${panel({ title: "Gifts", flush: true, body: sharing.gifts.length ? table({ caption: "Gifts", columns: [
+      { label: "Gift", render: (x) => html`<div class="cell-main"><span>${x.giver} → ${x.receiver}</span><small>${x.account_label} · ${amount(x)} every week</small></div>` },
+      { label: "Status", render: (x) => (x.status === "active" ? quiet("Active") : badge("Paused", "warn")) }], rows: sharing.gifts }) : emptyState({ title: "No gifts", body: "Members give in the desktop app." }) })}
+    ${panel({ title: "Asks", flush: true, body: sharing.asks.length ? table({ caption: "Asks", columns: [
+      { label: "Ask", render: (k) => html`<div class="cell-main"><span>${k.asker} → ${k.owner}</span><small>${k.account_label} · ${amount(k)} for ${{ "1d": "a day", "1w": "a week", until_stopped: "until stopped" }[k.duration] || k.duration}</small></div>` },
+      { label: "Status", render: () => badge("Waiting", "info") }], rows: sharing.asks }) : emptyState({ title: "No open asks", body: "Members ask in the desktop app." }) })}
+  </div>`;
 });
 
 const prov = (id) => g().providers.find((p) => p.id === id);
@@ -292,34 +286,28 @@ async function runPreview() {
 }
 
 const dirty = () => !same(state.ui.order.order, state.ui.order.saved);
-export const orderView = page(() => {
+const orderPart = () => {
   const o = state.ui.order, { settings, options } = g(), group = groupName();
   if (o.result === null && options.models.length) queueMicrotask(runPreview);
   const isDefault = same(o.order, settings.default_order);
   const sub = o.error ? html`<span class="dirty">${icon("alert-circle", "icon-sm")}${o.error}</span>`
     : dirty() ? html`<span class="dirty">${icon("alert-circle", "icon-sm")}Not saved yet. The preview already uses it.</span>`
     : isDefault ? "The default order. Used for the next new conversation." : "Saved. Used for the next new conversation.";
-  return html`<div class="page-head"><div><h1>Spare order</h1><p>Whose spare tokens ${group} uses first. Owners' limits always hold.</p></div></div>
-  <div class="cols-2-1">
+  return html`<div class="cols-2-1">
     <div class="stack">
-      ${panel({ title: "Order", sub, body: orderEditor({ get: () => o.order, ui: o.ui, allowed: settings.rules.sortKeys, people: options.people, prefix: "go" }),
+      ${panel({ title: "Whose tokens are used first", sub, body: orderEditor({ get: () => o.order, ui: o.ui, allowed: settings.rules.sortKeys, people: options.people, prefix: "go" }),
         foot: html`<div class="oe-foot">${button({ label: "Reset to default", variant: "ghost", action: "ga-order-reset", disabled: isDefault, title: "Expiring tokens first, nobody tried first" })}
           <div class="row">${button({ label: "Discard", variant: "ghost", action: "ga-order-discard", disabled: !dirty() })}${button({ label: "Save order", variant: "primary", action: "ga-order-save", disabled: !dirty() })}</div></div>` })}
     </div>
     <div class="stack">
-      ${panel({ title: "Preview", sub: "With the order you set, right now. Nothing is sent.", body: orderPreview({ result: o.result, options, pv: o.pv, group, prefix: "go" }) })}
+      ${panel({ title: "Who answers", sub: "Try your order on one person and model. It follows every change; nothing is sent.", body: orderPreview({ result: o.result, options, pv: o.pv, group, prefix: "go" }) })}
     </div>
   </div>`;
-});
+};
 
 const setOrder = (order) => { const o = state.ui.order; o.order = order; o.error = null; o.result = o.result && { ...o.result }; render(); runPreview(); };
 
 // ------------------------------------------------------------------ sharing
-
-export async function loadSharing(signal) {
-  const [settings, sharing] = await Promise.all([api.group(signal), api.groupSharing(signal)]);
-  return { settings, sharing };
-}
 
 const winLabel = { "5h": "5 h", "1d": "Day", "7d": "Week", "1mo": "Month" };
 const windowsCell = (a) => (a.plan === "metered" || !a.windows.length ? html`<span class="muted text-xs">Pay per token</span>`
@@ -331,31 +319,18 @@ const statusCell = (a) => (a.status === "active" ? quiet("Active") : a.status ==
 const amount = (x) => (x.unit === "usd" ? `$${x.amount}/wk` : `${x.amount}%`);
 
 export const sharingView = page(() => {
-  const { settings, sharing } = g(), R = settings.rules, group = groupName();
+  const { settings } = g(), R = settings.rules, group = groupName();
   const locked = (label, v) => html`<div class="cell"><div class="muted text-xs">${label}</div><div class="v">${v}</div></div>`;
   const limits = Array.from({ length: Math.floor((R.highestLimit - 10) / 5) + 1 }, (_, i) => 10 + i * 5);
   const providers = Object.entries(R.providerHighestLimit || {});
-  return html`<div class="page-head"><div><h1>Sharing in ${group}</h1><p>What owners share, the gifts and asks between members, and the bounds your admin set. Owners decide their own accounts in the desktop app.</p></div></div>
-  ${panel({ title: "Group rules", sub: "You set the default limit. Your realm admin sets the bounds below.", body: html`
+  return html`<div class="page-head"><div><h1>Sharing rules</h1><p>How ${group} shares its tokens. An owner's own limit always holds.</p></div></div>
+  ${orderPart()}
+  <div class="mt-4"></div>${panel({ title: "Limits", sub: "You set the first one. The others come from your realm admin.", body: html`
     <div class="row wrap gap-4 mb-4">${field({ id: "def-limit", label: "Default limit for new accounts", hint: html`New accounts in ${group} start with "Don't let others go over ${R.defaultLimit}%". Owners can change theirs.`,
       error: state.ui.limitError, control: html`<select class="select" id="def-limit" data-change="ga-def-limit">${limits.map((v) => html`<option value="${v}" ${v === R.defaultLimit ? "selected" : ""}>${v}%</option>`)}</select>` })}</div>
     <div class="locked">${locked("Highest limit", `${R.highestLimit}%`)}${providers.map(([p, v]) => locked(`Highest for ${KEY_INFO.provider.values.find(([k]) => k === p)?.[1] || p}`, `${v}%`))}${locked("Biggest gift", `${R.biggestGift}%`)}
       ${locked("Leftover margin", `${R.leftoverMargin}%`)}${locked("Ask expiry", `${R.askExpiryDays} days`)}</div>
-    <div class="locked-wide mt-3"><div class="muted text-xs">Options you may use for whose quota is used first</div><div class="chips">${R.sortKeys.map((k) => html`<span class="chip">${k === "owner" ? "Try first (people)" : KEY_INFO[k]?.label || k}</span>`)}</div></div>` })}
-  <div class="mt-4">${panel({ title: "Accounts", sub: "Read-only. Credentials and provider emails are never shown.", flush: true, body: table({ caption: "Accounts", columns: [
-    { label: "Account", render: (a) => html`<div class="row">${avatar(a.owner.name, true)}<div class="cell-main"><span>${a.label}</span><small>${a.provider_name} · ${a.owner.name}</small></div></div>` },
-    { label: "Status", render: statusCell },
-    { label: "Others stop at", render: (a) => (a.limit_pct == null ? html`<span class="muted">on / off</span>` : html`<span class="num">${a.limit_pct}%</span>`) },
-    { label: "Limit windows", render: windowsCell },
-  ], rows: sharing.accounts, empty: emptyState({ title: "No accounts", body: `Nobody in ${group} has connected an account yet.` }) }) })}</div>
-  <div class="grid grid-2 mt-4">
-    ${panel({ title: "Gifts", flush: true, body: sharing.gifts.length ? table({ caption: "Gifts", columns: [
-      { label: "Gift", render: (x) => html`<div class="cell-main"><span>${x.giver} → ${x.receiver}</span><small>${x.account_label} · ${amount(x)} every week</small></div>` },
-      { label: "Status", render: (x) => (x.status === "active" ? quiet("Active") : badge("Paused", "warn")) }], rows: sharing.gifts }) : emptyState({ title: "No gifts", body: "Members give in the desktop app." }) })}
-    ${panel({ title: "Asks", flush: true, body: sharing.asks.length ? table({ caption: "Asks", columns: [
-      { label: "Ask", render: (k) => html`<div class="cell-main"><span>${k.asker} → ${k.owner}</span><small>${k.account_label} · ${amount(k)} for ${{ "1d": "a day", "1w": "a week", until_stopped: "until stopped" }[k.duration] || k.duration}</small></div>` },
-      { label: "Status", render: () => badge("Waiting", "info") }], rows: sharing.asks }) : emptyState({ title: "No open asks", body: "Members ask in the desktop app." }) })}
-  </div>`;
+    <div class="locked-wide mt-3"><div class="muted text-xs">Options you may use for whose quota is used first</div><div class="chips">${R.sortKeys.map((k) => html`<span class="chip">${k === "owner" ? "Try first (people)" : KEY_INFO[k]?.label || k}</span>`)}</div></div>` })}`;
 });
 
 // ------------------------------------------------------------------ audit
@@ -364,9 +339,9 @@ export const loadAudit = async (signal) => ({ settings: await api.group(signal),
 export const auditView = page(() => {
   const group = groupName();
   const what = (e) => (e.link ? `${e.action} · ${e.link.made_by}'s link of ${fmtDate(e.link.created_at)}` : e.action);
-  return html`<div class="page-head"><div><h1>Audit</h1><p>Changes in ${group}: members, invites, rules, gifts and account pauses. Read-only.</p></div></div>
+  return html`<div class="page-head"><div><h1>Activity</h1><p>Every change in ${group}, newest first.</p></div></div>
   ${panel({ flush: true, body: table({ caption: "Audit events", columns: [
-    { label: "When", render: (e) => html`<span class="nowrap text-sm">${fmtDate(e.at)}</span>` },
+    { label: "When", filter: "date", value: (e) => Date.parse(e.at), render: (e) => html`<span class="nowrap text-sm">${fmtDate(e.at)}</span>` },
     { label: "Who", render: (e) => html`<div class="cell-main"><span>${e.actor || "KeyConnect"}</span><small>${e.source}</small></div>` },
     { label: "What", render: (e) => html`<div class="cell-main"><span>${what(e)}</span>${e.subject ? html`<small>${e.subject}</small>` : ""}</div>` },
     { label: "Change", render: (e) => html`<span class="diff">${e.before ? html`<span class="b">${e.before}</span>` : ""}<span class="a">${e.after}</span></span>` },
@@ -376,32 +351,16 @@ export const auditView = page(() => {
 // ------------------------------------------------------------------ actions
 
 const msg = (e, fallback = "That did not work. Try again.") => (e?.status && e.status < 500 && e.message && !/^HTTP/.test(e.message) ? e.message : fallback);
-const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export const actions = {
   ...accountActions,
-  "ga-add": () => { state.ui.add = { step: "email", email: "" }; openOverlay(addDialog); },
-  "ga-lookup": async () => {
-    const a = state.ui.add;
-    a.email = document.getElementById("add-email").value.trim().toLowerCase();
-    if (!EMAIL.test(a.email)) { a.error = "Enter an email like name@company.com"; refreshOverlay(addDialog); return; }
-    a.busy = true; a.error = null; refreshOverlay(addDialog);
-    try {
-      const r = await api.groupLookup(a.email);
-      if (r.kind === "existing") Object.assign(a, { step: "invite", person: r.person });
-      else Object.assign(a, { step: "link", url: (await api.groupAddPerson(a.email)).join_url });
-    } catch (e) { a.error = msg(e); }
-    a.busy = false; refreshOverlay(addDialog);
-    if (a.step === "link") await reloadMembers();
-  },
-  "ga-send-invite": async () => {
-    const a = state.ui.add; a.busy = true; refreshOverlay(addDialog);
-    try { await api.groupInvite(a.email); } catch (e) { a.error = msg(e); a.busy = false; refreshOverlay(addDialog); return; }
-    closeOverlay(); await reloadMembers();
-  },
-  "ga-withdraw": async (el) => {
-    try { await api.groupWithdraw(el.dataset.id); } catch (e) { toast("Could not withdraw the invitation", msg(e), "alert-triangle"); return; }
-    await reloadMembers();
+  "ga-invite": async () => {
+    const l = state.ui.link = {};
+    openOverlay(inviteDialog);
+    try { const r = await api.createLink(linkDays(), 1); l.url = r.url; l.expires = r.link.expires_at; } catch (e) { l.error = msg(e); }
+    if (state.ui.link !== l) return;
+    refreshOverlay(inviteDialog);
+    if (l.url) await reloadMembers();
   },
   "ga-remove": (el) => {
     const m = g().members.members.find((x) => x.user_id === el.dataset.id), group = groupName();
@@ -412,7 +371,7 @@ export const actions = {
     try { await api.groupRemove(el.dataset.id); } catch (e) { closeOverlay(); toast("Could not remove", msg(e), "alert-triangle"); return; }
     closeOverlay(); await reloadMembers();
   },
-  "ga-link-new": () => { const ls = g().links.lifetimes; state.ui.link = { days: ls.includes("7d") ? "7d" : ls.at(-1), uses: 10 }; openOverlay(linkDialog); },
+  "ga-link-new": () => { state.ui.link = { days: linkDays(), uses: 10 }; openOverlay(linkDialog); },
   "ga-link-days": (el) => { state.ui.link.days = el.value; },
   "ga-link-uses": (el) => { state.ui.link.uses = el.value ? Number(el.value) : null; },
   "ga-link-create": async () => {

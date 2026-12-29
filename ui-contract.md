@@ -4,12 +4,11 @@ Single source of truth for how every KeyConnect surface looks: sign-in page, web
 Working on UI: load the project skill `keyconnect-design` (`.pi/skills/keyconnect-design/SKILL.md`). See it live:
 `mockups/admin-surfaces/style.html`.
 
-## Reference surface
-**The sign-in page (`ops/keycloak/theme/keyconnect/`) is the reference.** A new screen should look like the next page after
-it. What makes it work, and what every surface copies:
+## Style
+The look is described in words in the skill ("The style in words"); no page is the reference. In short:
 - **The orange key** (`.brand-mark`, Tabler `key` on `--accent`, `assets/brand/`) heads every sidebar and window.
-- **Quiet neutrals, one amber.** Amber fills only the key, the one main action, the current page, focus and counts that wait
-  for you. Never people, headings, borders or decoration. Red means broken, yellow needs attention, teal only data.
+- **Quiet neutrals, one amber.** Amber fills only the key, the one main action, the current page, focus, counts that wait
+  for you and small underlined text links. Never people, headings, borders or decoration. Red means broken, yellow needs attention, teal only data.
 - **One main action per view**, filled amber. Everything else is a neutral button or plain text.
 - **Big title, one short line, then the content.** Few words, a lot of space, one left edge.
 - **Thin borders and small radii.** Shadows only on what floats (dialog, drawer, notification). No side stripes, no glow.
@@ -48,7 +47,7 @@ Every screen must pass WCAG 2.2 AA (axe) in all three.
 
 ## Component inventory (one component each on promote)
 ### Desktop app
-Source: `mockups/app/js/app.js` + `styles/app.css`.
+Source: `client/ui/js/app.js`.
 `Icon` (Tabler sprite) · `Button` (default, primary, ghost; sm; icon-only needs title) · `Badge` (neutral, ok, warn, danger, accent; icon + text) ·
 `AppHead` (mark or back, title, settings) · `Tabs` (Accounts / Asks with count) · `Section` (small muted heading + action) · `Card` / `Row` (logo, title, sub, trailing value or action) ·
 `SplitBar` (owner/grant/public segments + its own key) · `MyShareBar` (your use of your share; warn ≥75%, danger ≥90%) · `RangeField` (label, live value, hint) ·
@@ -56,7 +55,7 @@ Source: `mockups/app/js/app.js` + `styles/app.css`.
 `OsNotification` (system notification content: who, what, "Yes, give N%" / Open / Later; when less than 5% is left to give it shows "Not enough room left to give" instead of the Yes button).
 
 ### Web frontend
-Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBar` + `quotaKey` (owner/grant/public, "Others stop here" limit marker), `Table`, `Tabs`, `Segmented`, `Field`/`Input`/`Select`/`Toggle`, `Alert`, `EmptyState`/`ErrorState`/`SkeletonPanels`, `KV`, `Copyable`, `PageHead`, `Modal`, `Drawer`, `Steps`, `TimeRange`, `Status`, `PlanBadge`, `Avatar`, `ProviderLogo`; charts `Chart` (uPlot), `Gauge`, `Scatter`, `BarList`.
+Source: `server/web/src/components/ui.js`; plugin islands: `server/web/src/plugin/ui/` (React). Current list: `.pi/skills/keyconnect-design/scripts/components.sh`. `Panel`, `Stat`/`StatPanel`, `QuotaBar` + `quotaKey` (owner/grant/public, "Others stop here" limit marker), `Table`, `Tabs`, `Segmented`, `Field`/`Input`/`Select`/`Toggle`, `Alert`, `EmptyState`/`ErrorState`/`SkeletonPanels`, `KV`, `Copyable`, `PageHead`, `Modal`, `Drawer`, `Steps`, `TimeRange`, `Status`, `PlanBadge`, `Avatar`, `ProviderLogo`; charts `StackedBars`, `Lines`, `Dots` (`plugin/ui/chart.jsx`, Recharts in shadcn/ui look).
 
 ## Invariants
 - Label above every field; never placeholder-as-label (NN/g forms).
@@ -82,7 +81,11 @@ Source: `mockups/web/js/components/ui.js`. `Panel`, `Stat`/`StatPanel`, `QuotaBa
 - **Status columns**: left-aligned, one look: 14px mark, then the text, so the words start together. No filled badge in a
   table. Checked by `tests/e2e/table-align.ts` on every table.
 - Default states are quiet text (a `--ok` dot + "Active"/"Healthy", plain "Member"); badges mark exceptions only (Paused, Issue, Refused, roles above member). Row actions are borderless text, red (`--danger`) when destructive, flush with the column edge.
-- Tables: header `--text-xs` uppercase medium; primary cell medium; row dividers lighter than the card edge. Below 640px every table restacks into label/value rows (row action on the first line, empty and default rows hidden); no horizontal scrolling of data tables.
+- **One table component.** Every table we write is `plugin/ui/data-table.jsx` (TanStack Table in shadcn/ui's Data Table look): `table()` from
+  `components/ui.js` on plain pages, `Table` or `DataTable` in React. Each heading sorts and has a filter; give number, date and list columns
+  `value` and `filter`. Never write `<table>` by hand; a chart drawn as a grid (busiest times) is the only exception. Checked by
+  `tests/release/test_design_system.py`.
+- Tables: header `--text-sm` medium; primary cell medium; row dividers lighter than the card edge. Below 640px every table restacks into label/value rows (row action on the first line, empty and default rows hidden); no horizontal scrolling of data tables.
 - Toolbars: Search first and flexible, selects fixed width, count beside them; on phones the fields pair in a two-column grid.
 - Inputs, selects and toggle-chip off states use `--border-strong` (3:1). In dark, cards and panels sit on `--surface-2` above the page. One radius scale: chips use `--radius-md`.
 - Data pages cap at 1120px, settings pages at 760px, so actions stay near their rows.

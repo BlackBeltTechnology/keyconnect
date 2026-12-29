@@ -7,31 +7,30 @@ import { api } from "./api.js";
 import { S, act, message } from "./ctx.js";
 import { GROUPS, PEOPLE, PROVIDERS, CHECKS, REFUSED, VERSIONS, ROUTER_SETTINGS, REQUESTS, REQUEST_COUNTS, INVITE, INVITE_USES, ME, person, gid, inviteDays, lifetimeOf } from "./store.js";
 import { accountStatus } from "./views.js";
+import { keysPanel } from "./pages.js";
 
-export const A = { add: null, people: { q: "" }, pd: null, menu: null, roleErr: null, req: { q: "", kind: "all" }, pw: null, detail: null };
+export const A = { add: null, pd: null, menu: null, roleErr: null, pw: null, noKeys: null, detail: null };
 
 const head = (title, desc, actions = "") => html`<div class="page-head"><div><h1>${title}</h1><p>${desc}</p></div>${actions}</div>`;
 
 // ---------------------------------------------------------------- People and access: People
 export function peoplePage() {
-  const q = A.people.q.toLowerCase();
-  const rows = PEOPLE.filter((p) => (!q || `${p.name} ${p.email} ${p.home || ""} ${p.askOnly.join(" ")}`.toLowerCase().includes(q)));
+  const roleName = (p) => (p.suspended ? "Suspended" : p.roles.includes("admin") ? "Realm admin" : p.roles.includes("group-admin") ? "Group admin" : "Member");
   const role = (p) => (p.suspended ? badge("Suspended", "danger", "circle-x") : p.roles.includes("admin") ? badge("Realm admin", "accent") : p.roles.includes("group-admin") ? badge("Group admin", "outline") : quiet("Member", false));
-  return html`${head("People", "Everyone in KeyConnect. Add people with a temporary password or an invite link. Open a person to move them to another group, give or take a role, or cut their access in one step.",
+  return html`${head("People", "Everyone in KeyConnect. Open a person to change their group, role or access.",
     html`<div class="row">${button({ label: "Add people", icon: "plus", variant: "primary", action: "addOpen" })}</div>`)}
-  <div class="toolbar-row">${field({ id: "pp-q", label: "Search", control: input({ id: "pp-q", value: A.people.q, placeholder: "name, email or group", attrs: 'data-input="peopleQ"' }) })}<span class="muted text-sm ml-auto">${rows.length} people</span></div>
   ${panel({ flush: true, body: table({ caption: "People", rowMain: true, columns: [
-    { label: "Person", render: (p) => html`<div class="row">${avatar(p.name, true)}<div class="cell-main"><button class="link-name" data-row-main data-action="personOpen" data-id="${p.id}">${p.name}</button><small>${p.email}</small></div></div>` },
-    { label: "Group", render: (p) => html`${p.home || html`<span class="muted">None</span>`}${p.askOnly.length ? html`<div class="muted text-xs">also asks for tokens in ${p.askOnly.join(", ")}</div>` : ""}` },
-    { label: "Role", render: role },
-    { label: "Keys", align: "right", render: (p) => html`<span class="tnum">${p.keys}</span>` },
-    { label: "Accounts", align: "right", render: (p) => html`<span class="tnum">${p.accounts}</span>` },
-  ], rows, empty: emptyState({ icon: "users", title: PEOPLE.length ? "Nobody matches" : "Nobody here yet", body: PEOPLE.length ? "Try another name or group." : "Add people to start." }) }) })}
-  <p class="muted text-sm panel-note">After their first sign-in, names, emails and passwords are their own, in their account settings.</p>`;
+    { label: "Person", render: (p) => html`<div class="row">${avatar(p.name, true)}<div class="cell-main"><button class="link-name" data-row-main data-action="personOpen" data-id="${p.id}">${p.name}</button><small>${p.email}${p.email && !p.emailVerified ? html` <span class="faint" title="They typed this email when signing up. Nobody checked it.">(not confirmed)</span>` : ""}</small></div></div>` },
+    { label: "Group", filter: "choice", value: (p) => [p.home || "None", ...p.askOnly], render: (p) => html`${p.home || html`<span class="muted">None</span>`}${p.askOnly.length ? html`<div class="muted text-xs">also asks for tokens in ${p.askOnly.join(", ")}</div>` : ""}` },
+    { label: "Role", filter: "choice", value: roleName, render: role },
+    { label: "Keys", align: "right", value: (p) => p.keys, render: (p) => html`<span class="tnum">${p.keys}</span>` },
+    { label: "Accounts", align: "right", value: (p) => p.accounts, render: (p) => html`<span class="tnum">${p.accounts}</span>` },
+  ], rows: PEOPLE, empty: emptyState({ icon: "users", title: "Nobody here yet", body: "Add people to start." }) }) })}
+  ${keysPanel()}`;
 }
 
 // Add people: one person with a temporary password, or an invite link for many. Both pick the home group.
-const signInAgain = (url) => html`<div class="mt-3">${alert({ tone: "warn", title: "Sign in again first", body: html`Setting a password needs a sign-in from the last 15 minutes. ${button({ label: "Sign in again", size: "sm", action: "signInAgain", attrs: `data-url="${url}"` })}` })}</div>`;
+const signInAgain = (url) => html`<div class="mt-3">${alert({ tone: "warn", title: "Sign in again first", body: html`This needs a sign-in from the last 15 minutes. ${button({ label: "Sign in again", size: "sm", action: "signInAgain", attrs: `data-url="${url}"` })}` })}</div>`;
 const addDialog = () => {
   const a = A.add, foot = (primary) => html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${primary}`;
   const groupSel = html`<select class="select" id="ad-group" data-change="addField" data-k="group">${GROUPS.map((g) => html`<option value="${g.name}" ${g.name === a.group ? "selected" : ""}>${g.name}</option>`)}</select>`;
@@ -110,7 +109,10 @@ const personDrawer = (id) => () => {
     <h3 class="text-sm">Gifts</h3>${gifts.length ? html`<ul class="plain-list">${gifts.map((g) => html`<li><span>${g.direction === "gives" ? `${p.name} gives ${g.other}` : `${g.other} gives ${p.name}`} ${g.unit === "usd" ? `$${g.amount}` : `${g.amount}%`} of ${g.account}</span></li>`)}</ul>` : html`<p class="muted text-sm">No gifts.</p>`}
     <h3 class="text-sm">Sign-in</h3>${A.pw?.id === id ? html`<p class="text-sm">New temporary password for ${p.name.split(" ")[0]}. Their old password stops working; at the next sign-in they choose their own.</p>
       <div class="copyable copy-wrap mt-2"><code tabindex="0" class="secret">${A.pw.secret}</code>${button({ label: "Copy", size: "sm", action: "addCopy", attrs: `data-copy="${A.pw.secret}"` })}</div><p class="muted text-xs mt-2">Shown once.</p>`
-      : html`<div class="row-between"><span class="muted text-sm">Forgot their password, or never got the first one?</span>${button({ label: "Set a temporary password", size: "sm", action: "pdTempPw", attrs: `data-id="${id}"` })}</div>${A.pwSignIn === id ? signInAgain(A.pwUrl) : ""}`}`,
+      : html`<div class="row-between"><span class="muted text-sm">Forgot their password, or never got the first one?</span>${button({ label: "Set a temporary password", size: "sm", action: "pdTempPw", attrs: `data-id="${id}"` })}</div>`}
+      ${p.roles.includes("admin") ? "" : A.noKeys === id ? html`<p class="text-sm mt-3" role="status">Passkeys removed. ${p.name.split(" ")[0]} is signed out everywhere and signs in with their password.</p>`
+      : html`<div class="row-between mt-3"><span class="muted text-sm">Lost a device with their passkey?</span>${button({ label: "Remove passkeys", size: "sm", action: "pdPasskeys", attrs: `data-id="${id}"` })}</div>`}
+      ${A.pwSignIn === id ? signInAgain(A.pwUrl) : ""}`,
     foot: html`${p.suspended ? button({ label: "Restore access", variant: "primary", action: "pdRestore", attrs: `data-id="${id}"` }) : button({ label: "Suspend", variant: "danger", action: "pdSuspend", attrs: `data-id="${id}"` })}
       ${keys.length ? button({ label: `Revoke all keys (${keys.length})`, action: "personRevoke", attrs: `data-id="${id}"` }) : ""}
       ${activeAccts.length ? button({ label: `Pause all accounts (${activeAccts.length})`, action: "personPause", attrs: `data-id="${id}"` }) : ""}` });
@@ -133,22 +135,15 @@ const n = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
 const v = (k, one, many) => (k === 1 ? one : many);
 
 // ---------------------------------------------------------------- Operations: Requests
-export function requestsPage() {
-  const f = A.req, q = f.q.toLowerCase();
-  const rows = REQUESTS.filter((r) => (f.kind === "all" || r.kind === f.kind) && (!q || `${r.who} ${r.group} ${r.what} ${r.model}`.toLowerCase().includes(q)));
-  return html`${head("Requests", "Requests that moved to another account or were refused, last 7 days. Use it when someone asks why a request failed.")}
-  <p class="summary-line mb-4"><b>${REQUEST_COUNTS.moved}</b> moved to another account · <b>${REQUEST_COUNTS.refused}</b> refused with a retry time · <span class="summary-ok">${icon("circle-check", "icon-sm")}<b>${REQUEST_COUNTS.lost}</b> lost without an answer</span></p>
-  <div class="toolbar-row">
-    ${field({ id: "rq-q", label: "Person or group", control: input({ id: "rq-q", value: f.q, placeholder: "for example Bob", attrs: 'data-input="reqQ"' }) })}
-    ${field({ id: "rq-kind", label: "Show", control: html`<select class="select" id="rq-kind" data-change="reqKind">${[["all", "Moved and refused"], ["refused", "Refused only"], ["moved", "Moved only"]].map(([val, l]) => html`<option value="${val}" ${val === f.kind ? "selected" : ""}>${l}</option>`)}</select>` })}
-    <span class="muted text-sm ml-auto">${rows.length} requests</span>
-  </div>
+/** On the Health page, under the checks. */
+function requestsPanel() {
+  return html`<div class="mt-6"></div><h2 class="set-title">Requests in the last 7 days</h2><p class="summary-line mt-2 mb-4"><b>${REQUEST_COUNTS.moved}</b> moved to another account · <b>${REQUEST_COUNTS.refused}</b> refused with a retry time · <span class="summary-ok">${icon("circle-check", "icon-sm")}<b>${REQUEST_COUNTS.lost}</b> lost without an answer</span></p>
   ${panel({ flush: true, body: table({ caption: "Requests", columns: [
-    { label: "When", render: (r) => html`<span class="nowrap text-sm">${r.t}</span>` },
+    { label: "When", filter: "date", value: (r) => r.at, render: (r) => html`<span class="nowrap text-sm">${r.t}</span>` },
     { label: "Person", render: (r) => html`<div class="cell-main"><span>${r.who}</span><small>${r.group}</small></div>` },
     { label: "What happened", render: (r) => html`<div class="cell-main"><span>${r.what}</span><small>${r.model}${r.account ? ` · ${r.account}` : ""}</small></div>` },
-    { label: "Result", render: (r) => (r.kind === "refused" ? badge("Refused", "warn", "circle-x") : quiet("Moved")) },
-  ], rows, empty: emptyState({ icon: "filter", title: REQUESTS.length ? "No request matches" : "Nothing moved or refused", body: REQUESTS.length ? "Clear the search to see all." : "In the last 7 days every request was served by its first choice." }) }) })}`;
+    { label: "Result", filter: "choice", value: (r) => (r.kind === "refused" ? "Refused" : "Moved"), render: (r) => (r.kind === "refused" ? badge("Refused", "warn", "circle-x") : quiet("Moved")) },
+  ], rows: REQUESTS, empty: emptyState({ icon: "circle-check", title: "Nothing moved or refused", body: "In the last 7 days every request was served by its first choice." }) }) })}`;
 }
 
 // ---------------------------------------------------------------- Operations: Health
@@ -156,7 +151,7 @@ export function healthPage() {
   const list = [...CHECKS].sort((a, b) => a.ok - b.ok);
   const issues = list.filter((c) => !c.ok).length;
   const details = (c) => c.refused ? (REFUSED.length ? table({ caption: "Refused LiteLLM writes", columns: [
-      { label: "When", render: (r) => html`<span class="nowrap text-sm">${r.t}</span>` },
+      { label: "When", filter: "date", value: (r) => r.at, render: (r) => html`<span class="nowrap text-sm">${r.t}</span>` },
       { label: "Admin", render: (r) => r.who },
       { label: "LiteLLM page", render: (r) => r.page },
       { label: "Request", render: (r) => html`<span class="mono-id nowrap">${r.method} ${r.path}</span>` },
@@ -174,7 +169,8 @@ export function healthPage() {
   ${bad.length ? html`<ul class="checks" aria-label="Checks that need attention">${bad.map(item)}</ul>` : ""}
   <details class="checks-ok" ${bad.length ? "" : "open"}><summary>${quiet(`${good.length} checks healthy`)}${icon("chevron-down", "icon-sm check-chev")}</summary>
     <ul class="checks" aria-label="Healthy checks">${good.map(item)}</ul></details>
-  <p class="muted text-sm panel-note">Details show status codes and times only. Error texts stay in the server log under the correlation id.</p>`;
+  <p class="muted text-sm panel-note">Details show status codes and times only. Error texts stay in the server log under the correlation id.</p>
+  ${requestsPanel()}`;
 }
 
 // ---------------------------------------------------------------- actions
@@ -209,7 +205,6 @@ export const adminActions = {
     confirmChange(`Suspend ${p.name}?`, [`${n(d.keys.length, "key")} ${v(d.keys.length, "stops", "stop")} working within a minute`, `${n(d.accounts.length, "account")} ${v(d.accounts.length, "pauses", "pause")} and gifts end`, "web and desktop sessions are signed out", "they can still sign in and see \"Your access is suspended\""], "Suspend", "pdSuspendOk", `data-id="${p.id}"`, true); },
   pdSuspendOk: async (el) => { const id = el.dataset.id; await drawerEdit(id, () => api.suspend(id)); },
   pdRestore: async (el) => { const id = el.dataset.id; await drawerEdit(id, () => api.restore(id)); },
-  peopleQ: (el) => { A.people.q = el.value; render(); },
   addOpen: () => { A.add = { how: "user", name: "", email: "", group: S.grp.sel || GROUPS[0]?.name, ga: false, days: inviteDays().find(([x]) => x === "7")?.[0] || inviteDays().at(-1)?.[0], uses: 10, error: "" }; openOverlay(addDialog); },
   addHow: (el) => { A.add.how = el.value; A.add.error = ""; refreshOverlay(addDialog); },
   addField: (el) => { const k = el.dataset.k; A.add[k] = el.type === "checkbox" ? el.checked : k === "uses" ? (el.value ? Number(el.value) : null) : el.value;
@@ -235,12 +230,18 @@ export const adminActions = {
     a.done = a.how; refreshOverlay(addDialog); render(); },
   addCopy: async (el) => { try { await navigator.clipboard.writeText(el.dataset.copy || ""); toast("Copied."); } catch { toast("Could not copy.", "warn"); } },
   signInAgain: (el) => { window.top.location.href = el.dataset.url; },
-  personOpen: async (el) => { const id = el.dataset.id; A.menu = null; A.roleErr = null; A.pw = null; A.pwSignIn = null; A.pdErr = ""; A.detail = null;
+  personOpen: async (el) => { const id = el.dataset.id; A.menu = null; A.roleErr = null; A.pw = null; A.pwSignIn = null; A.noKeys = null; A.pdErr = ""; A.detail = null;
     openOverlay(personDrawer(id)); await loadDetail(id); refreshOverlay(personDrawer(id)); },
   pdTempPw: async (el) => { const id = el.dataset.id; A.pdErr = "";
     const r = await act(() => api.tempPassword(id), null);
     if (r?.signIn) { A.pwSignIn = id; A.pwUrl = r.signIn; } else if (r?.error) A.pdErr = r.error; else A.pw = { id, secret: r.temporary_password };
     refreshOverlay(personDrawer(id)); document.querySelector("#overlay-root .secret")?.focus(); },
+  pdPasskeys: (el) => { const p = person(el.dataset.id);
+    confirmChange(`Remove ${p.name}'s passkeys?`, ["every passkey and authenticator app of theirs stops working", "they are signed out in every browser and desktop app", "they sign in with their password; if they have none, set a temporary one"], "Remove passkeys", "pdPasskeysOk", `data-id="${p.id}"`, true); },
+  pdPasskeysOk: async (el) => { const id = el.dataset.id; A.pdErr = ""; A.pwSignIn = null;
+    const r = await act(() => api.removePasskeys(id), null);
+    if (r?.signIn) { A.pwSignIn = id; A.pwUrl = r.signIn; } else if (r?.error) A.pdErr = r.error; else A.noKeys = id;
+    refreshOverlay(personDrawer(id)); },
   personRevoke: (el) => { const id = el.dataset.id, cnt = A.detail?.keys.length || 0; openOverlay(() => modal({ title: `Revoke all of ${person(id).name}'s keys?`,
     body: html`<p>All ${cnt} keys stop working at once on every server and can't be restored. ${person(id).name.split(" ")[0]} is notified and can create new keys after signing in again.</p>`,
     foot: html`${button({ label: "Cancel", variant: "ghost", action: "close-overlay" })}${button({ label: `Revoke ${cnt} keys`, variant: "danger", action: "personRevokeOk", attrs: `data-id="${id}"` })}` })); },
@@ -248,6 +249,4 @@ export const adminActions = {
     if (r?.error) return toast(r.error, "warn"); toast(`${r.revoked} keys revoked. ${person(id).name} is notified.`); },
   personPause: async (el) => { const id = el.dataset.id; const r = await act(() => api.pauseAccounts(id), "people"); closeOverlay();
     if (r?.error) return toast(r.error, "warn"); toast(`${r.paused} of ${person(id).name}'s accounts are paused for everyone.`); },
-  reqQ: (el) => { A.req.q = el.value; render(); },
-  reqKind: (el) => { A.req.kind = el.value; render(); },
 };
