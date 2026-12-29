@@ -36,7 +36,13 @@ for _ in $(seq 50); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.1; done
 xsetroot -solid '#3a4a5a' 2> /dev/null || true
 openbox > /dev/null 2>&1 &
 printf 'kc-test' | gnome-keyring-daemon --unlock --components=secrets --daemonize > /dev/null
-printf x | secret-tool store --label=probe kc-probe 1 && secret-tool clear kc-probe 1
+# Until the unlocked daemon owns the name, any call would make D-Bus start a second, locked one.
+for _ in $(seq 50); do
+  dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner string:org.freedesktop.secrets | grep -q "boolean true" && break
+  sleep 0.1
+done
+printf x | secret-tool store --label=probe kc-probe 1 || { echo "FAIL: keyring not unlocked"; exit 1; }
+secret-tool clear kc-probe 1
 gsettings set org.gnome.desktop.interface toolkit-accessibility true 2> /dev/null || true
 mkdir -p ~/Downloads ~/.pki/nssdb
 certutil -d sql:"$HOME/.pki/nssdb" -N --empty-password

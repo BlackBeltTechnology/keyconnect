@@ -35,3 +35,8 @@ sign-in directly. **Open at login** stays off until the person turns it on; the 
 ## D4. Passkey right after sign-up
 Keycloak asks for the password again because the registration flow records no sign-in level. If a realm-only change (flows, no custom
 Java) makes the offer work without asking again, use it; else the offer stays at the next password sign-in. "Not now" always works.
+
+## D5. The panel is where the person looks (issue #4)
+On GNOME the first start opened the panel at the top left. The window was asked for its monitor and size before it was ever shown:
+GTK then knows no monitor and reports a wrong size, and the window manager places the window anew each time it is shown. Now the top right comes from
+the primary monitor and the window's configured size, and the position is set again right after showing.
