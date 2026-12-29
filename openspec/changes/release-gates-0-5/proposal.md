@@ -8,6 +8,8 @@ LiteLLM, has critical advisories with no fixed release.
 
 - A minimum rollback version is declared in `.github/rollback-floor` (0.5.0). The previous-release check skips older
   releases, fails without a declaration, and the release notes say "restore the pre-upgrade backup".
+- Operator docs: the restore, break-glass and Keycloak recovery commands take the compose files from `deploy.sh export`
+  (they failed with "no configuration file provided").
 - The audit gate accepts named advisories of one package version only while no fixed release exists.
 
 ## Discipline Skills

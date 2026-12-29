@@ -134,3 +134,15 @@ def test_user_pages_have_no_em_dashes():
         if not _excluded(p.relative_to(DOCS).as_posix(), patterns) and "\u2014" in p.read_text()
     ]
     assert not bad, f"em-dashes in user docs: {bad}"
+
+
+def test_compose_run_commands_name_the_compose_files():
+    """`docker compose -p <project> run` needs the compose files (deploy.sh keeps none on disk): the move-server drill
+    found the documented restore failing with "no configuration file provided". `$F` comes from `deploy.sh export`."""
+    for page in (ROOT / "docs").rglob("*.md"):
+        if "research" in page.parts:
+            continue
+        for block in re.findall(r"```bash\n(.*?)```", page.read_text(), re.S):
+            runs = re.findall(r"docker compose -p \S+([^\n]*?) run ", block)
+            assert all("$F" in r for r in runs), page
+            assert not runs or "deploy.sh export" in block, page
