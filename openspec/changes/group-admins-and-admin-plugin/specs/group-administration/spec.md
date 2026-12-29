@@ -225,7 +225,7 @@ NOT grant any right.
 
 #### Scenario: New person joins
 - **WHEN** Lea, who has no account, opens a valid link and selects "Create account"
-- **THEN** Keycloak's sign-up page opens in the KeyConnect look, and after she submits it she is in "design" and the web client opens
+- **THEN** Keycloak's sign-up page opens in the KeyConnect look, and after she submits it she is in "design" and the web client opens on the Desktop app page (easy-first-sign-in)
 
 #### Scenario: Link opened while signed out
 - **WHEN** an existing user opens a valid link while signed out and clicks "I already have an account"

@@ -10,14 +10,14 @@ A passkey is the quickest way: no password to type. Your device unlocks it with 
 - **When you create your account.** Right after you sign up, KeyConnect offers "Add a passkey". You do not type your new
   password again. Click **Add a passkey** and confirm on your device, or **Not now** to go on without one.
 - **After signing in with your password.** Until you have a passkey, KeyConnect offers "Add a passkey" right after
-  a sign-in with email and password. Click **Add a passkey** and confirm on your device, or **Not now** to go on (it
-  is offered again next time). Admins who use an authenticator app get no offer here, because Keycloak would ask for
+  a sign-in with email and password. Click **Add a passkey** and confirm on your device, or **Not now** to go on.
+  The offer comes at most once every 30 days. Admins who use an authenticator app get no offer here, because Keycloak would ask for
   their code first; they use **Add a passkey** in the account area.
 - **After signing in with a phone.** If you signed in with the QR code, KeyConnect offers **Add a passkey on this
   computer**. Accept it once, so your next sign-in on this computer needs no phone.
 - **At any time.** In the web client, open the account area at the bottom of the sidebar and click
   **Add a passkey**. If your sign-in is older than 5 minutes, Keycloak asks for it again first. You can add one
-  passkey per device or password manager.
+  passkey per device or password manager. It is named after your browser, system and the time, for example "Chrome on macOS, 30 Dec 2026, 14:05".
 
 ## Sign in with a passkey
 

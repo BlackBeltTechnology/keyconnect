@@ -502,6 +502,16 @@ api_dup_attempts = _spec(
     False,
     "Duplicate provider-account answers in the rolling hour (6th = 429).",
 )
+api_passkey_offered = _spec(
+    "api_passkey_offered",
+    "kc:api:passkeyoffered:{user_id}",
+    KeyType.STRING,
+    30 * 86400,
+    "api (WP-websec)",
+    "api",
+    False,
+    "SET NX EX 30 days when the web sign-in offers a passkey: taken = no offer (lost: one offer too early).",
+)
 api_logout_jti = _spec(
     "api_logout_jti",
     "kc:api:logoutjti:{jti}",

@@ -10,7 +10,14 @@ import { USER } from "./global-setup";
  * calls per person and minute, new API keys per person and hour; redis-kc, test port). */
 export function resetRateLimits(): Promise<void> {
   const script = "for _, k in ipairs(redis.call('KEYS', ARGV[1])) do redis.call('DEL', k) end return 0";
-  const args = ["EVAL", script, "0", "kc:api:rate:*"];
+  return redisEval(script, "kc:api:rate:*");
+}
+
+/** The passkey offer comes once in 30 days per person: "30 days later" for this one. */
+export const passkeyOfferDue = (userId: string) => redisEval("return redis.call('DEL', ARGV[1])", `kc:api:passkeyoffered:${userId}`);
+
+function redisEval(script: string, arg: string): Promise<void> {
+  const args = ["EVAL", script, "0", arg];
   const cmd = `*${args.length}\r\n${args.map((a) => `$${Buffer.byteLength(a)}\r\n${a}\r\n`).join("")}`;
   return new Promise((resolve, reject) => {
     const s = connect(Number(process.env.KC_PORT_REDIS_KC ?? 16379), "127.0.0.1", () => s.write(cmd));
@@ -19,9 +26,12 @@ export function resetRateLimits(): Promise<void> {
   });
 }
 
-/** After a fresh password sign-in in the web client Keycloak offers a passkey ("Add a passkey"): "Not now". */
+/** After a fresh password sign-in Keycloak offers a passkey ("Add a passkey"), once in 30 days per person: "Not now" when
+ * it does, else the sign-in goes on by itself (people such as ana sign in many times). */
 export async function skipPasskeyOffer(page: Page) {
-  await page.locator("#cancelWebAuthnAIA").click();
+  const notNow = page.locator("#cancelWebAuthnAIA");
+  await Promise.race([notNow.waitFor(), page.waitForURL((u) => !u.pathname.startsWith("/auth/"))]);
+  if (await notNow.isVisible()) await notNow.click();
 }
 
 export async function signInAs(page: Page, user: { username: string; password: string } = USER, path = "/metrics") {

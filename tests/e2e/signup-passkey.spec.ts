@@ -3,7 +3,7 @@
 // records level 1) -> signed in, in the group. Then a passkey-only sign-in; "Not now" lands signed in as well.
 // KC_SHOTS=<dir>: a screenshot of every step.
 import { randomBytes } from "node:crypto";
-import type { Browser, Page } from "@playwright/test";
+import { devices, type Browser, type Page } from "@playwright/test";
 import { expect, expectAccessible, resetRateLimits, signInAs, test } from "./fixtures";
 import { admin } from "./keycloak-admin";
 import { membership } from "./membership";
@@ -58,22 +58,30 @@ async function signUp(page: Page, link: string): Promise<string> {
   await page.locator("#kc-register").click();
   await expect(page.locator("#kc-page-title")).toHaveText("Add a passkey"); // not "Sign in" with the password again
   await expect(page.locator("#password")).toHaveCount(0);
+  await expect(page.locator("#logout-sessions")).toHaveCount(0); // a new person has no other devices
   await page.waitForLoadState("load"); // js/webauthn-register.js (module) attaches the button
   await shot(page, "3-add-a-passkey");
   await expectAccessible(page);
   return username;
 }
 
+/** The new person's first page: the desktop app, their next step. */
+async function expectWelcome(page: Page, group: string) {
+  await page.waitForURL((u) => u.pathname === "/download");
+  await expect(page.getByText(`You're in ${group}. Next: get the desktop app.`)).toBeVisible();
+  await expectAccessible(page);
+  await expectInGroup(page, group);
+}
+
 async function expectInGroup(page: Page, group: string) {
-  await page.waitForURL((u) => u.pathname.startsWith("/metrics"));
   await expect(page.locator("main h1")).toBeVisible();
   expect((await (await page.request.get("/api/web/me")).json()).group.name).toBe(group);
 }
 
-async function credentialTypes(username: string): Promise<string[]> {
+async function credentials(username: string): Promise<{ type: string; userLabel?: string }[]> {
   const api = await admin();
   const [user] = await (await api("GET", `/keyconnect/users?exact=true&username=${username}`)).json();
-  return (await (await api("GET", `/keyconnect/users/${user.id}/credentials`)).json()).map((c: { type: string }) => c.type).sort();
+  return (await api("GET", `/keyconnect/users/${user.id}/credentials`)).json();
 }
 
 test("invite link, sign up, add a passkey without the password again, in the group; then sign in with only the passkey", async ({ page, browser }) => {
@@ -85,18 +93,23 @@ test("invite link, sign up, add a passkey without the password again, in the gro
   });
   // no autofill from the virtual authenticator: "Use a passkey" is clicked like a person does
   await page.addInitScript(() => { PublicKeyCredential.isConditionalMediationAvailable = async () => false; });
+  const prompts: string[] = [];
+  page.on("dialog", (d) => { prompts.push(d.message()); void d.dismiss(); });
   const username = await signUp(page, link);
   await page.getByRole("button", { name: "Add a passkey" }).click();
-  await expectInGroup(page, group);
+  await expectWelcome(page, group);
+  expect(prompts).toEqual([]);
   await shot(page, "4-signed-in");
-  expect(await credentialTypes(username)).toEqual(["password", "webauthn-passwordless"]);
+  const passkey = (await credentials(username)).find((c) => c.type === "webauthn-passwordless");
+  expect(passkey?.userLabel).toMatch(/^Chrome on (macOS|Linux|Windows), \d+ \w+ \d{4}, \d\d:\d\d$/);
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/auth\/realms\//);
   await page.waitForLoadState("load");
   await shot(page, "5-sign-in");
   await page.getByRole("button", { name: "Use a passkey" }).click();
-  await expectInGroup(page, group); // no password, no second offer
+  await page.waitForURL((u) => u.pathname === "/metrics"); // no password, no second offer
+  await expectInGroup(page, group);
   await shot(page, "6-signed-in-with-passkey");
 });
 
@@ -104,7 +117,14 @@ test("invite link, sign up, Not now: signed in, in the group", async ({ page, br
   const { group, link } = await invite(browser);
   const username = await signUp(page, link);
   await page.getByRole("button", { name: "Not now" }).click();
-  await expectInGroup(page, group);
+  await expectWelcome(page, group);
   await shot(page, "7-not-now-signed-in");
-  expect(await credentialTypes(username)).toEqual(["password"]);
+  expect((await credentials(username)).map((c) => c.type)).toEqual(["password"]);
+  // the same page on a phone: no installer there, so the line names a computer
+  const phone = await (await browser.newContext({ ...devices["iPhone 13"], defaultBrowserType: undefined, storageState: await page.context().storageState() })).newPage();
+  await phone.goto("/download?welcome");
+  await expect(phone.getByText(`You're in ${group}. Next: open this page on your computer to get the desktop app.`)).toBeVisible();
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await shot(phone, "8-phone");
+  await phone.context().close();
 });

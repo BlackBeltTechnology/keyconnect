@@ -21,6 +21,23 @@ The Desktop app page SHALL show three numbered steps for the selected system: Do
 - **WHEN** a user on macOS opens the page
 - **THEN** it shows "1. Download", "2. Install" and "3. Open and sign in", and one amber button, "Download for macOS"
 
+### Requirement: A new person lands on the Desktop app page
+Someone who signs up through an invite link SHALL land on the Desktop app page with one line: their group and the next step. On a
+device without an installer the line SHALL tell them to open the page on their computer. Someone who already has an account SHALL land
+on Usage as before.
+
+#### Scenario: Signed up through a link
+- **WHEN** Lea signs up through an invite link to "design" on her laptop
+- **THEN** the Desktop app page shows "You're in design. Next: get the desktop app."
+
+#### Scenario: Signed up on a phone
+- **WHEN** Lea does the same on her phone
+- **THEN** the line reads "You're in design. Next: open this page on your computer to get the desktop app."
+
+#### Scenario: Existing person
+- **WHEN** a person with an account and a group joins through a link
+- **THEN** Usage opens
+
 ## MODIFIED Requirements
 
 ### Requirement: Desktop app download page

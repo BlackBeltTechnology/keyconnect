@@ -224,6 +224,17 @@ test("the offered installer fits the processor; a server with only ARM files sti
   expect(pickInstaller(all, null, null)).toBeUndefined();
 });
 
+test("just signed up through an invite link: one welcome line with the next step, only then; on a phone it names a computer", async () => {
+  ua("Mozilla/5.0 (X11; Linux x86_64)");
+  await open("/download?welcome");
+  expect(byText(".alert", /You're in platform\./)?.textContent).toContain("Next: get the desktop app.");
+  await open("/download");
+  expect(text()).not.toContain("You're in platform");
+  ua("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)");
+  await open("/download?welcome");
+  expect(byText(".alert", /You're in platform\./)?.textContent).toContain("Next: open this page on your computer to get the desktop app.");
+});
+
 test("E4012 unsupported OS: no OS selected, note above the table, all 10 installers", async () => {
   ua("Mozilla/5.0 (Linux; Android 14; Pixel 8)");
   await open("/download");

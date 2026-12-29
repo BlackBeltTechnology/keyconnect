@@ -1,6 +1,7 @@
 <#-- Register a security key (required action webauthn-register) or a passkey (webauthn-register-passwordless: the
      realm's passwordless policy requires a discoverable key, so residentKey "required" marks it; offered after a fresh
-     web sign-in as an application-initiated action, "Not now" cancels it). Keycloak's inline script lives in
+     web sign-in as an application-initiated action, "Not now" cancels it; no "Sign out from other devices", which means
+     nothing to someone who just signed up, and js names it "<browser> on <system>, <date>"). Keycloak's inline script lives in
      js/webauthn-register.js (inputs as data-* on the button); the hidden ids are what js/webauthnRegister.js fills. -->
 <#import "template.ftl" as layout>
 <#assign passkey = (residentKey!'') == "required">
@@ -17,7 +18,7 @@
         <input type="hidden" id="transports" name="transports">
         <input type="hidden" id="authenticatorAttachment" name="authenticatorAttachment">
         <input type="hidden" id="error" name="error">
-        <@layout.logoutOtherSessions/>
+        <#if !passkey><@layout.logoutOtherSessions/></#if>
       </form>
       <button type="button" class="btn btn-primary lg-submit" id="registerWebAuthn"
               data-challenge="${challenge}" data-userid="${userid}" data-username="${username}"
@@ -25,8 +26,8 @@
               data-rp-id="${rpId}" data-attestation="${attestationConveyancePreference}" data-attachment="${authenticatorAttachment}"
               data-require-resident-key="${requireResidentKey}" data-resident-key="${residentKey}"
               data-user-verification="${userVerificationRequirement}" data-create-timeout="${createTimeout?c}"
-              data-exclude-credential-ids="${excludeCredentialIds}" data-init-label="<#if passkey>${msg("keyconnectPasskeyLabel")}<#else>${msg("webauthn-registration-init-label")}</#if>"
-              data-init-label-prompt="${msg("webauthn-registration-init-label-prompt")}" data-errmsg="${msg("webauthn-unsupported-browser-text")}"><@layout.icon "key"/><span><#if passkey>${msg("keyconnectPasskeyRegister")}<#else>${msg("doRegisterSecurityKey")}</#if></span></button>
+              data-exclude-credential-ids="${excludeCredentialIds}" <#if passkey>data-auto-label<#else>data-init-label="${msg("webauthn-registration-init-label")}"
+              data-init-label-prompt="${msg("webauthn-registration-init-label-prompt")}"</#if> data-errmsg="${msg("webauthn-unsupported-browser-text")}"><@layout.icon "key"/><span><#if passkey>${msg("keyconnectPasskeyRegister")}<#else>${msg("doRegisterSecurityKey")}</#if></span></button>
       <#if !isSetRetry?has_content && isAppInitiatedAction?has_content>
       <form id="kc-webauthn-settings-form" action="${url.loginAction}" method="post">
         <button type="submit" class="btn btn-ghost lg-submit" id="cancelWebAuthnAIA" name="cancel-aia" value="true"><#if passkey>${msg("keyconnectPasskeyNotNow")}<#else>${msg("doCancel")}</#if></button>

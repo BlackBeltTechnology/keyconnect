@@ -64,6 +64,10 @@ export const load = async () => {
   return { downloads, access, arch };
 };
 
+/** `/download?welcome`: a new person who just joined through an invite link (join.js). */
+const welcome = (group) => (group && new URLSearchParams(location.search).has("welcome")
+  ? alert({ tone: "ok", body: `You're in ${group}. Next: ${detectOS() ? "get the desktop app." : "open this page on your computer to get the desktop app."}` }) : "");
+
 const dl = (i, opts = {}) => html`<a class="${["btn", opts.variant && `btn-${opts.variant}`, opts.size && `btn-${opts.size}`, opts.cls].filter(Boolean).join(" ")}" href="${i.url}" download="${i.file_name}">${icon("download", opts.size === "sm" ? "icon-sm" : "")}<span>${opts.label || "Download"}</span></a>`;
 
 const step = (n, title, body) => html`<li class="stack gap-2"><h3 class="label">${n}. ${title}</h3>${body}</li>`;
@@ -85,7 +89,7 @@ export const view = ({ page }) => {
     : os ? "Automatic, from this server" : "macOS, Windows and AppImage: Automatic, from this server. .deb: Download new versions from this page.";
   const openInApp = button({ label: "Open in app", icon: "external-link", href: `keyconnect://open?server=${server}` });
   return html`${h}
-  <div class="stack-lg">${asksNote(me.open_asks)}<div class="grid grid-2">
+  <div class="stack-lg">${welcome(me.group?.name)}${asksNote(me.open_asks)}<div class="grid grid-2">
     ${panel({ title: "Get the desktop app", sub: `Version ${d.version}`, icon: "download", body: html`<div class="stack-lg">
       ${segmented(Object.entries(OS).map(([id, x]) => ({ id, label: x.name })), os, "dl-os", "Operating system")}
       ${main ? html`<ol class="stack-lg path">

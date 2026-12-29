@@ -207,6 +207,15 @@ PASSKEY_ACTION = "webauthn-register-passwordless"
 PASSKEY_OFFER_WINDOW_S = 60
 
 
+async def _passkey_offer_due(rt: runtime.Runtime, user_id: str) -> bool:
+    """At most one offer per person in 30 days, in any browser; the redis-kc key expires by itself."""
+    key, ttl = keys.api_passkey_offered(user_id=user_id), keys.SPECS["api_passkey_offered"].ttl_s
+    try:
+        return bool(await rt.redis.set(key, "1", nx=True, ex=ttl))
+    except RedisError:
+        raise unavailable() from None
+
+
 @router.get("/api/web/auth/passkey", response_class=RedirectResponse)
 async def add_passkey(request: Request, return_to: str = "/metrics") -> RedirectResponse:
     """302 to Keycloak's passkey registration (the web client's "Add a passkey"), then signed in to `return_to`."""
@@ -256,6 +265,7 @@ async def callback(request: Request, state: str, code: str | None = None, error:
         # Keycloak asks for level 2 first when the user has an authenticator app (a code) or a passkey (once more, also
         # right after a passkey sign-in; `skip_if_exists` is looked at later): no offer then
         and not await second_check.has_second_check(rt, str(claims["sub"]))
+        and await _passkey_offer_due(rt, str(claims["sub"]))  # last: it marks the offer as made
     ):
         return await start_login(
             request,

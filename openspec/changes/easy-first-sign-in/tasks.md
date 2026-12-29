@@ -9,5 +9,7 @@
 - [ ] 2.4 The real macOS app from a DMG with the address in its name finds the server. (Done: the lookup itself on macOS, with a real
   disk image and a quarantine record, `tests/origin.rs`. Open: the built app started from such a DMG.)
 - [x] 3.1 Passkey offer after sign-up (D4). Verify: L3 on a real Keycloak with a virtual authenticator.
+- [x] 3.2 Passkey page without the name prompt and "Sign out from other devices"; offer at most once in 30 days. Verify: L1, L3.
+- [x] 3.3 A new person lands on the Desktop app page (D6). Verify: L1 web, L3 incl. phone.
 - [x] 4.1 Docs: members, checksums, first sign-in. Verify: docs gates.
 - [ ] 5.1 Whole path by an agent on a fresh stack: register, download, install, sign in, passkey, pi package. Verify: report without open findings.

@@ -94,7 +94,7 @@ test("Invite person: open the link, create an account, in the group; the link is
   await page.goto(link);
   await page.getByRole("button", { name: "Create account" }).click();
   await fillSignUp(page, `newbie-${Date.now()}@example.com`, `newbie-${Date.now()}`, "Nora");
-  await page.waitForURL((u) => u.pathname.startsWith("/metrics"), { timeout: 30_000 });
+  await page.waitForURL((u) => u.pathname === "/download", { timeout: 30_000 }); // next step: the desktop app
   const me = await (await page.request.get("/api/web/me")).json();
   expect(me.group.name).toBe(group);
 

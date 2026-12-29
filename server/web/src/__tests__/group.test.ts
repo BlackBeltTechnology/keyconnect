@@ -226,13 +226,16 @@ test("back from signing up, a new person is in the group without another questio
   sessionStorage.setItem("kc-join-new", "1");
   let mock = await open(`/join/${TOKEN}`, { join: fresh });
   expect(mock.state.calls).toContain(`POST /api/web/invite-links/${TOKEN}/accept`);
-  expect(go).toHaveBeenCalledWith("/metrics");
+  expect(go).toHaveBeenCalledWith("/download?welcome"); // easy-first-sign-in: next step is the desktop app
   expect(sessionStorage.getItem("kc-join-new")).toBeNull();
   mock = await open(`/join/${TOKEN}`, { join: fresh }); // a link somebody sent: joining needs the button
   expect(mock.state.calls).not.toContain(`POST /api/web/invite-links/${TOKEN}/accept`);
   sessionStorage.setItem("kc-join-new", "1");
   mock = await open(`/join/${TOKEN}`, { join: JOIN }); // signed in to an account that has a group: asked first
   expect(mock.state.calls).not.toContain(`POST /api/web/invite-links/${TOKEN}/accept`);
+  go.mockClear();
+  await click(byText("button", "Join design"));
+  expect(go).toHaveBeenCalledWith("/metrics"); // not a new person
 });
 
 test("join page: every invalid link shows one message", async () => {
