@@ -1,7 +1,7 @@
 // KeyConnect web client: history router, app state, shell, event delegation (ported from mockups/web/js/app.js).
 // Every page needs a session: GET /api/web/me first; a 401 sends the browser to Keycloak (client.signIn).
 import { html, toString } from "./lib/html.js";
-import { mountCharts, destroyCharts, keepCharts } from "./lib/charts.js";
+import { mountCharts, resizeCharts, destroyCharts, keepCharts } from "./lib/charts.js";
 import { applyStyles } from "./lib/dom.js";
 import { morphChildren } from "./lib/morph.js";
 import { icon, button, avatar, errorState, modal, table, emptyState, alert } from "./components/ui.js";
@@ -364,7 +364,7 @@ document.addEventListener("change", (e) => {
   if (fn) fn(el, e);
 });
 window.addEventListener("popstate", () => { if (path() === loaded) return; state.nav = "closed"; state.overlay = null; start(); }); // same path: in-page #anchor
-let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(render, 200); });
+let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(resizeCharts, 200); }); // no render: a phone's keyboard resizes too
 
 /** Boot: loads the current page. Returns when the first load settles (tests await it). */
 export const boot = () => start();

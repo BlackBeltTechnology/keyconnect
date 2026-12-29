@@ -65,7 +65,7 @@ const needed = (p) => p.fields.filter((f) => p.fields.length <= 4 || f.required 
 
 function FormField({ field: f, value, onChange }) {
   const id = `sp-${f.name}`, shared = { id, label: f.label, optional: !f.required && f.name !== "api_key" };
-  if (f.options) return <Field {...shared}><Select id={id} value={value || null} options={f.options.map((o) => [o, o])} onChange={onChange} /></Field>;
+  if (f.options) return <Field {...shared}><Select id={id} label={f.label} value={value || null} options={f.options.map((o) => [o, o])} onChange={onChange} /></Field>;
   if (f.kind === "json") return <Field {...shared} hint="Stored encrypted, never shown again."><textarea id={id} rows={4} value={value} onChange={(e) => onChange(e.target.value)} className="tw:rounded-md tw:border tw:border-solid tw:border-input tw:bg-surface tw:p-3 tw:text-sm tw:text-foreground tw:focus-visible:outline-2 tw:focus-visible:outline-ring" /></Field>;
   return <Field {...shared} type={f.kind === "secret" ? "password" : "text"} hint={f.name === "api_key" ? "Stored encrypted, never shown again." : undefined} placeholder={f.kind === "secret" ? undefined : example(f.hint)} value={value} onChange={(e) => onChange(e.target.value)} />;
 }
@@ -115,7 +115,7 @@ export function AddShared() {
         {more.length > 0 && <Collapsible.Root><Collapsible.Trigger render={<Button size="sm" variant="ghost" icon="chevron-down" className="tw:-ml-2" />}>More fields</Collapsible.Trigger>
           <Collapsible.Panel className="tw:flex tw:flex-col tw:gap-4 tw:pt-3">{more.map((f) => <FormField key={f.name} field={f} value={form[f.name] || ""} onChange={set(f.name)} />)}</Collapsible.Panel></Collapsible.Root>}
         {p.needs_weekly_budget && <Field id="sp-budget" label="Weekly budget in dollars" inputMode="decimal" value={form.budget ?? "200"} onChange={(e) => set("budget")(e.target.value)} />}
-        <Field id="sp-cap" label="Each group may use" hint="Change it per group later."><Select id="sp-cap" value={form.cap || "even"} onChange={set("cap")} options={[["even", share], ["half", "Up to half each"], ["none", "No cap"]]} /></Field>
+        <Field id="sp-cap" label="Each group may use" hint="Change it per group later."><Select id="sp-cap" label="Each group may use" value={form.cap || "even"} onChange={set("cap")} options={[["even", share], ["half", "Up to half each"], ["none", "No cap"]]} /></Field>
         {p.terms && <Alert title={`Check ${p.name}'s terms first`}>{p.name} may block a personal plan that a whole company uses.</Alert>}
       </form>
     </Dialog>

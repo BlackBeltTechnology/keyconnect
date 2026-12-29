@@ -29,7 +29,7 @@ const COLUMNS = [
 
 const Filter = ({ id, label, options }) => (
   <div className="tw:flex tw:w-52 tw:min-w-0 tw:flex-col tw:gap-1 tw:max-sm:w-auto tw:max-sm:last:col-span-2"><label id={`f-${id}-label`} htmlFor={`f-${id}`} className="tw:text-sm tw:font-medium">{label}</label>
-    <Select id={`f-${id}`} value={S.pool[id]} options={options} onChange={(v) => { S.pool[id] = v; bump(); }} /></div>
+    <Select id={`f-${id}`} label={label} value={S.pool[id]} options={options} onChange={(v) => { S.pool[id] = v; bump(); }} /></div>
 );
 
 function Provider({ id, rows }) {
