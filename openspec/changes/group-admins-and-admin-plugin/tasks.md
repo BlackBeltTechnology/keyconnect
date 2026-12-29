@@ -115,7 +115,7 @@ Every UI change also gets an `admin-mock.spec.ts` (mock) or stack L3 test first 
 - [x] 8.20 Design system (D31): `ui-contract.md`, skill `keyconnect-design`, live style guide `style.html`, `system.css`,
   provider logos, guard test, scorer `score-admin.cjs` for all 12 admin pages and 9 states. Score 57.6% on the shared
   provider states before, 100% on everything after, axe 0.
-- [ ] 8.22 Sign-in through the desktop app (D32): `keyconnect://signin` link with confirmation, state polling, the shared
+- [ ] 8.22 Sign-in through the desktop app (D32): `keyconnect://signin` link with confirmation (`server` = `settings.origin`), state polling, the shared
   dialog in plugin and web client, paste as fallback. Mocked (`signInDialog`). Verify: L1 api and desktop, L2 "link from
   someone else", L3 plugin-built, security-hardening review.
 - [ ] 8.21 Bring D31 to the product after approval, with 8.19: `system.css`, `providers.svg` and `providerMark`, short texts,

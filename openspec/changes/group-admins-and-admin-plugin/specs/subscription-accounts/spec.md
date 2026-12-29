@@ -132,9 +132,17 @@ and the page continues by itself. "Paste the address instead" SHALL stay availab
 - **THEN** the provider's sign-in opens in a new tab, and after she pastes the address she ends up on the account is connected for "platform"
 
 ### Requirement: A sign-in link is safe to open
-The link SHALL carry only the server address and a single-use sign-in id valid for 10 minutes, never a token or code. The
+The link SHALL carry only the server's configured public address and a single-use sign-in id valid for 10 minutes, never a token or code. The
 app SHALL show the provider, server and target and start only after the user confirms. It SHALL refuse an unknown server,
 and the server SHALL refuse a sign-in that another person started.
+
+#### Scenario: Address from the configuration
+- **WHEN** `KEYCONNECT_PUBLIC_URL` is `https://kc.example.com` and the page is requested with another Host header
+- **THEN** the link names `https://kc.example.com`
+
+#### Scenario: Link to another server
+- **WHEN** the app is signed in to one server and the link names another
+- **THEN** the app asks to switch first and posts no callback to the other server before that
 
 #### Scenario: Link from someone else
 - **WHEN** Eve sends Ben a sign-in link that Eve started and Ben opens it in his app
