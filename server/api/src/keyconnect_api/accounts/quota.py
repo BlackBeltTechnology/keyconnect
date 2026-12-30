@@ -42,6 +42,7 @@ POLL_EVERY_S = 15 * 60
 POLL_JITTER_S = 5 * 60
 MAX_RETRY_AFTER_S = 6 * 3600  # a larger Retry-After is capped: usage would stay unknown too long
 MONTH_S = 30 * 86400
+MAX_WINDOW_S = 366 * 86400
 _UNIT_S = {"m": 60, "h": 3600, "d": 86400, "mo": MONTH_S}
 
 
@@ -74,6 +75,10 @@ def length_s(window: str) -> int:
     return int(m.group(1)) * _UNIT_S[m.group(2)] if m else 0
 
 
+def _window_name(secs: int) -> str | None:
+    return next((f"{secs // u}{k}" for k, u in (("d", 86400), ("h", 3600), ("m", 60)) if secs % u == 0), None)
+
+
 def _anthropic(b: dict[str, Any]) -> list[WindowReading]:
     out = []
     for field, name in (("five_hour", "5h"), ("seven_day", "7d")):
@@ -101,7 +106,7 @@ def _wham(b: dict[str, Any], now_ms: int) -> list[WindowReading]:
         if used is None or not length or reset is None:
             continue
         secs = int(length)
-        name = next((f"{secs // u}{k}" for k, u in (("d", 86400), ("h", 3600), ("m", 60)) if secs % u == 0), None)
+        name = _window_name(secs)
         if name:
             out.append(WindowReading(name, _pct(used), reset, secs))
     return out
@@ -116,6 +121,108 @@ def _copilot(b: dict[str, Any]) -> list[WindowReading]:
     return [] if left is None else [WindowReading("1mo", _pct(max(0.0, 100 - left)), reset, MONTH_S)]
 
 
+# ---------------------------------------------------------------- Z.ai, Kimi, Gemini (D1): no quota headers
+class _Rows:
+    """Windows of one answer: a window told twice counts with the higher use. `unreadable`: a row could not be read."""
+
+    def __init__(self, now_ms: int):
+        self.now_ms, self.unreadable = now_ms, False
+        self.windows: dict[str, WindowReading] = {}
+
+    def add(self, name: str | None, used: float | None, reset_ms: int | None) -> None:
+        length = length_s(name or "")
+        if not name or used is None or not 0 < length <= MAX_WINDOW_S:
+            self.unreadable = True
+            return
+        if reset_ms is None or not self.now_ms < reset_ms <= self.now_ms + 2 * length * 1000:
+            # not sent (or no time this window can end at): a full window from now
+            reset_ms = self.now_ms + length * 1000
+        old = self.windows.get(name)
+        if old is None or used > old.used_pct:
+            self.windows[name] = WindowReading(name, _pct(used), reset_ms, length)
+
+
+def _list(rows: _Rows, v: Any) -> list[dict[str, Any]]:
+    """The objects of a list; anything else is unreadable (missing is not)."""
+    items = v if isinstance(v, list) else []
+    good = [i for i in items if isinstance(i, dict)]
+    rows.unreadable |= len(good) != len(items) or not isinstance(v, list | None)
+    return good
+
+
+def _zai(b: dict[str, Any], rows: _Rows) -> None:
+    data = b.get("data")
+    if b.get("success") is not True or not isinstance(data, dict):
+        return
+    for limit in _list(rows, data.get("limits")):
+        if limit.get("type") == "TIME_LIMIT":  # tool calls: they don't limit chat
+            continue
+        n = _num(limit.get("number"))
+        unit = _num(limit.get("unit")) if limit.get("type") == "TOKENS_LIMIT" and n else None
+        name = f"{int(n or 0)}h" if unit == 3 else f"{int(n or 0) * 7}d" if unit == 6 else None
+        reset = _num(limit.get("nextResetTime"))
+        rows.add(name, _num(limit.get("percentage")), int(reset) if reset else None)
+
+
+_KIMI_UNIT_S = {"SECOND": 1, "MINUTE": 60, "HOUR": 3600, "DAY": 86400, "WEEK": 7 * 86400, "MONTH": MONTH_S}
+_KIMI_RATIOS = {"limit_5h": "5h", "limit_week": "7d", "limit_month_total": "1mo"}
+
+
+def _kimi_used(detail: dict[str, Any]) -> float | None:
+    """Percent used of a counter; a bare limit means nothing used."""
+    limit = _num(detail.get("limit"))
+    if not limit:
+        return None
+    if detail.get("used") is not None:
+        used = _num(detail["used"])
+    elif detail.get("remaining") is not None:
+        left = _num(detail["remaining"])
+        used = None if left is None else max(0.0, limit - left)
+    else:
+        used = 0.0
+    return None if used is None else used / limit * 100
+
+
+def _kimi(b: dict[str, Any], rows: _Rows) -> None:
+    for item in _list(rows, b.get("limits")):
+        w, detail = item.get("window"), item.get("detail")
+        if not isinstance(w, dict) or not isinstance(detail, dict):
+            rows.unreadable = True
+            continue
+        unit = str(w.get("timeUnit")).removeprefix("TIME_UNIT_")
+        secs = int((_num(w.get("duration")) or 0) * _KIMI_UNIT_S.get(unit, 0))
+        name = "1mo" if secs == MONTH_S else _window_name(secs) if secs else None
+        rows.add(name, _kimi_used(detail), _iso_ms(detail.get("resetTime")))
+    week, ratios = b.get("usage"), b.get("usages")
+    if isinstance(week, dict):
+        rows.add("7d", _kimi_used(week), _iso_ms(week.get("resetTime")))
+    if isinstance(ratios, dict):
+        for key, row in ratios.items():
+            if not key.startswith("limit_"):
+                continue
+            r = row if isinstance(row, dict) else {}
+            ratio = _num(r.get("used_ratio"))
+            rows.add(_KIMI_RATIOS.get(key), None if ratio is None else ratio * 100, _iso_ms(r.get("reset_time")))
+    rows.unreadable |= not isinstance(week, dict | None) or not isinstance(ratios, dict | None)
+
+
+def _gemini(b: dict[str, Any], rows: _Rows) -> None:
+    for bucket in _list(rows, b.get("buckets")):  # one per model: the fullest counts
+        left = _num(bucket.get("remainingFraction"))
+        rows.add("1d", None if left is None else max(0.0, 1 - left) * 100, _iso_ms(bucket.get("resetTime")))
+
+
+_BY_READING = {"zai": _zai, "kimi": _kimi, "gemini": _gemini}
+
+
+def read_all(fmt: str, body: Any, now_ms: int) -> tuple[list[WindowReading], bool]:
+    """(the windows read, True when the answer has no row it can't read: a window it doesn't list is gone, D1c)."""
+    rows = _Rows(now_ms)
+    if isinstance(body, dict):
+        _BY_READING[fmt](body, rows)
+    return list(rows.windows.values()), bool(rows.windows) and not rows.unreadable
+
+
 def parse_usage(fmt: str | None, body: Any, now_ms: int) -> list[WindowReading]:
     if not isinstance(body, dict):
         return []
@@ -125,7 +232,29 @@ def parse_usage(fmt: str | None, body: Any, now_ms: int) -> list[WindowReading]:
         return _wham(body, now_ms)
     if fmt == "copilot":
         return _copilot(body)
-    return []
+    return read_all(fmt, body, now_ms)[0] if fmt in _BY_READING else []
+
+
+async def read_usage(deps: Deps, d: definitions.Definition, credential: str) -> dict[str, Any] | None:
+    """The raw answer of the definition's usage endpoint, an error answer too (`no_plan` reads it); None when there is
+    no endpoint or no answer. Never logs the answer."""
+    if not d.quota.usage_url:
+        return None
+    try:
+        return (await deps.provider.usage_answer(d, credential))[1]
+    except oauth.ProviderError as e:
+        log.warning("usage read of %s failed: %s", d.id, e)
+        return None
+
+
+def no_plan(d: definitions.Definition, body: dict[str, Any] | None) -> bool:
+    """The usage answer says this key has no coding plan (Z.ai: code 500 in the body, naming it)."""
+    return (
+        d.quota.usage_format == "zai"
+        and body is not None
+        and str(body.get("code")) == "500"
+        and "coding plan" in str(body.get("msg") or "").lower()
+    )
 
 
 def stale(window: str, observed_s: float, now_s: float) -> bool:

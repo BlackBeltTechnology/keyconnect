@@ -1,6 +1,6 @@
 {
   "id": "kimi",
-  "version": 3,
+  "version": 4,
   "name": "Kimi",
   "family": "moonshot",
   "login": "device",
@@ -22,7 +22,12 @@
     "litellmModel": "openai/*",
     "apiBase": "https://api.kimi.com/coding/v1"
   },
+  "quota": {
+    "usageUrl": "https://api.kimi.com/coding/v1/usages",
+    "usageFormat": "kimi"
+  },
   "unverified": [
-    "identity.path"
+    "identity.path",
+    "quota.usageFormat"
   ]
 }

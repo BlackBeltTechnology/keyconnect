@@ -236,7 +236,7 @@ async def test_7_101_poll_is_not_use(deps, fake_oauth, clock):
 async def test_provider_without_usage_endpoint_not_polled(deps, clock):
     from keyconnect_api.accounts import logins
 
-    a = await logins.connect_api_key(deps, "ben", "g-platform", "zai_glm", {"api_key": "zai-key-123"}, None, None)
+    a = await logins.connect_api_key(deps, "ben", "g-platform", "deepseek", {"api_key": "sk-ds-123"}, 50, None)
     async with deps.sessions() as s, s.begin():
         (await s.get(Account, a.id)).sharing_enabled = True
     assert await quota.poll_due(deps) == []

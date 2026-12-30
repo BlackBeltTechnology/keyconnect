@@ -109,11 +109,21 @@ class Deployment(_M):
     model_info: dict[str, bool] = {}
 
 
+class UsageProject(_M):
+    """Gemini: the account's Code Assist project, asked with the same token (POST `body`) before each reading. The
+    usage endpoint is then a POST of `{project}`; an account without a project has no reading."""
+
+    url: str = Field(pattern=r"^https://")
+    body: dict[str, Any] = {}
+
+
 class Quota(_M):
     headers: Literal["anthropic_unified", "codex", "none"] = "none"
     usage_url: str | None = Field(default=None, pattern=r"^https://")
     usage_headers: dict[str, str] = {}
-    usage_format: Literal["anthropic", "wham", "copilot"] | None = None  # body shape of `usage_url`
+    usage_auth: Literal["bearer", "key"] = "bearer"  # `Authorization: Bearer <credential>`, or the bare credential
+    usage_project: UsageProject | None = None
+    usage_format: Literal["anthropic", "wham", "copilot", "zai", "kimi", "gemini"] | None = None  # body of `usage_url`
 
 
 class Models(_M):

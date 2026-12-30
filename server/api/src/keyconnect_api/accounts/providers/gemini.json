@@ -1,6 +1,6 @@
 {
   "id": "gemini",
-  "version": 2,
+  "version": 3,
   "name": "Gemini",
   "family": "google",
   "login": "browser",
@@ -37,6 +37,20 @@
     "customLlmProvider": "kc_gemini_code_assist",
     "apiBase": "https://cloudcode-pa.googleapis.com"
   },
+  "quota": {
+    "usageUrl": "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota",
+    "usageProject": {
+      "url": "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+      "body": {
+        "metadata": {
+          "ideType": "IDE_UNSPECIFIED",
+          "platform": "PLATFORM_UNSPECIFIED",
+          "pluginType": "GEMINI"
+        }
+      }
+    },
+    "usageFormat": "gemini"
+  },
   "plans": {
     "detect": {
       "source": "url",
@@ -72,6 +86,7 @@
   "unverified": [
     "loopback.port",
     "deployment (needs the plugin CustomLLM kc_gemini_code_assist)",
-    "plans.detect"
+    "plans.detect",
+    "quota.usageFormat"
   ]
 }
