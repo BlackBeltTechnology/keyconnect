@@ -110,7 +110,7 @@ is listed first.
 1. Select **Connect account**.
 2. Choose the provider, for example **OpenAI (API key)**.
 3. Enter a **Name** that members will see, for example "Team OpenAI key".
-4. Paste the **API key**. Some providers ask for a weekly budget in dollars as well.
+4. Paste the **API key**. Some providers ask for a weekly budget in dollars as well. For your own server, enter its address and its prices per 1 million tokens (0 if it costs nothing).
 5. Select **Connect**.
 
 The account is connected at once, with **Others stop at 100%** and you as **Managed by**. KeyConnect checks the key

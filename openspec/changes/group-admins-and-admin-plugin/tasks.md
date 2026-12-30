@@ -302,14 +302,15 @@ Order set by the user: look first, then this spec, then approval, then build; al
 - [x] 13.6 First admin of a seeded server chooses their group and is on People; an admin's drawer has no password or passkey action; a
   double-clicked Create group is a 409. Verify: L1, L3 `plugin.spec.ts`.
 
-- [ ] 13.7 The price of an own server is asked, required, 0 allowed (D37), and reaches LiteLLM, `request_events`, reservations and budgets. Verify:
+- [x] 13.7 The price of an own server is asked, required, 0 allowed (D37), and reaches LiteLLM, `request_events`, reservations and budgets. Verify:
   L1 `test_accounts_generated.py`, `test_hooks.py`, `test_seed.py`; L2 `test_shared_providers.py` ($0: 15 requests on a $1 budget; priced: spend =
   tokens x price).
-- [ ] 13.8 A port nobody listens on is refused, also for providers with catalog models. Verify: L1 `test_accounts_generated.py`, L2
+- [x] 13.8 A port nobody listens on is refused, also for providers with catalog models. Verify: L1 `test_accounts_generated.py`, L2
   `test_shared_providers.py`.
-- [ ] 13.9 The first `deploy.sh up` after a correction works; YAML mistakes say why. Verify: L1 `test_examples.py`, `test_seed.py`, a real run.
-- [ ] 13.10 Two admin tabs of one person both save (D26). Verify: L1 `test_plugin_auth.py`.
-- [ ] 13.11 Audit log: names and dates instead of ids and ISO times; Activity says yes/no. Verify: vitest `plugin-audit.test.ts`.
+- [x] 13.9 The first `deploy.sh up` after a correction works; YAML mistakes say why. Verify: L1 `test_examples.py`, `test_seed.py`, a real run
+  (slot 5: YAML mistake, wrong value, corrected after 75 s: first run exit 0; settings-export round trip with prices identical).
+- [x] 13.10 Two admin tabs of one person both save (D26). Verify: L1 `test_plugin_auth.py`.
+- [x] 13.11 Audit log: names and dates instead of ids and ISO times; Activity says yes/no. Verify: vitest `plugin-audit.test.ts`.
 
 ## 7. Integration
 
