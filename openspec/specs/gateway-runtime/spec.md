@@ -6,19 +6,23 @@ Defines how KeyConnect runs on unmodified, auto-updated LiteLLM: the extension-p
 ## Requirements
 
 ### Requirement: Unmodified LiteLLM image
-The gateway image SHALL be built `FROM` the official LiteLLM image pinned by digest, adding only the keyconnect-plugin package and configuration. It MUST NOT contain a fork or a source patch. KeyConnect MUST NOT import or enable `litellm-enterprise` and MUST use no licensed LiteLLM feature; the official image may ship that package under its own licence, and its licence review is an open question.
+The gateway image SHALL be built `FROM` the official LiteLLM image pinned by digest, adding only the keyconnect-plugin package and configuration, and replacing one dependency: `orjson` (flaws with no fixed release) by the hash-pinned `meteorjson` wheels and their `orjson` import shim. It MUST NOT contain a fork or a source patch. KeyConnect MUST NOT import or enable `litellm-enterprise` and MUST use no licensed LiteLLM feature; the official image may ship that package under its own licence, and its licence review is an open question.
 
 #### Scenario: Gateway image contents
 - **WHEN** the gateway image is built for a release
 - **THEN** its base layer is the official LiteLLM image referenced by an immutable digest
-- **AND** the only additions are the keyconnect-plugin package and configuration files
+- **AND** the only additions are the keyconnect-plugin package, configuration files and the pinned `meteorjson` wheels, and the only removal is `orjson`
 
 #### Scenario: No enterprise feature enabled
 - **WHEN** the plugin and configuration are scanned in CI
 - **THEN** no module imports `litellm_enterprise` and no configuration key enables a licensed feature
 
+#### Scenario: The known orjson flaws are gone
+- **WHEN** the built gateway image runs the published triggers of GHSA-8w9h-qcf8-jg86, GHSA-gxwc-9pfr-x84p and GHSA-x24x-6cph-g679
+- **THEN** none reproduces, and `import orjson` loads `meteorjson`
+
 ### Requirement: Plugin install leaves LiteLLM unchanged
-The plugin SHALL be installed with `pip install --no-deps`, with its dependencies pinned to versions compatible with the pinned LiteLLM image. A CI hash check MUST prove that every LiteLLM package file and every dependency file in the gateway image is identical to the official image.
+The plugin SHALL be installed with `pip install --no-deps`, with its dependencies pinned to versions compatible with the pinned LiteLLM image. A CI hash check MUST prove that every LiteLLM package file and every dependency file in the gateway image is identical to the official image, except the `orjson` to `meteorjson` swap.
 
 #### Scenario: Hash check after install
 - **WHEN** CI compares file hashes of the installed LiteLLM package and its dependencies in the gateway image against the official image
@@ -118,8 +122,8 @@ Gifts, queue, cooldowns, limits, membership and sharing rules SHALL be written t
 - **AND** pinned conversations route fresh on their next turn
 
 #### Scenario: Membership change mirrored
-- **WHEN** Ben moves from group "platform" to group "research" in Keycloak and keyconnect-api syncs it
-- **THEN** keyconnect-api writes Ben's new group to Postgres and `redis-kc`, and Ben's next request routes as group "research"
+- **WHEN** a realm admin moves Ben from group "platform" to group "research" in the plugin
+- **THEN** keyconnect-api writes Ben's new group to Postgres and `redis-kc` in that request, and Ben's next request routes as group "research"
 
 ### Requirement: Reservation lifecycle
 The strategy SHALL pick the candidate account first, then reserve in that account's unit, for every request including the owner's. The estimate SHALL be the caller's median token cost for the model converted with the account's observed tokens-per-percent, default 0.5% of the window (or of the weekly budget). Reservation MUST be idempotent per request id. It SHALL expire after 10 minutes, MUST be released on failure, cancel or disconnect, and a reaper clears leftovers.
@@ -332,7 +336,7 @@ Claude Code compat, on by default, SHALL apply only to Claude subscription deplo
 - **THEN** no identity block, `claude-cli` user agent, `x-app` header or `claude-code-20250219` beta is added
 
 ### Requirement: Claude Code compat skips Claude Code
-Claude Code compat MUST leave a request unchanged when it already comes from Claude Code (client user agent `claude-cli/*`, or the identity block already first). It MUST NOT add a prompt-cache breakpoint, and a compat failure MUST NOT block the request.
+Claude Code compat MUST leave a request unchanged when it already comes from Claude Code (client user agent `claude-cli/*`, or the identity block already first), and a compat failure MUST NOT block the request. The identity block MUST NOT carry a cache breakpoint of its own.
 
 #### Scenario: Claude Code itself
 - **WHEN** Claude Code (user agent `claude-cli/2.1.327`) sends a recorded Messages request routed to a Claude Max account
@@ -741,12 +745,16 @@ On the main host the proxy SHALL send exactly `POST /v1/responses`, `POST /v1/ch
 - **THEN** the proxy rejects the request and LiteLLM never receives it
 
 ### Requirement: Per-user model list served by keyconnect-api
-keyconnect-api SHALL validate the API key through LiteLLM `/key/info`, cached 15 seconds and busted on revoke and group move through Redis pub/sub to every keyconnect-api replica, and list provider-prefixed ids the caller's group can reach with context window, max output, prices (input, output, and cache read and cache write where the catalog has them, else null), reasoning support and input types from the served catalog, the model's conformance family key when known, and the recommended API. The recommended API SHALL be `chat_completions` for a model whose served-id prefix belongs to a conformance family listed for chat completions (see protocol-conformance; account types sharing a prefix are treated together) and `responses` otherwise. It SHALL answer in Anthropic list shape when the request carries `anthropic-version`, else in OpenAI shape.
+keyconnect-api SHALL validate the API key through LiteLLM `/key/info`, cached 15 seconds and busted on revoke and group move through Redis pub/sub to every keyconnect-api replica, and list provider-prefixed ids the caller's group can reach (through its accounts, or through a provider shared with all groups whose cap for the group is above 0) with context window, max output, prices (input, output, and cache read and cache write where the catalog has them, else null), reasoning support and input types from the served catalog, the model's conformance family key when known, and the recommended API. The recommended API SHALL be `chat_completions` for a model whose served-id prefix belongs to a conformance family listed for chat completions (see protocol-conformance; account types sharing a prefix are treated together) and `responses` otherwise. It SHALL answer in Anthropic list shape when the request carries `anthropic-version`, else in OpenAI shape.
 
 #### Scenario: Model list follows the caller's accounts
 - **WHEN** a user calls `GET /v1/models` with their API key
 - **THEN** the response lists only models reachable through accounts their group can use, such as `anthropic/claude-sonnet-4-5`
 - **AND** each entry includes context window, max output, prices (cache read and cache write null when the catalog has none), reasoning support, input types and the recommended API
+
+#### Scenario: Only a shared provider
+- **WHEN** the group has no account of its own and a provider is shared with all groups with a cap above 0 for it
+- **THEN** `GET /v1/models` lists that provider's models
 
 #### Scenario: Revoked key
 - **WHEN** `GET /v1/models` is called right after the key was revoked
@@ -820,7 +828,7 @@ Renovate SHALL track LiteLLM `main-stable` and open a pull request pinning the n
 - **THEN** the pull request is not merged and the running version is unchanged
 
 ### Requirement: Rollback one minor version
-Rollback SHALL be supported one minor version back. KeyConnect migrations SHALL be expand/contract so version N-1 runs on schema N. A Postgres backup SHALL be taken nightly and before every upgrade. CI SHALL check LiteLLM Prisma migrations and the Keycloak and Postgres major versions between releases, and block automatic rollback across a destructive migration or a Keycloak or Postgres major, in which case the backup is restored.
+Rollback SHALL be supported one minor version back, unless the release declares a newer minimum rollback version (release-deployment "Declared minimum rollback version"), in which case the backup is restored. KeyConnect migrations SHALL otherwise be expand/contract so version N-1 runs on schema N. A Postgres backup SHALL be taken nightly and before every upgrade. CI SHALL check LiteLLM Prisma migrations and the Keycloak and Postgres major versions between releases, and block automatic rollback across a destructive migration or a Keycloak or Postgres major, in which case the backup is restored.
 
 #### Scenario: Rollback on the same schema
 - **WHEN** an operator rolls back from 1.4 to 1.3 after KeyConnect migrations of 1.4 ran
@@ -840,3 +848,78 @@ A startup guard SHALL exit non-zero with "rollback beyond one minor; restore the
 #### Scenario: Rollback two minor versions
 - **WHEN** an operator starts 1.2 on a 1.4 schema
 - **THEN** the startup guard exits non-zero with "rollback beyond one minor; restore the backup"
+
+### Requirement: Anthropic usage headers reach the client
+A response served by an Anthropic account SHALL carry that account's `anthropic-ratelimit-unified-*` response headers
+unchanged, streamed or not, in every dialect.
+
+#### Scenario: pi shows the 5-hour window
+- **WHEN** pi sends a request through KeyConnect that a Claude Max account serves and Anthropic answers with `anthropic-ratelimit-unified-5h-utilization: 0.42`
+- **THEN** the response to pi carries `anthropic-ratelimit-unified-5h-utilization: 0.42`
+
+#### Scenario: Other providers
+- **WHEN** an OpenAI account serves the request
+- **THEN** no `anthropic-ratelimit-unified-*` header is added
+
+### Requirement: Prompt caching on Anthropic requests
+A request KeyConnect routes to Anthropic's own API (`api.anthropic.com`), in any dialect, with no `cache_control` of
+its own SHALL get Anthropic's top-level automatic breakpoint `cache_control: {"type": "ephemeral"}`; one with its own
+breakpoints SHALL be sent unchanged. `KEYCONNECT_ANTHROPIC_PROMPT_CACHE=off` SHALL turn it off. A conversation on one
+account SHALL use at most 1.5 times the input quota it uses sent directly with pi's Anthropic provider.
+
+#### Scenario: pi over the Responses API
+- **WHEN** pi sends a 4-turn conversation with 16,000 tokens of system prompt through KeyConnect to a Claude Max account over the Responses API
+- **THEN** each upstream `/v1/messages` body carries top-level `cache_control: {"type": "ephemeral"}`
+- **AND** turns 2 to 4 report cache read tokens above 15,000 and uncached input below 500
+
+#### Scenario: Client sets its own breakpoints
+- **WHEN** a Messages request with `cache_control` on its system block and last message is routed to a Claude account
+- **THEN** the upstream body has those breakpoints and no top-level `cache_control`
+
+#### Scenario: Streamed request
+- **WHEN** pi streams a Responses, Chat Completions or Messages request to a Claude account
+- **THEN** the upstream body carries the top-level breakpoint
+
+#### Scenario: Not Anthropic's own API
+- **WHEN** a request is routed to an OpenAI deployment, a Z.ai deployment (`anthropic/*` on `api.z.ai`), an Anthropic API-key account the user pointed at another host, Bedrock or Vertex
+- **THEN** no `cache_control` is added
+
+#### Scenario: Unset breakpoint fields
+- **WHEN** a client sends `"cache_control": null` on a block, or a tool schema with a property named `cache_control`
+- **THEN** the request counts as having no breakpoint and gets the top-level one
+
+#### Scenario: Turned off by the operator
+- **WHEN** LiteLLM runs with `KEYCONNECT_ANTHROPIC_PROMPT_CACHE=off`
+- **THEN** no `cache_control` is added to any request
+
+### Requirement: Only the server with the config file writes its values
+A keyconnect-api without the config file (`KEYCONNECT_CONFIG_FILE`) SHALL NOT write any value the file holds
+(`connect.allowedBaseHosts`, `compat.claudeCode`, the used `catalog.acceptNext`, `modelInsight.map`): another replica may
+have the file. Where the file exists, a removed key SHALL take effect as its default.
+
+#### Scenario: Second server without the config folder
+- **WHEN** one keyconnect-api allows `fake-provider` as a base host and a second one starts without the file
+- **THEN** requests to that provider keep working
+
+#### Scenario: Setting removed
+- **WHEN** `connect.allowedBaseHosts` is removed from the file and that server restarts
+- **THEN** requests to that host are refused
+
+### Requirement: Admin timeouts applied per request
+The gateway's pre-call hook SHALL drop a client-sent `timeout`, `stream_timeout` or `request_timeout` and set the
+request's timeouts from the model's connection settings in redis-kc `kc:cfg:model_settings` (re-read at most every
+`COMPAT_TTL_S`; a dated snapshot takes its alias's). Without model settings the route's deployment values, then
+`router_settings`, apply. The stream total cap stays. redis-kc down or a bad value SHALL keep the last settings.
+
+#### Scenario: Model setting wins over the route
+- **WHEN** `openai/o3-pro` has a first-byte timeout of 300 s and its OpenAI API route 120 s
+- **THEN** a streamed `o3-pro` request is sent with `stream_timeout` 300
+
+#### Scenario: Client timeout dropped
+- **WHEN** a client sends `"timeout": 5000` in a request body for a model without settings
+- **THEN** the request reaches LiteLLM without the client's timeout and the gateway's 600 s applies
+
+#### Scenario: Dated version inherits
+- **WHEN** `anthropic/claude-haiku-4-5` has a whole-answer timeout of 120 s and a client calls
+  `anthropic/claude-haiku-4-5-20251001`
+- **THEN** that request is sent with `timeout` 120

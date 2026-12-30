@@ -60,23 +60,24 @@ The sidebar SHALL show the KeyConnect brand, API access, Desktop app, a "Metrics
 - **THEN** the desktop app stays signed in, because its offline session is independent of the browser session
 
 ### Requirement: Desktop app download page
-The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch and a "Download
-for <OS>" button with system requirements. Every installer of the current version and the server files SHALL sit below it in
-two closed sections, "All downloads" and "Server", with file name, size and Download, and no commands. Installer downloads on this page MUST
-use short-lived signed URLs from this server under `/downloads/<version>/`.
+The Desktop app page SHALL preselect the visitor's operating system, offer a macOS, Windows and Linux switch, a "Download for <OS>" button with system requirements. Every installer of the current version (set in release-deployment) and the server files SHALL sit below it in two closed sections, "All downloads" and "Server", with file name, size and Download, and no commands. The button SHALL offer the installer for the visitor's processor when the browser tells it; otherwise Apple silicon on macOS and x64 on Windows and Linux; and any file for that system when the server has no other. On Linux the other format SHALL be a second button, the `.deb` comes first when the browser names Debian or Ubuntu, and the Install step SHALL say in one line how to start the AppImage. Installer downloads on this page MUST use short-lived signed URLs from this server under `/downloads/<version>/`.
 
 #### Scenario: Windows visitor
-- **WHEN** a user on Windows opens the Desktop app page
+- **WHEN** a user on Windows x64 opens the Desktop app page
 - **THEN** Windows is preselected, "Download for Windows" downloads the x64 Setup.exe and a link offers the ARM64 Setup.exe
 - **AND** "All downloads" and "Server" are closed
 
 #### Scenario: Linux visitor
-- **WHEN** a user on Linux opens the Desktop app page and selects "See all Linux downloads"
-- **THEN** "Download for Linux" downloads the x86_64 AppImage and "All downloads" opens with the .deb and arm64 files
+- **WHEN** a user on x86_64 Linux opens the Desktop app page and selects "See all Linux downloads"
+- **THEN** "Download for Linux" downloads the x86_64 AppImage, a second button downloads the .deb, and "All downloads" opens with the arm64 files too
 
 #### Scenario: Mac visitor
 - **WHEN** a user on macOS opens the Desktop app page (browsers report "Intel" on Apple silicon too)
 - **THEN** "Download for macOS" downloads the Apple silicon (arm64) .dmg and a link offers the Intel (x64) .dmg
+
+#### Scenario: ARM computer
+- **WHEN** a user on Windows ARM64 or arm64 Linux opens the page and the browser tells the processor
+- **THEN** the button downloads the ARM64 Setup.exe or the arm64 AppImage
 
 #### Scenario: Every installer listed
 - **WHEN** the user opens "All downloads"

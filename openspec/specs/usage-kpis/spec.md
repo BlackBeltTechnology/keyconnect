@@ -6,7 +6,7 @@ Give every signed-in user usage KPIs for their own requests and their group's re
 ## Requirements
 
 ### Requirement: Per-user KPI API
-`keyconnect-api` SHALL expose a KPI API that returns usage KPIs for an authenticated caller. Every request MUST carry a valid session or token; unauthenticated requests MUST get 401 and no data. The caller's identity MUST come from the validated session or token, and the caller's group and admin role from KeyConnect's synced membership store (see identity), never from request parameters. KPI reads SHALL answer within p95 < 500 ms for scope group and a 30-day range with 1M `request_events` rows.
+`keyconnect-api` SHALL expose a KPI API that returns usage KPIs for an authenticated caller. Every request MUST carry a valid session or token; unauthenticated requests MUST get 401 and no data. The caller's identity MUST come from the validated session or token, and the caller's group and admin role from KeyConnect's membership records (see identity), never from request parameters. KPI reads SHALL answer within p95 < 500 ms for scope group and a 30-day range with 1M `request_events` rows.
 
 #### Scenario: KPI read latency budget
 - **WHEN** KPI reads with scope "group" and range 30d run against 1M `request_events` rows
@@ -180,7 +180,7 @@ The API SHALL report success rate, error count, failover count, sticky routing h
 - **THEN** the API reports 5 provider quota errors, 3 no room errors and 2 key limit errors as separate classes
 
 ### Requirement: Failover requests count as successes
-When the gateway retry spike passes, a request that failed on one account and succeeded on another before the first byte reached the client SHALL count as a success with a failover flag, and SHALL NOT count as an error. Without gateway retry, the failover count SHALL always be 0 and the Reliability tab SHALL hide it.
+When the gateway retry spike passes, a request that failed on one account and succeeded on another before the first byte reached the client SHALL count as a success with a failover flag, and SHALL NOT count as an error. Without gateway retry, the failover count SHALL always be 0 and the Performance page SHALL hide it.
 
 #### Scenario: Failovers are counted
 - **WHEN** 41 requests in range hit an upstream error and 37 of them succeeded on another account
@@ -188,7 +188,7 @@ When the gateway retry spike passes, a request that failed on one account and su
 
 #### Scenario: No gateway retry
 - **WHEN** the retry spike failed, so upstream errors go to the client, and 41 requests in range hit an upstream error
-- **THEN** the API reports 41 errors and a failover count of 0, and the Reliability tab shows no failover count
+- **THEN** the API reports 41 errors and a failover count of 0, and the Performance page shows no failover count
 
 ### Requirement: Account quota KPIs
 For each account in scope the API SHALL return the account and provider names, owner, plan, status, every quota window with used percent, the split of that use between owner, gifts, group and outside KeyConnect, and the reset time; for dollar-plan accounts the rolling 7-day spend against the weekly budget. It SHALL return list-price value used this month beside the monthly fee when known (detected plan price or owner's plan fee); with an unknown fee, no value against fee line.
@@ -244,19 +244,19 @@ For scope "group" (and "all" for admins) the API SHALL return one row per curren
 - **THEN** the API returns no person rows and indicates that a group scope is required
 
 ### Requirement: People lists every member
-People KPIs SHALL list every enabled member of the scoped group(s) as mirrored from Keycloak by the membership sync (see identity), including members without requests in the range (a zero row: requests, tokens, cost and used from others 0) and members who never signed in (last sign-in null). Rows SHALL be sorted by cost, then requests, descending, then by name. A person removed from the group SHALL no longer be listed; their requests stay attributed to the group they were made in.
+People KPIs SHALL list every active home member of the scoped group(s) from KeyConnect's membership records (see identity), including members without requests in the range (a zero row: requests, tokens, cost and used from others 0) and members who never used KeyConnect since joining (last sign-in null). Rows SHALL be sorted by cost, then requests, descending, then by name. A person removed from the group SHALL no longer be listed; their requests stay attributed to the group they were made in.
 
 #### Scenario: Member without requests in the range
 - **WHEN** "platform" has members Ana (10 requests in the range) and Ben (none)
 - **THEN** the response lists Ana first and Ben with requests 0, tokens 0, cost 0 and used from others 0
 
 #### Scenario: Member who never signed in
-- **WHEN** an administrator adds Bob to "platform" in Keycloak and Bob has never signed in to KeyConnect
+- **WHEN** a realm admin adds Bob to "platform" and Bob has not signed in since
 - **THEN** People for "platform" lists Bob with a zero row, signed in false and last sign-in null
 - **AND** no API key or LiteLLM user is created for Bob
 
 #### Scenario: Member removed from the group
-- **WHEN** Ben made 4 requests in "platform" and is then removed from "platform" in Keycloak
+- **WHEN** Ben made 4 requests in "platform" and is then removed from "platform" in the plugin
 - **THEN** People for "platform" no longer lists Ben
 - **AND** the Overview for "platform" still counts Ben's 4 requests
 
@@ -268,15 +268,15 @@ Every successful request SHALL be attributed in `request_events` to the person w
 - **THEN** the request counts in the member's KPIs as used from others and in the account's window split as gifts
 
 ### Requirement: Metrics are shown only in the web client tabs
-KPIs SHALL be shown to members and admins only in the web client's six metrics tabs at `/metrics`, `/metrics/cost` and the other tab paths, served by keyconnect-api (rendering is defined in web-frontend). Admins SHALL additionally get the "All groups" scope. KeyConnect SHALL ship no separate metrics tool; admins see traffic, spend and request logs in the LiteLLM admin site (see litellm-admin).
+KPIs SHALL be shown to members and admins only in the web client's four metrics pages Usage (`/metrics`), Performance, Accounts and People, served by keyconnect-api (rendering is defined in web-frontend). Admins SHALL additionally get the "All groups" scope. KeyConnect SHALL ship no separate metrics tool; admins see traffic, spend and request logs in the LiteLLM admin site (see litellm-admin).
 
 #### Scenario: Member opens metrics
 - **WHEN** a signed-in member opens `/metrics`
-- **THEN** keyconnect-api serves the Overview tab with scopes "Me" and "My group"
+- **THEN** keyconnect-api serves the Usage page with scopes "Me" and "My group"
 - **AND** the page offers no link to another metrics tool
 
 #### Scenario: Admin opens metrics
-- **WHEN** an admin opens `/metrics/cost`
+- **WHEN** an admin opens `/metrics`
 - **THEN** the scope control also offers "All groups"
 
 ### Requirement: Model insight data is fetched daily and cached
@@ -299,11 +299,11 @@ keyconnect-api SHALL map Artificial Analysis model ids to KeyConnect model ids b
 - **THEN** the model is listed as unmatched in the server log and shown for no KeyConnect model
 
 ### Requirement: Model insight is shown with attribution to members and admins
-Members and admins SHALL see model insight (intelligence index, median speed, median time to first token, prices) in the Performance tab next to each model they can use, beside their own KPIs and remaining quota, with the attribution text "Data from Artificial Analysis" linking to its site. Remaining quota SHALL be the caller's room on the accounts serving that model, one figure per account in that account's unit.
+Members and admins SHALL see model insight (intelligence index, median speed, median time to first token, prices) in the Performance tab, for the models used in the range, with the attribution text "Data from Artificial Analysis" linking to its site. The Performance tab SHALL show, next to each model, the caller's remaining quota: the caller's room on the accounts serving that model, one figure per account in that account's unit.
 
 #### Scenario: Insight beside a usable model
-- **WHEN** a member opens the Performance tab and a model their group can serve has mapped insight data
-- **THEN** the intelligence index, median speed and median time to first token are shown next to that model with "Data from Artificial Analysis"
+- **WHEN** a member opens the Performance tab and a model used in the range has mapped insight data
+- **THEN** the intelligence index, median speed and median time to first token are shown for that model with "Data from Artificial Analysis"
 
 #### Scenario: Remaining quota for a model
 - **WHEN** a member has 30% room on the one Claude Max account serving `anthropic/claude-sonnet-4-5`
@@ -319,3 +319,54 @@ When no requests exist in the chosen scope and range the API SHALL return zero c
 #### Scenario: Nothing in the last hour
 - **WHEN** a user with no requests in the last hour requests Overview KPIs for 1h
 - **THEN** the API returns 200 with zero requests and empty series
+
+### Requirement: Usage KPIs filtered by model
+`GET /api/web/kpi/usage` SHALL return, for a scope, a range and optional lists of models and people: totals, the same totals for the
+period before, a time series per chosen model, totals per source, requests per hour, and a row for every model in
+the range, chosen or not, so the page can offer the others. Scope rules, access checks and the time budget SHALL be those of the other KPI routes.
+
+#### Scenario: Two models chosen
+- **WHEN** Ana asks for scope "group", range 7d and models `anthropic/claude-sonnet-4-5` and `openai/gpt-5.1`
+- **THEN** every total, series and source counts only these two models, and the rows still list all models of the 7 days
+
+#### Scenario: Compared with the period before
+- **WHEN** the range is 24h
+- **THEN** `previous` holds the totals of the 24 hours before it for the same scope and models
+
+#### Scenario: Another group
+- **WHEN** a member of "platform" asks for group "design"
+- **THEN** the answer is 403 and holds no numbers
+
+### Requirement: Sources add up to the totals
+The totals per source SHALL always hold own, gift and spare, and every other source once it has requests (`shared`, `none` for a
+refusal), so their sum equals the totals.
+
+#### Scenario: Shared provider and refusal
+- **WHEN** one request was answered by a provider shared with all groups and one was refused
+- **THEN** `sources` has them under `shared` and `none`, and the sum of all sources equals `totals`
+
+### Requirement: Performance per model over time
+`GET /api/web/kpi/performance` SHALL also return, for the five models of the filtered scope that cost most, the median
+latency, time to first token and output speed per bucket, null where a model had no successful request.
+
+#### Scenario: Two models in one hour
+- **WHEN** in one bucket model A answered in 1, 2 and 3 seconds and model B once in 9 seconds
+- **THEN** that bucket holds 2 seconds for A and 9 seconds for B
+
+### Requirement: Model and people filters on every KPI route
+Every tab route of the KPI API SHALL accept `models` and `people` (ids separated by commas, at most 50 each; empty = all) and count only
+requests that match both. The filters MUST only narrow the scope, never widen it; scope "me" ignores `people`. Accounts are matched by
+owner and by the models they can answer. `GET /api/web/kpi/filters` SHALL return the choices for a scope and range: the models used,
+and the members plus former members with requests.
+
+#### Scenario: A person outside the scope
+- **WHEN** Ana asks for scope "group" and names a person of another group in `people`
+- **THEN** the answer counts no request of that person
+
+#### Scenario: Speed of one person
+- **WHEN** Ana filters Performance by Ben for 30 days
+- **THEN** latency, first token, speed and errors count only Ben's requests
+
+#### Scenario: Too many choices
+- **WHEN** a request names 51 models
+- **THEN** the answer is 400

@@ -45,12 +45,12 @@ The public URL (scheme, host, optional port) SHALL be its own setting. Keycloak,
 - **WHEN** the public URL is `https://kc.example.com` and the KeyConnect edge listens on plain HTTP behind the operator's TLS proxy
 - **THEN** the issuer is `https://kc.example.com/auth/realms/keyconnect`, cookies are `Secure`, and a page load causes no redirect loop
 
-### Requirement: Admin hostnames are settings
-The LiteLLM admin hostname and the Keycloak admin hostname SHALL each be a full-hostname setting. Their defaults are `gateway.<domain>` and `kcadmin.<domain>`.
+### Requirement: Admin hostname is a setting
+The LiteLLM admin hostname SHALL be a full-hostname setting with default `gateway.<domain>`. There SHALL be no Keycloak admin hostname setting.
 
 #### Scenario: Custom admin hostnames
-- **WHEN** the admin hostname settings are `llm-admin.corp.example` and `sso-admin.corp.example`
-- **THEN** the gate's admin origins and Keycloak's admin hostname use those names, and `gateway.<domain>` is not used
+- **WHEN** the LiteLLM admin hostname setting is `llm-admin.corp.example`
+- **THEN** the gate's admin origin uses that name and `gateway.<domain>` is not used
 
 ### Requirement: Trusted proxies configurable end to end
 Trusted proxies SHALL be one setting: a list of CIDR ranges, default empty. keyconnect-api SHALL read `X-Forwarded-For` only when the TCP peer is the configured edge or in that list. It no longer trusts a fixed hostname. It SHALL take the client IP as the right-most address in the chain that is neither the edge nor in the list.
@@ -84,3 +84,11 @@ The request body caps (inference and `count_tokens` 32 MB, other routes 1 MB), t
 #### Scenario: Old and new both set
 - **WHEN** `KEYCONNECT_SCHEME=https` and the public URL setting are both set
 - **THEN** `check` fails and names both
+
+### Requirement: First admin email setting
+`KEYCONNECT_FIRST_ADMIN_EMAIL` SHALL be an optional setting naming the email that becomes the first realm admin
+(membership). Preflight SHALL warn when it is empty and no realm admin exists.
+
+#### Scenario: Fresh install without the setting
+- **WHEN** a fresh install starts without `KEYCONNECT_FIRST_ADMIN_EMAIL`
+- **THEN** preflight warns "No admin yet: set KEYCONNECT_FIRST_ADMIN_EMAIL" and the stack starts

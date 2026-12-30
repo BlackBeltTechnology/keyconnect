@@ -31,20 +31,12 @@ Host, domain and every service address SHALL be settings. Nothing ships with a f
 - **WHEN** the `single-host` example is inspected
 - **THEN** it defines no service other than the services and one-shot jobs listed above
 
-### Requirement: Keycloak event listener in the image
-CI SHALL build the Keycloak SPI jar `keyconnect-events`, which POSTs signed group and user events to keyconnect-api `/internal/keycloak-events` (identity), and add it with the login theme to the `keycloak` image. The image MUST fail its build check when the jar is missing.
-
-#### Scenario: Listener present
-- **WHEN** the 0.9.0 `keycloak` image starts
-- **THEN** Keycloak lists `keyconnect-events` among its event listeners and the `keyconnect` realm has it enabled
-
-### Requirement: Three hosts with TLS
-The edge SHALL serve three hosts over TLS:
+### Requirement: Two hosts with TLS
+The edge SHALL serve two hosts over TLS:
 - `<domain>`: web client, `/api`, `/auth`, `/v1`.
 - The LiteLLM admin host (see litellm-admin).
-- The Keycloak admin host.
 
-The two admin hostnames are settings, with defaults `gateway.<domain>` and `kcadmin.<domain>`. Certificates SHALL come from the source the setup chooses:
+The LiteLLM admin hostname is a setting, with default `gateway.<domain>`. Certificates SHALL come from the source the setup chooses:
 - automatic ACME;
 - operator-supplied files;
 - an internal CA;
@@ -62,27 +54,27 @@ On `<domain>` the path `/auth/admin` MUST be blocked.
 
 #### Scenario: Certificates for every host
 - **WHEN** the `single-host` example starts with domain `keyconnect.example.com`
-- **THEN** `keyconnect.example.com`, `gateway.keyconnect.example.com` and `kcadmin.keyconnect.example.com` are served over valid TLS
+- **THEN** `keyconnect.example.com` and `gateway.keyconnect.example.com` are served over valid TLS and no certificate is requested for `kcadmin.keyconnect.example.com`
 
 #### Scenario: TLS at the operator's proxy
-- **WHEN** the setup's front proxy terminates TLS for all three hosts and forwards plain HTTP to the KeyConnect edge
-- **THEN** all three hosts are served over the operator's certificates and the KeyConnect edge requests no certificate
+- **WHEN** the setup's front proxy terminates TLS for both hosts and forwards plain HTTP to the KeyConnect edge
+- **THEN** both hosts are served over the operator's certificates and the KeyConnect edge requests no certificate
 
 ### Requirement: Keycloak hostname topology
 Keycloak SHALL run with:
 - `KC_HTTP_RELATIVE_PATH=/auth`;
 - the public URL's host as its hostname;
-- the Keycloak admin hostname setting (default `kcadmin.<domain>`) set through `KC_HOSTNAME_ADMIN`.
+- no public admin hostname (`KC_HOSTNAME_ADMIN` unset; the admin console is reached only on the internal network).
 
 The edge SHALL clean each request path before matching routes (collapse `//` or refuse it with 404; refuse `.`/`..` segments with 404) and MUST block `/auth/admin` on `<domain>`. Encoded slashes (`%2F`) MUST be rejected everywhere except inside `/v1/models/{id}`, where `%2F` is decoded to `/`.
 
 #### Scenario: Keycloak URLs
-- **WHEN** the stack runs with domain `keyconnect.example.com`, default admin hostname and realm `keyconnect`
-- **THEN** the issuer is `https://keyconnect.example.com/auth/realms/keyconnect` and the admin console links point at `https://kcadmin.keyconnect.example.com`
+- **WHEN** the stack runs with domain `keyconnect.example.com` and realm `keyconnect`
+- **THEN** the issuer is `https://keyconnect.example.com/auth/realms/keyconnect` and no public URL serves the admin console
 
 #### Scenario: Custom admin hostname
-- **WHEN** the Keycloak admin hostname setting is `sso-admin.corp.example`
-- **THEN** the admin console links point at `https://sso-admin.corp.example`
+- **WHEN** an operator sets an old Keycloak admin hostname setting
+- **THEN** preflight warns that the setting is no longer used and starts without it
 
 #### Scenario: Dot segments do not bypass the block
 - **WHEN** a client requests `https://<domain>/auth/realms/../admin/master/console/`
@@ -120,7 +112,7 @@ Matchers MUST be segment-exact (`/api/*`). These rules belong to the edge route 
 - **THEN** the edge answers HTTP 404 and the request does not reach LiteLLM
 
 #### Scenario: Internal path refused
-- **WHEN** a client requests `POST https://<domain>/internal/keycloak-events`
+- **WHEN** a client requests `POST https://<domain>/internal/authz`
 - **THEN** the edge answers HTTP 404 and the request does not reach keyconnect-api
 
 #### Scenario: Segment-exact API matcher
@@ -139,10 +131,10 @@ LiteLLM management paths (`/key/*`, `/model/*`, `/team/*`, `/user/*`, `/reload/*
 - **THEN** the answer is HTTP 404 and the request does not reach LiteLLM
 
 ### Requirement: Auth gate on admin hosts
-The edge SHALL apply its auth check against keyconnect-api `/internal/authz` only to the LiteLLM admin host and the Keycloak admin host (defaults `gateway.<domain>` and `kcadmin.<domain>`). The gate allows a request only when all of these hold:
+The edge SHALL apply its auth check against keyconnect-api `/internal/authz` only to the LiteLLM admin host (default `gateway.<domain>`). The gate allows a request only when all of these hold:
 - it carries that host's session from OIDC client `kc-gate`;
-- the user is a `keyconnect-admin`;
-- the `acr` proves a second factor;
+- the user holds KeyConnect's `keyconnect-admin` role and is not suspended (membership);
+- the admin's second check is within the period: `acr` 2 in this sign-in, or a recorded second check younger than `KEYCONNECT_ADMIN_CHECK_DAYS` (web-security);
 - the user signed in within 12 hours (`max_age`).
 
 LiteLLM UI password, virtual key and master key login MUST be blocked at the gate.
@@ -160,23 +152,23 @@ LiteLLM UI password, virtual key and master key login MUST be blocked at the gat
 - **THEN** LiteLLM's UI signs in through its own SSO with Keycloak client `litellm-admin` without asking for a password again
 
 #### Scenario: Admin without second factor
-- **WHEN** an admin whose token `acr` shows no second factor requests `https://gateway.<domain>/ui`
-- **THEN** the gate refuses and Keycloak asks the admin to enrol a second factor
+- **WHEN** an admin whose last second check is 31 days old and whose token `acr` shows a password sign-in requests `https://gateway.<domain>/ui`
+- **THEN** the gate refuses and sends the admin to Keycloak for one code or a passkey
 
 ### Requirement: Second factor level at the gate
-The gate SHALL use Keycloak's step-up level mapping where `acr` "2" means a passkey sign-in with user verification, or a password plus an OTP code or a passkey, and MUST accept only `acr` 2 or higher. A passkey sign-in SHALL reach level 2 on its own, with no further password or code. A remembered device without a fresh second factor MUST be refused.
+The gate SHALL use Keycloak's step-up level mapping: level 1 is one check (passkey or password); level 2 is a passkey sign-in with user verification, or a password plus an authenticator code. A passkey sign-in SHALL reach level 2 on its own. The gate SHALL record the time of each level-2 sign-in per admin and accept level 1 while that record is younger than `KEYCONNECT_ADMIN_CHECK_DAYS`.
 
 #### Scenario: Password only
-- **WHEN** an admin's gate token carries `acr` "1"
-- **THEN** the gate refuses `https://gateway.<domain>/ui` and Keycloak asks for the second factor
+- **WHEN** an admin's gate token carries `acr` "1" and their last recorded second check is 31 days old
+- **THEN** the gate refuses `https://gateway.<domain>/ui` and asks Keycloak for level 2 (one code or a passkey)
 
 #### Scenario: Passkey only
 - **WHEN** an admin opens `https://gateway.<domain>/ui` and signs in with a passkey alone
 - **THEN** Keycloak issues `acr` "mfa" (level 2) without asking for a password or code and the gate opens LiteLLM
 
 #### Scenario: Password and code
-- **WHEN** an admin with an authenticator app signs in at `https://gateway.<domain>/ui` with password and code
-- **THEN** the gate opens LiteLLM without asking for a second code
+- **WHEN** an admin with an authenticator app whose last second check is 31 days old signs in with a password
+- **THEN** Keycloak asks for one code, the gate records the check, and for the next 30 days no code is asked
 
 ### Requirement: Realm settings reach an existing realm
 Keycloak imports the shipped realm only on its first start. On every `up`, a one-shot `realm-sync` service (keycloak-config-cli, pinned by digest) SHALL apply `ops/keycloak/realm/keyconnect-realm.json` to the running `keyconnect` realm after Keycloak is healthy: flows, policies, clients, roles and required actions. It MUST NOT delete users, groups or anything missing from the file, and an unchanged file SHALL change nothing. The proxy SHALL start only after it succeeded.
@@ -190,10 +182,10 @@ Keycloak imports the shipped realm only on its first start. On every `up`, a one
 - **THEN** the realm, its flows and its users are exactly as before
 
 ### Requirement: Admin gate session and seats
-The gate session SHALL last at most 8 hours, and `/internal/authz` MUST re-check the `keyconnect-admin` role and the session against the membership store on every request. The gate MUST refuse `gateway.<domain>` to admins beyond the first 5 by admin grant time with "LiteLLM admin seats are full", so LiteLLM never creates a 6th user.
+The gate session SHALL last at most 8 hours, and `/internal/authz` MUST re-check KeyConnect's `keyconnect-admin` role, the user's status and the session on every request. The gate MUST refuse `gateway.<domain>` to admins beyond the first 5 by admin grant time with "LiteLLM admin seats are full", so LiteLLM never creates a 6th user.
 
 #### Scenario: Role removed mid-session
-- **WHEN** an admin's `keyconnect-admin` role is removed while their gate session is 1 hour old
+- **WHEN** an admin's `keyconnect-admin` role is removed in the plugin while their gate session is 1 hour old
 - **THEN** their next request to `gateway.<domain>` is refused with HTTP 403
 
 #### Scenario: Sixth admin
@@ -202,13 +194,13 @@ The gate session SHALL last at most 8 hours, and `/internal/authz` MUST re-check
 
 #### Scenario: Gate session expires
 - **WHEN** an admin's gate session is 8 hours old
-- **THEN** the next request to `kcadmin.<domain>` signs in again through Keycloak
+- **THEN** the next request to `gateway.<domain>` signs in again through Keycloak
 
 ### Requirement: Freed admin seat
-When one of the first 5 admins loses `keyconnect-admin`, the gate SHALL admit the next admin by grant time only after the sync confirms that the old admin's LiteLLM user is deleted.
+When one of the first 5 admins loses `keyconnect-admin`, the gate SHALL admit the next admin by grant time only after KeyConnect confirms that the old admin's LiteLLM user is deleted.
 
 #### Scenario: Seat freed
-- **WHEN** admin 2 of 6 loses `keyconnect-admin` and the sync has not yet deleted their LiteLLM user
+- **WHEN** admin 2 of 6 loses `keyconnect-admin` and KeyConnect has not yet deleted their LiteLLM user
 - **THEN** admin 6 is still refused with "LiteLLM admin seats are full" and is admitted after the deletion is confirmed, with LiteLLM never holding more than 5 users
 
 ### Requirement: Break-glass and first admin
@@ -225,13 +217,6 @@ The LiteLLM UI port MUST NOT be published on any host interface. Only the edge's
 #### Scenario: No host ports behind a front proxy
 - **WHEN** the setup puts the KeyConnect edge on the operator's proxy network and publishes nothing
 - **THEN** no KeyConnect container publishes a host port
-
-### Requirement: Admin role in the realm export
-The shipped realm export SHALL define `keyconnect-admin` as a composite role that includes the `realm-management` roles manage-users, view-users and manage-groups of the `keyconnect` realm, so admins sign in to the Keycloak admin console at `kcadmin.<domain>` behind the gate with their own account.
-
-#### Scenario: Admin edits a group in the console
-- **WHEN** an admin with `keyconnect-admin` passes the gate and opens `https://kcadmin.<domain>/admin/keyconnect/console/`
-- **THEN** the admin can add a user to a group in the `keyconnect` realm
 
 ### Requirement: Master key kept internal
 The LiteLLM master key SHALL be set only in the environment of `litellm` and `keyconnect-api` and MUST never be written to any log.
@@ -679,3 +664,120 @@ A version tag release SHALL publish `client/pi-provider` to npm as `@blackbelt-t
 #### Scenario: Dry run
 - **WHEN** the release workflow runs as a dry run
 - **THEN** `npm publish --dry-run` lists the tarball contents and nothing is published
+
+### Requirement: Realm allows sign-up without mail
+The shipped realm SHALL allow self-registration without a confirmation mail and without a password reset by mail (SMTP is optional), and SHALL define no KeyConnect roles, no group
+attributes and no `kc-sync` client. The `kc-sessions` service account SHALL hold only `manage-users`, `view-users`
+and `view-events` (the admin sign-in failure alert reads stored `LOGIN_ERROR` events).
+
+#### Scenario: Fresh realm
+- **WHEN** a fresh stack imports the realm export
+- **THEN** registration is on, email verification and password reset by mail are off, no `keyconnect-admin` or `keyconnect-group-admin` role exists, and no `kc-sync` client exists
+
+#### Scenario: Upgraded realm
+- **WHEN** `realm-sync` applies the new realm file to a 0.4.0 realm after the one-time import
+- **THEN** the old roles and `kc-sync` are gone and every user and credential is unchanged
+
+### Requirement: A failed start says why
+keyconnect-api refusing a wrong settings file SHALL log the mistakes as its last lines, with no traceback, and SHALL NOT
+start its reconcile before the file is read. `deploy.sh` SHALL print the last error lines of a module that does not become healthy.
+`deploy.sh up` SHALL start a container that failed before afresh, so neither its old state nor its old log is judged. A YAML
+mistake SHALL name the line and the reason, without the file's values.
+
+#### Scenario: Mistake in seed.yaml
+- **WHEN** an operator runs `deploy.sh up` with a sharing limit of 500 in `seed.yaml`
+- **THEN** the command fails and its output names the file and the field
+
+#### Scenario: Corrected seed.yaml
+- **WHEN** the operator corrects the file and runs `deploy.sh up` again while the old container still restarts
+- **THEN** this first run succeeds
+
+#### Scenario: YAML mistake
+- **WHEN** line 5 follows a brace that was opened on line 4 and never closed
+- **THEN** the output says "line 5: not valid YAML", why, and "check from line 4 on"
+
+### Requirement: Settings file seeds a new server
+A new server SHALL take its settings from `seed.yaml` in the setup's config folder (`KEYCONNECT_CONFIG_DIR`), so nobody sets it
+up by hand in the admin site. Without that file it SHALL use the default file in the image. The admin site and web client
+SHALL have no page or button for it.
+
+#### Scenario: New server with a file
+- **WHEN** an operator writes groups "platform" and "design" with their rules in `seed.yaml` and runs `deploy.sh up` on a new server
+- **THEN** both groups exist with these rules before the first sign-in, and "Welcome to KeyConnect" only asks the first admin which group is theirs
+
+#### Scenario: No file
+- **WHEN** an operator starts a new server without a `seed.yaml`
+- **THEN** it starts with the default file from the image, and the first admin creates the first group
+
+### Requirement: What the settings file holds
+The file SHALL hold the invite link maximum, groups with their sharing rules, model short names and timeouts, and API-key
+providers shared with all groups. Every deployment example, except the two for tests and staging, SHALL ship an editable copy with a comment on each field.
+
+#### Scenario: Copied example
+- **WHEN** an operator copies the `single-host` example
+- **THEN** `config/seed.yaml` is there, every field has a comment, and it starts a server without being edited
+
+### Requirement: Seed runs once and never overwrites
+Until the server has its first group, each start SHALL read the file and apply it when it changed since it was last applied, in one
+database transaction, by exactly one keyconnect-api replica, with one audit row "Settings loaded from file". An unchanged file SHALL
+NOT be applied again. Once a group exists or existed, starts SHALL ignore the file and log that they did.
+
+#### Scenario: First start with an unedited file
+- **WHEN** an operator starts a new server with the shipped `seed.yaml`, then writes two groups into it and restarts before anyone made a group
+- **THEN** both groups exist
+
+#### Scenario: Restart after an admin's change
+- **WHEN** an admin changes "platform"'s highest limit from 70% to 80% and the server restarts with `seed.yaml` still saying 70%
+- **THEN** the limit stays 80%
+
+#### Scenario: Upgrade of a running server
+- **WHEN** a server with groups is upgraded to the first release with seeding
+- **THEN** nothing changes and the log says the settings file was ignored because the server is already set up
+
+### Requirement: A wrong settings file stops the first start
+The file SHALL be checked completely before anything is written, with the same rules as the admin site. An unknown field, a wrong
+value or a missing key file SHALL stop the first start with the field's path and the reason, and leave the database unchanged.
+
+#### Scenario: Limit out of range
+- **WHEN** `groups[0].rules.defaultLimit` is 90 and `highestLimit` is 70
+- **THEN** keyconnect-api does not start, its log names `groups[0].rules.defaultLimit` and the allowed range, and no group exists
+
+### Requirement: Settings file holds no secrets
+`seed.yaml` SHALL NOT accept a key, password or token as a value. A shared provider SHALL name a `keyFile` in the same folder; a path
+outside the folder SHALL be refused. Keys SHALL NOT appear in logs, errors or the audit log.
+
+#### Scenario: Shared provider from the file
+- **WHEN** `seed.yaml` lists DeepSeek with `keyFile: deepseek.key` and a weekly budget of 100 USD
+- **THEN** the provider is connected for all groups with that budget, stored encrypted, once LiteLLM is reachable
+
+#### Scenario: Key pasted into the file
+- **WHEN** a provider entry has the field `key`
+- **THEN** the first start stops with "put the key in a file and name it in keyFile" and does not print the value
+
+### Requirement: Operator writes the settings file from a running server
+`jobs settings-export` in a keyconnect-api container SHALL print the running server's settings as a `seed.yaml`, with the names of the
+key files to provide and without people, accounts, keys or usage.
+
+#### Scenario: Second server with the same settings
+- **WHEN** the operator runs the export on one server and uses the file on a new one with the named key files
+- **THEN** the new server has the same groups, rules, short names, timeouts and shared providers
+
+### Requirement: Moving to new hardware is documented
+The docs site SHALL have a page "Move to a new server", linked from the README, with two ways: a full copy (backup, `.env`, backup key and
+setup folder; people keep their sign-in, keys and accounts) and settings only (`seed.yaml`), and a table of what each keeps.
+It SHALL also say what a new server on the operator's own Postgres needs: all three databases, the same `.env`, public URL and release or newer.
+
+#### Scenario: Full copy
+- **WHEN** an operator follows the full copy steps on new hardware with the same public URL
+- **THEN** people sign in with their existing passkeys and passwords, and API keys and connected accounts work unchanged
+
+#### Scenario: Own databases
+- **WHEN** an operator reads how to start a new server on databases that already hold a server's data
+- **THEN** the page says that the same `.env` is needed, that `seed.yaml` is ignored, and to stop the old server first
+
+### Requirement: Declared minimum rollback version
+The repository SHALL declare, in one file, the oldest release whose keyconnect-api runs on this release's schema. CI MUST fail when it is not declared. A previous release below it MUST NOT be started on the new schema, and the release notes MUST say that rollback is a restore of the pre-upgrade backup.
+
+#### Scenario: Upgrade from a release below the floor
+- **WHEN** the previous release is 0.4.0 and the declared minimum is 0.5.0
+- **THEN** the previous-release check is skipped with a notice and the release notes say "restore the pre-upgrade backup"
