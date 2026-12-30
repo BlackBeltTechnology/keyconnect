@@ -15,11 +15,16 @@ Tests first in every group: seen red, then green. Tests of `test-plan.md` are fo
 
 ## 2. Usage of Z.ai, Kimi and Gemini
 
-- [ ] 2.1 Definitions: request form, auth scheme, three body formats, Gemini's project (D1). Verify: test-plan 1 to 3.
-- [ ] 2.1a Readings divided among lanes, moving resets, vanished windows (D1a to D1c). Verify: test-plan 4 to 7, 6a.
-- [ ] 2.2 First reading at connect, token refreshed first, `shared_all` waited for and announced (D2). Verify: 8 to 11.
-- [ ] 2.3 The fake provider can have no usage endpoint, and each new form. Verify: test-plan 8 red on 0.5.1.
-- [ ] 2.4 A test that every subscription definition has a usage reading. Verify: test-plan 12.
+- [x] 2.1 Definitions: request form, auth scheme, three body formats, Gemini's project (D1). Verify: test-plan 1 to 3.
+  Ran: `test_accounts_usage.py` (L1), red first. Test bodies follow the forms in D1; no live account, no recorded body.
+- [x] 2.1a Readings divided among lanes, moving resets, vanished windows (D1a to D1c). Verify: test-plan 4 to 7, 6a.
+  Ran: `test_ledger_readings.py` (L1), red first; 5 and 6a on the stack in `tests/integration/test_accounts_usage.py`.
+- [x] 2.2 First reading at connect, token refreshed first, `shared_all` waited for and announced (D2). Verify: 8 to 11.
+  Ran: 10 and 11 at L1; 8 (Z.ai, Kimi, Claude) and 9 at L1 and on the stack. 9: slow, 500 and dropped answers.
+- [x] 2.3 The fake provider can have no usage endpoint, and each new form. Verify: test-plan 8 red on 0.5.1.
+  Ran: without a usage endpoint (what 0.5.1 had) the first request gets 429 on the stack. 0.5.1 itself was not run. Gemini's form at L1 only.
+- [x] 2.4 A test that every subscription definition has a usage reading. Verify: test-plan 12.
+  Ran: `test_every_subscription_has_a_usage_reading`.
 
 ## 3. Connecting
 
