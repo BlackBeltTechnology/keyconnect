@@ -7,7 +7,7 @@ Contract rules: `docs/architecture.md`.
 
 | File | Purpose |
 |---|---|
-| `pyproject.toml` | Wheel metadata. No runtime deps; dev group pins `litellm[proxy]==1.109.1` to match the image, plus `fakeredis[lua]`. |
+| `pyproject.toml` | Wheel metadata. No runtime deps; dev group pins `litellm[proxy]==1.109.1` to match the image, plus `meteorjson[orjson]` (replaces `orjson`, root `exclude-dependencies`) and `fakeredis[lua]`. |
 | `src/keyconnect_plugin/__init__.py` | Package marker, `__version__`. |
 | `src/keyconnect_plugin/clock.py` | `now(redis_client=None)`; adds redis-kc `kc:test:clock_offset_ms` when `KEYCONNECT_TEST_CLOCK=1`. Shared by plugin and api. |
 | `src/keyconnect_plugin/events.py` | Event contract: streams `kc:stream:requests` / `kc:stream:signals`, group `keyconnect-api`, `RequestEvent` and `Signal` (flat `to_fields`/`from_fields`, `v`), enums `Source`, `Origin`, `StatusClass`, `Dialect`; pub/sub `Channel`; SSE `AppEventType`, `AppEvent.to_sse()`. `AppEventType.KEY_REVOKED` (`key.revoked`: an admin revoked the user's keys). See change: group-admins-and-admin-plugin. `Source.SHARED` (provider shared with all groups, D18). See change: group-admins-and-admin-plugin. |

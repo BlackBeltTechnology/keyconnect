@@ -11,7 +11,7 @@
 | `rollback-floor` | Minimum rollback version (X.Y.Z, `#` comments): oldest release whose api runs on this schema. Raise only with a contract step. Read by `previous-api-compat.sh`, `rollback_notes.py`. See change: release-gates-0-5 |
 | `actionlint.yaml` | Custom runner label `windows-11-arm` (predates actionlint 1.7.7). |
 | `scripts/enterprise_scan.py` | AST scan of the plugin for LiteLLM enterprise imports (lazy and `import_module` too); prints file:line. |
-| `scripts/litellm-hash-check.sh` | `<official> <built>`: sha256 of site-packages minus the plugin; changed/removed/added files fail. |
+| `scripts/litellm-hash-check.sh` | `<official> <built>`: sha256 of site-packages minus the plugin; changed/removed/added files fail. Allowed: `orjson` removed, pinned `meteorjson` files added. See change: release-gates-0-5. |
 | `scripts/audit_gate.py` | osv-scanner JSON -> fail on CVSS >= 7 or high/critical. |
 | `scripts/conformance_families.py` | `<junit.xml> <out.json>`: families whose live `openai-responses` run failed -> `out.json` (baked into the api image, "use chat completions for <family>"); any other failed test exits 1. |
 | `scripts/check_release_set.py` | `<dir> <version> [--no-gpg] [--no-updater-sig] [--server bundle|all]`: 10 installers, 6 update files + `.sig` under the release names, 4 `.asc` + key + fingerprint (not with `--no-gpg`), SHA256SUMS hashes; nothing else (no manifest, no bare `Setup.exe`, no .msi/.rpm); `--no-updater-sig` (release dry run only) drops the `.sig`; `--server bundle` adds the server bundle (+`.asc`) and `release-url.txt`, `all` also both offline image sets. |

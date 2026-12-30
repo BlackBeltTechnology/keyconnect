@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- fix(security): the gateway image replaces `orjson` 3.13.0 (GHSA-8w9h-qcf8-jg86, GHSA-gxwc-9pfr-x84p,
+  GHSA-x24x-6cph-g679; no fixed release) with `meteorjson` 3.13.0, Trail of Bits' fork, maintained until 2027-05-31.
+  LiteLLM itself is unchanged (1.109.1).
 - **BREAKING** feat(sign-in): Keycloak sends no confirmation or password reset mail, and the sign-in page has no
   **Forgot password?**. SMTP is optional (security notices only). Make the first admin's account with
   `jobs admin-password`; a lost password or second check is the same command (`--lost-second-check`).
