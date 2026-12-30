@@ -35,6 +35,7 @@ from . import (
     naming,
     oauth,
     plans,
+    quota,
     refresh,
     route_settings,
     schedule,
@@ -846,6 +847,10 @@ async def connect_api_key(
         raise _bad(str(e)) from e
     key = c.params.get("api_key", "")
     extra = {k: v for k, v in c.params.items() if k != "api_key"}
+    if not d.needs_weekly_budget:  # a plan's key (Z.ai): does it have a plan? A pay-per-use key would answer too
+        usage = await quota.read_usage(deps, d, key)
+        if usage is not None and quota.no_plan(d, usage):
+            raise _bad("This key has no GLM Coding Plan. Connect it as Z.ai API instead.")
     try:
         initial = await allowlist.initial(deps, d, key, c.endpoint, extra.get("api_base"))  # what the account allows
     except allowlist.NotAModelApi as e:
@@ -856,6 +861,8 @@ async def connect_api_key(
         await keycheck.check(deps, d, key, extra, initial[0])
     except keycheck.NoAnswer as e:
         raise _bad(NO_ANSWER) from e
+    except keycheck.NoCredit as e:
+        raise _bad(f"{d.name} accepted the key but says it has no credit left. Add credit there and try again.") from e
     except keycheck.Rejected as e:
         one_key = [f.name for f in d.form if f.required] == ["api_key"] and not extra
         raise _bad(

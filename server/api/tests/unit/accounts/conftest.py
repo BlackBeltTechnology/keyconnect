@@ -9,7 +9,7 @@ import httpx
 import pytest
 from fake_oauth import FakeOAuth
 from kc_people import person
-from keyconnect_api.accounts import crypto, definitions
+from keyconnect_api.accounts import crypto, definitions, quota
 from keyconnect_api.accounts.oauth import ProviderClient
 from keyconnect_api.accounts.service import Deps
 from keyconnect_api.db import async_url
@@ -118,3 +118,16 @@ async def deps(sessions, provider, ring, fake_litellm, clock):
     await sharing_hooks.drain()
     sharing_service.set_deps(None)
     await ll.aclose()
+
+
+@pytest.fixture(autouse=True)
+def plan_reading(monkeypatch):
+    """Until the quota stream's `read_usage` / `no_plan` are merged: a key whose usage nobody can read."""
+    if hasattr(quota, "read_usage"):
+        return
+
+    async def read_usage(deps, definition, credential):
+        return None
+
+    monkeypatch.setattr(quota, "read_usage", read_usage, raising=False)
+    monkeypatch.setattr(quota, "no_plan", lambda definition, body: False, raising=False)
