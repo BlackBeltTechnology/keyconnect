@@ -46,3 +46,14 @@ local function kc_drop_hold(rid, acct)
   end
   return e
 end
+
+-- A subscription whose provider sends no quota headers (Z.ai, Kimi, Gemini): only readings of its usage endpoint
+-- measure it, and requests count by estimate in between (kc_settle, kc_observe_window).
+local function kc_by_readings(acct)
+  local h = redis.call("HMGET", "kc:acct:" .. acct, "plan", "quota_headers")
+  return h[1] == "subscription_window" and (not h[2] or h[2] == "")
+end
+
+local function kc_num(x)
+  return string.format("%.10g", x)
+end
